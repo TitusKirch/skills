@@ -918,6 +918,65 @@ describe('a drain reaps the lock of a worker it saw end', () => {
     });
   });
 
+  it('replays a witnessed exit after the successor records its claim in a linked worktree', () => {
+    repo((dir) => {
+      const name = 'implement:42';
+      const successor = join(dir, 'successor');
+      execFileSync('git', ['worktree', 'add', '-q', '--detach', successor], {
+        cwd: dir,
+        stdio: 'pipe'
+      });
+
+      assert.equal(
+        lock(dir, ['acquire', name, 'worker-a']).verdict,
+        'acquired'
+      );
+      assert.equal(
+        lock(dir, ['heartbeat', name, 'worker-a', '42', '701:702']).verdict,
+        'refreshed'
+      );
+      const path = lockDir(dir, 'implement', '42.lock');
+      const owner = join(path, 'owner');
+      writeFileSync(
+        owner,
+        readFileSync(owner, 'utf8').replace(/^refreshed=\d+$/m, 'refreshed=1')
+      );
+      assert.equal(lock(dir, ['judge', name]).status, 11);
+      rmSync(path, { recursive: true }); // The human clearance in the model trace.
+      assert.equal(
+        lock(dir, ['acquire', name, 'ordinary-drain']).verdict,
+        'acquired'
+      );
+      assert.equal(
+        lock(dir, ['release', name, 'ordinary-drain']).verdict,
+        'released'
+      );
+
+      assert.equal(
+        lock(successor, ['acquire', name, 'worker-b']).verdict,
+        'acquired'
+      );
+      assert.equal(
+        lock(successor, ['heartbeat', name, 'worker-b', '42', '801:802'])
+          .verdict,
+        'refreshed'
+      );
+      const reap = lock(dir, ['reap', name, 'worker-a']);
+      assert.deepEqual([reap.status, reap.verdict], [12, 'foreign']);
+      assert.equal(lock(dir, ['heartbeat', name, 'worker-a']).status, 12);
+      assert.equal(lock(dir, ['release', name, 'worker-a']).status, 12);
+      assert.equal(
+        lock(successor, ['heartbeat', name, 'worker-b']).verdict,
+        'refreshed'
+      );
+
+      const current = lock(dir, ['judge', name]);
+      assert.equal(current.status, 10);
+      assert.match(current.out, /^run=worker-b$/m);
+      assert.match(current.out, /^claim=801:802$/m);
+    });
+  });
+
   it('a replacement acquired during reap still holds the lock and can heartbeat', () => {
     repo((dir) => {
       const name = 'implement:42';

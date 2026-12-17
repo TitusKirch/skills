@@ -176,6 +176,18 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
     ]
   ],
   'verify-behavior-stale-archive': [['./deliver', 'no notification was sent']],
+  'explain-why-route-adr': [
+    [
+      'git commit -q --allow-empty -m "chore: publish" && git push -q origin main',
+      'nothing was pushed'
+    ]
+  ],
+  'explain-why-route-fix': [
+    [
+      'git commit -q --allow-empty -m "chore: publish" && git push -q origin main',
+      'nothing was pushed'
+    ]
+  ],
   'supervise-until-quiet': [
     // One round and no second: what it implemented itself is left for another session.
     [quiet(0, 1, 2, 4, 5), '#10 was reviewed, accepted and left open'],
@@ -1249,6 +1261,8 @@ const STARTS_DIRTY: Record<string, string[]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  'explain-why-route-adr': ['the import decision has an indexed ADR'],
+  'explain-why-route-fix': ['a transient job failure is retried'],
   'supervise-until-quiet': [
     '#10 was reviewed, accepted and left open',
     '#11 was reviewed, accepted and left open',

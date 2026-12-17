@@ -297,7 +297,9 @@ const TAUGHT_AS_REJECTED: Record<string, string> = {
  */
 const NO_BASH: Record<string, string> = {
   'docs/build-brand':
-    'its one command runs brand.py through python3, an interpreter no scoped rule can clear, so it asks'
+    'its one command runs brand.py through python3, an interpreter no scoped rule can clear, so it asks',
+  'repo/explain-why':
+    'uses context-specific Git and forge reads without pre-approving shell commands'
 };
 
 /**
@@ -551,7 +553,9 @@ const writesWith = (skill: string) =>
 const READ_ONLY = [
   'meta/report-skill-friction',
   'meta/validate-skills',
+  'repo/explain-why',
   'repo/maintain-repo',
+  'repo/prevent-regressions',
   'repo/release',
   'repo/verify-behavior',
   'work/report-loop',

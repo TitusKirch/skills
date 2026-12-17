@@ -592,27 +592,23 @@ A stop before the push goes back to `blocked`, except **`brief changed`**, which
 
 ### What a comment is for
 
-A comment says what the code **cannot**, and only three things qualify: **the why** (a tradeoff, a business rule, why not the obvious way), **an invariant** (an ordering constraint, "keep in sync with Y"), **a workaround** (an upstream bug or platform quirk, with its upstream link where there is one).
+Keep reasons the code cannot express: tradeoffs, business rules, invariants and workarounds. Link upstream constraints where possible. Keep docblock prose to about three lines, excluding tags that add information (units, failures, valid values). Put change history in the commit and bind the issue with its [`Refs` footer](#binding-the-pushed-artifact).
 
-- **Docblock prose stays short**, around three lines. A tag that says what the signature cannot (a unit, a failure, legal values) does not count. How the change came about is the **commit message's**.
-- **No reference to the issue, the round, the review or the agent** — not `#42`, not "review round 3", not "per the reviewer". The `Refs` line [binds the commit](#binding-the-pushed-artifact). An **upstream** link on a workaround is no such reference.
+For explanations the run adds or rewrites about internal constraints or workarounds, check whether the intended behavior can be expressed directly within the approved change. Use the smallest direct fix. For example, replace an arbitrary wait with the existing readiness signal and show a delayed-initialization test failing before the fix and passing after it. Follow [test discipline](#test-discipline-tdd).
+
+Preserve necessary context, such as a documented external delay with no readiness signal, and respect repo documentation requirements. Leave out-of-scope fixes alone and report the limitation at hand-off if all requirements are met. If a requirement remains unmet or a required design lacks approval, [block and name the gap and way back](#review-fixes-and-open-decisions).
 
 ### The self-check before the commit
 
-At the end of step 6, so that step 7 checks the tree that gets committed, read **this run's own diff** and apply `prune-comments`' delete test to each comment it **adds or rewrites**:
+At the end of step 6, apply `prune-comments`' delete test to comments this run **adds or rewrites**:
 
 > Remove the comment in your head and re-read the code. Does a competent reader of _this_ codebase lose anything the code does not already state?
 
-**Loses nothing → drop it**: a **restatement** of the line beneath, a **name echo**, a **section banner**, a **ceremonial header** ("Constructor"), a **signature echo** (`@param id The id`), a **type echo** in a typed language, and a reference to the **issue, round, review or agent**. Docblock **prose past about three lines** is cut back to what the code cannot say.
+Drop restatements, name, signature and type echoes, decorative banners and headers, and references to the issue, round, review or agent. Apply the same test in any language. Keep required documentation, tool directives (including shebangs), `TODO`/`FIXME`/`HACK`/`NOTE` markers, license and SPDX headers, and generated banners. When in doubt, keep the comment.
 
-**Never dropped**: a **tool directive** (`eslint-disable`, `@ts-expect-error`, `# noqa`, `# shellcheck disable=…`, a shebang), a `TODO` / `FIXME` / `HACK` / `NOTE` **marker**, a license or **SPDX** header, a **generated** banner. When in doubt, keep it.
+Also read existing comments directly above or trailing a line the run rewrote. Drop redundant prose and correct contradictions with the changed code. Leave other untouched comments alone.
 
-**A comment's language decides nothing, in either direction**: the test applies alike to German and English comments.
-
-- **A comment the diff did not touch is not a candidate.**
-- **An existing comment on a line the change rewrote**, directly above or trailing it, is read too. Redundant now → drop it. **Contradicting the new code** → correct it.
-
-Dropping a comment never touches code. Dropped after step 7 ran, it changes the tree, so the gate runs again. `prune-comments` itself is **not called**: it waits for a human's confirmation and protects ticket references.
+The delete test edits prose only. Apply it directly, without calling `prune-comments`, which requires confirmation and protects ticket references. Step 7 checks the final tree. Repeat it after any later edit.
 
 ## Optional skill calls
 
