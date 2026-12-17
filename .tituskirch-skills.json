@@ -29,6 +29,7 @@
       "merge-deps",
       "optimize",
       "optimize-ci",
+      "prevent-regressions",
       "prune-branches",
       "prune-comments",
       "pull-request",

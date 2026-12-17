@@ -10,6 +10,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 - **[merge-deps](./merge-deps/SKILL.md)** — Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.
 - **[optimize](./optimize/SKILL.md)** — Pursues measurable engineering goals through controlled experiments and evidence-based stopping.
 - **[optimize-ci](./optimize-ci/SKILL.md)** — Investigates slow CI and works toward a time target with measured experiments and coverage checks.
+- **[prevent-regressions](./prevent-regressions/SKILL.md)** — Traces recurring failures to a shared cause and proves the smallest safeguard that prevents them.
 - **[prune-branches](./prune-branches/SKILL.md)** — Reports a repo's stale branches grouped by why they are stale, and deletes the ones confirmed.
 - **[prune-comments](./prune-comments/SKILL.md)** — Reports comments that only restate the code, and removes them after confirmation.
 - **[pull-request](./pull-request/SKILL.md)** — Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.

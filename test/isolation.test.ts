@@ -125,6 +125,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
     'repo/address-review',
     'repo/maintain-repo',
     'repo/optimize',
+    'repo/prevent-regressions',
     'repo/prune-comments',
     'repo/sync-manifest-links',
     'repo/update-deps',
@@ -175,6 +176,7 @@ const PLAN_CARRIERS = [
   'repo/merge-deps',
   'repo/optimize',
   'repo/optimize-ci',
+  'repo/prevent-regressions',
   'repo/prune-branches',
   'repo/prune-comments',
   'repo/pull-request',
@@ -223,6 +225,7 @@ const TLDR_CARRIERS = [
   'repo/merge-deps',
   'repo/optimize',
   'repo/optimize-ci',
+  'repo/prevent-regressions',
   'repo/prune-branches',
   'repo/prune-comments',
   'repo/release',
@@ -350,7 +353,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      35,
+      36,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -580,6 +583,10 @@ const authorityClass: Record<
       "a pull request's review threads and review bodies, by humans and by bots"
   },
   'repo/merge-deps': { tier: 'full', reads: "a Dependabot PR's author" },
+  'repo/prevent-regressions': {
+    tier: 'full',
+    reads: 'historical review comments and user-supplied reports with quotes'
+  },
   'repo/review-external-pr': {
     tier: 'full',
     reads:

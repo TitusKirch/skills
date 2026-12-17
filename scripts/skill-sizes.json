@@ -1,5 +1,5 @@
 {
-  "total": 2082068,
+  "total": 2081430,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/update-deps": 25361,
@@ -42,6 +42,10 @@
     "repo/optimize-ci": {
       "skillMd": 4289,
       "markdown": 10879
+    },
+    "repo/prevent-regressions": {
+      "skillMd": 3606,
+      "markdown": 4098
     },
     "repo/prune-branches": {
       "skillMd": 18753,
@@ -128,8 +132,8 @@
       "markdown": 18540
     },
     "work/triage-inbox": {
-      "skillMd": 15172,
-      "markdown": 74676
+      "skillMd": 10436,
+      "markdown": 69940
     },
     "docs/build-brand": {
       "skillMd": 1190,

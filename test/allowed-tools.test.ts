@@ -552,6 +552,7 @@ const READ_ONLY = [
   'meta/report-skill-friction',
   'meta/validate-skills',
   'repo/maintain-repo',
+  'repo/prevent-regressions',
   'repo/release',
   'work/report-loop',
   'work/supervise-repo',
