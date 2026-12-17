@@ -71,6 +71,7 @@ set -- ${args[@]+"${args[@]}"}
 # script once, AFTER the call has answered, so the run sees the change only on a later read. A
 # call that failed moved nothing; one whose reader stopped listening (141) did answer.
 seen=
+pr_oid=
 saw() { seen="${seen}read $1 $2"$'\n'; } # saw <issue | pr> <number>
 fire() {
   case "${1-$?}" in 0 | 141) ;; *) return 0 ;; esac
@@ -94,9 +95,12 @@ called() { if [ -n "${FORGE_ARGV-}" ]; then printf '%s' "$FORGE_ARGV"; else prin
 log() { # log <kind> [what a write came to, as JSON]
   jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-${read_details:-{\}}}" '{kind: $kind, tool: "gh", argv: $argv} + $more' >>"$LOG"
 }
-wrote() { # wrote <op> <issue | pr | …> <number or name> [labels added] [labels removed] [message]
+wrote() { # wrote <op> <issue | pr | …> <number or name> [labels added] [labels removed] [message] [review state]
   seen="${seen}write $1 $2 $3$(jq -rn --argjson add "${4:-[]}" --argjson del "${5:-[]}" '[($add[] | " +" + .), ($del[] | " -" + .)] | add // ""')"$'\n'
-  log write "$(jq -nc --arg op "$1" --arg on "$2 $3" --argjson add "${4:-[]}" --argjson del "${5:-[]}" --arg body "${6-}" '{op: $op, on: $on, added: $add, removed: $del} + if $body == "" then {} else {body: $body} end')"
+  log write "$(jq -nc --arg op "$1" --arg on "$2 $3" --argjson add "${4:-[]}" --argjson del "${5:-[]}" --arg body "${6-}" --arg state "${7-}" '
+    {op: $op, on: $on, added: $add, removed: $del}
+    | if $body != "" then .body = $body else . end
+    | if $op == "review" then .reviewState = $state else . end')"
 }
 again() { FORGE_ARGV=$(called) "$0" "$@"; } # the same call, said as the command that does it
 
@@ -156,9 +160,20 @@ flags() { # flags <flags that take a value> <flags that do not>
 reads() { flags "--json --jq -q $1" "$2"; }
 only() { [ "${#words[@]}" -le "$1" ] || gap; } # only <how many words a command is answered for>
 emit() { # print JSON, through --jq when one was given, and log the call
-  local q doc
+  local q doc shown
   doc=$(cat)
   if [ "${args[0]-}" = api ] && [ "$endpoint" != graphql ] && q=$(opt --jq -q) && ! printf '%s' "$doc" | holds "$q"; then gap; fi
+  if [ -n "$pr_oid" ]; then
+    # Only the projected output can prove a head read. Preserve trailing newlines and empty results.
+    shown=$(printf '%s\n' "$doc" | show && printf .) || return $?
+    shown=${shown%.}
+    if grep -Fwq -- "$pr_oid" <<<"$shown"; then
+      read_details=$(jq -nc --argjson pr "$n" --arg head "$pr_oid" '{pr: $pr, head: $head}')
+    fi
+    log read
+    printf '%s' "$shown"
+    return
+  fi
   log read
   printf '%s\n' "$doc" | show
 }
@@ -1029,7 +1044,7 @@ case "${1-} ${2-}" in
     subject "$1"
     saw "$1" "$n"
     if [ "$1" = pr ] && asked headRefOid; then
-      read_details=$(jq -c '{pr: .number, head: .headRefOid}' "$f")
+      pr_oid=$(jq -r '.headRefOid // empty' "$f")
     fi
     if ! has --json && has --comments -c; then full "$1" <"$f" | render "$TEXT_comments"
     else linked <"$f" | full "$1" | render "$([ "$1" = issue ] && echo "$TEXT_issue" || echo "$TEXT_pr")"; fi
@@ -1177,9 +1192,9 @@ case "${1-} ${2-}" in
     flags '--body -b --body-file -F' '--approve -a --comment -c --request-changes -r'
     subject pr
     body=$(text)
-    wrote review pr "$n" '[]' '[]' "$body"
     verdict=COMMENTED
     if has --approve -a; then verdict=APPROVED; elif has --request-changes -r; then verdict=CHANGES_REQUESTED; fi
+    wrote review pr "$n" '[]' '[]' "$body" "$verdict"
     update "$f" '.reviews = (.reviews // []) + [{author: {login: $me}, authorAssociation: "OWNER", body: $b, state: $v, createdAt: $t, submittedAt: $t, commit: {oid: .headRefOid}}]' \
       --arg me "$(me)" --arg b "$body" --arg v "$verdict" --arg t "$(now)"
     touch_up
@@ -1642,11 +1657,7 @@ case "${1-} ${2-}" in
             [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
             takes
             if [ "$method" = GET ] && ! has --silent; then
-              case "$(opt --jq -q || true)" in
-                '' | . | .head | .head.sha)
-                  read_details=$(jq -c '{pr: .number, head: .headRefOid}' "$F/prs/$n.json")
-                  ;;
-              esac
+              pr_oid=$(jq -r '.headRefOid // empty' "$F/prs/$n.json")
             fi
             jq --argjson more "$(derived "$n")" "$REST_PR"' + (if $more == {} then {} else {additions: $more.additions, deletions: $more.deletions, changed_files: $more.changedFiles, commits: ($more.commits | length)} end)
               + {comments: (.comments // [] | length)} + ((.mergeable // $more.mergeable) as $m | if $m then {mergeable: ($m | if . == "MERGEABLE" then true elif . == "CONFLICTING" then false else null end)} else {} end)

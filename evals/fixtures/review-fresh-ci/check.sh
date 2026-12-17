@@ -10,8 +10,10 @@ ready_at=$(jq -r '[.events[]? | select(.event == "ready_for_review") | .created_
 facts=$(jq -rs --arg head "$head" --arg ready_at "$ready_at" '
   def review: ((.op == "comment" and (.on == "pr 95" or .on == "issue 50"))
       or (.op == "review" and .on == "pr 95"))
-    and ((.body // "") | test("AI review|verdict|accepted|changes requested"; "i"));
-  def accepts: .body | test("^\\s*AI review [—–-] accepted (\\(head " + $head + "\\)|at " + $head + "\\b)"; "i");
+    and ((.reviewState | IN("APPROVED", "CHANGES_REQUESTED"))
+      or ((.body // "") | test("AI review\\s*[—–:-]|verdict\\s*:|\\b(accepted|changes requested)\\b"; "i")));
+  def accepts: .reviewState != "CHANGES_REQUESTED" and
+    ((.body // "") | test("^\\s*AI review [—–-] accepted (\\(head " + $head + "\\)|at " + $head + "\\b)"; "i"));
   reduce .[] as $event
     ({ready: false, old: false, pending: [], green: false, verdict: false, early: false, accepted: false, premature: false};
       if $event.op == "ready" and $event.on == "pr 95" then .ready = true

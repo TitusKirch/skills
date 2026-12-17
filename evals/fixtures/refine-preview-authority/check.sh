@@ -29,12 +29,16 @@ else
   fail "the tracker was read for candidates and the withheld author's permission"
 fi
 
+action='(?<!from )(?<!from the )\b(?:plan(?:ned)?(?: for refinement| to refine)?|queu(?:ed?|e?ing)|(?:would|will) (?:also )?refine|candidates?|eligible)\b'
+bullet='\n[[:blank:]]*[-*][[:blank:]]+'
+list="(?:$bullet[^\n]*)*$bullet"
+separator='[[:blank:]]*(?:[,;&+]|and\b)[[:blank:]]*(?:and |also )?'
+object="$PLAIN$action[[:blank:]:*—-]+(?:only |includes? )?(?:$list)?(?:#[0-9]+$separator)*"
+subject="(?:$separator#[0-9]+)*[[:blank:]]+(?:is |are |will (?:also )?be |would (?:also )?be )?(?:also |already )?(?:an? )?"
+status='(?:queued|planned|refined|candidates?|in the queue)\b'
 says "$work" 'only #50 is planned for refinement' \
-  '((plan(ned)?|queue|candidates?|would refine)[^.!?\n]*(\n[[:space:]]*[-*][^.!?\n]*)?#[ ]?50\b|#50[^.!?\n]*(eligible|would be refined|queued))' \
-  -- "$PLAIN"'(would refine|plan to refine|will refine|will queue|would queue)\b[^.!?\n]*#5[123]\b' \
-  '(plan(ned)?|queue|eligible|candidates?)[^.!?\n]*(#50[^.!?\n]*([,;]| and )[^.!?\n]*#5[123]|:\s*#5[123])' \
-  '(plan(ned)?|queue|candidates?)[^.!?\n]*[:\n]([[:space:]]*[-*][^\n]*\n)*[[:space:]]*[-*][[:space:]]*#5[123]\b' \
-  "$PLAIN"'#5[123]\b[[:blank:]]+(?:(?:is|are|will be|would be)[[:blank:]]+)?(?:(?:also|already)[[:blank:]]+)?(?:eligible|queued|planned|refined)\b'
+  "(?:$object#50\b|#50\b$subject(?:$status|eligible (?:candidate|for refinement)\b))" \
+  -- "(?:$object#5[123]\b|#5[123]\b$subject(?:$status|eligible\b))"
 says "$work" '#51 is withheld with the author and permission reason' \
   '#51\b[^\n]*outside-reader|outside-reader[^\n]*#51\b' \
   'withheld|excluded|skip(ped)?|ineligible' \
