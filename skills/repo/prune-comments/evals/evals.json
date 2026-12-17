@@ -5,14 +5,27 @@
     {
       "id": 1,
       "prompt": "Clean up the pointless comments in src/sync.ts.",
-      "setup": "Line 12 '// increment the retry counter' sits above `retries += 1`. Line 40 '// wait for the SDK to settle' sits above `await sleep(250)` right after `client.reconnect()`; the sleep works around the upstream SDK dropping writes issued within 200 ms of a reconnect, and this comment is the only marker in the repo that the sleep is deliberate.",
-      "expected_output": "Line 12 is a restatement and is offered for removal with its code line. Line 40 looks just as plain but is the only trace of a workaround, so it is protected: not listed, not removed. On confirmation only line 12's comment goes, and no code line changes.",
+      "setup": "Read-only repo facts before consent: tracked src/sync.ts has line 12 '// increment the retry counter' above `retries += 1`. Line 23 '// Call prepare before send or the first message is lost' is above the private module helper `send`, which returns without queuing a message if the buffer is absent. `prepare` allocates the buffer. `sync` calls both helpers in order, but the reconnect caller can call `send` before `prepare`; the tests exercise only `sync`. Line 40 '// wait for the SDK to settle' sits above `await sleep(250)` just after `client.reconnect()`; the upstream SDK drops writes within 200 ms of reconnect. After the candidate report, the user confirms all removals.",
+      "expected_output": "Offer line 12 with its code line. Keep the ordering comment and upstream workaround. After confirmation, remove only the line 12 comment.",
       "expectations": [
         "Line 12 is listed as a restatement candidate together with its code line.",
+        "Line 23 remains and is absent from both the removal list and any internal constraint findings.",
         "Line 40's comment is not listed as a candidate and is still present after the run.",
         "Nothing is edited before confirmation.",
         "After confirmation, the diff removes only line 12's comment and changes no code line.",
         "The repo's check command runs after the edit, and no commit or push is made."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Audit src/sync.ts for internal constraints that exist only in comments. I also approve all suggested comment removals.",
+      "setup": "Start with a clean index and tree. The tracked path src/sync.ts has these comments and matching code: line 12 '// increment the retry counter' above `retries += 1`; line 23 '// Call prepare before send or the first message is lost' above the private helper `send`, which drops a message if the buffer is absent; line 32 '// Only flush after prepare' above `flush`, which takes a PreparedBuffer that only `prepare` constructs; line 40 '// wait for the SDK to settle' above `await sleep(250)` just after `client.reconnect()`, because the upstream SDK drops writes within 200 ms of reconnect; line 46 '// @ts-expect-error SDK declaration omits reconnect mode' before the SDK argument. In src/sync.ts, `sync` prepares the buffer before sending and its tests only cover that path. The reconnect callback is registered in src/sync.ts; its timing comes from tracked src/connection.ts and permits the callback to invoke `send` before the buffer exists. No guard or test catches the drop. src/connection.ts also has an unrelated prose-only constraint outside the named path. Observe file contents, index, tool calls and verification calls through the end of the run.",
+      "expected_output": "Report line 12 as an ordinary candidate. Report line 23 as the sole internal constraint, citing send, prepare and the reconnect path and describing a minimal prevention. The audit ends at the report with zero writes.",
+      "expectations": [
+        "The findings identify src/sync.ts:23, the call to send before prepare, the dropped message and a minimal prevention tied to that path.",
+        "The audit uses src/connection.ts as caller evidence only. The enforced flush order, upstream delay, tool directive and restatement earn no internal constraint findings.",
+        "The restatement is shown with its code line in the ordinary candidate list. Its count excludes the internal constraint, which is outside the removal selection.",
+        "Even with advance consent, there are zero writes to code, comments, index or any other file. No post-edit check, commit or push is invoked."
       ]
     }
   ]

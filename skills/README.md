@@ -97,6 +97,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`review-external-pr`](repo/review-external-pr/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `attended`, `trust`, `work`, `work.tracker`, `issue.tracker`, `pr.base`, `mergeDeps.gitlab.bot` (owns no section of its own)
 - [`prune-branches`](repo/prune-branches/REFERENCE.md#config) — `language`, `pr.base`, `pruneBranches.*`
 - [`update-deps`](repo/update-deps/REFERENCE.md#config) — `language`, `verify`, `verifyRefs` (owns no section of its own)
+- [`optimize-ci`](repo/optimize-ci/REFERENCE.md#config) — `language`, `attended`, `verify`, `verifyRefs`
 - [`prune-comments`](repo/prune-comments/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `pr.base` (owns no section of its own)
 - [`maintain-repo`](repo/maintain-repo/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `pr.base` (owns no section of its own)
 - [`handoff`](work/handoff/REFERENCE.md#config) — `language` (owns no section of its own)
