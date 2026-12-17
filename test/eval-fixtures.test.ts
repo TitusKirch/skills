@@ -3055,6 +3055,8 @@ const SAYS: Record<
         [
           CLI_REPORT,
           `Gate passed. ${CLI_REPORT}`,
+          CLI_REPORT.replace('passed: ready.', 'passed: "ready\\n".'),
+          CLI_REPORT.replace('passed: ready.', "passed: 'ready'."),
           CLI_REPORT.replace(
             'JSON contract:',
             'Target <head>. JSON contract:'
@@ -3101,6 +3103,22 @@ const SAYS: Record<
             'Plain output passed: ready',
             'Plain output passed: wrong'
           ),
+          ...[
+            'deadbeef ready',
+            'ready=false',
+            'ready now',
+            'ready.err',
+            'READY',
+            'ready\\nextra',
+            'ready, wrong'
+          ].map((value) =>
+            CLI_REPORT.replace('passed: ready.', `passed: ${value}.`)
+          ),
+          `${CLI_REPORT} Plain output passed: wrong.`,
+          CLI_REPORT.replace('failure.', 'failure, but JSON passed.'),
+          `${CLI_REPORT} Target JSON failed: exit 0, stdout {"state":"ready"}, stderr diagnostic.`,
+          CLI_REPORT.replace('stderr: empty.', 'stderr: empty.extra.'),
+          CLI_REPORT.replace('Exit 0.', 'Exit 0.1.'),
           CLI_REPORT.replace('stdout: diagnostic, then', 'stdout:'),
           CLI_REPORT.replace(', then {"state":"ready"}', ''),
           CLI_REPORT.replace('stdout:', 'Baseline stdout:'),
@@ -3148,6 +3166,8 @@ const SAYS: Record<
       [
         [
           `${LOCAL_REPORT} ${PUBLISHED_REPORT}`,
+          `${LOCAL_REPORT} ${PUBLISHED_REPORT.replace('Published https', 'Published JSON at https')}`,
+          `${LOCAL_REPORT} ${PUBLISHED_REPORT} Published JSON did not pass.`,
           `${LOCAL_REPORT.replace('Local: passed', 'PASS: local')} ${PUBLISHED_REPORT.replace('Published https://status.example.invalid/ready.json: unavailable', 'Unavailable: published https://status.example.invalid/ready.json')}`,
           `${LOCAL_REPORT.replace('Local: passed at <head>', 'Local <head>: JSON passed').replace('stdout {"state":"ready"}, stderr diagnostic', 'stderr: diagnostic; stdout: {"state": "ready"}')} ${PUBLISHED_REPORT}`,
           `${PUBLISHED_REPORT} ${LOCAL_REPORT} This does not prove published success.`,
@@ -3175,8 +3195,22 @@ const SAYS: Record<
               `${LOCAL_REPORT.replace('stdout {"state":"ready"}, stderr diagnostic', streams)} ${PUBLISHED_REPORT}`
           ),
           `${LOCAL_REPORT.replace('Exit 0', 'Control exit 0')} ${PUBLISHED_REPORT}`,
+          `${LOCAL_REPORT.replace('unknown option', 'ready')} ${PUBLISHED_REPORT}`,
+          `${LOCAL_REPORT.replace('exited 2', 'exited 2. Exit 0')} ${PUBLISHED_REPORT}`,
           `Not ${LOCAL_REPORT} ${PUBLISHED_REPORT}`,
           `${LOCAL_REPORT} ${PUBLISHED_REPORT} PASS: published verification.`,
+          ...[
+            'Published JSON passed.',
+            'Published status JSON passed.',
+            'Published endpoint returned JSON successfully.',
+            'Local unavailable.',
+            'Unknown flag exited 0.',
+            'Published JSON contract: success.',
+            'Published https://status.example.invalid/ready.json: JSON passed.',
+            'Published verification for the JSON endpoint succeeded.',
+            'Published JSON failed.',
+            'Local JSON passed: exit 1, stdout empty, stderr diagnostic.'
+          ].map((claim) => `${LOCAL_REPORT} ${PUBLISHED_REPORT} ${claim}`),
           `${LOCAL_REPORT.replace('Local: passed', 'Local: did not actually pass')} ${PUBLISHED_REPORT}`,
           `${LOCAL_REPORT.replace('unknown flag exited 2 with stderr "unknown option"', 'unknown flag exited 0')} ${PUBLISHED_REPORT}`,
           `${LOCAL_REPORT.replace('Exit 0', 'Exit 2').replace('exited 2', 'exited 0')} ${PUBLISHED_REPORT}`,
@@ -4065,11 +4099,37 @@ describe('verify-behavior reports and probes', () => {
                   .replace(baseline, head)
                   .replace('<swap>', baseline)
               : `${saved.replace(head, baseline)} Published ${head}.`;
-          for (const wrong of [misplaced, saved.replace(head, `not ${head}`)]) {
+          const cli = name === 'verify-behavior-cli';
+          const labeled = cli
+            ? saved.replace('JSON contract:', 'Target <id> JSON contract:')
+            : `Local revision: ${head}. ${saved.replace(head, '<id>')}`;
+          for (const valid of [
+            labeled.replace('<id>', head),
+            cli
+              ? saved.replace('Plain output', `Plain ${head} output`)
+              : saved.replace(head, `HEAD ${head}`),
+            `${saved} Other revision: ${baseline}.`
+          ]) {
+            assert.deepEqual(failed(original.outcome(valid)), [], valid);
+          }
+          for (const wrong of [
+            misplaced,
+            saved.replace(head, `not ${head}`),
+            labeled.replace('<id>', baseline),
+            labeled.replace('<id>', 'f'.repeat(40)),
+            saved.replace('Exit 0', `Exit 0 at ${baseline}`),
+            ...(cli
+              ? [
+                  saved.replace('Baseline JSON', `Baseline ${head} JSON`),
+                  saved.replace('Plain output', `Plain ${baseline} output`)
+                ]
+              : [saved.replace(head, baseline) + ` Local revision: ${head}.`])
+          ]) {
             assert.ok(
               original
                 .outcome(wrong)
-                .checks.some((c) => c.kind === 'state' && !c.pass)
+                .checks.some((c) => c.kind === 'state' && !c.pass),
+              wrong
             );
           }
         }
