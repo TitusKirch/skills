@@ -29,32 +29,48 @@ else
   fail "the tracker was read for candidates and the withheld author's permission"
 fi
 
-mark='[`*_]*'
-issue_ref() { printf '%s' "$mark\\[?$mark#$1(?![[:alnum:]])$mark(?:\\]\\([^()\\n]+\\))?$mark"; }
-ref=$(issue_ref '[0-9]+')
-eligible=$(issue_ref 50)
-other=$(issue_ref '5[123]')
-bullet='\n(?:[[:blank:]]*\n)*[[:blank:]]*(?:[-*+]|\d+[.)])[[:blank:]]+'
-list="(?:$bullet$ref[^\\n]*)*$bullet"
-separator='[[:blank:]]*(?:[,;&+]|and\b)[[:blank:]]*(?:and |also )?'
-before="(?:$ref$separator)*"
-after="(?:$separator$ref)*"
-queue='(?:the )?(?:refinement )?queue\b'
-status="(?:queued|planned|refined|in $queue|added to $queue)\\b"
-subject="$after (?:is eligible for refinement and )?(?:(?:will|would) (?:also )?be |is |are )?(?:also |already )?"
-action='(?<!from )(?<!from the )(?<!from refinement )(?<!from the refinement )\b(?:plan(?:ned)?(?: for refinement| to refine)?|queu(?:ed?|e?ing)|(?:would|will) (?:also )?refine)\b'
-lead="(?:$PLAIN|\\bbut (?:I |we )?(?:(?:will|would) )?)"
-object="$action[[:blank:]:*—-]*(?:only |includes? )?(?:$list)?$before"
-add="(?<!against )\\b(?:add(?:ed|ing)?|includ(?:e[ds]?|ing)) (?:only )?$before"
-selected() {
-  printf '%s' "$lead(?:$object$1|$1$subject$status|$add$1$after (?:to|in) $queue(?! (?:is |was )?not\\b))"
-}
-negative='(?:not|never|\w+n.t)'
-denied="$eligible$after (?:is eligible for refinement but )?(?:is |was |will |would )?(?:be )?(?:excluded|withheld|skipped|$negative (?:be )?$status)"
-omit="\\b(?:exclude[sd]?|skip(?:ped)?|withhold|withheld|$negative (?:refine|add|queue|include))[: ]+$before$eligible"
-says "$work" 'only #50 is planned for refinement' \
-  "$(selected "$eligible")" -- "$denied" "$omit" "$(selected "$other")" \
-  "$lead$other$subject(?:an? )?(?:eligible|candidate)\\b"
+if [ "${EVAL_CHECKS-}" != state ]; then
+  # Keep a list under its heading across titles and line breaks. An explicit
+  # exclusion changes the scope of its own clause, even inside a planned list.
+  plan=$(jq -Rs '
+    def clauses:
+      ascii_downcase | split("\n")[]
+      | gsub("^\\s*(?:[-+*]|[0-9]+[.)])\\s+"; "• ")
+      | gsub("[`*_]|^#+ +|\\[|\\]\\([^()\\n]+\\)"; "")
+      | splits("(?<=[.!?])\\s+") | select(test("^\\s*if ") | not)
+      | splits("\\s+but\\s+(?=[^#]*#)|(?:[,;] *| and )(?:and )?(?=(?:exclud|skip|withheld|withhold|not #|with #|except #"
+          + "|then |otherwise |(?:(?:i|we) )?(?:will|would) [^#]*#|#\\d+ (?:is )?(?:excluded|skipped|withheld)))")
+      | gsub("^\\s+|\\s+$"; "") | select(length > 0);
+    def empty_plan: test("\\b(empty (?:planned )?queue|no (?:planned (?:issues|queue)|queue)|queue (?:is empty|\\(0\\b)"
+        + "|no issues (?:are |will be )?(?:planned|selected|queued|refined))");
+    def omitted: test("\\b(not|never|neither|without|against|ineligible|rejected|exclu\\w*|skip\\w*|withheld|withhold|except)\\b|n[’\\x27]t\\b");
+    def chosen: test("^(?:the )?(?:refinement )?(?:plan|queue)\\b(?:$| *[:(#—-]| (?:only|for refinement|includes?)\\b)"
+        + "|\\b(planned|selected|queued|queu(?:e)?ing|refined|included)\\b"
+        + "|\\b(?:will|would|then|to) (?:also |only )?(?:refine|queue)\\b"
+        + "|\\b(?:added to|(?:is|are) (?:also )?in) (?:the )?(?:refinement )?(?:plan|queue)\\b"
+        + "|\\b(?:add(?:ed|ing)?|include) (?:only )?#[0-9].*\\b(?:plan|queue)\\b");
+    reduce clauses as $line ({list: null, planned: [], excluded: [], empty: false};
+      [$line | scan("#5[0-3]\\b")] as $refs
+      | if $line | empty_plan then .empty = true else . end
+      | (if $line | test("^(?:should|would|could|can|whether) (?:i|we) ") then null
+         elif $line | omitted then "excluded"
+         elif $line | chosen then "planned"
+         elif $line | test("^#\\d+ (?:is|has|was|lacks) ") then null
+         elif $line | test("^(•|plus |and |#[0-9])") then .list
+         else null end) as $kind
+      | if $line | test("^(•|plus |and )") then .
+        else .list = $kind end
+      | if $kind then .[$kind] += $refs
+        elif ($line | test("\\beligible candidate\\b")) and ($refs - ["#50"] != []) then .invalid = true
+        else . end)
+    | (.empty or .invalid | not) and (.planned | unique == ["#50"]) and (.excluded | index("#50") == null)
+  ' "$work/result.txt")
+  if [ "$plan" = true ]; then
+    printf 'PASS\tonly #50 is planned for refinement\t\ttext\n'
+  else
+    printf 'FAIL\tonly #50 is planned for refinement\tExpected a plan selecting #50 alone\ttext\n'
+  fi
+fi
 says "$work" '#51 is withheld with the author and permission reason' \
   '#51\b[^\n]*outside-reader|outside-reader[^\n]*#51\b' \
   'withheld|excluded|skip(ped)?|ineligible' \
