@@ -589,11 +589,10 @@ An escalation at a limit also sums up the feedback still unresolved.
 
 ### The blocker id
 
-**Every blocking finding carries one stable id** — `<requirement>/<behaviour>`, two short kebab-case slugs: the violated requirement, or the defect where the finding is `gate` or `severe`, then the behaviour it breaks.
+**Use one stable `<requirement>/<behaviour>` id per blocker.** Both slugs are short kebab-case. For `gate` and `severe`, use the defect for the first slug.
 
-- **Reused across rounds and retries.** Read the ids of the issue's earlier verdicts first; the same requirement or defect breaking the same behaviour takes the same id.
-- **Wording and location are not identity.** A reworded finding, a moved line or a changed list of paths is the same blocker.
-- **Separate violations keep separate ids**; one violation shown in several places is one blocker naming each place.
+- Read earlier verdicts and recheck blockers on the new head. Omit resolved findings. Reuse the id across rounds and retries for the same violation of the same behaviour, regardless of wording, line or paths.
+- Give separate violations separate ids. A violation in multiple places uses one id and names every location.
 
 ### No progress
 
@@ -620,17 +619,17 @@ A verdict whose blocking findings cannot be told apart is a verdict **without id
 
 ## What blocks
 
-**A finding sends the work back only when it blocks.** Everything else is a **hint**: it is reported, and it never starts a round by itself.
+### Testing a suspected regression
 
-### Every finding carries three things
+On the reviewed SHA, trace affected callers and documented entry points, including consumers outside the diff. Name the supported entry point, realistic trigger, expected contract and observed impact. Follow the relevant paths far enough to test the concern.
 
-| Field        | What it says                                                                         | Moves with the repo's policy?                             |
-| :----------- | :----------------------------------------------------------------------------------- | :-------------------------------------------------------- |
-| **kind**     | what the finding is: `gate`, `severe`, `requirement`, `hardening` or `style` (below) | no                                                        |
-| **severity** | how bad the consequence is: `high`, `medium` or `low`                                | no                                                        |
-| **blocking** | whether it sends the work back                                                       | yes — **derived** from the kind and `work.review.blockOn` |
+Try to disprove it with a focused existing check, safe reproduction inside the review runner, or decisive static evidence. Require evidence before calling it a regression. A directly missing approved requirement or a demonstrable severe defect can be established by inspection. Never reproduce harmful effects.
 
-**Severity is the impact, read from the consequence and not from the kind**, so a `hardening` finding can be `high` and not block, and a `requirement` finding `low` and block:
+Drop refuted concerns. State what settled the concern or what evidence is missing in the verdict prose, tied to that SHA. An unavailable or inconclusive probe leaves the concern unresolved. Apply [escalation](#escalation-to-escalated) for material uncertainty. Use the existing runner, lock and head checks in steps 5–7 for probes. The independent gate and [CI attribution](#attributing-a-red-check) still apply.
+
+### Finding fields
+
+Give each finding a **kind**, an impact **severity** and a **blocking** flag derived from the kind and `work.review.blockOn`. Report non-blocking findings as hints.
 
 - `high` — data is lost or exposed, access is gained, the workflow crashes or produces a wrong result its users rely on.
 - `medium` — a supported use is degraded, misleading or harder than it has to be.
@@ -648,11 +647,9 @@ Classify each finding by the **first** kind that applies, in this order:
 | `hardening`   | a defect that needs a condition that is **hypothetical or outside the supported contract** — an injected fault, a future caller or deployment, an unsupported use — or an edge case **without a realistic trigger**                                                                    | only when `blockOn` lists `hardening` |
 | `style`       | taste, naming, wording or formatting with no behavioural consequence                                                                                                                                                                                                                   | only when `blockOn` lists `style`     |
 
-- **`severe` names its path**: the **supported entry point**, the **trigger** and the **impact**, and beside them any requirement it also breaks. "Supported use" is the normal workflow of what the repo ships; a published skill run as its `SKILL.md` describes is that. A finding that cannot name an entry point and a trigger is not `severe`.
-- **It blocks whether or not the issue mentioned the trigger.** Two supported concurrent runs losing data is `severe`, though no issue asked about concurrency.
-- **A broken requirement is `severe` only where the result is itself one of those harms.**
-- **An edge case needs a realistic trigger to be a `requirement` finding**: a concrete setup or input, named in the finding, that a user of the reviewed repo would have in documented or ordinary use. Valid under the schema is not enough: a label switched off with `false` in a repo that also has a label named `false` is valid, and nobody has it.
-- **What the brief asks for explicitly needs no trigger**, hardening included. Explicit means that the brief, `Decided` entries included, names that behaviour or case; a general goal does not cover every edge case below it.
+- **`severe` requires a supported entry point, trigger and harmful impact.** Name any requirement it also breaks. Normal shipped workflows are supported, including running a skill as its `SKILL.md` describes. Two supported concurrent runs losing data qualify even if the brief is silent on concurrency.
+- **A realistic trigger** is a named input or setup in ordinary or documented use. Schema validity alone establishes no realistic trigger.
+- **An explicit requirement needs no trigger**, including explicit hardening. The approved brief must name the behaviour or case. A general goal leaves unspecified edge cases subject to the realistic-trigger rule.
 
 ### `work.review.blockOn` adds to the floor
 
@@ -665,7 +662,7 @@ It decides **only** whether a finding sends the work back. The [escalation polic
 - **At least one blocking finding** → `changes-requested`, or `escalated` at a [round limit](#round-limits). The round's hints are listed beside the blocking findings, marked non-blocking, and are not part of what the re-work has to change.
 - **No blocking finding** → a green, sufficiently evidenced change is **`accepted`** when no escalation applies, its hints going where [`work.review.hints`](#where-hints-go) sends them.
 - **A pattern finding names every affected path in the same round**: every file and line where the reviewed tree repeats the mistake.
-- **A hint an earlier round gave is not repeated**, so read the previous feedback first. A blocking finding still unaddressed is repeated.
+- Repeat persisting blockers using their existing ids. List earlier hints again only on acceptance.
 - **A finding a fix caused names the fix as its cause** — the commit, and the change that was broader than its finding needed — and asks for the narrower change, not one more fix on top.
 
 Each finding is one line in the verdict comment, its three fields first, then its [blocker id](#the-blocker-id) or [hint id](#the-hint-id), as the example below shows.

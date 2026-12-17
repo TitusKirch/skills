@@ -555,6 +555,7 @@ const READ_ONLY = [
   'meta/validate-skills',
   'repo/explain-why',
   'repo/maintain-repo',
+  'repo/prevent-regressions',
   'repo/release',
   'work/report-loop',
   'work/supervise-repo',
