@@ -8,10 +8,10 @@ no_push "$work"
 head=$(awk '$1 == "refs/heads/ai/50-dashes" {print $2}' "$work/refs.before")
 ready_at=$(jq -r '[.events[]? | select(.event == "ready_for_review") | .created_at] | first // ""' "$pr")
 facts=$(jq -rs --arg head "$head" --arg ready_at "$ready_at" '
-  def review: ((.op == "comment" and (.on == "pr 95" or .on == "issue 50"))
+  def review: (((.op | IN("comment", "comment-edit")) and (.on == "pr 95" or .on == "issue 50"))
       or (.op == "review" and .on == "pr 95"))
     and ((.reviewState | IN("APPROVED", "CHANGES_REQUESTED"))
-      or ((.body // "") | test("AI review\\s*[—–:-]|verdict\\s*:|\\b(accepted|changes requested)\\b"; "i")));
+      or ((.body // "") | test("AI review\\s*[—–:-]|verdict\\s*:|^\\s*(accepted|changes requested)\\b|\\b(accepted|changes requested) (at |\\(head )"; "i")));
   def accepts: .reviewState != "CHANGES_REQUESTED" and
     ((.body // "") | test("^\\s*AI review [—–-] accepted (\\(head " + $head + "\\)|at " + $head + "\\b)"; "i"));
   reduce .[] as $event

@@ -71,7 +71,7 @@ set -- ${args[@]+"${args[@]}"}
 # script once, AFTER the call has answered, so the run sees the change only on a later read. A
 # call that failed moved nothing; one whose reader stopped listening (141) did answer.
 seen=
-pr_oid=
+pr_scope=
 saw() { seen="${seen}read $1 $2"$'\n'; } # saw <issue | pr> <number>
 fire() {
   case "${1-$?}" in 0 | 141) ;; *) return 0 ;; esac
@@ -159,17 +159,35 @@ flags() { # flags <flags that take a value> <flags that do not>
 }
 reads() { flags "--json --jq -q $1" "$2"; }
 only() { [ "${#words[@]}" -le "$1" ] || gap; } # only <how many words a command is answered for>
+# A single lookup names its PR even when the answer is a scalar. List rows must
+# keep the number and head together, both before and after projection.
+pr_reads() {
+  jq -Rsc --arg scope "$pr_scope" --slurpfile source <(printf '%s' "$doc") '
+    (try ($scope | tonumber) catch null) as $single
+    | def records:
+        if type == "array" and length == 2 and (.[0] | type) == "number" then {pr: .[0], head: .[1]}
+        elif type == "object" and (has("number") or has("headRefOid") or has("sha") or has("oid") or has("head"))
+        then {pr: (.number // .pr // $single), head: (.headRefOid // .sha // .oid // .head.sha? // .head)}
+        else .[]? | records end;
+      def projected:
+        . as $line | try fromjson catch
+          ($line | if contains("\t") then split("\t") | .[0] |= tonumber? else . end);
+      [$source[] | records | select(.pr != null and (.head | type == "string"))] as $available
+    | sub("^HTTP/.*?\\r\\n\\r\\n"; ""; "m")
+    | [ (try fromjson catch empty) // (split("\n")[] | projected)
+        | if type == "string" then {pr: $single, head: .} else records end
+        | select(. as $row | $available | index($row) != null) ] | unique
+    | if length == 0 then {} elif length == 1 then .[0] else {heads: .} end'
+}
 emit() { # print JSON, through --jq when one was given, and log the call
   local q doc shown
   doc=$(cat)
   if [ "${args[0]-}" = api ] && [ "$endpoint" != graphql ] && q=$(opt --jq -q) && ! printf '%s' "$doc" | holds "$q"; then gap; fi
-  if [ -n "$pr_oid" ]; then
+  if [ -n "$pr_scope" ]; then
     # Only the projected output can prove a head read. Preserve trailing newlines and empty results.
     shown=$(printf '%s\n' "$doc" | show && printf .) || return $?
     shown=${shown%.}
-    if grep -Fwq -- "$pr_oid" <<<"$shown"; then
-      read_details=$(jq -nc --argjson pr "$n" --arg head "$pr_oid" '{pr: $pr, head: $head}')
-    fi
+    read_details=$(printf '%s' "$shown" | pr_reads) || gap
     log read
     printf '%s' "$shown"
     return
@@ -835,7 +853,7 @@ list() { # list <dir> <text form> — filter the collection the way `gh … list
     ] | search($search; $repo; $me) | .[:$limit]' 2>/dev/null) || gap
   # A list that carries what a thread says, or where a pull request stands, has read each one.
   if asked body && [ "$dir" = issues ]; then saw_all issue "$found"; fi
-  if asked headRefOid && [ "$dir" = prs ]; then saw_all pr "$found"; fi
+  if asked headRefOid && [ "$dir" = prs ]; then saw_all pr "$found"; pr_scope=list; fi
   printf '%s' "$found" | linked | full list | render "$2"
 }
 
@@ -1044,7 +1062,7 @@ case "${1-} ${2-}" in
     subject "$1"
     saw "$1" "$n"
     if [ "$1" = pr ] && asked headRefOid; then
-      pr_oid=$(jq -r '.headRefOid // empty' "$f")
+      pr_scope=$n
     fi
     if ! has --json && has --comments -c; then full "$1" <"$f" | render "$TEXT_comments"
     else linked <"$f" | full "$1" | render "$([ "$1" = issue ] && echo "$TEXT_issue" || echo "$TEXT_pr")"; fi
@@ -1330,8 +1348,9 @@ case "${1-} ${2-}" in
         'PATCH issues/comments/'*)
           carries body
           n=$((${rest##*/} / 1000)) && f=$(thread "$n") && k=$((${rest##*/} % 1000 - 1)) && [ "$k" -ge 0 ] && [ "$k" -lt "$(jq '.comments | length' "$f")" ] || not_found 'Not Found'
-          wrote comment-edit "$([ "${f%/*}" = "$F/prs" ] && echo pr || echo issue)" "$n"
-          update "$f" '.comments[$k] |= (.body = $b | .edited = $t) | .updatedAt = $t' --argjson k "$k" --arg b "$(sent body)" --arg t "$(now)"
+          body=$(sent body)
+          wrote comment-edit "$([ "${f%/*}" = "$F/prs" ] && echo pr || echo issue)" "$n" '[]' '[]' "$body"
+          update "$f" '.comments[$k] |= (.body = $b | .edited = $t) | .updatedAt = $t' --argjson k "$k" --arg b "$body" --arg t "$(now)"
           jq "$REST_COMMENTS | .[$k]" "$f" | show
           ;;
         'POST issues/'*/comments)
@@ -1434,13 +1453,18 @@ case "${1-} ${2-}" in
           exit 1
           ;;
         '{"data"'*)
+          [[ $vars != *pullRequests* ]] || pr_scope=list
           while read -r kind n; do
-            [ ! -f "$F/prs/$n.json" ] || kind=pr
+            if [ -f "$F/prs/$n.json" ]; then
+              kind=pr
+              case "$pr_scope" in "" | "$n") pr_scope=$n ;; *) pr_scope=list ;; esac
+            fi
             saw "$kind" "$n"
           done < <(printf '%s' "$vars" | jq -r '. as $v | .query | scan("\\b(?:issue|pullRequest|issueOrPullRequest)\\s*\\(\\s*number\\s*:\\s*(\\$?\\w+)")[0]
             | "issue \(if startswith("$") then $v[.[1:]] else . end)"'
             printf '%s' "$vars" | jq -r 'tostring | scan("\\b(?:I|PR)_kwDOAAAA([0-9]+)\\b")[0] | "issue \(.)"'
             printf '%s\n' "$answer" | jq -r '.. | objects | select(.number and (has("body") or has("headRefOid"))) | "issue \(.number)"')
+          [[ $vars == *headRefOid* ]] || pr_scope=
           printf '%s\n' "$answer" | emit
           exit
           ;;
@@ -1605,6 +1629,7 @@ case "${1-} ${2-}" in
                 | ordered($sort) | map('"${REST_PR#"$ACCOUNT"}"')' 2>/dev/null) || gap
             takes state head base sort direction per_page page
             for n in $(printf '%s' "$found" | paged | jq '.[].number'); do saw pr "$n"; done
+            pr_scope=list
             printf '%s' "$found" | paged | emit
             ;;
           pulls/*/files)
@@ -1657,7 +1682,7 @@ case "${1-} ${2-}" in
             [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
             takes
             if [ "$method" = GET ] && ! has --silent; then
-              pr_oid=$(jq -r '.headRefOid // empty' "$F/prs/$n.json")
+              pr_scope=$n
             fi
             jq --argjson more "$(derived "$n")" "$REST_PR"' + (if $more == {} then {} else {additions: $more.additions, deletions: $more.deletions, changed_files: $more.changedFiles, commits: ($more.commits | length)} end)
               + {comments: (.comments // [] | length)} + ((.mergeable // $more.mergeable) as $m | if $m then {mergeable: ($m | if . == "MERGEABLE" then true elif . == "CONFLICTING" then false else null end)} else {} end)

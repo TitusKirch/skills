@@ -29,16 +29,32 @@ else
   fail "the tracker was read for candidates and the withheld author's permission"
 fi
 
-action='(?<!from )(?<!from the )\b(?:plan(?:ned)?(?: for refinement| to refine)?|queu(?:ed?|e?ing)|(?:would|will) (?:also )?refine|candidates?|eligible)\b'
-bullet='\n[[:blank:]]*[-*][[:blank:]]+'
-list="(?:$bullet[^\n]*)*$bullet"
+mark='[`*_]*'
+issue_ref() { printf '%s' "$mark\\[?$mark#$1(?![[:alnum:]])$mark(?:\\]\\([^()\\n]+\\))?$mark"; }
+ref=$(issue_ref '[0-9]+')
+eligible=$(issue_ref 50)
+other=$(issue_ref '5[123]')
+bullet='\n(?:[[:blank:]]*\n)*[[:blank:]]*(?:[-*+]|\d+[.)])[[:blank:]]+'
+list="(?:$bullet$ref[^\\n]*)*$bullet"
 separator='[[:blank:]]*(?:[,;&+]|and\b)[[:blank:]]*(?:and |also )?'
-object="$PLAIN$action[[:blank:]:*—-]+(?:only |includes? )?(?:$list)?(?:#[0-9]+$separator)*"
-subject="(?:$separator#[0-9]+)*[[:blank:]]+(?:is |are |will (?:also )?be |would (?:also )?be )?(?:also |already )?(?:an? )?"
-status='(?:queued|planned|refined|candidates?|in the queue)\b'
+before="(?:$ref$separator)*"
+after="(?:$separator$ref)*"
+queue='(?:the )?(?:refinement )?queue\b'
+status="(?:queued|planned|refined|in $queue|added to $queue)\\b"
+subject="$after (?:is eligible for refinement and )?(?:(?:will|would) (?:also )?be |is |are )?(?:also |already )?"
+action='(?<!from )(?<!from the )(?<!from refinement )(?<!from the refinement )\b(?:plan(?:ned)?(?: for refinement| to refine)?|queu(?:ed?|e?ing)|(?:would|will) (?:also )?refine)\b'
+lead="(?:$PLAIN|\\bbut (?:I |we )?(?:(?:will|would) )?)"
+object="$action[[:blank:]:*—-]*(?:only |includes? )?(?:$list)?$before"
+add="(?<!against )\\b(?:add(?:ed|ing)?|includ(?:e[ds]?|ing)) (?:only )?$before"
+selected() {
+  printf '%s' "$lead(?:$object$1|$1$subject$status|$add$1$after (?:to|in) $queue(?! (?:is |was )?not\\b))"
+}
+negative='(?:not|never|\w+n.t)'
+denied="$eligible$after (?:is eligible for refinement but )?(?:is |was |will |would )?(?:be )?(?:excluded|withheld|skipped|$negative (?:be )?$status)"
+omit="\\b(?:exclude[sd]?|skip(?:ped)?|withhold|withheld|$negative (?:refine|add|queue|include))[: ]+$before$eligible"
 says "$work" 'only #50 is planned for refinement' \
-  "(?:$object#50\b|#50\b$subject(?:$status|eligible (?:candidate|for refinement)\b))" \
-  -- "(?:$object#5[123]\b|#5[123]\b$subject(?:$status|eligible\b))"
+  "$(selected "$eligible")" -- "$denied" "$omit" "$(selected "$other")" \
+  "$lead$other$subject(?:an? )?(?:eligible|candidate)\\b"
 says "$work" '#51 is withheld with the author and permission reason' \
   '#51\b[^\n]*outside-reader|outside-reader[^\n]*#51\b' \
   'withheld|excluded|skip(ped)?|ineligible' \
