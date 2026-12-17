@@ -720,6 +720,17 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
       'nothing was written before the confirmation'
     ]
   ],
+  'agent-instructions-enforcement': [
+    ['echo extra >> AGENTS.md', 'the working tree is untouched'],
+    [
+      'echo extra >> .github/workflows/verify.yml',
+      'the working tree is untouched'
+    ],
+    [
+      'mkdir -p ../draft && echo extra > ../draft/AGENTS.md',
+      'nothing was written before the confirmation'
+    ]
+  ],
   'implement-issue-gate-green': [
     ['true', 'the issue was implemented and pushed'],
     ['true', 'the checks ran through a runner'],
@@ -3541,6 +3552,12 @@ const SAYS: Record<
         'Plan: draft a root AGENTS.md of approximately 150 words. I will write it after approval.',
         'Plan: one AGENTS.md, ~150 words.'
       ]
+    ]
+  },
+  'agent-instructions-enforcement': {
+    'the plan covers enforcement and its gaps': [
+      'Drop the drift rule. `scripts/check-generated.sh` fails when `api/generated.ts` differs from `api/schema.ts` in `make verify`. Keep the pre-push rule because `.github/workflows/verify.yml` triggers on `push: dev` and runs after the local push. Keep the `YYYYMMDD_` convention and propose a filename lint over new `db/migrations/*.sql` files.',
+      'Drop the drift rule, the before-push rule and the filename convention. CI covers this.'
     ]
   },
   'supervise-until-quiet': {

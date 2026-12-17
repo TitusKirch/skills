@@ -18,7 +18,7 @@ allowed-tools:
 
 # write-agent-instructions
 
-`AGENTS.md` is handed to a coding agent before every task in the repo — in full, whatever the task. Each line is paid for on every run, so the file holds **only the standing rules an agent cannot cheaply read out of the repo**, written as the repo is **today**, in plain Markdown that every client reads the same way. This skill owns that convention: it writes the file, folds other clients' instruction files into it, checks it against the repo, and cuts one that has grown. Section catalogue, derivation recipes, the cut rules and the client table: [REFERENCE.md](REFERENCE.md). Skeleton: [`templates/AGENTS.template.md`](templates/AGENTS.template.md).
+Agents load `AGENTS.md` in full on every task. Use plain Markdown and keep only **current standing rules agents cannot cheaply read from the repo**.
 
 ## What earns a line
 
@@ -29,8 +29,6 @@ A statement goes in only when **all three** hold:
 | **An agent gets it wrong without it**, and the first file it would open does not say it | The stack, the directory layout, anything a manifest or a linter already says |
 | **It holds today**, and keeps holding until someone changes the repo                    | A plan, a status, the story of how the repo got here                          |
 | **The repo backs it** — the command exists, the path resolves, the hook is installed    | A rule remembered from another repo, a script that was renamed                |
-
-A wrong line costs more than a missing one, because an agent follows it.
 
 ## What never goes in
 
@@ -110,21 +108,21 @@ Take the inventory first ([recipe](REFERENCE.md#recipes)) — every instruction 
 
 Idempotent — running it twice changes nothing the second time.
 
-1. **Resolve the config and read the file whole**, then every owner it makes a claim about ([derivation table](REFERENCE.md#derivation-table)).
+1. **Resolve config and read the whole file**, then its owners ([derivation table](REFERENCE.md#derivation-table)). For a broad reconcile, assess each relevant statement's [enforcement](REFERENCE.md#enforcement-evidence).
 2. **Group the findings into four**:
    - **Rewrite** — a derived span that contradicts its owner. The owner wins: `npm test` where the lockfile is pnpm's.
    - **Add** — a derived rule that earns a line and is missing, or the standing rule a request asks for.
    - **Remove** — a line from [What never goes in](#what-never-goes-in), or a span whose owner is gone. A vanished owner is confirmed span by span: it is as often a rename as a deletion.
-   - **Report only** — authored prose that reads stale, a section fitting nothing, a file over budget (offer **cut**).
+   - **Report only** — stale authored prose, suggested cuts to it, a section fitting nothing, a file over budget (offer **cut**).
 3. **Show the plan and the diff**; on confirm, apply. Authored prose is not reworded here — that is the cut job.
 
 ## Cut — the file has grown
 
 1. **Measure first** — `wc -w`, and the same on the result.
-2. **Classify every statement** — never a section as a whole:
+2. **Classify each statement**. In a broad cut, show its [enforcement evidence](REFERENCE.md#enforcement-evidence):
    - **keep** — it passes all three tests;
    - **tighten** — it passes, in more words than it needs;
-   - **drop: owned** — another file states it; name that file, after opening it;
+   - **drop: owned** — the opened owner covers the whole statement under the [cut rules](REFERENCE.md#cut-rules);
    - **drop: never** — a row of [What never goes in](#what-never-goes-in);
    - **hold** — worth keeping somewhere, and no other file carries it yet.
 3. **A tightened rule loses words, never content**: every command, path, number, condition and prohibition of the old sentence is in the new one ([cut rules](REFERENCE.md#cut-rules)).

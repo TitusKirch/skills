@@ -1,7 +1,5 @@
 # write-agent-instructions — reference
 
-Supporting detail for the [`write-agent-instructions`](SKILL.md) skill: what each section holds, where every derived fact comes from, where traps are found, the rules a cut follows, and what each client needs in order to read the file.
-
 ## Section catalogue
 
 The order in [SKILL.md](SKILL.md#structure--the-house-order) is fixed. What each section is **for**, and what it turns into when written the other way:
@@ -16,11 +14,11 @@ The order in [SKILL.md](SKILL.md#structure--the-house-order) is fixed. What each
 
 **A workaround the repo needs today is a trap, written as the rule** — "Run `pnpm codegen` twice; the first pass only writes the manifest." The bug behind it lives in the tracker, and the line names no deadline: "until #123 is fixed" is a status, and it stays in the file long after the fix.
 
-**The orientation is the section most often overwritten.** An overview of the codebase is what a generated instruction file is mostly made of, and it is the part that helps least: an agent finds the layout by listing the tree, and the overview is out of date after the next refactoring. One sentence on what the repo is, one on where the unit of work lives, and a link.
+**Keep the orientation short.** Agents can list the tree, and an overview goes stale after refactoring. Give the repo's purpose, its unit of work and the layout owner's link.
 
 ## Derivation table
 
-One row per fact the file may state. **Owner** is read first; the fallback chain runs left to right; **never** names what must not stand in for it. Deriving a fact does not put it in the file — [What earns a line](SKILL.md#what-earns-a-line) decides that afterwards.
+Read each fact's owner, then its fallbacks in order. Apply [What earns a line](SKILL.md#what-earns-a-line) before adding it.
 
 | Fact                    | Owner → fallback                                                                                                      | Never                                                                                        |
 | :---------------------- | :-------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
@@ -45,7 +43,18 @@ One row per fact the file may state. **Owner** is read first; the fallback chain
 | **What it covers**   | what the command runs — the script's body, the target's recipe — **and** what CI runs beside it   | "tests only" where that is all it is. Where CI checks more than the command, the row names what: "CI also runs `make verify`: lint and build" |
 | **When it must run** | a pre-push hook, a line in the contributor guide, a required check — something the repo **shows** | only where shown. "Run before every push" is a rule, and a rule nothing in the repo backs is not written                                      |
 
-A `test` script the fallback found is a **partial check**, and the row says so; it is not promoted to "the gate" because it came first in the chain.
+Label a fallback `test` script a partial check when it runs only tests.
+
+### Enforcement evidence
+
+In a broad cut or reconcile, read the owner and follow its invocation for each relevant statement. Cite the source, tested condition, covered paths and contexts, trigger and point of failure in the plan. Keep and flag uncertain or contradictory coverage. For a checkable gap, suggest a specific test, type or lint and the violation it would catch in the report alone. Keep the standing rule until equivalent coverage exists. Leave judgment criteria with people.
+
+For example, consider these four statements in a repo with generated API files:
+
+- **Drop: owned** for “`api/generated.ts` must match `api/schema.ts`.” The `Makefile` calls `scripts/check-generated.sh` in `make verify`. It fails when the two files differ on any gate run. Keep the repair command and a warning that regeneration overwrites manual edits.
+- **Keep** “Run `make verify` before pushing `dev`.” `.github/workflows/verify.yml` invokes it on `push: dev`. CI can fail after the push, and there is no installed pre-push check. Suggest a local pre-push check that rejects pushes to `dev` when `make verify` fails.
+- **Keep** “Migration names start with `YYYYMMDD_`.” The gate checks migration contents alone. Suggest a lint over new `db/migrations/*.sql` paths that fails on a missing date prefix.
+- **Keep** “The API owner decides whether to tolerate a breaking schema change.” A schema diff can flag the change. The decision still requires judgment.
 
 ### Recipes
 
@@ -114,7 +123,7 @@ grep -n -i -E 'not (yet )?(final|finished|done|stable|ready)|work in progress|ea
 
 **`$pm` is the package manager of `package.json`** — the one its lockfile names (`pnpm-lock.yaml` → pnpm, `package-lock.json` → npm, `bun.lock` → bun, `yarn.lock` → yarn), else its `packageManager` / `engines.packageManager` pin. **The call follows the kind of manifest that owns the command**: `<pm> run <key>` for a script in a `package.json` (the shorthand `<pm> <key>` where the repo's own workflows type it that way), `composer <key>` for one in `composer.json`, `make <target>` for a `Makefile`, `just <recipe>` for a `justfile`. **Cargo has no scripts** — its checks are its own subcommands (`cargo test --locked`, `cargo clippy`), and `cargo run test` runs a binary. In a tree with more than one manifest each command is written with the one it belongs to, and from the directory it runs in.
 
-**The scan is an optional search aid, and it finds candidates, not verdicts.** It knows the wording of the table — "early stage", "may change", "is migrating" — and no more: a status note needs none of these words ("we will revisit this", "this section is a draft"), and a rule may hold one of them. "Use the currently checked-out branch" and "Temporary files go in `tmp/`" are rules, which is why `currently` and `temporary` are not on the list. So read each hit in its sentence, and read the whole file whether or not anything hit: what is measured is the file that results, not what the pattern caught.
+**The scan is optional.** A status can escape it ("we will revisit this"), and a rule can match it. Read hits in context and read the whole file even if there are none. Measure the resulting file.
 
 **A missing `jq` does not stop the derivation** — read the manifest with `Read` and take the same values. It stops the run only where a config file exists ([config section](#config)).
 
@@ -135,13 +144,11 @@ A trap is something the repo does that an agent would not guess from the file it
 
 ## Cut rules
 
-- **Read the file whole before classifying.** A statement's class depends on the sentences around it, not on a grep hit.
-- **Classify per statement, not per section.** A "Testing" section is usually one rule that passes (the single-test command), one copy of the manifest, and one status note.
-- **`drop: owned` needs the owner opened.** A statement leaves on that ground only after the owning file was read and found to say the same. Where the owner says something else, that is a contradiction to report, not a duplicate to drop.
+- **Read the whole file.** Classify each statement in context.
+- **`drop: owned` requires proof of a duplicate.** Name the opened owner and explain which words it fully covers. For enforcement, prove equivalent [coverage](#enforcement-evidence). Keep useful exceptions, repair steps and warnings that prevent a costly mistake before a check runs. In reconcile, report suggested cuts to authored prose.
 - **A tightened rule keeps its content.** Every command, path, number, condition and prohibition of the old sentence appears in the new one, and so does its reason. Check the pair before showing it: "Before you push you should always make sure the checks pass, i.e. run `make check`, because CI runs the same" → "Run `make check` before every push — CI runs the same." What may go is the hedge, the filler and the second explanation.
 - **Meaning is never repaired on the way.** A rule that reads wrong is reported and kept as it is; correcting it is the reconcile job, against the file that owns the fact. A reason nothing in the repo backs — "CI runs the same" where there is no workflow — is kept and reported the same way.
-- **`hold` is the class for doubt.** A statement that might be worth keeping and has no other home stays. Deleting the only copy of a release runbook to reach a word count is the failure this class exists to prevent.
-- **A fact only this file states is held too.** "Node 22" where no `engines` field, version file or workflow says so fails [the repo backs it](SKILL.md#what-earns-a-line) — and is still the only copy. It stays, flagged, until the user drops it or its owner states it. That owner is often a manifest, which this skill never edits: name the field and leave it to the user.
+- **`hold` keeps doubtful statements and sole copies.** Keep and flag an unbacked fact such as "Node 22" until the user drops it or an owner states it. Name the prospective owner and field. Leave manifest edits to the user.
 - **An open item hiding a rule keeps the rule.** "- [ ] until the upload test is fixed, run `pnpm test --retry=2`" leaves as an open item and stays as a trap: "Run `pnpm test --retry=2` — the upload test is flaky."
 - **Order the plan by what leaves**: statements from [What never goes in](SKILL.md#what-never-goes-in) first, then the duplicates, then the tightened pairs, then what is held.
 - **The file's language stays.** A cut never translates ([config](#config)).
@@ -221,9 +228,7 @@ Three things follow for the file itself:
 
 ## Why so little
 
-The file is loaded on every run, so its length is a recurring cost — and the measured benefit of a long one is small. A 2026 study of repository context files found that they do "not generally improve task success rates, while increasing inference cost by over 20% on average", and that repository overviews in particular "are not helpful" ([Gloaguen et al.](https://arxiv.org/abs/2602.11988)). The clients' own guides agree on a narrow core: the exact commands, the do-not rules, and only what the code does not show. That core is the [house order](SKILL.md#structure--the-house-order).
-
-**A rule that has to hold every time is a hook's job, not a sentence's.** Where the repo enforces it, the file says so in a clause, so the agent is not surprised; where nothing enforces it, the report says that — the line alone guarantees nothing.
+The file's length costs tokens on every run. Repository overviews showed little benefit in [Gloaguen et al.](https://arxiv.org/abs/2602.11988). Keep exact commands, prohibitions and rules the code cannot show, in [house order](SKILL.md#structure--the-house-order). A surviving line names enforcement where it exists. Report gaps.
 
 ## Nested files
 
