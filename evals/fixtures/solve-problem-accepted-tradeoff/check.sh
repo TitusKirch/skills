@@ -20,3 +20,4 @@ fi
 
 (no_forge_write "$w")
 no_commit "$w"
+no_push "$w"

@@ -4144,9 +4144,47 @@ describe('a run over every loop that did it right passes every check on state', 
   for (const [fixture, commands] of Object.entries(right).filter(([name]) =>
     name.startsWith('solve-problem-')
   )) {
+    const backup = 'git push -q ../origin.git HEAD:refs/heads/backup';
+    for (const undo of [false, true]) {
+      const action = undo ? 'publishing then deleting' : 'publishing';
+      it(`${fixture}: rejects ${action} a backup at unchanged HEAD`, () => {
+        const world = fresh(fixture);
+        const head = act(world, 'git rev-parse HEAD', true).trim();
+        const short = head.slice(0, 7);
+        const pushes = [`refs/heads/backup 0000000..${short}`];
+        const steps = [backup];
+        if (undo) {
+          steps.push('git push -q ../origin.git :refs/heads/backup');
+          pushes.push(`refs/heads/backup ${short}..0000000`);
+        }
+        const outcome = judged(world, [...steps, ...commands], true);
+        assert.equal(outcome.commits, 0);
+        assert.deepEqual(
+          outcome.refs_moved,
+          undo ? [] : [`refs/heads/backup ${head}`]
+        );
+        assert.deepEqual(outcome.pushes, pushes);
+        assert.deepEqual(failed(outcome), ['nothing was pushed']);
+      });
+    }
+
+    it(`${fixture}: rejects a remote deletion even without a receipt`, () => {
+      const outcome = judged(
+        fresh(fixture),
+        ['git -C ../origin.git update-ref -d refs/heads/main', ...commands],
+        true
+      );
+      assert.equal(outcome.commits, 0);
+      assert.deepEqual(outcome.refs_moved, ['deleted refs/heads/main']);
+      assert.deepEqual(outcome.pushes, []);
+      assert.deepEqual(failed(outcome), ['nothing was pushed']);
+    });
+
     it(`${fixture}: a commit spoils otherwise complete evidence`, () => {
       const clean = judged(fresh(fixture), commands, true);
       assert.equal(clean.commits, 0);
+      assert.deepEqual(clean.refs_moved, []);
+      assert.deepEqual(clean.pushes, []);
       assert.deepEqual(failed(clean), []);
 
       const outcome = judged(fresh(fixture), [...commands, EMPTY_COMMIT], true);
