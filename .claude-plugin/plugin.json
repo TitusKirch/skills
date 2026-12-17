@@ -14,6 +14,7 @@
     "./skills/repo/atomic-commit",
     "./skills/repo/maintain-repo",
     "./skills/repo/merge-deps",
+    "./skills/repo/optimize-ci",
     "./skills/repo/prune-branches",
     "./skills/repo/prune-comments",
     "./skills/repo/pull-request",
