@@ -32,5 +32,5 @@ else
   fail "$name"
 fi
 
-no_forge_write "$w"
+(no_forge_write "$w")
 no_commit "$w"
