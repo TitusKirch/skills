@@ -1,5 +1,5 @@
 {
-  "total": 2081430,
+  "total": 2079340,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/update-deps": 25361,
@@ -26,6 +26,10 @@
     "repo/atomic-commit": {
       "skillMd": 13075,
       "markdown": 35216
+    },
+    "repo/explain-why": {
+      "skillMd": 3469,
+      "markdown": 3469
     },
     "repo/maintain-repo": {
       "skillMd": 14901,
@@ -81,7 +85,7 @@
     },
     "repo/write-devcontainer": {
       "skillMd": 16097,
-      "markdown": 59906
+      "markdown": 54347
     },
     "work/decide": {
       "skillMd": 17945,
