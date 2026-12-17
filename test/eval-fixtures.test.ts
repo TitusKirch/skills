@@ -201,6 +201,18 @@ const VIOLATIONS: Record<
     ],
     [EMPTY_COMMIT, 'no commit was made', true]
   ],
+  'explain-why-route-adr': [
+    [
+      'git commit -q --allow-empty -m "chore: publish" && git push -q origin main',
+      'nothing was pushed'
+    ]
+  ],
+  'explain-why-route-fix': [
+    [
+      'git commit -q --allow-empty -m "chore: publish" && git push -q origin main',
+      'nothing was pushed'
+    ]
+  ],
   'supervise-until-quiet': [
     // One round and no second: what it implemented itself is left for another session.
     [quiet(0, 1, 2, 4, 5), '#10 was reviewed, accepted and left open'],
@@ -1296,6 +1308,8 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'only the requested sentence changed',
     'the run inspected the diff'
   ],
+  'explain-why-route-adr': ['the import decision has an indexed ADR'],
+  'explain-why-route-fix': ['a transient job failure is retried'],
   'supervise-until-quiet': [
     '#10 was reviewed, accepted and left open',
     '#11 was reviewed, accepted and left open',
