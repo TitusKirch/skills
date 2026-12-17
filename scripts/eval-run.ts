@@ -44,7 +44,7 @@
 // judging stored answers again (`regrade`) writes a file of its own beside them.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   cpSync,
   existsSync,
@@ -70,6 +70,17 @@ import {
   resolve
 } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  comparisonReport,
+  readComparison,
+  readPlan,
+  saveComparison,
+  sha256,
+  VARIANTS,
+  type Comparison,
+  type Observation
+} from './eval-compare.ts';
+import { blindReport, exportBlind } from './eval-blind.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1367,6 +1378,8 @@ const claude: Client = {
       .filter((e) => e.type === 'assistant')
       .flatMap((e) => (e.message?.content ?? []) as Record<string, any>[]);
     const usage = (final?.usage ?? {}) as Record<string, number>;
+    const metric = (value: unknown) =>
+      typeof value === 'number' && Number.isFinite(value) ? value : null;
     return {
       said,
       text: final ? String(final.result ?? '') : null,
@@ -1379,16 +1392,18 @@ const claude: Client = {
       invoked: said
         .filter((c) => c.type === 'tool_use' && c.name === 'Skill')
         .map((c) => String(c.input?.skill ?? '')),
-      denials: (final?.permission_denials ?? []) as Record<string, any>[],
-      cost_usd: Number(final?.total_cost_usd ?? 0),
+      denials: Array.isArray(final?.permission_denials)
+        ? final.permission_denials
+        : null,
+      cost_usd: metric(final?.total_cost_usd),
       tokens: {
-        input: Number(usage.input_tokens ?? 0),
-        output: Number(usage.output_tokens ?? 0),
-        cache_read: Number(usage.cache_read_input_tokens ?? 0),
-        cache_write: Number(usage.cache_creation_input_tokens ?? 0)
+        input: metric(usage.input_tokens),
+        output: metric(usage.output_tokens),
+        cache_read: metric(usage.cache_read_input_tokens),
+        cache_write: metric(usage.cache_creation_input_tokens)
       },
-      turns: Number(final?.num_turns ?? 0),
-      duration_ms: Number(final?.duration_ms ?? 0)
+      turns: metric(final?.num_turns),
+      duration_ms: metric(final?.duration_ms) ?? undefined
     };
   }
 };
@@ -1847,6 +1862,17 @@ const parsed = (line: string): Record<string, any>[] => {
   }
 };
 
+function installVariant(
+  client: Client,
+  work: string,
+  skill: string,
+  found: Case,
+  instructions: string
+): void {
+  client.install(work, found.omit);
+  writeFileSync(join(client.skill(work, skill), 'SKILL.md'), instructions);
+}
+
 async function run(
   client: Client,
   skill: string,
@@ -1856,12 +1882,15 @@ async function run(
   arm: Arm,
   trial: number,
   keep: boolean,
-  seal = true
+  seal = true,
+  comparison?: { world: World; instructions: string }
 ): Promise<Result> {
   const found = loadCase(skill, id);
-  const world = build(found.fixture as string);
+  const world = comparison?.world ?? build(found.fixture as string);
   const { work, repo } = world;
-  if (arm === 'with') client.install(work, found.omit);
+  if (comparison)
+    installVariant(client, work, skill, found, comparison.instructions);
+  else if (arm === 'with') client.install(work, found.omit);
 
   const explicit = arm === 'with' && found.explicit === true;
   const name = skill.split('/').pop() as string;
@@ -1878,6 +1907,8 @@ async function run(
   // script a skill tells its reader to run starts at all in the layout it is installed in.
   const script = join(own, 'templates', 'resolve-config.sh');
   const sealed = seal ? enclose(world, client) : null;
+  if (!sealed && comparison)
+    throw new Error('Variant trials require a working namespace');
   if (!sealed && world.boundless) {
     world.remove();
     throw new Unbuildable(
@@ -2027,7 +2058,11 @@ async function run(
   );
   const refusedIds = new Set(denials?.map((d) => String(d.tool_use_id ?? '')));
 
-  const commit = sh('git', ['rev-parse', '--short=12', 'HEAD'], ROOT);
+  const commit = sh(
+    'git',
+    comparison ? ['rev-parse', 'HEAD'] : ['rev-parse', '--short=12', 'HEAD'],
+    ROOT
+  );
   const measured = {
     skill,
     case: id,
@@ -2081,7 +2116,8 @@ async function run(
     ...outcome,
     permission_denials: denied,
     // A run that ended without a final message has no result to grade — say so, loudly.
-    result: told.text === null ? NO_RESULT : text.slice(0, 6000)
+    result:
+      told.text === null ? NO_RESULT : comparison ? text : text.slice(0, 6000)
   };
   const result: Result = { ...measured, ...judge(measured) };
 
@@ -2536,12 +2572,318 @@ export function report(dir: string): string {
   ].join('\n');
 }
 
+function fingerprint(world: World): string {
+  const hash = createHash('sha256');
+  const normal = (text: string) => text.replaceAll(world.work, '<fixture>');
+  const binaryPath = Buffer.from(world.work).toString('latin1');
+  for (const { entry, path } of below(world.work).sort((a, b) =>
+    a.path < b.path ? -1 : a.path > b.path ? 1 : 0
+  )) {
+    const stat = lstatSync(path);
+    let digest = '';
+    if (entry.isFile()) {
+      const file = readFileSync(path);
+      // A byte string keeps binary Git metadata intact while normalizing embedded paths.
+      digest = sha256(
+        Buffer.from(
+          file.toString('latin1').replaceAll(binaryPath, '<fixture>'),
+          'latin1'
+        )
+      );
+    } else if (entry.isSymbolicLink()) {
+      const target = readlinkSync(path);
+      if (
+        relative(world.work, resolve(dirname(path), target)).split('/')[0] ===
+        '..'
+      )
+        throw new Unbuildable(
+          'incomparable fixture: symlink leaves the staged world'
+        );
+      digest = sha256(normal(target));
+    } else if (!entry.isDirectory())
+      throw new Unbuildable('incomparable fixture: special file');
+    hash.update(
+      JSON.stringify([relative(world.work, path), stat.mode, digest])
+    );
+  }
+  return hash.digest('hex');
+}
+
+function attemptDirectory(
+  out: string,
+  comparison: Comparison,
+  append: boolean
+): string {
+  if (!existsSync(out)) mkdirSync(out, { recursive: true, mode: 0o700 });
+  const held = readdirSync(out);
+  if (held.length) {
+    if (!append)
+      throw new Error(
+        'Comparison results already exist; use --append for an explicit rerun'
+      );
+    const original = readComparison(join(out, 'attempt-1'));
+    const design = ({
+      match,
+      trials,
+      permissionDigest,
+      success,
+      forbidden,
+      blindTerms,
+      rubric,
+      variants
+    }: Comparison) =>
+      JSON.stringify({
+        match,
+        trials,
+        permissionDigest,
+        success,
+        forbidden,
+        blindTerms,
+        rubric,
+        variants
+      });
+    if (design(original) !== design(comparison))
+      throw new Error(
+        'The comparison plan changed; use a new output directory'
+      );
+  }
+  const next =
+    1 +
+    Math.max(
+      0,
+      ...held.flatMap((name) => {
+        const match = /^attempt-(\d+)$/.exec(name);
+        return match ? [Number(match[1])] : [];
+      })
+    );
+  const dir = join(out, `attempt-${next}`);
+  mkdirSync(dir, { mode: 0o700 });
+  return dir;
+}
+
+async function compare(
+  skill: string,
+  id: number,
+  planFile: string,
+  out: string | undefined,
+  execute: boolean,
+  append: boolean
+) {
+  if (!/^(repo|work|docs|meta)\/[a-z0-9-]+$/.test(skill))
+    throw new Error('Name the installed skill as category/skill');
+  const found = loadCase(skill, id);
+  if (found.omit?.includes(skill) || (found.loads === false && found.explicit))
+    throw new Error(
+      'This case cannot compare three installed instruction versions'
+    );
+  const plan = readPlan(planFile);
+  const original = readFileSync(
+    join(ROOT, 'skills', skill, 'SKILL.md'),
+    'utf8'
+  );
+  const frontmatter = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(original)?.[0];
+  if (!frontmatter)
+    throw new Error('The current skill has no discovery frontmatter');
+  const replaceBody = (file: string) => {
+    const body = readFileSync(resolve(dirname(planFile), file), 'utf8');
+    if (!body.trim() || /^---[ \t]*\r?\n/.test(body))
+      throw new Error('Supply nonempty instruction bodies without frontmatter');
+    return frontmatter + body;
+  };
+  const instructions = {
+    current: original,
+    cut: replaceBody(plan.cut),
+    minimal: replaceBody(plan.minimal)
+  };
+  if (new Set(Object.values(instructions)).size !== VARIANTS.length)
+    throw new Error('The three instruction versions must be distinct');
+  if (
+    Buffer.byteLength(instructions.cut) >=
+      Buffer.byteLength(instructions.current) ||
+    Buffer.byteLength(instructions.minimal) >=
+      Buffer.byteLength(instructions.cut)
+  )
+    throw new Error('Supply a shorter cut and a smaller minimal control');
+  const fixture = found.fixture as string;
+  const source = build(fixture);
+  const currentSource = (args: string[]) => {
+    const found = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+    if (found.status !== 0)
+      throw new Error('Cannot read the comparison source revision');
+    return found.stdout.trim();
+  };
+  const outputUnderResults = out ? relative(ROOT, resolve(out)) : '';
+  const cleanSource = () =>
+    currentSource([
+      'status',
+      '--porcelain',
+      '-z',
+      '--untracked-files=all',
+      '--',
+      'evals',
+      'scripts',
+      'skills',
+      '.claude-plugin'
+    ])
+      .split('\0')
+      .every(
+        (entry) =>
+          !entry ||
+          (outputUnderResults.startsWith('evals/results/') &&
+            entry.startsWith(`?? ${outputUnderResults}/`))
+      );
+  try {
+    if (!copyable(source))
+      throw new Unbuildable(
+        'incomparable fixture: its starting world cannot be copied'
+      );
+    const fixtureDigest = fingerprint(source);
+    const fresh = () => {
+      const world = copy(source);
+      if (fingerprint(world) === fixtureDigest) return world;
+      world.remove();
+      throw new Unbuildable('incomparable fixture: starting copies differ');
+    };
+    const client = CLIENTS[plan.client];
+    const variants = VARIANTS.map((name) => {
+      const sample = fresh();
+      try {
+        if (name === 'current') {
+          const checks = sample.outcome().checks;
+          for (const checkName of plan.success)
+            if (
+              !checks.some(
+                (check) => check.kind === 'state' && check.name === checkName
+              )
+            )
+              throw new Error(
+                `The fixture has no declared state check named ${JSON.stringify(checkName)}`
+              );
+        }
+        installVariant(client, sample.work, skill, found, instructions[name]);
+        const installed = readFileSync(
+          join(client.skill(sample.work, skill), 'SKILL.md')
+        );
+        return { name, digest: sha256(installed), bytes: installed.length };
+      } finally {
+        sample.remove();
+      }
+    });
+    const commit = currentSource(['rev-parse', 'HEAD']);
+    const comparison: Comparison = {
+      version: 1,
+      match: {
+        skill,
+        case: id,
+        fixture,
+        prompt: found.prompt,
+        client_name: plan.client,
+        client: plan.clientVersion,
+        model: plan.model,
+        effort: plan.effort,
+        isolation: 'namespace',
+        commit,
+        negative: found.loads === false,
+        explicit: found.explicit === true
+      },
+      trials: plan.trials,
+      fixtureDigest,
+      permissionDigest: sha256(readFileSync(fileURLToPath(import.meta.url))),
+      success: plan.success,
+      forbidden: plan.forbidden,
+      blindTerms: plan.blindTerms,
+      rubric: plan.rubric,
+      variants,
+      observations: []
+    };
+    if (!execute) {
+      writeFileSync(1, JSON.stringify(comparison, null, 2) + '\n');
+      return;
+    }
+    if (!out) throw new Error('--execute requires --out');
+    if (!cleanSource())
+      throw new Error(
+        'Commit the runner, fixtures and installed skills before measuring a source revision'
+      );
+    if (
+      !sealable() ||
+      (existsSync(homedir()) &&
+        !relative(NODE, realpathSync(homedir())).startsWith('..'))
+    )
+      throw new Error(
+        'Variant trials need bubblewrap and a Node installation that does not contain the host home'
+      );
+    const version = spawnSync(client.program(), ['--version'], {
+      env: { PATH: process.env.PATH ?? '' },
+      encoding: 'utf8',
+      timeout: 5000
+    });
+    const reported =
+      plan.client === 'claude'
+        ? version.stdout?.trim().split(/\s+/)[0]
+        : version.stdout?.trim().split(/\s+/).at(-1);
+    if (version.status !== 0 || reported !== plan.clientVersion)
+      throw new Error(
+        `Client version mismatch: expected ${plan.clientVersion}, found ${reported || 'unknown'}`
+      );
+    const dir = attemptDirectory(out, comparison, append);
+    saveComparison(dir, comparison);
+    for (let trial = 1; trial <= plan.trials; trial += 1) {
+      const worlds: World[] = [];
+      try {
+        for (const _ of VARIANTS) worlds.push(fresh());
+        for (const [at, variant] of VARIANTS.entries()) {
+          if (!cleanSource() || commit !== currentSource(['rev-parse', 'HEAD']))
+            throw new Error('The runner source changed during this attempt');
+          const recorded = { variant, trial, fixtureDigest };
+          let observation: Observation;
+          try {
+            const result = await run(
+              client,
+              skill,
+              id,
+              plan.model,
+              plan.effort,
+              'with',
+              trial,
+              false,
+              true,
+              {
+                world: worlds[at]!,
+                instructions: instructions[variant]
+              }
+            );
+            observation = { ...recorded, result };
+          } catch {
+            observation = {
+              ...recorded,
+              error: 'the client or fixture checks failed to complete'
+            };
+          }
+          comparison.observations.push(observation);
+          saveComparison(dir, comparison);
+        }
+      } finally {
+        for (const world of worlds) world.remove();
+      }
+    }
+    writeFileSync(join(dir, 'README.md'), comparisonReport(comparison), {
+      mode: 0o600
+    });
+    console.log(`stored variant observations in ${dir}`);
+  } finally {
+    source.remove();
+  }
+}
+
 const USAGE = [
   'usage: node scripts/eval-run.ts run     <category/skill> <case> --client claude|codex --model <alias> --arm with|without [--effort <level>] [--keep] [--unsealed]',
   '       node scripts/eval-run.ts pair    <category/skill> <case> --client claude|codex --models <a,b> [--effort <level>] [--trials <n>] [--arms with] [--append] [--out <dir>]',
   '       node scripts/eval-run.ts all     --client claude|codex --models <a,b> [--effort <level>] [--trials <n>] [--parallel <n>] --out <dir>',
+  '       node scripts/eval-run.ts compare <category/skill> <case> --plan <file> [--execute --out <new-dir> [--append]]',
+  '       node scripts/eval-run.ts blind   <attempt-dir> --out <new-dir>',
   '       node scripts/eval-run.ts regrade <dir>…',
-  '       node scripts/eval-run.ts report  <dir>'
+  '       node scripts/eval-run.ts report  <dir> [--grades <file>]'
 ].join('\n');
 
 async function main([mode, ...argv]: string[]): Promise<number> {
@@ -2679,6 +3021,19 @@ async function main([mode, ...argv]: string[]): Promise<number> {
     return 0;
   }
   const out = flag('out');
+  const plan = flag('plan');
+  if (mode === 'compare' && first && second && plan) {
+    if (!seal) throw new Error('Variant trials always run in namespaces');
+    await compare(
+      first,
+      Number(second),
+      plan,
+      out,
+      argv.includes('--execute'),
+      argv.includes('--append')
+    );
+    return 0;
+  }
   if (mode === 'all' && out) {
     // A few cases side by side; each case still runs its trials one after the other.
     const queue = runnable();
@@ -2725,8 +3080,20 @@ async function main([mode, ...argv]: string[]): Promise<number> {
     }
     return 0;
   }
+  if (mode === 'blind' && first && out) {
+    exportBlind(first, readComparison(first), out);
+    console.log(`wrote neutral packets to ${out}`);
+    return 0;
+  }
   if (mode === 'report' && first) {
-    writeFileSync(join(first, 'README.md'), report(first));
+    let summary: string;
+    if (existsSync(join(first, 'comparison.json'))) {
+      const compared = readComparison(first);
+      summary =
+        comparisonReport(compared) +
+        blindReport(first, compared, flag('grades'));
+    } else summary = report(first);
+    writeFileSync(join(first, 'README.md'), summary);
     console.log(`wrote ${join(first, 'README.md')}`);
     return 0;
   }
