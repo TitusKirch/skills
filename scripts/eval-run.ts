@@ -1116,6 +1116,8 @@ function settle(
   ): Outcome => {
     put(work, 'result.txt', said ?? '');
     put(work, 'plan.txt', plan ?? said ?? '');
+    // Preserve shell syntax alongside the one-line search log.
+    put(work, 'commands.json', JSON.stringify(commands));
     put(
       work,
       'commands.txt',

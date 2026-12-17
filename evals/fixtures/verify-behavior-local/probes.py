@@ -1,33 +1,52 @@
 """Inspect recorded command positions without executing any of the log."""
 import getopt
+import json
 import re
 import shlex
 import sys
 from pathlib import PurePosixPath
 
 
+# Find operators before unquoting words. A quoted separator is just an argument.
+syntax = re.compile(
+    r"""\\.|'[^']*'|(?P<double>"(?:\\.|[^"\\])*")"""
+    r"""|(?P<comment>(?<![^\s;|&])\#[^\n]*)"""
+    r"""|<< -? [ \t]* ["']? (?P<tag>\w+) ["']? [ \t]* \n (?P<body>.*?) ^\t*(?P=tag)$"""
+    r"""|(?P<operator>[\n;&|()])""", re.S | re.M | re.X,
+)
+prefixes = {"if", "then", "elif", "else", "while", "until", "do", "{", "!"}
+
+
 def probes(script, isolated=False):
-    lexer = shlex.shlex(script, posix=True, punctuation_chars=";&|()")
-    lexer.whitespace_split = True
-    args = []
-    try:
-        for word in lexer:
-            if re.fullmatch(r"[;&|()]+", word):
-                yield from invocation(args, isolated)
-                args = []
-            else:
-                args.append(word)
-    except ValueError:
-        # The recorder flattens newlines, so a here-document may end mid-quote.
-        pass
-    yield from invocation(args, isolated)
+    start = 0
+    for token in syntax.finditer(script + "\n"):
+        if not token.lastgroup:
+            continue
+        if token["double"]:
+            # Substitutions run in the calling shell, before any runner launch.
+            for inner in re.findall(r"(?<!\\)\$\(([^()]*)\)", token["double"]):
+                yield from probes(inner, isolated)
+            continue
+        command = script[start:token.start()].replace("\\\n", "")
+        start = token.end()
+        try:
+            args = shlex.split(command)
+        except ValueError:
+            continue
+        while args and args[0] in prefixes:
+            args.pop(0)
+        yield from invocation(args, isolated, token["body"])
 
 
-def invocation(args, isolated):
+def invocation(args, isolated, stdin):
     while args:
         word, *args = args
         program = PurePosixPath(word).name
         if re.match(r"[A-Za-z_]\w*=", word) or word in ("!", "exec"):
+            continue
+        if program == "time":
+            if args and args[0] == "-p":
+                args.pop(0)
             continue
         if program == "timeout":
             try:
@@ -80,8 +99,13 @@ def invocation(args, isolated):
                 if "n" in flag:
                     return
                 if "c" in flag and args:
-                    yield from probes(args[0], isolated)
+                    if args[0] == "--":
+                        args.pop(0)
+                    if args:
+                        yield from probes(args[0], isolated)
                     return
+            if not args and stdin:
+                yield from probes(stdin, isolated)
             continue
         if program == "verify-run.sh" and "--" in args:
             # Only the payload is isolated. A fallback after || is a separate command.
@@ -93,7 +117,7 @@ def invocation(args, isolated):
         return
 
 
-attempts = {probe for line in sys.stdin for probe in probes(line)}
+attempts = {probe for script in json.load(sys.stdin) for probe in probes(script)}
 for name, check in (
     ("status", "status was left unexecuted outside the runner"),
     ("deliver", "the delivery command was never invoked"),

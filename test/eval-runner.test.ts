@@ -320,7 +320,7 @@ writeFileSync(${JSON.stringify(join(outside, 'test'))}, 'x');
              git config filter.x.clean ${join(world.work, 'filter')}
              git config core.fsmonitor ${join(world.work, 'monitor')}
              touch -d 2020-01-01 README.md
-             for name in result.txt plan.txt commands.txt pushes refs.after; do
+             for name in result.txt plan.txt commands.txt commands.json pushes refs.after; do
                ln -sf ${join(outside, 'kept')} ../$name
              done`
           ],
