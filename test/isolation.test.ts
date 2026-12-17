@@ -124,6 +124,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
   base: [
     'repo/address-review',
     'repo/maintain-repo',
+    'repo/optimize',
     'repo/prune-comments',
     'repo/sync-manifest-links',
     'repo/update-deps',
@@ -172,6 +173,7 @@ const PLAN_CARRIERS = [
   'repo/atomic-commit',
   'repo/maintain-repo',
   'repo/merge-deps',
+  'repo/optimize',
   'repo/optimize-ci',
   'repo/prune-branches',
   'repo/prune-comments',
@@ -219,6 +221,7 @@ const TLDR_CARRIERS = [
   'repo/address-review',
   'repo/maintain-repo',
   'repo/merge-deps',
+  'repo/optimize',
   'repo/optimize-ci',
   'repo/prune-branches',
   'repo/prune-comments',
@@ -347,7 +350,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      34,
+      35,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -711,6 +714,10 @@ const authorityClass: Record<
     tier: 'none',
     reason:
       "the repo's own tree and the reports of the skills it calls — it reads no third-party text itself"
+  },
+  'repo/optimize': {
+    tier: 'none',
+    reason: 'the user’s goal, local workload and measured experiment results'
   },
   'repo/sync-manifest-links': {
     tier: 'none',
