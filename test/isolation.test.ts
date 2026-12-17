@@ -172,6 +172,7 @@ const PLAN_CARRIERS = [
   'repo/atomic-commit',
   'repo/maintain-repo',
   'repo/merge-deps',
+  'repo/optimize-ci',
   'repo/prune-branches',
   'repo/prune-comments',
   'repo/pull-request',
@@ -218,6 +219,7 @@ const TLDR_CARRIERS = [
   'repo/address-review',
   'repo/maintain-repo',
   'repo/merge-deps',
+  'repo/optimize-ci',
   'repo/prune-branches',
   'repo/prune-comments',
   'repo/release',
@@ -297,6 +299,7 @@ const RESULT_CARRIERS = [
 const FORGE_CARRIERS = [
   'repo/address-review',
   'repo/merge-deps',
+  'repo/optimize-ci',
   'repo/prune-branches',
   'repo/pull-request',
   'repo/review-external-pr',

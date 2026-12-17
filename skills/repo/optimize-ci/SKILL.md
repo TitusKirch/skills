@@ -13,17 +13,17 @@ allowed-tools:
 
 # optimize-ci
 
-Improve the CI time the user cares about. Start with available evidence and the repository's own verification and branch rules. Read the shared [config](REFERENCE.md#config) before experiments.
+Start with available evidence, repository verification and branch rules. Read the shared [config](REFERENCE.md#config) before experiments.
 
 ## 1. Define success
 
 - Record the workflow, event, platforms, target, required reliability and cache conditions, and runner-minute or concurrency budget. Establish missing limits before experiments. Inventory required statuses, reusable workflows and their actual commands, test suites, builds, artifacts, permissions, cache trust boundaries and the local verification command.
 - Track three measures separately. **Gate latency** ends when the required gate finishes. **Workflow elapsed** runs from creation through queueing, setup, the last job and post-job cleanup. **Summed job time** adds runner time across jobs and can rise as elapsed time falls.
-- Confirm which pushes, remote runs and runner capacity the user authorized. Use local diagnosis or recorded CI data where access or permission is missing and identify remote validation still outstanding.
+- Confirm authorized pushes, runs and capacity. Before forge calls, resolve the [forge and host](REFERENCE.md#the-forge-and-its-host). Use local, recorded or independent provider evidence if forge access is unavailable and identify outstanding validation.
 
 ## 2. Find the critical path
 
-Sample comparable successful runs. Record the revision, event, runner class, cache state and variation. Keep failures and cancellations in the log with their conclusions. Trace dependencies and timestamps through the latest completion, including queueing, contention and cleanup. Read the slow commands and use step timings or local probes to isolate compilation, fixtures, redundant work, I/O and startup. Follow [author authority](REFERENCE.md#author-authority) for logs and redact secrets.
+Sample comparable successes and log failures and cancellations. Trace dependencies and timestamps through completion, including queueing, contention and cleanup. Read slow commands and use step timings or local probes to isolate compilation, fixtures, redundant work, I/O and startup. Follow [author authority](REFERENCE.md#author-authority) for logs and redact secrets.
 
 ## 3. Experiment within budget
 
@@ -39,4 +39,4 @@ Sample comparable successful runs. Record the revision, event, runner class, cac
 
 ## 5. Report the result
 
-Lead with one outcome. **Target met** cites repeated evidence under the agreed conditions. **Ruled out under a constraint** proves a bound within the measured scope and names the assumption that must change. **Inconclusive or blocked** gives the best verified result and the specific experiment, access or capacity still needed. Historical slowness, failed trials and exhausted budget support the third outcome. Use the report format in [REFERENCE.md](REFERENCE.md).
+Use the [final report format](REFERENCE.md#final-report). **Target met** requires repeated evidence under agreed conditions. **Ruled out under a constraint** requires a proven bound. **Inconclusive or blocked** gives the best verified result and the experiment, access or capacity still needed.

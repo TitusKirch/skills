@@ -2,7 +2,7 @@
 
 ## Config
 
-Read the shared `language`, `attended`, `verify` and `verifyRefs` settings. Take timing targets and experiment budgets from the request.
+Read `language`, `attended`, `verify` and `verifyRefs`. For forge-backed CI, resolve `forge` and `forgeHost`. Take targets and budgets from the request.
 
 <skills-config>
 
@@ -53,6 +53,61 @@ Wherever a skill acts "only after confirmation", unattended that means:
 **Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
 
 </skills-config>
+
+<skills-forge>
+
+## The forge and its host
+
+Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
+
+### Which forge
+
+The root `forge` key, resolved from the config, defaulting to `github`:
+
+```sh
+# $resolved comes from the resolver — see "Reading the config" in this file.
+forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge=
+[ -n "$forge" ] || forge=github
+```
+
+| `forge`  | CLI    | Availability check | The thing it opens       |
+| :------- | :----- | :----------------- | :----------------------- |
+| `github` | `gh`   | `gh auth status`   | a **pull request** (PR)  |
+| `gitlab` | `glab` | `glab auth status` | a **merge request** (MR) |
+
+**Speak the forge's own vocabulary in everything a human reads.** On GitLab it is a merge request, a source branch and a target branch, and the templates live under `.gitlab/merge_request_templates/`; calling it a pull request in a plan, a title or a comment is how a reader stops trusting that the run knows where it is. The skills' own trigger phrases stay bilingual — a user asking for "a PR" on a GitLab repo means the MR — but the **output** follows the forge.
+
+**A forge a skill does not implement is a stop, never a degrade.** Say which forge the config names, that this skill does not drive it, and stop. Never fall back to raw `git` plumbing, and never assume `github` because it is the default — a repo that wrote `gitlab` said something, and quietly serving it GitHub is worse than refusing.
+
+**A CLI that is absent or unauthenticated is the same kind of stop.** Report which CLI was looked for and which host it was asked about, so the fix is one command (`gh auth login`, `glab auth login --hostname <host>`) rather than a hunt.
+
+### Which host
+
+Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
+
+1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
+2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
+3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
+
+```sh
+host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
+if [ -z "$host" ]; then
+  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
+  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
+  url=$(git remote get-url origin 2>/dev/null) || url=
+  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
+  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
+fi
+# Still empty → let the CLI use whatever it is already configured for, and say so.
+```
+
+**Authentication is never duplicated.** The ladder resolves a _name_; the CLI holds the credentials. Pass the resolved host to the CLI rather than re-implementing login — `GH_HOST=<host> gh …`, `GITLAB_HOST=<host> glab …` — and where the host came from rung 3, pass nothing and let the CLI keep its own default.
+
+**Name the host in the plan whenever it is not the forge's public one.** `gitlab.example.com` in the `base ← head` line, the candidate list or the run report is the one signal a reader has that the run is pointed at their instance and not at `gitlab.com`. Where the host came from rung 2 or 3 rather than the config, say which — a derived host is a guess that happened to be right, and it is worth one clause.
+
+**Two repos in one session are two resolutions.** Re-run the ladder per repo, and treat a cached host the way a cached config is treated: keyed by the checkout it was read in, never by the session.
+
+</skills-forge>
 
 <skills-authority-reduced>
 
@@ -250,35 +305,78 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 
 Use `git --no-optional-locks status --short` before local experiments to identify work to preserve.
 
-Use the workflow graph, attempt and job timestamps, step logs and artifacts from the provider. On GitHub Actions, for example:
+Use the provider's graph, timestamps, logs and artifacts. Apply [forge and host resolution](#the-forge-and-its-host) and check authentication for forge-backed calls. Use offline evidence or query independent CI directly otherwise.
+
+For GitHub Actions, set `GH_HOST` to the resolved host when known and `repo` to the confirmed `owner/name`:
 
 ```sh
-gh run list --workflow ci.yml --limit 20 --json databaseId,event,headSha,createdAt,updatedAt,conclusion
-gh api --paginate "repos/{owner}/{repo}/actions/runs/$run_id/jobs?per_page=100"
-gh run view "$run_id" --job "$job_id" --log
+gh run list --repo "$repo" --workflow ci.yml --limit 20 --json databaseId,event,headSha,createdAt,updatedAt,conclusion
+gh api --paginate "repos/$repo/actions/runs/$run_id/jobs?per_page=100"
+gh run view "$run_id" --repo "$repo" --job "$job_id" --log
 ```
 
-Match job data to the same attempt, especially on reruns. Trace the dependencies through the job that determines completion, including any gaps between a job becoming runnable and starting. Use the run's completion evidence for elapsed time. With missing timestamps, say which part is unmeasured. To check a timing method offline, replay a fixed graph and runner class. A delay on the critical path should increase elapsed time. A delay within slack should add only to summed job time. Shift the bottleneck to another platform and verify the calculated path changes.
+Match job data to the exact attempt, including reruns. Trace dependencies through completion, including scheduling gaps. Use run completion evidence for elapsed time and mark missing intervals unverified. To check timing offline, replay a fixed graph and runner class. A delay on the critical path increases elapsed time. A delay within slack only adds runner time. Shift the bottleneck across platforms and verify that the path changes.
 
 ## Experiment log
 
-| Hypothesis and change | Revision, run and conditions | Conclusion | Gate / elapsed / job minutes | Critical path and next decision |
-| --------------------- | ---------------------------- | ---------- | ---------------------------- | ------------------------------- |
+| Hypothesis and change | Revision, run and conditions | Conclusion | Gate / elapsed / job minutes | Longest job | Critical path and next decision |
+| --------------------- | ---------------------------- | ---------- | ---------------------------- | ----------- | ------------------------------- |
 
-Include event, runner class and cache state where observable. Record the predicted effect, actual outcome, any confounders and whether the change was kept or reverted.
+Include event, runner class, cache state and variation. Record predicted and observed effects, confounders, and whether the change stayed. Give the longest individual job's name and duration even if it ran off the critical path. Mark missing timings unverified.
+
+<skills-plan>
+
+## Presenting the plan
+
+Whatever this skill puts in front of a human to decide on — a plan, a preview, a candidate list, a
+findings report — is read **once, in a terminal**, so **every part of it renders on arrival**.
+
+- **Never fold it behind a control.** A terminal cannot open `<details>`/`<summary>`, a tab or a
+  "show more": only the summary line prints, and the human confirms a plan whose body never
+  reached them.
+- **Shorten instead of hiding.** Show every item that needs a decision, each with a visible id and
+  its effect. Group the rest by something the reader already thinks in (kind, verdict, ecosystem)
+  with a count and a reason, and name the command that shows them in full.
+- **This binds the message, not the files it writes.** A `<details>` block in a README, an issue,
+  a pull request or a docs page renders in a browser and is fine there.
+
+</skills-plan>
+
+<skills-tldr>
+
+## Leading the report
+
+The report this skill ends with is read **once, in a terminal**, so it **opens with its result**:
+a `## TL;DR` section before every other heading — `## Kurzfassung` in a German run — holding, in a
+few lines:
+
+- **the counts**, per group, in the words the groups below use, with the total stated;
+- **what the run acted on**, or proposes to — or that it acted on nothing;
+- **the decision asked for**, said plainly, or **no decision needed**;
+- **whatever the run could not establish** — a check that never ran, a list it could not read —
+  because a reader who stops here must not leave with a picture the rest would correct.
+
+**The lead opens the detail, it does not replace it.** Every item that needs action renders in full
+below. A group that needs none may be counted with its reason and the command that lists it.
+**"Nothing found" is a result too:** one line, naming the scope that was searched. The `tldr`
+skill fixes the same opening for the summaries it writes on request.
+
+</skills-tldr>
 
 ## Final report
 
-- **Outcome and target** — scope, target, observed range, sample size, comparable conditions and run links.
+Put the CI outcome, target versus measured range, actions, decisions and unknowns in the [TL;DR](#leading-the-report). Show the evidence below.
+
+- **Timing** — scope, sample size, comparable conditions and run links.
 - **Coverage** — inventory and multiplicity comparison, gate and trigger checks, profiles, artifact and smoke-test evidence, and any approved differences.
 - **Capacity** — summed runner minutes, concurrency, budget used and remaining.
 - **Limits** — timed revision, cleanup, remaining uncertainty and next bottleneck. On a constrained miss give the measured lower bound and its assumptions. On an inconclusive miss name the next feasible experiment or the missing input.
 
 ## Worked example · bumpthis
 
-The target was 3:00 for the whole CI workflow, including Windows and cleanup. Site, security and publishing had separate workflows. The 27:40 `dev` baseline was one of several slow runs. A 28:50 diagnostic PR spent 28:47 on Windows and 6:54 on Linux. Windows paid about 5:32 for release compilation in a preliminary selection and 22:14 in a later fixture step. Within that step, the 128 `release_pr.rs` tests took 911.62 seconds. [Baseline](https://github.com/kirchDev/bumpthis/actions/runs/49968147966), [diagnostic PR](https://github.com/kirchDev/bumpthis/actions/runs/49972190782).
+The 3:00 target covered all of CI, including Windows and cleanup. Site, security and publishing ran separately. The `dev` baseline took 27:40. A 28:50 diagnostic PR spent 28:47 on Windows and 6:54 on Linux. Windows spent about 5:32 compiling for a preliminary selection and 22:14 running a fixture step, including 911.62 seconds for 128 `release_pr.rs` tests. [Baseline](https://github.com/kirchDev/bumpthis/actions/runs/49968147966), [diagnostic PR](https://github.com/kirchDev/bumpthis/actions/runs/49972190782).
 
-- **Linux** overlapped static and release checks with workspace checks, tests and builds. The existing required gate still depended on both Linux workflows. A cold run exposed a missing locked dependency, so CI fetched host dependencies before the offline build and kept the offline check.
+- **Linux** overlapped static and release checks with workspace checks, tests and builds. The gate still required both Linux workflows. After a cold run exposed a missing locked dependency, CI fetched host dependencies before the offline build and kept the offline check.
 - **Windows** removed overlapping preliminary runs for 22 MCP and one Poetry case. Test discovery and exact-name selection let the team distribute long cases, isolate a workspace rehearsal and reject empty or duplicate selections. Twenty groups and six test threads per worker fit that runner pool. Process counters on one rehearsal found 1,573 Git calls and 750 Python starts. Calling Git directly and reusing a Python interpreter with fresh state per request reduced startup work while concurrent publisher tests kept separate processes.
 - **Builds and cache** used a development/test profile for the Windows CI archive and smoke-tested that archive. Publishing kept optimized release builds, full release tests and archive upload. One push worker wrote the cache and PRs read it. After checking library access, the writer excluded 9,206 unused extracted upstream test-data files and kept the complete crate archive. Median restore across 20 workers was 36, 39.5 and 23 seconds in the last three runs. [Complete diff](https://github.com/kirchDev/bumpthis/compare/541b89573db33653c5bba251481c92afc5be0e7e...7f7b6d1b731495a05d6829f292434f493bc53d29).
 
