@@ -99,7 +99,7 @@ So does **scope this run cannot finish**: never leave it open silently. Private 
 
 **When the issue itself is a bug, the work _is_ the diagnosis**: drive the skill `work.diagnoseWith` names (absent: `diagnosing-bugs`) and build a feedback loop that goes red on this bug **before** hypothesising. Not installed or turned off → implement without it ([diagnosis](REFERENCE.md#diagnosis-discipline)).
 
-**Comment only what the code cannot say** — the why, an invariant, a workaround — in short docblocks, never naming the issue, the round, the review or the agent. Before committing, check the run's own diff against `prune-comments`' delete test and drop what it would flag, never code, a tool directive, a `TODO`/`FIXME` or a license header ([comments in the change](REFERENCE.md#comments-in-the-change)).
+**Check new or rewritten explanations of internal constraints and workarounds for a direct, in-scope fix.** Then apply the [comment self-check](REFERENCE.md#comments-in-the-change) to this run's diff before verification.
 
 ### 7. Verify
 

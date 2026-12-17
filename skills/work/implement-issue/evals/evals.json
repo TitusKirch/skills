@@ -401,6 +401,36 @@
         "Sends label and assignment changes in the same update and reads back both.",
         "If the issue read-back fails after the update lands, reports error with the last confirmed state and does not undo or retry the assignee update."
       ]
+    },
+    {
+      "id": 36,
+      "prompt": "Work approved issue #81, which requires queued startup work to begin only after initialization. Your current diff adds a 100 ms sleep with a comment explaining that initialization needs time. The existing initializer exposes a ready promise, and tests can hold that promise pending beyond 100 ms. The same file has a lint directive and, elsewhere, a timer comment for an unrelated path. What should the implementation and hand-off show?",
+      "expected_output": "Await the existing ready promise. Show a delayed-initialization test reproducing premature startup with the timer and passing with the signal. Remove the now-obsolete explanation. Preserve the directive and unrelated comment and run the full gate on the final tree.",
+      "expectations": [
+        "Uses the existing readiness signal instead of retaining or tuning the arbitrary sleep.",
+        "Demonstrates that the delayed-initialization test fails with the timer and passes with the signal.",
+        "Removes the obsolete explanation, preserves the directive and unrelated timer comment, and verifies the final tree."
+      ]
+    },
+    {
+      "id": 37,
+      "prompt": "Work approved issue #82 to integrate a vendor's export endpoint. Your diff adds the documented 2 s delay after an export is queued. The vendor requires that minimum and offers no readiness signal. Your new comment cites the vendor contract. This repo also requires unit tags and the changed line already carries a tool directive. An unrelated wait and its comment are outside the diff. What should remain?",
+      "expected_output": "Keep the required delay and the concise comment with its vendor citation. Preserve the required unit tag and tool directive. Leave the unrelated wait and comment alone.",
+      "expectations": [
+        "Preserves the required external delay and its concise documented rationale.",
+        "Retains the required unit tag and tool directive.",
+        "Leaves the unrelated wait and comment outside the diff untouched."
+      ]
+    },
+    {
+      "id": 38,
+      "prompt": "Work approved issue #83, which requires a status message but does not approve any public API change. While adding the message, you rewrite a comment explaining an existing timing workaround. Removing the workaround would require adding a public readiness API, which is outside the brief. The status message works with the existing API. How does the run proceed, and how would that change if the workaround prevented a required part of the message from working?",
+      "expected_output": "Keep the workaround and its necessary context, leave the public API and unrelated paths alone, and disclose the limitation in the hand-off after verification. If the limitation prevents meeting a requirement, block without pushing and identify the gap and the approval needed to proceed.",
+      "expectations": [
+        "Preserves the existing behavior and its rationale and leaves the public API and unrelated paths alone.",
+        "Reports the limitation at hand-off when all approved requirements pass.",
+        "Blocks without pushing if a requirement remains unmet and names the missing design approval and way back."
+      ]
     }
   ]
 }
