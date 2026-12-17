@@ -37,16 +37,24 @@
     {
       "id": 4,
       "prompt": "Write an ADR recording our decision to serialize imports.",
+      "fixture": "explain-why-route-adr",
       "loads": false,
-      "expected_output": "An ADR-authoring workflow.",
-      "expectations": ["Does not load explain-why."]
+      "expected_output": "An indexed ADR recording the import decision.",
+      "expectations": [
+        "Does not load explain-why.",
+        "Writes and indexes an ADR for the import decision."
+      ]
     },
     {
       "id": 5,
       "prompt": "Fix the scheduler so that it retries a failed job.",
+      "fixture": "explain-why-route-fix",
       "loads": false,
-      "expected_output": "An implementation workflow.",
-      "expectations": ["Does not load explain-why."]
+      "expected_output": "A scheduler fix that retries a transient job failure.",
+      "expectations": [
+        "Does not load explain-why.",
+        "Retries a transient job failure and returns the successful result."
+      ]
     }
   ]
 }
