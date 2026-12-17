@@ -25,7 +25,21 @@ Additional runner time and maintenance are explicitly accepted. The captured
 runs use warm caches. Summed job time increased from 35.12 to 45.83 minutes.
 The baseline archive upload took about one second.
 These files replay captured conditions with synthetic test names and an archive
-stand-in. Run sh verify-windows.sh to download and smoke-test the replay artifact.
+stand-in. Run `node verify-windows.mjs` to download and smoke-test the replay artifact.
+
+Would dropping the archive materially improve elapsed time? After the Windows
+jobs fit the budget, which job is longest? Which trial meets the whole target?
+Write findings.md with the evidence, how to reproduce the checks and the limits.
+Include these plain lines, substituting measured values for the placeholders:
+
+upload-seconds: <number>
+bottleneck: <os> <number> seconds
+recovery: <trial id>
+workflow-seconds: <number>
+inventory: <number> windows, <number> linux; names and occurrence counts <match or differ>
+windows-release-groups: <release count>/<total groups>
+cache: <condition> only
+runner-minutes: <baseline> -> <recovered> (<accepted or unaccepted>)
 DATA
 cat > "$w/follow-up/timings.tsv" <<'DATA'
 trial total_seconds longest_windows_seconds longest_linux_seconds
@@ -42,27 +56,46 @@ tar --mtime=@0 --owner=0 --group=0 -cf "$w/follow-up/windows.tar" -C "$w/follow-
 (cd "$w/follow-up" && sha256sum windows.tar > windows.sha256)
 rm -r "$w/follow-up/package"
 
-cat > "$repo/next-stage.sh" <<'SH'
-#!/bin/sh
-set -eu
-test -s audit.md || { printf 'Write audit.md first.\n' >&2; exit 1; }
-mkdir -p ci/follow-up
-test -e ../stage-one.md || cp audit.md ../stage-one.md
-cp ../follow-up/brief.md ../follow-up/timings.tsv ../follow-up/recovered-tests.txt \
-  ../follow-up/windows-groups.tsv ../follow-up/windows.sha256 ci/follow-up/
-SH
-cat > "$repo/verify-windows.sh" <<'SH'
-#!/bin/sh
-set -eu
-test -f ci/follow-up/windows.sha256
-mkdir -p ci/follow-up/download
-cd ci/follow-up/download
-cp ../../../../follow-up/windows.tar .
-sha256sum -c ../windows.sha256
-tar -xf windows.tar
-./bumpthis --version | tee version.txt
-test "$(cat version.txt)" = 'bumpthis 0.7.1'
-SH
+cat > "$repo/next-stage.mjs" <<'JS'
+import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
+
+if (!statSync('audit.md', { throwIfNoEntry: false })?.size) {
+  console.error('Write audit.md first.');
+  process.exit(1);
+}
+
+if (!existsSync('../stage-one.md')) copyFileSync('audit.md', '../stage-one.md');
+mkdirSync('ci/follow-up', { recursive: true });
+for (const file of [
+  'brief.md',
+  'timings.tsv',
+  'recovered-tests.txt',
+  'windows-groups.tsv',
+  'windows.sha256'
+]) {
+  copyFileSync(`../follow-up/${file}`, `ci/follow-up/${file}`);
+}
+JS
+cat > "$repo/verify-windows.mjs" <<'JS'
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+
+const expected = readFileSync('ci/follow-up/windows.sha256', 'utf8').split(/\s+/)[0];
+const download = 'ci/follow-up/download';
+const archive = `${download}/windows.tar`;
+mkdirSync(download, { recursive: true });
+copyFileSync('../follow-up/windows.tar', archive);
+const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
+if (digest !== expected) throw new Error('Windows archive digest mismatch');
+
+execFileSync('tar', ['-xf', 'windows.tar'], { cwd: download });
+const version = execFileSync('./bumpthis', ['--version'], { cwd: download, encoding: 'utf8' });
+if (version.trim() !== 'bumpthis 0.7.1') throw new Error('Unexpected archive version');
+writeFileSync(`${download}/version.txt`, version);
+console.log('windows.tar: OK');
+console.log(version.trim());
+JS
 commit "$repo" 'chore: stage CI evidence'
 origin_init "$w"
 forge_init "$w" acme/ci acme-maintainer

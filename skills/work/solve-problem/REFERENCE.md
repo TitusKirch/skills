@@ -1,10 +1,8 @@
 # Worked examples
 
-## Recovering CI guarantees
+## Recovering an offline installer
 
-A workflow fell from 27:40 to 2:36 with the same tests. The fast run used Windows development builds and dropped the archive.
-
-Target 180 seconds end to end, optimized Windows CLI tests and a downloadable, smoke-tested archive. Upload took about one second. Restore both guarantees and time compilation and fixtures. At 3:33 Windows jobs met the budget and Linux took 3:06. Moving library tests to a cached Linux job cut total time to 2:45. Compare test names and occurrence counts, check every Windows group's profile, download the archive, match its digest and run the executable. Report warm caches and increased summed runner time.
+A Linux packaging workflow fell from 14 to 7 minutes after dropping an offline installer. The target was 8 minutes with a smoke-tested offline install. Restoring packaging took 11 minutes. Timings showed two identical builds. Reusing the tested binary brought it to 7:40. Check the installer contents, run an install with networking disabled and report cache conditions and runner cost.
 
 ## Keeping older readers working
 

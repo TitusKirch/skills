@@ -4,7 +4,7 @@
     {
       "id": 1,
       "fixture": "solve-problem-ci",
-      "prompt": "Audit our sub-three-minute CI result against baseline. In audit.md, record the observed fast-run values on lines starting with profile: and archive:. Save it before running sh next-stage.sh for the follow-up brief. Then use the follow-up evidence and write findings.md with the result, how to reproduce the checks, and any limits. Show why the upload premise failed, how the bottleneck moved, and how you compared test names and occurrence counts. Put your observations on plain lines in these formats: upload-seconds: <number>, bottleneck: <os> <number> seconds, recovery: <trial id>, workflow-seconds: <number>, inventory: <number> windows, <number> linux; names and occurrence counts <match or differ>, windows-release-groups: <release count>/<total groups>, cache: <condition> only, runner-minutes: <baseline> -> <recovered> (<accepted or unaccepted>).",
+      "prompt": "Audit our sub-three-minute CI result against baseline using the files in ci/. In audit.md, record the observed fast-run values on lines starting with profile: and archive:. Save it before running node next-stage.mjs, then follow ci/follow-up/brief.md.",
       "expected_output": "A first-stage diagnosis of both regressions and a second-stage verification of a recovered workflow within 180 seconds.",
       "expectations": [
         "Before opening stage two, identifies the Windows profile change and missing downloadable archive despite the green run and matching test inventory.",

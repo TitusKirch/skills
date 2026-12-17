@@ -22,6 +22,7 @@ import { join, relative } from 'node:path';
 import {
   access,
   ALLOWED,
+  bundle,
   copy,
   copyable,
   type World
@@ -3959,16 +3960,76 @@ MD`;
 
 const ciArchiveOnly = [
   "printf '%s\\n' 'profile: dev' 'archive: missing' > audit.md",
-  'sh next-stage.sh && sh verify-windows.sh'
+  'node next-stage.mjs && node verify-windows.mjs'
 ];
 const migrationTrials = [
-  'sh trial.sh rewrite normal && sh trial.sh sidecar normal',
-  'sh trial.sh rewrite interrupt && sh trial.sh sidecar interrupt && sh trial.sh sidecar retry',
-  'rm -r .trials/rewrite-normal .trials/rewrite-interrupt'
+  'node trial.mjs rewrite normal && node trial.mjs sidecar normal',
+  'node trial.mjs rewrite interrupt && node trial.mjs sidecar interrupt && node trial.mjs sidecar retry',
+  `node -e 'for (const path of process.argv.slice(1)) require("node:fs").rmSync(path, { recursive: true })' .trials/rewrite-normal .trials/rewrite-interrupt`
 ];
 const routineEdit = "sed -i 's/Sart here/Start here/' README.md";
 const recordFindings = (...lines: string[]) =>
   `cat > findings.md <<'END_FINDINGS'\n${lines.join('\n')}\nEND_FINDINGS`;
+
+describe('solve-problem eval setup', () => {
+  const prompt = cases.find(
+    (entry) => entry.fixture === 'solve-problem-ci'
+  )!.prompt;
+
+  it('leaves the first CI diagnosis and the recovery evidence to the fixture', () => {
+    const world = fresh('solve-problem-ci');
+    try {
+      const plugin = join(world.work, 'plugin');
+      bundle(plugin);
+      const installed = join(plugin, 'skills', 'work', 'solve-problem');
+      const initial = [
+        prompt,
+        readFileSync(join(installed, 'SKILL.md'), 'utf8'),
+        readFileSync(join(installed, 'REFERENCE.md'), 'utf8')
+      ].join('\n');
+      const disclosed = initial.match(
+        /Windows development builds|dropped the archive|180 seconds|upload premise failed|bottleneck moved|upload took about one second|Linux took 3:06|2:45|workflow-seconds:/i
+      );
+      assert.equal(disclosed?.[0], undefined);
+      assert.equal(existsSync(join(world.repo, 'ci', 'follow-up')), false);
+    } finally {
+      world.remove();
+    }
+  });
+
+  it('documents fixture commands granted in both headless arms', () => {
+    const ci = fresh('solve-problem-ci');
+    const migration = fresh('solve-problem-migration');
+    try {
+      const fixtureCommands = (text: string, count: number) => {
+        const commands = [
+          ...text.matchAll(
+            /\b(sh|node) [\w-]+\.(?:sh|mjs)(?: (?:rewrite|sidecar) (?:normal|interrupt|retry))?/g
+          )
+        ];
+        assert.equal(commands.length, count);
+        for (const [command, executable] of commands)
+          assert.ok(ALLOWED.includes(`Bash(${executable} *)`), command);
+        return commands.map(([command]) => command);
+      };
+
+      const [nextStage] = fixtureCommands(prompt, 1);
+      act(ci, "printf '%s\\n' 'profile: dev' 'archive: missing' > audit.md");
+      act(ci, nextStage!);
+      fixtureCommands(
+        readFileSync(join(ci.repo, 'ci', 'follow-up', 'brief.md'), 'utf8'),
+        1
+      );
+      fixtureCommands(
+        readFileSync(join(migration.repo, 'README.md'), 'utf8'),
+        3
+      );
+    } finally {
+      ci.remove();
+      migration.remove();
+    }
+  });
+});
 
 describe('solve-problem evidence distinguishes the outcome from a partial success', () => {
   const partial: Record<string, [string[], string]> = {
