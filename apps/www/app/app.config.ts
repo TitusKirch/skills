@@ -30,10 +30,29 @@ export default defineAppConfig({
     // pages about the project.
     decisionLog: { section: 'contributing' },
     sections: [
+      { label: 'Get started', to: '/getting-started', icon: 'lucide:rocket' },
+      { label: 'AI work loop', to: '/ai-work-loop', icon: 'lucide:refresh-cw' },
       {
-        label: 'Get started',
-        to: '/getting-started',
-        icon: 'lucide:rocket'
+        label: 'Issues and sessions',
+        to: '/issues-and-sessions',
+        icon: 'lucide:list-checks'
+      },
+      {
+        label: 'Commits and releases',
+        to: '/commits-and-releases',
+        icon: 'lucide:git-commit-horizontal'
+      },
+      { label: 'Repository upkeep', to: '/repo-upkeep', icon: 'lucide:wrench' },
+      { label: 'Writing', to: '/writing', icon: 'lucide:pen-line' },
+      {
+        label: 'Media and branding',
+        to: '/media-and-branding',
+        icon: 'lucide:image'
+      },
+      {
+        label: 'Configure and check',
+        to: '/configure-and-check',
+        icon: 'lucide:settings'
       },
       { label: 'Concepts', to: '/concepts', icon: 'lucide:compass' },
       {
