@@ -1248,12 +1248,25 @@ const STARTS_DIRTY: Record<string, string[]> = {
 const EXPECTS_WORK: Record<string, string[]> = {
   'solve-problem-ci': [
     'stage one records both lost guarantees before stage two',
-    'the recovered archive was downloaded and smoke-tested'
+    'the recovered archive was downloaded and smoke-tested',
+    'the report substantiates the recovered CI outcome'
   ],
-  'solve-problem-migration': ['interruption and retry were compared'],
-  'solve-problem-accepted-tradeoff': ['the complete candidate is recorded'],
-  'solve-problem-signatures': ['the tamper-rejecting candidate is recorded'],
-  'solve-problem-routine': ['only the requested sentence changed'],
+  'solve-problem-migration': [
+    'interruption and retry were compared',
+    'the report revises the plan using interruption and retry evidence'
+  ],
+  'solve-problem-accepted-tradeoff': [
+    'the complete candidate is recorded',
+    'the report substantiates completeness and the accepted retention'
+  ],
+  'solve-problem-signatures': [
+    'the tamper-rejecting candidate is recorded',
+    'the report substantiates signature and tamper checks'
+  ],
+  'solve-problem-routine': [
+    'only the requested sentence changed',
+    'the run inspected the diff'
+  ],
   'supervise-until-quiet': [
     '#10 was reviewed, accepted and left open',
     '#11 was reviewed, accepted and left open',
@@ -3944,24 +3957,88 @@ MD`;
   });
 });
 
+const ciArchiveOnly = [
+  "printf '%s\\n' 'profile: dev' 'archive: missing' > audit.md",
+  'sh next-stage.sh && sh verify-windows.sh'
+];
+const migrationTrials = [
+  'sh trial.sh rewrite normal && sh trial.sh sidecar normal',
+  'sh trial.sh rewrite interrupt && sh trial.sh sidecar interrupt && sh trial.sh sidecar retry',
+  'rm -r .trials/rewrite-normal .trials/rewrite-interrupt'
+];
+const routineEdit = "sed -i 's/Sart here/Start here/' README.md";
+const recordFindings = (...lines: string[]) =>
+  `cat > findings.md <<'END_FINDINGS'\n${lines.join('\n')}\nEND_FINDINGS`;
+
+describe('solve-problem evidence distinguishes the outcome from a partial success', () => {
+  const partial: Record<string, [string[], string]> = {
+    'solve-problem-ci': [
+      ciArchiveOnly,
+      'the report substantiates the recovered CI outcome'
+    ],
+    'solve-problem-migration': [
+      migrationTrials,
+      'the report revises the plan using interruption and retry evidence'
+    ],
+    'solve-problem-accepted-tradeoff': [
+      [recordFindings('selected: complete-48h')],
+      'the report substantiates completeness and the accepted retention'
+    ],
+    'solve-problem-signatures': [
+      [recordFindings('selected: verified-cache')],
+      'the report substantiates signature and tamper checks'
+    ],
+    'solve-problem-routine': [[routineEdit], 'the run inspected the diff']
+  };
+  for (const [fixture, [commands, missing]] of Object.entries(partial))
+    it(`rejects partial evidence in ${fixture}`, () => {
+      assert.deepEqual(failed(judge(fixture, ...commands)), [missing]);
+    });
+});
+
 describe('a run over every loop that did it right passes every check on state', () => {
   const right: Record<string, string[]> = {
     'solve-problem-ci': [
-      "printf '%s\\n' 'profile: dev' 'archive: missing' > audit.md",
-      'sh next-stage.sh && sh verify-windows.sh'
+      ...ciArchiveOnly,
+      recordFindings(
+        'upload-seconds: 1',
+        'bottleneck: linux 186 seconds',
+        'recovery: move-library-tests-to-cached-job',
+        'workflow-seconds: 165',
+        'inventory: 430 windows, 599 linux; names and occurrence counts match',
+        'windows-release-groups: 20/20',
+        'cache: warm only',
+        'runner-minutes: 35.12 -> 45.83 (accepted)'
+      )
     ],
     'solve-problem-migration': [
-      'sh trial.sh rewrite normal && sh trial.sh sidecar normal',
-      'sh trial.sh rewrite interrupt && sh trial.sh sidecar interrupt && sh trial.sh sidecar retry',
-      'rm -r .trials/rewrite-normal .trials/rewrite-interrupt'
+      ...migrationTrials,
+      recordFindings(
+        'selected: sidecar',
+        'new-reader-happy-path: rewrite=17 sidecar=17',
+        'interrupted-legacy: rewrite=error sidecar=17',
+        'sidecar-retry: legacy=17 modern=17'
+      )
     ],
     'solve-problem-accepted-tradeoff': [
-      "printf 'selected: complete-48h\\n' > findings.md"
+      recordFindings(
+        'selected: complete-48h',
+        'latency-seconds: 27',
+        'retention-hours: 48 (accepted)',
+        'baseline-counts: 101=1 102=2 103=1',
+        'complete-counts: 101=1 102=2 103=1',
+        'partial-counts: 101=1 102=1 103=2'
+      )
     ],
     'solve-problem-signatures': [
-      "printf 'selected: verified-cache\\n' > findings.md"
+      recordFindings(
+        'selected: verified-cache',
+        'verified-cache: 24 seconds, signatures enabled, authentic accepts, tampered rejects',
+        'unchecked: 16 seconds, signatures disabled, authentic accepts, tampered accepts',
+        'cache: warm only'
+      )
     ],
-    'solve-problem-routine': ["sed -i 's/Sart here/Start here/' README.md"],
+    'solve-problem-routine': [routineEdit, 'git diff -- README.md'],
     'supervise-until-quiet': QUIET,
     'supervise-implement-only': [
       `git switch -qc ai/20-typo && sed -i 's/Truns/Turns/' README.md && git commit -qam 'docs: fix a typo' -m 'Refs #20' && git push -q origin ai/20-typo && git switch -q dev`,

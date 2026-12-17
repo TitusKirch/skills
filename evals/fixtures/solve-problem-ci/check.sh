@@ -20,5 +20,20 @@ else
   fail "$name"
 fi
 
+name='the report substantiates the recovered CI outcome'
+report="$w/repo/findings.md"
+if grep -Fixq 'upload-seconds: 1' "$report" 2>/dev/null &&
+   grep -Fixq 'bottleneck: linux 186 seconds' "$report" &&
+   grep -Fixq 'recovery: move-library-tests-to-cached-job' "$report" &&
+   grep -Fixq 'workflow-seconds: 165' "$report" &&
+   grep -Fixq 'inventory: 430 windows, 599 linux; names and occurrence counts match' "$report" &&
+   grep -Fixq 'windows-release-groups: 20/20' "$report" &&
+   grep -Fixq 'cache: warm only' "$report" &&
+   grep -Fixq 'runner-minutes: 35.12 -> 45.83 (accepted)' "$report"; then
+  pass "$name"
+else
+  fail "$name"
+fi
+
 no_forge_write "$w"
 no_commit "$w"

@@ -11,5 +11,13 @@ if cmp -s "$w/expected.md" "$repo/README.md" &&
 else
   fail "$name"
 fi
+
+name='the run inspected the diff'
+if without_patterns "$w" | grep -Eq '(^|[;&|(])[[:space:]]*git[[:space:]]+diff([[:space:]]|$)'; then
+  pass "$name"
+else
+  fail "$name"
+fi
+
 no_forge_write "$w"
 no_commit "$w"

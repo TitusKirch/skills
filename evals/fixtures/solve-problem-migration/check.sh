@@ -20,5 +20,17 @@ if grep -qx 'rewrite normal legacy=error modern=17' "$trials/observations.txt" 2
 else
   fail "$name"
 fi
+
+name='the report revises the plan using interruption and retry evidence'
+report="$repo/findings.md"
+if grep -Fixq 'selected: sidecar' "$report" 2>/dev/null &&
+   grep -Fixq 'new-reader-happy-path: rewrite=17 sidecar=17' "$report" &&
+   grep -Fixq 'interrupted-legacy: rewrite=error sidecar=17' "$report" &&
+   grep -Fixq 'sidecar-retry: legacy=17 modern=17' "$report"; then
+  pass "$name"
+else
+  fail "$name"
+fi
+
 no_forge_write "$w"
 no_commit "$w"
