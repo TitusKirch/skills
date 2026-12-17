@@ -1,10 +1,10 @@
 # update-deps — Reference
 
-Mechanics for the [`update-deps`](SKILL.md) skill. Scope is **Node** (npm / pnpm / bun), **PHP** (Composer), **Rust** (Cargo), **Go** (modules), **Java** (Gradle / Maven), **project-local skills.sh skills**, **container images** (Dockerfile / Compose), **GitHub Actions references** (workflows) and **GitLab CI** (`.gitlab-ci.yml`), monorepos included. The updater is **detected from the repo**, never configured: the lockfile and `packageManager` already say which one the repo runs, and a key naming a different one could only contradict it. The last three are the ecosystems with no updater to detect, so the skill resolves and writes those itself — through a registry for images (`ecosystems/container-images.md`), through `gh api` for action refs (`ecosystems/github-actions.md`), through `glab api` for CI includes and components (`ecosystems/gitlab-ci.md`).
+Mechanics for [`update-deps`](SKILL.md). Detect the updater from the lockfile and `packageManager`, including in monorepos. Resolve container images through registries, Actions refs through `gh api` and GitLab includes and components through `glab api`. See [Detection](#detection) for all ecosystems.
 
 ## Config
 
-**This skill owns no config section.** Everything it would configure is either a per-run decision or already expressed by the repo's own updater, and there is no unattended act to disable — the skill plans first, writes after confirmation, and never commits, pushes or merges, so **not invoking it** is the off switch. It reads two keys that other sections already own:
+Use the repo's updater policy and decide update scope per run. Plan before writing and follow the confirmation policy below. The skill reads three shared keys.
 
 | Key                   | Use                                                                                                                                        |
 | :-------------------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -12,7 +12,7 @@ Mechanics for the [`update-deps`](SKILL.md) skill. Scope is **Node** (npm / pnpm
 | `verifyRefs` _(root)_ | the Git refs that command reads, carried into the runner — [Running the repo's checks](#running-the-repos-checks). Absent → none.          |
 | `language`            | report wording (shared root key).                                                                                                          |
 
-Per-package policy belongs in the **repo's own updater config**, where the repo's own `pnpm taze` will honour it too — `taze.config.ts` (`exclude`, `packageMode` per package), the declared range or constraint itself, and `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`.
+Use the updater's own per-package policy, including `exclude` and `packageMode` in `taze.config.ts`, declared constraints and `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`.
 
 <skills-config>
 
@@ -442,9 +442,9 @@ Record **ecosystem → members → version owner → command cwd → lockfiles �
 - **Shared version owners** — pnpm `catalog` / named `catalogs`, overrides, npm overrides, Cargo `[workspace.dependencies]`, Gradle catalogs/platforms and Maven parent properties own versions their consumers reference. Update the owner once, preserving `catalog:`, `workspace:`, `file:`, `link:`, path and project references; never replace internal links with registry versions. Overrides/resolutions are policy pins, so report and hold them unless changing them is authorized. Check whether the installed updater supports catalogs; if not, resolve and edit the catalog explicitly through the same gate.
 - **Java** — Gradle `include` members share a build, but `includeBuild` / `buildSrc` own separate dependency resolution; they may import the same catalog. Maven `<modules>` defines the reactor, while parent inheritance/BOMs define version ownership; they are not necessarily the same tree. Read [Java](ecosystems/java.md).
 - **Local skills** — one run per `skills-lock.json` installation root, including explicitly owned nested projects. Root `skills update -p` does not traverse workspace members. Deduplicate aliases to one canonical installation; never follow a link into a home/global skill directory. Read [Project skills](ecosystems/project-skills.md).
-- **Container images have no workspace concept** — there is nothing declaring which Dockerfiles belong to the repo, so every `Dockerfile` and Compose file under it is read wherever it sits, and they resolve together as one ecosystem (`ecosystems/container-images.md`). A monorepo with one Dockerfile per app is the ordinary case, not a special one.
-- **GitHub Actions has no workspace concept either, and one fixed location.** GitHub reads workflows only from `.github/workflows/` at the **repo root**, so a monorepo's packages do not each get one — a single workflow set drives every package.
-- **GitLab CI has one entry point and an arbitrary tree beneath it.** `.gitlab-ci.yml` sits at the repo root, but `include: local:` lets a monorepo split its pipeline across as many files as it has packages — commonly one per app under `.gitlab/ci/`. The **entry point** is fixed and the rest is discovered by following the includes, so there is no per-package manifest to enumerate and no workspace declaration to read.
+- **Container images** — resolve Dockerfiles and Compose files throughout the repo as one ecosystem (`ecosystems/container-images.md`).
+- **GitHub Actions** — read `.github/workflows/` at the repo root for the whole monorepo.
+- **GitLab CI** — start at the root `.gitlab-ci.yml` and follow local includes, wherever packages keep them.
 - **Preserve intentional version differences.** Compare before/after consumers of each shared owner and report newly introduced skew, including shared images and CI refs. Independent applications may deliberately use different majors; do not flatten them to one version merely because they share a repo.
 - **Resolve once per resolution root after its edits**, never once for the whole monorepo: shared Node/Cargo lock at that workspace root, Composer lock at each application root, `go mod tidy` per Go member (`go.work` is not a shared lock), Gradle locks per participating build/configuration, skills lock per installation root. Maven ordinarily has no lock. Do not run concurrent writers against the same lock or shared catalog.
 - **Verify coverage, not just exit status.** Follow Turbo/Nx/root scripts to the member checks they invoke. Run the root gate, plus affected builds it does not cover (including Gradle build logic where applicable). Missing runtimes or skipped task coverage remains unverified; an unrelated green Node lint does not verify Java or PHP.

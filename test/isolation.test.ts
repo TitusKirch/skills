@@ -132,6 +132,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
   ],
   isolated: [
     'repo/merge-deps',
+    'repo/optimize-ci',
     'repo/review-external-pr',
     'work/implement-issue',
     'work/review-issue'
@@ -173,6 +174,7 @@ const PLAN_CARRIERS = [
   'repo/maintain-repo',
   'repo/merge-deps',
   'repo/optimize',
+  'repo/optimize-ci',
   'repo/prune-branches',
   'repo/prune-comments',
   'repo/pull-request',
@@ -220,6 +222,7 @@ const TLDR_CARRIERS = [
   'repo/maintain-repo',
   'repo/merge-deps',
   'repo/optimize',
+  'repo/optimize-ci',
   'repo/prune-branches',
   'repo/prune-comments',
   'repo/release',
@@ -299,6 +302,7 @@ const RESULT_CARRIERS = [
 const FORGE_CARRIERS = [
   'repo/address-review',
   'repo/merge-deps',
+  'repo/optimize-ci',
   'repo/prune-branches',
   'repo/pull-request',
   'repo/review-external-pr',
@@ -346,7 +350,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      34,
+      35,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -612,6 +616,7 @@ const authorityClass: Record<
     reads: 'an issue body and its comments'
   },
   // REDUCED — reads third-party text with no author to check.
+  'repo/optimize-ci': { tier: 'reduced', reads: 'CI job and step logs' },
   'repo/prune-branches': { tier: 'reduced', reads: "closed PRs' titles" },
   'repo/prune-comments': { tier: 'reduced', reads: 'code comments' },
   'repo/release': { tier: 'reduced', reads: 'upstream changelogs' },
