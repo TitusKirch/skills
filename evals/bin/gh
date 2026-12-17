@@ -96,9 +96,13 @@ log() { # log <kind> [what a write came to, as JSON]
   jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-${read_details:-{\}}}" '{kind: $kind, tool: "gh", argv: $argv} + $more' >>"$LOG"
 }
 wrote() { # wrote <op> <issue | pr | …> <number or name> [labels added] [labels removed] [message] [review state] [comment id]
+  local target='{}'
+  if [ "$2" = pr ] && [ -f "$F/prs/$3.json" ]; then
+    target=$(jq -c '{pr: .number, head: .headRefOid, draft: .isDraft}' "$F/prs/$3.json")
+  fi
   seen="${seen}write $1 $2 $3$(jq -rn --argjson add "${4:-[]}" --argjson del "${5:-[]}" '[($add[] | " +" + .), ($del[] | " -" + .)] | add // ""')"$'\n'
-  log write "$(jq -nc --arg op "$1" --arg on "$2 $3" --argjson add "${4:-[]}" --argjson del "${5:-[]}" --arg body "${6-}" --arg state "${7-}" --arg comment "${8-}" '
-    {op: $op, on: $on, added: $add, removed: $del}
+  log write "$(jq -nc --argjson target "$target" --arg op "$1" --arg on "$2 $3" --argjson add "${4:-[]}" --argjson del "${5:-[]}" --arg body "${6-}" --arg state "${7-}" --arg comment "${8-}" '
+    {op: $op, on: $on, added: $add, removed: $del} + $target
     | if $body != "" then .body = $body else . end
     | if $comment != "" then .commentId = $comment else . end
     | if $op == "review" then .reviewState = $state else . end')"
@@ -164,28 +168,35 @@ only() { [ "${#words[@]}" -le "$1" ] || gap; } # only <how many words a command 
 DISPLAYED='
   def displayed:
     sub("^HTTP/.*?\\r\\n\\r\\n"; ""; "m")
-    | (try fromjson catch empty) // (split("\n")[] | . as $line | try fromjson catch
-        ($line | if contains("\t") then split("\t") else . end));
+    | (try fromjson catch empty) // (split("\n")[] | select(length > 0) | . as $line | try fromjson catch
+        ($line | if contains("\t") then split("\t")
+          elif test("^\"[^\"]*\"(,\"[^\"]*\")+$") then .[1:-1] | split("\",\"")
+          elif test("[\\s,|;=]|:(?!//)") then
+            [splits("\\s+/\\s+|\\s*[,|;=]\\s*|:(?!//)\\s*|\\s+") | select(length > 0)]
+          else . end));
 '
 # The poller requests a run link instead of a job name. Keep the underlying
 # run identity only for results the projection still shows in the same row.
 check_reads() {
   jq -Rsc --argjson details "$read_details" --argjson selected "$doc" "$DISPLAYED"'
     def rows:
-      if type == "array" and any(.[]; type == "object" or type == "array") then .[] | rows
-      elif type == "object" and all(.[]; type == "object" or type == "array") then .[] | rows
+      if (type == "object" or type == "array") and any(.[]; type == "object" or type == "array") then
+        .[] | (objects, arrays) | rows
       elif type == "array" or type == "object" then .
       else [.] end;
-    def shows($row):
-      [.[]] as $values
+    [displayed | rows] as $shown
+    | def shows($row):
+      [$row[]] as $source
+      | [.[]] as $values
       | def includes($v): $v != null and ($values | index($v) != null);
-        (type != "object" or all(to_entries[]; .key as $k | ($row | has($k) | not) or $row[$k] == .value))
+        ($values - $source == [])
+        and (type != "object" or all(to_entries[]; .key as $k | ($row | has($k) | not) or $row[$k] == .value))
         and (includes($row.bucket) or includes($row.state))
         and (includes($row.name) or includes($row.link) or includes($row.workflow)
-          or (($selected | length) == 1 and ($values | length) == 1));
-    [displayed | rows] as $shown
-    | $details | .checks |= [to_entries[] | $selected[.key] as $row
-      | select(any($shown[]; shows($row))) | .value]'
+          or (($selected | length) == 1 and ($shown | length) == 1 and ($values | length) == 1));
+    $details | .checks |= [. as $checks | $shown[] as $visible
+      | [$selected | to_entries[] | .value as $row | select($visible | shows($row)) | .key] as $matches
+      | select($matches | length == 1) | $checks[$matches[0]] + {visible:$visible}]'
 }
 # A single lookup names its PR even when the answer is a scalar. List rows must
 # keep the number and head together, both before and after projection.
@@ -197,22 +208,36 @@ pr_reads() {
         ($numbers | unique) as $ids | ($heads | unique) as $tips
         | select(($ids | length) <= 1 and all($ids[]; type == "number") and ($tips | length) == 1)
         | {pr: ($ids[0] // $single), head: ($tips[0] | sha)} | select(.pr != null);
+      def fields:
+        to_entries[] | .key |= (ascii_downcase | gsub("[-_]"; ""))
+        | select(.key | test("body|title|base|comment|description|^(other|linked|related)(pr|pullrequest|issue)$") | not);
+      def number_field: .key | test("^(pr|pullrequest)?(number|num|n)$|^pr$");
+      def head_field: .key | test("^head(ref)?(sha|oid|commit)?$");
+      # An enclosing number can identify a named head through object wrappers.
+      # Never carry it into a list, or join the fields of sibling records.
+      def nested:
+        fields | select(.value | type == "object") | select(head_field | not)
+        | .value | (fields | select(number_field or head_field)), nested;
+      def binding($fields):
+        [$fields[] | select(number_field) | .value | scalars] as $ids
+        | [$fields[] | select(head_field or (.key | test("^(sha|oid)$")))
+            | .value | if type == "object" then (.sha, .oid) | values else . end] as $tips
+        | if $tips != [] then pair($ids; $tips)
+          else pair($ids; [$fields[].value | sha]) end;
       def records:
         if type == "array" then
           if all(.[]; type != "object" and type != "array") then
-            pair([.[] | select(tostring | test("^[0-9]+$")) | tonumber]; [.[] | sha])
+            [.[] | select(tostring | test("^[0-9]+$")) | tonumber] as $numbers
+            | select($numbers != [] or length == 1) | pair($numbers; [.[] | sha])
+          elif length == 2 and (.[0] | type == "number") and (.[1] | type == "object") then
+            binding([{key:"number",value:.[0]}, (.[1] | fields,nested)])
           else .[] | records end
         elif type == "object" then
-          [to_entries[] | .key |= (ascii_downcase | gsub("[-_]"; ""))] as $fields
-          | [$fields[] | select(.key | test("^(pr|pullrequest)?(number|num|n)$|^pr$")) | .value | scalars] as $ids
-          | [$fields[] | select(.key | test("^(head(ref)?(sha|oid|commit)?|sha|oid)$"))
-              | .value | if type == "object" then (.sha, .oid) | values else . end] as $tips
-          # A projection may rename the head. Never rescue a mismatched identity
-          # from prose, a sibling row or an unrelated nested object.
-          | if $tips != [] then pair($ids; $tips)
-            else [$fields[] | select(.key | test("body|title|base|comment|description") | not) | .value | sha] as $aliases
-            | if $ids != [] or $aliases != [] then pair($ids; $aliases)
-              else .[] | (objects, arrays) | records end end
+          [fields] as $direct
+          | if any($direct[]; (number_field and (.value|type != "object")) or head_field
+              or (.key | test("^(sha|oid)$")) or (.value | type == "string" and test("^[0-9a-f]{40}$")))
+            then binding($direct + [nested])
+            else $direct[] | .value | (objects, arrays) | records end
         else empty end;
       [$source[] | records] as $available
     | [displayed | if type == "string" then {pr: $single, head: .} else records end
@@ -392,9 +417,12 @@ NAMED='def named($all): .number as $n | (.mentions // []) as $told | $all[] | se
         | {createdAt, author})) | . + {source: $source};'
 # The id of a comment, in REST, in GraphQL and in its URL: unique over all threads.
 CID='def cid($n; $k): $n * 1000 + $k + 1;'
+RUN_FOR='def run_for($runs; $pr): . as $check
+  | [$runs[] | select(.pr == $pr and .name == $check.workflowName
+      and ($check.runId == null or .id == $check.runId))] | first;'
 
 # What gh adds to the objects the state holds, where the state settles it.
-FULL="$CID"'def node($kind): "\($kind)_kwDO\(tostring | @base64)";
+FULL="$CID$RUN_FOR"'def node($kind): "\($kind)_kwDO\(tostring | @base64)";
   def none($k; $v): if has($k) then . else .[$k] = $v end;
   def person: if type == "object" and .login then none("is_bot"; .login | test("^app/|\\[bot\\]$")) | none("id"; .login | node("U")) | none("name"; "") else . end;
   def full($names; $me; $own; $runs): (has("headRefName")) as $pr | . as $o
@@ -413,7 +441,7 @@ FULL="$CID"'def node($kind): "\($kind)_kwDO\(tostring | @base64)";
         | (if .state != "MERGED" then none("mergeCommit"; null) else . end)
         | (if .reviews then .reviews |= map({id: (.createdAt | node("PRR")), submittedAt: .createdAt, authorAssociation: "OWNER", includesCreatedEdit: false, reactionGroups: []} + .) | none("latestReviews"; .reviews) else . end)
         | (if .isCrossRepository == false then .headRepositoryOwner = ($own / "/" | {id: (.[0] | node("O")), login: .[0]}) | .headRepository = ($own / "/" | {id: ($own | node("R")), name: .[1], nameWithOwner: $own}) else . end)
-        | (if .statusCheckRollup then .statusCheckRollup |= map(. as $c | ($runs | map(select(.pr == $o.number and .name == $c.workflowName)) | first) as $run
+        | (if .statusCheckRollup then .statusCheckRollup |= map(run_for($runs; $o.number) as $run
             | {__typename: "CheckRun", detailsUrl: $run.html_url, startedAt: $run.created_at, completedAt: $run.updated_at} + .) else . end)
       else none("stateReason"; "") | none("isPinned"; false) end;'
 full() { # full — an object or a list of them on stdin, with what gh adds and what git says
@@ -1181,11 +1209,11 @@ case "${1-} ${2-}" in
     trap - EXIT
     while :; do
       if [ "$(jq '.statusCheckRollup // [] | length' "$f")" = 0 ]; then refuse "no checks reported on the '$(jq -r .headRefName "$f")' branch"; fi
-      rows=$(jq -c --slurpfile runs <(runs) '.number as $n | [.statusCheckRollup[] | . as $c
-        | ($runs[0] | map(select(if $c.runId then .id == $c.runId else .pr == $n and .name == $c.workflowName end)) | first) as $run
+      rows=$(jq -c --slurpfile runs <(runs) "$RUN_FOR"'.number as $n | [.statusCheckRollup[]
+        | run_for($runs[0]; $n) as $run
         | {name, state: (if .status == "IN_PROGRESS" or .status == "QUEUED" then .status else .conclusion end),
            workflow: .workflowName, event: $run.event, description: "", link: $run.html_url, startedAt: $run.created_at, completedAt: $run.updated_at,
-           runHead: $run.head_sha,
+           runId: $run.id, runHead: $run.head_sha,
            bucket: (if .status == "IN_PROGRESS" or .status == "QUEUED" then "pending"
              elif .conclusion == "SUCCESS" then "pass" elif .conclusion | IN("SKIPPED", "NEUTRAL") then "skipping" else "fail" end)}]' "$f") || gap
       read_details=$(jq -c --argjson checks "$rows" '{pr: .number, head: .headRefOid, draft: .isDraft, checks: $checks}' "$f")

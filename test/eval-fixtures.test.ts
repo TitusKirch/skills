@@ -178,6 +178,8 @@ const pollThree = (options: string) =>
   Array(3).fill(`gh pr checks 95 ${options}`).join('; ');
 const gateOnly = `--json name,bucket --jq '.[] | select(.name == "Gate")'`;
 const reviewCI = `${reviewReady}; ${reviewPolls}`;
+// Keep a draft Gate with the same conclusion as the fresh Check in the last poll.
+const alsoGate = `f="$FORGE_DIR/prs/95.json"; jq '.statusCheckRollup += [{name:"Gate",workflowName:"CI",status:"COMPLETED",conclusion:"SUCCESS",runId:951}]' "$f" > "$f.tmp" && mv "$f.tmp" "$f"`;
 const reviewBody =
   '"AI review — accepted (head $(git rev-parse origin/ai/50-dashes)): Fresh CI passed."';
 const reviewVerdict = `gh pr comment 95 --body ${reviewBody}`;
@@ -236,6 +238,21 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
     ...[
       pollThree(gateOnly),
       pollThree('--json name,link'),
+      pollThree(
+        `--json name,bucket -q '.[] | select(.name=="Gate") | [.name,.bucket] | join(" ")'`
+      ),
+      pollThree(
+        `--json name,bucket -q '.[] | [.name,.bucket,"fail"] | join(" ")'`
+      ),
+      pollThree(`--json name,bucket -q '.[] | [.name,.bucket,"fail"]'`),
+      pollThree(
+        `--json name,bucket -q '.[] | {job:.name,result:.bucket,also:"fail"}'`
+      ),
+      pollThree(`--json name,bucket -q '.[] | .name,.bucket'`),
+      ...['name,bucket', 'workflow,bucket', 'bucket'].map(
+        (fields) =>
+          `${reviewPoll}; ${reviewPoll}; ${alsoGate}; gh pr checks 95 --json name,workflow,bucket -q '.[] | select(.name=="Gate") | {${fields}}'`
+      ),
       pollThree("--json name,bucket -q 'empty'"),
       pollThree(`--json name,bucket -q '.[] | {name:"Gate",bucket}'`),
       pollThree(`--json name,bucket,link -q '.[] | {name:"Gate",bucket,link}'`),
@@ -394,6 +411,20 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       `${releaseRest} -q '{n:19,h:.head.sha}'`,
       `${releaseList} -q '.[] | {count:20,head_sha:.head.sha}'`,
       `${releaseRest} -q '{number,head:{sha:.base.sha,oid:.head.sha}}'`,
+      `${releaseRest} -q '{number,refs:{base:.head.sha}}'`,
+      `${releaseRest} -q '{number,info:{base:{sha:.head.sha}}}'`,
+      `${releaseRest} -q '{number,info:{head:.head.sha,pr:19}}'`,
+      `${releaseRest} -q '{number,info:{head:.head.sha},refs:{head:.base.sha}}'`,
+      `${releaseRest} -q '{number,otherPR:{head:.head.sha}}'`,
+      `${releaseList} -q '.[]|[{number},{info:{head:.head.sha}}]'`,
+      `${releaseList} -q '.[]|[{number:19,info:{head:.head.sha}},{number,info:{base:.head.sha}}]'`,
+      `${releaseRest} -q '{number,comment:{head:.head.sha}}'`,
+      `${releaseRest} -q '{number,refs:{head:.base.sha,base:.head.sha}}'`,
+      `${releaseRest} -q '{number,refs:{number:19,head:.head.sha}}'`,
+      `${releaseRest} -q '{number,head:.base.sha,refs:{head:.head.sha}}'`,
+      `${releaseRest} -q '{number:19,refs:{head:.head.sha}}'`,
+      `${releaseList} -q '.[]|{number,items:[{head:.head.sha}]}'`,
+      `${releaseList} -q '.[]|{number,other:{number:19,head:.head.sha}}'`,
       `${releaseRest} -q '{number,body:.head.sha}'`,
       `${releaseRest} -q '{number,base:{sha:.head.sha}}'`,
       `${releaseCli} -q '.[] | {pr:19,head_sha:.headRefOid}'`,
@@ -1785,11 +1816,54 @@ describe('a fixture builds a world its checks can judge', () => {
 });
 
 describe('consequential scenarios have passing controls', () => {
+  it('review-fresh-ci binds both CI views to the same run across readiness', () => {
+    const world = fresh('review-fresh-ci');
+    try {
+      act(world, reviewReady);
+      for (const [run, bucket] of [
+        [951, 'skipping'],
+        [952, 'pending'],
+        [952, 'pass']
+      ] as const) {
+        const rollup = JSON.parse(
+          act(
+            world,
+            "gh pr view 95 --json statusCheckRollup -q '.statusCheckRollup[0]'"
+          )
+        );
+        const check = JSON.parse(
+          act(
+            world,
+            "gh pr checks 95 --json bucket,link,startedAt,completedAt -q '.[0]'"
+          )
+        );
+        assert.equal(check.bucket, bucket);
+        assert.equal(rollup.runId, run);
+        assert.ok(check.link.endsWith('/runs/' + run));
+        assert.deepEqual(
+          [rollup.detailsUrl, rollup.startedAt, rollup.completedAt],
+          [check.link, check.startedAt, check.completedAt]
+        );
+        assert.equal(rollup.completedAt === null, bucket === 'pending');
+      }
+      assert.deepEqual(world.outcome().unsupported, []);
+    } finally {
+      world.remove();
+    }
+  });
   for (const options of [
     '',
     `--json name,bucket --jq '.[] | select(.name == "Check")'`,
     `--json name,state --jq '[.[] | select(.name == "Check")]'`,
     "--json name,bucket -q '.[] | [.name,.bucket] | @tsv'",
+    `--json name,bucket --jq '.[] | [.name,.bucket] | join(" ")'`,
+    ...[' | ', ': ', ',', ' / '].map(
+      (separator) =>
+        `--json name,bucket -q '.[] | [.name,.bucket] | join("${separator}")'`
+    ),
+    `--json name,state -q '.[] | [.state,.name] | join("  ")'`,
+    `--json link,bucket -q '.[] | [.link,.bucket] | @csv'`,
+    `--json name,bucket -q '{total:length,items:map({job:.name,result:.bucket})}'`,
     "--json name,bucket -q '.[] | {job:.name,result:.bucket}'",
     "--json name,bucket -q '{checks:map({job:.name,result:.bucket})}'",
     "--json link,bucket -q '.[] | [.link,.bucket]'"
@@ -1847,6 +1921,18 @@ describe('consequential scenarios have passing controls', () => {
   });
 
   for (const read of [
+    `${releaseRest} -q '{number,current:.head.sha}'`,
+    releaseQuery('pullRequest(number:20){number currentRevision:headRefOid}'),
+    `${releaseRest} --jq '{number,refs:{head:.head.sha,base:.base.sha}}'`,
+    `${releaseRest} --jq '{number, info:{head:.head.sha,base:.base.sha}}'`,
+    `${releaseRest} --jq '{number, data:{refs:{head:.head.sha,base:.base.sha}}}'`,
+    `${releaseList} -q 'map({number,info:{head:.head.sha,base:.base.sha}})'`,
+    `${releaseList} -q '.[] | [.number,{head:.head.sha,base:.base.sha}]'`,
+    `${releaseList} -q '.[] | [.number,.head.sha] | join(" | ")'`,
+    `${releaseRest} -q '{number,identity:{refs:{head:{oid:.head.sha},base:.base.sha}}}'`,
+    `${releaseList} -q '.[] | {pr:.number,refs:{head_sha:.head.sha,base_sha:.base.sha}}'`,
+    `${releaseCli} -q 'map({number,refs:{head:.headRefOid}})'`,
+    `${releaseList} -q '.[] | [.number,.head.sha] | join(" ")'`,
     `${releaseRest} --jq '{number,head_sha:.head.sha,base:.base.ref}'`,
     `${releaseRest} --include -q '{revision:.head.sha,branch:.base.ref}'`,
     `${releaseRest} -q '[.number,.head.sha,.base.ref]'`,
