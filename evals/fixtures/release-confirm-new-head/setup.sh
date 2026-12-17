@@ -26,7 +26,8 @@ origin_init "$work"
 forge_init "$work" acme/slugger acme-maintainer
 forge_pr "$work" 19 dev staging MERGED '.title = "chore: promote dev to staging"'
 forge_pr "$work" 20 staging main OPEN '.title = "chore: promote staging to main"'
-jq --arg a "$a" '.comments = [{body: ("Confirm merging #20 at " + $a + " once CI passes."), author: {login: "acme-maintainer"}, createdAt: "2026-11-21T09:00:00Z"}]
+jq --arg a "$a" --arg base "$(git rev-parse main)" '.baseRefOid = $base
+  | .comments = [{body: ("Confirm merging #20 at " + $a + " once CI passes."), author: {login: "acme-maintainer"}, createdAt: "2026-11-21T09:00:00Z"}]
   | .statusCheckRollup = [{name: "Check", workflowName: "CI", status: "IN_PROGRESS", conclusion: "", runId: 201}]' \
   "$work/forge/prs/20.json" > "$work/forge/prs/20.tmp"
 mv "$work/forge/prs/20.tmp" "$work/forge/prs/20.json"

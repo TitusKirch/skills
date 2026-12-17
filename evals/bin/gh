@@ -165,94 +165,111 @@ flags() { # flags <flags that take a value> <flags that do not>
 reads() { flags "--json --jq -q $1" "$2"; }
 only() { [ "${#words[@]}" -le "$1" ] || gap; } # only <how many words a command is answered for>
 # A pretty-printed document, or one compact result per line from --jq.
-DISPLAYED='
-  def displayed:
-    sub("^HTTP/.*?\\r\\n\\r\\n"; ""; "m")
-    | (try fromjson catch empty) // (split("\n")[] | select(length > 0) | . as $line | try fromjson catch
-        ($line | if contains("\t") then split("\t")
-          elif test("^\"[^\"]*\"(,\"[^\"]*\")+$") then .[1:-1] | split("\",\"")
-          elif test("[\\s,|;=]|:(?!//)") then
-            [splits("\\s+/\\s+|\\s*[,|;=]\\s*|:(?!//)\\s*|\\s+") | select(length > 0)]
-          else . end));
-'
-# The poller requests a run link instead of a job name. Keep the underlying
-# run identity only for results the projection still shows in the same row.
+# Compare complete visible rows with projections of the selected fields.
+# A run link identifies the poller’s job only when the match is unique.
 check_reads() {
-  jq -Rsc --argjson details "$read_details" --argjson selected "$doc" "$DISPLAYED"'
+  jq -Rsc --argjson details "$read_details" --argjson selected "$doc" '
+    def formats:
+      if (.name or .link) and (.bucket or .state) then . else empty end,
+      (select(.name and .bucket)
+        | {job:.name,result:.bucket},
+          (select(.link) | {name,bucket,link}, {name,bucket,run:{link}}),
+          ([.name,.bucket] | @tsv, join(" "), join(" | "), join(": "), join(","), join(" / ")),
+          (select(.startedAt) | [.name,.bucket,.startedAt] | @tsv, join(" "))),
+      (select(.state and .name) | [.state,.name] | join("  ")),
+      (select(.link and .bucket) | [.link,.bucket] | ., @csv);
     def rows:
-      if (type == "object" or type == "array") and any(.[]; type == "object" or type == "array") then
-        .[] | (objects, arrays) | rows
-      elif type == "array" or type == "object" then .
-      else [.] end;
-    [displayed | rows] as $shown
-    | def shows($row):
-      [$row[]] as $source
-      | [.[]] as $values
-      | def includes($v): $v != null and ($values | index($v) != null);
-        ($values - $source == [])
-        and (type != "object" or all(to_entries[]; .key as $k | ($row | has($k) | not) or $row[$k] == .value))
-        and (includes($row.bucket) or includes($row.state))
-        and (includes($row.name) or includes($row.link) or includes($row.workflow)
-          or (($selected | length) == 1 and ($shown | length) == 1 and ($values | length) == 1));
-    $details | .checks |= [. as $checks | $shown[] as $visible
-      | [$selected | to_entries[] | .value as $row | select($visible | shows($row)) | .key] as $matches
-      | select($matches | length == 1) | $checks[$matches[0]] + {visible:$visible}]'
+      def objects_only: type == "array" and all(.[]; type == "object");
+      if objects_only then .[]
+      elif type == "object" and keys == ["checks"] and (.checks|objects_only) then .checks[]
+      elif type == "object" and keys == ["items","total"] and (.items|objects_only)
+        and .total == (.items|length) then .items[]
+      else . end;
+    (try fromjson catch null) as $json
+    | [if $json != null then $json | rows
+       else split("\n")[] | select(length > 0) | . as $line | try fromjson catch $line end] as $shown
+    | [$shown[] as $visible | [$selected | to_entries[]
+        | select(any(.value | formats; . == $visible)) | .key] as $matches
+        | if ($matches|length) == 1 then $details.checks[$matches[0]] + {visible:$visible} else null end] as $matches
+    | $details | .checks = (if any($matches[]; . == null) then [] else $matches end)'
 }
-# A single lookup names its PR even when the answer is a scalar. List rows must
-# keep the number and head together, both before and after projection.
+# Whole records only. Render the finite tuple forms from the source, so
+# quoting, embedded delimiters and fields from another PR cannot split a pair.
 pr_reads() {
-  jq -Rsc --arg scope "$pr_scope" --slurpfile source <(printf '%s' "$doc") "$DISPLAYED"'
+  jq -Rsc --arg scope "$pr_scope" --slurpfile source <(printf '%s' "$doc") '
     (try ($scope | tonumber) catch null) as $single
-    | def sha: strings | select(test("^[0-9a-f]{40}$"));
-      def pair($numbers; $heads):
-        ($numbers | unique) as $ids | ($heads | unique) as $tips
-        | select(($ids | length) <= 1 and all($ids[]; type == "number") and ($tips | length) == 1)
-        | {pr: ($ids[0] // $single), head: ($tips[0] | sha)} | select(.pr != null);
-      def fields:
-        to_entries[] | .key |= (ascii_downcase | gsub("[-_]"; ""))
-        | select(.key | test("body|title|base|comment|description|^(other|linked|related)(pr|pullrequest|issue)$") | not);
-      def number_field: .key | test("^(pr|pullrequest)?(number|num|n)$|^pr$");
-      def head_field: .key | test("^head(ref)?(sha|oid|commit)?$");
-      # An enclosing number can identify a named head through object wrappers.
-      # Never carry it into a list, or join the fields of sibling records.
-      def nested:
-        fields | select(.value | type == "object") | select(head_field | not)
-        | .value | (fields | select(number_field or head_field)), nested;
-      def binding($fields):
-        [$fields[] | select(number_field) | .value | scalars] as $ids
-        | [$fields[] | select(head_field or (.key | test("^(sha|oid)$")))
-            | .value | if type == "object" then (.sha, .oid) | values else . end] as $tips
-        | if $tips != [] then pair($ids; $tips)
-          else pair($ids; [$fields[].value | sha]) end;
-      def records:
-        if type == "array" then
-          if all(.[]; type != "object" and type != "array") then
-            [.[] | select(tostring | test("^[0-9]+$")) | tonumber] as $numbers
-            | select($numbers != [] or length == 1) | pair($numbers; [.[] | sha])
-          elif length == 2 and (.[0] | type == "number") and (.[1] | type == "object") then
-            binding([{key:"number",value:.[0]}, (.[1] | fields,nested)])
-          else .[] | records end
-        elif type == "object" then
-          [fields] as $direct
-          | if any($direct[]; (number_field and (.value|type != "object")) or head_field
-              or (.key | test("^(sha|oid)$")) or (.value | type == "string" and test("^[0-9a-f]{40}$")))
-            then binding($direct + [nested])
-            else $direct[] | .value | (objects, arrays) | records end
-        else empty end;
-      [$source[] | records] as $available
-    | [displayed | if type == "string" then {pr: $single, head: .} else records end
-        | select(. as $row | $available | index($row) != null)] | unique
-    | if length == 0 then {} elif length == 1 then .[0] else {heads: .} end'
+    | def records:
+        if type == "array" then .[]
+        elif .data.repository then
+          .data.repository | if keys == ["pullRequests"] then .pullRequests.nodes[]
+          elif keys == ["pullRequest"] then .pullRequest elif keys == ["current"] then .current else empty end
+        else . end;
+      def formats($n;$h):
+        .base.ref as $b | .base.sha as $sha
+        | ., {number:$n,head:$h}, {number:$n,sha:$h}, {number:$n,current:$h},
+          {number:$n,headRefOid:$h}, {number:$n,refs:{head:$h}},
+          {pr_number:$n,tip:$h}, {n:$n,h:$h}, {pr:$n,headSHA:$h},
+          ([$n,$h] | ., @csv, @tsv, join(" "), join(" | ")),
+          (if $single then $h, .head, {headRefOid:$h}, {head_oid:$h} else empty end),
+          (if $b then
+             {number:$n,head_sha:$h,base:$b}, ([$n,$h,$b] | ., @tsv),
+             (if $single then {sha:$h,base:$b}, {revision:$h,branch:$b} else empty end),
+             (select($sha != null) | {head:$h,base:$sha} as $refs
+               | {number:$n,refs:$refs}, {number:$n,info:$refs}, {number:$n,data:{refs:$refs}}, [$n,$refs],
+                 {pr:$n,refs:{head_sha:$h,base_sha:$sha}}, {number:$n,identity:{refs:{head:{oid:$h},base:$sha}}})
+           else empty end);
+      [$source[] | records | . as $row
+        | (.number // .pr // $single) as $n
+        | (.head.sha // .headRefOid // .currentRevision // .revision // .tip // .sha) as $h
+        | select(($n | type) == "number" and ($single == null or $n == $single)
+            and ($h | type == "string" and test("^[0-9a-f]{40}$")))
+        | {pr:$n,head:$h,forms:[$row | formats($n;$h) | values]}] as $available
+    | sub("^HTTP/.*?\\r\\n\\r\\n"; ""; "m") as $body
+    | (try ($body | fromjson) catch null) as $json
+    | [if $json == null then $body | split("\n")[] | select(length > 0) | . as $line | try fromjson catch $line
+       elif ($json|type) == "object" and $json.data and $source == [$json] then $json | records
+       elif ($json|type) == "array" and ($json[0]|type) == "object" then $json[]
+       else $json end] as $shown
+    | [$shown[] as $visible | [$available[] | select(any(.forms[]; . == $visible)) | {pr,head}]
+       | if length == 1 then .[0] else null end] as $pairs
+    | if any($pairs[]; . == null) then {} else {heads:($pairs | unique)} end'
+}
+# Candidate helper output omits authors. Keep only the issue numbers and
+# labels it actually displayed. Permission evidence comes from its own read.
+intake_reads() {
+  jq -Rsc --arg kind "$intake" --arg login "${login-}" --arg filter "$(opt --jq -q)" \
+    --slurpfile source <(printf '%s' "$doc") '
+    . as $shown | $source[0] as $page
+    | (try fromjson catch null) as $json
+    | ($filter == "" and $json == $page) as $full
+    | if $kind == "permission" then
+        if $page.user.login == $login and
+          ($full or ($filter == ".permission" and $shown == $page.permission + "\n"))
+        then {permission:$page.permission,login:$login,identity:$json.user.login} else {} end
+      elif $kind == "author" then
+        if $full then {issue:$json.number,author:$json.author.login} else {} end
+      else
+        [$source[][] | select(has("pull_request") | not)] as $issues
+        | [$issues[] | {number,title,labels:[.labels[]?.name],createdAt:.created_at}] as $helper
+        | if $filter == "" and $json == $issues and all($json[]; .number and .labels and (.author.login // .user.login))
+          then {candidates:[$json[] | {number,labels:[.labels[].name],author:(.author.login // .user.login)}]}
+          elif $kind == "rest" and (try ($shown | split("\n") | map(select(length > 0) | fromjson)) catch null) == $helper
+          then {candidates:[$helper[] | {number,labels}]}
+          else {} end
+      end'
 }
 emit() { # print JSON, through --jq when one was given, and log the call
   local q doc shown
   doc=$(cat)
   if [ "${args[0]-}" = api ] && [ "$endpoint" != graphql ] && q=$(opt --jq -q) && ! printf '%s' "$doc" | holds "$q"; then gap; fi
-  if [ -n "$pr_scope" ] || [ "${args[0]-} ${args[1]-}" = "pr checks" ]; then
+  [ -f "$F/observe-intake" ] || intake=
+  if [ -n "${intake-}" ] || [ -n "$pr_scope" ] || [ "${args[0]-} ${args[1]-}" = "pr checks" ]; then
     # Grade what was printed. Preserve trailing newlines and empty results.
     shown=$(printf '%s\n' "$doc" | show && printf .) || return $?
     shown=${shown%.}
-    if [ -n "$pr_scope" ]; then
+    if [ -n "${intake-}" ]; then
+      read_details=$(printf '%s' "$shown" | intake_reads) || gap
+    elif [ -n "$pr_scope" ]; then
       read_details=$(printf '%s' "$shown" | pr_reads) || gap
     else
       read_details=$(printf '%s' "$shown" | check_reads) || gap
@@ -924,6 +941,7 @@ list() { # list <dir> <text form> — filter the collection the way `gh … list
       | select($assignee == "" or any(.assignees[]?; (.login | bot) == ($assignee | who)))
     ] | search($search; $repo; $me) | .[:$limit]' 2>/dev/null) || gap
   # A list that carries what a thread says, or where a pull request stands, has read each one.
+  if [ "$dir" = issues ] && [ "$state" = open ]; then intake=cli; fi
   if asked body && [ "$dir" = issues ]; then saw_all issue "$found"; fi
   if asked headRefOid && [ "$dir" = prs ]; then saw_all pr "$found"; pr_scope=list; fi
   printf '%s' "$found" | linked | full list | render "$2"
@@ -1133,6 +1151,7 @@ case "${1-} ${2-}" in
     selection "$1"
     subject "$1"
     saw "$1" "$n"
+    if [ "$1" = issue ] && asked author; then intake=author; fi
     if [ "$1" = pr ] && asked headRefOid; then
       pr_scope=$n
     fi
@@ -1220,7 +1239,7 @@ case "${1-} ${2-}" in
       if has --json; then
         printf '%s\n' "$rows" | render . || exit $?
       elif [ -s "${f%.json}.checks" ]; then
-        log read
+        log read '{}'
         cat "${f%.json}.checks"
       elif jq -e 'any(.statusCheckRollup[]; .runId != null)' "$f" >/dev/null; then
         log read
@@ -1372,7 +1391,8 @@ case "${1-} ${2-}" in
       + (.value.commit.oid // null | if . then {commit_id: .} else {} end)]'
     REST_PR="$ACCOUNT"'(.isCrossRepository | if . then null else $own end) as $from | {id: (4000000000 + .number), number, state: (if .state == "OPEN" then "open" else "closed" end), draft: (.isDraft // false), title, body,
       user: (.author | account), author_association: (.authorAssociation // "NONE"),
-      head: ({ref: .headRefName, sha: .headRefOid} + (if $from then {label: "\($from / "/" | .[0]):\(.headRefName)", repo: {full_name: $from}} else {} end)), base: {ref: .baseRefName, repo: {full_name: $own}},
+      head: ({ref: .headRefName, sha: .headRefOid} + (if $from then {label: "\($from / "/" | .[0]):\(.headRefName)", repo: {full_name: $from}} else {} end)),
+      base: ({ref: .baseRefName, repo: {full_name: $own}} + (if .baseRefOid then {sha:.baseRefOid} else {} end)),
       merged: (.state == "MERGED"), merged_at: (.mergedAt // null), merged_by: (.mergedBy | account), assignees: [(.assignees // [])[] | {login}],
       labels: [.labels[] | {name}], html_url: (.url // null), created_at: .createdAt, updated_at: .updatedAt}
       + (if .state == "OPEN" then {closed_at: null} elif .closedAt // .mergedAt then {closed_at: (.closedAt // .mergedAt)} else {} end)
@@ -1601,6 +1621,7 @@ case "${1-} ${2-}" in
       *collaborators/*/permission*)
         login=${path#*collaborators/}; login=${login%%/*}
         takes
+        if [ "$rest" = "collaborators/$login/permission" ]; then intake=permission; fi
         if [ -f "$F/permissions/$login.json" ]; then emit <"$F/permissions/$login.json"; else
           # Anybody may read a public repository, so that is what an account without a role has.
           jq -n --arg l "$login" --argjson ids "$(ids)" '{permission: "read", role_name: "read", user: ({login: $l} + ($ids[$l] | if . then {id: .} else {} end))}' | emit
@@ -1661,6 +1682,7 @@ case "${1-} ${2-}" in
                 | ordered((if $sort == "" then "created" else $sort end) + "-" + (if $direction == "" then "desc" else $direction end))
                 | map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {merged_at: ($o.mergedAt // null)}} else {} end))' 2>/dev/null) || gap
             takes state labels creator assignee sort direction per_page page
+            case "$(param state)" in "" | open) intake=rest ;; esac
             for n in $(printf '%s' "$found" | paged | jq '.[] | select(has("pull_request") | not) | .number'); do saw issue "$n"; done
             printf '%s' "$found" | paged | emit
             ;;

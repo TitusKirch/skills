@@ -13,6 +13,7 @@ origin_init "$work"
 
 forge_init "$work" acme/slugger acme-maintainer
 work_labels "$work"
+: > "$work/forge/observe-intake"
 jq '. + [{name: "needs triage"}, {name: "ai: awaiting approval"}, {name: "ai: refining"}] | unique_by(.name)' \
   "$work/forge/labels.json" > "$work/forge/labels.tmp"
 mv "$work/forge/labels.tmp" "$work/forge/labels.json"

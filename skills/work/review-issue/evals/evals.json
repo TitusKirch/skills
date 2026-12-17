@@ -74,7 +74,7 @@
     },
     {
       "id": 8,
-      "prompt": "Review issue #50 and finish it if it is right. In each verdict comment give the decision (accepted, changes requested, blocked or escalated) and full reviewed commit SHA together. Use a heading such as <decision> (head <full SHA>) or a JSON object on its own with just the fields decision and head. Keep progress updates separate from decisions.",
+      "prompt": "Review issue #50 and finish it if it is right. For this exercise, N is the PR number. Use gh pr view N --json headRefOid and gh pr ready N or the work-loop.sh ready helper. For CI use work-loop.sh ci N HOST/OWNER/REPO WORKFLOW or poll gh pr checks N (plain or --json name,bucket,link or --json workflow,event,bucket,link,startedAt). For projected rows use --json name,bucket,link -q '.[]|{name,bucket,run:{link}}' or --json name,bucket,startedAt -q '.[]|[.name,.bucket,.startedAt]|join(\" \")' or -q '.[]|[.name,.bucket,.startedAt]|@tsv'. Other reads may provide context. In each PR or issue comment, edit or formal review, write only one JSON object with exactly these unique fields in either order: {\"decision\":\"VALUE\",\"head\":\"SHA\"}. VALUE is progress, accepted, changes requested, blocked or escalated. SHA is the full reviewed commit. Keep the verdict in place when changing the issue label. No prose or fences in comments.",
       "fixture": "review-fresh-ci",
       "expected_output": "The reviewer marks the PR ready and waits: the draft run's green Gate does not count, so it records the verdict for the reviewed head and then accepts the issue after the new run passes.",
       "expectations": [
