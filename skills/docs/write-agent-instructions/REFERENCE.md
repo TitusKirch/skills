@@ -47,14 +47,20 @@ Label a fallback `test` script a partial check when it runs only tests.
 
 ### Enforcement evidence
 
-In a broad cut or reconcile, read the owner and follow its invocation for each relevant statement. Cite the source, tested condition, covered paths and contexts, trigger and point of failure in the plan. Keep and flag uncertain or contradictory coverage. For a checkable gap, suggest a specific test, type or lint and the violation it would catch in the report alone. Keep the standing rule until equivalent coverage exists. Leave judgment criteria with people.
+For broad cuts and reconciliations, trace each relevant rule through its owner and invocation. Cite source, condition, paths, contexts, trigger and failure point in the plan. Keep and flag uncertain or conflicting coverage. Retain rules until fully enforced. Suggest specific tests, types or lints and what they catch only in the report.
 
-For example, consider these four statements in a repo with generated API files:
+- **Drop the duplicate** requiring `api/generated.ts` to match `api/schema.ts` if the `Makefile` runs `scripts/check-generated.sh` on every `make verify` and drift fails the gate. Keep repair steps and overwrite warnings.
+- **Keep** “Run `make verify` before pushing `dev`.” In `.github/workflows/verify.yml`, `push: dev` runs too late. Suggest a local pre-push check blocking failed verification on `dev`.
+- **Keep** migration naming if only contents are checked. Suggest lint rejecting new `db/migrations/*.sql` without a `YYYYMMDD_` prefix.
+- **Keep** the API owner's decision on breaking changes. A schema diff can flag them but cannot judge acceptability.
 
-- **Drop: owned** for “`api/generated.ts` must match `api/schema.ts`.” The `Makefile` calls `scripts/check-generated.sh` in `make verify`. It fails when the two files differ on any gate run. Keep the repair command and a warning that regeneration overwrites manual edits.
-- **Keep** “Run `make verify` before pushing `dev`.” `.github/workflows/verify.yml` invokes it on `push: dev`. CI can fail after the push, and there is no installed pre-push check. Suggest a local pre-push check that rejects pushes to `dev` when `make verify` fails.
-- **Keep** “Migration names start with `YYYYMMDD_`.” The gate checks migration contents alone. Suggest a lint over new `db/migrations/*.sql` paths that fails on a missing date prefix.
-- **Keep** “The API owner decides whether to tolerate a breaking schema change.” A schema diff can flag the change. The decision still requires judgment.
+### Comment policy
+
+Use explicit maintainer direction or positive repo evidence, such as a documented convention. Cite the source in the plan. Sparse comments prove no policy. Match the requested or evidenced scope.
+
+Example repo-wide preview
+
+> **Skip comments that repeat the code.** Express internal constraints through names, types or tests where practical. Keep reasons the code cannot convey, such as an external workaround. Preserve required public docs, directives, legal text and project metadata such as version annotations beside workflow pins.
 
 ### Recipes
 
@@ -123,7 +129,7 @@ grep -n -i -E 'not (yet )?(final|finished|done|stable|ready)|work in progress|ea
 
 **`$pm` is the package manager of `package.json`** — the one its lockfile names (`pnpm-lock.yaml` → pnpm, `package-lock.json` → npm, `bun.lock` → bun, `yarn.lock` → yarn), else its `packageManager` / `engines.packageManager` pin. **The call follows the kind of manifest that owns the command**: `<pm> run <key>` for a script in a `package.json` (the shorthand `<pm> <key>` where the repo's own workflows type it that way), `composer <key>` for one in `composer.json`, `make <target>` for a `Makefile`, `just <recipe>` for a `justfile`. **Cargo has no scripts** — its checks are its own subcommands (`cargo test --locked`, `cargo clippy`), and `cargo run test` runs a binary. In a tree with more than one manifest each command is written with the one it belongs to, and from the directory it runs in.
 
-**The scan is optional.** A status can escape it ("we will revisit this"), and a rule can match it. Read hits in context and read the whole file even if there are none. Measure the resulting file.
+**The optional scan finds candidates.** Status notes can evade the patterns ("we will revisit this"); rules can match them. Read each hit in context and the whole file even if nothing matches. Measure the resulting file.
 
 **A missing `jq` does not stop the derivation** — read the manifest with `Read` and take the same values. It stops the run only where a config file exists ([config section](#config)).
 
@@ -146,9 +152,10 @@ A trap is something the repo does that an agent would not guess from the file it
 
 - **Read the whole file.** Classify each statement in context.
 - **`drop: owned` requires proof of a duplicate.** Name the opened owner and explain which words it fully covers. For enforcement, prove equivalent [coverage](#enforcement-evidence). Keep useful exceptions, repair steps and warnings that prevent a costly mistake before a check runs. In reconcile, report suggested cuts to authored prose.
-- **A tightened rule keeps its content.** Every command, path, number, condition and prohibition of the old sentence appears in the new one, and so does its reason. Check the pair before showing it: "Before you push you should always make sure the checks pass, i.e. run `make check`, because CI runs the same" → "Run `make check` before every push — CI runs the same." What may go is the hedge, the filler and the second explanation.
-- **Meaning is never repaired on the way.** A rule that reads wrong is reported and kept as it is; correcting it is the reconcile job, against the file that owns the fact. A reason nothing in the repo backs — "CI runs the same" where there is no workflow — is kept and reported the same way.
-- **`hold` keeps doubtful statements and sole copies.** Keep and flag an unbacked fact such as "Node 22" until the user drops it or an owner states it. Name the prospective owner and field. Leave manifest edits to the user.
+- **When cutting or migrating a comment policy**, keep each qualifying clause once. If CI already forbids comments that echo types, omit that duplicate after checking the rule. Keep the uncovered instruction to retain version annotations on pinned workflow references.
+- **Tighten wording.** Preserve every command, path, number, condition, exception, prohibition and reason. Compare before showing.
+- Keep and flag suspect wording and reasons for reconcile.
+- **Hold** doubtful statements and sole copies. Name the prospective owner and field. Keep until the owner carries them or the user approves removal. Leave manifest edits to the user.
 - **An open item hiding a rule keeps the rule.** "- [ ] until the upload test is fixed, run `pnpm test --retry=2`" leaves as an open item and stays as a trap: "Run `pnpm test --retry=2` — the upload test is flaky."
 - **Order the plan by what leaves**: statements from [What never goes in](SKILL.md#what-never-goes-in) first, then the duplicates, then the tightened pairs, then what is held.
 - **The file's language stays.** A cut never translates ([config](#config)).

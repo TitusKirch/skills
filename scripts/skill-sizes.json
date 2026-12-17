@@ -1,5 +1,5 @@
 {
-  "total": 2097373,
+  "total": 2095649,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/update-deps": 25361,
@@ -40,8 +40,8 @@
       "markdown": 58229
     },
     "repo/prune-comments": {
-      "skillMd": 13241,
-      "markdown": 37716
+      "skillMd": 12596,
+      "markdown": 36870
     },
     "repo/pull-request": {
       "skillMd": 12269,
@@ -148,8 +148,8 @@
       "markdown": 37836
     },
     "docs/write-agent-instructions": {
-      "skillMd": 17652,
-      "markdown": 56757
+      "skillMd": 16941,
+      "markdown": 55879
     },
     "docs/write-contributing": {
       "skillMd": 14766,
