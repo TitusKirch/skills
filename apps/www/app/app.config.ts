@@ -30,8 +30,12 @@ export default defineAppConfig({
     // pages about the project.
     decisionLog: { section: 'contributing' },
     sections: [
+      {
+        label: 'Get started',
+        to: '/getting-started',
+        icon: 'lucide:rocket'
+      },
       { label: 'Concepts', to: '/concepts', icon: 'lucide:compass' },
-      { label: 'Guides', to: '/guides', icon: 'lucide:book-open' },
       {
         label: 'Contributing',
         to: '/contributing',
@@ -74,7 +78,7 @@ export default defineAppConfig({
       actions: [
         {
           label: 'Get started',
-          to: '/guides/run-the-ai-work-loop',
+          to: '/getting-started/use-a-coding-agent',
           icon: 'lucide:arrow-right'
         },
         {
