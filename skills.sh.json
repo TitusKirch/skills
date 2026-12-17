@@ -8,6 +8,8 @@
         "atomic-commit",
         "maintain-repo",
         "merge-deps",
+        "optimize",
+        "optimize-ci",
         "prevent-regressions",
         "prune-branches",
         "prune-comments",

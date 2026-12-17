@@ -4,18 +4,18 @@ Mechanics for [release](SKILL.md). Detect release-please, release-me or bumpthis
 
 ## GitHub-only, and why the release tool binds it
 
-The root `forge` key accepts `github` and `gitlab` ([ADR-0028](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0028-dock-gitlab-and-resolve-the-host-per-repo.md)); **this skill drives only `github`**, and meeting any other value it stops rather than degrading. That is a **settled decision**, not a gap awaiting a driver, and the stop message says so — "not supported yet" would promise work nobody is doing.
+The root `forge` accepts `github` and `gitlab` ([ADR-0028](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0028-dock-gitlab-and-resolve-the-host-per-repo.md)). This skill supports GitHub only. Stop on any other value and state the limitation without promising a future driver.
 
-**The forge is not what binds it. The release tool is.** This skill drives a _model_ — promote, wait for the release PR the tool opens, validate it, merge it, let the tool tag — and that model needs a tool that opens a release PR:
+The workflow depends on a managed release PR. Promote, wait for that PR, validate and merge it, then let the tool tag.
 
-| Candidate                       | Why it does not unbind this skill                                                                                                                                                                                                                                 |
-| :------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **release-please**, on GitLab   | GitHub-only **by construction** — its integration with the GitHub API is deep enough that no other forge has ever been attempted. GitLab's own request for it (`gitlab-org/gitlab#387240`) is a wish.                                                             |
-| **semantic-release**, on GitLab | The one with real GitLab traction, and the wrong **shape**: it tags straight from the pipeline with no release MR at all, so the validate-and-merge core here would have no object to act on.                                                                     |
-| **GitLab `release-cli`**        | Creates releases; does not version and does not write a changelog. A different model, not a driver swap.                                                                                                                                                          |
-| **release-me**, on GitLab       | Detected and driven here on GitHub. It opens release MRs on GitLab too, so a GitLab driver is reachable — as `glab` recipes for finding, binding and merging the MR, for a forge no repo here releases from. The same cost as the row below, and the same answer. |
-| **bumpthis**                    | This skill uses its managed GitHub release PR. Its direct release and other forge drivers are outside this workflow.                                                                                                                                              |
-| **`releaser-pleaser`**          | Reproduces the release-PR model on **both** forges, so a GitLab driver is technically reachable — at the cost of a second supported detection target, small user base, for a forge no repo here is on.                                                            |
+| Tool                 | Applicability                                                                                                                                                                           |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| release-please       | Its integration is GitHub-only. GitLab request `gitlab-org/gitlab#387240` remains a request.                                                                                            |
+| semantic-release     | On GitLab it tags from the pipeline without a release MR to validate and merge.                                                                                                         |
+| GitLab `release-cli` | Creates releases without versioning or changelogs.                                                                                                                                      |
+| release-me           | Opens release MRs on GitLab. Supporting them would need `glab` discovery, binding and merge recipes for a forge no repo here releases from. This skill detects and drives it on GitHub. |
+| bumpthis             | This skill uses its managed GitHub release PR. Direct release and other forges fall outside this workflow.                                                                              |
+| `releaser-pleaser`   | Opens release PRs on both forges. Adding it would add a detection target with a small user base and no repo here needing its GitLab driver.                                             |
 
 ## Config
 
