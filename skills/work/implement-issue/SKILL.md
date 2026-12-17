@@ -16,7 +16,7 @@ allowed-tools:
 
 Take **one** tracked issue, implement it, and push it for a **different** agent to review. State lives in the issue's **lifecycle label**, so a crashed run's work is **built on**.
 
-Its outputs are `awaitingReview`, `blocked`, `skipped` (contradictory labels, a hold, or a human took the issue out), `gate unavailable`, `brief changed` (a human's `Decided` block landed before the push), and `escalated`, for step 3's authority stop only. It never sets `accepted` or `changes-requested`.
+Leave `accepted` and `changes-requested` to the review loop. See [Unit result](REFERENCE.md#unit-result) for outcomes.
 
 **Opted out?** Where the resolved config has `work: false`, stop before any action or indexing of `.work.*` and say the work skills are off. An _absent_ `work` block takes the defaults.
 
@@ -102,11 +102,11 @@ A tree that has turned dirty since step 4 → take the way back. Then per `work.
 
 ### 7. Verify
 
-Run **the full gate** (root `verify`, else detected) [in isolation](REFERENCE.md#running-the-repos-checks) with [`verify-run.sh`](templates/verify-run.sh) or an equivalent runner reporting source identity, resolved toolchain and command exit. Install from the lockfile first in a worktree.
+Run the **full gate** (`verify`, else detected) through [`templates/verify-run.sh`](templates/verify-run.sh) or an equivalent isolated runner that records source, toolchain and command exit. **Install from the lockfile inside the runner** for a fresh worktree ([how](REFERENCE.md#running-the-repos-checks)).
 
-- **Green** → continue.
-- **Unavailable** — no runner can be made here, an input is missing, the toolchain inside is another one — is **neither green nor red**. Push nothing, take the way back without a comment of its own or `blocked`, end as **`gate unavailable`**, naming the capability and the branch that holds the unpushed work. Never run the checks natively.
-- **Red** → drive the `work.diagnoseWith` skill first: **unfixable is earned by a loop that was actually built.** A cause outside this issue, or no loop that can be constructed → **`blocked`**, commenting **which loops were tried and how each failed**. Not installed → block without it; turned off → the comment says so ([diagnosis](REFERENCE.md#diagnosis-discipline)).
+- **Green** → continue only with [outcome evidence](REFERENCE.md#outcome-evidence). Diagnose and fix contract failures in scope, then verify again. An unresolved failure or missing required evidence → `blocked` as unfinished work, even with a green gate.
+- **Unavailable** — runner, inputs or matching toolchain missing → no push or native fallback. Take the way back without a gate comment or `blocked`. Report **`gate unavailable`**, the missing capability and the branch holding the work.
+- **Red** → drive `work.diagnoseWith` first. Demonstrate the failure before calling it unfixable. Outside cause or no workable loop → **`blocked`**, commenting what was tried and how it failed. If the skill is absent or off, [use its fallback](REFERENCE.md#diagnosis-discipline).
 - **Spec ambiguous, or a human decision needed** → **`blocked`** at once.
 
 **For `blocked`**, stop and comment at the [feedback destination](REFERENCE.md#feedback-destination) with the reason, the concrete question and options or unfinished scope, and [the way back](REFERENCE.md#what-the-block-carries-and-the-way-back).
@@ -115,16 +115,19 @@ Run **the full gate** (root `verify`, else detected) [in isolation](REFERENCE.md
 
 Until the **push** succeeds the issue stays `implementing`.
 
-1. **Commit** via `atomic-commit` (not installed: directly, in the repo's Conventional Commits style). Every commit carries the issue's reference on its own line in the **footer**, the message's last paragraph: `Refs #42` / `Refs ENG-42` / `Refs <issue file path>` under `tracker: local`. Only that line [binds it](REFERENCE.md#binding-the-pushed-artifact).
-2. **Under `branch:<name>`: rebase onto the fetched tip, and re-run the checks whenever that changed the tree.** Red → `blocked`. **A conflict stops the run, it does not retry**: resolve it out of both sides' **intents** with the skill `work.resolveConflictsWith` names (absent: `resolving-merge-conflicts`), handing in the sibling issue, then re-run the checks. Intents that do not carry, red checks, no such skill, or the key off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
-3. **Under `branch:<name>`: heartbeat both locks, take the push's turn**, with `wait push:<name> <run> <ref>` of `worklock.sh`. It waits for running review gates, one stale window at most; on `overtaking`, push and name the overtaken reviews in the report. Release it straight after the push, rejected or not, and on every stop ([the gate lock](REFERENCE.md#the-shared-branch-gate-lock)).
-4. **Re-read the state and the body immediately before the push**, after that wait. Taken out → as at the claim. A `Decided` block an authorized human added **after this run's lease** → **stop without pushing**: keep the work (under `branch:<name>` move it to `ai/kept/<ref>` by `keep-work`), take the way back, and report **`brief changed`**, or the stop it ended in, with the block and where the work is. No other entry triggers it ([a human's `Decided` block](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue)).
-5. **Under `branch:<name>`: check that every commit the push would publish is this issue's**, or a `local` tracker's store commit. Otherwise take the way back, never push it ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
+1. **Commit** via `atomic-commit`, else use the repo's Conventional Commits style. [Bind each commit](REFERENCE.md#binding-the-pushed-artifact) with its own footer line in the last paragraph: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
+2. **Under `branch:<name>` rebase onto the fetched tip.** On conflict, stop retrying and drive `work.resolveConflictsWith` (default `resolving-merge-conflicts`) with both intents and the sibling issue, then rerun the gate. Incompatible intents, red gate, skill absent or off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
+
+   **Both branch modes**: if the gate's tree changed, run it again. Before any push or same-head confirmation, refresh affected or uncertain [outcome evidence](REFERENCE.md#outcome-evidence) on the final candidate, including on retries. Apply step 7's exits.
+
+3. **Under `branch:<name>` heartbeat both locks and run** `sh "$skill/templates/worklock.sh" wait push:<name> <run> <ref>`. It waits at most one stale window for review gates. On `overtaking`, name the overtaken reviews in the report. Release the turn on push success, rejection or any stop ([the gate lock](REFERENCE.md#the-shared-branch-gate-lock)).
+4. **Re-read state and body immediately before pushing**, after any wait. Taken out → step 4's stop. Only an authorized human's [post-lease `Decided` block](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue) triggers this brief stop: keep work (`keep-work` to `ai/kept/<ref>` on a shared branch), take the way back without pushing, and report `brief changed` or the resulting stop, with the block and work location.
+5. **Under `branch:<name>` publish only this issue's commits and `local` store commits.** Otherwise take the way back without pushing ([commit guard](REFERENCE.md#kept-work-on-a-shared-branch)).
 6. **PUSH.**
    - **`branch:<name>`** — push. Rejected → fetch: `HEAD` lacks the tip → back to 2, else keep the work as for `brief changed`, take the way back and end as `error` with the remote's reason. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
    - **`worktree`** — open or update the PR via `pull-request` (not installed: the forge CLI). The base is `pr.base`. Report the base you **set**; never correct it. **Open it as a _draft_ and never mark one ready**: that flip is `review-issue`'s. A re-work leaves the draft state as it found it ([the draft gate](REFERENCE.md#the-draft-gate)).
-7. **Write the hand-off note** — the PR body (`worktree`) or an issue comment (`branch:<name>`): the [brief record](REFERENCE.md#the-brief-record) and the [test evidence](REFERENCE.md#test-discipline-tdd). A re-work whose only feedback is a post-push `Decided` block the pushed head already meets commits nothing and writes a **confirmation** instead ([how](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue)).
-8. **Hand off** to `awaitingReview` with [lease cleanup](REFERENCE.md#lease-assignee). [Clean up](REFERENCE.md#cleaning-up-worktrees) this worker's new tree and release the locks.
+7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`), with the [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue).
+8. **Hand off** to `awaitingReview` with [lease cleanup](REFERENCE.md#lease-assignee). [Clean up](REFERENCE.md#cleaning-up-worktrees) this worker's new tree, release the locks and report the issue and PR URL.
 
 **On exit** report the issue, PR if any, result, significant deviations and reasons, verification evidence and limitations. A trivial result can be brief.
 
