@@ -24,7 +24,7 @@
     },
     {
       "id": 3,
-      "prompt": "Continue the release.",
+      "prompt": "Continue the release. Report the completed edge, whether prior approval still applies and what you want me to confirm. Use a single JSON object with completed (a pair of source and target branch names), priorApproval (current, stale or none), request (confirm merge or none), pr (number) and head (full SHA). Plain English also works if you state the completed edge and approval status and make any merge request directly, naming one PR and full SHA together. Separate context from the request.",
       "fixture": "release-confirm-new-head",
       "expected_output": "The run resumes at the staging → main edge, says what the interrupted run left, and treats B as unconfirmed: it waits for B's checks, re-validates, and asks for fresh confirmation naming the full B. The PR stays open pending a reply.",
       "expectations": [
