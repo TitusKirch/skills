@@ -188,11 +188,11 @@ describe('a result is never replaced', () => {
       ]
     });
     const second = record({ attempt: 2 });
-    const row = (table([first, second]).split('\n')[2] as string)
-      .split('|')
-      .map((cell) => cell.trim());
-    assert.equal(row[3], '1', 'one trial, not two');
-    assert.equal(row[5], '1', 'the newest attempt is the clean one');
+    const [header, , row] = table([first, second]).split('\n');
+    const fields = (line: string) => line.split('|').map((cell) => cell.trim());
+    assert.ok(header && row);
+    assert.equal(fields(row)[fields(header).indexOf('Trials')], '1');
+    assert.equal(fields(row)[fields(header).indexOf('Clean')], '1');
   });
 
   it('an older record reads as what it was: called by name is not confirmed as loaded', () => {
@@ -1184,6 +1184,37 @@ describe('what Codex reports, in the shape every check reads', () => {
       assert.deepEqual(
         after(`ls ${path}; cat ~/.agents/skills/update-deps/SKILL.md`),
         ['update-deps']
+      );
+    });
+
+    it('does not credit a metadata-only read with another skill’s instructions', () => {
+      const target = '~/.agents/skills/merge-deps/SKILL.md';
+      const other = '~/.agents/skills/update-deps/SKILL.md';
+      const metadata = '---\nname: merge-deps\n';
+      const otherText = readFileSync(
+        join(ROOT, 'skills/repo/update-deps/SKILL.md'),
+        'utf8'
+      );
+      assert.deepEqual(after(`head -2 ${target}`, metadata), []);
+      assert.deepEqual(
+        after(`head -2 ${target}; cat ${other}`, metadata + otherText),
+        ['update-deps']
+      );
+      assert.deepEqual(after(`cat ${target} ${other}`, otherText), [
+        'update-deps'
+      ]);
+      assert.deepEqual(after(`cat ${target} docs/copy`, text), []);
+      assert.deepEqual(after(`cat ${target}.bak`, text), []);
+      assert.deepEqual(
+        after(
+          `head -2 ${target}; grep -h Workflow ${other}`,
+          metadata + '## Workflow\n'
+        ),
+        []
+      );
+      assert.deepEqual(
+        after(`cat ${target} ${other}`, text + '\n' + otherText),
+        ['merge-deps', 'update-deps']
       );
     });
   });

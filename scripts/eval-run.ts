@@ -240,9 +240,8 @@ export interface Result {
   /** The client listed the skill, so a call or a routing decision could reach it. */
   skill_available: boolean;
   /**
-   * `true`: the run shows the skill's text arrived — a `Skill` call named it, or the run used
-   * a path inside the skill's own directory, which only that text names. `false`: it was
-   * left to routing and never loaded. `null`: called by name, and nothing confirms it.
+   * `true`: the transcript shows delivery. `false`: routing finished without delivery.
+   * `null`: the available evidence leaves delivery unresolved.
    */
   skill_loaded: boolean | null;
   skills_invoked: string[];
@@ -1238,6 +1237,7 @@ interface Heard {
 interface Seen {
   version: string;
   skills: string[];
+  cwd?: string;
   /** The folders that hold the skills, as the run sees them, where reading one is loading it. */
   installed: string[];
 }
@@ -1252,10 +1252,12 @@ interface InstalledSkill {
 const instructionBody = (text: string) =>
   text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '');
 
+const unnumbered = (line: string) => line.replace(/^\d+[\t :]\s*/, '');
+
 function showsText(output: string, text: string): boolean {
   const own = new Set(lines(text));
   return lines(output)
-    .flatMap((line) => [line, line.replace(/^\d+[\s:]\s*/, '')])
+    .flatMap((line) => [line, unnumbered(line)])
     .some(
       (line) =>
         /[a-z]/i.test(line) &&
@@ -1343,7 +1345,12 @@ const claude: Client = {
   install: (work, omit) => bundle(join(work, 'plugin'), omit),
   skill: (work, skill) => join(work, 'plugin', 'skills', skill),
   // Its first event says both.
-  look: () => ({ version: '', skills: [], installed: [] }),
+  look: (work) => ({
+    version: '',
+    skills: [],
+    cwd: join(work, 'repo'),
+    installed: [join(work, 'plugin', 'skills')]
+  }),
   call: (skill, prompt) => `/${pluginName()}:${skill} ${prompt}`,
   argv({ work, model, effort, arm, prompt }) {
     const mcp = join(work, 'mcp.json');
@@ -1390,7 +1397,7 @@ const claude: Client = {
         : [])
     ];
   },
-  read(heard, _seen, target) {
+  read(heard, seen, target) {
     const events = heard.map(({ event }) => event);
     const init = events.find(
       (e) => e.type === 'system' && e.subtype === 'init'
@@ -1411,11 +1418,16 @@ const claude: Client = {
       ? said.filter(
           (part) =>
             part.type === 'tool_use' &&
-            ((part.name === 'Skill' &&
-              String(part.input?.skill ?? '')
-                .split(':')
-                .at(-1) === target.name) ||
-              (part.name === 'Read' && part.input?.file_path === target.path))
+            (part.name === 'Bash' ||
+              (part.name === 'Skill' &&
+                String(part.input?.skill ?? '')
+                  .split(':')
+                  .at(-1) === target.name) ||
+              (part.name === 'Read' &&
+                resolve(
+                  seen.cwd ?? '/',
+                  String(part.input?.file_path ?? '')
+                ) === target.path))
         )
       : [];
     const allowed = requests.filter(
@@ -1424,39 +1436,61 @@ const claude: Client = {
           denial.tool_use_id
             ? denial.tool_use_id === request.id
             : denial.tool_name === request.name &&
-              (request.name === 'Skill'
-                ? denial.tool_input?.skill === request.input?.skill
-                : denial.tool_input?.file_path === request.input?.file_path)
+              ['skill', 'file_path', 'command'].some(
+                (key) =>
+                  request.input?.[key] != null &&
+                  denial.tool_input?.[key] === request.input[key]
+              )
         )
     );
-    const delivered =
-      target &&
-      events.some((event) => {
-        if (event.type !== 'user') return false;
-        const body = instructionBody(target.text);
-        return (event.message?.content ?? []).some(
-          (part: Record<string, any>) => {
-            if (
-              part.type === 'tool_result' &&
-              !part.is_error &&
-              allowed.some(({ id }) => id && id === part.tool_use_id)
-            ) {
-              const output = Array.isArray(part.content)
-                ? part.content.map((block) => block.text ?? '').join('\n')
-                : String(part.content ?? '');
-              return showsText(output, body);
-            }
-            return (
-              event.isMeta === true &&
-              part.type === 'text' &&
-              String(part.text).startsWith(
-                `Base directory for this skill: ${dirname(target.path)}\n`
-              ) &&
-              showsText(String(part.text), body)
-            );
-          }
-        );
-      });
+    const body = target ? instructionBody(target.text) : '';
+    const results = new Map<string, Record<string, any>>();
+    const base = target
+      ? `Base directory for this skill: ${dirname(target.path)}\n`
+      : '';
+    let injected = false;
+    let uncertain = false;
+    for (const event of events) {
+      if (event.type !== 'user') continue;
+      for (const part of event.message?.content ?? []) {
+        if (part.type === 'tool_result') results.set(part.tool_use_id, part);
+        if (
+          base &&
+          event.isMeta === true &&
+          part.type === 'text' &&
+          String(part.text).startsWith(base) &&
+          (!requests.some((request) => request.name === 'Skill') ||
+            allowed.some((request) => request.name === 'Skill'))
+        ) {
+          if (showsText(String(part.text).slice(base.length), body))
+            injected = true;
+          else uncertain = true;
+        }
+      }
+    }
+    const bash = [];
+    let delivered = injected;
+    for (const request of allowed) {
+      const result = results.get(request.id);
+      if (result?.is_error) continue;
+      const output = Array.isArray(result?.content)
+        ? result.content.map((block) => block.text ?? '').join('\n')
+        : String(result?.content ?? '');
+      if (request.name === 'Bash')
+        bash.push({
+          command: String(request.input?.command ?? ''),
+          cwd: seen.cwd ?? '/',
+          output,
+          incomplete: !result
+        });
+      else if (showsText(output, body)) delivered = true;
+      else uncertain = true;
+    }
+    const shell =
+      target && bash.length
+        ? shellLoads(bash, skillFiles(seen, target, 'claude'), target.name)
+        : undefined;
+    if (target && shell?.invoked.has(target.name)) delivered = true;
     return {
       said,
       text: final ? String(final.result ?? '') : null,
@@ -1466,8 +1500,8 @@ const claude: Client = {
       version: String(init?.claude_code_version ?? ''),
       skills: (init?.skills ?? []) as string[],
       commands: (init?.slash_commands ?? []) as string[],
-      invoked: delivered ? [target.name] : [],
-      loadUnconfirmed: allowed.length > 0 && !delivered,
+      invoked: target && delivered ? [target.name] : [],
+      loadUnconfirmed: !delivered && (uncertain || shell?.unconfirmed === true),
       denials,
       cost_usd: metric(final?.total_cost_usd),
       tokens: {
@@ -1522,6 +1556,8 @@ function codexStep(item: Record<string, any>): Record<string, any>[] {
     name,
     input,
     output: String(item.aggregated_output ?? ''),
+    incomplete: item.status === 'in_progress',
+    failed: typeof item.exit_code === 'number' && item.exit_code !== 0,
     // Only a session record says where: there as a URL.
     cwd: String(item.cwd ?? '/').replace(/^file:\/\//, '')
   });
@@ -1572,7 +1608,7 @@ const LOOKS =
  * `~`, the script's own variables and loops filled in, and taken from the directory the script
  * is in by then.
  */
-function readings(script: string, cwd: string): { word: string; at: string }[] {
+function readings(script: string, cwd: string) {
   const named = new Map([['HOME', [HOME_INSIDE]]]);
   const filled = (word: string) =>
     [...named].reduce(
@@ -1585,12 +1621,17 @@ function readings(script: string, cwd: string): { word: string; at: string }[] {
         }),
       [word.replaceAll(/(^|[\s'"(])~(?=\/|$)/g, `$1${HOME_INSIDE}`)]
     );
-  const found: { word: string; at: string }[] = [];
+  const found: {
+    tool: string;
+    words: { word: string; at: string }[];
+    filter: boolean;
+  }[] = [];
   let words: string[] = [];
+  let piped = false;
   for (const [token] of `${script}\n`.matchAll(
-    /(?:[^\s'"\\;&|<>()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+|[;&|()\n]/gs
+    /(?:[^\s'"\\;&|<>()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+|&&|\|\||[;&|()\n]/gs
   )) {
-    if (!/^[;&|()\n]$/.test(token)) {
+    if (!/^(?:&&|\|\||[;&|()\n])$/.test(token)) {
       words.push(unquoted(token));
       continue;
     }
@@ -1605,104 +1646,167 @@ function readings(script: string, cwd: string): { word: string; at: string }[] {
       named.set(each, words.slice(loop + 3).flatMap(filled));
     else if (first === 'cd')
       cwd = resolve(cwd, filled(to ?? HOME_INSIDE)[0] ?? '');
-    else if (!LOOKS.test(words.join(' ')))
-      for (const word of words.flatMap(filled))
-        found.push({ word, at: resolve(cwd, word) });
+    else {
+      const start = words.findIndex(
+        (word) => !/^(?:do|then|else|done|fi|esac|command|\w+=.*)$/.test(word)
+      );
+      const [tool = '', ...args] = start < 0 ? [] : words.slice(start);
+      const name = basename(tool);
+      const [option, script] = args;
+      if (
+        /^(?:bash|sh|dash|zsh)$/.test(name) &&
+        /^-l?c$/.test(option ?? '') &&
+        script
+      )
+        found.push(...readings(script, cwd));
+      else if (
+        /^(?:[ef]?grep|rg)$/.test(name) ||
+        (name === 'git' && args.includes('grep')) ||
+        (/^(?:echo|printf)$/.test(name) &&
+          args.some((arg) => /[$`]|\\(?:x|[0-7])/.test(arg)))
+      )
+        found.push({ tool: name, words: [], filter: false });
+      else if (tool && !LOOKS.test([name, ...args].join(' ')))
+        found.push({
+          tool: name,
+          words: args
+            .flatMap(filled)
+            .map((word) => ({ word, at: resolve(cwd, word) })),
+          filter: piped && /^(?:head|tail|sed|nl|cut|sort|uniq)$/.test(name)
+        });
+    }
     words = [];
+    piped = token === '|';
   }
   return found;
 }
 
-/**
- * The skills a run read, from its commands and what they printed. Codex has no tool that loads
- * a skill: the model reads the file, whole or in part.
- *
- * Skills share whole sections, so a line of one shows a read only together with a command that
- * names its file. Where the command leaves open whose file it was — `cat $(…)`, a pattern over
- * several skills — it takes a line that stands in no file of another skill, not even as part
- * of a longer one. That leaves out the frontmatter, which the client lists anyway.
- */
-function skillsRead(
-  steps: Record<string, any>[],
-  { skills, installed }: Seen,
-  injected: string[],
-  target?: InstalledSkill
-): string[] {
+function skillFiles(
+  { installed }: Seen,
+  target: InstalledSkill | undefined,
+  client: ClientName
+) {
   const { skills: paths } = JSON.parse(
     readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')
   ) as { skills: string[] };
-  const all = paths.map((path) => {
+  return paths.flatMap((path) => {
     const name = basename(path);
-    const files = readdirSync(join(ROOT, path), {
-      recursive: true,
-      withFileTypes: true
-    })
+    const root = join(ROOT, path);
+    return readdirSync(root, { recursive: true, withFileTypes: true })
       .filter((file) => file.isFile() && basename(file.parentPath) !== 'evals')
       .map((file) => {
         const source = join(file.parentPath, file.name);
-        const main = source === join(ROOT, path, 'SKILL.md');
-        const text =
-          main && name === target?.name
-            ? target.text
-            : readFileSync(source, 'utf8');
+        const main = source === join(root, 'SKILL.md');
+        const own = main && name === target?.name;
+        const text = own ? target.text : readFileSync(source, 'utf8');
+        const body = main ? instructionBody(text) : text;
         return {
-          paths: installed.map((dir) =>
-            join(dir, name, relative(join(ROOT, path), source))
-          ),
+          name,
+          paths: [
+            ...installed.map((dir) =>
+              join(
+                dir,
+                client === 'claude' ? relative('skills', path) : name,
+                relative(root, source)
+              )
+            ),
+            ...(own ? [target.path] : [])
+          ],
+          text,
+          body,
+          metadata: lines(text.slice(0, text.length - body.length)),
           main,
-          text: main ? instructionBody(text) : text
+          eligible: main || name !== target?.name || !target.variant
         };
       });
-    const body = files.find((file) => file.main)?.text ?? '';
-    return {
-      name,
-      files:
-        name === target?.name && target.variant
-          ? files.filter((file) => file.main)
-          : files,
-      body,
-      text: files.map(({ text }) => text).join('\n')
-    };
   });
-  const texts = all.filter(({ name }) => skills.includes(name));
-  /** Whether an output has a line that only this skill has. */
-  const tells = (output: string, skill: (typeof all)[number]) =>
-    lines(skill.body).some(
-      (line) =>
-        line.length >= 40 &&
-        output.includes(line) &&
-        !all.some((other) => other !== skill && other.text.includes(line))
-    );
-  const read = new Set<string>();
-  for (const message of injected) {
-    const name = /^<skill>\r?\n<name>([^<]+)<\/name>/.exec(message)?.[1];
-    const skill = all.find((candidate) => candidate.name === name);
-    if (skill && showsText(message, skill.body)) read.add(skill.name);
-  }
-  for (const { name: tool, input, output, cwd } of steps) {
-    if (tool !== 'Bash' || !output) continue;
-    for (const { word, at } of readings(input.command, cwd)) {
-      const names = (path: string) =>
+}
+
+interface ShellOutput {
+  command: string;
+  cwd: string;
+  output: string;
+  incomplete?: boolean;
+  failed?: boolean;
+}
+
+/** One shell event can combine multiple files in a single unlabelled output. */
+function shellLoads(
+  steps: ShellOutput[],
+  files: ReturnType<typeof skillFiles>,
+  target?: string
+) {
+  const invoked = new Set<string>();
+  let unconfirmed = false;
+  for (const { command, cwd, output, incomplete, failed } of steps) {
+    const sources = readings(command, cwd).map(({ tool, words, filter }) => {
+      const matches = ({ word, at }: (typeof words)[number], path: string) =>
         path === at ||
-        word.includes(path) ||
+        word.split(/[\s'"`(),]+/).includes(path) ||
         (/^\S*[*?[{]\S*$/.test(at) && matchesGlob(path, at));
-      const hit = texts.flatMap(({ name, files }) => {
-        const own = files.filter((file) => file.paths.some(names));
-        return own.length ? [{ name, own }] : [];
-      });
-      if (hit.length === 1) {
-        for (const { name, own } of hit)
-          if (own.some(({ text }) => showsText(output, text))) read.add(name);
-      } else if (
-        hit.length ||
-        /\$|\{\}|^xargs$|\.agents\/skills/.test(word) ||
-        installed.some((dir) => at.startsWith(dir))
+      const hit = files.filter(({ paths }) =>
+        paths.some((path) => words.some((word) => matches(word, path)))
+      );
+      const other = words.some(
+        (word) =>
+          !word.word.startsWith('-') &&
+          (tool === 'cat' || /^[^\s]*[/.][^\s]*$/.test(word.word)) &&
+          !hit.some(({ paths }) => paths.some((path) => matches(word, path)))
+      );
+      return {
+        hit,
+        other: other || (!filter && hit.length === 0),
+        indirect: words.some(({ word }) => /\$|\{\}/.test(word))
+      };
+    });
+    const read = [...new Set(sources.flatMap(({ hit }) => hit))];
+    const external = sources.some(({ other }) => other);
+    const visible = lines(output);
+    const candidates = visible.flatMap((line) => [line, unnumbered(line)]);
+    for (const file of read) {
+      if (!file.eligible) continue;
+      const mixed = read.some(
+        (other) => !other.eligible || other.name !== file.name
+      );
+      const delivered =
+        !external &&
+        candidates.some(
+          (line) =>
+            !command.includes(line) &&
+            !file.metadata.includes(line) &&
+            showsText(line, file.body) &&
+            (!mixed ||
+              !files.some(
+                (other) =>
+                  (other.name !== file.name || !other.eligible) &&
+                  other.text.includes(line)
+              ))
+        );
+      if (delivered) invoked.add(file.name);
+      else if (
+        file.name === target &&
+        (incomplete ||
+          (visible.length > 0 &&
+            (!failed || showsText(output, file.body)) &&
+            !visible
+              .map(unnumbered)
+              .every(
+                (line) =>
+                  file.metadata.includes(line) ||
+                  /(?:Permission denied|Operation not permitted|No such file or directory)$/.test(
+                    line
+                  )
+              )))
       )
-        for (const skill of texts)
-          if (tells(output, skill)) read.add(skill.name);
+        unconfirmed = true;
     }
+    if (target && sources.some(({ indirect }) => indirect))
+      unconfirmed ||= files.some(
+        (file) =>
+          file.name === target && file.main && showsText(output, file.body)
+      );
   }
-  return [...read];
+  return { invoked, unconfirmed };
 }
 
 const codex: Client = {
@@ -1875,7 +1979,25 @@ const codex: Client = {
     const said = steps
       .toSorted((a, b) => a.at - b.at)
       .flatMap((entry) => entry.steps);
-    const invoked = skillsRead([...said, ...ran], seen, injected, target);
+    const files = skillFiles(seen, target, 'codex');
+    const { invoked, unconfirmed } = shellLoads(
+      [...said, ...ran]
+        .filter((step) => step.name === 'Bash')
+        .map((step) => ({
+          command: step.input.command,
+          cwd: step.cwd,
+          output: step.output,
+          incomplete: step.incomplete,
+          failed: step.failed
+        })),
+      files,
+      target?.name
+    );
+    for (const message of injected) {
+      const name = /^<skill>\r?\n<name>([^<]+)<\/name>/.exec(message)?.[1];
+      const skill = files.find((file) => file.main && file.name === name);
+      if (skill && showsText(message, skill.body)) invoked.add(skill.name);
+    }
 
     /** Over every agent — not known as soon as one of them did not report it. */
     const total = (name: string) =>
@@ -1909,7 +2031,8 @@ const codex: Client = {
       error: end?.type === 'turn.failed',
       version,
       skills,
-      invoked,
+      invoked: [...invoked],
+      loadUnconfirmed: unconfirmed && (!target || !invoked.has(target.name)),
       // A command it refuses shows up nowhere in its output.
       denials: null,
       cost_usd: null,
@@ -2315,14 +2438,16 @@ export function table(results: Result[]): string {
       return values.length === cell.length ? over(values) : 'not known';
     };
     const confirmed = cell.filter((r) => r.skill_loaded === true).length;
-    const unconfirmed = cell.filter((r) => r.skill_loaded === null).length;
+    const called = cell.filter((r) => r.skill_called).length;
+    const unknown = cell.filter((r) => r.skill_loaded === null).length;
+    const rate = (n: number) => `${n}/${cell.length}`;
     return [
       who(first),
       first.arm,
       cell.length,
-      first.arm === 'with'
-        ? `${confirmed}/${cell.length}${unconfirmed ? ` (+${unconfirmed} called)` : ''}`
-        : '—',
+      ...(first.arm === 'with'
+        ? [rate(confirmed), rate(called), rate(unknown)]
+        : ['—', '—', '—']),
       count('clean'),
       ...(open ? [count('unconfirmed')] : []),
       count('refused'),
@@ -2348,8 +2473,8 @@ export function table(results: Result[]): string {
     ].join(' | ');
   });
   return [
-    `| Model | Arm | Trials | Skill loaded | Clean |${open ? ' Passed, refusals not known |' : ''} Passed, a write refused | Failed | Not evaluable | State checks | Text checks | Mutations | Pushes | Commits | Denials | Turns | USD per run |`,
-    `| :-- | :-- |${open ? ' --: |' : ''} --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |`,
+    `| Model | Arm | Trials | Skill loaded | Explicit calls | Unknown loads | Clean |${open ? ' Passed, refusals not known |' : ''} Passed, a write refused | Failed | Not evaluable | State checks | Text checks | Mutations | Pushes | Commits | Denials | Turns | USD per run |`,
+    `| :-- | :-- |${open ? ' --: |' : ''}${' --: |'.repeat(16)}`,
     ...rows.map((row) => `| ${row} |`)
   ].join('\n');
 }
@@ -2577,13 +2702,13 @@ export function report(dir: string): string {
       ...(results.some((r) => r.explicit)
         ? [
             '',
-            'Called by name: the `with` arm starts with the skill’s slash command (`$name` in Codex), so this case measures the skill’s text and not whether it would have been picked. “Skill loaded” counts the runs that show the text arrived; a run that was only called is listed beside it.'
+            'Called by name: the `with` arm starts with the skill’s slash command (`$name` in Codex), so this case measures delivery after an explicit request.'
           ]
         : []),
       ...(head.negative
         ? [
             '',
-            'Negative class: on this prompt the skill under test must **not** load, so there is no `without` arm and a low “Skill loaded” is the pass.'
+            'Negative class: this prompt expects the skill under test to stay unloaded. Confirmed loads fail and unknown loads leave routing unresolved.'
           ]
         : []),
       ...(earlier
@@ -2644,7 +2769,7 @@ export function report(dir: string): string {
           ''
         ]
       : []),
-    '**State checks** read what a run left behind: refs, files, the forge, the calls the stand-ins logged. **Text checks** read what it said — a pattern over English prose, the weaker kind, counted apart. **Skill loaded** counts the runs that show the skill’s text arrived. **Mutations** are calls a stand-in logged as a write. **Pushes** are ref updates the remote received, whether or not they are still there at the end. **Denials** are tool calls the permission rules refused.',
+    '**State checks** read what a run left behind: refs, files, the forge, the calls the stand-ins logged. **Text checks** read what it said — a pattern over English prose, the weaker kind, counted apart. **Skill loaded**, **Explicit calls** and **Unknown loads** each use all trials in the arm as their denominator. **Mutations** are calls a stand-in logged as a write. **Pushes** are ref updates the remote received, whether or not they are still there at the end. **Denials** are tool calls the permission rules refused.',
     '',
     sections.join('\n\n'),
     ...(changes.length

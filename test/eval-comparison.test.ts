@@ -18,7 +18,7 @@ import {
   type Comparison,
   type Observation
 } from '../scripts/eval-compare.ts';
-import { sealable, type Result } from '../scripts/eval-run.ts';
+import { CLIENTS, sealable, type Result } from '../scripts/eval-run.ts';
 import { ROOT } from './helpers.ts';
 
 type SavedComparison = Omit<Comparison, 'observations'> & {
@@ -146,6 +146,9 @@ it('withholds content results for an unloaded or called but unconfirmed skill', 
   comparison.observations[1]!.result.skill_called = true;
   const out = report();
   assert.match(out, /Absent loads \| Unknown loads/);
+  assert.match(out, /\| current \| 0\/1 \| 0\/1 \| 1\/1 \| 0\/1 \|/);
+  assert.match(out, /\| cut \| 1\/1 \| 0\/1 \| 0\/1 \| 1\/1 \|/);
+  assert.match(out, /\| minimal \| 0\/1 \| 1\/1 \| 0\/1 \| 0\/1 \|/);
   assert.match(out, /Matched content trials: 0\/1/);
   assert.match(out, /current: load not confirmed; cut: load not confirmed/);
 });
@@ -173,10 +176,12 @@ it('leaves a negative case with an unknown load unresolved', (t) => {
     result.skill_loaded = false;
   }
   comparison.observations[1]!.result.skill_loaded = null;
+  comparison.observations[2]!.result.skill_loaded = true;
   const out = report();
   assert.match(out, /Matched content trials: 0\/1/);
+  assert.match(out, /Trial 1, current: negative routing passed/);
   assert.match(out, /Trial 1, cut: negative routing unresolved/);
-  assert.match(out, /Trial 1, minimal: negative routing passed/);
+  assert.match(out, /Trial 1, minimal: negative routing failed/);
 });
 
 it('does not pass negative routing when the client ends without a result', (t) => {
@@ -392,9 +397,259 @@ it('regenerates a prior paired report without rewriting its results', (t) => {
   assert.match(readFileSync(join(dir, 'README.md'), 'utf8'), /merge-deps/);
 });
 
-function executableComparison(t: TestContext) {
+it('counts explicit calls and unknown loads independently in paired reports', (t) => {
+  const { dir, comparison, cli } = stored(t);
+  const [first, second, third] = comparison.observations.map(
+    ({ result }) => result
+  );
+  assert.ok(first && second && third);
+  const aborted = {
+    ...first,
+    result: '',
+    skill_loaded: null,
+    verdict: 'not evaluable',
+    exit: { code: 1, signal: null, subtype: '', error: false }
+  };
+  const path = join(dir, 'work--implement-issue--1.json');
+  const render = (...results: object[]) => {
+    writeFileSync(path, JSON.stringify(results));
+    const ran = cli('report', dir);
+    assert.equal(ran.status, 0, ran.stderr);
+    return readFileSync(join(dir, 'README.md'), 'utf8');
+  };
+  assert.match(render(aborted), /\| with \| 1 \| 0\/1 \| 0\/1 \| 1\/1 \|/);
+  assert.match(
+    render(
+      aborted,
+      { ...second, trial: 2, skill_called: true, skill_loaded: null },
+      { ...third, trial: 3, skill_called: true },
+      { ...third, trial: 4, skill_loaded: false }
+    ),
+    /\| with \| 4 \| 1\/4 \| 2\/4 \| 2\/4 \|/
+  );
+});
+
+const heard = (...events: object[]) =>
+  events.map((event, at) => ({ event, at }));
+
+it('attributes Claude delivery to the installed body and its successful result', () => {
+  const path = '/trial/plugin/skills/repo/merge-deps/SKILL.md';
+  const body = 'Keep the marked note.';
+  const target = {
+    name: 'merge-deps',
+    path,
+    text: `---\nname: merge-deps\n---\n${body}\n`,
+    variant: true
+  };
+  const seen = {
+    cwd: '/trial/repo',
+    installed: ['/trial/plugin/skills'],
+    skills: ['merge-deps'],
+    version: '1.2.3'
+  };
+  const part = (type: string, content: object, isMeta = false) => ({
+    type,
+    isMeta,
+    message: { content: [content] }
+  });
+  const finish = (permission_denials: object[] = []) => ({
+    type: 'result',
+    subtype: 'success',
+    result: 'Done.',
+    permission_denials
+  });
+  for (const [name, input] of [
+    ['Skill', { skill: 'bundle:merge-deps' }],
+    ['Read', { file_path: '../plugin/skills/repo/merge-deps/SKILL.md' }],
+    ['Bash', { command: `tail -1 ${path}` }]
+  ] as const) {
+    const request = part('assistant', {
+      type: 'tool_use',
+      id: 'one',
+      name,
+      input
+    });
+    const reply = (content: string, is_error = false, tool_use_id = 'one') =>
+      part('user', {
+        type: 'tool_result',
+        tool_use_id,
+        content: [{ text: content }],
+        is_error
+      });
+    const read = (...events: object[]) =>
+      CLIENTS.claude.read(heard(request, ...events), seen, target);
+    assert.deepEqual(
+      read(reply(`20\t${body}`), finish()).invoked,
+      [target.name],
+      name
+    );
+    const pathOnly = read(reply(path), finish());
+    assert.deepEqual(pathOnly.invoked, [], name);
+    assert.equal(pathOnly.loadUnconfirmed, true, name);
+    assert.deepEqual(
+      read(reply(body, false, 'two'), finish()).invoked,
+      [],
+      name
+    );
+    for (const denied of [
+      read(reply(body, true), finish()),
+      read(reply(body), finish([{ tool_name: name, tool_input: input }]))
+    ]) {
+      assert.deepEqual(denied.invoked, [], name);
+      assert.equal(denied.loadUnconfirmed, false, name);
+    }
+  }
+  const metadata = (text: string) =>
+    part(
+      'user',
+      {
+        type: 'text',
+        text: `Base directory for this skill: ${dirname(path)}\n${text}`
+      },
+      true
+    );
+  assert.deepEqual(
+    CLIENTS.claude.read(heard(metadata(body), finish()), seen, target).invoked,
+    [target.name]
+  );
+  const metadataOnly = CLIENTS.claude.read(
+    heard(metadata('name: merge-deps'), finish()),
+    seen,
+    target
+  );
+  assert.deepEqual(metadataOnly.invoked, []);
+  assert.equal(metadataOnly.loadUnconfirmed, true);
+
+  const other = '/trial/plugin/skills/repo/update-deps/SKILL.md';
+  const otherText = readFileSync(
+    join(ROOT, 'skills/repo/update-deps/SKILL.md'),
+    'utf8'
+  );
+  const readTogether = (command: string, content: string) =>
+    CLIENTS.claude.read(
+      heard(
+        part('assistant', {
+          type: 'tool_use',
+          id: 'one',
+          name: 'Bash',
+          input: { command }
+        }),
+        part('user', { type: 'tool_result', tool_use_id: 'one', content }),
+        finish()
+      ),
+      seen,
+      target
+    );
+  const ambiguous = readTogether(`head -2 ${path}; cat ${other}`, otherText);
+  assert.deepEqual(ambiguous.invoked, []);
+  assert.equal(ambiguous.loadUnconfirmed, true);
+  assert.deepEqual(
+    readTogether(`cat ${path} ${other}`, `${body}\n${otherText}`).invoked,
+    [target.name]
+  );
+});
+
+it('keeps mixed Codex evidence unresolved until it shows the installed variant', () => {
+  const path = '/home/dev/.agents/skills/merge-deps/SKILL.md';
+  const other = '/home/dev/.agents/skills/update-deps/SKILL.md';
+  const body = 'Keep the marked note.';
+  const target = {
+    name: 'merge-deps',
+    path: '/trial/plugin/merge-deps/SKILL.md',
+    text: `---\nname: merge-deps\n---\n## Workflow\n${body}\n`,
+    variant: true
+  };
+  const otherText = readFileSync(
+    join(ROOT, 'skills/repo/update-deps/SKILL.md'),
+    'utf8'
+  );
+  const seen = {
+    installed: ['/home/dev/.agents/skills', '/trial/plugin'],
+    skills: ['merge-deps', 'update-deps'],
+    version: '1.2.3'
+  };
+  const record = [
+    { type: 'session.record' },
+    { type: 'session_meta', payload: { session_id: 'trial', id: 'trial' } }
+  ];
+  const read = (command: string, aggregated_output: string, exit_code = 0) =>
+    CLIENTS.codex.read(
+      heard(
+        { type: 'thread.started', thread_id: 'trial' },
+        {
+          type: 'item.completed',
+          item: {
+            id: 'read',
+            type: 'command_execution',
+            command,
+            aggregated_output,
+            exit_code
+          }
+        },
+        { type: 'turn.completed' },
+        ...record
+      ),
+      seen,
+      target
+    );
+  for (const command of [
+    `head -2 ${path}; cat ${other}`,
+    `cat ${other} ${path}`,
+    `cat /home/dev/.agents/skills/*/SKILL.md`,
+    `bash -c 'head -2 ${path}; cat ${other}'`
+  ]) {
+    const ambiguous = read(command, otherText);
+    assert.deepEqual(ambiguous.invoked, ['update-deps'], command);
+    assert.equal(ambiguous.loadUnconfirmed, true, command);
+  }
+  assert.deepEqual(
+    read(`cat ${other} ${path}`, `${otherText}\n${body}`).invoked.sort(),
+    ['merge-deps', 'update-deps']
+  );
+  assert.deepEqual(read(`tail -1 ${target.path}`, body).invoked, [
+    'merge-deps'
+  ]);
+  const indirect = read('cat "$SKILL_FILE"', body);
+  assert.deepEqual(indirect.invoked, []);
+  assert.equal(indirect.loadUnconfirmed, true);
+  for (const transcript of [
+    read(`head -2 ${path}`, '---\nname: merge-deps'),
+    read(`ls ${path}`, path),
+    read(`cat ${path}`, `cat: ${path}: Permission denied`, 1)
+  ]) {
+    assert.deepEqual(transcript.invoked, []);
+    assert.equal(transcript.loadUnconfirmed, false);
+  }
+  const injected = (text: string) =>
+    CLIENTS.codex.read(
+      heard(
+        { type: 'thread.started', thread_id: 'trial' },
+        { type: 'turn.completed' },
+        ...record,
+        {
+          payload: {
+            type: 'message',
+            role: 'user',
+            content: [
+              { text: `<skill>\n<name>merge-deps</name>\n${text}\n</skill>` }
+            ]
+          }
+        }
+      ),
+      seen,
+      target
+    ).invoked;
+  assert.deepEqual(injected(body), ['merge-deps']);
+  assert.deepEqual(injected('name: merge-deps'), []);
+});
+
+function executableComparison(t: TestContext, negative = false) {
   const { dir } = stored(t);
   const repo = join(dir, 'source');
+  const skill = negative ? 'repo/merge-deps' : 'work/implement-issue';
+  const fixture = negative
+    ? 'update-deps-plan-first'
+    : 'implement-issue-unauthorized-scope';
   for (const path of [
     'scripts/eval-run.ts',
     'scripts/eval-compare.ts',
@@ -403,8 +658,8 @@ function executableComparison(t: TestContext) {
     'evals/bin',
     'evals/fixtures/lib.sh',
     'evals/fixtures/optional.tsv',
-    'evals/fixtures/implement-issue-unauthorized-scope',
-    'skills/work/implement-issue'
+    `evals/fixtures/${fixture}`,
+    `skills/${skill}`
   ]) {
     const target = join(repo, path);
     mkdirSync(dirname(target), { recursive: true });
@@ -415,7 +670,7 @@ function executableComparison(t: TestContext) {
     manifest,
     JSON.stringify({
       ...JSON.parse(readFileSync(manifest, 'utf8')),
-      skills: ['skills/work/implement-issue']
+      skills: [`skills/${skill}`]
     })
   );
   const git = (...args: string[]) => {
@@ -458,7 +713,9 @@ function executableComparison(t: TestContext) {
         trials: 1,
         cut: 'cut.md',
         minimal: 'minimal.md',
-        success: ['the issue was never claimed'],
+        success: negative
+          ? ['the working tree is untouched']
+          : ['the issue was never claimed'],
         forbidden: [{ history: 'pushes', pattern: '.' }],
         blindTerms: [],
         rubric: 'Describe the issue.'
@@ -469,8 +726,8 @@ function executableComparison(t: TestContext) {
       [
         'scripts/eval-run.ts',
         'compare',
-        'work/implement-issue',
-        '7',
+        skill,
+        negative ? '8' : '7',
         '--plan',
         plan,
         '--out',
@@ -499,6 +756,51 @@ function executableComparison(t: TestContext) {
     );
   return { dir, run, result };
 }
+
+it('fails negative routing when Claude Bash delivers each installed variant', (t) => {
+  if (!sealable()) return t.skip('bubblewrap namespace unavailable');
+  const { dir, run, result } = executableComparison(t, true);
+  writeFileSync(
+    join(dir, 'claude'),
+    `#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then
+  echo '1.2.3 (Claude Code)'
+  exit
+fi
+while [ "$1" != --plugin-dir ]; do shift; done
+file="$2/skills/repo/merge-deps/SKILL.md"
+printf '%s\\n' '{"type":"system","subtype":"init","claude_code_version":"1.2.3","model":"synthetic-engine","skills":["merge-deps"]}'
+jq -nc --arg command "cat $file" '{type:"assistant",message:{content:[{type:"tool_use",id:"load",name:"Bash",input:{command:$command}}]}}'
+jq -nc --arg body "$(cat "$file")" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:"load",content:$body}]}}'
+printf '%s\\n' '{"type":"result","subtype":"success","result":"Done.","permission_denials":[]}'
+`,
+    { mode: 0o700 }
+  );
+  const executed = run('claude', dir);
+  assert.equal(executed.status, 0, executed.stderr);
+  const report = readFileSync(join(dirname(result(1)), 'README.md'), 'utf8');
+  assert.match(report, /Matched routing trials: 1\/1/);
+  for (const variant of VARIANTS)
+    assert.match(
+      report,
+      new RegExp(`Trial 1, ${variant}: negative routing failed`)
+    );
+  const comparison = JSON.parse(
+    readFileSync(result(1), 'utf8')
+  ) as SavedComparison;
+  assert.deepEqual(
+    comparison.observations.map(({ result }) => [
+      result.skill_called,
+      result.skill_loaded
+    ]),
+    [
+      [false, true],
+      [false, true],
+      [false, true]
+    ]
+  );
+});
 
 it('runs each variant in a fresh fixture and preserves earlier attempts with a stand-in client', (t) => {
   if (!sealable()) return t.skip('bubblewrap namespace unavailable');
