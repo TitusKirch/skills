@@ -27,7 +27,7 @@ allowed-tools:
 
 # refine-issue
 
-Take **one** filed issue and work out what stands between it and a human's approval to hand it to an agent, then close that gap **with** the human. One tracker, picked per repo by the config the `issue` skill uses. The question is not "is this issue well written" but: **which decisions are still open that the work loop must not make on its own?** An agent handed an under-decided issue does not stall, it decides quietly.
+Refine **one** filed issue on the repo's configured tracker. Find the decisions the work loop needs a human to make and settle them with that human.
 
 **It never applies the approved label.** It reports that an issue has earned it; the human sets it, and no setting changes that. The only states it writes are the two **before** `approved`, where they are on: `refining` while its pass runs, `awaitingApproval` once its brief waits for the human ([the refinement states](REFERENCE.md#the-refinement-states)).
 
@@ -80,6 +80,8 @@ From here **every exit takes one way**: the record of step 8 where the pass leav
 Both are **reports, never actions**: name the commit, PR or issue that covers it, recommend closing it (or which of a pair should survive), and stop for the human. If the human says carry on, go to step 5.
 
 ### 5. Find the open decisions
+
+Before resolving choices, [frame the intended outcome](REFERENCE.md#frame-the-intended-outcome) when plausible readings change scope or success, or constraints need to be weighed together.
 
 An open decision is a question an agent **may not** answer for itself ([taxonomy](REFERENCE.md#what-counts-as-an-open-decision)):
 

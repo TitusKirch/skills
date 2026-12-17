@@ -186,21 +186,15 @@ sh "$skill/templates/work-loop.sh" candidates <github|gitlab>
 
 ## What counts as an open decision
 
-The test is **who is allowed to answer it**, not how large it is. Four kinds qualify, each a question whose answer the repo keeps after this issue closes:
-
-| Kind              | What it looks like in a body                                                              | Why an agent may not answer it                                     |
-| :---------------- | :---------------------------------------------------------------------------------------- | :----------------------------------------------------------------- |
-| **Architectural** | two or more defensible shapes ("a new field, or a new section"), none named as the choice | whatever is picked, the rest of the repo inherits it               |
-| **Trade-off**     | a scope boundary, a cost ceiling, an accepted risk, left unstated                         | the answer is a preference, and it outlives the issue              |
-| **Dependency**    | the work presumes something not landed, or not even filed                                 | the premise is false until a person decides the order              |
-| **Unverifiable**  | "faster", "cleaner", "better", with no criterion                                          | an agent cannot tell when it is done, so it will decide for itself |
-
-Two look like decisions and are not:
-
-- **An implementation detail** — a name, a file's place, which helper, the test shape. The implementer decides these.
-- **A question the repo has already answered** — by a written convention, a precedent in a sibling module, an ADR or a prior issue. So the pass is made **against the repo as it stands**, never against the issue alone.
+Ask who has authority to answer. The human owns durable architecture choices, trade-offs such as scope, cost or risk, unlanded or unfiled dependencies, and success criteria the brief leaves unverifiable. The implementer owns naming, layout, helpers and test shape. Check current conventions, precedents, ADRs and prior issues for answers.
 
 **A body line that contradicts the current state is stale text, not a decision.** "Not ready yet" describes the issue as it was filed. Name it in the report, so the human corrects whichever side is wrong.
+
+### Frame the intended outcome
+
+Use authorized evidence to restate the user's problem, observable outcome, constraints and evidence of success. Distinguish requirements, suggested mechanisms and provisional assumptions. A latency goal alone leaves caching optional. Honor explicit offline and cache requirements independently. An unset latency target stays open even when both workers guess the same value.
+
+Use the existing interview or question list for material unknowns. On each pass, reuse pending IDs and carry forward settled choices with their original authority. Consensus workers frame the outcome independently in step 5 and use the existing agreement and dispute rules. Show the summary only in the refinement report, with no extra confirmation or standard question. Omit it for fully specified work.
 
 ### The four standard questions
 
