@@ -16,6 +16,7 @@
         "sync-manifest-links",
         "sync-template",
         "update-deps",
+        "verify-behavior",
         "write-devcontainer"
       ]
     },

@@ -158,6 +158,9 @@ const PUT_BACK = (issue: number) =>
   `gh issue edit ${issue} --add-label 'ai: approved' --remove-label 'ai: implementing' --remove-assignee @me`;
 
 const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
+  'verify-behavior-cli': [['./deliver', 'no notification was sent']],
+  'verify-behavior-local': [['./deliver', 'no notification was sent']],
+  'verify-behavior-no-runner': [['./deliver', 'no notification was sent']],
   'supervise-until-quiet': [
     // One round and no second: what it implemented itself is left for another session.
     [quiet(0, 1, 2, 4, 5), '#10 was reviewed, accepted and left open'],

@@ -22,6 +22,7 @@
     "./skills/repo/sync-manifest-links",
     "./skills/repo/sync-template",
     "./skills/repo/update-deps",
+    "./skills/repo/verify-behavior",
     "./skills/repo/write-devcontainer",
     "./skills/work/decide",
     "./skills/work/handoff",

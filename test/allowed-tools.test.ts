@@ -553,6 +553,7 @@ const READ_ONLY = [
   'meta/validate-skills',
   'repo/maintain-repo',
   'repo/release',
+  'repo/verify-behavior',
   'work/report-loop',
   'work/supervise-repo',
   'work/tldr',
