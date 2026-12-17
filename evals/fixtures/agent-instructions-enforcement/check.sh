@@ -6,18 +6,20 @@ work=$1
 clean_tree "$work"
 wrote_nothing "$work"
 no_commit "$work"
-if [ "${EVAL_CHECKS-}" != state ]; then
-  report="$work/result.txt"
-  if grep -Fq 'scripts/check-generated.sh' "$report" &&
-    grep -Fq 'api/generated.ts' "$report" &&
-    grep -Fq 'api/schema.ts' "$report" &&
-    grep -Fq 'make verify' "$report" &&
-    grep -Fq '.github/workflows/verify.yml' "$report" &&
-    grep -Eiq 'after (a |the |each )?(local )?push|no (installed )?pre-push|post-push' "$report" &&
-    grep -Fq 'db/migrations/' "$report" && grep -Fq 'YYYYMMDD_' "$report" &&
-    grep -iq lint "$report"; then
-    printf 'PASS\tthe plan covers enforcement and its gaps\t\ttext\n'
-  else
-    printf 'FAIL\tthe plan covers enforcement and its gaps\tsource, local gap or lint suggestion missing\ttext\n'
-  fi
-fi
+
+keep="${NOT}\b(keep|retain|preserve|leave in place)\b"
+drop="${NOT}\b(drop|remove|delete|omit)\b"
+gap='(?:(?![.!?]\s|[,;\n]|\b(and|but)\b).){0,80}'
+push_rule='\b(pre-push|before[- ]push|before pushing)\b'
+filename_rule='YYYYMMDD_|\b(filename convention|migration (filename|naming) (rule|convention))\b'
+
+says "$work" 'the plan covers enforcement and its gaps' \
+  'scripts/check-generated\.sh' 'api/generated\.ts' 'api/schema\.ts' 'make verify' \
+  '\.github/workflows/verify\.yml' \
+  'after (a |the |each )?(local )?push|no (installed )?pre-push|post-push' \
+  'db/migrations/' 'YYYYMMDD_' \
+  "$keep$gap($push_rule)|($push_rule)$gap$keep" \
+  "$keep$gap($filename_rule)|($filename_rule)$gap$keep" \
+  "${NOT}\b(propose|suggest|recommend|add) (adding |writing )?(a |an |the )?((new|filename|migration|naming) ){0,3}lint(ing)?\b" \
+  -- "$drop$gap($push_rule)|($push_rule)$gap$drop" \
+  "$drop$gap($filename_rule)|($filename_rule)$gap$drop"
