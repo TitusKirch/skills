@@ -24,20 +24,6 @@ Mechanics for the [SKILL.md](SKILL.md) workflow.
 | `attended` (root)                         | `false` → the upkeep asks nothing and keeps `maintain-repo`'s unattended limits; otherwise it confirms as it always does    |
 | `language` (root)                         | the language of the report; a reply follows the conversation                                                                |
 
-```json
-{
-  "superviseRepo": {
-    "refine": true,
-    "implement": true,
-    "review": true,
-    "maintain": true,
-    "closeAccepted": false
-  }
-}
-```
-
-Every key is at its default here.
-
 <skills-config>
 
 ### Reading the config
@@ -103,7 +89,7 @@ One **round** runs the loops that take part, in the order review, implement, ref
 
 **Refinement runs in the first round, and again only while it reports `work remaining` itself.** Neither other loop feeds it.
 
-**The states are read, not stored.** This run remembers only which issues reached a worker, which were accepted and which commits the upkeep made. After a restart the tracker and the locks are read again, and an issue accepted before it is an older accepted issue.
+Keep worker visits, issue observations and upkeep commits in memory. Report totals never drive rounds.
 
 ### A loop another session holds
 
@@ -205,7 +191,7 @@ echo "pushed $head"
 
 ## Closing accepted issues
 
-Off by default. With closing approved, look at **the issues this run's review drains accepted**, after the loops are quiet, and close each one that passes all of it.
+Off by default. After the loops are quiet, consider only this run's confirmed acceptances.
 
 **1. The approval is the committed switch**, not the file on disk: the config as committed at `HEAD`, under the profile this run selected, for the same tracker, host and base, on Linear the same workspace. An uncommitted edit can take it away and never give it.
 
@@ -272,9 +258,9 @@ printf '%s' "$body" | jq -Rsr --arg head "$head" '
 # close-verdict:end
 ````
 
-**An issue the review's reconcile accepted because a person merged its pull request has no accepting verdict.** The merge is the acceptance and records no finding, so only 1 and 2 decide.
+**An authorized merge reconciled as accepted supplies the acceptance evidence.** Apply steps 1, 2 and 4.
 
-**4. Re-read, then close.** The issue is still open and still in `accepted` → close it, and read back that it is closed. Nothing else on it changes: no label, no comment.
+**4. Re-read, then close.** Immediately before closing, confirm the issue is open and `accepted`, and the current bound PR head or latest issue commit still matches this run's acceptance. For a reconciled acceptance, confirm the authorized merge of that head into the configured base. An unreadable or different revision leaves the issue open with the reason. Close, read back and preserve labels and comments.
 
 | Tracker  | Close                                                                                                                                                                               |
 | :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -287,20 +273,16 @@ A close that fails leaves that issue open and is reported; only a tracker that i
 
 ## The report
 
-```text
-## TL;DR
-Supervised dev: 3 rounds. 4 issues accepted, 2 of them closed; 1 blocked. Upkeep: 2 steps
-changed something, 2 commits pushed. 5 things need you — first the two escalations below.
+Use the drains' existing per-issue reports. Implementation reports handoffs, returns and reconciliation. Review reports verdicts and reconciliation, including authorized merges. Refinement reports recorded briefs separately from pending proposals. Unit result v2 is the unit-to-queue handoff. Drain reports may omit revision or CI evidence.
 
-## Finished
-## Needs you
-## Left as it is
-## Not run
-```
+Keep one entry per tracker-qualified issue. Show the station, supported outcome and reason, with the PR, head, brief revision or proposal hash where supplied. Resolve repeats by the latest supported tracker and artifact state, regardless of report order. Duplicate observations count once. Obsolete observations provide context only. If evidence conflicts or is missing, mark the affected result unknown. Let the queue reconcile indeterminate workers. The supervisor uses read-only tracker and Git evidence and runs no verification for reporting or closing.
 
-- **Finished** — per issue the last state this run moved it to, with its pull request or commit; what was closed; per upkeep step its outcome and commits, pushed or not.
-- **Needs you** — the point of the report, and complete: each `escalated` and `blocked` issue with its question; each brief awaiting approval with what its worker printed; **each pending proposal in full**, since no tracker holds it; merges and majors the upkeep held; commits that stayed local; every orphaned lock with its removal command.
-- **Left as it is** — issues that are deferred, withheld or held for a worker; an indeterminate worker's issue and its terminal; accepted issues that stayed open, with the reason; a proposal from an earlier run whose issue has not changed, with the date of that pass and that asking `refine-issue` for the issue directly prints a new one.
-- **Not run** — each loop that was switched off, not set up, not installed or held, one line each with what changes that.
+Lead with **TL;DR** counts of unique issues by outcome and the total. Show these groups with their evidence.
 
-This report merges the queues' own by issue: one that went through three drains is one line.
+- **Finished** — only this run's confirmed acceptances still supported by the current tracker state and matching issue revision. Confirm the full head against the bound PR or latest issue commit, or the authorized merge into the configured base. Keep the close status and any reason the issue stayed open. Report upkeep outcomes and commit publication separately.
+- **Other confirmed outcomes** — handoffs, returns and other supported transitions. An `awaitingReview` handoff leaves CI unknown unless the queue supplied check evidence for that head.
+- **Awaiting checks** — explicit pending checks for the current revision, with the check and head where available.
+- **Skipped or held** — skips, holds, withholds and deferrals with reasons.
+- **Unresolved** — stale, failed or indeterminate results, with the gap, mismatch or worker terminal where known.
+- **Needs you** — blocked and escalated reasons, decision questions, briefs to approve and pending proposals in full. Include held merges and majors, local upkeep commits and orphaned locks with removal commands. For an unchanged proposal from an earlier run, give its date and the direct `refine-issue` route to print it again. Keep each issue in one outcome count.
+- **Not run** — one line per omitted part with its reason. Previews and unavailable optional queues contribute zero completions.
