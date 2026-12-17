@@ -110,7 +110,9 @@ export default defineAppConfig({
       stats: [
         { value: String(skillCount), label: 'skills', icon: 'lucide:layers' },
         // See $defs.issueShape.properties.tracker in tituskirch-skills.schema.json.
-        { value: '4', label: 'issue trackers', icon: 'lucide:list-checks' }
+        { value: '4', label: 'issue trackers', icon: 'lucide:list-checks' },
+        // LICENSE and package.json's "license".
+        { value: 'MIT', label: 'license', icon: 'lucide:scale' }
       ],
       demo: {
         tabs: [
