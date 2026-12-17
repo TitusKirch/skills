@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.43.0](https://github.com/TitusKirch/skills/compare/v0.42.1...v0.43.0) (2026-12-17)
+
+
+### Features
+
+* **release:** support managed bumpthis releases ([#507](https://github.com/TitusKirch/skills/issues/507)) ([853fcd8](https://github.com/TitusKirch/skills/commit/853fcd8aff525d3bb5221a1086e80da89973eb7d))
+* **write-docs:** document every skill and title skill pages by name ([#510](https://github.com/TitusKirch/skills/issues/510)) ([16efec9](https://github.com/TitusKirch/skills/commit/16efec9948f0a2c94039484f8e17e6e09d5a24af))
+* **write-docs:** label the licence stat license and give every stat an icon ([#511](https://github.com/TitusKirch/skills/issues/511)) ([a0e0379](https://github.com/TitusKirch/skills/commit/a0e03798512ad8d84b7b891f0708aca75e2d946c))
+* **write-docs:** qualify hero stats and use verified licences ([#506](https://github.com/TitusKirch/skills/issues/506)) ([a950826](https://github.com/TitusKirch/skills/commit/a9508269a2712ea50417763423174df5706f5457))
+
 ## [0.42.1](https://github.com/TitusKirch/skills/compare/v0.42.0...v0.42.1) (2026-12-16)
 
 
