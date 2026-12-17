@@ -54,7 +54,7 @@ Poll the [detected tool’s PR](REFERENCE.md#gh-recipes) about every 20 seconds,
 
 ### 4. Validate (gather facts — the human decides)
 
-Record repository, PR number, base/head branches, full head SHA, title and body before collecting evidence. Bind the diff and checks to that head and re-read the assessment afterward. If it changed, discard it and require fresh validation and confirmation. Show the SHA and title in the plan.
+Bind the diff and checks to the recorded repository, PR, base/head branches, full head SHA, title and body. For bumpthis, also bind the [live base SHA and stable channel](REFERENCE.md#bumpthis). Recheck after validation and discard stale evidence. Show the assessed SHA(s) and title.
 
 - **Identity** — exactly one same-repository PR into the release branch. Match the tool’s branch and metadata and verify the opener’s immutable `user.id`.
 - **Scope, bump and changelog** — show each changed path, the released and proposed versions, the evidence for the bump and the corresponding changelog. Use the [tool-specific checks](REFERENCE.md#validation-checklist), including the [offline bumpthis prediction](REFERENCE.md#bumpthis).
@@ -66,7 +66,7 @@ Report every unexplained result and stop. A successful assessment still requires
 
 After confirmation, prefer squash where the forge permits it, otherwise use a merge commit. For bumpthis squash, copy the assessed managed commit’s subject and body verbatim using [the merge recipe](REFERENCE.md#gh-recipes).
 
-Immediately before merging, compare the live identity, title and body with the confirmed record. Pass the confirmed full SHA to `--match-head-commit`. Stop on missing evidence, an unsupported guard or a mismatch. A refresh needs fresh validation and confirmation.
+Immediately before merging, recheck the confirmed inputs, including bumpthis’s live base SHA and prerelease labels. Use `--match-head-commit` with the confirmed SHA. Missing evidence, a prerelease label, an unsupported guard or a mismatch stops the merge. A refresh needs new validation and confirmation.
 
 Read back `MERGED` and its merge commit. The repository automation owns tagging and publishing. For bumpthis, [observe each component’s tag and publication](REFERENCE.md#bumpthis) within the timeout. A release branch may remain where the tool is configured to keep it.
 
@@ -78,7 +78,7 @@ Lead with the released version(s) and shipping state. Include tags, release URLs
 
 ### 7. Report instead of hanging
 
-Every wait is bounded. On expiry report what the run observed. For a missing PR, use the tool’s release window to explain the absence. For bumpthis, use the same offline prediction at the target, with no pending releases established by the tool. A missing or unreadable prediction is a stop with the failed evidence named.
+On timeout, report the observations. For a missing PR, explain the tool’s release window. Bumpthis uses the same offline prediction at the target. Name missing or unreadable evidence and stop.
 
 <skills-plan>
 

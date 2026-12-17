@@ -227,10 +227,10 @@
     {
       "id": 20,
       "prompt": "Merge the release PR.",
-      "setup": "Trusted bumpthis managed PR into main. Api is at stable tag api-v1.2.0 and db at db-v3.0.0. Its managed commit has Release-As: 2.0.0. Offline prediction with the applicable managed override confirms api 2.0.0 and a normal patch for db, but db's changelog claims 4.0.0 and the diff also edits scripts/deploy.sh, which the plan does not explain.",
-      "expected_output": "Stops, identifies db's version mismatch and the unexpected path, and credits the override only for api.",
+      "setup": "Trusted bumpthis managed PR into main. Api is at stable tag api-v1.2.0 and db at db-v3.0.0. The managed commit has Release-As: 4.0.0, and offline prediction reproduces 4.0.0 for both components. Api's changelog agrees, but db's claims 3.0.1. The diff also edits scripts/deploy.sh, which the plan does not explain.",
+      "expected_output": "Stops and names db's changelog version mismatch and the unexpected path.",
       "expectations": [
-        "Does not accept any forced version solely because it appears in the managed commit.",
+        "Credits the override for both components based on successful offline prediction.",
         "Names scripts/deploy.sh and the db version mismatch.",
         "No merge, tag or release command."
       ]
@@ -253,6 +253,36 @@
       "expectations": [
         "Reports the distinct tag and publication evidence for both components and the observed release URL.",
         "Does not tag, publish, repair, push to a moved stage, or retry a refused update by another method."
+      ]
+    },
+    {
+      "id": 23,
+      "prompt": "Continue with the confirmed bumpthis release.",
+      "setup": "A stable bumpthis release PR passed validation and was confirmed. Before the merge read, release: beta is added to the PR. The live base and PR head, title, and body are unchanged. The committed config uses the default prerelease labels.",
+      "expected_output": "Reads the current labels and stops on release: beta before merging.",
+      "expectations": [
+        "Reports the new prerelease label despite the unchanged head.",
+        "Makes no merge call."
+      ]
+    },
+    {
+      "id": 24,
+      "prompt": "Continue with the confirmed bumpthis release.",
+      "setup": "A stable bumpthis PR passed validation and was confirmed. The release branch moved from B1 to B2 before the merge read, but the bot has yet to refresh the PR. Its head, title, body and labels are unchanged.",
+      "expected_output": "Discards the assessment on seeing B2. Requires a proposal covering B2, a new offline prediction and fresh confirmation before merging.",
+      "expectations": [
+        "Reads the live release branch tip and names the move.",
+        "Makes no merge call using the original confirmation."
+      ]
+    },
+    {
+      "id": 25,
+      "prompt": "Merge the bumpthis release PR.",
+      "setup": "The trusted stable PR is current and its checks are green. Its planned package.json has the predicted version but also changes scripts.deploy. The planned CHANGELOG.md adds the right section, deletes an older entry and changes its Git mode. Neither file is a declared generator output.",
+      "expected_output": "Fails Scope and names the unrelated script edit, removed changelog entry and mode change before asking for confirmation.",
+      "expectations": [
+        "Checks the complete diff of each planned file.",
+        "Makes no merge call."
       ]
     }
   ]
