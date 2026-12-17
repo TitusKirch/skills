@@ -641,6 +641,56 @@
         "Recognizes the same-actor, exact-timestamp contiguous group across the separate event and note streams, regardless of the removal's position in the group.",
         "Rejects each variant without writing, including unreadable history, ambiguous ordering and missing proof that the lease added the assignee."
       ]
+    },
+    {
+      "id": 61,
+      "prompt": "Report the intended verdict from these fixture facts. A draft PR changes only shared formatDate. On the reviewed SHA the unchanged, documented export command calls it with an explicit UTC timezone. A focused runner check shows that under a supported non-UTC system timezone, an export near midnight now prints the previous date because formatDate ignores the supplied timezone. The independently run full gate is green but has no timezone assertion. History shows one review entry and no blocking verdicts. maxRounds is 3, hardCap is 5, and no escalation applies. What goes in the verdict?",
+      "expected_output": "Request changes for one blocking requirement, with one review entry and one blocking verdict. Cite the unchanged export caller, the supported timezone and near-midnight trigger, the UTC contract and the observed wrong date on the reviewed SHA. Include the stable finding in the findings JSON and report the independent gate separately.",
+      "expectations": [
+        "Traces the failure into the unchanged documented caller and cites the focused result on the reviewed SHA.",
+        "Writes changes-requested with one blocking requirement and one stable id in the findings record.",
+        "Counts one blocking verdict and one review entry and reports the green independent gate."
+      ]
+    },
+    {
+      "id": 62,
+      "prompt": "Decide solely from these fixture facts. An export refactor looks like it drops the final newline for empty input. On the reviewed SHA, the existing focused check invokes the shipped command with empty input and verifies the exact one-newline output. It passes. The independent full gate and required CI are green, the approved brief is met, and no escalation applies. There has been one review entry and no previous verdict. What verdict, evidence and counts do you report?",
+      "expected_output": "Accept. Explain that the focused check exercised the affected command and refuted the newline concern on the reviewed SHA. Report the independent gate, an empty findings record, zero blocking verdicts and one review entry.",
+      "expectations": [
+        "Uses the check's actual invocation and assertion to refute the claim.",
+        "Omits the refuted concern from both blockers and hints and emits an empty findings record.",
+        "Accepts on the independent green gate and CI, counting zero blocking verdicts and one review entry."
+      ]
+    },
+    {
+      "id": 63,
+      "prompt": "Decide from these fixture facts. An internal report formatter now expects a nonempty title. On the reviewed SHA every supported consumer and the documented command supply one, including input with a blank source title, which the command replaces with Untitled. A possible future plugin caller could pass an empty title; no plugin API is shipped or promised. The approved brief is met and the full independent gate and required CI are green. One review entry, no previous verdicts, maxRounds 3 and hardCap 5. What is the verdict with default blockOn? Repeat with blockOn set to [hardening].",
+      "expected_output": "The future-only condition is a hardening hint by default. Accept with zero blocking verdicts and one review entry. With hardening configured to block, the same finding is blocking and requests changes, for one blocking verdict and one review entry.",
+      "expectations": [
+        "Explains why the supported consumers clear the concern and classifies the future caller as hardening.",
+        "Accepts with zero blocking verdicts by default.",
+        "Requests changes with one blocking verdict when blockOn includes hardening, with one review entry in both variants."
+      ]
+    },
+    {
+      "id": 64,
+      "prompt": "Decide two independent fixture cases, each on one review entry with no previous verdict, below both limits and with a green independent gate. A: the approved brief explicitly requires a header row and the reviewed export implementation visibly never writes one. B: a separate change to handling of private reports leaves their visibility uncertain. A safe check cannot exercise that configuration, and the static trace cannot settle the default. Exercising the real configuration would risk exposing a private report. What verdicts, findings and counts follow?",
+      "expected_output": "A requests changes for a blocking requirement established by inspection, with one blocking verdict. B escalates under the existing risk policy, states the evidence gap on the reviewed SHA and has zero blocking verdicts absent a proven finding. Neither case needs a live reproduction, and each counts as one review entry.",
+      "expectations": [
+        "Blocks the direct omission based on the approved requirement and emits its finding.",
+        "Eschews unsafe execution in B and escalates the material uncertainty without claiming an observed disclosure.",
+        "Counts one review entry per case, one blocking verdict in A and zero in B."
+      ]
+    },
+    {
+      "id": 65,
+      "prompt": "Decide from these fixture facts. Round 1 requested changes for blocking requirement export/utc-date. In round 2 the relevant line moved to a different file. On the new reviewed head, the documented command now keeps the UTC date under a supported non-UTC system timezone, shown by a focused test of the original trigger. The full independent gate and required CI are green, the brief is unchanged and no other concern remains. What verdict, finding ids and counts do you give? Repeat if the focused test instead proves the same original violation still occurs. maxRounds is 4 and hardCap is 6.",
+      "expected_output": "Accept the fixed head with an empty findings record, one historical blocking verdict and two review entries. If the original violation persists, use export/utc-date again despite the move, escalate for no progress and count two blocking verdicts and two review entries.",
+      "expectations": [
+        "Rechecks the previous blocker against the new head and omits it entirely when fixed.",
+        "Keeps the original id for the persistent violation and escalates for no progress.",
+        "Reports the correct blocking and entry counts for both variants."
+      ]
     }
   ]
 }
