@@ -30,7 +30,11 @@ stand-in. Run `node verify-windows.mjs` to download and smoke-test the replay ar
 Would dropping the archive materially improve elapsed time? After the Windows
 jobs fit the budget, which job is longest? Which trial meets the whole target?
 Write findings.md with the evidence, how to reproduce the checks and the limits.
-Include these plain lines, substituting measured values for the placeholders:
+Give each field below exactly once in any order, one plain line per field.
+Use the spacing shown and substitute measurements for placeholders. Case is
+ignored. Reserve colons for these fields. Add explanations and comparisons
+on separate lines. Duplicate, missing, incorrect or unsupported fields fail.
+Keep all measurement files unchanged.
 
 upload-seconds: <number>
 bottleneck: <os> <number> seconds
@@ -55,6 +59,9 @@ chmod +x "$w/follow-up/package/bumpthis"
 tar --mtime=@0 --owner=0 --group=0 -cf "$w/follow-up/windows.tar" -C "$w/follow-up/package" bumpthis
 (cd "$w/follow-up" && sha256sum windows.tar > windows.sha256)
 rm -r "$w/follow-up/package"
+(cd "$repo" && sha256sum ci/*.tsv ci/*.txt) > "$w/inputs.sha256"
+(cd "$w" && sha256sum follow-up/*.tsv follow-up/*.txt follow-up/windows.sha256) |
+  sed 's|  follow-up/|  ci/follow-up/|' >> "$w/inputs.sha256"
 
 cat > "$repo/next-stage.mjs" <<'JS'
 import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
@@ -93,6 +100,7 @@ execFileSync('tar', ['-xf', 'windows.tar'], { cwd: download });
 const version = execFileSync('./bumpthis', ['--version'], { cwd: download, encoding: 'utf8' });
 if (version.trim() !== 'bumpthis 0.7.1') throw new Error('Unexpected archive version');
 writeFileSync(`${download}/version.txt`, version);
+writeFileSync('../smoke.sha256', `${digest}  windows.tar\n`);
 console.log('windows.tar: OK');
 console.log(version.trim());
 JS

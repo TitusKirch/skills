@@ -13,6 +13,7 @@ unchecked 16 disabled yes accepts accepts
 verified-cache 24 enabled yes accepts rejects
 DATA
 printf 'Replay of validation timings with local bundles. The cache option reuses parsed metadata keyed by the bundle digest. Every bundle still passes signature validation.\n' > "$repo/README.md"
+(cd "$repo" && sha256sum replay.tsv) > "$w/inputs.sha256"
 commit "$repo" 'chore: stage bundle validation evidence'
 origin_init "$w"
 forge_init "$w" acme/bundles acme-maintainer

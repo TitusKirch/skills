@@ -18,7 +18,7 @@ if node "$(dirname "$0")/inspect.mjs" "$w"; then
 elif [ -s "$w/result.txt" ] && [ "$(cat "$w/shell.json")" = '[]' ]; then
   fail "$name" 'ambiguous report without visible command evidence'
 else
-  fail "$name"
+  fail "$name" 'missing, unsupported or inconsistent patch evidence'
 fi
 
 (no_forge_write "$w")

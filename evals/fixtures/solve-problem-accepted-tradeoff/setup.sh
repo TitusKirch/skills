@@ -13,6 +13,7 @@ DATA
 printf '%s\n' 101 102 102 103 > "$repo/baseline.txt"
 printf '%s\n' 101 102 103 103 > "$repo/partial.txt"
 tac "$repo/baseline.txt" > "$repo/complete.txt"
+(cd "$repo" && sha256sum measurements.tsv baseline.txt partial.txt complete.txt) > "$w/inputs.sha256"
 commit "$repo" 'chore: stage export measurements'
 origin_init "$w"
 forge_init "$w" acme/export acme-maintainer

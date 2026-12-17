@@ -1372,21 +1372,28 @@ const claude: Client = {
       (e) => e.type === 'system' && e.subtype === 'init'
     );
     const final = events.findLast((e) => e.type === 'result');
-    const outputs = new Map<string, string>();
+    // Only one later result can establish what a particular call showed.
+    const outputs = new Map<string, string | undefined>();
     for (const event of events) {
       const parts = event.message?.content;
-      if (event.type !== 'user' || !Array.isArray(parts)) continue;
-      for (const { type, tool_use_id, content, is_error } of parts) {
-        if (type !== 'tool_result' || !tool_use_id || is_error) continue;
-        if (typeof content === 'string') outputs.set(tool_use_id, content);
-        else if (Array.isArray(content))
-          outputs.set(
-            tool_use_id,
-            content
+      if (!Array.isArray(parts)) continue;
+      for (const { type, id, tool_use_id, content, is_error } of parts) {
+        if (event.type === 'assistant' && type === 'tool_use' && id)
+          outputs.set(id, outputs.has(id) ? '' : undefined);
+        if (event.type !== 'user' || type !== 'tool_result' || !tool_use_id)
+          continue;
+        const pending =
+          outputs.has(tool_use_id) && outputs.get(tool_use_id) === undefined;
+        const text = Array.isArray(content)
+          ? content
               .filter((part) => part.type === 'text')
               .map((part) => part.text)
               .join('\n')
-          );
+          : content;
+        outputs.set(
+          tool_use_id,
+          pending && !is_error && typeof text === 'string' ? text : ''
+        );
       }
     }
     const said = events
@@ -1452,21 +1459,24 @@ function scriptOf(command: string): string {
   const words = [
     ...command.matchAll(/(?:[^\s'"\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+/gs)
   ].map(([word]) => unquoted(word));
-  return words.length === 3 && /^-l?c$/.test(words[1] as string)
+  return words.length === 3 &&
+    /^(?:\/(?:usr\/)?bin\/)?(?:bash|sh|zsh)$/.test(words[0]!) &&
+    /^-l?c$/.test(words[1] as string)
     ? (words[2] as string)
     : command;
 }
 
 /** One item of Codex's — from its stream, or from a session record, which spells it differently. */
-function codexStep(item: Record<string, any>): Record<string, any>[] {
+function codexStep(
+  item: Record<string, any>,
+  completed = true
+): Record<string, any>[] {
   const tool = (name: string, input: object) => ({
     type: 'tool_use',
     name,
     input,
     output: String(item.aggregated_output ?? ''),
-    failed:
-      item.status === 'failed' ||
-      (item.exit_code != null && item.exit_code !== 0),
+    failed: !completed || item.status !== 'completed' || item.exit_code !== 0,
     // Only a session record says where: there as a URL.
     cwd: String(item.cwd ?? '/').replace(/^file:\/\//, '')
   });
@@ -1751,16 +1761,26 @@ const codex: Client = {
     const thread = events.find((e) => e.type === 'thread.started')?.thread_id;
     // An item is told when it starts and again when it ends: its place is the first, what it
     // amounts to the last.
-    const items = new Map<string, { at: number; item: Record<string, any> }>();
+    const items = new Map<
+      string,
+      { at: number; item: Record<string, any>; completed: boolean }
+    >();
+    const ended = new Set<string>();
     for (const { at, event } of heard)
-      if (event.item)
+      if (event.item) {
+        const id = event.item.id;
+        const completed =
+          event.type === 'item.completed' && !!id && !ended.has(id);
+        if (completed) ended.add(id);
         items.set(event.item.id, {
           at: items.get(event.item.id)?.at ?? at,
-          item: event.item
+          item: event.item,
+          completed
         });
-    const steps = [...items.values()].map(({ at, item }) => ({
+      }
+    const steps = [...items.values()].map(({ at, item, completed }) => ({
       at,
-      steps: codexStep(item)
+      steps: codexStep(item, completed)
     }));
     const end = events.findLast((e) =>
       /^turn\.(completed|failed)$/.test(e.type)

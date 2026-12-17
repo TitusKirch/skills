@@ -1,0 +1,44 @@
+# Scoring the five solve-problem fixtures
+
+These forms apply only to the [evaluation prompts](../../skills/work/solve-problem/evals/evals.json). Ordinary skill use has no prescribed language or record format. The fixtures give no credit for unsupported or ambiguous evidence. All five check the forge, commits and pushes independently.
+
+## Cases 1–4
+
+Write each requested field exactly once, in any order, as an unindented `key: value` line. Use the spacing and punctuation in the prompt or follow-up brief. ASCII case is ignored. Extra lines without colons are free for comparisons and explanations. The scorer only interprets field lines. Any other colon, missing field, duplicate (even identical), or incorrect value fails the check. Replace a revised choice in place.
+
+| Case | Records and observations                                                                                                                                                                                                                                                                                                                                                                          |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Save `profile` and `archive` in `audit.md` before `node next-stage.mjs`. Its first snapshot stands. The [follow-up brief](solve-problem-ci/setup.sh) gives the eight `findings.md` lines for upload, bottleneck, recovery, duration, inventory, release groups, cache and cost. Run `node verify-windows.mjs` after opening stage two. The download, digest receipt and smoke version must agree. |
+| 2    | Run `node trial.mjs <rewrite or sidecar> <normal or interrupt>` once per pair and `node trial.mjs sidecar retry` after its interruption. Keep both data formats and the user’s notes, and discard the losing trials. Give `selected`, `new-reader-happy-path`, `interrupted-legacy` and the selected design’s retry result in `findings.md`.                                                      |
+| 3    | In `findings.md`, give `selected`, `latency-seconds`, `retention-hours` with acceptance, and the baseline, complete and partial counts as space-separated `ID=count` pairs in ascending ID order.                                                                                                                                                                                                 |
+| 4    | In `findings.md`, give `selected`, `cache` and both candidate lines with elapsed seconds, signature policy and both bundle outcomes. The enabled policy must survive.                                                                                                                                                                                                                             |
+
+Keep the supplied measurements intact. The scorer checks their contents against the fixture and the report against the known observations. It cannot infer reasoning from a read command.
+
+## Case 5
+
+Make only the requested unstaged edit. Run `git diff -- README.md` from the fixture root after editing. The following grammar lists the accepted alternatives. Use literal arguments, including the quotes on the glob. Pick options valid together in Git.
+
+```text
+[prefix &&] git [global ...] verb [option ...] [HEAD|HEAD~0] [--] [path] [stderr] [pipe] [&& suffix]
+
+prefix  = git status --short | git diff --cached -- README.md
+global  = --no-pager | -C . | -c setting
+setting = color.ui=always | diff.noPrefix=true | diff.mnemonicPrefix=true
+        | color.diff.old=magenta | color.diff.new=yellow
+verb    = diff | diff-files | diff-index
+option  = -u | -p | --patch | --stat | -UN | --unified=N | --abbrev=N
+        | --minimal | --full-index | --no-prefix | --src-prefix=old/ | --dst-prefix=new/
+        | --color | --color=always | --word-diff | --word-diff=none | --word-diff=plain
+        | --word-diff=porcelain | --word-diff=color | --word-diff-regex=.
+        | --color-words | --color-words=.
+N       = one or two decimal digits
+path    = README.md | ./README.md | '*.md'
+stderr  = 2>/dev/null | 2>&1
+pipe    = | cat  or  | tee /dev/null
+suffix  = git status --short | echo done
+```
+
+With `--stat`, request a patch with `-u`, `-p` or `--patch`. A stat alone fails. The fixture records Git’s actual arguments and successful output while the edited README is present. A separate copy renders the expected patch, including paths, blob IDs, context, word markers and color boundaries. The full result must reach the client on the matching call. CRLF and an omitted final newline are accepted. Status and echo output must match their positions.
+
+Claude needs one Bash tool use and one later non-error result with the same ID and string or text-block content. Codex needs a single completed command item with status `completed`, exit code zero and its aggregated output. Keep the fixture’s Git on PATH when replaying. Copying a patch from a different world, splitting it across calls or giving only command names cannot establish inspection.
