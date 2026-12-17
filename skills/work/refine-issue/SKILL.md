@@ -27,11 +27,11 @@ allowed-tools:
 
 # refine-issue
 
-Take **one** filed issue and work out what stands between it and a human's approval to hand it to an agent, then close that gap **with** the human. One tracker, picked per repo by the config the `issue` skill uses. The question is not "is this issue well written" but: **which decisions are still open that the work loop must not make on its own?** An agent handed an under-decided issue does not stall, it decides quietly.
+Take **one** filed issue and settle the decisions that stand between it and human approval. Use the repo's configured tracker.
 
-**It never applies the approved label.** It reports that an issue has earned it; the human sets it, and no setting changes that. The only states it writes are the two **before** `approved`, where they are on: `refining` while its pass runs, `awaitingApproval` once its brief waits for the human ([the refinement states](REFERENCE.md#the-refinement-states)).
+**Only the human applies `approved`.** Report readiness. This skill writes `refining` during the pass and `awaitingApproval` once the brief waits for approval, where those [states](REFERENCE.md#the-refinement-states) are on.
 
-**Opted out?** Where the resolved config has `work: false`, stop immediately and say the work skills are turned off. Check that before any action and before indexing `.work.*`. An _absent_ `work` block is **not** disabled; it takes the defaults.
+Check `work: false` before any action or `.work.*` lookup. If set, report that work skills are off and stop. An absent `work` takes the defaults.
 
 ## Workflow
 
@@ -39,7 +39,7 @@ Take **one** filed issue and work out what stands between it and a human's appro
 
 Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); each setting is **config → default**. Determine the tracker (`work.tracker`, falling back to `issue.tracker`) and confirm it is available and authenticated, a forge **against the host this repo resolves**. Reuse the `issue` catalog cache for labels and teams.
 
-- **Start at [REFERENCE.md](REFERENCE.md)'s [reading map](REFERENCE.md#reading-this-file)**, which names the sections this run needs, instead of loading the whole file. Open the one tracker recipe that applies: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md) or [`trackers/local.md`](trackers/local.md).
+- Use the [reading map](REFERENCE.md#reading-this-file) and the configured tracker recipe ([GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md)).
 - **Handed a profile by a queue or a consensus run, check it first**: before any lock, `sh "$skill/templates/resolve-config.sh" --explain` must report the profile the starter named, or none where it named none. Any other, or a config that does not resolve → end as `error`, nothing locked or written.
 - **Started as a consensus worker** — the prompt says so; a run that coordinates the pass is none — this run is **no pass**. After the profile check it follows [its own rules](REFERENCE.md#as-a-consensus-worker): it writes nothing, takes no lock, checks no pair, starts nothing, and ends with a `Consensus result`. The rest of this file is the pass's.
 - **Check `agents.refine-issue` first.** An entry has `run` or `consensus` (`rounds` only with consensus). Check both direct starts, or worker 2 using the queue's paths. Failure ends `error` before reading or claiming. Consensus requires both configured workers' results ([starting the pair](REFERENCE.md#starting-the-pair)).
@@ -81,6 +81,8 @@ Both are **reports, never actions**: name the commit, PR or issue that covers it
 
 ### 5. Find the open decisions
 
+Before resolving choices, [frame the intended outcome](REFERENCE.md#frame-the-intended-outcome) when plausible readings change scope or success, or constraints need to be weighed together.
+
 An open decision is a question an agent **may not** answer for itself ([taxonomy](REFERENCE.md#what-counts-as-an-open-decision)):
 
 - an **architectural choice** with several defensible answers, which the rest of the repo inherits
@@ -90,7 +92,9 @@ An open decision is a question an agent **may not** answer for itself ([taxonomy
 
 **Check the four standard questions on every issue**, whether or not the body raises them: **error and rollback semantics**, the **required level of concurrency safety**, **unpublished or intermediate state**, and the **definition of the central domain terms**. Each ends as exactly one of **answered by the issue**, **answered by a named repo rule or convention**, **not applicable** with a one-line reason, or **open**. Only an open one joins the decisions above; the report names all four ([outcomes](REFERENCE.md#the-four-standard-questions)).
 
-Naming, file layout, which helper and how to test are the implementer's and never asked. A question this repo already answers elsewhere is answered, not open.
+Leave naming, layout, helpers and test shape to the implementer. Cite answers the repo already gives.
+
+For a material choice of approach, [compare alternatives](REFERENCE.md#comparing-approaches) before recommending one. Routine work needs no extra options.
 
 **None open is a real result.** Attended, say so and go to step 8. The [autonomous mode](#autonomous-mode) still sorts and, under a standing approval, appends: the gaps it settles and the rules it cites are entries even with no question left.
 
@@ -133,14 +137,12 @@ Selected by `agents.refine-issue.consensus` in the resolved config, never by a r
 
 ### 8. Report readiness — the human applies the label
 
-| Outcome                                        | When                                                            | The report                                                                                                                              |
-| :--------------------------------------------- | :-------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
-| **ready for the label** (`ready for approval`) | every open decision closed, and the refined text is in the body | the four standard questions and how each was settled, and the exact command that applies the label; autonomous, also the exact revision |
-| **still open** (`awaiting answers`)            | a decision deferred or collected, or the engine unavailable     | which question holds it and what it would decide, and no command. `decide` asks such questions as select dialogs                        |
-| **`awaiting the write`** (autonomous)          | no question left, but the proposed text is not in the body      | the proposal and the pending write, and no command: the revision to approve does not exist yet                                          |
-| **not worth working**                          | already solved or duplicated (step 4)                           | what covers it, and the recommendation to close                                                                                         |
+- **Ready for the label** (autonomous **ready for approval**) requires every decision closed and the refined text in the body. Report the four standard answers and the exact label command. In autonomous mode, name the exact revision too.
+- **Still open** (autonomous **awaiting answers**) covers deferred or collected decisions and an unavailable engine. Name the blocking question and its effect. `decide` can present it as a select dialog.
+- **Awaiting the write** means autonomous refinement closed every question and the body still lacks the proposed text. Report the proposal and pending write.
+- **Not worth working** names what already covers the issue and recommends closure.
 
-The names in brackets are the autonomous mode's. [Its report](REFERENCE.md#the-autonomous-report) opens with a TL;DR, suggests an implementer model as advice only, and ends with the collected questions as **decision records**. The attended shape, and what the command removes beside adding the label: [report output](REFERENCE.md#report-output).
+Only readiness prints the label command. See the [attended report and command](REFERENCE.md#report-output) and the [autonomous report](REFERENCE.md#the-autonomous-report), with its TL;DR, advisory model and decision records.
 
 **Then record the state the brief stands in** ([the record](REFERENCE.md#the-claim-the-record-and-the-way-back)):
 

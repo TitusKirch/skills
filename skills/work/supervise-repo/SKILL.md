@@ -2,7 +2,7 @@
 name: supervise-repo
 metadata:
   summary: Runs the review, implement and refine queues until they are quiet, then the due upkeep, and ends in one report.
-description: Runs a repo's AI work loops and its due upkeep from one command — drains review-issue-queue, implement-issue-queue and refine-issue-queue one after another, repeats while a queue can still reach work, then runs maintain-repo for the due steps only, pushes its commits after a green gate and ends with one report of what was finished and what waits for a human. Does none of that work itself and never sets the approved label; each loop has its own switch, and closing accepted issues is opt-in. For one loop alone use that queue; for upkeep alone, maintain-repo. Invoke manually only — never fires proactively. Use when the user asks to supervise the repo, to run all loops or the whole work loop including upkeep, or says things like "supervise this repo", "run everything", "work the repo until it is quiet", "Repo beaufsichtigen", "alle Loops laufen lassen". Not on a mere remark that issues are waiting.
+description: Drains the review, implement and refine queues in order, then runs due upkeep and reports confirmed and unresolved outcomes. Use on an explicit request to supervise the repo, run all loops or work the repo until quiet ("Repo beaufsichtigen", "alle Loops laufen lassen"). For one loop use its queue; for upkeep alone use maintain-repo.
 allowed-tools:
   - Read
   - Glob
@@ -14,15 +14,11 @@ allowed-tools:
 
 # supervise-repo
 
-One run over everything the repo's agents can do right now: the three queues until they are quiet, then the upkeep that is due, then one report. **This skill does none of that work.** It calls `review-issue-queue`, `implement-issue-queue`, `refine-issue-queue` and `maintain-repo`, each by its own rules, and adds what none of them has: the order, the repetition, the push of the upkeep commits, and one list of what waits for a human. **Manual start only** — a run starts because somebody asked for it, never because issues are waiting.
-
-**Opted out?** If the repo config sets `superviseRepo` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user it is turned off in `.tituskirch-skills.json`. An _absent_ `superviseRepo` block is **not** disabled: every loop is on, and accepted issues stay open. Check `.superviseRepo == false` on the resolved config before any action.
-
 ## Workflow
 
 ### 1. Settle what takes part
 
-Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config.sh), by the rules in [REFERENCE.md](REFERENCE.md#reading-the-config). A config that does not resolve stops the run here. Then settle each part, and give every part that does not run **one line** with its reason:
+Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config.sh) ([rules](REFERENCE.md#reading-the-config)). Resolution failure or `superviseRepo: false` stops the run before any action. Report why. An absent block takes defaults. Give each omitted part one line with its reason.
 
 | Part        | Skill                   | Does not run where                                                                                                                           |
 | :---------- | :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -37,21 +33,21 @@ Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config
 
 ### 2. Announce, then start
 
-Say which parts run and which do not, and what happens **without another yes**: the queues work what their labels approve, the upkeep commits are pushed where `work.branch` is `branch:<pr.base>`, and accepted issues are closed where `closeAccepted` is on. The request that started the run is the go-ahead; nothing more is asked here.
+Announce the parts, upkeep push under `branch:<pr.base>` and opt-in closing. The request authorizes this plan.
 
-**Plan-only triggers** — "just show me", "dry run", "plan only", "nur den Plan", "nichts ausführen": ask each queue for its preview and `maintain-repo` for its status, show the result, and stop. No lock, no worker, nothing written.
+**Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen") asks the available queues for previews and `maintain-repo` for status once, then reports and stops. Zero completions, locks, workers or writes.
 
 ### 3. Run the loops until they are quiet
 
-**One after another, in this order: review, implement, refine.** Reviewing first turns finished work into results and re-work before new work starts; refining last never holds up an issue a human already approved.
+**One drain at a time: review, implement, refine.**
 
-- **Call each queue by naming its loop** — "run the review queue", "run the implement queue", "run the refine queue" — in this session, one drain at a time. It takes its own lock, starts its own workers through the configured `launcher`, and reports.
+- **Call each queue by name** in this session. It manages its locks, workers and report.
 - **Ask the refinement drain to leave pending proposals out.** An issue whose refined brief is waiting to be written or answered is not refined again until its title or body changes.
-- **Read the state each drain ends with** and decide on another round by [the rules for rounds](REFERENCE.md#rounds): again while a queue reports work it can still reach, and only while the last round moved something. A queue that reports `backpressure` is not waited on — its counterpart is the next loop this run starts.
+- **Use the drain's queue state** for [rounds](REFERENCE.md#rounds) and its per-issue evidence for [the report](REFERENCE.md#the-report).
 - **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).
-- **A failure stops only what it affects** ([what stops what](REFERENCE.md#what-a-failure-stops)). A worker that hangs or ends without a clear result leaves its issue to the queue's reconcile, and the run goes on. **A gate that cannot run, or a broken tracker or git, stops the whole run**: go straight to the report.
+- **Follow the [failure rules](REFERENCE.md#what-a-failure-stops).** A globally unavailable gate or hard tracker or Git failure sends the run straight to the report.
 
-The run ends when everything is quiet. It does not watch for new issues; a driver such as `/loop` starts the next run.
+Once quiet, end the loops. A driver such as `/loop` can start another run.
 
 ### 4. Close accepted issues — only where the repo says so
 
@@ -68,7 +64,7 @@ Then **push the commits it made**, under the shared branch's push lock ([the pus
 
 ### 6. Report
 
-One report over the whole run, led by its result ([shape](REFERENCE.md#the-report)): what was finished, then **everything that waits for a human** — escalations, blocked issues, briefs to approve, proposals no tracker holds, held merges and majors, commits that stayed local, orphaned locks with their removal command — then what was left as it is, and the parts that did not run.
+Use [the report rules](REFERENCE.md#the-report) to count each issue once and show the evidence, unknowns and human decisions.
 
 <skills-authority-reduced>
 
@@ -125,10 +121,9 @@ skill fixes the same opening for the summaries it writes on request.
 - **None of the work is done here.** No issue is refined, implemented or reviewed by this session, and no upkeep step is run by hand. A missing skill is a skipped part.
 - **The approved label is the human's.** Never set it, never word a call so that a queue could read an approval into it.
 - **Never answer a confirmation** a called skill puts to the human, and never widen what a skill decides.
-- **No state of its own.** No file, no label, no lock for the run itself. After a restart, read the tracker and the locks again.
+- **Run summary in memory only.** After a restart, read the tracker and locks again.
 - **An orphaned lock is reported, never removed** — with its owner, its age and the command that removes it.
 - **Push the upkeep commits and nothing else.** After a green gate, under the push lock; never rebased, never forced, never a commit this run's upkeep did not make. No pull request, no merge, no release.
-- **Closing is opt-in.** Apply every closing check to this run's acceptances.
 - **Attribution-free** — no agent self-naming, no `Generated with`/🤖 line, no session URL.
 
 ## Reference
