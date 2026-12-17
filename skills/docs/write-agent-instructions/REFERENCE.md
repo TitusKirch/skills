@@ -1,7 +1,5 @@
 # write-agent-instructions — reference
 
-Supporting detail for the [`write-agent-instructions`](SKILL.md) skill: what each section holds, where every derived fact comes from, where traps are found, the rules a cut follows, and what each client needs in order to read the file.
-
 ## Section catalogue
 
 The order in [SKILL.md](SKILL.md#structure--the-house-order) is fixed. What each section is **for**, and what it turns into when written the other way:
@@ -46,6 +44,14 @@ One row per fact the file may state. **Owner** is read first; the fallback chain
 | **When it must run** | a pre-push hook, a line in the contributor guide, a required check — something the repo **shows** | only where shown. "Run before every push" is a rule, and a rule nothing in the repo backs is not written                                      |
 
 A `test` script the fallback found is a **partial check**, and the row says so; it is not promoted to "the gate" because it came first in the chain.
+
+### Comment policy
+
+Use explicit maintainer direction or positive repo evidence, such as a documented convention. Cite the source in the plan. Sparse comments prove no policy. Match the requested or evidenced scope.
+
+Example repo-wide preview
+
+> **Skip comments that repeat the code.** Express internal constraints through names, types or tests where practical. Keep reasons the code cannot convey, such as an external workaround. Preserve required public docs, directives, legal text and project metadata such as version annotations beside workflow pins.
 
 ### Recipes
 
@@ -114,7 +120,7 @@ grep -n -i -E 'not (yet )?(final|finished|done|stable|ready)|work in progress|ea
 
 **`$pm` is the package manager of `package.json`** — the one its lockfile names (`pnpm-lock.yaml` → pnpm, `package-lock.json` → npm, `bun.lock` → bun, `yarn.lock` → yarn), else its `packageManager` / `engines.packageManager` pin. **The call follows the kind of manifest that owns the command**: `<pm> run <key>` for a script in a `package.json` (the shorthand `<pm> <key>` where the repo's own workflows type it that way), `composer <key>` for one in `composer.json`, `make <target>` for a `Makefile`, `just <recipe>` for a `justfile`. **Cargo has no scripts** — its checks are its own subcommands (`cargo test --locked`, `cargo clippy`), and `cargo run test` runs a binary. In a tree with more than one manifest each command is written with the one it belongs to, and from the directory it runs in.
 
-**The scan is an optional search aid, and it finds candidates, not verdicts.** It knows the wording of the table — "early stage", "may change", "is migrating" — and no more: a status note needs none of these words ("we will revisit this", "this section is a draft"), and a rule may hold one of them. "Use the currently checked-out branch" and "Temporary files go in `tmp/`" are rules, which is why `currently` and `temporary` are not on the list. So read each hit in its sentence, and read the whole file whether or not anything hit: what is measured is the file that results, not what the pattern caught.
+**The optional scan finds candidates.** Status notes can evade the patterns ("we will revisit this"); rules can match them. Read each hit in context and the whole file even if nothing matches. Measure the resulting file.
 
 **A missing `jq` does not stop the derivation** — read the manifest with `Read` and take the same values. It stops the run only where a config file exists ([config section](#config)).
 
@@ -135,13 +141,12 @@ A trap is something the repo does that an agent would not guess from the file it
 
 ## Cut rules
 
-- **Read the file whole before classifying.** A statement's class depends on the sentences around it, not on a grep hit.
-- **Classify per statement, not per section.** A "Testing" section is usually one rule that passes (the single-test command), one copy of the manifest, and one status note.
-- **`drop: owned` needs the owner opened.** A statement leaves on that ground only after the owning file was read and found to say the same. Where the owner says something else, that is a contradiction to report, not a duplicate to drop.
-- **A tightened rule keeps its content.** Every command, path, number, condition and prohibition of the old sentence appears in the new one, and so does its reason. Check the pair before showing it: "Before you push you should always make sure the checks pass, i.e. run `make check`, because CI runs the same" → "Run `make check` before every push — CI runs the same." What may go is the hedge, the filler and the second explanation.
-- **Meaning is never repaired on the way.** A rule that reads wrong is reported and kept as it is; correcting it is the reconcile job, against the file that owns the fact. A reason nothing in the repo backs — "CI runs the same" where there is no workflow — is kept and reported the same way.
-- **`hold` is the class for doubt.** A statement that might be worth keeping and has no other home stays. Deleting the only copy of a release runbook to reach a word count is the failure this class exists to prevent.
-- **A fact only this file states is held too.** "Node 22" where no `engines` field, version file or workflow says so fails [the repo backs it](SKILL.md#what-earns-a-line) — and is still the only copy. It stays, flagged, until the user drops it or its owner states it. That owner is often a manifest, which this skill never edits: name the field and leave it to the user.
+- **Read the whole file**, then classify each statement in context.
+- **`drop: owned` requires a verified duplicate.** Read the owner and report any conflict.
+- **Tighten wording.** Keep every command, path, number, reason, condition, prohibition and exception.
+- **When cutting or migrating a comment policy**, keep each qualifying clause once. If CI already forbids comments that echo types, omit that duplicate after checking the rule. Keep the uncovered instruction to retain version annotations on pinned workflow references.
+- **Keep and flag suspect wording or reasons** for reconcile to check against the owner.
+- **`hold` an uncertain sole copy**, such as a runbook with no other home or an unverified runtime floor. Name its prospective owner and field. Keep it until the owner carries it or the user clears removal.
 - **An open item hiding a rule keeps the rule.** "- [ ] until the upload test is fixed, run `pnpm test --retry=2`" leaves as an open item and stays as a trap: "Run `pnpm test --retry=2` — the upload test is flaky."
 - **Order the plan by what leaves**: statements from [What never goes in](SKILL.md#what-never-goes-in) first, then the duplicates, then the tightened pairs, then what is held.
 - **The file's language stays.** A cut never translates ([config](#config)).
