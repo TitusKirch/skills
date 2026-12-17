@@ -195,10 +195,7 @@ The test is **who is allowed to answer it**, not how large it is. Four kinds qua
 | **Dependency**    | the work presumes something not landed, or not even filed                                 | the premise is false until a person decides the order              |
 | **Unverifiable**  | "faster", "cleaner", "better", with no criterion                                          | an agent cannot tell when it is done, so it will decide for itself |
 
-Two look like decisions and are not:
-
-- **An implementation detail** — a name, a file's place, which helper, the test shape. The implementer decides these.
-- **A question the repo has already answered** — by a written convention, a precedent in a sibling module, an ADR or a prior issue. So the pass is made **against the repo as it stands**, never against the issue alone.
+Leave names, file placement, helpers and test shape to the implementer. Treat a written convention, a sibling precedent, an ADR or a prior issue as evidence when it settles the question.
 
 **A body line that contradicts the current state is stale text, not a decision.** "Not ready yet" describes the issue as it was filed. Name it in the report, so the human corrects whichever side is wrong.
 
@@ -223,6 +220,14 @@ Each ends as **exactly one** of four outcomes, and the report names which, in ev
 | **open**                                  | **two plausible behaviours that would change what is built**, and nothing above settles which. Answers that would leave the same code behind are implementation detail, not open | **yes** |
 
 An **open** one joins the other decisions of step 5, in the same interview or list.
+
+### Comparing approaches
+
+For a consequential choice, state the outcome and observable behaviour to preserve. Cite the source of each requirement, repo rule and verified external limit. Treat defaults, current implementation and prior handoffs as hypotheses about what must stay. Compare a conservative approach with one that removes, reorders, isolates or replaces work. Cosmetic variants add no evidence.
+
+Use the same correctness, effort, reversibility, cost and relevant risk criteria for both. Choose the smallest authorized read-only repo check that can distinguish them. Drop disproven assumptions. One failed path leaves other paths open. Label untested ideas and, if evidence is missing, name the next safe check and which result would change the recommendation. Keep access controls and other permissions in force. Use established safe practices for sensitive work.
+
+In the existing recommendation or open question, include assumptions, evidence, steps, verification, rollback and when to revisit, as applicable. Keep proposals separate from accepted decisions and follow the existing interview, consensus and pending-write rules.
 
 ### A `Decided` block on an issue in the loop
 
