@@ -237,12 +237,12 @@ describe('what the repo says about itself is what its files hold', () => {
     // the next one while the sentence around it still reads true.
     const count =
       /\b(?:the other|all|these|of the) (?:(?:twen|thir|for)ty(?:-[a-z]+)?|[a-z]+teen|eleven|twelve|\d+) skills\b/i;
-    for (const name of readdirSync(join(ROOT, 'docs/1.concepts')))
-      assert.doesNotMatch(read(join('docs/1.concepts', name)), count, name);
+    for (const name of readdirSync(join(ROOT, 'docs/9.concepts')))
+      assert.doesNotMatch(read(join('docs/9.concepts', name)), count, name);
   });
 
   it('a relationship the interplay page calls mutual is one both skills state', () => {
-    const page = read('docs/1.concepts/1.skill-interplay.md');
+    const page = read('docs/9.concepts/1.skill-interplay.md');
     const where = (skill: string) =>
       ['repo', 'work', 'docs', 'meta']
         .map((category) => join('skills', category, skill, 'SKILL.md'))

@@ -30,8 +30,31 @@ export default defineAppConfig({
     // pages about the project.
     decisionLog: { section: 'contributing' },
     sections: [
+      { label: 'Get started', to: '/getting-started', icon: 'lucide:rocket' },
+      { label: 'AI work loop', to: '/ai-work-loop', icon: 'lucide:refresh-cw' },
+      {
+        label: 'Issues and sessions',
+        to: '/issues-and-sessions',
+        icon: 'lucide:list-checks'
+      },
+      {
+        label: 'Commits and releases',
+        to: '/commits-and-releases',
+        icon: 'lucide:git-commit-horizontal'
+      },
+      { label: 'Repository upkeep', to: '/repo-upkeep', icon: 'lucide:wrench' },
+      { label: 'Writing', to: '/writing', icon: 'lucide:pen-line' },
+      {
+        label: 'Media and branding',
+        to: '/media-and-branding',
+        icon: 'lucide:image'
+      },
+      {
+        label: 'Configure and check',
+        to: '/configure-and-check',
+        icon: 'lucide:settings'
+      },
       { label: 'Concepts', to: '/concepts', icon: 'lucide:compass' },
-      { label: 'Guides', to: '/guides', icon: 'lucide:book-open' },
       {
         label: 'Contributing',
         to: '/contributing',
@@ -74,7 +97,7 @@ export default defineAppConfig({
       actions: [
         {
           label: 'Get started',
-          to: '/guides/run-the-ai-work-loop',
+          to: '/getting-started/use-a-coding-agent',
           icon: 'lucide:arrow-right'
         },
         {
@@ -87,7 +110,9 @@ export default defineAppConfig({
       stats: [
         { value: String(skillCount), label: 'skills', icon: 'lucide:layers' },
         // See $defs.issueShape.properties.tracker in tituskirch-skills.schema.json.
-        { value: '4', label: 'issue trackers', icon: 'lucide:list-checks' }
+        { value: '4', label: 'issue trackers', icon: 'lucide:list-checks' },
+        // LICENSE and package.json's "license".
+        { value: 'MIT', label: 'license', icon: 'lucide:scale' }
       ],
       demo: {
         tabs: [

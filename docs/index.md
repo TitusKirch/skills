@@ -1,21 +1,61 @@
 ---
 title: 'TitusKirch skills documentation'
-description: 'Reusable agent skills — how they work together and how to run the AI work loop across them.'
+description: 'What each skill does, how to install and invoke it, and how the skills work together.'
 icon: 'lucide:house'
 ---
 
-This repository publishes reusable agent skills — for Claude Code, Codex, Cursor, OpenCode and friends. Each skill is self-documenting in place — `SKILL.md`, plus a `REFERENCE.md` where the mechanics need room and a `DESIGN.md` where its own shape was argued out. A skill ships on its own, so it has to carry every rule that steers what it does.
+This repository publishes reusable agent skills for Claude Code, Codex, Cursor, OpenCode and other coding agents. Each skill is a folder with a `SKILL.md` that your agent reads, so you invoke a skill by asking for its job in plain words, or through your client's skill command.
 
-That leaves two things without a home, and this tree is both: what spans **more than one** skill, and the **record of the architecture decisions** that shape the repo. A single skill's own rationale stays in its `DESIGN.md` ([ADR-0044](/adr/0044-keep-a-skills-rationale-in-its-own-design-file)).
+These pages explain each skill from the user's side: what it is for, the smallest request that starts it, what you see, and what it never does. The skill's own `SKILL.md` and `REFERENCE.md` stay authoritative for the mechanics, and each page links to them.
 
-## Sections
+## Getting started
 
-::page-cards
+::page-cards{path="/getting-started"}
 ::
 
-Everything else has a canonical home already, and no section here restates it:
+## AI work loop
 
-- The [root README](https://github.com/TitusKirch/skills/blob/main/README.md) holds the catalogue, installation and configuration.
-- [`CONTRIBUTING.md`](https://github.com/TitusKirch/skills/blob/main/CONTRIBUTING.md) holds the contribution workflow in short; the [Contributing](/contributing/development) section holds the details.
-- [`skills/README.md`](https://github.com/TitusKirch/skills/blob/main/skills/README.md) holds the skill layout and frontmatter contract.
-- [`tituskirch-skills.schema.json`](https://github.com/TitusKirch/skills/blob/main/tituskirch-skills.schema.json) holds every config key.
+::page-cards{path="/ai-work-loop"}
+::
+
+## Issues and sessions
+
+::page-cards{path="/issues-and-sessions"}
+::
+
+## Commits and releases
+
+::page-cards{path="/commits-and-releases"}
+::
+
+## Repository upkeep
+
+::page-cards{path="/repo-upkeep"}
+::
+
+## Writing
+
+::page-cards{path="/writing"}
+::
+
+## Media and branding
+
+::page-cards{path="/media-and-branding"}
+::
+
+## Configure and check
+
+::page-cards{path="/configure-and-check"}
+::
+
+## Concepts
+
+::page-cards{path="/concepts"}
+::
+
+## Contributing
+
+::page-cards{path="/contributing"}
+::
+
+Every config key is in [`tituskirch-skills.schema.json`](https://github.com/TitusKirch/skills/blob/main/tituskirch-skills.schema.json). The skill layout and frontmatter contract are in [`skills/README.md`](https://github.com/TitusKirch/skills/blob/main/skills/README.md).
