@@ -216,11 +216,11 @@ Configure `/` via `duxt.landing` in `apps/www/app/app.config.ts`. Keep `docs/ind
 
 #### Hero stats
 
-For duxt scaffold, homepage edits and reconcile, preview `duxt.landing.stats` as three distinct, verifiable facts about the tool. Derive them where possible from setup effort, shipped features, supported versions or licence. Count languages only if one installation or project combines them. Exclude separate port counts and unrelated inventory.
+For duxt scaffold, homepage edits and reconcile, seek three distinct, verifiable facts about the tool, such as setup effort, shipped features or supported versions. Count languages only if one installation or project combines them. Exclude separate port counts, unrelated inventory, zero values and absence-only claims. Read each value with its label. “No account”, “0 tokens” and “dependency-free” fail. “1 line of config” can qualify.
 
-With fewer than three qualifying facts, propose omitting `stats`, removing any existing row. Explain the shortfall in the plan and report. Include evidence in the plan and apply only the approved triple or omission.
+If fewer than three other facts qualify, count the project's licence once if its LICENSE or manifest verifies it. Use its SPDX ID where declared. Skip missing or ambiguous licences. Preview a triple with evidence or propose omitting the whole row if the search falls short. Explain the shortfall in the plan and report. Apply only the approved triple or omission.
 
-In reconcile, find the site's actual config and leave a compliant row as found. For a non-compliant row, preview the `stats` diff as a Decide item. On a yes to that item, re-read the config and edit only `duxt.landing.stats`, preserving unrelated intervening edits. Withhold the correction if the preview no longer fits or the config is inaccessible or externally owned. Report why and continue independent work.
+In reconcile, read the actual site config. A row with any disqualified stat or a count other than three needs a stats-only Decide diff, as does a missing row when three facts qualify. Leave compliant triples and missing rows with too few facts as found. On approval, re-read the config and edit only `duxt.landing.stats`, preserving unrelated intervening edits. Withhold declined, stale, inaccessible or externally owned corrections, report why and continue independent work. Scaffold and homepage edits may use dropped benefits in feature text. During reconcile, suggest that in the report only.
 
 ### duxt components
 
@@ -242,14 +242,7 @@ Authoring and [reconcile](#reconcile-rules) read the declared [`docs.render`](#c
 
 ## Architecture decision records
 
-**The decision log is `write-adr`'s, not this skill's.** It lives in **`docs/99.adr/`**, and that is all this skill needs to know about it:
-
-- **The `99` prefix is fixed**, identical in every repo, and the section is **pinned last** — a decision log is an appendix, not front-of-manual reading.
-- **It is never scaffolded**, and no preset includes it. It appears with the first record `write-adr` writes.
-- **Its pages follow their own contract** — `NNNN-title.md` filenames, `status` + `date` frontmatter, an append-only body — so none of the page rules in this file apply to them, and a reconcile never touches them in the default-locale tree.
-- **A translated ADR** is a rendering of a record, regenerated with its [locale tree](#locale-trees-are-regenerated-not-categorized): ids, filenames and `status` copied from the source untouched.
-
-Everything else — whether a decision earns a record, its sections, its size, superseding — is in `write-adr`; importing a log written elsewhere, or pruning one that grew past the contract, is `prune-adrs`'.
+`write-adr` creates `docs/99.adr/` with the first record. The fixed prefix pins this appendix last in every repo. Skip it at scaffold and preserve its source pages during reconcile. Its records use `NNNN-title.md`, `status` and `date` frontmatter, and append-only bodies. Regenerate translated records with their [locale trees](#locale-trees-are-regenerated-not-categorized), copying IDs, filenames and status. Use `write-adr` for the record contract and `prune-adrs` for importing or pruning a log.
 
 ## Reconcile rules
 
