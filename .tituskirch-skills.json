@@ -27,6 +27,7 @@
       "handoff",
       "issue",
       "merge-deps",
+      "prevent-regressions",
       "prune-branches",
       "prune-comments",
       "pull-request",
