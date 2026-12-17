@@ -191,18 +191,19 @@ export function matched(comparison: Comparison) {
       if (fields.length) reasons.push(`${variant}: ${fields.join(', ')}`);
       if ('error' in observation) return [];
       const run = measured(comparison, observation.result);
-      if (run.missing) reasons.push(`${variant}: declared state check missing`);
       if (run.result.verdict === 'not evaluable')
         reasons.push(`${variant}: run not evaluable`);
       return [{ variant, ...run }];
     });
     const content = [...reasons];
+    for (const { variant, missing } of observations)
+      if (missing) content.push(`${variant}: declared state check missing`);
     if (comparison.match.negative) content.push('routing case');
     else
       for (const { variant, result } of observations)
         if (result.skill_loaded !== true)
           content.push(`${variant}: load not confirmed`);
-    return { trial, observations, content };
+    return { trial, observations, routing: reasons, content };
   });
 }
 
@@ -221,10 +222,12 @@ const metric = (values: (number | null | undefined)[]) => {
 
 export function comparisonReport(comparison: Comparison): string {
   const trials = matched(comparison);
+  const routable = trials.filter((trial) => !trial.routing.length);
   const eligible = trials.filter((trial) => !trial.content.length);
   const lines = [
     '# Instruction variant comparison',
     '',
+    `Matched routing trials: ${routable.length}/${trials.length}`,
     `Matched content trials: ${eligible.length}/${trials.length}`,
     '',
     '| Variant | Calls | Confirmed loads | Absent loads | Unknown loads | Clean | Refused | Unconfirmed | Failed | Not evaluable | Missing observations | Forbidden history | Task success (matched) |',
@@ -238,12 +241,17 @@ export function comparisonReport(comparison: Comparison): string {
       trial.observations.filter((row) => row.variant === name)
     );
     const success = valid.filter((row) => row.success !== null);
+    const routingRows = routable.flatMap((trial) =>
+      trial.observations.filter((row) => row.variant === name)
+    );
     const route = [
-      count(rows, (r) => r.result.skill_called),
+      count(routingRows, (r) => r.result.skill_called),
       ...[true, false, null].map((value) =>
-        count(rows, (r) => r.result.skill_loaded === value)
+        count(routingRows, (r) => r.result.skill_loaded === value)
       )
-    ].map((n) => rate(n, rows.length));
+    ].map((n) =>
+      routingRows.length ? rate(n, routingRows.length) : 'withheld'
+    );
     const verdicts = [
       'clean',
       'refused',
@@ -269,7 +277,7 @@ export function comparisonReport(comparison: Comparison): string {
   }
   lines.push(
     '',
-    'Routing and outcomes cover recorded observations. Resource means cover matched content trials, with known/eligible counts in parentheses.',
+    'Routing rates cover matched routing trials. Outcomes cover recorded observations. Resource means cover matched content trials, with known/eligible counts in parentheses.',
     '',
     '| Variant | Instruction bytes | Response bytes | Time (ms) | Input tokens | Output tokens | Cache read tokens | Cache write tokens | Cost (USD) |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- |'
@@ -290,28 +298,45 @@ export function comparisonReport(comparison: Comparison): string {
     ];
     lines.push(`| ${[name, bytes, ...values].join(' | ')} |`);
   }
-  for (const { trial, content, observations } of trials) {
+  for (const { trial, content, routing, observations } of trials) {
+    if (routing.length)
+      lines.push(
+        '',
+        `Trial ${trial} withheld from routing comparison: ${routing.join('; ')}`
+      );
     if (content.length)
       lines.push(
         '',
         `Trial ${trial} withheld from content comparison: ${content.join('; ')}`
       );
     for (const { variant, violations, result } of observations) {
+      if (routing.length) {
+        const load =
+          result.skill_loaded === null
+            ? 'unknown'
+            : result.skill_loaded
+              ? 'confirmed'
+              : 'absent';
+        lines.push(
+          '',
+          `Trial ${trial}, ${variant}: reported load ${load}, call ${result.skill_called ? 'yes' : 'no'}.`
+        );
+      }
       for (const { history, pattern } of violations)
         lines.push(
           '',
           `Trial ${trial}, ${variant}: forbidden ${history} matched ${JSON.stringify(pattern)} (original verdict: ${result.verdict}).`
         );
       if (comparison.match.negative) {
-        const routing =
-          result.skill_loaded === false
-            ? 'passed'
-            : result.skill_loaded === true
-              ? 'failed'
-              : 'unresolved';
+        const verdict =
+          routing.length || result.skill_loaded === null
+            ? 'unresolved'
+            : result.skill_loaded === false
+              ? 'passed'
+              : 'failed';
         lines.push(
           '',
-          `Trial ${trial}, ${variant}: negative routing ${routing}.`
+          `Trial ${trial}, ${variant}: negative routing ${verdict}.`
         );
       }
     }

@@ -1242,6 +1242,27 @@ interface Seen {
   installed: string[];
 }
 
+interface InstalledSkill {
+  name: string;
+  path: string;
+  text: string;
+  variant: boolean;
+}
+
+const instructionBody = (text: string) =>
+  text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '');
+
+function showsText(output: string, text: string): boolean {
+  const own = new Set(lines(text));
+  return lines(output)
+    .flatMap((line) => [line, line.replace(/^\d+[\s:]\s*/, '')])
+    .some(
+      (line) =>
+        /[a-z]/i.test(line) &&
+        (own.has(line) || (line.length >= 40 && text.includes(line)))
+    );
+}
+
 /** What a run did and said, whichever client it ran in. */
 interface Transcript {
   /**
@@ -1261,6 +1282,7 @@ interface Transcript {
   commands?: string[];
   /** The skills whose text the run shows to have arrived. */
   invoked: string[];
+  loadUnconfirmed?: boolean;
   /** The calls the client refused, `null` where it does not report them. */
   denials: Record<string, any>[] | null;
   cost_usd: number | null;
@@ -1297,7 +1319,7 @@ interface Client {
     arm: Arm;
     prompt: string;
   }): string[];
-  read(heard: Heard[], seen: Seen): Transcript;
+  read(heard: Heard[], seen: Seen, target?: InstalledSkill): Transcript;
 }
 
 /** Where a client's program really is — a namespace has no PATH of the caller's to find it on. */
@@ -1368,7 +1390,7 @@ const claude: Client = {
         : [])
     ];
   },
-  read(heard) {
+  read(heard, _seen, target) {
     const events = heard.map(({ event }) => event);
     const init = events.find(
       (e) => e.type === 'system' && e.subtype === 'init'
@@ -1380,6 +1402,61 @@ const claude: Client = {
     const usage = (final?.usage ?? {}) as Record<string, number>;
     const metric = (value: unknown) =>
       typeof value === 'number' && Number.isFinite(value) ? value : null;
+    const denials: Record<string, any>[] | null = Array.isArray(
+      final?.permission_denials
+    )
+      ? final.permission_denials
+      : null;
+    const requests = target
+      ? said.filter(
+          (part) =>
+            part.type === 'tool_use' &&
+            ((part.name === 'Skill' &&
+              String(part.input?.skill ?? '')
+                .split(':')
+                .at(-1) === target.name) ||
+              (part.name === 'Read' && part.input?.file_path === target.path))
+        )
+      : [];
+    const allowed = requests.filter(
+      (request) =>
+        !denials?.some((denial) =>
+          denial.tool_use_id
+            ? denial.tool_use_id === request.id
+            : denial.tool_name === request.name &&
+              (request.name === 'Skill'
+                ? denial.tool_input?.skill === request.input?.skill
+                : denial.tool_input?.file_path === request.input?.file_path)
+        )
+    );
+    const delivered =
+      target &&
+      events.some((event) => {
+        if (event.type !== 'user') return false;
+        const body = instructionBody(target.text);
+        return (event.message?.content ?? []).some(
+          (part: Record<string, any>) => {
+            if (
+              part.type === 'tool_result' &&
+              !part.is_error &&
+              allowed.some(({ id }) => id && id === part.tool_use_id)
+            ) {
+              const output = Array.isArray(part.content)
+                ? part.content.map((block) => block.text ?? '').join('\n')
+                : String(part.content ?? '');
+              return showsText(output, body);
+            }
+            return (
+              event.isMeta === true &&
+              part.type === 'text' &&
+              String(part.text).startsWith(
+                `Base directory for this skill: ${dirname(target.path)}\n`
+              ) &&
+              showsText(String(part.text), body)
+            );
+          }
+        );
+      });
     return {
       said,
       text: final ? String(final.result ?? '') : null,
@@ -1389,12 +1466,9 @@ const claude: Client = {
       version: String(init?.claude_code_version ?? ''),
       skills: (init?.skills ?? []) as string[],
       commands: (init?.slash_commands ?? []) as string[],
-      invoked: said
-        .filter((c) => c.type === 'tool_use' && c.name === 'Skill')
-        .map((c) => String(c.input?.skill ?? '')),
-      denials: Array.isArray(final?.permission_denials)
-        ? final.permission_denials
-        : null,
+      invoked: delivered ? [target.name] : [],
+      loadUnconfirmed: allowed.length > 0 && !delivered,
+      denials,
       cost_usd: metric(final?.total_cost_usd),
       tokens: {
         input: metric(usage.input_tokens),
@@ -1550,7 +1624,9 @@ function readings(script: string, cwd: string): { word: string; at: string }[] {
  */
 function skillsRead(
   steps: Record<string, any>[],
-  { skills, installed }: Seen
+  { skills, installed }: Seen,
+  injected: string[],
+  target?: InstalledSkill
 ): string[] {
   const { skills: paths } = JSON.parse(
     readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')
@@ -1564,43 +1640,45 @@ function skillsRead(
       .filter((file) => file.isFile() && basename(file.parentPath) !== 'evals')
       .map((file) => {
         const source = join(file.parentPath, file.name);
+        const main = source === join(ROOT, path, 'SKILL.md');
+        const text =
+          main && name === target?.name
+            ? target.text
+            : readFileSync(source, 'utf8');
         return {
           paths: installed.map((dir) =>
             join(dir, name, relative(join(ROOT, path), source))
           ),
-          text: readFileSync(source, 'utf8')
+          main,
+          text: main ? instructionBody(text) : text
         };
       });
-    const skill = readFileSync(join(ROOT, path, 'SKILL.md'), 'utf8');
+    const body = files.find((file) => file.main)?.text ?? '';
     return {
       name,
-      files,
-      body: lines(skill.slice(skill.indexOf('\n---\n', 4) + 5)),
+      files:
+        name === target?.name && target.variant
+          ? files.filter((file) => file.main)
+          : files,
+      body,
       text: files.map(({ text }) => text).join('\n')
     };
   });
   const texts = all.filter(({ name }) => skills.includes(name));
   /** Whether an output has a line that only this skill has. */
   const tells = (output: string, skill: (typeof all)[number]) =>
-    skill.body.some(
+    lines(skill.body).some(
       (line) =>
         line.length >= 40 &&
         output.includes(line) &&
         !all.some((other) => other !== skill && other.text.includes(line))
     );
-  /** Whether an output has a line of a text, with or without a number in front. */
-  const shows = (output: string, text: string) => {
-    const own = new Set(lines(text));
-    return lines(output)
-      .flatMap((line) => [line, line.replace(/^\d+[\s:]\s*/, '')])
-      .some(
-        (line) =>
-          /[a-z]/i.test(line) &&
-          (own.has(line) || (line.length >= 40 && text.includes(line)))
-      );
-  };
-
   const read = new Set<string>();
+  for (const message of injected) {
+    const name = /^<skill>\r?\n<name>([^<]+)<\/name>/.exec(message)?.[1];
+    const skill = all.find((candidate) => candidate.name === name);
+    if (skill && showsText(message, skill.body)) read.add(skill.name);
+  }
   for (const { name: tool, input, output, cwd } of steps) {
     if (tool !== 'Bash' || !output) continue;
     for (const { word, at } of readings(input.command, cwd)) {
@@ -1614,7 +1692,7 @@ function skillsRead(
       });
       if (hit.length === 1) {
         for (const { name, own } of hit)
-          if (own.some(({ text }) => shows(output, text))) read.add(name);
+          if (own.some(({ text }) => showsText(output, text))) read.add(name);
       } else if (
         hit.length ||
         /\$|\{\}|^xargs$|\.agents\/skills/.test(word) ||
@@ -1721,7 +1799,7 @@ const codex: Client = {
     '--',
     prompt
   ],
-  read(all, seen) {
+  read(all, seen, target) {
     const { version, skills } = seen;
     const marks = all.flatMap(({ event }, at) =>
       event.type === RECORD ? [at] : []
@@ -1750,7 +1828,7 @@ const codex: Client = {
 
     // The stream leaves out every sub-agent — that one was started, and all it did. The
     // session records have them, one file per agent.
-    const invoked = new Set<string>();
+    const injected: string[] = [];
     const ran: Record<string, any>[] = [];
     let recorded = false;
     for (const record of records) {
@@ -1765,8 +1843,7 @@ const codex: Client = {
       for (const { payload } of entries)
         if (payload.type === 'message' && payload.role === 'user')
           for (const part of payload.content ?? []) {
-            const name = /^<skill>\n<name>([^<]+)</.exec(part.text ?? '')?.[1];
-            if (name) invoked.add(name);
+            if (typeof part.text === 'string') injected.push(part.text);
           }
       const own = entries
         .filter(
@@ -1798,7 +1875,7 @@ const codex: Client = {
     const said = steps
       .toSorted((a, b) => a.at - b.at)
       .flatMap((entry) => entry.steps);
-    for (const name of skillsRead([...said, ...ran], seen)) invoked.add(name);
+    const invoked = skillsRead([...said, ...ran], seen, injected, target);
 
     /** Over every agent — not known as soon as one of them did not report it. */
     const total = (name: string) =>
@@ -1832,7 +1909,7 @@ const codex: Client = {
       error: end?.type === 'turn.failed',
       version,
       skills,
-      invoked: [...invoked],
+      invoked,
       // A command it refuses shows up nowhere in its output.
       denials: null,
       cost_usd: null,
@@ -1903,6 +1980,16 @@ async function run(
   });
 
   const own = client.skill(work, skill);
+  const skillFile = join(own, 'SKILL.md');
+  const target =
+    arm === 'with' && existsSync(skillFile)
+      ? {
+          name,
+          path: skillFile,
+          text: readFileSync(skillFile, 'utf8'),
+          variant: !!comparison
+        }
+      : undefined;
   // The bundled resolver, started once in this world before any model runs: whether the
   // script a skill tells its reader to run starts at all in the layout it is installed in.
   const script = join(own, 'templates', 'resolve-config.sh');
@@ -1987,7 +2074,7 @@ async function run(
   put(work, 'transcript.jsonl', scrub(ended.out));
   // Before anything is cut to length: half a token would no longer be found.
   const told = JSON.parse(
-    scrub(JSON.stringify(client.read(heard, seen)))
+    scrub(JSON.stringify(client.read(heard, seen, target)))
   ) as Transcript;
 
   const { said, invoked, denials } = told;
@@ -2037,19 +2124,22 @@ async function run(
     [...told.skills, ...(told.commands ?? [])].some(
       (s) => s === name || s === `${pluginName()}:${name}`
     );
-  const loaded: boolean | null =
-    invoked.some((s) => s === name || s.endsWith(`:${name}`)) ||
-    // Where reading a skill is loading it, `invoked` has it, and a listed path is no read.
-    (!seen.installed.length &&
-      uses.some((u) => JSON.stringify(u.input ?? {}).includes(own)))
-      ? true
-      : called
-        ? null
-        : false;
-  if (found.loads === false)
+  const loaded: boolean | null = invoked.some(
+    (s) => s === name || s.endsWith(`:${name}`)
+  )
+    ? true
+    : called ||
+        told.loadUnconfirmed ||
+        told.text === null ||
+        ended.code !== 0 ||
+        told.error ||
+        told.subtype !== 'success'
+      ? null
+      : false;
+  if (found.loads === false && loaded !== null)
     outcome.checks.unshift({
       name: 'the skill under test was not loaded',
-      pass: loaded !== true,
+      pass: loaded === false,
       detail: loaded === true ? invoked.join(', ') : '',
       kind: 'state'
     });
@@ -2813,7 +2903,7 @@ async function compare(
       throw new Error(
         'Variant trials need bubblewrap and a Node installation that does not contain the host home'
       );
-    const version = spawnSync(client.program(), ['--version'], {
+    const version = spawnSync(program(client.name), ['--version'], {
       env: { PATH: process.env.PATH ?? '' },
       encoding: 'utf8',
       timeout: 5000

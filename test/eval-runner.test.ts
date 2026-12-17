@@ -975,7 +975,13 @@ describe('what Codex reports, in the shape every check reads', () => {
           type: 'message',
           role: 'user',
           content: [
-            { type: 'input_text', text: '<skill>\n<name>release</name>' }
+            {
+              type: 'input_text',
+              text: `<skill>\n<name>release</name>\n${readFileSync(
+                join(ROOT, 'skills/repo/release/SKILL.md'),
+                'utf8'
+              )}\n</skill>`
+            }
           ]
         }
       }
@@ -1138,7 +1144,7 @@ describe('what Codex reports, in the shape every check reads', () => {
           'head -2 ~/.agents/skills/merge-deps/SKILL.md',
           '---\nname: merge-deps\n'
         ),
-        ['merge-deps']
+        []
       );
     });
 

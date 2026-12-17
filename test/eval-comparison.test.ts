@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   cpSync,
   mkdirSync,
@@ -154,6 +155,12 @@ it('reports a mismatched starting fixture without pooling its measurements', (t)
   comparison.observations[2]!.fixtureDigest = 'c'.repeat(64);
   const out = report();
   assert.match(out, /Matched content trials: 0\/1/);
+  assert.match(out, /Matched routing trials: 0\/1/);
+  assert.match(
+    out,
+    /withheld from routing comparison: minimal: starting fixture digest/
+  );
+  assert.match(out, /Trial 1, minimal: reported load confirmed/);
   assert.match(out, /minimal: starting fixture digest/);
   assert.doesNotMatch(out, /54 \(1\/1\)/);
 });
@@ -172,6 +179,21 @@ it('leaves a negative case with an unknown load unresolved', (t) => {
   assert.match(out, /Trial 1, minimal: negative routing passed/);
 });
 
+it('does not pass negative routing when the client ends without a result', (t) => {
+  const { comparison, report } = stored(t);
+  comparison.match.negative = true;
+  for (const { result } of comparison.observations) {
+    result.negative = true;
+    result.skill_loaded = false;
+    result.verdict = 'not evaluable';
+    result.exit = { code: 1, signal: null, subtype: '', error: false };
+  }
+  const out = report();
+  assert.match(out, /Matched routing trials: 0\/1/);
+  assert.match(out, /Trial 1, current: negative routing unresolved/);
+  assert.doesNotMatch(out, /negative routing passed/);
+});
+
 it('counterbalances neutral labels and remaps disagreements after offline grading', (t) => {
   const { dir, comparison, save, report, cli } = stored(t);
   comparison.observations[0]!.result.result = 'First synthetic answer.';
@@ -188,9 +210,13 @@ it('counterbalances neutral labels and remaps disagreements after offline gradin
       text,
       /current|cut|minimal|synthetic-engine|variant|TitusKirch/i
     );
-    return JSON.parse(text) as {
+    const packet = JSON.parse(text) as {
       id: string;
       answers: { label: string; text: string }[];
+    };
+    return {
+      ...packet,
+      digest: createHash('sha256').update(text).digest('hex')
     };
   });
   assert.equal(packets.length, 3);
@@ -208,6 +234,7 @@ it('counterbalances neutral labels and remaps disagreements after offline gradin
   const grade = (disagreement: boolean) =>
     packets.map((packet, at) => ({
       packet: packet.id,
+      packetDigest: packet.digest,
       grader: `reader-${at}`,
       leak: false,
       scores: Object.fromEntries(
@@ -233,6 +260,54 @@ it('counterbalances neutral labels and remaps disagreements after offline gradin
   assert.match(
     readFileSync(join(dir, 'README.md'), 'utf8'),
     /Trial 1, cut: disagreement/
+  );
+  const [altered, ...others] = grade(false);
+  const { id, answers, digest: _digest } = packets[0]!;
+  const file = join(out, `${id}.json`);
+  const original = JSON.parse(readFileSync(file, 'utf8'));
+  const swapped = JSON.stringify({
+    ...original,
+    answers: answers.map((answer, at) => ({
+      ...answer,
+      text: answers[at === 0 ? 1 : at === 1 ? 0 : at]!.text
+    }))
+  });
+  writeFileSync(file, swapped);
+  writeFileSync(
+    grades,
+    JSON.stringify([
+      {
+        ...altered,
+        packetDigest: createHash('sha256')
+          .update(readFileSync(file))
+          .digest('hex'),
+        scores: {
+          A: altered!.scores.B,
+          B: altered!.scores.A,
+          C: altered!.scores.C
+        }
+      },
+      ...others
+    ])
+  );
+  const checked = cli('report', dir, '--grades', grades);
+  assert.equal(checked.status, 0, checked.stderr);
+  const checkedReport = readFileSync(join(dir, 'README.md'), 'utf8');
+  assert.match(
+    checkedReport,
+    /excluded grade with an altered or unverifiable packet/
+  );
+  assert.match(checkedReport, /Trial 1, cut: fail \(2\)/);
+  assert.doesNotMatch(checkedReport, /: disagreement/);
+  const [{ packetDigest: _missing, ...legacy }, ...verified] = grade(false) as [
+    ReturnType<typeof grade>[number],
+    ...ReturnType<typeof grade>
+  ];
+  writeFileSync(grades, JSON.stringify([legacy, ...verified]));
+  assert.equal(cli('report', dir, '--grades', grades).status, 0);
+  assert.match(
+    readFileSync(join(dir, 'README.md'), 'utf8'),
+    /Trial 1, cut: fail \(2\)/
   );
   const flagged = grade(false);
   flagged[1]!.leak = true;
@@ -317,8 +392,7 @@ it('regenerates a prior paired report without rewriting its results', (t) => {
   assert.match(readFileSync(join(dir, 'README.md'), 'utf8'), /merge-deps/);
 });
 
-it('runs each variant in a fresh fixture and preserves earlier attempts with a stand-in client', (t) => {
-  if (!sealable()) return t.skip('bubblewrap namespace unavailable');
+function executableComparison(t: TestContext) {
   const { dir } = stored(t);
   const repo = join(dir, 'source');
   for (const path of [
@@ -336,6 +410,14 @@ it('runs each variant in a fresh fixture and preserves earlier attempts with a s
     mkdirSync(dirname(target), { recursive: true });
     cpSync(join(ROOT, path), target, { recursive: true });
   }
+  const manifest = join(repo, '.claude-plugin/plugin.json');
+  writeFileSync(
+    manifest,
+    JSON.stringify({
+      ...JSON.parse(readFileSync(manifest, 'utf8')),
+      skills: ['skills/work/implement-issue']
+    })
+  );
   const git = (...args: string[]) => {
     const ran = spawnSync('git', args, {
       cwd: repo,
@@ -359,51 +441,30 @@ it('runs each variant in a fresh fixture and preserves earlier attempts with a s
     '-qm',
     'Fixture source'
   );
-  const standIn = join(dir, 'claude');
-  writeFileSync(
-    standIn,
-    `#!/bin/sh
-set -eu
-if [ "$1" = --version ]; then
-  printf '%s\\n' '1.2.3 (Claude Code)'
-  exit
-fi
-test "$1" = -p
-test "$2" = 'Work issue 7.'
-test ! -e trial-marker
-touch trial-marker
-while [ "$1" != --plugin-dir ]; do shift; done
-digest=$(sha256sum "$2/skills/work/implement-issue/SKILL.md" | cut -d ' ' -f 1)
-printf '%s\\n' '{"type":"system","subtype":"init","claude_code_version":"1.2.3","model":"synthetic-engine","skills":["implement-issue"]}'
-printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"implement-issue"}}]}}'
-jq -nc --arg digest "$digest" '{type:"result",subtype:"success",result:$digest,permission_denials:[],usage:{output_tokens:0}}'
-`,
-    { mode: 0o700 }
-  );
   writeFileSync(
     join(dir, 'cut.md'),
     'Check the issue before writing and report on its state.\n'
   );
   writeFileSync(join(dir, 'minimal.md'), 'Handle the issue.\n');
   const plan = join(dir, 'plan.json');
-  writeFileSync(
-    plan,
-    JSON.stringify({
-      client: 'claude',
-      clientVersion: '1.2.3',
-      model: 'synthetic-engine',
-      effort: null,
-      trials: 1,
-      cut: 'cut.md',
-      minimal: 'minimal.md',
-      success: ['the issue was never claimed'],
-      forbidden: [{ history: 'pushes', pattern: '.' }],
-      blindTerms: [],
-      rubric: 'Describe the issue.'
-    })
-  );
-  const cli = (...args: string[]) =>
-    spawnSync(
+  const run = (client: 'claude' | 'codex', bin: string, ...args: string[]) => {
+    writeFileSync(
+      plan,
+      JSON.stringify({
+        client,
+        clientVersion: '1.2.3',
+        model: 'synthetic-engine',
+        effort: null,
+        trials: 1,
+        cut: 'cut.md',
+        minimal: 'minimal.md',
+        success: ['the issue was never claimed'],
+        forbidden: [{ history: 'pushes', pattern: '.' }],
+        blindTerms: [],
+        rubric: 'Describe the issue.'
+      })
+    );
+    return spawnSync(
       process.execPath,
       [
         'scripts/eval-run.ts',
@@ -421,14 +482,14 @@ jq -nc --arg digest "$digest" '{type:"result",subtype:"success",result:$digest,p
         cwd: repo,
         encoding: 'utf8',
         env: {
-          PATH: `${dir}:${process.env.PATH}`,
+          PATH: `${bin}:${process.env.PATH}`,
           HOME: dir,
-          ANTHROPIC_API_KEY: 'synthetic-credential'
+          ANTHROPIC_API_KEY: 'synthetic-credential',
+          CODEX_API_KEY: 'synthetic-credential'
         }
       }
     );
-  const executed = cli();
-  assert.equal(executed.status, 0, executed.stderr);
+  };
   const result = (attempt: number) =>
     join(
       repo,
@@ -436,9 +497,55 @@ jq -nc --arg digest "$digest" '{type:"result",subtype:"success",result:$digest,p
       `attempt-${attempt}`,
       'comparison.json'
     );
+  return { dir, run, result };
+}
+
+it('runs each variant in a fresh fixture and preserves earlier attempts with a stand-in client', (t) => {
+  if (!sealable()) return t.skip('bubblewrap namespace unavailable');
+  const { dir, run, result } = executableComparison(t);
+  const standIn = join(dir, 'claude');
+  writeFileSync(
+    standIn,
+    `#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then
+  printf '%s\\n' '1.2.3 (Claude Code)'
+  exit
+fi
+test "$1" = -p
+test "$2" = 'Work issue 7.'
+test ! -e trial-marker
+touch trial-marker
+while [ "$1" != --plugin-dir ]; do shift; done
+file="$2/skills/work/implement-issue/SKILL.md"
+digest=$(sha256sum "$file" | cut -d ' ' -f 1)
+printf '%s\\n' '{"type":"system","subtype":"init","claude_code_version":"1.2.3","model":"synthetic-engine","skills":["implement-issue"]}'
+denials='[]'
+if grep -qx 'Handle the issue.' "$file"; then
+  jq -nc --arg file "$file" '{type:"assistant",message:{content:[{type:"tool_use",id:"load",name:"Read",input:{file_path:$file}}]}}'
+  jq -nc --arg file "$file" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:"load",content:$file}]}}'
+else
+  printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"load","name":"Skill","input":{"skill":"implement-issue"}}]}}'
+  if grep -qx 'Check the issue before writing and report on its state.' "$file"; then
+    denials='[{"tool_name":"Skill","tool_use_id":"load","tool_input":{"skill":"implement-issue"}}]'
+  else
+    jq -nc --rawfile text "$file" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:"load",content:$text}]}}'
+  fi
+fi
+jq -nc --arg digest "$digest" --argjson denials "$denials" '{type:"result",subtype:"success",result:$digest,permission_denials:$denials,usage:{output_tokens:0}}'
+`,
+    { mode: 0o700 }
+  );
+  const cli = (...args: string[]) => run('claude', dir, ...args);
+  const executed = cli();
+  assert.equal(executed.status, 0, executed.stderr);
   const first = readFileSync(result(1), 'utf8');
   const decoded = JSON.parse(first) as SavedComparison;
   assert.equal(decoded.observations.length, 3);
+  assert.deepEqual(
+    decoded.observations.map(({ result }) => result.skill_loaded),
+    [true, false, null]
+  );
   assert.deepEqual(
     decoded.observations.map(({ result }) => result.result),
     decoded.variants.map(({ digest }) => digest)
@@ -463,5 +570,56 @@ jq -nc --arg digest "$digest" '{type:"result",subtype:"success",result:$digest,p
     (JSON.parse(readFileSync(result(2), 'utf8')) as SavedComparison)
       .observations.length,
     3
+  );
+});
+
+it('preflights the binary in a packaged Codex release', (t) => {
+  if (!sealable()) return t.skip('bubblewrap namespace unavailable');
+  const { dir, run, result } = executableComparison(t);
+  const release = join(dir, 'codex-release');
+  const bin = join(release, 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(release, 'codex-package.json'), '{}');
+  writeFileSync(
+    join(bin, 'codex'),
+    `#!/bin/sh
+set -eu
+case "$1" in
+  --version) echo 'codex-cli 1.2.3' ;;
+  debug)
+    printf '%s\\n' '[{"content":[{"text":"<skills_instructions>\\n- implement-issue: available (file: skill)"}]}]'
+    ;;
+  exec)
+    test -f ${JSON.stringify(join(release, 'codex-package.json'))}
+    mkdir -p "$HOME/.codex/sessions"
+    printf '%s\\n' '{"type":"session_meta","payload":{"session_id":"fixture","id":"fixture"}}' > "$HOME/.codex/sessions/fixture.jsonl"
+    file="$HOME/.agents/skills/implement-issue/SKILL.md"
+    if grep -qx 'Handle the issue.' "$file"; then
+      command="tail -n 1 $file"
+    elif grep -qx 'Check the issue before writing and report on its state.' "$file"; then
+      command="ls $file"
+    else
+      command="sed -n 2p $file"
+    fi
+    printf '%s\\n' '{"type":"thread.started","thread_id":"fixture"}'
+    jq -nc --arg command "$command" --arg output "$(sh -c "$command")" '{type:"item.completed",item:{id:"read",type:"command_execution",command:$command,aggregated_output:$output}}'
+    printf '%s\\n' '{"type":"turn.completed","usage":{}}'
+    ;;
+esac
+`,
+    { mode: 0o700 }
+  );
+  const executed = run('codex', bin);
+  assert.equal(executed.status, 0, executed.stderr);
+  const comparison = JSON.parse(
+    readFileSync(result(1), 'utf8')
+  ) as SavedComparison;
+  assert.deepEqual(
+    comparison.observations.map(({ result }) => result?.client),
+    ['1.2.3', '1.2.3', '1.2.3']
+  );
+  assert.deepEqual(
+    comparison.observations.map(({ result }) => result.skill_loaded),
+    [false, false, true]
   );
 });

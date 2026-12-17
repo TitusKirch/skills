@@ -437,12 +437,13 @@ pnpm skills:eval blind evals/results/authority-pilot/attempt-1 --out /tmp/packet
 pnpm skills:eval report evals/results/authority-pilot/attempt-1 --grades /tmp/grades.json
 ```
 
-Share only the neutral packet files. Keep `comparison.json`, `blind-mapping.json` and the report private until independent grades are recorded. The three packet orders rotate A, B and C so each response occupies every position once. Give each grader one order per trial and ask them to grade the rubric and flag any clue they can see. Submit an array with one record per grader and packet. The `packet` field comes from the packet's `id`.
+Share only the neutral packet files. Keep `comparison.json`, `blind-mapping.json` and the report private until independent grades are recorded. The three packet orders rotate A, B and C so each response occupies every position once. Give each grader one order per trial and ask them to grade the rubric and flag any clue they can see. Submit an array with one record per grader and packet. Use the packet's `id` and have the grader compute `packetDigest` with `sha256sum` on the exact file they graded. Grades without a digest matching the private mapping are excluded before answers are remapped.
 
 ```json
 [
   {
     "packet": "<packet id>",
+    "packetDigest": "<sha256 of the graded file>",
     "grader": "reader-1",
     "leak": false,
     "scores": { "A": "pass", "B": "uncertain", "C": "fail" }

@@ -26,6 +26,7 @@ interface Mapping {
 
 interface Grade {
   packet: string;
+  packetDigest?: string;
   grader: string;
   leak: boolean;
   scores: Record<Label, Score>;
@@ -182,14 +183,20 @@ export function blindReport(
   if (!grades) return lines.join('\n') + '\n';
   const submitted = readGrades(grades);
   const seen = new Set<string>();
-  const entries = submitted.map((grade) => {
+  const entries = submitted.flatMap((grade) => {
     const packet = mapping.packets.find(({ id }) => id === grade.packet);
     if (!packet) throw new Error(`Unknown packet ${grade.packet}`);
+    if (!packet.digest || packet.digest !== grade.packetDigest) {
+      lines.push(
+        `- Trial ${packet.trial}: excluded grade with an altered or unverifiable packet.`
+      );
+      return [];
+    }
     const key = JSON.stringify([packet.trial, grade.grader]);
     if (seen.has(key))
       throw new Error('A grader may submit only one packet per trial');
     seen.add(key);
-    return { grade, packet };
+    return [{ grade, packet }];
   });
   const flagged = new Set(
     entries.filter(({ grade }) => grade.leak).map(({ packet }) => packet.trial)
