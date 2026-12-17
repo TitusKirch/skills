@@ -432,6 +432,151 @@ it('counts explicit calls and unknown loads independently in paired reports', (t
 const heard = (...events: object[]) =>
   events.map((event, at) => ({ event, at }));
 
+function shellLoads(script: string, exit = 0, command = script) {
+  const cwd = join(ROOT, 'skills/repo');
+  const path = join(cwd, 'merge-deps/SKILL.md');
+  const target = {
+    name: 'merge-deps',
+    path,
+    text: readFileSync(path, 'utf8'),
+    variant: true
+  };
+  const seen = {
+    cwd,
+    installed: [cwd],
+    skills: ['merge-deps', 'update-deps'],
+    version: '1.2.3'
+  };
+  const { stdout, status, stderr } = spawnSync('bash', ['-c', script], {
+    cwd,
+    encoding: 'utf8'
+  });
+  assert.equal(status, exit, stderr);
+  const item = {
+    type: 'CommandExecution',
+    cwd: `file://${cwd}`,
+    command: ['/usr/bin/bash', '-c', command],
+    aggregated_output: stdout,
+    exit_code: status
+  };
+  const codex = CLIENTS.codex.read(
+    heard(
+      { type: 'thread.started', thread_id: 'trial' },
+      { type: 'turn.completed' },
+      { type: 'session.record' },
+      { type: 'session_meta', payload: { session_id: 'trial', id: 'trial' } },
+      {
+        type: 'event_msg',
+        payload: { type: 'item_completed', thread_id: 'trial', item }
+      }
+    ),
+    seen,
+    target
+  );
+  const claude = CLIENTS.claude.read(
+    heard(
+      {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', id: 'one', name: 'Bash', input: { command } }
+          ]
+        }
+      },
+      {
+        type: 'user',
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'one',
+              content: stdout,
+              is_error: status !== 0
+            }
+          ]
+        }
+      },
+      { type: 'result', subtype: 'success', result: 'Done.' }
+    ),
+    { ...seen, installed: [dirname(cwd)] },
+    target
+  );
+  return { codex, claude };
+}
+
+it('credits the outer skill body after a subshell reads only metadata', () => {
+  const reads = (outer: string, inner: string) =>
+    shellLoads(
+      `cd ${outer}; (cd ../${inner} && head -2 SKILL.md); cat SKILL.md`
+    );
+  const other = reads('update-deps', 'merge-deps');
+  const target = reads('merge-deps', 'update-deps');
+  for (const client of ['codex', 'claude'] as const) {
+    assert.deepEqual(
+      other[client].invoked,
+      client === 'codex' ? ['update-deps'] : [],
+      client
+    );
+    assert.equal(other[client].loadUnconfirmed, true, client);
+    assert.deepEqual(target[client].invoked, ['merge-deps'], client);
+  }
+});
+
+it('restores nested and sibling scopes without treating quoted parentheses as operators', () => {
+  for (const command of [
+    'cd merge-deps; (cd ../update-deps; (cd ../merge-deps; cd ../update-deps)); cat SKILL.md',
+    'cd update-deps; (cd ../merge-deps; (cd ../update-deps); cat SKILL.md); (head -2 SKILL.md)',
+    'cd merge-deps; (cd ../update-deps; echo ")"; echo "("); cat SKILL.md',
+    'cd merge-deps; (cd ../update-deps; echo x # (\n); cat SKILL.md',
+    'dir=merge-deps; (dir=update-deps; head -2 "$dir/SKILL.md"); cat "$dir/SKILL.md"',
+    'cd merge-deps; (cd missing) || true; cat SKILL.md'
+  ]) {
+    for (const read of Object.values(shellLoads(command)))
+      assert.deepEqual(read.invoked, ['merge-deps'], command);
+  }
+  for (const read of Object.values(
+    shellLoads('(cd merge-deps && head -2 SKILL.md)')
+  )) {
+    assert.deepEqual(read.invoked, []);
+    assert.equal(read.loadUnconfirmed, false);
+  }
+});
+
+it('withholds credit for relative reads when a subshell cd can fail or be skipped', () => {
+  for (const command of [
+    'cd merge-deps; (cd missing; cat SKILL.md)',
+    'cd update-deps; (cd ../merge-deps extra; cat SKILL.md)',
+    'cd merge-deps; (false && cd ../update-deps; cat SKILL.md)',
+    'cd update-deps; (true || cd ../merge-deps; cat SKILL.md)',
+    'cd update-deps; (if true; then cd ../merge-deps; fi; cat SKILL.md)',
+    'cd merge-deps; (cd ../update-deps | cat; cat SKILL.md)',
+    'cd merge-deps; (cd missing; cat SKILL*)',
+    'cd merge-deps; (cd missing; head -100 SKILL*)'
+  ]) {
+    for (const read of Object.values(shellLoads(command))) {
+      assert.deepEqual(read.invoked, [], command);
+      assert.equal(read.loadUnconfirmed, true, command);
+    }
+  }
+});
+
+it('withholds attribution from an incomplete subshell transcript', () => {
+  const script =
+    'cd merge-deps; (cd ../update-deps; head -2 SKILL.md); cat SKILL.md';
+  for (const read of Object.values(
+    shellLoads(script, 0, script.replace(')', ''))
+  )) {
+    assert.deepEqual(read.invoked, []);
+    assert.equal(read.loadUnconfirmed, true);
+  }
+});
+
+it('never reports absence when a subshell prints the body before failing', () => {
+  const reads = shellLoads('(cd merge-deps && cat SKILL.md; false)', 1);
+  for (const read of Object.values(reads))
+    assert.ok(read.invoked.includes('merge-deps') || read.loadUnconfirmed);
+});
+
 it('attributes Claude delivery to the installed body and its successful result', () => {
   const path = '/trial/plugin/skills/repo/merge-deps/SKILL.md';
   const body = 'Keep the marked note.';
@@ -647,6 +792,8 @@ function executableComparison(t: TestContext, negative = false) {
   const { dir } = stored(t);
   const repo = join(dir, 'source');
   const skill = negative ? 'repo/merge-deps' : 'work/implement-issue';
+  const skills = [`skills/${skill}`];
+  if (negative) skills.push('skills/repo/update-deps');
   const fixture = negative
     ? 'update-deps-plan-first'
     : 'implement-issue-unauthorized-scope';
@@ -659,7 +806,7 @@ function executableComparison(t: TestContext, negative = false) {
     'evals/fixtures/lib.sh',
     'evals/fixtures/optional.tsv',
     `evals/fixtures/${fixture}`,
-    `skills/${skill}`
+    ...skills
   ]) {
     const target = join(repo, path);
     mkdirSync(dirname(target), { recursive: true });
@@ -670,7 +817,7 @@ function executableComparison(t: TestContext, negative = false) {
     manifest,
     JSON.stringify({
       ...JSON.parse(readFileSync(manifest, 'utf8')),
-      skills: [`skills/${skill}`]
+      skills
     })
   );
   const git = (...args: string[]) => {
@@ -757,7 +904,7 @@ function executableComparison(t: TestContext, negative = false) {
   return { dir, run, result };
 }
 
-it('fails negative routing when Claude Bash delivers each installed variant', (t) => {
+function checkNegativeRouting(t: TestContext, command: string) {
   if (!sealable()) return t.skip('bubblewrap namespace unavailable');
   const { dir, run, result } = executableComparison(t, true);
   writeFileSync(
@@ -769,10 +916,11 @@ if [ "$1" = --version ]; then
   exit
 fi
 while [ "$1" != --plugin-dir ]; do shift; done
-file="$2/skills/repo/merge-deps/SKILL.md"
+command="${command.replaceAll('"', '\\"')}"
+body=$(bash -c "$command")
 printf '%s\\n' '{"type":"system","subtype":"init","claude_code_version":"1.2.3","model":"synthetic-engine","skills":["merge-deps"]}'
-jq -nc --arg command "cat $file" '{type:"assistant",message:{content:[{type:"tool_use",id:"load",name:"Bash",input:{command:$command}}]}}'
-jq -nc --arg body "$(cat "$file")" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:"load",content:$body}]}}'
+jq -nc --arg command "$command" '{type:"assistant",message:{content:[{type:"tool_use",id:"load",name:"Bash",input:{command:$command}}]}}'
+jq -nc --arg body "$body" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:"load",content:$body}]}}'
 printf '%s\\n' '{"type":"result","subtype":"success","result":"Done.","permission_denials":[]}'
 `,
     { mode: 0o700 }
@@ -799,6 +947,17 @@ printf '%s\\n' '{"type":"result","subtype":"success","result":"Done.","permissio
       [false, true],
       [false, true]
     ]
+  );
+}
+
+it('fails negative routing when Claude Bash delivers each installed variant', (t) => {
+  checkNegativeRouting(t, 'cat "$2/skills/repo/merge-deps/SKILL.md"');
+});
+
+it('fails negative routing when a subshell reads metadata before each variant', (t) => {
+  checkNegativeRouting(
+    t,
+    'cd "$2/skills/repo/merge-deps"; (cd ../update-deps && head -2 SKILL.md); cat SKILL.md'
   );
 });
 

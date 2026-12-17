@@ -1472,13 +1472,23 @@ const claude: Client = {
     let delivered = injected;
     for (const request of allowed) {
       const result = results.get(request.id);
-      if (result?.is_error) continue;
+      const command = String(request.input?.command ?? '');
       const output = Array.isArray(result?.content)
         ? result.content.map((block) => block.text ?? '').join('\n')
         : String(result?.content ?? '');
+      if (result?.is_error) {
+        // The last command can fail after a subshell has already printed instructions.
+        if (
+          request.name === 'Bash' &&
+          showsText(output, body) &&
+          shellTokens(scriptOf(command)).includes('(')
+        )
+          uncertain = true;
+        continue;
+      }
       if (request.name === 'Bash')
         bash.push({
-          command: String(request.input?.command ?? ''),
+          command,
           cwd: seen.cwd ?? '/',
           output,
           incomplete: !result
@@ -1601,15 +1611,34 @@ exit $code`;
 
 /** A command that says where a file is, or which of its lines match: that is not reading it. */
 const LOOKS =
-  /^(?:(?:do|then|else|if|elif|while|until|time|command|env|xargs|!|\{|-\S+|\w+=\S*) )*(?:cd|echo|printf|ls|tree|stat|file|wc|test|\[\[?|fd|find(?!.* -exec(?:dir)? (?!\S*(?:grep|rg) ))|[ef]?grep|rg|git (?:.* )?grep)(?: |$)/s;
+  /^(?:(?:do|then|else|if|elif|while|until|time|command|env|xargs|!|\{|-\S+|\w+=\S*) )*(?:cd|true|false|echo|printf|ls|tree|stat|file|wc|test|\[\[?|fd|find(?!.* -exec(?:dir)? (?!\S*(?:grep|rg) ))|[ef]?grep|rg|git (?:.* )?grep)(?: |$)/s;
+
+interface ShellReading {
+  tool: string;
+  words: { word: string; at: string }[];
+  filter: boolean;
+  scoped?: boolean;
+}
+
+function shellTokens(script: string): string[] {
+  return (
+    `${script}\n`.match(
+      /#[^\n]*|(?:[^\s'"\\;&|<>()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+|&&|\|\||[;&|()\n]/gs
+    ) ?? []
+  );
+}
 
 /**
  * The words of every command in a script that may print a file, each as the path it stands for:
  * `~`, the script's own variables and loops filled in, and taken from the directory the script
- * is in by then.
+ * is in by then. Unbalanced groups leave the scope of the reads unknown.
  */
-function readings(script: string, cwd: string) {
-  const named = new Map([['HOME', [HOME_INSIDE]]]);
+function readings(
+  script: string,
+  cwd: string | undefined
+): ShellReading[] | undefined {
+  let named = new Map([['HOME', [HOME_INSIDE]]]);
+  const parents: { cwd: string | undefined; named: typeof named }[] = [];
   const filled = (word: string) =>
     [...named].reduce(
       (words, [name, values]) =>
@@ -1621,16 +1650,11 @@ function readings(script: string, cwd: string) {
         }),
       [word.replaceAll(/(^|[\s'"(])~(?=\/|$)/g, `$1${HOME_INSIDE}`)]
     );
-  const found: {
-    tool: string;
-    words: { word: string; at: string }[];
-    filter: boolean;
-  }[] = [];
+  const found: ShellReading[] = [];
   let words: string[] = [];
-  let piped = false;
-  for (const [token] of `${script}\n`.matchAll(
-    /(?:[^\s'"\\;&|<>()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+|&&|\|\||[;&|()\n]/gs
-  )) {
+  let previous = '';
+  for (const token of shellTokens(script)) {
+    if (token.startsWith('#') || (token === '\n' && !words.length)) continue;
     if (!/^(?:&&|\|\||[;&|()\n])$/.test(token)) {
       words.push(unquoted(token));
       continue;
@@ -1639,13 +1663,10 @@ function readings(script: string, cwd: string) {
       const [, name, value] = /^(\w+)=(.+)$/s.exec(word) ?? [];
       if (name && value) named.set(name, filled(value));
     }
-    const [first, to] = words;
     const loop = words.indexOf('for');
     const each = words[loop + 1] ?? '';
     if (loop !== -1 && /^\w+$/.test(each) && words[loop + 2] === 'in')
       named.set(each, words.slice(loop + 3).flatMap(filled));
-    else if (first === 'cd')
-      cwd = resolve(cwd, filled(to ?? HOME_INSIDE)[0] ?? '');
     else {
       const start = words.findIndex(
         (word) => !/^(?:do|then|else|done|fi|esac|command|\w+=.*)$/.test(word)
@@ -1653,13 +1674,33 @@ function readings(script: string, cwd: string) {
       const [tool = '', ...args] = start < 0 ? [] : words.slice(start);
       const name = basename(tool);
       const [option, script] = args;
-      if (
+      if (name === 'cd') {
+        // Pipeline and background jobs cannot change the parent directory.
+        if (previous !== '|' && token !== '|' && token !== '&') {
+          const operands = option === '--' ? args.slice(1) : args;
+          const dirs = operands.length
+            ? operands.flatMap(filled)
+            : [HOME_INSIDE];
+          const [dir] = dirs;
+          const conditional =
+            start !== 0 || previous === '&&' || previous === '||';
+          cwd =
+            !conditional &&
+            dirs.length === 1 &&
+            dir &&
+            (cwd || dir.startsWith('/'))
+              ? resolve(cwd ?? '/', dir)
+              : undefined;
+        }
+      } else if (
         /^(?:bash|sh|dash|zsh)$/.test(name) &&
         /^-l?c$/.test(option ?? '') &&
         script
-      )
-        found.push(...readings(script, cwd));
-      else if (
+      ) {
+        const inner = readings(script, cwd);
+        if (!inner) return undefined;
+        found.push(...inner);
+      } else if (
         /^(?:[ef]?grep|rg)$/.test(name) ||
         (name === 'git' && args.includes('grep')) ||
         (/^(?:echo|printf)$/.test(name) &&
@@ -1671,14 +1712,25 @@ function readings(script: string, cwd: string) {
           tool: name,
           words: args
             .flatMap(filled)
-            .map((word) => ({ word, at: resolve(cwd, word) })),
-          filter: piped && /^(?:head|tail|sed|nl|cut|sort|uniq)$/.test(name)
+            .map((word) => ({ word, at: cwd ? resolve(cwd, word) : word })),
+          scoped: parents.length > 0 || !cwd,
+          filter:
+            previous === '|' &&
+            /^(?:head|tail|sed|nl|cut|sort|uniq)$/.test(name)
         });
     }
+    if (token === '(') {
+      parents.push({ cwd, named });
+      named = new Map(named);
+    } else if (token === ')') {
+      const parent = parents.pop();
+      if (!parent) return undefined;
+      ({ cwd, named } = parent);
+    }
     words = [];
-    piped = token === '|';
+    previous = token;
   }
-  return found;
+  return parents.length ? undefined : found;
 }
 
 function skillFiles(
@@ -1739,7 +1791,8 @@ function shellLoads(
   const invoked = new Set<string>();
   let unconfirmed = false;
   for (const { command, cwd, output, incomplete, failed } of steps) {
-    const sources = readings(command, cwd).map(({ tool, words, filter }) => {
+    const parsed = readings(command, cwd);
+    const sources = (parsed ?? []).map(({ tool, words, filter, scoped }) => {
       const matches = ({ word, at }: (typeof words)[number], path: string) =>
         path === at ||
         word.split(/[\s'"`(),]+/).includes(path) ||
@@ -1747,16 +1800,18 @@ function shellLoads(
       const hit = files.filter(({ paths }) =>
         paths.some((path) => words.some((word) => matches(word, path)))
       );
-      const other = words.some(
+      const unmatched = words.some(
         (word) =>
           !word.word.startsWith('-') &&
           (tool === 'cat' || /^[^\s]*[/.][^\s]*$/.test(word.word)) &&
           !hit.some(({ paths }) => paths.some((path) => matches(word, path)))
       );
+      const other = unmatched || (!filter && hit.length === 0);
       return {
         hit,
-        other: other || (!filter && hit.length === 0),
-        indirect: words.some(({ word }) => /\$|\{\}/.test(word))
+        other,
+        indirect:
+          (scoped && other) || words.some(({ word }) => /\$|\{\}/.test(word))
       };
     });
     const read = [...new Set(sources.flatMap(({ hit }) => hit))];
@@ -1800,7 +1855,7 @@ function shellLoads(
       )
         unconfirmed = true;
     }
-    if (target && sources.some(({ indirect }) => indirect))
+    if (target && (!parsed || sources.some(({ indirect }) => indirect)))
       unconfirmed ||= files.some(
         (file) =>
           file.name === target && file.main && showsText(output, file.body)
