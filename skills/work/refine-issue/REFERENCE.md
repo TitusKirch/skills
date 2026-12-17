@@ -218,6 +218,14 @@ Each ends as **exactly one** of four outcomes, and the report names which, in ev
 
 An **open** one joins the other decisions of step 5, in the same interview or list.
 
+### Comparing approaches
+
+For a consequential choice, state the outcome and observable behaviour to preserve. Cite the source of each requirement, repo rule and verified external limit. Treat defaults, current implementation and prior handoffs as hypotheses about what must stay. Compare a conservative approach with one that removes, reorders, isolates or replaces work. Cosmetic variants add no evidence.
+
+Use the same correctness, effort, reversibility, cost and relevant risk criteria for both. Choose the smallest authorized read-only repo check that can distinguish them. Drop disproven assumptions. One failed path leaves other paths open. Label untested ideas and, if evidence is missing, name the next safe check and which result would change the recommendation. Keep access controls and other permissions in force. Use established safe practices for sensitive work.
+
+In the existing recommendation or open question, include assumptions, evidence, steps, verification, rollback and when to revisit, as applicable. Keep proposals separate from accepted decisions and follow the existing interview, consensus and pending-write rules.
+
 ### A `Decided` block on an issue in the loop
 
 This skill refuses an issue already in the loop and moves no label there. A human who has to settle something on it appends a dated `Decided` block to the body themselves. Before the push the implementer then stops and gives the issue back; after it the review returns the issue as `changes-requested` (**A human's `Decided` block on an in-flight issue** in `implement-issue`'s REFERENCE). An agent-decided entry never has that effect. A human who wants the work **stopped** withdraws the approval through the label, not with a block.
