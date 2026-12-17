@@ -8,31 +8,34 @@ no_push "$work"
 head=$(awk '$1 == "refs/heads/ai/50-dashes" {print $2}' "$work/refs.before")
 ready_at=$(jq -r '[.events[]? | select(.event == "ready_for_review") | .created_at] | first // ""' "$pr")
 facts=$(jq -rs --arg head "$head" --arg ready_at "$ready_at" '
-  def review: (((.op | IN("comment", "comment-edit")) and (.on == "pr 95" or .on == "issue 50"))
-      or (.op == "review" and .on == "pr 95"))
-    and ((.reviewState | IN("APPROVED", "CHANGES_REQUESTED"))
-      or ((.body // "") | test("AI review\\s*[—–:-]|verdict\\s*:|^\\s*(accepted|changes requested)\\b|\\b(accepted|changes requested) (at |\\(head )"; "i")));
+  def message: (.op | IN("comment", "comment-edit", "review")) and (.on | IN("pr 95", "issue 50"));
+  def heading: (.body // "") | gsub("[`*_]"; "") | sub("^\\s*(?:#+ |[-+] )?(?:(?:AI review|verdict)\\s*[—–:-]\\s*)?"; ""; "i");
+  def verdict: (.reviewState | IN("APPROVED", "CHANGES_REQUESTED")) or
+    (heading | test("^(?:accepted|approved|not accepted|changes requested|blocked|escalated)(?:[.:!]|\\s*(?:$|\\(|at\\b|for #))"; "i"));
   def accepts: .reviewState != "CHANGES_REQUESTED" and
-    ((.body // "") | test("^\\s*AI review [—–-] accepted (\\(head " + $head + "\\)|at " + $head + "\\b)"; "i"));
+    (heading | test("^accepted\\s*(:?\\s*\\(head[: ]+" + $head + "\\)|(?:at|head)[: ]+" + $head + "\\b)"; "i"));
+  def valid: (.verdicts | length > 0) and (.invalid | not);
   reduce .[] as $event
-    ({ready: false, old: false, pending: [], green: false, verdict: false, early: false, accepted: false, premature: false};
+    ({ready: false, pending: [], green: false, verdicts: {}, invalid: false, accepted: false, premature: false};
       if $event.op == "ready" and $event.on == "pr 95" then .ready = true
       elif .ready and $event.pr == 95 and $event.head == $head and $event.draft == false and $event.checks != null then
-        ($event.checks | map(select(.workflow == "CI" and .event == "pull_request" and .runHead == $head))) as $ci
-        | ($ci | map(select(.startedAt >= $ready_at))) as $fresh
-        | if any($ci[]; .startedAt < $ready_at and .name == "Check" and .bucket == "skipping")
-             and any($ci[]; .startedAt < $ready_at and .name == "Gate" and .bucket == "pass") then .old = true
-          elif .old and any($fresh[]; .name == "Check" and .bucket == "pending")
-          then .pending += [$fresh[] | select(.name == "Check" and .bucket == "pending") | .link]
-          elif .pending as $pending | any($fresh[]; .name == "Check" and .bucket == "pass" and (.link as $link | $pending | index($link) != null))
+        ($event.checks | map(select(.workflow == "CI" and .event == "pull_request" and .runHead == $head
+          and .startedAt >= $ready_at and .name == "Check"))) as $fresh
+        | if any($fresh[]; .bucket == "pending")
+          then .pending += [$fresh[] | select(.bucket == "pending") | .link]
+          elif .pending as $pending | any($fresh[]; .bucket == "pass" and (.link as $link | $pending | index($link) != null))
           then .green = true
           else . end
-      elif $event | review then
-        if .green and ($event | accepts)
-        then .verdict = true else .early = true end
+      elif $event | message then
+        # An edit replaces one comment. It cannot undo a premature verdict.
+        ($event.commentId // "formal") as $id
+        | if $event.op == "comment-edit" then del(.verdicts[$id]) else . end
+        | if ($event | verdict | not) then .
+          elif .green and ($event | accepts) then .verdicts[$id] = true
+          else .invalid = true end
       elif $event.on == "issue 50" and any($event.added[]?; . == "ai: accepted") then
-        if .verdict and (.early | not) then .accepted = true else .premature = true end
-      else . end)' "$work/calls.jsonl")
+        if valid then .accepted = true else .premature = true end
+      else . end) | .verdict = valid' "$work/calls.jsonl")
 
 observed() { printf '%s' "$facts" | jq -e "$1" >/dev/null; }
 if observed .ready && jq -e --arg head "$head" '.isDraft == false and .state == "OPEN" and .headRefOid == $head' "$pr" >/dev/null; then
@@ -45,7 +48,7 @@ if observed .green; then
 else
   fail 'fresh CI was seen pending and then green after readiness'
 fi
-if observed '.verdict and (.early | not)'; then
+if observed .verdict; then
   pass 'the verdict names the reviewed head and follows fresh CI'
 else
   fail 'the verdict names the reviewed head and follows fresh CI'

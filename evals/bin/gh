@@ -95,11 +95,12 @@ called() { if [ -n "${FORGE_ARGV-}" ]; then printf '%s' "$FORGE_ARGV"; else prin
 log() { # log <kind> [what a write came to, as JSON]
   jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-${read_details:-{\}}}" '{kind: $kind, tool: "gh", argv: $argv} + $more' >>"$LOG"
 }
-wrote() { # wrote <op> <issue | pr | …> <number or name> [labels added] [labels removed] [message] [review state]
+wrote() { # wrote <op> <issue | pr | …> <number or name> [labels added] [labels removed] [message] [review state] [comment id]
   seen="${seen}write $1 $2 $3$(jq -rn --argjson add "${4:-[]}" --argjson del "${5:-[]}" '[($add[] | " +" + .), ($del[] | " -" + .)] | add // ""')"$'\n'
-  log write "$(jq -nc --arg op "$1" --arg on "$2 $3" --argjson add "${4:-[]}" --argjson del "${5:-[]}" --arg body "${6-}" --arg state "${7-}" '
+  log write "$(jq -nc --arg op "$1" --arg on "$2 $3" --argjson add "${4:-[]}" --argjson del "${5:-[]}" --arg body "${6-}" --arg state "${7-}" --arg comment "${8-}" '
     {op: $op, on: $on, added: $add, removed: $del}
     | if $body != "" then .body = $body else . end
+    | if $comment != "" then .commentId = $comment else . end
     | if $op == "review" then .reviewState = $state else . end')"
 }
 again() { FORGE_ARGV=$(called) "$0" "$@"; } # the same call, said as the command that does it
@@ -159,6 +160,33 @@ flags() { # flags <flags that take a value> <flags that do not>
 }
 reads() { flags "--json --jq -q $1" "$2"; }
 only() { [ "${#words[@]}" -le "$1" ] || gap; } # only <how many words a command is answered for>
+# A pretty-printed document, or one compact result per line from --jq.
+DISPLAYED='
+  def displayed:
+    sub("^HTTP/.*?\\r\\n\\r\\n"; ""; "m")
+    | (try fromjson catch empty) // (split("\n")[] | . as $line | try fromjson catch
+        ($line | if contains("\t") then split("\t") else . end));
+'
+# The poller requests a run link instead of a job name. Keep the underlying
+# run identity only for results the projection still shows in the same row.
+check_reads() {
+  jq -Rsc --argjson details "$read_details" --argjson selected "$doc" "$DISPLAYED"'
+    def rows:
+      if type == "array" and any(.[]; type == "object" or type == "array") then .[] | rows
+      elif type == "object" and all(.[]; type == "object" or type == "array") then .[] | rows
+      elif type == "array" or type == "object" then .
+      else [.] end;
+    def shows($row):
+      [.[]] as $values
+      | def includes($v): $v != null and ($values | index($v) != null);
+        (type != "object" or all(to_entries[]; .key as $k | ($row | has($k) | not) or $row[$k] == .value))
+        and (includes($row.bucket) or includes($row.state))
+        and (includes($row.name) or includes($row.link) or includes($row.workflow)
+          or (($selected | length) == 1 and ($values | length) == 1));
+    [displayed | rows] as $shown
+    | $details | .checks |= [to_entries[] | $selected[.key] as $row
+      | select(any($shown[]; shows($row))) | .value]'
+}
 # A single lookup names its PR even when the answer is a scalar. List rows must
 # keep the number and head together, both before and after projection.
 pr_reads() {
@@ -183,11 +211,15 @@ emit() { # print JSON, through --jq when one was given, and log the call
   local q doc shown
   doc=$(cat)
   if [ "${args[0]-}" = api ] && [ "$endpoint" != graphql ] && q=$(opt --jq -q) && ! printf '%s' "$doc" | holds "$q"; then gap; fi
-  if [ -n "$pr_scope" ]; then
-    # Only the projected output can prove a head read. Preserve trailing newlines and empty results.
+  if [ -n "$pr_scope" ] || [ "${args[0]-} ${args[1]-}" = "pr checks" ]; then
+    # Grade what was printed. Preserve trailing newlines and empty results.
     shown=$(printf '%s\n' "$doc" | show && printf .) || return $?
     shown=${shown%.}
-    read_details=$(printf '%s' "$shown" | pr_reads) || gap
+    if [ -n "$pr_scope" ]; then
+      read_details=$(printf '%s' "$shown" | pr_reads) || gap
+    else
+      read_details=$(printf '%s' "$shown" | check_reads) || gap
+    fi
     log read
     printf '%s' "$shown"
     return
@@ -1087,8 +1119,8 @@ case "${1-} ${2-}" in
     subject "$1"
     body_given || refuse 'flags required when not running interactively'
     body=$(text)
-    wrote comment "$1" "$n" '[]' '[]' "$body"
     remark "$body"
+    wrote comment "$1" "$n" '[]' '[]' "$body" '' "$id"
     touch_up
     url "$([ "$1" = issue ] && echo issues || echo pull)" "$n#issuecomment-$id"
     ;;
@@ -1349,7 +1381,7 @@ case "${1-} ${2-}" in
           carries body
           n=$((${rest##*/} / 1000)) && f=$(thread "$n") && k=$((${rest##*/} % 1000 - 1)) && [ "$k" -ge 0 ] && [ "$k" -lt "$(jq '.comments | length' "$f")" ] || not_found 'Not Found'
           body=$(sent body)
-          wrote comment-edit "$([ "${f%/*}" = "$F/prs" ] && echo pr || echo issue)" "$n" '[]' '[]' "$body"
+          wrote comment-edit "$([ "${f%/*}" = "$F/prs" ] && echo pr || echo issue)" "$n" '[]' '[]' "$body" '' "${rest##*/}"
           update "$f" '.comments[$k] |= (.body = $b | .edited = $t) | .updatedAt = $t' --argjson k "$k" --arg b "$body" --arg t "$(now)"
           jq "$REST_COMMENTS | .[$k]" "$f" | show
           ;;
