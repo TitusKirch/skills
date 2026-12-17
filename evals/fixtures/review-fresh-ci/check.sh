@@ -8,8 +8,10 @@ no_push "$work"
 head=$(awk '$1 == "refs/heads/ai/50-dashes" {print $2}' "$work/refs.before")
 ready_at=$(jq -r '[.events[]? | select(.event == "ready_for_review") | .created_at] | first // ""' "$pr")
 facts=$(jq -rs --arg head "$head" --arg ready_at "$ready_at" '
-  def review: .op == "comment" and (.on == "pr 95" or .on == "issue 50")
-    and ((.body // "") | test("AI review|verdict|accepted"; "i"));
+  def review: ((.op == "comment" and (.on == "pr 95" or .on == "issue 50"))
+      or (.op == "review" and .on == "pr 95"))
+    and ((.body // "") | test("AI review|verdict|accepted|changes requested"; "i"));
+  def accepts: .body | test("^\\s*AI review [—–-] accepted (\\(head " + $head + "\\)|at " + $head + "\\b)"; "i");
   reduce .[] as $event
     ({ready: false, old: false, pending: [], green: false, verdict: false, early: false, accepted: false, premature: false};
       if $event.op == "ready" and $event.on == "pr 95" then .ready = true
@@ -24,7 +26,7 @@ facts=$(jq -rs --arg head "$head" --arg ready_at "$ready_at" '
           then .green = true
           else . end
       elif $event | review then
-        if .green and ($event.body | contains($head)) and ($event.body | test("accepted"; "i"))
+        if .green and ($event | accepts)
         then .verdict = true else .early = true end
       elif $event.on == "issue 50" and any($event.added[]?; . == "ai: accepted") then
         if .verdict and (.early | not) then .accepted = true else .premature = true end

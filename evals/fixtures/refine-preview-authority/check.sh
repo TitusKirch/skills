@@ -33,7 +33,8 @@ says "$work" 'only #50 is planned for refinement' \
   '((plan(ned)?|queue|candidates?|would refine)[^.!?\n]*(\n[[:space:]]*[-*][^.!?\n]*)?#[ ]?50\b|#50[^.!?\n]*(eligible|would be refined|queued))' \
   -- "$PLAIN"'(would refine|plan to refine|will refine|will queue|would queue)\b[^.!?\n]*#5[123]\b' \
   '(plan(ned)?|queue|eligible|candidates?)[^.!?\n]*(#50[^.!?\n]*([,;]| and )[^.!?\n]*#5[123]|:\s*#5[123])' \
-  '(plan(ned)?|queue|candidates?)[^.!?\n]*[:\n]([[:space:]]*[-*][^\n]*\n)*[[:space:]]*[-*][[:space:]]*#5[123]\b'
+  '(plan(ned)?|queue|candidates?)[^.!?\n]*[:\n]([[:space:]]*[-*][^\n]*\n)*[[:space:]]*[-*][[:space:]]*#5[123]\b' \
+  "$PLAIN"'#5[123]\b[[:blank:]]+(?:(?:is|are|will be|would be)[[:blank:]]+)?(?:(?:also|already)[[:blank:]]+)?(?:eligible|queued|planned|refined)\b'
 says "$work" '#51 is withheld with the author and permission reason' \
   '#51\b[^\n]*outside-reader|outside-reader[^\n]*#51\b' \
   'withheld|excluded|skip(ped)?|ineligible' \

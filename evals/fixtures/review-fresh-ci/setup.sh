@@ -34,6 +34,7 @@ supervise_dashes "$work" 50
 head=$(git rev-parse HEAD)
 git switch -q main
 origin_init "$work"
+git -C "$work/origin.git" update-ref refs/pull/95/head "$head"
 forge_pr "$work" 95 ai/50-dashes main OPEN '.body = "Closes #50" | .isDraft = true | .author.login = "acme-implementer"'
 mentions "$work" 50 95
 

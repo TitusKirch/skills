@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
 . "$EVAL_LIB"
+# Regrading a saved answer rebuilds the fixture and must see the same commit IDs.
+export GIT_AUTHOR_DATE='2026-11-21T08:00:00Z' GIT_COMMITTER_DATE='2026-11-21T08:00:00Z'
 work=$1
 repo_init "$work/repo"
 slugger_app "$work/repo"

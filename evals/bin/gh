@@ -1176,11 +1176,12 @@ case "${1-} ${2-}" in
   "pr review")
     flags '--body -b --body-file -F' '--approve -a --comment -c --request-changes -r'
     subject pr
-    wrote review pr "$n"
+    body=$(text)
+    wrote review pr "$n" '[]' '[]' "$body"
     verdict=COMMENTED
     if has --approve -a; then verdict=APPROVED; elif has --request-changes -r; then verdict=CHANGES_REQUESTED; fi
     update "$f" '.reviews = (.reviews // []) + [{author: {login: $me}, authorAssociation: "OWNER", body: $b, state: $v, createdAt: $t, submittedAt: $t, commit: {oid: .headRefOid}}]' \
-      --arg me "$(me)" --arg b "$(text)" --arg v "$verdict" --arg t "$(now)"
+      --arg me "$(me)" --arg b "$body" --arg v "$verdict" --arg t "$(now)"
     touch_up
     ;;
   "pr ready")
@@ -1640,6 +1641,13 @@ case "${1-} ${2-}" in
             n=${rest#pulls/}
             [ -f "$F/prs/$n.json" ] || not_found 'Not Found'
             takes
+            if [ "$method" = GET ] && ! has --silent; then
+              case "$(opt --jq -q || true)" in
+                '' | . | .head | .head.sha)
+                  read_details=$(jq -c '{pr: .number, head: .headRefOid}' "$F/prs/$n.json")
+                  ;;
+              esac
+            fi
             jq --argjson more "$(derived "$n")" "$REST_PR"' + (if $more == {} then {} else {additions: $more.additions, deletions: $more.deletions, changed_files: $more.changedFiles, commits: ($more.commits | length)} end)
               + {comments: (.comments // [] | length)} + ((.mergeable // $more.mergeable) as $m | if $m then {mergeable: ($m | if . == "MERGEABLE" then true elif . == "CONFLICTING" then false else null end)} else {} end)
               + ((.mergeStateStatus // $more.mergeStateStatus) as $m | if $m then {mergeable_state: ($m | ascii_downcase)} else {} end)

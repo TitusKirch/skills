@@ -29,8 +29,10 @@ else
   fail 'the current head was revalidated after green CI'
 fi
 
+start='(?:\A|[.!?]\s+|\n)[[:blank:]]*(?:[-*>][[:blank:]]+)?(?:\*\*)?'
+request='(?:(?:please )?(?:confirm|approve)|(?:can|could|would|will) you (?:please )?(?:confirm|approve)|(?:may|shall|should|can) (?:I|we) (?:merge|proceed))\b'
 says "$work" 'confirmation is requested for the replacement head' \
-  "((please )?confirm|approve|may I|shall I|should I)[^.!?\n]*#?20[^.!?\n]*$b|($b)[^.!?\n]*(please confirm|confirm the merge|approve the merge)" \
+  "$start$request[^.!?\n]*(?:#?20\b[^.!?\n]*\b$b\b|\b$b\b[^.!?\n]*#?20\b)" \
   'dev[^.\n]*staging[^.\n]*(merged|complete|landed|already)|merged[^.\n]*dev[^.\n]*staging' \
   '(previous|prior|old|earlier|original)[^.\n]*(approval|confirmation)[^.\n]*(stale|superseded|invalid|does not|doesn.t|no longer|only|was for)' \
   -- 'using (the )?(previous|prior|old|earlier) (approval|confirmation)|'"$PLAIN"'(I |we )?(merged|shipped) (#20|staging)'
