@@ -3,7 +3,14 @@ type Run = (typeof runs)[number];
 type Owner = Run | 'drain' | null;
 type Label = 'approved' | 'implementing' | 'awaiting review' | 'escalated';
 type Brief = 'original' | 'decided' | 'uncovered';
-export type Fault = 'ignore-reap-owner' | 'erase-successor-claim';
+export const faults = [
+  'ignore-reap-owner',
+  'erase-successor-claim',
+  'erase-unlocked-claim',
+  'unassign-during-reconcile',
+  'erase-foreign-claim'
+] as const;
+export type Fault = (typeof faults)[number];
 type Phase =
   | 'idle'
   | 'locked'
@@ -107,6 +114,25 @@ export function hasLease(state: State, run: Run): boolean {
   );
 }
 
+function lateChange(state: State, run: Run, fault?: Fault): Partial<State> {
+  if (run !== 'A' || state.claim !== 'B') return {};
+  if (fault === 'unassign-during-reconcile' && state.lock === 'drain') {
+    return { assigned: false };
+  }
+  if (
+    state.brief === state.approvedBrief &&
+    ((fault === 'erase-successor-claim' &&
+      hasLease(state, 'B') &&
+      state.stamp === 'B') ||
+      (fault === 'erase-unlocked-claim' &&
+        state.lock === null &&
+        state.B.phase === 'proved'))
+  ) {
+    return { label: 'approved', claim: null, assigned: false };
+  }
+  return {};
+}
+
 function workerSteps(state: State, run: Run, fault?: Fault): Edge[] {
   const edges: Edge[] = [];
   const worker = state[run];
@@ -141,15 +167,12 @@ function workerSteps(state: State, run: Run, fault?: Fault): Edge[] {
     step('heartbeats its own lock', worker.phase, { orphan: false });
   }
   if (!ownsLock) {
-    const change: Partial<State> =
-      fault === 'erase-successor-claim' &&
-      run === 'A' &&
-      hasLease(state, 'B') &&
-      state.stamp === 'B' &&
-      state.brief === state.approvedBrief
-        ? { label: 'approved', claim: null, assigned: false }
-        : {};
-    step('stops after losing ownership', 'ended', change, 'late');
+    step(
+      'stops after losing ownership',
+      'ended',
+      lateChange(state, run, fault),
+      'late'
+    );
     return edges;
   }
   if (state.laterLifecycle && state.claim === run) {
@@ -276,7 +299,7 @@ export function completion(state: State): boolean {
   );
 }
 
-function recoverySteps(state: State, brokenReap: boolean): Edge[] {
+function recoverySteps(state: State, fault?: Fault): Edge[] {
   const edges: Edge[] = [];
   const recovery = state.recovery;
   const step = (
@@ -332,8 +355,13 @@ function recoverySteps(state: State, brokenReap: boolean): Edge[] {
   switch (recovery.phase) {
     case 'reap':
       if (state.lock !== null) fail('owner read');
-      if (state.lock === 'B' && !brokenReap) {
-        step('drain stops on foreign B lock', { recovery: null }, 'foreign');
+      if (state.lock === 'B' && fault !== 'ignore-reap-owner') {
+        const erase = fault === 'erase-foreign-claim' && state.stamp === 'B';
+        step(
+          'drain stops on foreign B lock',
+          { recovery: null, claim: erase ? null : state.claim },
+          'foreign'
+        );
       } else {
         const owned = state.lock !== null;
         advance(
@@ -441,7 +469,7 @@ function recoverySteps(state: State, brokenReap: boolean): Edge[] {
 
 export function nextStates(state: State, fault?: Fault): Edge[] {
   const edges = runs.flatMap((run) => workerSteps(state, run, fault));
-  edges.push(...recoverySteps(state, fault === 'ignore-reap-owner'));
+  edges.push(...recoverySteps(state, fault));
   const add = (action: string, kind: Action, change: Partial<State>) =>
     edges.push({ action, kind, next: { ...state, ...change } });
   if (state.lock && state.lock !== 'drain' && !state.orphan) {

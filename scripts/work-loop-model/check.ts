@@ -1,4 +1,11 @@
-import { completion, hasLease, initial, nextStates, runs } from './model.ts';
+import {
+  completion,
+  faults,
+  hasLease,
+  initial,
+  nextStates,
+  runs
+} from './model.ts';
 import type { Edge, Fault, State } from './model.ts';
 
 const maxStates = 150_000;
@@ -19,6 +26,7 @@ function view(state: State): string {
     claim,
     laterLifecycle,
     assigned,
+    oldLease,
     confirmed,
     brief,
     approvedBrief,
@@ -34,7 +42,7 @@ function view(state: State): string {
   return (
     `lock=${lock ?? 'free'}${orphan ? ' (orphan)' : ''}, proof=${stamp ?? 'none'}, ` +
     `tracker=${known}, claim=${claim ?? 'none'}, assigned=${assigned}, ` +
-    `later lifecycle=${laterLifecycle}, last confirmed=${confirmed}, ` +
+    `later lifecycle=${laterLifecycle}, old lease=${oldLease}, last confirmed=${confirmed}, ` +
     `brief=${brief}/${approvedBrief}, ${status}`
   );
 }
@@ -48,28 +56,67 @@ function printTrace(visit: Visit): void {
   });
 }
 
+function unauthorizedTrackerChange(before: State, edge: Edge): boolean {
+  const canWrite = edge.kind === 'worker' || edge.kind === 'recovery';
+  if (edge.kind === 'human' || (canWrite && edge.writer)) return false;
+
+  const after = edge.next;
+  const confirms =
+    canWrite && before.claim === null && after.confirmed === before.label;
+  return (
+    after.claim !== before.claim ||
+    after.label !== before.label ||
+    after.laterLifecycle !== before.laterLifecycle ||
+    after.assigned !== before.assigned ||
+    after.brief !== before.brief ||
+    after.approvedBrief !== before.approvedBrief ||
+    (after.oldLease !== before.oldLease && edge.kind !== 'clock') ||
+    (after.confirmed !== before.confirmed && !confirms)
+  );
+}
+
+function mustKeepLock(before: State, edge: Edge): boolean {
+  const owner = before.lock;
+  switch (edge.kind) {
+    case 'foreign':
+    case 'loss':
+      return true;
+    case 'failure':
+    case 'guard':
+      return owner !== 'drain';
+    case 'late':
+      // Only a superseded owner can release its own record as it stops.
+      return !(
+        owner !== null &&
+        owner !== 'drain' &&
+        before.claim === owner &&
+        before.laterLifecycle &&
+        before[owner].phase !== edge.next[owner].phase
+      );
+    default:
+      return false;
+  }
+}
+
 function violation(before: State, edge: Edge): string | undefined {
   const after = edge.next;
   if (runs.filter((run) => hasLease(after, run)).length > 1) {
     return 'two workers have authority on the same issue';
   }
+  if (unauthorizedTrackerChange(before, edge)) {
+    return 'unauthorized change to the successor claim or tracker state';
+  }
+  if (
+    mustKeepLock(before, edge) &&
+    (after.lock !== before.lock ||
+      after.orphan !== before.orphan ||
+      after.stamp !== before.stamp)
+  ) {
+    return 'stop or loss changed the successor lock or proof';
+  }
   for (const run of runs) {
     if (before[run].work && !after[run].work)
       return `unpublished work of ${run} was discarded`;
-    if (
-      before.lock === run &&
-      (edge.kind === 'foreign' ||
-        (edge.kind === 'late' && before[run].phase === after[run].phase)) &&
-      (after.lock !== before.lock ||
-        after.orphan !== before.orphan ||
-        after.stamp !== before.stamp ||
-        after.claim !== before.claim ||
-        after.label !== before.label ||
-        after.laterLifecycle !== before.laterLifecycle ||
-        after.assigned !== before.assigned)
-    ) {
-      return `late work changed ${run}'s successor claim or lock`;
-    }
     if (
       before.lock === run &&
       after.lock !== run &&
@@ -295,12 +342,10 @@ function check(fault?: Fault): number {
 }
 
 const args = process.argv.slice(2);
-const fault = args[1];
+const fault = faults.find((name) => name === args[1]);
 if (
-  (args.length === 0 && fault === undefined) ||
-  (args.length === 2 &&
-    args[0] === '--fault' &&
-    (fault === 'ignore-reap-owner' || fault === 'erase-successor-claim'))
+  args.length === 0 ||
+  (args.length === 2 && args[0] === '--fault' && fault)
 ) {
   console.log(
     `Node ${process.versions.node}, one issue, two worker runs, state limit ${maxStates}`
@@ -308,7 +353,7 @@ if (
   process.exitCode = check(fault);
 } else {
   console.error(
-    'Usage: node scripts/work-loop-model/check.ts [--fault ignore-reap-owner|erase-successor-claim]'
+    `Usage: node scripts/work-loop-model/check.ts [--fault ${faults.join('|')}]`
   );
   process.exitCode = 2;
 }

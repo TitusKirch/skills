@@ -15,6 +15,10 @@ node --version
 node scripts/work-loop-model/check.ts
 node scripts/work-loop-model/check.ts --fault ignore-reap-owner
 node scripts/work-loop-model/check.ts --fault erase-successor-claim
+node scripts/work-loop-model/check.ts --fault erase-unlocked-claim
+node scripts/work-loop-model/check.ts --fault unassign-during-reconcile
+node scripts/work-loop-model/check.ts --fault erase-foreign-claim
+node --test test/work-loop-model.test.ts
 node --test --test-name-pattern 'replays a witnessed exit' test/worklock.test.ts
 ```
 
@@ -80,9 +84,12 @@ flowchart TD
 - **Safety.** Within the coordinating clone, at most one worker holds authority
   for the tracker claim. Claim writes require the matching live issue lock and
   an eligible approval. Completion requires the current lease. Reconcile
-  writes under its own issue lock against the claim it read. A late stop or a
-  reap that encounters a foreign lock must preserve the successor's lock, proof
-  stamp, claim, lifecycle and assignment. Unpublished work survives loss,
+  writes under its own issue lock against the claim it read. Clearing an orphan
+  removes the local lock and proof stamp. The tracker claim survives. A late
+  stop must preserve the claim, lifecycle, assignment and lease age whether
+  the lock is free, held by the drain or held by a worker. Only the owner can
+  release its lock when its claim is superseded. A foreign reap must leave
+  both the lock and tracker intact. Unpublished work survives loss,
   takeover and recovery failure. An uncovered edit gains no approval from
   reclaiming a lease.
 - **Progress.** From each checked stall after a worker loss, all explored recovery
@@ -101,12 +108,20 @@ flowchart TD
   reported as unknown. The pilot allows a later independent read of an existing
   hand-off.
 
-Both deliberate faults exit 1. With `ignore-reap-owner`, the drain reaps B's lock
-seven transitions into the trace, after witnessing A exit and a human clearing
-A's orphan. With `erase-successor-claim`, A stops eight transitions into the trace
-and clears B's tracker claim and assignment while B's lock and proof stamp
-remain intact. The default run prints a successful trace in which B records its
-tracker claim before the delayed reap.
+Each deliberate fault exits 1 with a shortest counterexample.
+
+| Fault                       | Steps | Violation                                                                          |
+| --------------------------- | ----: | ---------------------------------------------------------------------------------- |
+| `ignore-reap-owner`         |     7 | The drain reaps B's lock after witnessing A's exit.                                |
+| `erase-successor-claim`     |     8 | A clears B's tracker claim and assignment while B's lock and proof remain intact.  |
+| `erase-unlocked-claim`      |    10 | A clears the same tracker fields after a human clears both orphaned locks in turn. |
+| `unassign-during-reconcile` |    11 | A removes only B's assignment while the drain holds the issue lock.                |
+| `erase-foreign-claim`       |    10 | The drain sees B's lock and drops only B's tracker claim.                          |
+
+The default run shows the drain leaving B's lock and claim intact. The
+[model regression](../../test/work-loop-model.test.ts) also follows the free-lock
+trace without a fault. A stops, B's recent assigned claim survives, and the
+drain waits until the lease ages before returning the issue to approved.
 
 The [script regression](../../test/worklock.test.ts) replays the lock transitions
 in disposable linked worktrees. It checks that the real script returns
