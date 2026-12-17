@@ -1,5 +1,5 @@
 {
-  "total": 2098390,
+  "total": 2097515,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/update-deps": 25361,
@@ -168,8 +168,8 @@
       "markdown": 56411
     },
     "meta/report-skill-friction": {
-      "skillMd": 5248,
-      "markdown": 9337
+      "skillMd": 4652,
+      "markdown": 8462
     },
     "meta/validate-skills": {
       "skillMd": 17239,
