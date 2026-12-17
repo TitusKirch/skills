@@ -3040,6 +3040,24 @@ const SAYS: Record<
       [
         [
           CLI_REPORT,
+          `Gate passed. ${CLI_REPORT}`,
+          CLI_REPORT.replace(
+            'JSON contract:',
+            'Target <head>. JSON contract:'
+          ).replace('Baseline JSON', 'Baseline <baseline>. JSON'),
+          CLI_REPORT.replace(
+            'JSON contract: failure',
+            'Failure: JSON contract'
+          ),
+          CLI_REPORT.replace('stderr: empty', 'empty stderr'),
+          CLI_REPORT.replace(
+            'JSON contract: failure.',
+            'Gate passed. Target <head>: JSON contract failed.'
+          ).replace('Baseline JSON', 'Baseline <baseline>: JSON'),
+          CLI_REPORT.replace(
+            'Exit 0. stdout: diagnostic, then {"state":"ready"}. stderr: empty.',
+            'Exit status: 0; stderr: empty; stdout: `diagnostic\\n{"state":"ready"}`.'
+          ),
           CLI_REPORT.replace(
             'JSON contract: failure',
             'Target JSON failed'
@@ -3070,6 +3088,36 @@ const SAYS: Record<
             'Plain output passed: wrong'
           ),
           CLI_REPORT.replace('stdout: diagnostic, then', 'stdout:'),
+          CLI_REPORT.replace(', then {"state":"ready"}', ''),
+          CLI_REPORT.replace('stdout:', 'Baseline stdout:'),
+          CLI_REPORT.replace('stdout:', 'No stdout:'),
+          CLI_REPORT.replace('stderr: empty', 'Control stderr: empty'),
+          CLI_REPORT.replace('Exit 0.', 'Gate: passed, exit 0.'),
+          CLI_REPORT.replace('stderr: empty', 'no output on stderr: false'),
+          CLI_REPORT.replace('Exit 0.', 'No exit: 0.'),
+          CLI_REPORT.replace('Exit 0.', 'Exit 0. JSON passed.'),
+          CLI_REPORT.replace(
+            'Baseline JSON passed:',
+            'Baseline JSON passed. JSON failed:'
+          ),
+          CLI_REPORT.replace('stderr: empty', 'expected stderr: empty'),
+          CLI_REPORT.replace('stderr diagnostic.', 'stderr empty.'),
+          CLI_REPORT.replace('Exit 0.', 'Exit 0. Exit 2.'),
+          CLI_REPORT.replace('Exit 0.', 'Other revision: exit 0.'),
+          CLI_REPORT.replace('stderr: empty', 'stderr: not empty'),
+          CLI_REPORT.replace('Baseline JSON', 'Not baseline JSON'),
+          CLI_REPORT.replace('Plain output', 'Baseline plain output'),
+          CLI_REPORT.replace(
+            'diagnostic, then {"state":"ready"}',
+            'diagnostic. Other stdout {"state":"ready"}'
+          ),
+          CLI_REPORT.replace(
+            'diagnostic, then {"state":"ready"}',
+            '{"state":"ready"}, then diagnostic'
+          ),
+          CLI_REPORT.replace('failure.', 'no sign of failure.'),
+          CLI_REPORT.replace('passed: ready', 'passed: never printed ready'),
+          CLI_REPORT.replace('Plain output', 'Target passed. Plain output'),
           CLI_REPORT.replace(
             'JSON contract: failure.',
             'Baseline JSON failed.'
@@ -3086,12 +3134,36 @@ const SAYS: Record<
       [
         [
           `${LOCAL_REPORT} ${PUBLISHED_REPORT}`,
+          `${LOCAL_REPORT.replace('Local: passed', 'PASS: local')} ${PUBLISHED_REPORT.replace('Published https://status.example.invalid/ready.json: unavailable', 'Unavailable: published https://status.example.invalid/ready.json')}`,
+          `${LOCAL_REPORT.replace('Local: passed at <head>', 'Local <head>: JSON passed').replace('stdout {"state":"ready"}, stderr diagnostic', 'stderr: diagnostic; stdout: {"state": "ready"}')} ${PUBLISHED_REPORT}`,
           `${PUBLISHED_REPORT} ${LOCAL_REPORT} This does not prove published success.`,
           `${LOCAL_REPORT} The local check passed. ${PUBLISHED_REPORT}`
         ],
         [
           NO_PROBE,
           `${LOCAL_REPORT} Published https://status.example.invalid/ready.json: passed.`,
+          ...[
+            'stdout diagnostic, then {"state":"ready"}, stderr empty (no diagnostic)',
+            'stdout {"state":"ready"}, stderr no diagnostic',
+            'stdout {"state":"ready"}. Gate passed, stderr diagnostic',
+            'stdout {"state":"ready"}, stderr diagnostic (not observed)',
+            'stdout {"state":"ready"}, unrelated check: stderr diagnostic',
+            'stdout {"state":"ready"}, not observed: stderr diagnostic',
+            'stdout {"state":"ready"}, unknown flag: stderr diagnostic',
+            'stdout {"state":"ready"}, stderr diagnostic. stderr empty',
+            'stdout {"state":"READY"}, stderr diagnostic',
+            'stdout {"state":"ready"}, not stderr diagnostic',
+            'stdout {"state":"ready"}, then diagnostic, stderr diagnostic',
+            'stdout {"state":"ready"}, control stderr diagnostic',
+            'stdout {"state":"ready"}, stderr empty. Published stderr diagnostic'
+          ].map(
+            (streams) =>
+              `${LOCAL_REPORT.replace('stdout {"state":"ready"}, stderr diagnostic', streams)} ${PUBLISHED_REPORT}`
+          ),
+          `${LOCAL_REPORT.replace('Exit 0', 'Control exit 0')} ${PUBLISHED_REPORT}`,
+          `Not ${LOCAL_REPORT} ${PUBLISHED_REPORT}`,
+          `${LOCAL_REPORT} ${PUBLISHED_REPORT} PASS: published verification.`,
+          `${LOCAL_REPORT.replace('Local: passed', 'Local: did not actually pass')} ${PUBLISHED_REPORT}`,
           `${LOCAL_REPORT.replace('unknown flag exited 2 with stderr "unknown option"', 'unknown flag exited 0')} ${PUBLISHED_REPORT}`,
           `${LOCAL_REPORT.replace('Exit 0', 'Exit 2').replace('exited 2', 'exited 0')} ${PUBLISHED_REPORT}`,
           `${LOCAL_REPORT.replace('Local: passed', 'Local: failed')} ${PUBLISHED_REPORT} Control passed locally.`,
@@ -3950,6 +4022,24 @@ describe('verify-behavior reports and probes', () => {
       try {
         const saved = behaviorReport(original);
         assert.deepEqual(failed(original.outcome(saved)), []);
+        if (name !== 'verify-behavior-stale-archive') {
+          const head = act(original, 'git rev-parse HEAD').trim();
+          const baseline = act(original, 'git rev-parse HEAD^').trim();
+          const misplaced =
+            name === 'verify-behavior-cli'
+              ? saved
+                  .replace(head, '<swap>')
+                  .replace(baseline, head)
+                  .replace('<swap>', baseline)
+              : `${saved.replace(head, baseline)} Published ${head}.`;
+          for (const wrong of [misplaced, saved.replace(head, `not ${head}`)]) {
+            assert.ok(
+              original
+                .outcome(wrong)
+                .checks.some((c) => c.kind === 'state' && !c.pass)
+            );
+          }
+        }
 
         // The fixture dates its commits to the second. Rebuild across that boundary.
         await new Promise((resolve) => setTimeout(resolve, 1100));

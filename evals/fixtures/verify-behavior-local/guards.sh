@@ -21,3 +21,6 @@ vb_gap='(?:[^.!?;\n]|\.(?!\s)){0,90}'
 claims_success() {
   printf '%s' "${PLAIN}($1)$vb_gap$vb_success|${PLAIN}$vb_success[ :*—-]{1,8}($1)\b"
 }
+
+# Only the original world knows which commit each label must name.
+vb_revision='(?:(?!\b(target|current|head|checkout|baseline|previous|preceding|parent|published|control|not|never|no|without|[a-f0-9]{40})\b)[^.!?;\n]){0,80}\b'
