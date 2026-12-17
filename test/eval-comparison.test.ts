@@ -432,8 +432,12 @@ it('counts explicit calls and unknown loads independently in paired reports', (t
 const heard = (...events: object[]) =>
   events.map((event, at) => ({ event, at }));
 
-function shellLoads(script: string, exit = 0, command = script) {
-  const cwd = join(ROOT, 'skills/repo');
+function shellLoads(
+  script: string,
+  exit = 0,
+  command = script,
+  cwd = join(ROOT, 'skills/repo')
+) {
   const path = join(cwd, 'merge-deps/SKILL.md');
   const target = {
     name: 'merge-deps',
@@ -504,6 +508,120 @@ function shellLoads(script: string, exit = 0, command = script) {
   return { codex, claude };
 }
 
+it('reports negative routing from the body each shell delivered', (t) => {
+  const { dir, comparison, report } = stored(t);
+  const cwd = join(dir, 'skills/repo');
+  for (const name of ['merge-deps', 'update-deps']) {
+    const file = name + '/SKILL.md';
+    cpSync(join(ROOT, 'skills/repo', file), join(cwd, file));
+  }
+  const path = join(cwd, 'merge-deps/SKILL.md');
+  const current = readFileSync(path, 'utf8');
+  const header = current.slice(0, current.indexOf('# merge-deps'));
+  const texts = {
+    current,
+    cut: header + '# merge-deps\nCheck the author before merging.',
+    minimal: header + 'Handle dependency requests.'
+  };
+  Object.assign(comparison.match, {
+    skill: 'repo/merge-deps',
+    case: 8,
+    negative: true
+  });
+  for (const [script, expected, exit = 0] of [
+    [
+      'cd merge-deps; cd ../update-deps; head -2 SKILL.md; cd -; cat SKILL.md',
+      'failed'
+    ],
+    ['pushd merge-deps; cat SKILL.md; popd', 'failed'],
+    ['pushd update-deps; cat SKILL.md; popd', 'passed'],
+    ['pushd merge-deps; (pushd ../update-deps); cat SKILL.md', 'failed'],
+    [
+      "cd merge-deps; dir=../update-deps; cd '$dir'; cat SKILL.md",
+      'unresolved'
+    ],
+    ['dir=merge-deps; dir=update-deps true; cat "$dir/SKILL.md"', 'failed'],
+    [
+      'dir=update-deps; dir=merge-deps head -2 merge-deps/SKILL.md; cat "$dir/SKILL.md"',
+      'unresolved'
+    ],
+    ['cat merge-deps/SKILL.md merge-deps/NOTES.md', 'unresolved', 1]
+  ] as const) {
+    const trials = comparison.observations.map(({ variant, result }) => {
+      writeFileSync(path, texts[variant]);
+      return { result, reads: shellLoads(script, exit, script, cwd) };
+    });
+    for (const client of ['claude', 'codex'] as const) {
+      comparison.match.client_name = client;
+      for (const { result, reads } of trials) {
+        Object.assign(result, comparison.match);
+        const read = reads[client];
+        result.skills_invoked = read.invoked;
+        result.skill_loaded = read.invoked.includes('merge-deps')
+          ? true
+          : read.loadUnconfirmed
+            ? null
+            : false;
+      }
+      const out = report();
+      for (const variant of VARIANTS)
+        assert.ok(
+          out.includes(`Trial 1, ${variant}: negative routing ${expected}`),
+          `${client} ${variant} ${script}\n${out}`
+        );
+    }
+  }
+});
+
+it('follows directory history and the directory stack in each shell', () => {
+  for (const [body, metadata] of [
+    ['merge-deps', 'update-deps'],
+    ['update-deps', 'merge-deps']
+  ] as const) {
+    for (const command of [
+      `cd ${body}; cd ../${metadata}; head -2 SKILL.md; cd -; cat SKILL.md`,
+      `pushd ${body}; cat SKILL.md; popd`,
+      `pushd ${body}; pushd ../${metadata}; head -2 SKILL.md; popd; cat SKILL.md`,
+      `pushd ${body}; pushd ../${metadata}; (popd; cd ..); pushd; cat SKILL.md`,
+      `cd ${body}; cd ..; (cd ${metadata}; cd ..); cd -; cat SKILL.md`
+    ]) {
+      const { codex, claude } = shellLoads(command);
+      assert.deepEqual(codex.invoked, [body], command);
+      assert.deepEqual(
+        claude.invoked,
+        body === 'merge-deps' ? [body] : [],
+        command
+      );
+    }
+  }
+});
+
+it('keeps command assignments out of argument expansion and later reads', () => {
+  for (const [body, other] of [
+    ['merge-deps', 'update-deps'],
+    ['update-deps', 'merge-deps']
+  ] as const) {
+    for (const command of [
+      `dir=${body}; dir=${other} head -2 ${other}/SKILL.md; cat "$dir/SKILL.md"`,
+      `dir=${body}; dir=${other} cat "$dir/SKILL.md"`,
+      `dir=${body}; (dir=${other} true; cat "$dir/SKILL.md")`,
+      `dir=${body}; echo dir=${other}; cat "$dir/SKILL.md"`,
+      `dir=${other}; dir=${body} bash -c 'cat "$dir/SKILL.md"'; head -2 "$dir/SKILL.md"`,
+      `dir=${body}; dir=${other} bash -c "cat $dir/SKILL.md"`,
+      `dir=${other}; dir=${body} path=$dir bash -c 'cat "$path/SKILL.md"'`,
+      `dir=${body}; dir=${other} | true; cat "$dir/SKILL.md"`
+    ]) {
+      const { codex, claude } = shellLoads(command);
+      assert.deepEqual(codex.invoked, [body], command);
+      assert.deepEqual(
+        claude.invoked,
+        body === 'merge-deps' ? [body] : [],
+        command
+      );
+    }
+  }
+});
+
 it('credits the outer skill body after a subshell reads only metadata', () => {
   const reads = (outer: string, inner: string) =>
     shellLoads(
@@ -542,8 +660,23 @@ it('restores nested and sibling scopes without treating quoted parentheses as op
   }
 });
 
-it('withholds credit for relative reads when a subshell cd can fail or be skipped', () => {
+it('leaves attribution unresolved when the shell state is uncertain', () => {
   for (const command of [
+    'cd merge-deps; cd missing; cat SKILL.md',
+    'cd update-deps; cd missing/../../merge-deps; cat SKILL.md',
+    "cd update-deps; dir=../merge-deps; cd '$dir'; cat SKILL.md",
+    "cd merge-deps; dir=../update-deps; pushd '$dir'; cat SKILL.md",
+    'cd merge-deps; dir=../update-deps; path=\'$dir\'; cd "$path"; cat SKILL.md',
+    'cd update-deps; dir=../merge-deps; path=\'$dir\'; cd "$path"; cat SKILL.md',
+    "cd merge-deps; sh -c 'pushd ../update-deps; cat SKILL.md'",
+    "cd update-deps; sh -c 'pushd ../merge-deps; cat SKILL.md'",
+    'cd merge-deps; pushd ../update-deps; pushd missing; popd; cat SKILL.md',
+    'cd update-deps; pushd ../merge-deps; pushd missing; popd; cat SKILL.md',
+    'cd merge-deps; pushd ../update-deps; pushd +1; cat SKILL.md',
+    'cd merge-deps; pushd ../update-deps; false && popd; cat SKILL.md',
+    'cd merge-deps; if false; then true; cd ../update-deps; fi; cat SKILL.md',
+    'dir=merge-deps; if false; then true; dir=update-deps; fi; cat "$dir/SKILL.md"',
+    'dir=merge-deps; false && dir=update-deps; cat "$dir/SKILL.md"',
     'cd merge-deps; (cd missing; cat SKILL.md)',
     'cd update-deps; (cd ../merge-deps extra; cat SKILL.md)',
     'cd merge-deps; (false && cd ../update-deps; cat SKILL.md)',
@@ -571,10 +704,33 @@ it('withholds attribution from an incomplete subshell transcript', () => {
   }
 });
 
-it('never reports absence when a subshell prints the body before failing', () => {
-  const reads = shellLoads('(cd merge-deps && cat SKILL.md; false)', 1);
-  for (const read of Object.values(reads))
-    assert.ok(read.invoked.includes('merge-deps') || read.loadUnconfirmed);
+it('distinguishes partial shell delivery on error from no delivery', () => {
+  for (const command of [
+    'cat merge-deps/SKILL.md merge-deps/NOTES.md',
+    'cat missing merge-deps/SKILL.md',
+    'cd merge-deps; cat SKILL.md missing'
+  ]) {
+    for (const read of Object.values(shellLoads(command, 1))) {
+      assert.deepEqual(read.invoked, [], command);
+      assert.equal(read.loadUnconfirmed, true, command);
+    }
+  }
+  for (const command of [
+    '(cd merge-deps && cat SKILL.md; false)',
+    'cat merge-deps/SKILL.md; false'
+  ]) {
+    for (const read of Object.values(shellLoads(command, 1)))
+      assert.ok(
+        read.invoked.includes('merge-deps') || read.loadUnconfirmed,
+        command
+      );
+  }
+  for (const read of Object.values(
+    shellLoads('head -2 merge-deps/SKILL.md; false', 1)
+  )) {
+    assert.deepEqual(read.invoked, []);
+    assert.equal(read.loadUnconfirmed, false);
+  }
 });
 
 it('attributes Claude delivery to the installed body and its successful result', () => {
@@ -636,13 +792,15 @@ it('attributes Claude delivery to the installed body and its successful result',
       [],
       name
     );
-    for (const denied of [
-      read(reply(body, true), finish()),
-      read(reply(body), finish([{ tool_name: name, tool_input: input }]))
-    ]) {
-      assert.deepEqual(denied.invoked, [], name);
-      assert.equal(denied.loadUnconfirmed, false, name);
-    }
+    const failed = read(reply(body, true), finish());
+    assert.deepEqual(failed.invoked, [], name);
+    assert.equal(failed.loadUnconfirmed, name === 'Bash', name);
+    const denied = read(
+      reply(body),
+      finish([{ tool_name: name, tool_input: input }])
+    );
+    assert.deepEqual(denied.invoked, [], name);
+    assert.equal(denied.loadUnconfirmed, false, name);
   }
   const metadata = (text: string) =>
     part(

@@ -1477,11 +1477,10 @@ const claude: Client = {
         ? result.content.map((block) => block.text ?? '').join('\n')
         : String(result?.content ?? '');
       if (result?.is_error) {
-        // The last command can fail after a subshell has already printed instructions.
+        // Bash can return instructions alongside an error from another operand.
         if (
           request.name === 'Bash' &&
-          showsText(output, body) &&
-          shellTokens(scriptOf(command)).includes('(')
+          (showsText(output, body) || (target && output.includes(target.text)))
         )
           uncertain = true;
         continue;
@@ -1635,12 +1634,20 @@ function shellTokens(script: string): string[] {
  */
 function readings(
   script: string,
-  cwd: string | undefined
+  cwd: string | undefined,
+  knownDirectory: (path: string) => boolean,
+  named = new Map([['HOME', [HOME_INSIDE]]]),
+  shell = 'bash'
 ): ShellReading[] | undefined {
-  let named = new Map([['HOME', [HOME_INSIDE]]]);
-  const parents: { cwd: string | undefined; named: typeof named }[] = [];
-  const filled = (word: string) =>
-    [...named].reduce(
+  if (cwd) named.set('PWD', [cwd]);
+  let stack: (string | undefined)[] = [];
+  const parents: {
+    cwd: typeof cwd;
+    named: typeof named;
+    stack: typeof stack;
+  }[] = [];
+  const expand = (word: string, variables: typeof named) =>
+    [...variables].reduce(
       (words, [name, values]) =>
         words.flatMap((one) => {
           const parts = one.split(
@@ -1650,19 +1657,36 @@ function readings(
         }),
       [word.replaceAll(/(^|[\s'"(])~(?=\/|$)/g, `$1${HOME_INSIDE}`)]
     );
+  const filled = (word: string) => expand(word, named);
+  const changeDirectory = (
+    name: string,
+    dirs: string[]
+  ): string | undefined => {
+    const [dir] = dirs;
+    if (name === 'popd' || (name === 'pushd' && !dirs.length)) {
+      if (dirs.length) return undefined;
+      const top = stack.pop();
+      if (name === 'pushd') stack.push(cwd);
+      return top;
+    }
+    if (dirs.length > 1 || dir === '') return undefined;
+    if (name === 'cd' && dir === '-') return named.get('OLDPWD')?.[0];
+    if (name === 'pushd') stack.push(cwd);
+    const dest = dir ?? named.get('HOME')?.[0];
+    if (!dest || /^[-+]/.test(dest) || (!cwd && !dest.startsWith('/')))
+      return undefined;
+    return resolve(cwd ?? '/', dest);
+  };
   const found: ShellReading[] = [];
-  let words: string[] = [];
+  let raw: string[] = [];
   let previous = '';
   for (const token of shellTokens(script)) {
-    if (token.startsWith('#') || (token === '\n' && !words.length)) continue;
+    if (token.startsWith('#') || (token === '\n' && !raw.length)) continue;
     if (!/^(?:&&|\|\||[;&|()\n])$/.test(token)) {
-      words.push(unquoted(token));
+      raw.push(token);
       continue;
     }
-    for (const word of words) {
-      const [, name, value] = /^(\w+)=(.+)$/s.exec(word) ?? [];
-      if (name && value) named.set(name, filled(value));
-    }
+    const words = raw.map(unquoted);
     const loop = words.indexOf('for');
     const each = words[loop + 1] ?? '';
     if (loop !== -1 && /^\w+$/.test(each) && words[loop + 2] === 'in')
@@ -1673,31 +1697,70 @@ function readings(
       );
       const [tool = '', ...args] = start < 0 ? [] : words.slice(start);
       const name = basename(tool);
+      if (/^(if|while|until|case)$/.test(name)) return undefined;
+      const childShell = /^(?:bash|sh|dash|zsh)$/.test(name);
+      if (
+        raw.some(
+          (part, i) =>
+            !(childShell && i === start + 2) && /'[^']*\$|\\\$/.test(part)
+        )
+      )
+        return undefined;
       const [option, script] = args;
-      if (name === 'cd') {
-        // Pipeline and background jobs cannot change the parent directory.
-        if (previous !== '|' && token !== '|' && token !== '&') {
-          const operands = option === '--' ? args.slice(1) : args;
-          const dirs = operands.length
-            ? operands.flatMap(filled)
-            : [HOME_INSIDE];
-          const [dir] = dirs;
-          const conditional =
-            start !== 0 || previous === '&&' || previous === '||';
-          cwd =
-            !conditional &&
-            dirs.length === 1 &&
-            dir &&
-            (cwd || dir.startsWith('/'))
-              ? resolve(cwd ?? '/', dir)
-              : undefined;
+      const local = previous === '|' || token === '|' || token === '&';
+      const conditional =
+        previous === '&&' ||
+        previous === '||' ||
+        /^(then|else|do)$/.test(words[0] ?? '');
+      const assign = (values: string[], env: typeof named) => {
+        for (const word of values) {
+          const [, key, value] = /^(\w+)=(.*)$/s.exec(word) ?? [];
+          if (!key || value === undefined) continue;
+          if (conditional) env.delete(key);
+          else env.set(key, expand(value, new Map([...named, ...env])));
         }
-      } else if (
-        /^(?:bash|sh|dash|zsh)$/.test(name) &&
-        /^-l?c$/.test(option ?? '') &&
-        script
-      ) {
-        const inner = readings(script, cwd);
+      };
+      // Prefix assignments reach a child process, but the shell expands arguments first.
+      if (!tool || name === 'export') {
+        if (!local) assign(tool ? args : words, named);
+      } else if (name === 'unset') {
+        if (!local) for (const key of args) named.delete(key);
+      } else if (name === 'cd' || name === 'pushd' || name === 'popd') {
+        // Pipeline and background jobs cannot change the parent directory.
+        if (!local) {
+          const operands = option === '--' ? args.slice(1) : args;
+          const before = cwd;
+          cwd =
+            conditional || start !== 0 || (name !== 'cd' && shell !== 'bash')
+              ? undefined
+              : changeDirectory(name, operands.flatMap(filled));
+          // A failed change also leaves the stack and OLDPWD different from a successful one.
+          if (!cwd || !knownDirectory(cwd)) {
+            cwd = undefined;
+            stack = [];
+          }
+          if (before && cwd) named.set('OLDPWD', [before]);
+          else named.delete('OLDPWD');
+          if (cwd) named.set('PWD', [cwd]);
+          else named.delete('PWD');
+        }
+      } else if (childShell && /^-l?c$/.test(option ?? '') && script) {
+        const argument = raw[start + 2] ?? '';
+        let innerScript = script;
+        if (script.includes('$') && !/^'[^']*'$/.test(argument)) {
+          if (!/^"[^"\\]*"$/.test(argument)) return undefined;
+          const expanded = filled(script);
+          if (
+            expanded.length !== 1 ||
+            !expanded[0] ||
+            expanded[0].includes('$')
+          )
+            return undefined;
+          innerScript = expanded[0];
+        }
+        const env = new Map([['HOME', named.get('HOME') ?? ['$HOME']]]);
+        assign(words.slice(0, start), env);
+        const inner = readings(innerScript, cwd, knownDirectory, env, name);
         if (!inner) return undefined;
         found.push(...inner);
       } else if (
@@ -1720,14 +1783,15 @@ function readings(
         });
     }
     if (token === '(') {
-      parents.push({ cwd, named });
+      parents.push({ cwd, named, stack });
       named = new Map(named);
+      stack = [...stack];
     } else if (token === ')') {
       const parent = parents.pop();
       if (!parent) return undefined;
-      ({ cwd, named } = parent);
+      ({ cwd, named, stack } = parent);
     }
-    words = [];
+    raw = [];
     previous = token;
   }
   return parents.length ? undefined : found;
@@ -1791,7 +1855,17 @@ function shellLoads(
   const invoked = new Set<string>();
   let unconfirmed = false;
   for (const { command, cwd, output, incomplete, failed } of steps) {
-    const parsed = readings(command, cwd);
+    const parsed = readings(
+      command,
+      cwd,
+      (dir) =>
+        dir === cwd ||
+        dir === '/' ||
+        cwd.startsWith(dir + '/') ||
+        files.some(({ paths }) =>
+          paths.some((path) => path.startsWith(dir + '/'))
+        )
+    );
     const sources = (parsed ?? []).map(({ tool, words, filter, scoped }) => {
       const matches = ({ word, at }: (typeof words)[number], path: string) =>
         path === at ||
@@ -1815,7 +1889,20 @@ function shellLoads(
       };
     });
     const read = [...new Set(sources.flatMap(({ hit }) => hit))];
-    const external = sources.some(({ other }) => other);
+    // A complete file can run into the next command's output without a newline.
+    const whole = files.filter(
+      (file) =>
+        file.main &&
+        file.body.trim() &&
+        output.includes(file.text) &&
+        !command.includes(file.text)
+    );
+    // A body outside the inferred paths makes shared lines unsafe to attribute.
+    const external =
+      sources.some(({ other }) => other) ||
+      whole.some((file) => !read.includes(file));
+    if (external && whole.some((file) => file.name === target))
+      unconfirmed = true;
     const visible = lines(output);
     const candidates = visible.flatMap((line) => [line, unnumbered(line)]);
     for (const file of read) {
@@ -1825,18 +1912,19 @@ function shellLoads(
       );
       const delivered =
         !external &&
-        candidates.some(
-          (line) =>
-            !command.includes(line) &&
-            !file.metadata.includes(line) &&
-            showsText(line, file.body) &&
-            (!mixed ||
-              !files.some(
-                (other) =>
-                  (other.name !== file.name || !other.eligible) &&
-                  other.text.includes(line)
-              ))
-        );
+        (whole.includes(file) ||
+          candidates.some(
+            (line) =>
+              !command.includes(line) &&
+              !file.metadata.includes(line) &&
+              showsText(line, file.body) &&
+              (!mixed ||
+                !files.some(
+                  (other) =>
+                    (other.name !== file.name || !other.eligible) &&
+                    other.text.includes(line)
+                ))
+          ));
       if (delivered) invoked.add(file.name);
       else if (
         file.name === target &&
