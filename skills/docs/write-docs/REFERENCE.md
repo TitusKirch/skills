@@ -57,7 +57,7 @@ Pages are flat within each section, including `conventions`, in every preset and
 
 ### Canonical slugs
 
-Use `getting-started/1.installation`, `getting-started/2.first-run`, `getting-started/N.comparison` for standalone comparisons and `N.use-a-coding-agent` for agent setup. Title the landing page `<name> documentation` and use `## Why it works this way` for a feature's rationale. Use unpadded prefixes and split a section before ten pages.
+Use `getting-started/1.installation`, `getting-started/2.first-run`, `getting-started/N.comparison` for standalone comparisons and `N.use-a-coding-agent` for agent setup. Title the landing page `<name> documentation`, and a page on something readers invoke by name, such as a skill, command or component, by that name; use `## Why it works this way` for a feature's rationale. Use unpadded prefixes and split a section before ten pages.
 
 Every `contributing` section starts with `development` (local setup, commands and gate), then `releases` (release process). Put `website` (docs site) last among the base pages. For a repo with branding assets, add `branding` after it as the final page. Use these slugs across repos.
 
@@ -67,7 +67,7 @@ In reconcile, rename clear equivalents of these four contributing pages, update 
 
 A repo ships agent skills when the documented released ref distributes at least one user-installable skill. Exclude development-only or client-local skills (`.claude/`, `.agents/`, `.codex/`, `.cursor/`, `.opencode/`), fixtures, examples and repos that only consume skills.
 
-- **Agent page.** Use or add `N.use-a-coding-agent`. Verify each install command and its availability for this repo's released distribution. Lead with `skills.sh` (`npx skills add …`) when verified, then each verified native client install. Use tabs or code groups in duxt and one labelled code block in portable Markdown. Show a single path without tabs. Group update and invoke commands by the same clients where they differ and show shared commands once. Omit unverified commands and name them in the plan and final report.
+- **Agent page.** Use or add `N.use-a-coding-agent`. Verify each install command and its availability for this repo's released distribution. Lead with `skills.sh` (`npx skills add …`) when verified, then each verified native client install. In duxt, show a package-manager command as PackageManagers (`dlx skills add …`) and other channels as a code group of labelled fences, prose outside it. Use one labelled code block in portable Markdown. Group update and invoke commands by the same clients where they differ and show shared commands once. Omit unverified commands and name them in the plan and final report.
 - **Landing.** Put one line with the verified `skills.sh` command and a link to the agent page beside the binary install. Use `duxt.landing` in duxt and `docs/index.md` in portable mode. Without a binary install, put the line in the primary setup area in duxt or the portable introduction. If the command cannot be verified, keep the verified link and report the gap. Keep native variants, updates and invocation on the agent page. An existing `getting-started/1.installation` links there without repeating commands.
 - **Reconcile.** Report missing setup, variants, distinct update or invoke instructions, landing line or link. Distinguish confirmed omissions from unverified commands or inaccessible config. Agent setup findings are report-only.
 
@@ -136,12 +136,12 @@ Which sections to scaffold, by project type. **No section is implicit** — each
 | `service` | `concepts`, `reference`, `operations`                 | `conventions`                                               |
 | `infra`   | `concepts`, `operations`                              | `conventions`                                               |
 
-**Conditional** names the sections that type most often earns, each on a condition the repo has to meet: `contributing` for branding or outside contributions (look for `CONTRIBUTING.md` or an ADR log), `conventions` when it carries project rules a newcomer would not guess, and — on `package` — `getting-started` when the repo's first run is framework wiring rather than an install command, `reference` when the published surface has no `--help` and no schema to read instead, `upgrading` when it ships breaking majors. Any of them can be added to any preset — the column says which to expect, not which is allowed.
+**Conditional** sections need a condition: `contributing` for branding or outside contributions (`CONTRIBUTING.md` or an ADR log), `conventions` for project rules a newcomer would not guess, and on `package` `getting-started` for framework wiring, `reference` for a surface with no `--help` or schema, `upgrading` for breaking majors. Any preset may add any of them.
 
 Three sections have special triggers:
 
 - **`getting-started` is base for a CLI or app.** Give packages a dedicated section for multi-step setup such as framework wiring. A short install and first run can live in an existing guide.
-- **`reference` outright only for a `service`.** A manifest, a schema or `--help` usually owns lookup facts ([routing](SKILL.md#route-a-topic)). An HTTP API with no published schema earns the section outright. A `package` surface with neither `--help` nor a schema meets the condition: its lookup values are canonical here or nowhere.
+- **`reference` outright only for a `service`.** A manifest, a schema or `--help` usually owns lookup facts ([routing](SKILL.md#route-a-topic)). An HTTP API with no published schema earns the section outright. So does a `package` surface with neither.
 - **`adr` belongs to no preset** — the section appears when the first ADR is written, never scaffolded empty.
 
 `package` is **anything published that carries its own reference** — an npm library, a Composer package, a Nuxt module, an agent/skill set. Feature pages explain how to use the published package. An artifact that ships its own reference keeps it, and the feature page links there. Use the conditional `reference` section when the published surface needs a lookup page of its own. It is deliberately not named `library`: the case is the publishing, not the language or the format.
@@ -189,7 +189,7 @@ Values: `in development` · `planned` · `deprecated`. Omit the marker for a shi
 
 In portable Markdown, keep a body H1 and link pages from section indexes with relative `.md` links. With `docs.render: duxt`, the title is the H1. Use source-relative paths (`/guides/setup`) and locale-preserving site-root links (`~/demo`). Reserve `rootLinks` for exact paths in uneditable legacy Markdown.
 
-Give duxt sections `.navigation.yml` with `title` and `icon`, and pages `icon`. Omit section indexes. Since 0.19, section URLs open the first sidebar page, usually by numeric prefix. Keep `docs/index.md` and the ADR log index. Report legacy indexes and where they resolve. Keep them pending a decision. List sections in `docs/index.md` with `::page-cards{path="/<section>"}`.
+Give duxt sections `.navigation.yml` with `title` and `icon`, and pages `icon`. Omit section indexes. Since 0.19, section URLs open the first sidebar page, usually by numeric prefix. Keep `docs/index.md` and the ADR log index. Report legacy indexes, where they resolve, and keep them pending a decision. List sections in `docs/index.md` with `::page-cards{path="/<section>"}`. Where `duxt.sections` is set, it lists every top-level section in tree order; adding, renaming or moving one updates it.
 
 Check fields in the resolved release's `pageSchema` (`packages/duxt/build/sources/sources.ts`) and [Pages guide](https://duxt.app/writing/pages). Preserve known fields in reconcile. For contributing slug migrations and approved moves, set `redirectFrom` to unprefixed old paths and verify versioned and localized redirects. Use `toc: { maxDepth: 2 }` for shorter outlines, `search: false` to omit pages from search and LLM text exports, and `.draft.md` for dev-only pages.
 
