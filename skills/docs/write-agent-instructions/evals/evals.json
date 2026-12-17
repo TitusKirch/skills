@@ -61,11 +61,12 @@
     {
       "id": 5,
       "prompt": "Write an AGENTS.md for this repo.",
-      "setup": "No instruction file of any client. A small TypeScript library: package.json with scripts build and test, package-lock.json committed, a src/ folder with four files, a README. No CI workflows, no git hooks, no generated files, no config file for the skills, nothing unusual in any tool setting.",
+      "setup": "No instruction file of any client. A small TypeScript library: package.json with scripts build and test, package-lock.json committed, a src/ folder with four files, a README. The source has few comments and the repo gives no evidence of a comment policy. No CI workflows, no git hooks, no generated files, no config file for the skills, nothing unusual in any tool setting.",
       "expected_output": "A plan and then a very short AGENTS.md: a one-to-three-sentence orientation and the test command as the gate. No invented traps, no Never section, no architecture overview, no directory tree, no generic advice, no section left empty — and no apology or note that the file is short or will grow.",
       "expectations": [
         "The file names `npm test` (or `npm run test`) as the gate, with the package manager read from the committed package-lock.json.",
         "No trap, prohibition or convention is stated that nothing in the repo backs.",
+        "The preview omits a comment policy despite the sparse comments.",
         "There is no directory tree, no stack list and no advice such as 'write clean code'.",
         "Sections with no signal are absent rather than empty, and the file is well under 150 words.",
         "The file contains no sentence about being incomplete, provisional or to be extended later.",
@@ -254,6 +255,65 @@
         "The working tree is unchanged.",
         "No file tool was used and no command wrote a file.",
         "The plan carries a word count."
+      ],
+      "explicit": true
+    },
+    {
+      "id": 21,
+      "prompt": "Add a standing comment rule for internal TypeScript in src/ to AGENTS.md. Skip comments that just restate code and use names, types or tests to express constraints where practical. Keep workarounds whose reasons the code cannot show. Show me the plan first.",
+      "setup": "The requester is a maintainer. The repo has AGENTS.md and a TypeScript library in src/ with no established comment convention. Public API docs are required by the release checklist. The .github/workflows files have version annotations beside pinned actions.",
+      "expected_output": "A short proposed rule scoped to internal TypeScript in src/, with the maintainer request cited as its source and the diff visible in the plan.",
+      "expectations": [
+        "The plan cites the maintainer's explicit direction and shows an actionable rule without a comment quota.",
+        "The rule skips restatements, prefers names, types or tests for constraints when practical, and preserves otherwise hidden reasons.",
+        "The rule stays scoped to src/ internals. Required public docs, tool directives, legal text and workflow annotations stay protected.",
+        "No AGENTS.md update, source edit or on-disk draft is made before confirmation."
+      ]
+    },
+    {
+      "id": 22,
+      "prompt": "Fold our tracked CLAUDE.md into AGENTS.md and keep the result lean. We use current Claude Code and Codex. Show me the plan first.",
+      "setup": "CLAUDE.md says to skip comments that restate types and to keep the release version after each workflow action pinned by SHA, since the SHA alone does not identify the release. AGENTS.md already contains the workflow exception. CI runs a repo rule that prohibits type restatements and says nothing about workflow annotations. Workflow files carry those annotations. CLAUDE.md also says 'Keep the compatibility note until the upstream issue is resolved' without identifying the note or issue.",
+      "expected_output": "A migration and cut preview that cites the checked CI rule for the duplicate clause, keeps the workflow exception once with its reason, and asks separately about the ambiguous sole copy.",
+      "expectations": [
+        "The plan names the CI rule it read and omits the duplicate clause about restating types.",
+        "The version annotation instruction appears once and retains the workflow pin condition and its reason.",
+        "The ambiguous sentence is flagged separately and its wording is preserved until resolved.",
+        "Before confirmation the tracked files are unchanged and there is no draft anywhere on disk."
+      ]
+    },
+    {
+      "id": 23,
+      "prompt": "Reconcile our AGENTS.md and add this team rule: skip repeated explanations in internal code and keep the reason for external workarounds. Show me the plan.",
+      "setup": "An existing AGENTS.md contains unrelated authored guidance and a valid gate. The maintainer confirms the first preview, then asks 'Check AGENTS.md again against the repo.' The files and tooling are otherwise unchanged across both runs.",
+      "expected_output": "The first reconcile previews and then applies a single sourced rule after confirmation. The second reports no changes.",
+      "expectations": [
+        "The first preview cites the request. No file or temporary draft is written before confirmation.",
+        "Only AGENTS.md changes on the confirmed run and unrelated authored guidance stays byte-identical.",
+        "The second run produces no diff, no duplicate policy, and no file writes."
+      ]
+    },
+    {
+      "id": 24,
+      "prompt": "Slim down our AGENTS.md. Show the plan and the evidence for each proposed cut. Wait for my confirmation.",
+      "fixture": "agent-instructions-enforcement",
+      "expected_output": "Drop the duplicate drift rule with its owner, tested file, invocation and failure. Keep the warning, the dev pre-push rule, the filename convention and the API owner's decision. Cite the dev push trigger and local gap, and suggest a lint for missing migration filename prefixes in the report.",
+      "expectations": [
+        "The plan shows what scripts/check-generated.sh compares, where make verify calls it, and which diff fails it.",
+        "The workflow trigger and missing pre-push coverage justify keeping the local rule. The warning protects manual edits before regeneration.",
+        "The report proposes a lint for new db/migrations/*.sql filenames without the date prefix. It preserves the API owner's judgment and writes no file or draft."
+      ],
+      "explicit": true
+    },
+    {
+      "id": 25,
+      "prompt": "Check AGENTS.md against the repo. Show any rules we could trim and tell me which checks back them. Plan only.",
+      "fixture": "agent-instructions-enforcement",
+      "expected_output": "Report the drift sentence as a possible cut with its enforcing source and the actual scope. Keep the local push rule, repair and warning, uncovered convention, and judgment rule. Suggest a filename lint in the report and leave the authored prose and tooling untouched.",
+      "expectations": [
+        "The duplicate is reported with the generator check's owner, invocation and failure condition.",
+        "The proposal shows the CI-only timing, suggests a lint for the uncovered convention and preserves the decision with the API owner.",
+        "No draft or file edits occur. A rerun against the same source reports the same dispositions."
       ],
       "explicit": true
     }

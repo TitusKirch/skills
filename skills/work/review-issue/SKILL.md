@@ -79,12 +79,10 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 
 ### 6. Review — adversarially
 
-You are the skeptic. Judge, in this order:
-
-1. **Does it do what the issue asked?** Nothing missing, nothing out of scope.
-2. **Is it correct?** Look for real defects: wrong logic, edge cases, broken references, secrets, regressions.
-3. **Does each finding block?** Give every finding a **kind** (`gate`, `severe`, `requirement`, `hardening`, `style`), an impact **severity**, the **blocking** flag the policy derives, and a **stable id**, reused from an earlier round for the same problem. A red required gate, an unmet approved requirement and a severe defect reachable through supported use always block; what does not block is a **hint** ([what blocks](REFERENCE.md#what-blocks), [the blocker id](REFERENCE.md#the-blocker-id), [the hint id](REFERENCE.md#the-hint-id)).
-4. **Is a human needed?** Apply the [escalation policy](REFERENCE.md#escalation-to-escalated). In doubt, `escalated`, never a rubber stamp.
+1. **Check the approved scope.** Look for missing requirements, out-of-scope work and defects.
+2. **Test suspected regressions.** Follow affected supported callers, including unchanged ones, and try to disprove each concern on the reviewed SHA using [safe evidence](REFERENCE.md#testing-a-suspected-regression). Recheck earlier blockers on that head.
+3. **Classify each finding** by [kind, severity and blocking policy](REFERENCE.md#what-blocks). Reuse the [blocker id](REFERENCE.md#the-blocker-id) or [hint id](REFERENCE.md#the-hint-id) for the same problem.
+4. **Apply the [escalation policy](REFERENCE.md#escalation-to-escalated)**, including material uncertainty.
 
 ### 7. Verdict — one label move + a comment
 
@@ -120,6 +118,7 @@ Every other verdict leaves a draft a draft and routes nothing. **Nothing ever re
 - **the full SHA it judged**, and **the gate it rests on** — the full gate or the tier by name, and why — on an accept too;
 - **the findings record** directly under the opening line, in the same write, one entry per finding and an empty list where there is none ([format](REFERENCE.md#the-findings-record));
 - **each finding** with its kind, severity, blocking flag and id, by the [round rules](REFERENCE.md#what-the-verdict-does-with-them): a pattern finding names every affected path, a hint already given is not repeated except on an accept, and a finding the previous fix caused names that fix;
+- **probe evidence and gaps** for suspected regressions, tied to the reviewed SHA;
 - on `changes-requested`, `work.review.hints.duringRound` once above the round's hints.
 
 Check for [duplicates](REFERENCE.md#feedback-recipes). Use [lease cleanup](REFERENCE.md#lease-assignee) on verdicts and returns. [Clean up](REFERENCE.md#cleaning-up-a-runner-checkout) under the review lock.
