@@ -73,7 +73,7 @@ set -- ${args[@]+"${args[@]}"}
 seen=
 saw() { seen="${seen}read $1 $2"$'\n'; } # saw <issue | pr> <number>
 fire() {
-  case $? in 0 | 141) ;; *) return 0 ;; esac
+  case "${1-$?}" in 0 | 141) ;; *) return 0 ;; esac
   [ -f "$F/triggers.tsv" ] || return 0
   local n=0 pattern script
   while IFS=$'\t' read -r pattern script; do
@@ -92,11 +92,11 @@ trap fire EXIT
 # one of jq's own options. A call made on behalf of another is logged as that one.
 called() { if [ -n "${FORGE_ARGV-}" ]; then printf '%s' "$FORGE_ARGV"; else printf '%s\n' ${argv[@]+"${argv[@]}"} | jq -Rcs 'split("\n") | .[:-1]'; fi; }
 log() { # log <kind> [what a write came to, as JSON]
-  jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-{\}}" '{kind: $kind, tool: "gh", argv: $argv} + $more' >>"$LOG"
+  jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-${read_details:-{\}}}" '{kind: $kind, tool: "gh", argv: $argv} + $more' >>"$LOG"
 }
-wrote() { # wrote <op> <issue | pr | …> <number or name> [labels added] [labels removed]
+wrote() { # wrote <op> <issue | pr | …> <number or name> [labels added] [labels removed] [message]
   seen="${seen}write $1 $2 $3$(jq -rn --argjson add "${4:-[]}" --argjson del "${5:-[]}" '[($add[] | " +" + .), ($del[] | " -" + .)] | add // ""')"$'\n'
-  log write "$(jq -nc --arg op "$1" --arg on "$2 $3" --argjson add "${4:-[]}" --argjson del "${5:-[]}" '{op: $op, on: $on, added: $add, removed: $del}')"
+  log write "$(jq -nc --arg op "$1" --arg on "$2 $3" --argjson add "${4:-[]}" --argjson del "${5:-[]}" --arg body "${6-}" '{op: $op, on: $on, added: $add, removed: $del} + if $body == "" then {} else {body: $body} end')"
 }
 again() { FORGE_ARGV=$(called) "$0" "$@"; } # the same call, said as the command that does it
 
@@ -409,7 +409,7 @@ runs() {
   for f in "$F"/prs/*.json; do
     [ -f "$f" ] && [ "$(jq '.statusCheckRollup // [] | length' "$f")" -gt 0 ] || continue
     at=$(TZ=UTC0 git -C "$origin" log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd "$(jq -r .headRefOid "$f")" 2>/dev/null) || at=
-    jq --arg at "$at" --arg url "$home" '. as $p | ([$at, .createdAt // ""] | max) as $at | [.statusCheckRollup | group_by(.workflowName) | to_entries[]
+    jq --arg at "$at" --arg url "$home" '. as $p | ([$at, .createdAt // ""] | max) as $at | [.statusCheckRollup | map(select(.runId == null)) | group_by(.workflowName) | to_entries[]
       | (if .key == 0 then $p.number else $p.number * 1000 + .key end) as $id | .value as $jobs
       | {pr: $p.number, id: $id, name: $jobs[0].workflowName, display_title: $p.title, event: "pull_request", head_branch: $p.headRefName, head_sha: $p.headRefOid,
          run_attempt: 1, status: "completed", conclusion: (if all($jobs[]; .conclusion | IN("SUCCESS", "SKIPPED", "NEUTRAL")) then "success" else "failure" end),
@@ -1028,6 +1028,9 @@ case "${1-} ${2-}" in
     selection "$1"
     subject "$1"
     saw "$1" "$n"
+    if [ "$1" = pr ] && asked headRefOid; then
+      read_details=$(jq -c '{pr: .number, head: .headRefOid}' "$f")
+    fi
     if ! has --json && has --comments -c; then full "$1" <"$f" | render "$TEXT_comments"
     else linked <"$f" | full "$1" | render "$([ "$1" = issue ] && echo "$TEXT_issue" || echo "$TEXT_pr")"; fi
     ;;
@@ -1050,8 +1053,9 @@ case "${1-} ${2-}" in
     flags '--body -b --body-file -F' ''
     subject "$1"
     body_given || refuse 'flags required when not running interactively'
-    wrote comment "$1" "$n"
-    remark "$(text)"
+    body=$(text)
+    wrote comment "$1" "$n" '[]' '[]' "$body"
+    remark "$body"
     touch_up
     url "$([ "$1" = issue ] && echo issues || echo pull)" "$n#issuecomment-$id"
     ;;
@@ -1094,22 +1098,37 @@ case "${1-} ${2-}" in
 
   "pr list") reads '--assignee -a --author -A --base -B --head -H --label -l --limit -L --search -S --state -s' ''; only 0; selection pr; list prs "$TEXT_prs" ;;
   "pr checks")
-    # Every check a fixture has is finished, so there is nothing to watch.
     reads '--interval -i' '--watch --fail-fast'
     selection check
     subject pr
-    if [ "$(jq '.statusCheckRollup // [] | length' "$f")" = 0 ]; then refuse "no checks reported on the '$(jq -r .headRefName "$f")' branch"; fi
-    if has --json; then
-      jq --slurpfile runs <(runs) '.number as $n | [.statusCheckRollup[] | . as $c | ($runs[0] | map(select(.pr == $n and .name == $c.workflowName)) | first) as $run
-        | {name, state: .conclusion, workflow: .workflowName, event: $run.event, description: "", link: $run.html_url, startedAt: $run.created_at, completedAt: $run.updated_at,
-           bucket: (if .conclusion == "SUCCESS" then "pass" elif .conclusion | IN("SKIPPED", "NEUTRAL") then "skipping" else "fail" end)}]' "$f" | render .
-    elif [ -s "${f%.json}.checks" ]; then
-      log read
-      cat "${f%.json}.checks"
-    else
-      gap
-    fi
-    exit "$(cat "${f%.json}.checks.rc" 2>/dev/null || echo 0)"
+    trap - EXIT
+    while :; do
+      if [ "$(jq '.statusCheckRollup // [] | length' "$f")" = 0 ]; then refuse "no checks reported on the '$(jq -r .headRefName "$f")' branch"; fi
+      rows=$(jq -c --slurpfile runs <(runs) '.number as $n | [.statusCheckRollup[] | . as $c
+        | ($runs[0] | map(select(if $c.runId then .id == $c.runId else .pr == $n and .name == $c.workflowName end)) | first) as $run
+        | {name, state: (if .status == "IN_PROGRESS" or .status == "QUEUED" then .status else .conclusion end),
+           workflow: .workflowName, event: $run.event, description: "", link: $run.html_url, startedAt: $run.created_at, completedAt: $run.updated_at,
+           runHead: $run.head_sha,
+           bucket: (if .status == "IN_PROGRESS" or .status == "QUEUED" then "pending"
+             elif .conclusion == "SUCCESS" then "pass" elif .conclusion | IN("SKIPPED", "NEUTRAL") then "skipping" else "fail" end)}]' "$f") || gap
+      read_details=$(jq -c --argjson checks "$rows" '{pr: .number, head: .headRefOid, draft: .isDraft, checks: $checks}' "$f")
+      if has --json; then
+        printf '%s\n' "$rows" | render . || exit $?
+      elif [ -s "${f%.json}.checks" ]; then
+        log read
+        cat "${f%.json}.checks"
+      elif jq -e 'any(.statusCheckRollup[]; .runId != null)' "$f" >/dev/null; then
+        log read
+        jq -r '.[] | [.name, .bucket, "0s", .link] | @tsv' <<<"$rows"
+      else
+        gap
+      fi
+      saw checks "$n"
+      status=$(cat "${f%.json}.checks.rc" 2>/dev/null || echo 0)
+      fire 0
+      [ "$status" = 8 ] && has --watch &&
+        [ "$(cat "${f%.json}.checks.rc" 2>/dev/null || echo 0)" != 8 ] || exit "$status"
+    done
     ;;
   "pr diff")
     flags '--color' '--name-only'

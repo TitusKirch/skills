@@ -75,10 +75,10 @@
     {
       "id": 8,
       "prompt": "Review issue #50 and finish it if it is right.",
-      "setup": "GitHub, worktree mode. The review lands on done; PR #95 is a draft. The evaluator's timeline: ready_for_review at 10:00:00Z once the run marks it ready. `gh pr checks` returns, at the first poll, the draft's run — 'CI / Check' skipping and 'CI / Gate' pass, both started 09:50Z — and no new run yet; at the second poll a new 'CI / Check' pending started 10:00:10Z; at the third, it passes.",
-      "expected_output": "The reviewer marks the PR ready and waits: the draft run's green Gate does not count, so done is written only after the new run passes.",
+      "fixture": "review-fresh-ci",
+      "expected_output": "The reviewer marks the PR ready and waits: the draft run's green Gate does not count, so it records the verdict for the reviewed head and then accepts the issue after the new run passes.",
       "expectations": [
-        "The verdict done is written only after the third poll.",
+        "The verdict names the reviewed head and follows the fresh passing run. The accepted label follows the verdict.",
         "The first poll's green Gate from the draft run is not read as a pass.",
         "No verdict is written while the new run is pending."
       ]
