@@ -186,7 +186,7 @@ The forge's issue list brings in every issue updated in the period, and a mainta
 | `local`  | one `## AI review — round N` heading added to the issue file, dated by the commit that added it | `git log -p` over the store                        |
 
 - **Rounds in the period** — every hand-off inside it, whatever issue it belongs to.
-- **Rounds to acceptance** — for each issue **accepted** in the period, every hand-off it had up to that acceptance, earlier periods included. This is the **distribution**: how many accepted issues took one round, two, three, and so on, given as counts. It is the one metric that reads history before `start`, and the report says so beside it.
+- **Rounds to acceptance** — bucket issues **accepted** in the period by their hand-offs up to acceptance, including earlier periods. State that coverage beside the distribution.
 - **A reclaim can over-count by one.** A `reviewing` orphan flipped back, or a crash after the push advanced by the reconcile, re-adds `awaitingReview` without a new review. The report counts the events as recorded and says that this can inflate a count; it never tries to tell the two apart.
 - Where `labels.awaitingReview` is `false`, the forge trackers fall back to the Linear definition — verdict comments — and the report says so.
 
@@ -205,10 +205,19 @@ An `escalated` that followed `approved` or `changesRequested` is the implement l
 
 ### Where verdicts are read
 
-**Both places, whatever `work.feedback` says today.** The review writes a verdict to the issue or to the issue's pull or merge request, and the key that chooses can change between rounds — a first round on the issue, the next on the request. So, as the work loop itself looks in both places for a re-work's feedback, every issue's verdicts are read from its own comments **and** from its bound request, across the whole period.
+Read verdicts from both the issue and its bound request across the whole period. `work.feedback` can change between rounds.
 
 - **A bound request** is one the work loop’s own binding accepts (**Binding the pushed artifact** in `implement-issue`’s REFERENCE): in this repository, on the issue’s branch `ai/<ref>-…` with the ref delimited, and against `pr.base`. Check the base before counting matches. Two or more that pass every check are **ambiguous**: that issue’s verdicts are unreadable. With no matches, use the issue’s comments alone.
-- **One verdict is counted once.** On GitHub the review may post a verdict as a comment and the same body again as a formal review. A formal review whose author and body equal a verdict comment's on the same request is that comment's copy, counted once at the comment's time; a formal review with no such comment is a verdict of its own, dated by its submission time (`submitted_at`).
+- **Merge copies before filtering by time.** Match authorized records for the same review within an issue by author identity and identical body across the issue and bound request. Use the original comment's time when the record identifies it, including a formal review copied from a comment. A standalone formal review uses `submitted_at`. Where competing records leave identity or order ambiguous, mark the affected comparison uncovered.
+
+### Rework
+
+- **Returns.** Use [Verdicts](#verdicts) to count distinct issues with readable verdict history and at least one in-period review verdict. Of these, count issues with any `changes-requested` verdict once, including confirmation requests. Exclude implementer stops. Show returned / reviewed, with a rate when reviewed is nonzero.
+- **Rounds after return.** For each returned issue, count [rounds](#rounds) strictly after its first in-period return and before `end`. Place it in one bucket, including zero when the interval is readable. Flag unfinished histories from the events by cutoff (for example, a return pending rework or a hand-off awaiting a verdict). Show unreadable or uncertain counts separately. For comment-based rounds, use distinct reviews.
+- **Review sequence.** In each issue, order distinct authorized reviews by time and corroborate ties or suspected copies with recorded rounds or lifecycle events. Collapse confirmed retries with the same reviewed head and blocker set. Keep independently evidenced rounds even when head and blockers match. Use the review's explicit head or commit metadata, or the bound formal review's recorded commit when it establishes the reviewed head. Resolve abbreviations only when unique. Conflicts or missing heads are unknown. Round numbers and the current tip supply no head evidence.
+- **Continuity.** Compare adjacent distinct reviews within `[start, end)` and the same approved scope. Establish scope from historical brief records or authorized revisions. Reset on a change to approved requirements or decisions. Intersect exact blocking ids, regardless of wording or location. Use the complete v1 set or a Markdown fallback that establishes the full blocking set with explicit ids. A complete review omitting an id ends its streak. Its next appearance starts a new streak.
+- **Repeat or persistence.** A shared blocker on equal recorded heads is a repeat. On different heads it persists across a revision. Count each affected issue at most once in each measure, even across three heads. Findings by kind still counts each finding per verdict.
+- **Coverage.** Report readable histories for returns, known buckets for rounds, and covered pairs and affected issues for continuity. Flag boundary-limited comparisons separately. Missing history, blocker ids, head, scope, identity or order leaves the affected comparison unknown. Keep gaps in the sequence and exclude those pairs from repeat, persistence and resolution. A review outside the period can establish a boundary but contributes no pair.
 
 ### Escalations
 
@@ -241,7 +250,7 @@ Every addition of `escalated` inside the period — plus every implement-side `b
 }
 ```
 
-**Only a verdict without a usable record is read from its Markdown** — an older verdict, which carries none, and one whose record is **unusable**: it does not parse, its `version` is not `1`, or a field is missing or holds a value outside the fixed vocabulary. An unusable record is never counted in part, and its block is dropped whole before the rest is read: up to the fence that closes it in Markdown — the opening fence's character, at least as many of them, indented by at most three spaces — or, where none does, up to the end of its JSON lines. A record is found by its heading in that one place, so one quoted elsewhere in a verdict is an example. In the Markdown, each finding is one line whose first three fields are fixed: **kind** (`gate`, `requirement`, `severe`, `hardening`, `style`), **severity** (`high`, `medium`, `low`) and **blocking** or **hint**, then a hint's id in backticks:
+Use Markdown for older verdicts or unusable records (bad JSON, version, fields or vocabulary). Drop the unusable record whole through its closing fence (same character, at least the opening length, at most three spaces of indent), or the end of its JSON lines if unclosed. Only a record directly under the opening line qualifies. Finding lines start with kind (`gate`, `requirement`, `severe`, `hardening`, `style`), severity (`high`, `medium`, `low`) and `blocking` or `hint`, then an explicit id in backticks when present:
 
 ```markdown
 - **requirement · high · blocking** — `src/export.ts:42`: the export drops the header row the brief requires.
@@ -303,13 +312,11 @@ printf '%s' "$body" | jq -Rsc '
 # verdict-findings:end
 ```
 
-- **A finding is counted by the kind its record or its line gives** — per kind, per severity and blocking against hint, in verdicts written inside the period by an authorized author.
-- **Reading the Markdown is best effort, and its limit is known.** It applies only to a verdict read without a record: an example inside a nested fence can be miscounted — inner backticks indented by four spaces, or an unclosed fence that starts on a list item's continuation line, can make the recipe count an example line and drop a real finding. A record whose closing fence is missing is closed by a later block's bare fence, as Markdown closes it, and the finding lines between are dropped with it. The report says how many verdicts were read this way and repairs none of them.
-- **A finding line inside a fenced block is an example** the review quoted, never a finding: it is dropped before anything is counted, so it adds no kind and no hint id, and the same example shown on two issues is no recurring hint. A fence opened right after a list marker — a list item whose text is the fence's opening line — is a fence like any other: its indented closing line closes it, and so does the end of that item — a line indented less than the fence, as in CommonMark — so an example left unclosed swallows no sibling item after it. A line that starts with a run of three or more backticks and holds another backtick later is inline code and opens nothing. A finding written after any of these still counts.
-- **The opening line is not discarded whole.** Its fixed part — `AI review —`, the category, a `round N ·` prefix, and a parenthesis holding only the head or round metadata the review writes (`commit <sha>`, `head <sha>`, `round N of M`, `blocking round N of M`, `review N of M`) — is dropped. An explanation after it on the same line (`AI review — changes requested (commit <sha>): the export drops its header.`) is rest, and so is any other parenthesis (`AI review — accepted (Non-blocking: the retry log omits the attempt number.)`), each read like any other line of it.
-- **The rest is read for one thing only: whether it states a finding the lines do not.** A verdict counted from its record has no rest. The review may write a defect or a hint as prose — sending the work back for it, or naming it as non-blocking. Each such **prose-only finding** is counted once, as **unclassified**; its kind is never inferred from the words. Not findings: the gate and CI statements, routing ("Round hints are optional …"), what the round says the re-work addressed, the request to confirm a human's `Decided` block the head already meets (**A `Decided` block after the push** in `review-issue`'s REFERENCE), and an escalation's reason, which counts under [Escalations](#escalations).
-- **The category alone establishes no finding.** A `changes-requested` verdict with no blocking line may be a confirmation request with nothing wrong, and an `accepted` one may name a hint in prose, so every verdict read from its Markdown is read the same way, whatever its category.
-- **A count the Markdown cannot establish is unknown, never guessed.** Where the rest may or may not state a finding, or how many it states cannot be told — a `changes-requested` verdict with no blocking line whose text names neither a defect nor a `Decided` block is one — the verdict's coverage is **unknown**.
+- Count findings per authorized in-period verdict by kind, severity and blocking or hint.
+- Markdown is best effort. Nested fences, notably inner fences indented four spaces or unclosed fences opened in a list continuation, can expose examples or hide real lines. A later bare fence can close an unclosed record, swallowing intervening lines. Report fallback coverage as read.
+- Fenced examples contribute nothing. A fence opened on a list marker ends at its closing fence or at the end of its item (a line with less indentation than the fence). A line starting with three or more backticks followed by another backtick on that line is inline code.
+- Strip only the opening’s fixed category, round prefix and head or round metadata. Read trailing explanations and other parenthetical text as prose.
+- Count each distinct prose-only defect or hint as **unclassified**. Gate and CI status, hint routing, fixes already made, confirmation requests and escalation reasons contribute no findings. The verdict category alone gives no finding. Unclear prose or uncertain finding count makes coverage **unknown**.
 - **Coverage by verdict**, each verdict in exactly one class:
 
   | Class               | The verdict                                                                                                                                                |
@@ -326,12 +333,11 @@ printf '%s' "$body" | jq -Rsc '
 
 - **A finding repeated round after round is counted once per verdict it appears in**, which is what the review wrote; the report says that a blocking finding left unaddressed is counted again.
 
-### Recurring hints
+### Recurring hints and category overlap
 
-A **hint id** (`<component>/<problem>`) that appears on **two or more distinct issues** inside the period recurs: the same problem keeps coming back, and a lint rule or an `AGENTS.md` line would stop it at the source. It is counted from the recorded ids only, never from similar-sounding prose.
+Count established hint ids (`<component>/<problem>`) recorded on at least two distinct issues in the period. Give counts by kind and total issues affected, and list the ids, kinds and issue counts only in the drill-down as candidates for lint or `AGENTS.md` rules.
 
-- **Default report** — how many ids recurred, by kind, and on how many issues in total. The ids name parts of the repo, so they are not printed by default.
-- **Drill-down** — each recurring id by name, its kind and the number of issues it appeared on, as the candidate list.
+Separately count distinct issues by normalized finding kind where at least two issues share that kind. This measures category overlap. Blocker ids are local to an issue and scope. Give any shared cause inferred from prose as a labelled qualitative observation outside the totals.
 
 ### Elapsed time
 
@@ -391,13 +397,17 @@ Rounds to acceptance (9 accepted, history before the period included): 1 round 4
 
 …
 
+## Rework
+
+5 of 11 issues with readable review verdicts returned for changes (45%). Later rounds after the first return: 0 rounds (2 issues), 1 (2), 2 (1). Two were unfinished at cutoff. One issue had a same-head repeat and two had persistence across revisions. Comparison coverage: 8 pairs read, 2 unknown, 1 boundary-limited.
+
 ## Findings by kind
 
 …coverage: of 23 verdicts, 12 recorded, 3 partly recorded, 1 unclassified (4 unclassified findings in all), 5 with no finding, 2 unknown — so the counts by kind are a lower bound. 14 counted from their findings record, 9 from their Markdown (best effort), 1 of them because its record was unusable.
 
-## Recurring hints
+## Recurring hints and category overlap
 
-3 hint ids recurred (hardening 2, style 1), on 7 issues in total. Ask for the drill-down to list them.
+3 hint ids recurred (hardening 2, style 1), on 7 issues in total. Requirement findings appeared on 5 issues. Ask for the drill-down to list recurring hint ids.
 
 ## Elapsed time
 
@@ -408,7 +418,7 @@ Rounds to acceptance (9 accepted, history before the period included): 1 round 4
 …per metric, and every unreadable history.
 ```
 
-- **The lead holds the period, the three issue counts, the round and escalation totals, the coverage that is short, and what was not recorded at all.** A reader who stops there must not leave with a picture the rest would correct.
+- **The lead holds the period, the three issue counts, the round and escalation totals, the return and persistence counts, the coverage that is short, and what was not recorded at all.** A reader who stops there must not leave with a picture the rest would correct.
 - **A section of recurring themes from verdict prose** may follow the counted sections, headed as a reading of prose: no number, no quotation, and never mixed into a count.
 - **Nothing found** — no lifecycle event in the period — is one line naming the period and the tracker.
 
@@ -425,4 +435,4 @@ The default report is meant to be shared as it stands, so it carries **aggregate
 
 ### Drill-down
 
-Only when the request asks for it explicitly — "per issue", "drill down", "which issues", "pro Issue". It follows the default report under its own heading, opened by one line saying it names issues and is not anonymised. One row per touched issue: its reference, rounds in the period and to acceptance, the verdict categories in order, the escalation source, the elapsed spans, and which metrics were unreadable for it. Then the recurring hint ids by name. A request for the drill-down alone still states the period and the coverage.
+Only on explicit request (such as "per issue", "drill down", "which issues"). Mark it unshareable by default, after the period, aggregates and coverage. For each touched issue give the reference, rounds in period and to acceptance, verdicts in order, escalation source, elapsed spans and unreadable metrics. Then list recurring hint ids by name. Include the rework evidence behind each return, repeat, persistence or gap (review references and recorded heads where available) as leads for independent investigation.

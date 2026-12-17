@@ -241,12 +241,12 @@ One test decides every comment, and it is applied by reading the comment **and**
 
 The qualifier _this codebase_ carries the weight. `// bitwise trick: x & (x - 1) clears the lowest set bit` is redundant in a codebase of bit-twiddling primitives and genuinely useful in a CRUD service. Judge against the code in front of you, never against a rule about comment length or style.
 
-Three verdicts, not two:
+Removal verdicts:
 
 | Verdict           | Meaning                                                 | Action                                  |
 | :---------------- | :------------------------------------------------------ | :-------------------------------------- |
 | **Redundant**     | the code states it, at least as clearly                 | list as a candidate, with the code line |
-| **Informative**   | it says something the code cannot                       | keep — and do **not** list it           |
+| **Informative**   | it says something the code cannot                       | keep out of the removal list            |
 | **Contradictory** | it disagrees with the code beneath it (drift, or a bug) | report separately, change nothing       |
 
 The third one is the reason this skill is not a linter. A stale comment is the most dangerous thing in the file — but the fix might be to correct the comment, or to correct the code, and only a human knows which. Deleting it makes the discrepancy disappear without resolving it.
@@ -308,7 +308,7 @@ A doc block earns its place the moment one tag says something the signature cann
 
 ## Protected — never a candidate
 
-Never listed, never proposed, never removed:
+Never candidates for removal. An explicit [internal constraint audit](SKILL.md#internal-constraint-audit) can report a protected internal constraint with evidence of a gap.
 
 | Kind                           | Examples                                                                                    |
 | :----------------------------- | :------------------------------------------------------------------------------------------ |
@@ -328,7 +328,7 @@ Never listed, never proposed, never removed:
 When two readings are available and one of them is "this is the only place that constraint is written down", that reading wins.
 
 > [!NOTE]
-> **Two kinds are neither protected nor default — they are never preselected.** A **public API doc comment** and a comment in a **language whose doc convention could not be confirmed** are judged like anything else and, when redundant, **listed** — but never preselected and never removed on the run's own authority. They are not in the table above because they are not "never listed": the whole point of the [never-preselected tier](#presentation) is _we judged, you decide_. Everything in the table is out of the run entirely.
+> A redundant **public API doc comment** or a comment in a **language whose doc convention could not be confirmed** belongs in the [never-preselected tier](#presentation). Each needs explicit consent for removal.
 
 ## Directives that only look like comments
 

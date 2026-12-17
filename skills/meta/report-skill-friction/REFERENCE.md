@@ -1,7 +1,5 @@
 # report-skill-friction — Reference
 
-Mechanics for the [`report-skill-friction`](SKILL.md) skill. It reads the conversation, the skill copies that ran and the open issues of a destination; it writes only what a human confirmed.
-
 ## Config
 
 **None of its own.** It reads the root `attended` — `false` makes the run report-only — and the root `language`, for the prose of its report. The language of a filed issue is `issue`'s to resolve.
@@ -84,14 +82,11 @@ Report the evidence or what could not be read.
 
 ## The proposal
 
-One proposal per skill: a **title** naming the skill and the improvement; **per finding** what happened in general terms, its impact and the proposed improvement; and its **relations** — what it depends on or relates to among this run's proposals, and its place in the order.
+Give the proposal a title naming the skill and improvement. Include dependencies, related proposals and their order.
 
-**Anonymised means the finding still reads as true with every project detail gone:**
+Remove project and organisation names, private paths, code, tracker IDs, branches, people and secrets from every field, including scenarios, expected results, relations and the final draft or diff. Withhold findings that cannot be generalised safely and explain why without quoting private details.
 
-- Not: "In `acme/shop`, `issue` asked whether PR #812 on `feat/cart` closes ABC-12."
-- But: "`issue` asked whether a pull request closes its issue, though the branch and the PR body both named it."
-
-A finding that cannot be told without such a detail is told more generally, or reported as **withheld** with the reason. A secret is never quoted, in the report either.
+Example. The branch and pull request already named the issue, but the skill still asked which issue to link. The extra question interrupted filing. A fixture with both references should produce a linked draft without prompting.
 
 ## The destination
 
