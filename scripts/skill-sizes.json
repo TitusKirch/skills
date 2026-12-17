@@ -1,5 +1,5 @@
 {
-  "total": 2086113,
+  "total": 2084489,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/update-deps": 25361,
@@ -20,8 +20,8 @@
   },
   "skills": {
     "repo/address-review": {
-      "skillMd": 15914,
-      "markdown": 40796
+      "skillMd": 14729,
+      "markdown": 39611
     },
     "repo/atomic-commit": {
       "skillMd": 13075,
@@ -80,8 +80,8 @@
       "markdown": 31959
     },
     "work/implement-issue": {
-      "skillMd": 19257,
-      "markdown": 217981
+      "skillMd": 18818,
+      "markdown": 217542
     },
     "work/implement-issue-queue": {
       "skillMd": 23804,
