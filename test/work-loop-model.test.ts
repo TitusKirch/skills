@@ -43,3 +43,25 @@ it('prints a counterexample when witnessed recovery ignores the lock owner', () 
   assert.match(result.stdout, /B acquires issue lock/);
   assert.match(result.stdout, /drain reaps lock for A\n +lock=free/);
 });
+
+it('prints a counterexample when a late stop erases the successor claim', () => {
+  const result = spawnSync(
+    process.execPath,
+    [checker, '--fault', 'erase-successor-claim'],
+    {
+      encoding: 'utf8',
+      env
+    }
+  );
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /Safety: failed.*successor claim/);
+  assert.match(
+    result.stdout,
+    /B records claim proof on heartbeat\n +lock=B, proof=B, tracker=implementing, claim=B, assigned=true/
+  );
+  assert.match(
+    result.stdout,
+    /A stops after losing ownership\n +lock=B, proof=B, tracker=approved, claim=none, assigned=false/
+  );
+});

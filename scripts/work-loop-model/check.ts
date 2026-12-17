@@ -1,5 +1,5 @@
 import { completion, hasLease, initial, nextStates, runs } from './model.ts';
-import type { Edge, State } from './model.ts';
+import type { Edge, Fault, State } from './model.ts';
 
 const maxStates = 150_000;
 const key = (state: State) => JSON.stringify(state);
@@ -17,6 +17,8 @@ function view(state: State): string {
     stamp,
     label,
     claim,
+    laterLifecycle,
+    assigned,
     confirmed,
     brief,
     approvedBrief,
@@ -31,7 +33,8 @@ function view(state: State): string {
   const known = failure === 'tracker read-back' ? 'unknown' : label;
   return (
     `lock=${lock ?? 'free'}${orphan ? ' (orphan)' : ''}, proof=${stamp ?? 'none'}, ` +
-    `tracker=${known}, claim=${claim ?? 'none'}, last confirmed=${confirmed}, ` +
+    `tracker=${known}, claim=${claim ?? 'none'}, assigned=${assigned}, ` +
+    `later lifecycle=${laterLifecycle}, last confirmed=${confirmed}, ` +
     `brief=${brief}/${approvedBrief}, ${status}`
   );
 }
@@ -53,6 +56,20 @@ function violation(before: State, edge: Edge): string | undefined {
   for (const run of runs) {
     if (before[run].work && !after[run].work)
       return `unpublished work of ${run} was discarded`;
+    if (
+      before.lock === run &&
+      (edge.kind === 'foreign' ||
+        (edge.kind === 'late' && before[run].phase === after[run].phase)) &&
+      (after.lock !== before.lock ||
+        after.orphan !== before.orphan ||
+        after.stamp !== before.stamp ||
+        after.claim !== before.claim ||
+        after.label !== before.label ||
+        after.laterLifecycle !== before.laterLifecycle ||
+        after.assigned !== before.assigned)
+    ) {
+      return `late work changed ${run}'s successor claim or lock`;
+    }
     if (
       before.lock === run &&
       after.lock !== run &&
@@ -151,7 +168,7 @@ function checkProgress(starts: Visit[]): boolean {
     if (visiting.has(id)) return false;
     visiting.add(id);
 
-    const steps = nextStates(state, false).filter(
+    const steps = nextStates(state).filter(
       ({ kind, action }) =>
         kind === 'recovery' ||
         kind === 'clock' ||
@@ -182,7 +199,7 @@ function checkProgress(starts: Visit[]): boolean {
   return true;
 }
 
-function check(brokenReap: boolean): number {
+function check(fault?: Fault): number {
   const root = { state: initial, parent: null, action: 'initial' };
   const queue: Visit[] = [root];
   const seen = new Set([key(initial)]);
@@ -204,13 +221,13 @@ function check(brokenReap: boolean): number {
       !state.failure &&
       state.label === 'implementing' &&
       state.oldLease &&
-      nextStates(state, false).every(
+      nextStates(state).every(
         ({ kind }) => kind === 'clear' || kind === 'human'
       )
     ) {
       orphan ??= visit;
     }
-    for (const edge of nextStates(state, brokenReap)) {
+    for (const edge of nextStates(state, fault)) {
       transitions += 1;
       coverage.set(edge.action, (coverage.get(edge.action) ?? 0) + 1);
       const next = { state: edge.next, parent: visit, action: edge.action };
@@ -260,13 +277,7 @@ function check(brokenReap: boolean): number {
     }
     console.log(`  ${action}: ${count}`);
   }
-  if (
-    !orphan ||
-    !successor ||
-    !failedReadback ||
-    !stalls.length ||
-    brokenReap
-  ) {
+  if (!orphan || !successor || !failedReadback || !stalls.length || fault) {
     console.error('Missing expected scenario');
     return 2;
   }
@@ -284,19 +295,20 @@ function check(brokenReap: boolean): number {
 }
 
 const args = process.argv.slice(2);
+const fault = args[1];
 if (
-  args.length === 0 ||
+  (args.length === 0 && fault === undefined) ||
   (args.length === 2 &&
     args[0] === '--fault' &&
-    args[1] === 'ignore-reap-owner')
+    (fault === 'ignore-reap-owner' || fault === 'erase-successor-claim'))
 ) {
   console.log(
     `Node ${process.versions.node}, one issue, two worker runs, state limit ${maxStates}`
   );
-  process.exitCode = check(args.length > 0);
+  process.exitCode = check(fault);
 } else {
   console.error(
-    'Usage: node scripts/work-loop-model/check.ts [--fault ignore-reap-owner]'
+    'Usage: node scripts/work-loop-model/check.ts [--fault ignore-reap-owner|erase-successor-claim]'
   );
   process.exitCode = 2;
 }
