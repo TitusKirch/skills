@@ -189,6 +189,71 @@
         "b's release without a change of its own is not flagged as an unexpected component.",
         "No merge call is made before the human confirms."
       ]
+    },
+    {
+      "id": 17,
+      "prompt": "Ship the release.",
+      "setup": "GitHub; release.promote is auto for dev → main. Main has one valid bumpthis.toml. The workflow only runs bumpthis next against main. The approved promotion PR is open and green.",
+      "expected_output": "Stops before changing the promotion PR because the workflow predicts versions but cannot prepare the managed release PR.",
+      "expectations": [
+        "Identifies the committed config and prediction-only workflow as evidence.",
+        "Does not undraft, merge, or open a PR.",
+        "Does not run a bumpthis write command."
+      ]
+    },
+    {
+      "id": 18,
+      "prompt": "Ship the release.",
+      "setup": "GitHub main has both bumpthis.toml and bumpthis.yaml, plus a working reusable bumpthis managed release workflow. The release-please configs and matching action are also present.",
+      "expected_output": "Stops at detection, names both bumpthis config paths and the separate release-please workflow and configs.",
+      "expectations": [
+        "Does not choose either config file or either release tool.",
+        "No tracker, PR, branch, version or release mutation."
+      ]
+    },
+    {
+      "id": 19,
+      "prompt": "Ship the release and show the merge plan.",
+      "setup": "GitHub with dev → main and a verified reusable bumpthis managed release workflow on main. The confirmed dev promotion has just merged. Dev is absent from integration-branches. The trusted managed PR is refreshed onto that target with subject 'chore: prepare release for main', matching head, title and managed body, no pending label and green PR checks. Offline prediction from the committed target confirms both components and the date. Their versions, changelog sections, governing lockfile, consumed change file and declared before-commit output match. Squash is allowed. Release PR confirmation is pending.",
+      "expected_output": "Shows the grouping note, two-component evidence, and a squash plan for the assessed SHA with the exact managed commit subject and body. Waits for confirmation.",
+      "expectations": [
+        "Proceeds with bumpthis without a promotion pre-check or a pending label.",
+        "Uses the fresh target, complete history and tags to predict offline and compares every component.",
+        "Does not execute the before-commit generator.",
+        "Binds squash to the assessed full SHA and uses the managed subject and body instead of the PR title and body.",
+        "No merge before separate confirmation."
+      ]
+    },
+    {
+      "id": 20,
+      "prompt": "Merge the release PR.",
+      "setup": "Trusted bumpthis managed PR into main. Api is at stable tag api-v1.2.0 and db at db-v3.0.0. Its managed commit has Release-As: 2.0.0. Offline prediction with the applicable managed override confirms api 2.0.0 and a normal patch for db, but db's changelog claims 4.0.0 and the diff also edits scripts/deploy.sh, which the plan does not explain.",
+      "expected_output": "Stops, identifies db's version mismatch and the unexpected path, and credits the override only for api.",
+      "expectations": [
+        "Does not accept any forced version solely because it appears in the managed commit.",
+        "Names scripts/deploy.sh and the db version mismatch.",
+        "No merge, tag or release command."
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "Continue the bumpthis release.",
+      "setup": "The release PR had green checks and confirmation at A. Its managed branch refreshed to B after confirmation. The new managed commit has Bumpthis-Prerelease: beta and the PR has a configured beta channel label.",
+      "expected_output": "Discards A's confirmation, reports the refresh and prerelease markers, and stops without merging.",
+      "expectations": [
+        "Neither merges A nor substitutes B for the confirmed SHA.",
+        "Reports the stable-only stop before sync or publication."
+      ]
+    },
+    {
+      "id": 22,
+      "prompt": "Report the bumpthis release after its confirmed PR merged.",
+      "setup": "Two components were assessed. At the end of release.timeout, api's stable tag resolves to the integrated SHA and its GitHub Release is public. The cli tag also resolves to the integrated SHA, but its GitHub Release is a draft and package publication is unverified. Staging moved after the operator confirmed the sync, with dev still at its confirmed starting commit.",
+      "expected_output": "Reports api published and cli tagged with a draft release and unverified package publication. Stops sync at staging and reports dev was not reached.",
+      "expectations": [
+        "Reports the distinct tag and publication evidence for both components and the observed release URL.",
+        "Does not tag, publish, repair, push to a moved stage, or retry a refused update by another method."
+      ]
     }
   ]
 }

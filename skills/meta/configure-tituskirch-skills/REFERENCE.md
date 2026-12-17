@@ -159,7 +159,7 @@ The catalogue's `version` is the newest `since` it lists. **Offer only what the 
 
 | Feature                       | Applicable only where                                                                                                                                      |
 | :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `release.promote`             | `release` detects a release tool it drives (release-please or release-me) and **its own resolved chain has an edge** (below)                               |
+| `release.promote`             | `release` detects release-please, release-me or bumpthis and **its resolved chain has an edge** (below)                                                    |
 | `mergeDeps.merge`             | a dependency bot opens requests                                                                                                                            |
 | `mergeDeps.zeroMinorIsMajor`  | `mergeDeps.merge` is `"grouped"` or `"all"` — the only ceilings that let a minor through, so the only ones where tiering it as a major changes what merges |
 | `maintainRepo.schedule`       | `maintainRepo` is not `false`                                                                                                                              |
