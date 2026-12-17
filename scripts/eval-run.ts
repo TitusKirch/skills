@@ -1252,8 +1252,6 @@ interface InstalledSkill {
 const instructionBody = (text: string) =>
   text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '');
 
-const unnumbered = (line: string) => line.replace(/^\d+[\t :]\s*/, '');
-
 /** What a run did and said, whichever client it ran in. */
 interface Transcript {
   /**
@@ -1429,8 +1427,7 @@ const claude: Client = {
         )
     );
     const files = target ? skillFiles(seen, target, 'claude') : [];
-    const byId = Map.groupBy(requests, (request) => request.id);
-    const results = new Map<string, Record<string, any> | null>();
+    const results = new Map<string, Record<string, any> | null | undefined>();
     const base = target
       ? `Base directory for this skill: ${dirname(target.path)}\n`
       : '';
@@ -1447,11 +1444,19 @@ const claude: Client = {
       uncertain ||= evidence.unconfirmed;
     };
     for (const event of events) {
-      if (event.type !== 'user') continue;
+      if (event.type !== 'assistant' && event.type !== 'user') continue;
       for (const part of event.message?.content ?? []) {
+        if (event.type === 'assistant') {
+          if (part.type === 'tool_use')
+            results.set(part.id, results.has(part.id) ? null : undefined);
+          continue;
+        }
         if (part.type === 'tool_result') {
           const id = part.tool_use_id;
-          results.set(id, results.has(id) ? null : part);
+          results.set(
+            id,
+            results.has(id) && results.get(id) === undefined ? part : null
+          );
         }
         if (
           base &&
@@ -1464,14 +1469,11 @@ const claude: Client = {
       }
     }
     const bash = [];
-    for (const request of allowed) {
+    for (const request of requests) {
       const result = results.get(request.id);
-      if (
-        result === null ||
-        typeof request.id !== 'string' ||
-        !request.id ||
-        byId.get(request.id)?.length !== 1
-      ) {
+      const denied = !allowed.includes(request);
+      if (denied && result === undefined) continue;
+      if (result === null || typeof request.id !== 'string' || !request.id) {
         uncertain = true;
         continue;
       }
@@ -1479,15 +1481,15 @@ const claude: Client = {
       const output = Array.isArray(result?.content)
         ? result.content.map((block) => block.text ?? '').join('\n')
         : String(result?.content ?? '');
-      if (request.name === 'Bash')
+      if (denied || result?.is_error) direct(output, false);
+      else if (request.name === 'Bash')
         bash.push({
           command,
           cwd: seen.cwd ?? '/',
           output,
-          incomplete: !result,
-          failed: result?.is_error === true
+          incomplete: !result
         });
-      else if (!result?.is_error) {
+      else {
         const path = resolve(
           seen.cwd ?? '/',
           String(request.input?.file_path ?? '')
@@ -1611,17 +1613,12 @@ find "$HOME/.codex/sessions" -type f -name '*.jsonl' 2>/dev/null | while IFS= re
 done
 exit $code`;
 
-/** A command that says where a file is, or which of its lines match: that is not reading it. */
-const LOOKS =
-  /^(?:(?:do|then|else|if|elif|while|until|time|command|env|xargs|!|\{|-\S+|\w+=\S*) )*(?:cd|true|false|echo|printf|ls|tree|stat|file|wc|test|\[\[?|fd|find(?!.* -exec(?:dir)? (?!\S*(?:grep|rg) ))|[ef]?grep|rg|git (?:.* )?grep)(?: |$)/s;
-
 interface ShellReading {
-  tool: string;
-  words: { word: string; at: string }[];
-  filter: boolean;
-  scoped?: boolean;
-  piped?: boolean;
+  paths: string[];
+  complete: boolean;
 }
+
+const reader = /^(cat|head|tail|sed|nl)$/;
 
 function shellTokens(script: string): string[] {
   return (
@@ -1631,11 +1628,7 @@ function shellTokens(script: string): string[] {
   );
 }
 
-/**
- * The words of every command in a script that may print a file, each as the path it stands for:
- * `~`, the script's own variables and loops filled in, and taken from the directory the script
- * is in by then. Unbalanced groups leave the scope of the reads unknown.
- */
+/** Resolve only supported file operands. An unknown scope cannot corroborate output. */
 function readings(
   script: string,
   cwd: string | undefined,
@@ -1692,16 +1685,16 @@ function readings(
   let previous = '';
   let operands: string[] = [];
   for (const token of shellTokens(script)) {
+    if (token === '&') return undefined;
     if (token.startsWith('#') || (token === '\n' && !raw.length)) continue;
     if (!/^(?:&&|\|\||[;&|()\n])$/.test(token)) {
       raw.push(token);
       continue;
     }
     const words = raw.map(unquoted);
-    const loop = words.indexOf('for');
-    const each = words[loop + 1] ?? '';
-    if (loop !== -1 && /^\w+$/.test(each) && words[loop + 2] === 'in')
-      named.set(each, words.slice(loop + 3).flatMap(filled));
+    const [first, each, keyword] = words;
+    if (first === 'for' && each && /^\w+$/.test(each) && keyword === 'in')
+      named.set(each, words.slice(3).flatMap(filled));
     else {
       const start = words.findIndex(
         (word) => !/^(?:do|then|else|done|fi|esac|command|\w+=.*)$/.test(word)
@@ -1718,7 +1711,7 @@ function readings(
       )
         return undefined;
       const [option, script] = args;
-      const local = previous === '|' || token === '|' || token === '&';
+      const local = previous === '|' || token === '|';
       const conditional =
         previous === '&&' ||
         previous === '||' ||
@@ -1737,7 +1730,6 @@ function readings(
       } else if (name === 'unset') {
         if (!local) for (const key of args) named.delete(key);
       } else if (name === 'cd' || name === 'pushd' || name === 'popd') {
-        // Pipeline and background jobs cannot change the parent directory.
         if (token === '|') return undefined;
         if (!local) {
           const operands = option === '--' ? args.slice(1) : args;
@@ -1746,7 +1738,6 @@ function readings(
             conditional || start !== 0 || (name !== 'cd' && shell !== 'bash')
               ? undefined
               : changeDirectory(name, operands.flatMap(filled));
-          // A failed change also leaves the stack and OLDPWD different from a successful one.
           if (!cwd || !knownDirectory(cwd)) {
             cwd = undefined;
             stack = [];
@@ -1775,31 +1766,42 @@ function readings(
         const inner = readings(innerScript, cwd, knownDirectory, env, name);
         if (!inner) return undefined;
         found.push(...inner);
-      } else if (token === '|' && (name === 'printf' || name === 'echo')) {
-        operands = (name === 'printf' ? args.slice(1) : args).flatMap(filled);
-      } else if (
-        /^(?:[ef]?grep|rg)$/.test(name) ||
-        (name === 'git' && args.includes('grep')) ||
-        (/^(?:echo|printf)$/.test(name) &&
-          args.some((arg) => /[$`]|\\(?:x|[0-7])/.test(arg)))
-      )
-        found.push({ tool: name, words: [], filter: false });
-      else if (tool && !LOOKS.test([name, ...args].join(' '))) {
+      } else if (name === 'printf' || name === 'echo') {
+        if (token === '|')
+          operands = (name === 'printf' ? args.slice(1) : args).flatMap(filled);
+        else if (args.some((arg) => /[$`]|\\(?:x|[0-7])/.test(arg)))
+          return undefined;
+      } else if (!/^(true|false|ls|tree|stat|file|wc|test|fd)$/.test(name)) {
+        const base = cwd;
+        if (!base) return undefined;
         const piped = previous === '|' && name === 'xargs';
-        found.push({
-          tool: name,
-          words: [...args.flatMap(filled), ...(piped ? operands : [])].map(
-            (word) => ({ word, at: cwd ? resolve(cwd, word) : word })
-          ),
-          piped,
-          scoped: parents.length > 0 || !cwd,
-          filter:
-            previous === '|' &&
-            /^(?:cat|head|tail|sed|nl|cut|sort|uniq)$/.test(name)
-        });
+        const values = args.filter((arg) => !arg.startsWith('-'));
+        const search = name === 'grep' && option === '-n' && script === '';
+        let paths: string[] = [];
+        if (piped && reader.test(values[0] ?? '')) paths = operands;
+        else if (search) paths = args.slice(2).flatMap(filled);
+        else if (name === 'python3' && option === '-c') {
+          const file =
+            /^print\(open\(['"]([^'"]+)['"]\)\.read\(\)(?:\[\d*:\d*\])?\)$/.exec(
+              script ?? ''
+            )?.[1];
+          if (file) paths = [file];
+        } else if (reader.test(name)) {
+          if (
+            name === 'sed' ||
+            (name === 'nl' && args.includes('-s')) ||
+            (name !== 'cat' && option === '-n')
+          )
+            values.shift();
+          paths = values.flatMap(filled);
+        }
+        if (paths.length || previous !== '|' || !reader.test(name))
+          found.push({
+            paths: paths.map((word) => resolve(base, word)),
+            complete: piped || search
+          });
       }
-      if (token !== '|' || (name !== 'printf' && name !== 'echo'))
-        operands = [];
+      if (token !== '|' || !/^(echo|printf)$/.test(name)) operands = [];
     }
     if (token === '(') {
       parents.push({ cwd, named, stack });
@@ -1871,26 +1873,18 @@ type SkillFile = ReturnType<typeof skillFiles>[number];
 /** A path can corroborate a read, but cannot attribute another skill's shared lines. */
 function instructionEvidence(output: string, files: SkillFile[], command = '') {
   const text = output.replaceAll('\r\n', '\n');
-  const plain = text.replaceAll(/^[ \t]*\d+\t/gm, '');
-  const blocks = [text, plain].map((value) => `\n${value.trim()}\n`);
-  const visible = lines(text).map(unnumbered);
+  // grep keeps indentation after the colon. nl can supply a space of its own.
+  const plain = text.replaceAll(/^[ \t]*\d+(?:\t|:)/gm, '');
+  const block = (value: string) => `\n${value.trim()}\n`;
+  const blocks = [text, plain, text.replaceAll(/^[ \t]*\d+: /gm, '')].map(
+    block
+  );
+  const visible = lines(plain);
   const whole = files.filter(
     ({ main, body }) =>
-      main &&
-      body.trim() &&
-      (text.includes(body.trim()) || plain.includes(body.trim()))
+      main && body.trim() && blocks.some((value) => value.includes(block(body)))
   );
 
-  const fragment = (file: SkillFile, accept: (line: string) => boolean) => {
-    const own = new Set(lines(file.body));
-    return visible.some(
-      (line) =>
-        /[a-z]/i.test(line) &&
-        !file.metadata.includes(line) &&
-        (own.has(line) || (line.length >= 40 && file.body.includes(line))) &&
-        accept(line)
-    );
-  };
   const confirms = (file: SkillFile, mixed: boolean, partial: boolean) => {
     const specific = (value: string) =>
       !files.some(
@@ -1899,28 +1893,42 @@ function instructionEvidence(output: string, files: SkillFile[], command = '') {
           other.text.includes(value)
       );
     const body = file.body.trim();
-    // Only the entire file can be identified without a boundary on its final line.
     if (
-      whole.includes(file) &&
+      (whole.includes(file) || output.includes(file.text)) &&
       !command.includes(body) &&
-      (output.includes(file.text) ||
-        blocks.some((block) => block.includes(`\n${body}\n`))) &&
       (!mixed || specific(body))
     )
       return true;
-    return (
-      partial &&
-      fragment(
-        file,
-        (line) =>
-          !command.includes(line) &&
-          (!(mixed || file.variant) || specific(line))
-      )
+    if (!partial) return false;
+    const own = new Set(lines(body));
+    return visible.some(
+      (line) =>
+        /\p{L}/u.test(line) &&
+        !file.metadata.includes(line) &&
+        (own.has(line) || (line.length >= 40 && body.includes(line))) &&
+        !command.includes(line) &&
+        (!(mixed || file.variant) || specific(line))
     );
   };
+  // A line behind an unknown prefix can rule out absence, never establish a load.
   const possible = (file: SkillFile) =>
-    whole.includes(file) || fragment(file, () => true);
-  return { whole, visible, confirms, possible };
+    whole.includes(file) ||
+    lines(file.body).some(
+      (line) =>
+        /\p{L}/u.test(line) &&
+        !file.metadata.includes(line) &&
+        text.includes(line) &&
+        !whole.some((other) => other.body.includes(line))
+    );
+  const identified = () =>
+    whole.some((file) =>
+      blocks.some((value) => block(file.text).endsWith(value))
+    ) ||
+    (visible.length &&
+      files.some((file) =>
+        visible.every((line) => file.metadata.includes(line))
+      ));
+  return { whole, visible, confirms, possible, identified };
 }
 
 function directLoad(
@@ -1930,7 +1938,7 @@ function directLoad(
   target?: string
 ) {
   const skill = files.find((file) => file.main && file.name === name);
-  const { whole, confirms } = instructionEvidence(output, files);
+  const { whole, confirms, possible } = instructionEvidence(output, files);
   const confirmed =
     !!skill &&
     whole.every((file) => file === skill) &&
@@ -1939,7 +1947,10 @@ function directLoad(
     confirmed,
     unconfirmed:
       !confirmed &&
-      (name === target || whole.some((file) => file.name === target))
+      (name === target ||
+        files.some(
+          (file) => file.main && file.name === target && possible(file)
+        ))
   };
 }
 
@@ -1950,8 +1961,10 @@ function shellLoads(
   target?: string
 ) {
   const invoked = new Set<string>();
+  const own = files.find((file) => file.main && file.name === target);
   let unconfirmed = false;
   for (const { command, cwd, output, incomplete, failed } of steps) {
+    unconfirmed ||= !!incomplete;
     const parsed = readings(
       command,
       cwd,
@@ -1963,60 +1976,44 @@ function shellLoads(
           paths.some((path) => path.startsWith(dir + '/'))
         )
     );
-    const { whole, visible, confirms, possible } = instructionEvidence(
-      output,
-      files,
-      command
-    );
-    const sources = (parsed ?? []).map(({ tool, words, filter, scoped }) => {
-      const matches = ({ word, at }: (typeof words)[number], path: string) =>
-        path === at ||
-        word.split(/[\s'"`(),]+/).includes(path) ||
-        (/^\S*[*?[{]\S*$/.test(at) && matchesGlob(path, at));
-      const hit = files.filter(({ paths }) =>
-        paths.some((path) => words.some((word) => matches(word, path)))
-      );
-      const unmatched = words.some(
-        (word) =>
-          !word.word.startsWith('-') &&
-          (tool === 'cat' || /^[^\s]*[/.][^\s]*$/.test(word.word)) &&
-          !hit.some(({ paths }) => paths.some((path) => matches(word, path)))
-      );
-      const other = unmatched || (!filter && hit.length === 0);
-      return {
-        hit,
-        other,
-        indirect:
-          (scoped && other) || words.some(({ word }) => /\$|\{\}/.test(word))
-      };
-    });
-    const read = [...new Set(sources.flatMap(({ hit }) => hit))];
-    const external =
-      sources.some(({ other }) => other) ||
-      whole.some((file) => !read.includes(file));
-    if (external && whole.length && target) unconfirmed = true;
-    const partial = !parsed?.some(({ piped }) => piped);
+    const { whole, visible, confirms, possible, identified } =
+      instructionEvidence(output, files, command);
+    const read = new Set<SkillFile>();
+    let external = !parsed || !!incomplete;
+    for (const { paths, complete } of parsed ?? []) {
+      if (complete && !paths.length && !identified()) unconfirmed = true;
+      if (!paths.length) external = true;
+      for (const path of paths) {
+        const matches = files.filter((file) =>
+          file.paths.some(
+            (at) =>
+              at === path || (/[*?[{]/.test(path) && matchesGlob(at, path))
+          )
+        );
+        if (!matches.length) external = true;
+        for (const file of matches) read.add(file);
+      }
+    }
+    external ||= whole.some((file) => !read.has(file));
+    if (own && ((!parsed && whole.length) || (!read.has(own) && possible(own))))
+      unconfirmed = true;
+    const partial = !parsed?.some(({ complete }) => complete);
     for (const file of read) {
       if (!file.eligible) continue;
-      const mixed = read.some(
+      const mixed = [...read].some(
         (other) => !other.eligible || other.name !== file.name
       );
-      const delivered =
-        !external && !failed && !incomplete && confirms(file, mixed, partial);
+      const delivered = !external && !failed && confirms(file, mixed, partial);
       if (delivered) invoked.add(file.name);
       else if (
         file.name === target &&
-        (incomplete ||
-          (failed
-            ? possible(file)
-            : visible.some((line) => !file.metadata.includes(line))))
+        (failed
+          ? possible(file)
+          : !visible.length ||
+            visible.some((line) => !file.metadata.includes(line)))
       )
         unconfirmed = true;
     }
-    if (target && (!parsed || sources.some(({ indirect }) => indirect)))
-      unconfirmed ||= files.some(
-        (file) => file.name === target && file.main && possible(file)
-      );
   }
   return { invoked, unconfirmed };
 }

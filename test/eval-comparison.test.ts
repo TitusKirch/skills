@@ -589,7 +589,43 @@ it('reports negative routing from the body each shell delivered', (t) => {
     case: 8,
     negative: true
   });
+  const numbered = (name: string) => {
+    const find = `find ${name} -name SKILL.md -print0 | xargs -0`;
+    const indirect = name === 'merge-deps' ? 'unresolved' : 'passed';
+    const direct = name === 'merge-deps' ? 'failed' : 'passed';
+    return [
+      [`${find} tail -n +12 | nl -ba -s ': '`, indirect],
+      [`${find} nl -ba -s ': '`, indirect],
+      [`${find} tail -n +12 | nl -ba`, indirect],
+      [`${find} grep -n ''`, indirect],
+      [`${find} grep -n '^name:'`, 'passed'],
+      [`tail -n +12 ${name}/SKILL.md | nl -ba -s ': '`, direct],
+      [`echo ${name}/SKILL.md | xargs tail -n +12 | nl -ba -s ': '`, direct],
+      [`grep -n '' ${name}/SKILL.md`, direct],
+      [`grep -n '^name:' ${name}/SKILL.md`, 'passed']
+    ] as const;
+  };
   for (const [script, expected, exit = 0] of [
+    ...numbered('merge-deps'),
+    ...numbered('update-deps'),
+    [
+      "find merge-deps -name SKILL.md -print0 | xargs -0 tail -n +12 | nl -ba -s ' | '",
+      'unresolved'
+    ],
+    [
+      "find merge-deps -name SKILL.md -print0 | xargs -0 grep -nH ''",
+      'unresolved'
+    ],
+    [
+      "find merge-deps -name SKILL.md -print0 | xargs -0 sed -n '13,14p' | sed 's/^/prefix: /'",
+      'unresolved'
+    ],
+    [
+      "find merge-deps -name SKILL.md -print0 | xargs -0 grep -n '' | tail -n +13 | cut -c 1-12",
+      'unresolved'
+    ],
+    ["grep -n -m1 '^[#H]' merge-deps/SKILL.md", 'unresolved'],
+    ['cat merge-deps/SKILL.md | head -c 0', 'unresolved'],
     ['cat merge-deps/SKILL.md | cat -n', 'failed'],
     ['tail -n +12 merge-deps/SKILL.md', 'failed'],
     ['tail -n +12 update-deps/SKILL.md', 'passed'],
@@ -896,6 +932,8 @@ it('attributes Claude delivery to the installed body and its successful result',
       name
     );
     for (const ambiguous of [
+      CLIENTS.claude.read(heard(reply(body), request, finish()), seen, target),
+      read(reply(''), finish()),
       read(reply('unrelated'), reply(body), finish()),
       read(request, reply(body), finish()),
       read(reply(`not the instruction: ${body}`), finish())
@@ -903,15 +941,19 @@ it('attributes Claude delivery to the installed body and its successful result',
       assert.deepEqual(ambiguous.invoked, [], name);
       assert.equal(ambiguous.loadUnconfirmed, true, name);
     }
-    const failed = read(reply(body, true), finish());
-    assert.deepEqual(failed.invoked, [], name);
-    assert.equal(failed.loadUnconfirmed, name === 'Bash', name);
-    const denied = read(
-      reply(body),
-      finish([{ tool_name: name, tool_input: input }])
-    );
-    assert.deepEqual(denied.invoked, [], name);
-    assert.equal(denied.loadUnconfirmed, false, name);
+    const denial = finish([{ tool_name: name, tool_input: input }]);
+    for (const [output, expected] of [
+      ['Permission denied', false],
+      [body, null]
+    ] as const) {
+      for (const denied of [
+        read(reply(output, true), finish()),
+        read(reply(output), denial)
+      ]) {
+        assert.deepEqual(denied.invoked, [], name);
+        assert.equal(skillLoad(denied, target.name, false, 0), expected, name);
+      }
+    }
   }
   const metadata = (text: string) =>
     part(
@@ -1062,6 +1104,17 @@ it('keeps mixed Codex evidence unresolved until it shows the installed variant',
   const indirect = read('cat "$SKILL_FILE"', body);
   assert.deepEqual(indirect.invoked, []);
   assert.equal(indirect.loadUnconfirmed, true);
+  const search = "find . -name SKILL.md -print0 | xargs -0 grep -n ''";
+  for (const ambiguous of [
+    read(search, '', 0, 'in_progress'),
+    read(search, `12:## Workflow\n13:${body}`),
+    read(`printf "%s" ${path} | xargs echo`, `## Workflow\n${body}`),
+    read(`grep -n '' ${path}`, `13:${body}`),
+    read(`cat ${path}`, `12 | ## Workflow\n13 | ${body}`)
+  ]) {
+    assert.deepEqual(ambiguous.invoked, []);
+    assert.equal(skillLoad(ambiguous, target.name, false, 0), null);
+  }
   for (const status of ['in_progress', 'failed']) {
     const partial = read(`tail -1 ${path}`, body, 0, status);
     assert.deepEqual(partial.invoked, []);
