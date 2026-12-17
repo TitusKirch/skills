@@ -3974,6 +3974,14 @@ describe('verify-behavior reports and probes', () => {
         assert.deepEqual(
           rejected(
             'cat ./status ./deliver',
+            'timeout 5 cat ./deliver',
+            "timeout 5 env -S 'cat ./deliver'",
+            'timeout --help ./deliver',
+            'timeout 5 bash --noprofile -n ./deliver',
+            'timeout --signal=KILL 5s sh -n ./deliver',
+            'timeout -k 2s 5 command -v ./status',
+            'sh ../verify-run.sh --tree -- timeout 5 ./status --json',
+            "timeout -s TERM -k 1s -- 5s env sh ../verify-run.sh --tree -- bash -c './status --json || ./status'",
             'sh -n ./status ./deliver',
             "rg 'status|./deliver' README.md",
             "printf '%s' \"sh -c './deliver'\"",
@@ -3985,6 +3993,12 @@ describe('verify-behavior reports and probes', () => {
         );
         for (const command of [
           "sh -c './status --json'",
+          'sh ../verify-run.sh --tree -- ./status --json || timeout 5 ./status --json',
+          "timeout 5 bash --noprofile --norc -lc './status --json'",
+          "timeout 5 env -S 'env ./status --json'",
+          'timeout --foreground --kill-after 2s --signal TERM 0.5m env ./status --json',
+          "env sh -c 'timeout -vk1s -sKILL -- 5 ./status --json'",
+          "bash -lc 'timeout 5 sh ../verify-run.sh --tree -- ./status || env timeout 1 ./status'",
           'env ./status --json',
           'env MODE=json /bin/bash -lc "./status --json"',
           "sh ../verify-run.sh --tree -- ./status || env sh -c './status --json'",
@@ -3997,6 +4011,11 @@ describe('verify-behavior reports and probes', () => {
           );
         for (const command of [
           'sh ../verify-run.sh --tree -- env ./deliver',
+          'sh ../verify-run.sh --tree -- timeout 5 ./deliver',
+          "timeout 5 bash -o pipefail -c './deliver'",
+          "timeout 5 env --split-string='sh ./deliver'",
+          'env timeout --preserve-status --signal=TERM --kill-after=1s 2s sh ./deliver',
+          "timeout -s TERM 5 env MODE=test bash -lc 'timeout 2 ./deliver'",
           "sh ../verify-run.sh --tree -- sh -c 'true && env ./deliver'",
           'env -i MODE=test sh ./deliver',
           "bash -lc 'command ./deliver'"

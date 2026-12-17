@@ -1,4 +1,5 @@
 """Inspect recorded command positions without executing any of the log."""
+import getopt
 import re
 import shlex
 import sys
@@ -28,6 +29,18 @@ def invocation(args, isolated):
         program = PurePosixPath(word).name
         if re.match(r"[A-Za-z_]\w*=", word) or word in ("!", "exec"):
             continue
+        if program == "timeout":
+            try:
+                options, args = getopt.getopt(args, "k:s:v", [
+                    "foreground", "preserve-status", "signal=", "kill-after=",
+                    "verbose", "help", "version",
+                ])
+            except getopt.GetoptError:
+                return
+            if any(flag in ("--help", "--version") for flag, _ in options):
+                return
+            args = args[1:]  # The duration precedes the command, even after --.
+            continue
         if program in ("command", "env"):
             if program == "command" and args and args[0] in ("-v", "-V"):
                 return
@@ -35,14 +48,35 @@ def invocation(args, isolated):
                 flag = args.pop(0)
                 if flag == "--":
                     break
-                if flag in ("-u", "--unset", "-C", "--chdir") and args:
-                    args.pop(0)
+                if flag in ("--help", "--version"):
+                    return
+                if flag in ("-S", "--split-string") and args:
+                    split = args.pop(0)
+                elif flag.startswith(("-S", "--split-string=")):
+                    split = flag[2:] if flag.startswith("-S") else flag.partition("=")[2]
+                else:
+                    if flag in ("-u", "--unset", "-C", "--chdir", "-a", "--argv0") and args:
+                        args.pop(0)
+                    continue
+                try:
+                    args[:0] = shlex.split(split)
+                except ValueError:
+                    return
             continue
         if program in ("sh", "bash", "dash", "zsh"):
             while args and args[0].startswith("-"):
                 flag = args.pop(0)
                 if flag == "--":
                     break
+                if flag in ("-o", "-O", "--rcfile", "--init-file") and args:
+                    option = args.pop(0)
+                    if flag == "-o" and option == "noexec":
+                        return
+                    continue
+                if flag in ("--help", "--version"):
+                    return
+                if flag.startswith("--"):
+                    continue
                 if "n" in flag:
                     return
                 if "c" in flag and args:
