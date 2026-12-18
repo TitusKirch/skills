@@ -47,6 +47,7 @@
       "triage-inbox",
       "update-deps",
       "validate-skills",
+      "verify-behavior",
       "record-demo",
       "report-skill-friction",
       "implement-issue",
