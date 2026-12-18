@@ -2360,7 +2360,7 @@ function directLoad(
   };
 }
 
-type BoundRead = { file: SkillFile; operation: ShellReading; glob: boolean };
+type BoundRead = { file: SkillFile; operation: ShellReading };
 
 const onlyMetadata = (file: SkillFile, output: string) =>
   lines(output).every((line) => file.metadata.includes(line));
@@ -2425,7 +2425,7 @@ function readOutputs(
   let empty = 0;
   let missing = false;
   let outOfOrder = false;
-  for (const { file, operation, glob } of reads) {
+  for (const { file, operation } of reads) {
     const { project } = operation;
     if (!project) continue;
     const projected = project(file.text).replaceAll('\r\n', '\n');
@@ -2476,8 +2476,7 @@ function readOutputs(
       }
     }
     if (!span) {
-      // The installed file inventory only supplies candidates for a glob.
-      missing ||= !glob;
+      missing = true;
       continue;
     }
     if (
@@ -2490,7 +2489,7 @@ function readOutputs(
       break;
     }
     end = span.end;
-    parts.push({ file, output: chunk, operation, glob, ...span });
+    parts.push({ file, output: chunk, operation, ...span });
   }
   const remainder = parts.map(({ start }, index) =>
     raw.slice(parts[index - 1]?.end ?? 0, start)
@@ -2541,6 +2540,7 @@ function shellLoads(
       for (const path of paths) {
         const glob = /[*?[{]/.test(path);
         const matches = files.flatMap((file) => {
+          // Several install paths can name the same file within one expansion.
           const match = file.paths.find(
             (at) => at === path || (glob && matchesGlob(at, path))
           );
@@ -2551,7 +2551,7 @@ function shellLoads(
           Buffer.compare(Buffer.from(a.match), Buffer.from(b.match))
         );
         for (const { file } of matches) {
-          ordered.push({ file, operation, glob });
+          ordered.push({ file, operation });
           read.add(file);
         }
       }

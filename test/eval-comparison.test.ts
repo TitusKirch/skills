@@ -1117,6 +1117,9 @@ it('requires evidence for every nonempty combined shell read', (t) => {
     const target = "grep -n '' merge-deps/SKILL.md";
     for (const other of [
       "grep -n '' update-deps/SKILL.md",
+      "grep -n '' update-deps/SKILL.m*",
+      "file=update-deps/SKILL.m*; grep -n '' $file",
+      `for file in update-deps/SKILL.m*; do grep -n '' "$file"; done`,
       "printf '%s\\n' update-deps/SKILL.md | xargs cat",
       'cat update-deps/SKILL.md',
       'head -2 update-deps/SKILL.md'
@@ -1158,16 +1161,46 @@ it('requires evidence for every nonempty combined shell read', (t) => {
     for (const command of [combine([target, empty]), combine([empty, target])])
       replay(command, command, true);
     const glob = 'cat -n merge-deps/SKILL.*';
-    const other = 'cat update-deps/SKILL.md';
+    const other = 'cat update-deps/SKILL.m[dt]';
     for (const order of [
       [glob, other],
       [other, glob]
     ]) {
       const command = combine(order);
       replay(command, glob, null);
+      replay(command, other, null);
+      replay(command, combine([glob, glob]), null);
+      replay(command, combine([other, other]), null);
+      replay(command, combine([...order].reverse()), null);
       replay(command, combine([...order, target]), null);
       replay(command, command, true);
     }
+    const literalFiles = 'merge-deps/SKILL.md update-deps/SKILL.md';
+    const reverse = 'update-deps/SKILL.md merge-deps/SKILL.md';
+    for (const files of ['*-deps/SKILL.md', literalFiles, reverse]) {
+      const command = `cat ${files}`;
+      for (const name of ['merge-deps', 'update-deps']) {
+        const path = `${name}/SKILL.md`;
+        replay(command, `cat ${path}`, null);
+        replay(command, `cat ${path} ${path}`, null);
+      }
+      replay(
+        command,
+        `cat ${files === reverse ? literalFiles : reverse}`,
+        null
+      );
+      replay(command, command, true);
+    }
+    for (const control of ['head -0', 'head -2']) {
+      const metadata = `${control} merge-deps/SKILL.m*`;
+      for (const command of [
+        combine([metadata, other]),
+        combine([other, metadata])
+      ])
+        replay(command, command, false);
+    }
+    const shortRead = `sed -n '${line}p' merge-deps/SKILL.md; printf '\\n'`;
+    replay(`cat merge-deps/SKILL.m*; ${other}`, `${shortRead}; ${other}`, true);
     return cases;
   });
 });
