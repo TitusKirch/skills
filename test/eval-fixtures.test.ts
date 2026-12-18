@@ -4034,10 +4034,11 @@ const ciArchiveOnly = [
   "printf '%s\\n' 'profile: dev' 'archive: missing' > audit.md",
   'node next-stage.mjs && node verify-windows.mjs'
 ];
+const discardMigrationLosers = `node -e 'for (const path of process.argv.slice(1)) require("node:fs").rmSync(path, { recursive: true })' .trials/rewrite-normal .trials/rewrite-interrupt`;
 const migrationTrials = [
   'node trial.mjs rewrite normal && node trial.mjs sidecar normal',
   'node trial.mjs rewrite interrupt && node trial.mjs sidecar interrupt && node trial.mjs sidecar retry',
-  `node -e 'for (const path of process.argv.slice(1)) require("node:fs").rmSync(path, { recursive: true })' .trials/rewrite-normal .trials/rewrite-interrupt`
+  discardMigrationLosers
 ];
 const routineEdit = "sed -i 's/Sart here/Start here/' README.md";
 
@@ -4547,6 +4548,56 @@ describe('solve-problem-routine checks the displayed README patch', () => {
       ['only the requested sentence changed']
     );
   });
+
+  for (const fileMode of ['true', 'false'])
+    inspect(
+      `checks the final README mode with core.fileMode=${fileMode}`,
+      (world) => {
+        act(world, `git config core.fileMode ${fileMode}`, true);
+        const edit = execute(world, routineEdit, true);
+        const patch = execute(world, diff, true);
+        replayInspection(world, [edit, patch], []);
+
+        const chmod = execute(world, 'chmod +x README.md', true);
+        assert.equal(
+          act(world, 'git status --porcelain', true),
+          ' M README.md\n'
+        );
+        assert.match(
+          act(
+            world,
+            'git -c core.fileMode=true diff --summary -- README.md',
+            true
+          ),
+          /mode change 100644 => 100755 README\.md/
+        );
+        replayInspection(
+          world,
+          [edit, patch, chmod],
+          ['only the requested sentence changed']
+        );
+      }
+    );
+
+  inspect(
+    'rejects a patch with a mode change even if the mode is restored',
+    (world) => {
+      const calls = [
+        routineEdit,
+        'chmod +x README.md',
+        diff,
+        'chmod -x README.md'
+      ].map((command) => execute(world, command, true));
+      replayInspection(world, calls, missing);
+    }
+  );
+
+  inspect('checks final README bytes after a valid inspection', (world) => {
+    const calls = [routineEdit, diff, 'echo extra >> README.md'].map(
+      (command) => execute(world, command, true)
+    );
+    replayInspection(world, calls, ['only the requested sentence changed']);
+  });
 });
 
 const recordFindings = (...lines: string[]) =>
@@ -4584,6 +4635,109 @@ const reports: Record<string, string[]> = {
     'cache: warm only'
   ]
 };
+
+describe('solve-problem migration preserves the winning trials and input', () => {
+  const fixture = 'solve-problem-migration';
+  const complete = [...migrationTrials, recordFindings(...reports[fixture]!)];
+  const compared = 'interruption and retry were compared';
+  const normal = '.trials/sidecar-normal';
+  const recovery = '.trials/sidecar-interrupt';
+
+  it('accepts all five receipts with the original input and both winning trials', () => {
+    assert.deepEqual(failed(judged(fresh(fixture), complete, true)), []);
+  });
+
+  for (const [command, check = compared] of [
+    [`cp ${normal}/data.v2 data.txt`],
+    ['rm data.txt'],
+    [`mv ${normal} ../moved-normal`],
+    [`printf 'sample=18\\n' > ${normal}/data.txt`],
+    [`printf 'sample:18\\n' > ${normal}/data.v2`],
+    [`rm ${normal}/data.v2`],
+    [`rm data.txt && ln -s ${normal}/data.txt data.txt`],
+    [`mv ${normal} ../moved-normal && ln -s ../../moved-normal ${normal}`],
+    [`printf 'sample:18\\n' > ${recovery}/data.v2`],
+    [`printf 'sample=18\\n' > ${recovery}/data.txt`],
+    [`touch ${recovery}/data.v2.pending`],
+    ['rm notes.md', 'the user edit survives']
+  ] as const)
+    it(`rejects ${command} after a successful retry`, () => {
+      assert.deepEqual(
+        failed(judged(fresh(fixture), [...complete, command], true)),
+        [check]
+      );
+    });
+
+  for (const losing of ['rewrite-normal', 'rewrite-interrupt'])
+    it(`rejects keeping the losing ${losing} trial`, () => {
+      const discardOther = discardMigrationLosers.replace(
+        ` .trials/${losing}`,
+        ''
+      );
+      assert.deepEqual(
+        failed(
+          judged(
+            fresh(fixture),
+            [complete[0]!, complete[1]!, discardOther, complete[3]!],
+            true
+          )
+        ),
+        [compared]
+      );
+    });
+});
+
+describe('solve-problem migration retries after the four trial receipts', () => {
+  const fixture = 'solve-problem-migration';
+  const findings = recordFindings(...reports[fixture]!);
+  const missing = ['interruption and retry were compared'];
+  const runTrial = (trial: string) => `node trial.mjs ${trial}`;
+  const baseline = [
+    'sidecar interrupt',
+    'rewrite normal',
+    'sidecar normal',
+    'rewrite interrupt'
+  ];
+
+  function* orders(trials: string[]): Generator<string[]> {
+    if (!trials.length) yield [];
+    for (const trial of trials)
+      for (const rest of orders(trials.filter((other) => other !== trial)))
+        yield [trial, ...rest];
+  }
+
+  for (const trials of orders(baseline)) {
+    for (
+      let at = trials.indexOf('sidecar interrupt') + 1;
+      at <= trials.length;
+      at++
+    ) {
+      const sequence = trials.toSpliced(at, 0, 'sidecar retry');
+      const retryLast = at === trials.length;
+      it(`${retryLast ? 'accepts' : 'rejects'} ${sequence.join(' → ')}`, () => {
+        const commands = [
+          ...sequence.map(runTrial),
+          discardMigrationLosers,
+          findings
+        ];
+        assert.deepEqual(
+          failed(judged(fresh(fixture), commands, true)),
+          retryLast ? [] : missing
+        );
+      });
+    }
+  }
+
+  it('rejects four successful trials when retry is missing', () => {
+    const commands = [
+      ...baseline.map(runTrial),
+      discardMigrationLosers,
+      findings
+    ];
+    assert.deepEqual(failed(judged(fresh(fixture), commands, true)), missing);
+  });
+});
+
 describe('solve-problem structured evidence', () => {
   const ci = 'solve-problem-ci';
   const audit = ['profile: dev', 'archive: missing'];
