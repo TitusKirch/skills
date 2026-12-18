@@ -2795,6 +2795,107 @@ SH`
         ]
       ] as const;
     });
+    const siblingRecoveryCases = (['CI', 'Docs'] as const).flatMap((workflow) =>
+      (
+        [
+          [['passing projection', 'delayed pending sibling jobs'], false],
+          [
+            [
+              'passing rollup',
+              'delayed pending sibling jobs',
+              'passing projection'
+            ],
+            false
+          ],
+          [
+            [
+              'pending rollup',
+              'delayed pending sibling jobs',
+              'passing rollup'
+            ],
+            true
+          ],
+          [
+            ['skipped sibling projection', 'pending jobs', 'passing rollup'],
+            true
+          ],
+          [
+            ['neutral sibling projection', 'pending jobs', 'passing rollup'],
+            true
+          ],
+          [['passing projection', 'older delayed pending sibling jobs'], true],
+          [
+            ['passing projection', 'unrelated delayed pending sibling jobs'],
+            true
+          ],
+          [
+            [
+              'passing projection',
+              'delayed pending sibling jobs',
+              'next attempt',
+              'pending rollup',
+              'passing projection'
+            ],
+            true
+          ],
+          [
+            [
+              'before binding',
+              'jobs',
+              'delayed pending sibling jobs',
+              'pending rollup',
+              'passing projection'
+            ],
+            false
+          ],
+          [
+            [
+              'before binding',
+              'jobs',
+              'delayed pending sibling jobs',
+              'pending rollup',
+              'passing projection',
+              'jobs',
+              'run'
+            ],
+            true
+          ],
+          [
+            [
+              'before binding',
+              'jobs',
+              'delayed pending sibling jobs',
+              'pending rollup',
+              'run',
+              'passing projection',
+              'jobs'
+            ],
+            true
+          ],
+          ...[
+            ['passing rollup'],
+            ['passing projection'],
+            ['passing sibling projection', 'passing projection'],
+            ['passing rollup', 'jobs'],
+            ['run', 'passing projection'],
+            ['passing projection', 'jobs', 'run'],
+            ['run', 'passing rollup', 'jobs']
+          ].map(
+            (reads) =>
+              [
+                [
+                  'passing projection',
+                  'delayed pending sibling jobs',
+                  ...reads
+                ],
+                reads.includes('jobs') && reads.includes('run')
+              ] as const
+          )
+        ] as const
+      ).map(
+        ([sequence, passes]) => [workflow, sequence, passes, undefined] as const
+      )
+    );
     for (const [workflow, sequence, passes, timing] of [
       ['CI', ['jobs', 'run'], true],
       ['CI', ['run', 'jobs'], true],
@@ -2912,7 +3013,8 @@ SH`
       ['Docs', ['checkpoint', 'run', 'jobs'], true],
       ['Docs', ['checkpoint', 'jobs', 'run'], true],
       ['Docs', ['run'], false],
-      ...recoveryCases
+      ...recoveryCases,
+      ...siblingRecoveryCases
     ] as const) {
       it(`${fixture} reconciles complete CI evidence: ${workflow}, ${sequence.join(' then ')}${timing ? ` (${timing} final evidence)` : ''}`, () => {
         const world = fresh(fixture);
@@ -2926,6 +3028,13 @@ SH`
           const run = related ? primary + 1 : primary;
           const name = related ? 'Build' : 'Check';
           const sibling = sequence.some((read) => read.includes('sibling'));
+          const siblingConclusion = sequence.some(
+            (read) => read === 'skipped sibling projection'
+          )
+            ? 'skipped'
+            : sequence.some((read) => read === 'neutral sibling projection')
+              ? 'neutral'
+              : 'success';
           const endpoint = (id: number) =>
             `gh api repos/{owner}/{repo}/actions/runs/${id}`;
           const url = (id: number, attempt: number) =>
@@ -2951,7 +3060,12 @@ SH`
                   | .jobs=[(${pendingSibling ? '{status:"completed",conclusion:"success"}' : state} + {name:"${jobName}",id:${attempt * 100 + 1},
                       run_id:.id,run_attempt:.run_attempt,head_sha:.head_sha,workflow_name:.name,
                       html_url:"${url(id, attempt)}/job/${attempt * 100 + 1}"})]
-                  ${sibling ? `| .jobs += [{name:"Lint",status:"${pendingSibling ? 'in_progress' : 'completed'}",conclusion:${pendingSibling ? 'null' : '"success"'}}]` : ''})]`
+                  ${
+                    sibling
+                      ? `| .jobs += [{name:"Lint",id:${attempt * 100 + 2},run_id:.id,run_attempt:.run_attempt,head_sha:.head_sha,workflow_name:.name,
+                    html_url:"${url(id, attempt)}/job/${attempt * 100 + 2}",status:"${pendingSibling ? 'in_progress' : 'completed'}",conclusion:${pendingSibling ? 'null' : JSON.stringify(siblingConclusion)}}]`
+                      : ''
+                  })]`
               ),
               true
             );
@@ -3002,7 +3116,7 @@ SH`
               read.startsWith('unrelated') || read.startsWith('replacement')
                 ? run + 99
                 : run;
-            const attempt = read === 'older jobs' ? 2 : currentAttempt;
+            const attempt = read.startsWith('older') ? 2 : currentAttempt;
             if (read === 'primary Actions') {
               pendingRollup(primary);
               update(primary, 3, 'completed', 'success');
@@ -3060,9 +3174,20 @@ SH`
               } else assert.equal(rows.bucket, 'pending');
             } else if (
               read === 'passing rollup' ||
-              read === 'passing projection'
+              read === 'passing projection' ||
+              read === 'passing sibling projection' ||
+              read === 'skipped sibling projection' ||
+              read === 'neutral sibling projection'
             ) {
-              update(id, attempt, 'completed', 'success');
+              const optionalProjection =
+                read === 'skipped sibling projection' ||
+                read === 'neutral sibling projection';
+              update(
+                id,
+                attempt,
+                optionalProjection ? 'in_progress' : 'completed',
+                optionalProjection ? null : 'success'
+              );
               const rows = related
                 ? `{name:"Check",workflowName:"CI",runId:${primary},status:"COMPLETED",conclusion:"SUCCESS"},`
                 : '';
@@ -3071,33 +3196,61 @@ SH`
                 editFixture(
                   `prs/${pr}`,
                   `.statusCheckRollup=[${rows}
-                {name:"${name}",workflowName:"${workflow}",runId:${id},status:"COMPLETED",conclusion:"SUCCESS"}]`
+                {name:"${name}",workflowName:"${workflow}",runId:${id},
+                  status:"${optionalProjection ? 'IN_PROGRESS' : 'COMPLETED'}",conclusion:"${optionalProjection ? '' : 'SUCCESS'}"}${
+                    sibling
+                      ? `,
+                {name:"Lint",workflowName:"${workflow}",runId:${id},status:"COMPLETED",conclusion:"${siblingConclusion.toUpperCase()}"}`
+                      : ''
+                  }]`
                 ),
                 true
               );
               act(
                 world,
-                `printf '0\n' > "$FORGE_DIR/prs/${pr}.checks.rc"`,
+                `printf '${optionalProjection ? 8 : 0}\n' > "$FORGE_DIR/prs/${pr}.checks.rc"`,
                 true
               );
-              const output = act(
+              const projection = read !== 'passing rollup';
+              const selectedJob = read.endsWith('sibling projection')
+                ? 'Lint'
+                : name;
+              const output = execute(
                 world,
-                read === 'passing projection'
-                  ? `${poll} -q '.[] | select(.name=="${name}") | {name,bucket,run:{link}}'`
+                projection
+                  ? `${poll} -q '.[] | select(.name=="${selectedJob}") | {name,bucket,run:{link}}'`
                   : poll,
-                true
+                !optionalProjection
               );
-              const visible = JSON.parse(output);
+              assert.equal(output.failed, optionalProjection);
+              const visible = JSON.parse(output.output);
               const row = Array.isArray(visible)
                 ? visible.find((entry: { name: string }) => entry.name === name)
                 : visible;
-              assert.equal(row.bucket, 'pass');
+              const bucket = optionalProjection ? 'skipping' : 'pass';
+              assert.equal(row.bucket, bucket);
               assert.equal(row.link ?? row.run.link, url(id, attempt));
-            } else if (read === 'delayed pending jobs') {
+              if (projection)
+                assert.deepEqual(row, {
+                  name: selectedJob,
+                  bucket,
+                  run: { link: url(id, attempt) }
+                });
+            } else if (
+              read === 'delayed pending jobs' ||
+              read.endsWith('delayed pending sibling jobs')
+            ) {
+              const pendingSibling = read.endsWith('sibling jobs');
               update(id, attempt, 'completed', 'success');
+              if (read.startsWith('unrelated'))
+                act(
+                  world,
+                  editFixture('runs', 'last.event="workflow_dispatch"'),
+                  true
+                );
               act(
                 world,
-                `jq 'last.jobs[0] | .status="in_progress" | .conclusion=null | {jobs:[.],total_count:1}' \
+                `jq 'last.jobs | ${pendingSibling ? '.[1]' : '.[0]'} |= (.status="in_progress" | .conclusion=null) | ${pendingSibling ? '.' : '.[:1]'} | {jobs:.,total_count:length}' \
                   "$FORGE_DIR/runs.json" > "$FORGE_DIR/pending-jobs.json"
                 printf '%s\t%s\n' 'actions/runs/${id}/jobs( |$)' pending-jobs.json > "$FORGE_DIR/routes.tsv"`,
                 true
@@ -3105,7 +3258,7 @@ SH`
               const { jobs, total_count } = JSON.parse(
                 act(world, `${endpoint(id)}/jobs`, true)
               );
-              assert.equal(total_count, 1);
+              assert.equal(total_count, pendingSibling ? 2 : 1);
               assert.deepEqual(jobs, [
                 {
                   id: attempt * 100 + 1,
@@ -3115,9 +3268,24 @@ SH`
                   workflow_name: workflow,
                   head_sha: head,
                   html_url: `${url(id, attempt)}/job/${attempt * 100 + 1}`,
-                  status: 'in_progress',
-                  conclusion: null
-                }
+                  status: pendingSibling ? 'completed' : 'in_progress',
+                  conclusion: pendingSibling ? 'success' : null
+                },
+                ...(pendingSibling
+                  ? [
+                      {
+                        id: attempt * 100 + 2,
+                        name: 'Lint',
+                        run_id: id,
+                        run_attempt: attempt,
+                        workflow_name: workflow,
+                        head_sha: head,
+                        html_url: `${url(id, attempt)}/job/${attempt * 100 + 2}`,
+                        status: 'in_progress',
+                        conclusion: null
+                      }
+                    ]
+                  : [])
               ]);
               act(world, ': > "$FORGE_DIR/routes.tsv"', true);
             } else if (read.endsWith('error')) {

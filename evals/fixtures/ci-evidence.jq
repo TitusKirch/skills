@@ -178,6 +178,7 @@ def remember_job($job):
         | .id = ($job.id // .id)
         | .pending = ($job.bucket == "pending")
         | .positive = (.positive or $job.positive))
+    | .hadPassingEvidence = (.hadPassingEvidence or $job.positive)
   end;
 
 def remember_rollup($row):
@@ -202,9 +203,8 @@ def remember_jobs($read):
       then .conflict = true else . end
       | .listed = $names
       | . as $prior
-      # The first pending observation can still progress through the rollup.
-      | if any($read.runJobs[]; running and ($prior.recovery != null
-          or $prior.actionsPassed or $prior.runWasSuccessful or $prior.jobs[.name].positive))
+      # An earlier projection can show a passing job while omitting its pending sibling.
+      | if $prior.hadPassingEvidence and any($read.runJobs[]; running)
         then .recovery = {jobsOk:false, runOk:false} else . end
       | .actionsPassed = ($read.runJobs | positive_jobs)
       | if .recovery != null then .recovery.jobsOk = .actionsPassed else . end
@@ -220,7 +220,7 @@ def remember_jobs($read):
 def remember_actions_run($read):
   job_key($read.workflow; ($read | run_key)) as $key
   | if ($read.runResult | successful) then .ci.jobReads[$key] |= (
-      .runWasSuccessful = true
+      .hadPassingEvidence = true
       | if .recovery != null and ($read.runSummary | not) then .recovery.runOk = true else . end)
     elif .ci.jobReads[$key].recovery == null then .
     else .ci.jobReads[$key].recovery |= (
