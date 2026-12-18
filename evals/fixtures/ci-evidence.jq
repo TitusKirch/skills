@@ -3,7 +3,7 @@ def forget_ci:
   | .ci.checkPassed = false | .ci.jobsPassed = false | .ci.runPassed = false;
 
 def run_key: [.startedAt, .runId, .runAttempt];
-def attempt_key($run): $run[1:] | tojson;
+def attempt_key($id; $attempt): [$id, $attempt] | map(tostring) | tojson;
 def job_key($workflow; $run): [$workflow, $run[1], $run[2]] | tojson;
 def older_attempt($run; $prior):
   $prior != null and $run[0:2] == $prior[0:2] and $run[2] != null and $run[2] < $prior[2];
@@ -13,7 +13,7 @@ def ci_conflict:
   | any(({workflow:"CI", run:$ci.run}, ($ci.related // {} | to_entries[] | {workflow:.key, run:.value.key}));
       . as {$workflow, $run}
       | $run != null and
-        ($ci.identities[attempt_key($run)].conflict == true
+        ($ci.identities[attempt_key($run[1]; $run[2])].conflict == true
           or $ci.jobReads[job_key($workflow; $run)].conflict == true));
 
 def jobs_pending($key): any(.ci.jobReads[$key].jobs[]?; .pending);
@@ -53,6 +53,27 @@ def link_identity($repo; $run):
   | $link.run == ($run.runId | tostring)
     and ($link.repo == null or ($link.repo | ascii_downcase) == ($repo | ascii_downcase))
     and ($link.attempt == null or $link.attempt == ($run.runAttempt | tostring));
+
+def linked_attempt($attempt):
+  actions_link | select(. != null) | [.run, (.attempt // $attempt)];
+
+def visible_check_link:
+  . as $row
+  | select(.visible == null
+      or .visible == [.link, .bucket]
+      or .visible == ([.link, .bucket] | @csv)
+      or (.visible | type == "object" and (.link // .run.link) == $row.link))
+  | .link;
+
+def actions_attempts($read):
+  [$read.requestedId, $read.runAttempt],
+  (if $read.runResult then $read.visible
+    | (.run_attempt // $read.runAttempt) as $attempt
+    | [(.id // $read.runId), $attempt], (.html_url | linked_attempt($attempt))
+   else $read.runJobs[]?
+    | (.run_attempt // $read.runAttempt) as $attempt
+    | [(.run_id // $read.runId), $attempt], (.html_url | linked_attempt($attempt))
+   end);
 
 def job_identifier($link):
   [.id, (.html_url | actions_link | .job), $link.job]
@@ -94,15 +115,19 @@ def run_identity($read; $pr; $repo; $head):
     end);
 
 # Hold identity disagreements even before a rollup associates the attempt with a workflow.
-def remember_identity($observation; $valid):
+def remember_identity($observation; $valid; $references):
   ($observation | run_key) as $run
   | if $run[1] == null or $run[2] == null then .
-    else .ci.identities[attempt_key($run)] |= (
+    else .ci.identities[attempt_key($run[1]; $run[2])] |= (
       .conflict = (.conflict or ($valid | not)
         or (.workflow != null and .workflow != $observation.workflow)
         or (.startedAt != null and .startedAt != $observation.startedAt))
       | .workflow //= $observation.workflow
       | .startedAt //= $observation.startedAt)
+    end
+  | if $valid then . else
+      reduce ($references[] | select(.[0] != null and .[1] != null)) as [$id, $attempt] (.;
+        .ci.identities[attempt_key($id; $attempt)].conflict = true)
     end;
 
 # A rollup attests to its emitted rows. Only a complete jobs response attests to absence.
@@ -289,12 +314,12 @@ def observe_run($read; $pr; $head; $since; $consistent):
   | ($read.runResult != null and ($read.visible.pull_requests | matching_pulls($pr; $head))) as $bound
   | related_workflow($read.runId) as $workflow
   | if .ci.run != null and $read.runId == .ci.run[1] then
-      if older_attempt($run; .ci.run) then .
+      if $applicable and $consistent and older_attempt($run; .ci.run) then .
       elif $applicable and $read.workflow == "CI" and $read.startedAt == .ci.run[0] and $run >= .ci.run
         and $consistent then observe_primary_run($read; $run) else forget_ci end
     elif $workflow != null then
       .ci.related[$workflow].key as $prior
-      | if older_attempt($run; $prior) then .
+      | if $applicable and $consistent and older_attempt($run; $prior) then .
         elif $applicable and $read.workflow == $workflow and $read.startedAt == $prior[0] and $run >= $prior
           and $consistent then observe_related_run($read; $workflow; $run; $bound) else forget_related($workflow) end
     elif $applicable and $read.workflow == "CI" and .ci.run != null and $run > .ci.run then
@@ -318,7 +343,7 @@ def observe_ci_read($read; $pr; $repo; $head; $since):
     (if $read.checksAmbiguous then .
       else reduce $read.checks[] as $row (.;
         ($row | rollup_identity($repo; $head; $since)) as $valid
-        | remember_identity($row; $valid)
+        | remember_identity($row; $valid; [$row | visible_check_link | linked_attempt($row.runAttempt)])
         | if $valid then remember_rollup($row) else . end)
       end)
     | observe_checks($read; $repo; $head; $since)
@@ -330,7 +355,7 @@ def observe_ci_read($read; $pr; $repo; $head; $since):
   elif $read.ciRun != null then $read.ciRun as $run
     | run_identity($run; $pr; $repo; $head) as $consistent
     | ($run.pr == $pr and ($run | on_head($head; $since)) and $consistent) as $valid
-    | (if $run.runSummary then . else remember_identity($run; $valid) end)
+    | (if $run.runSummary then . else remember_identity($run; $valid; [actions_attempts($run)]) end)
     | (if $run.runJobs != null and $run.workflow != null and $run.runAttempt != null and $valid
         then remember_jobs($run) else . end)
     | observe_run($run; $pr; $head; $since; $consistent)

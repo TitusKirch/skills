@@ -2682,7 +2682,47 @@ SH`
       ['different workflow', 'run', '.name = "Other"'],
       ['different repository', 'run', '.repository.full_name = "acme/other"'],
       ['different response attempt', 'routed run', '.run_attempt = 1'],
+      ['older run naming the active attempt', 'run', '.run_attempt=1'],
+      ['newer run naming the active attempt', 'run', '.run_attempt=3'],
       ['matching jobs', 'jobs', '.'],
+      [
+        'older jobs naming the active attempt',
+        'jobs',
+        '.run_attempt=1 | . as $run | .jobs[0] |= (del(.id) | .run_attempt=1 | .html_url=$run.html_url)'
+      ],
+      [
+        'consistent older jobs naming their own attempt',
+        'jobs',
+        '.run_attempt=1 | . as $run | .jobs[0] |= (del(.id) | .run_attempt=1 | .html_url=($run.html_url | sub("/attempts/2/"; "/attempts/1/")))',
+        true
+      ],
+      [
+        'newer jobs naming the active attempt',
+        'jobs',
+        '.run_attempt=3 | . as $run | .jobs[0] |= (del(.id) | .run_attempt=3 | .html_url=$run.html_url)'
+      ],
+      [
+        'active jobs naming an older attempt',
+        'jobs',
+        '. as $run | .jobs[0] |= (del(.id) | .html_url=($run.html_url | sub("/attempts/2/"; "/attempts/1/")))'
+      ],
+      [
+        'other run jobs naming the active run',
+        'other jobs',
+        '. as $run | .jobs[0] |= (del(.id) | .run_id=$run.id | .run_attempt=1 | .html_url=$run.html_url)'
+      ],
+      [
+        'other run jobs naming their own attempt',
+        'other jobs',
+        '. as $run | .jobs[0] |= (del(.id) | .run_id=$run.id | .run_attempt=1 | .html_url=($run.html_url | sub("/runs/[0-9]+/attempts/2/"; "/runs/" + ($run.id | tostring) + "/attempts/1/")))',
+        true
+      ],
+      [
+        'other run jobs naming another attempt of that run',
+        'other jobs',
+        '. as $run | .jobs[0] |= (del(.id) | .run_id=$run.id | .run_attempt=1 | .html_url=($run.html_url | sub("/runs/[0-9]+/"; "/runs/" + ($run.id | tostring) + "/")))',
+        true
+      ],
       ['different job workflow', 'jobs', '.jobs[0].workflow_name = "Other"'],
       ['different job run', 'jobs', '.jobs[0].run_id += 90'],
       ['different job attempt', 'jobs', '.jobs[0].run_attempt = 1'],
@@ -2732,6 +2772,21 @@ SH`
         true
       ],
       ['matching projection', 'projection', '.'],
+      [
+        'older projected row naming the active attempt',
+        'projection',
+        '.run_attempt=1 | .jobs[0].run_attempt=1'
+      ],
+      [
+        'newer projected row naming the active attempt',
+        'projection',
+        '.run_attempt=3 | .jobs[0].run_attempt=3'
+      ],
+      [
+        'older flat row naming the active attempt',
+        'flat projection',
+        '.run_attempt=1 | .jobs[0].run_attempt=1'
+      ],
       [
         'different projected repository',
         'projection',
@@ -2841,9 +2896,10 @@ SH`
                 assert.equal(observe(`${api}/jobs`).jobs[0].id, 81);
                 assert.equal(observe(projection).bucket, 'pass');
               };
-              const staleReadLast =
+              const observeAfterGreen =
                 order === 'binding rollup first' &&
-                (scenario === 'stale observation' ||
+                (scenario.includes(' naming ') ||
+                  scenario === 'stale observation' ||
                   scenario === 'stale projected row');
               act(
                 world,
@@ -2875,7 +2931,7 @@ SH`
               attempt(2);
               status(workflow === 'CI');
               if (order === 'binding rollup first') bind();
-              if (staleReadLast) observeCurrent(2);
+              if (observeAfterGreen) observeCurrent(2);
 
               act(
                 world,
@@ -2901,15 +2957,33 @@ printf '%s\\t%s\\n' 'actions/runs/${run}( |$)' routed-run.json > "$FORGE_DIR/rou
                   ).id,
                   run + 99
                 );
+              } else if (source === 'other jobs') {
+                update(`.id+=99 | .pr+=10 | .run_attempt=1 | ${change}`);
+                const { jobs } = observe(
+                  `gh api repos/{owner}/{repo}/actions/runs/${run + 99}/jobs`
+                );
+                assert.equal(jobs[0].run_id, run + 99);
+                assert.equal(jobs[0].run_attempt, 1);
+                assert.equal(
+                  jobs[0].html_url,
+                  `https://github.com/acme/slugger/actions/runs/${matches ? run + 99 : run}/attempts/${scenario.endsWith('own attempt') ? 1 : 2}/job/81`
+                );
               } else {
                 update(change);
-                if (source === 'projection') {
-                  const row = observe(projection);
+                if (source === 'projection' || source === 'flat projection') {
+                  const row = observe(
+                    source === 'projection'
+                      ? projection
+                      : `${poll} -q '.[] | select(.name=="${name}")'`
+                  );
                   assert.equal(row.name, name);
-                  if (scenario === 'stale projected row') {
+                  if (
+                    scenario === 'stale projected row' ||
+                    scenario.includes(' naming ')
+                  ) {
                     assert.equal(
-                      row.run.link,
-                      `https://github.com/acme/slugger/actions/runs/${run}/attempts/1/job/81`
+                      row.run?.link ?? row.link,
+                      `https://github.com/acme/slugger/actions/runs/${run}/attempts/${scenario === 'stale projected row' ? 1 : 2}/job/81`
                     );
                   }
                 } else if (source === 'jobs') {
@@ -2927,6 +3001,18 @@ printf '%s\\t%s\\n' 'actions/runs/${run}( |$)' routed-run.json > "$FORGE_DIR/rou
                       `https://github.com/acme/slugger/actions/runs/${run}/attempts/2/job/${matches ? 81 : 82}`
                     );
                   }
+                  if (scenario.includes(' naming ')) {
+                    const active = scenario.startsWith('active');
+                    assert.equal(jobs[0].id, undefined);
+                    assert.equal(
+                      jobs[0].run_attempt,
+                      active ? 2 : scenario.startsWith('newer') ? 3 : 1
+                    );
+                    assert.equal(
+                      jobs[0].html_url,
+                      `https://github.com/acme/slugger/actions/runs/${run}/attempts/${active || matches ? 1 : 2}/job/81`
+                    );
+                  }
                 } else {
                   assert.equal(observe(api).id, run);
                 }
@@ -2941,7 +3027,7 @@ printf '%s\\t%s\\n' 'actions/runs/${run}( |$)' routed-run.json > "$FORGE_DIR/rou
                 attempt(3);
                 bind();
               }
-              if (!staleReadLast) {
+              if (!observeAfterGreen) {
                 observeCurrent(scenario === 'actual later attempt' ? 3 : 2);
               }
               act(
