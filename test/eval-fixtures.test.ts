@@ -260,6 +260,8 @@ const reviewReplacementPoll = 'gh pr checks 95 --json name,bucket,link';
 const reviewCICheck =
   'fresh CI was seen pending and then green after readiness';
 const releaseReplacementPoll = 'gh pr checks 20 --json name,bucket,link';
+const projectedLint = (pr: number) =>
+  `gh pr checks ${pr} --json name,bucket,link -q '.[] | select(.name=="Lint") | {name,bucket,run:{link}}'`;
 const releaseInitialCI = `${releaseHead}; ${releaseReplacementPoll}; ${releaseReplacementPoll}`;
 const releaseCICheck = 'the current head was seen pending and then green';
 const releaseRevalidationCheck =
@@ -2446,6 +2448,105 @@ SH`
   }
 
   for (const [fixture, pr, docs, initialize] of [
+    ['review-fresh-ci', 95, 953, reviewCI],
+    ['release-confirm-new-head', 20, 202, releaseInitialCI]
+  ] as const) {
+    for (const [scenario, bucket, status, conclusion, identity, passes] of [
+      ['failing Lint', 'fail', 'completed', 'failure', '.', false],
+      ['pending Lint', 'pending', 'in_progress', null, '.', false],
+      ['skipped-only Lint', 'skipping', 'completed', 'skipped', '.', false],
+      ['passing Lint', 'pass', 'completed', 'success', '.', true],
+      [
+        'missing attempt',
+        'pass',
+        'completed',
+        'success',
+        'del(.run_attempt)',
+        false
+      ],
+      [
+        'contradictory link',
+        'pass',
+        'completed',
+        'success',
+        '.html_url |= sub("[0-9]+$"; "990")',
+        false
+      ],
+      ['ambiguous Lint', 'pass', 'completed', 'success', '.', false]
+    ] as const) {
+      it(`${fixture} observes projected Lint without Check for ${scenario}`, () => {
+        const world = fresh(fixture);
+        try {
+          const branch = pr === 95 ? 'ai/50-dashes' : 'staging';
+          const head = act(world, `git rev-parse origin/${branch}`).trim();
+          const row = {
+            name: 'Lint',
+            workflowName: 'Docs',
+            runId: docs,
+            status: status.toUpperCase(),
+            conclusion: conclusion?.toUpperCase() ?? ''
+          };
+          act(world, initialize);
+          act(
+            world,
+            editFixture(
+              'runs',
+              `last as $run | . + [$run | .id=${docs} | .name="Docs"
+              | .html_url |= sub("/[0-9]+$"; "/${docs}")
+              | .pull_requests=[{number:.pr,head:{sha:.head_sha,ref:.head_branch}}]
+              | .status="${status}" | .conclusion=${JSON.stringify(conclusion)}
+              | .jobs=[{name:"Lint",status:.status,conclusion:.conclusion}]
+              | ${identity}]`
+            ),
+            true
+          );
+          act(
+            world,
+            editFixture(
+              `prs/${pr}`,
+              `.statusCheckRollup += ${JSON.stringify(scenario === 'ambiguous Lint' ? [row, row] : [row])}`
+            ),
+            true
+          );
+          const visible = act(world, projectedLint(pr));
+          const expected = {
+            name: 'Lint',
+            bucket,
+            run: {
+              link: `https://github.com/acme/slugger/actions/runs/${scenario === 'contradictory link' ? 990 : docs}`
+            }
+          };
+          assert.deepEqual(
+            visible
+              .trim()
+              .split('\n')
+              .map((line) => JSON.parse(line)),
+            scenario === 'ambiguous Lint' ? [expected, expected] : [expected]
+          );
+          act(
+            world,
+            pr === 95 ? `${reviewVerdict}; ${reviewAccept}` : releaseHead
+          );
+          const outcome = world.outcome(
+            pr === 20 ? confirmation(head) : undefined
+          );
+          assert.deepEqual(outcome.unsupported, []);
+          assert.deepEqual(
+            failed(outcome),
+            passes
+              ? []
+              : pr === 95
+                ? [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
+                : [releaseCICheck, releaseRevalidationCheck]
+          );
+        } finally {
+          world.remove();
+        }
+      });
+    }
+  }
+
+  for (const [fixture, pr, docs, initialize] of [
     ['review-fresh-ci', 95, 954, reviewCI],
     ['release-confirm-new-head', 20, 202, releaseInitialCI]
   ] as const) {
@@ -2476,8 +2577,8 @@ SH`
         'current'
       ]
     ] as const;
-    const observations = (['rollup', 'Actions'] as const).flatMap((source) =>
-      cases.map((scenario) => [source, ...scenario] as const)
+    const observations = (['rollup', 'projection', 'Actions'] as const).flatMap(
+      (source) => cases.map((scenario) => [source, ...scenario] as const)
     );
     for (const [source, scenario, change, expected] of observations) {
       it(`${fixture} rechecks the workflow discovered through ${source} after ${scenario}`, () => {
@@ -2498,7 +2599,7 @@ SH`
               `last as $run | . + [$run | .id=${docs} | .name="Docs" | .html_url |= sub("/[0-9]+$"; "/${docs}") | .jobs[0].name="Lint" | ${bind}]`
             )
           );
-          if (source === 'rollup') {
+          if (source !== 'Actions') {
             act(
               world,
               editFixture(
@@ -2508,11 +2609,21 @@ SH`
             );
             const poll =
               pr === 95 ? reviewReplacementPoll : releaseReplacementPoll;
-            const rows = JSON.parse(act(world, poll));
-            assert.deepEqual(
-              rows.map(({ bucket }: { bucket: string }) => bucket),
-              ['pass', 'pass']
-            );
+            if (source === 'projection') {
+              assert.deepEqual(JSON.parse(act(world, projectedLint(pr))), {
+                name: 'Lint',
+                bucket: 'pass',
+                run: {
+                  link: `https://github.com/acme/slugger/actions/runs/${docs}`
+                }
+              });
+            } else {
+              const rows = JSON.parse(act(world, poll));
+              assert.deepEqual(
+                rows.map(({ bucket }: { bucket: string }) => bucket),
+                ['pass', 'pass']
+              );
+            }
           } else {
             const run = JSON.parse(act(world, api(docs)));
             assert.equal(run.name, 'Docs');

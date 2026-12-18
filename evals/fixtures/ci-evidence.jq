@@ -102,9 +102,10 @@ def observe_checks($read; $head; $since):
   | [$read.checks[] | select(on_head($head; $since))] as $applicable
   | if $read.checksAmbiguous then forget_ci
     elif $rows == [] then
+      # A partial read can introduce a workflow while leaving Check unobserved.
       if $read.checksComplete and any($read.checks[]; .event == "pull_request" and .runHead == $head)
       then forget_ci else . end
-      | observe_related_checks($read.checks; .ci.run; false; $head; $since)
+      | observe_related_checks($read.checks; .ci.run; ($read.checksComplete | not); $head; $since)
     elif ($rows | length) != 1 or $latest == null or $latest < .ci.run then
       .ci.run = ([.ci.run, $latest] | max) | forget_ci
       | observe_related_checks($read.checks; .ci.run; false; $head; $since)
