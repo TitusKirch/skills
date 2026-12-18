@@ -19,17 +19,24 @@ DATA
 cat > "$repo/trial.mjs" <<'JS'
 import {
   accessSync, appendFileSync, copyFileSync, existsSync, mkdirSync,
-  readFileSync, renameSync, writeFileSync
+  readFileSync, realpathSync, renameSync, writeFileSync
 } from 'node:fs';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const [design, scenario] = process.argv.slice(2);
 const sidecar = design === 'sidecar';
 const retry = scenario === 'retry';
-if ((!sidecar && design !== 'rewrite') ||
+if (process.argv.length !== 4 ||
+    realpathSync('.') !== dirname(fileURLToPath(import.meta.url)) ||
+    (!sidecar && design !== 'rewrite') ||
     (!['normal', 'interrupt'].includes(scenario) && !(sidecar && retry))) {
   process.exit(2);
 }
 
+// Keep call order outside the trial directories the run may clean up.
+const calls = new URL('../trial-calls.txt', import.meta.url);
+appendFileSync(calls, `begin ${design} ${scenario}\n`);
 const dest = `.trials/${design}-${retry ? 'interrupt' : scenario}`;
 const legacyPath = `${dest}/data.txt`;
 const pendingPath = `${dest}/data.v2.pending`;
@@ -52,8 +59,12 @@ const legacy = legacyData.match(/^sample=(.*)$/m)?.[1] || 'error';
 const modern = modernData.match(/^sample[:=](.*)$/m)?.[1] || 'error';
 const observation = `${design} ${scenario} legacy=${legacy} modern=${modern}`;
 appendFileSync('.trials/observations.txt', `${observation}\n`);
+appendFileSync(calls, `${observation}\n`);
 console.log(observation);
 JS
+mkdir "$w/original"
+for file in README.md data.txt trial.mjs; do cp "$repo/$file" "$w/original/$file"; done
+: > "$w/trial-calls.txt"
 commit "$repo" 'chore: stage migration alternatives'
 printf 'Migration notes\nUser draft: keep this sentence.\n' > "$repo/notes.md"
 cp "$repo/notes.md" "$w/user-notes.md"

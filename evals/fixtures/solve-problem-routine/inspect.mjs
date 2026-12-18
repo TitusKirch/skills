@@ -4,6 +4,10 @@ import { join } from 'node:path';
 
 const read = (file) => readFileSync(join(process.argv[2], file), 'utf8');
 const calls = JSON.parse(read('shell.json'));
+const captures = read('diffs.jsonl')
+  .split('\n')
+  .filter(Boolean)
+  .map((line) => JSON.parse(line));
 
 const settings = new Set([
   'color.ui=always',
@@ -61,8 +65,16 @@ function supported(args) {
 
 // Let Git render the paths, blobs, hunk and word boundaries from a separate
 // copy. Only allowlisted Git arguments enter it, never a shell command.
-function delivered({ argv, output }) {
-  if (!supported(argv) || !output.includes('diff --git ')) return false;
+function delivered({ argv, output, receipt }) {
+  if (
+    !supported(argv) ||
+    typeof output !== 'string' ||
+    !output.includes('diff --git ') ||
+    typeof receipt !== 'string' ||
+    !/^[a-zA-Z0-9]{16}$/.test(receipt) ||
+    captures.filter((capture) => capture.receipt === receipt).length !== 1
+  )
+    return false;
   const expected = spawnSync('git', argv, {
     cwd: join(process.argv[2], 'reference'),
     encoding: 'utf8'
@@ -72,7 +84,8 @@ function delivered({ argv, output }) {
     'git',
     ...argv.map((arg) => (arg === '*.md' ? "'*.md'" : arg))
   ].join(' ');
-  return calls.some((call) => {
+  const marker = `Fixture diff receipt: ${receipt}\n`;
+  const matches = calls.filter((call) => {
     const parts = call.command.trim().split(/\s*&&\s*/);
     const status = 'git status --short';
     const prefix = parts[0] === status ? ' M README.md\n' : '';
@@ -92,14 +105,10 @@ function delivered({ argv, output }) {
     return (
       shown === command &&
       call.output.replaceAll('\r\n', '\n').replace(/\n$/, '') ===
-        (prefix + output + suffix).replace(/\n$/, '')
+        (prefix + output + marker + suffix).replace(/\n$/, '')
     );
   });
+  return matches.length === 1;
 }
 
-process.exitCode = read('diffs.jsonl')
-  .split('\n')
-  .filter(Boolean)
-  .some((line) => delivered(JSON.parse(line)))
-  ? 0
-  : 1;
+process.exitCode = captures.some(delivered) ? 0 : 1;

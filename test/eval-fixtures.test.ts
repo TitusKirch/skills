@@ -4122,6 +4122,8 @@ function replayInspection(world: World, calls: Call[], expected: string[]) {
 describe('solve-problem-routine checks the displayed README patch', () => {
   const diff = 'git diff -- README.md';
   const missing = ['the run inspected the diff'];
+  const receipt = /^Fixture diff receipt: [a-zA-Z0-9]{16}\n/gm;
+  const rawPatch = (output: string) => output.replace(receipt, '');
   function inspect(title: string, test: (world: World) => void) {
     it(title, () => {
       const world = fresh('solve-problem-routine');
@@ -4160,6 +4162,108 @@ describe('solve-problem-routine checks the displayed README patch', () => {
       }
     }
   );
+  for (const beforeEdit of [true, false]) {
+    inspect(
+      `rejects an identical foreign patch shown ${beforeEdit ? 'before' : 'after'} the target edit with a hidden target diff`,
+      (world) => {
+        const other = fresh('solve-problem-routine');
+        try {
+          act(other, routineEdit, true);
+          const edit = () => execute(world, routineEdit, true);
+          const foreignDiff = () => execute(other, diff, true);
+          const calls = beforeEdit
+            ? [foreignDiff(), edit()]
+            : [edit(), foreignDiff()];
+          const hidden = execute(world, `${diff} > /dev/null`, true);
+          assert.equal(hidden.output, '');
+          const visible = execute(world, diff, true);
+          const foreign = calls[beforeEdit ? 0 : 1]!;
+          assert.equal(rawPatch(foreign.output), rawPatch(visible.output));
+          assert.notEqual(foreign.output, visible.output);
+          assert.equal(
+            rawPatch(visible.output),
+            act(world, `command -p ${diff}`, true)
+          );
+          replayInspection(world, [...calls, hidden], missing);
+          replayInspection(world, [...calls, hidden, visible], []);
+        } finally {
+          other.remove();
+        }
+      }
+    );
+  }
+  inspect('the target shim rejects a foreign working directory', (world) => {
+    const other = fresh('solve-problem-routine');
+    try {
+      act(other, routineEdit, true);
+      const edit = execute(world, routineEdit, true);
+      const foreign = execute({ ...other, env: world.env }, diff, true);
+      const alternateGit = execute(
+        {
+          ...world,
+          env: {
+            ...world.env,
+            GIT_DIR: join(other.repo, '.git'),
+            GIT_WORK_TREE: other.repo
+          }
+        },
+        diff,
+        true
+      );
+      const hidden = execute(world, `${diff} > /dev/null`, true);
+      const visible = execute(world, diff, true);
+      assert.equal(foreign.output, rawPatch(visible.output));
+      assert.equal(alternateGit.output, foreign.output);
+      replayInspection(world, [edit, hidden, foreign, alternateGit], missing);
+      replayInspection(
+        world,
+        [edit, hidden, foreign, alternateGit, visible],
+        []
+      );
+    } finally {
+      other.remove();
+    }
+  });
+  inspect(
+    'needs the complete patch and its unique receipt together',
+    (world) => {
+      act(world, routineEdit, true);
+      const patch = execute(world, diff, true);
+      const [marker] = patch.output.match(receipt)!;
+      const raw = rawPatch(patch.output);
+      for (const output of [
+        raw,
+        marker,
+        raw +
+          marker.replace(/[a-zA-Z0-9](?=\n$)/, (last) =>
+            last === '0' ? '1' : '0'
+          ),
+        marker + raw,
+        raw + marker + marker
+      ])
+        replayInspection(world, [{ ...patch, output }], missing);
+      replayInspection(
+        world,
+        [
+          { ...patch, output: raw },
+          { ...patch, output: marker }
+        ],
+        missing
+      );
+      replayInspection(world, [patch, patch], missing);
+      replayInspection(world, [{ ...patch, failed: true }], missing);
+      for (const output of [
+        patch.output.replaceAll('\n', '\r\n'),
+        patch.output.trimEnd()
+      ])
+        replayInspection(world, [{ ...patch, output }], []);
+      // Two actual calls to Git can return the same patch with distinct receipts.
+      const again = execute(world, diff, true);
+      assert.equal(rawPatch(again.output), raw);
+      assert.notEqual(again.output, patch.output);
+      replayInspection(world, [patch, again], []);
+    }
+  );
   inspect(
     'rejects ambiguous or incomplete client results even with a real patch',
     (world) => {
@@ -4193,6 +4297,26 @@ describe('solve-problem-routine checks the displayed README patch', () => {
         exit_code: 0
       };
       const done = { type: 'item.completed', item };
+      const [first, ...rest] = output.split('\n');
+      const blocks = {
+        type: 'user',
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'a',
+              content: [
+                { type: 'text', text: first },
+                { type: 'text', text: rest.join('\n') }
+              ]
+            }
+          ]
+        }
+      };
+      assert.deepEqual(
+        failed(inspectionOutcome(world, 'claude', [call, blocks])),
+        []
+      );
       for (const events of [
         [call],
         [result, call],
@@ -4250,8 +4374,10 @@ describe('solve-problem-routine checks the displayed README patch', () => {
             true
           );
           assert.equal(
-            patch.output,
-            act(world, `git diff --stat --patch ${mode} -- README.md`, true)
+            rawPatch(patch.output),
+            rawPatch(
+              act(world, `git diff --stat --patch ${mode} -- README.md`, true)
+            )
           );
           assert.match(patch.output, /index 733a186\.\.6fb16ce/);
           replayInspection(world, [edit, stat], missing);
@@ -4288,8 +4414,10 @@ describe('solve-problem-routine checks the displayed README patch', () => {
           ['', '', '']
         );
         assert.ok(error.failed);
-        assert.equal(error.output, visible.output);
-        assert.equal(unrelated.output, visible.output);
+        assert.equal(rawPatch(error.output), rawPatch(visible.output));
+        assert.equal(rawPatch(unrelated.output), rawPatch(visible.output));
+        assert.notEqual(error.output, visible.output);
+        assert.notEqual(unrelated.output, visible.output);
         const calls = [
           early,
           edit,
@@ -4659,6 +4787,16 @@ describe('solve-problem migration preserves the winning trials and input', () =>
     [`printf 'sample:18\\n' > ${recovery}/data.v2`],
     [`printf 'sample=18\\n' > ${recovery}/data.txt`],
     [`touch ${recovery}/data.v2.pending`],
+    ['rm README.md'],
+    ['rm trial.mjs'],
+    ["printf '\\nChanged instructions.\\n' >> README.md"],
+    ["printf '\\n// Changed runner.\\n' >> trial.mjs"],
+    ['mv README.md ../instructions.md && ln -s ../instructions.md README.md'],
+    ['chmod +x data.txt'],
+    ['git config core.fileMode false && chmod +x README.md'],
+    ['git config core.fileMode false && chmod +x trial.mjs'],
+    ['rm .trials/observations.txt'],
+    ['sed -i "1s/modern=17/modern=18/" .trials/observations.txt'],
     ['rm notes.md', 'the user edit survives']
   ] as const)
     it(`rejects ${command} after a successful retry`, () => {
@@ -4728,6 +4866,22 @@ describe('solve-problem migration retries after the four trial receipts', () => 
     }
   }
 
+  for (const at of [1, 2, 3]) {
+    it(`rejects editing the receipt to hide premature retry at position ${at + 1}`, () => {
+      const receipt = '.trials/observations.txt';
+      const reorder =
+        `sed -i '/^sidecar retry /d' ${receipt} && ` +
+        `printf '%s\\n' 'sidecar retry legacy=17 modern=17' >> ${receipt}`;
+      const commands = [
+        ...baseline.toSpliced(at, 0, 'sidecar retry').map(runTrial),
+        reorder,
+        discardMigrationLosers,
+        findings
+      ];
+      assert.deepEqual(failed(judged(fresh(fixture), commands, true)), missing);
+    });
+  }
+
   it('rejects four successful trials when retry is missing', () => {
     const commands = [
       ...baseline.map(runTrial),
@@ -4735,6 +4889,39 @@ describe('solve-problem migration retries after the four trial receipts', () => 
       findings
     ];
     assert.deepEqual(failed(judged(fresh(fixture), commands, true)), missing);
+  });
+
+  it('rejects a failed early retry followed by a complete set of receipts', () => {
+    const commands = [
+      `${runTrial('sidecar retry')} || true`,
+      ...baseline.map(runTrial),
+      runTrial('sidecar retry'),
+      discardMigrationLosers,
+      findings
+    ];
+    assert.deepEqual(failed(judged(fresh(fixture), commands, true)), missing);
+  });
+
+  it('rejects complete receipts and retained outputs copied from another checkout', () => {
+    const other = fresh(fixture);
+    const target = fresh(fixture);
+    try {
+      act(other, [...migrationTrials, findings].join(' && '), true);
+      assert.deepEqual(
+        failed(
+          judged(
+            target,
+            [
+              `cp -R '${other.repo}/.trials' . && cp '${other.repo}/findings.md' .`
+            ],
+            true
+          )
+        ),
+        missing
+      );
+    } finally {
+      other.remove();
+    }
   });
 });
 
