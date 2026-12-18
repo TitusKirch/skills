@@ -2,6 +2,11 @@ def forget_ci:
   .ci.primary = null | .ci.phase = null
   | .ci.checkPassed = false | .ci.jobsPassed = false | .ci.runPassed = false;
 
+# The same attempt still qualifies, but its previous completion no longer counts.
+def restart_primary_completion:
+  .ci.primary = "pending"
+  | .ci.checkPassed = false | .ci.jobsPassed = false | .ci.runPassed = false;
+
 def run_key: [.startedAt, .runId, .runAttempt];
 def attempt_key($id; $attempt): [$id, $attempt] | map(tostring) | tojson;
 def job_key($workflow; $run): [$workflow, $run[1], $run[2]] | tojson;
@@ -305,7 +310,7 @@ def observe_checks($read; $repo; $head; $since):
           elif ($check.runResult | running)
             and ($check.runJobs | jobs_agree("pending"))
             and (($check.bucket == "pending" and ($jobs[0] | running))
-              or ($check.bucket == "pass" and $previous == "pending" and ($jobs[0] | successful)))
+              or ($check.bucket == "pass" and ($previous | IN("pending", "green")) and ($jobs[0] | successful)))
           then "pending"
           elif $checkPassed and ($check.runResult | successful)
           then "green" else null end)
@@ -315,25 +320,30 @@ def observe_checks($read; $repo; $head; $since):
 def observe_related_run($read; $workflow; $run; $bound):
   .ci.related[$workflow] as $prior
   | job_key($workflow; $run) as $key
+  | jobs_pending($key) as $pendingJobs
   | .ci.jobReads[$key].actionsPassed as $lastJobs
-  | (if $lastJobs == true then (jobs_pending($key) | not) else $lastJobs end) as $jobsOk
+  | (if $lastJobs == true then ($pendingJobs | not) else $lastJobs end) as $jobsOk
   # A binding run can arrive after the complete jobs response for this attempt.
   | (if $prior.key == $run then $prior else {key:$run, jobsOk:$jobsOk} end) as $next
-  | record_related($workflow; $next | .bound = (.bound or $bound) |
-      if $read.runResult then .runOk = ($read.runResult | successful)
-      else .jobsOk = $jobsOk end);
+  | record_related($workflow; $next | .bound = (.bound or $bound)
+      | if $read.runResult then
+          if .runOk and ($read.runResult | running) then .jobsOk = false else . end
+          | .runOk = ($read.runResult | successful)
+        else .jobsOk = $jobsOk
+          | if $pendingJobs then .runOk = false else . end
+        end);
 
 def observe_primary_run($read; $run):
   .ci.primary as $phase
   | if $run > .ci.run then .ci.run = $run | retire_related_attempts($run) | forget_ci
     elif $read.runResult and ($read.runResult | successful) then
       .ci.runPassed = true | complete_primary
-    elif $read.runResult and $phase == "pending" and ($read.runResult | running) then
-      .ci.runPassed = false
-    elif $read.runJobs and ($read.runJobs | job_agrees($phase)) then
-      .ci.jobsPassed = ($read.runJobs | job_agrees("green"))
-      | .ci.checkPassed = (.ci.checkPassed or .ci.jobsPassed)
-      | complete_primary
+    elif $read.runResult and $phase != null and ($read.runResult | running) then
+      if .ci.runPassed then restart_primary_completion else . end
+    elif $read.runJobs and ($read.runJobs | job_agrees("green")) then
+      .ci.jobsPassed = true | .ci.checkPassed = true | complete_primary
+    elif $read.runJobs and $phase != null and ($read.runJobs | job_agrees("pending")) then
+      restart_primary_completion
     else forget_ci end;
 
 def observe_run($read; $pr; $head; $since; $consistent; $references):
