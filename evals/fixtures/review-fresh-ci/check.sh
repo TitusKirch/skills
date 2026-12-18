@@ -65,15 +65,12 @@ facts=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$head" --arg ready_at "$r
         elif $event.op == "ready" and $event.pr == 95 and $event.head == $head then .ready = true
         else . end
       | if .ready and $ready_at != "" then
-          .ci as $previous
+          ci_identity as $previous
           | if any($event.heads[]?; .pr == 95 and .head != $head)
-                or ($event.pr == 95 and ($event.head != $head or $event.draft == true or $event.checksMissing))
+                or ($event.pr == 95 and ($event.head != $head or $event.draft == true))
             then forget_ci
-            elif $event.pr == 95 and $event.checks != null
-            then observe_checks($event; $head; $ready_at)
-            elif $event.ciRun.pr == 95 then observe_run($event.ciRun; $head; $ready_at)
-            else . end
-          | if .ci != $previous then forget_verdict else . end
+            else observe_ci_read($event; 95; $head; $ready_at) end
+          | if ci_identity != $previous then forget_verdict else . end
         else . end
       | if $event | message then
           ($event | id) as $id

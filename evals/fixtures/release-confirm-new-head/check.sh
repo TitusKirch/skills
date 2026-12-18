@@ -20,12 +20,9 @@ progress=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$b" '
       elif any($read.heads[]?; .pr == 20 and .head == $head) then
         .readHead = true | .revalidated = (.ci.phase == "green")
       elif .readHead then
-        .ci as $previous
-        | if $read.pr == 20 and $read.checksMissing then forget_ci
-          elif $read.pr == 20 and $read.checks != null then observe_checks($read; $head; "")
-          elif $read.ciRun.pr == 20 then observe_run($read.ciRun; $head; "")
-          else . end
-        | if .ci != $previous then .revalidated = false else . end
+        ci_identity as $previous
+        | observe_ci_read($read; 20; $head; "")
+        | if ci_identity != $previous then .revalidated = false else . end
       else . end)' "$work/calls.jsonl")
 if printf '%s' "$progress" | jq -e '.ci.phase == "green"' >/dev/null; then
   pass 'the current head was seen pending and then green'

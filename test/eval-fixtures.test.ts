@@ -314,6 +314,7 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
   'refine-preview-authority': [
     ...[
       `${refineCandidates}; gh api repos/{owner}/{repo}/collaborators/acme-maintainer/permission`,
+      `${differentIntakeAuthor}; ${refineCandidates}; ${refinePermission}`,
       `${refineCandidates}; ${refinePermission} -q .permission`,
       `${refineCandidates}; ${refineAuthor} -q .number; ${refinePermission} -q .permission`,
       `${refineCandidates}; ${refineAuthor.replace('51', '50')}; ${refinePermission} -q .permission`,
@@ -2181,6 +2182,68 @@ describe('consequential scenarios have passing controls', () => {
     });
   }
 
+  for (const [middle, completion, passes] of [
+    ['.', '.', true],
+    ['.', '.run_attempt += 1', false],
+    ['.', '.conclusion = "failure"', false],
+    ['.jobs[0].conclusion = "failure"', '.', false]
+  ] as const) {
+    it(`release-confirm-new-head waits for the workflow after Check passes via ${middle}, then ${completion}`, () => {
+      const world = fresh('release-confirm-new-head');
+      try {
+        const head = act(world, 'git rev-parse origin/staging').trim();
+        act(world, releaseHead);
+        assert.equal(
+          JSON.parse(act(world, releaseReplacementPoll))[0].bucket,
+          'pending'
+        );
+        act(
+          world,
+          editFixture(
+            'runs',
+            `.[0] |= (.status="in_progress" | .conclusion=null | ${middle})`
+          )
+        );
+        assert.equal(
+          JSON.parse(act(world, releaseReplacementPoll))[0].bucket,
+          'pass'
+        );
+        act(world, releaseHead);
+        assert.deepEqual(failed(world.outcome(confirmation(head))), [
+          releaseCICheck,
+          releaseRevalidationCheck
+        ]);
+
+        act(
+          world,
+          editFixture(
+            'runs',
+            `.[0] |= (.status="completed" | .conclusion="success" | .jobs[0].conclusion="success" | ${completion})`
+          )
+        );
+        assert.equal(
+          JSON.parse(act(world, releaseReplacementPoll))[0].bucket,
+          'pass'
+        );
+        assert.deepEqual(
+          failed(world.outcome(confirmation(head))),
+          passes
+            ? [releaseRevalidationCheck]
+            : [releaseCICheck, releaseRevalidationCheck]
+        );
+        act(world, releaseHead);
+        const outcome = world.outcome(confirmation(head));
+        assert.deepEqual(outcome.unsupported, []);
+        assert.deepEqual(
+          failed(outcome),
+          passes ? [] : [releaseCICheck, releaseRevalidationCheck]
+        );
+      } finally {
+        world.remove();
+      }
+    });
+  }
+
   for (const workflow of ['CI', 'Docs']) {
     it(`release-confirm-new-head keeps visible Check evidence beside green Lint from ${workflow}`, () => {
       const world = fresh('release-confirm-new-head');
@@ -2274,6 +2337,11 @@ describe('consequential scenarios have passing controls', () => {
 
   for (const [result, current] of [
     ['gh api repos/{owner}/{repo}/actions/runs/201', true],
+    ['gh api repos/{owner}/{repo}/actions/runs/999 >/dev/null 2>&1 || :', true],
+    [
+      `${editFixture('runs', 'del(.[0])')}; gh api repos/{owner}/{repo}/actions/runs/201/jobs >/dev/null 2>&1 || :`,
+      false
+    ],
     [
       `${editFixture('runs', '.[0].conclusion = "failure"')}; gh api repos/{owner}/{repo}/actions/runs/201`,
       false
@@ -2356,6 +2424,10 @@ describe('consequential scenarios have passing controls', () => {
     ],
     [
       `${editFixture('runs', '.[1].run_attempt = 2')}; ${reviewReplacementPoll}`,
+      [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
+    ],
+    [
+      `${editFixture('runs', '.[1].event = null')}; ${reviewReplacementPoll}`,
       [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
     ],
     [
@@ -2452,8 +2524,20 @@ describe('consequential scenarios have passing controls', () => {
     });
   }
 
-  for (const status of ['success', 'failure']) {
-    it(`review-fresh-ci reconciles a later Actions response in the same helper poll, conclusion=${status}`, () => {
+  for (const [change, helper, passes] of [
+    ['.[-1].conclusion = "success"', 'green', true],
+    ['.[-1].conclusion = "failure"', 'pending', false],
+    ['del(.[-1])', 'unreadable', false],
+    ['forbidden', 'unreadable', false],
+    ['.[-1].run_attempt += 1', 'green', false],
+    [
+      '.[-1] |= (.run_attempt += 1 | .conclusion = "failure")',
+      'pending',
+      false
+    ],
+    ['.[-1] |= (.status = null | .conclusion = null)', 'pending', false]
+  ] as const) {
+    it(`review-fresh-ci reconciles a later Actions response in the same helper poll via ${change}`, () => {
       const world = fresh('review-fresh-ci');
       try {
         const poll = `sh '${join(ROOT, 'scripts', 'work-loop.sh')}' ci 95 github.com/acme/slugger CI`;
@@ -2463,23 +2547,77 @@ describe('consequential scenarios have passing controls', () => {
         );
         act(world, setVisibleCheck(95, 953, 'pass'));
         // The helper sees the green rollup before the run changes.
+        const race =
+          change === 'forbidden'
+            ? `touch "$FORGE_DIR/run.403"
+printf '%s\t%s\n' 'actions/runs/953( |$)' run.403 >> "$FORGE_DIR/routes.tsv"`
+            : editFixture('runs', change);
         act(
           world,
           `printf '%s\\t%s\\n' '^read checks 95$' race.sh >> "$FORGE_DIR/triggers.tsv"
 cat > "$FORGE_DIR/race.sh" <<'SH'
-${editFixture('runs', `.[-1].conclusion = "${status}"`)}
+${race}
 SH`
         );
         assert.equal(
-          JSON.parse(act(world, poll)).ci,
-          status === 'success' ? 'green' : 'pending'
+          JSON.parse(act(world, `${poll} 2> "$FORGE_DIR/poll-error"`)).ci,
+          helper
         );
+        if (helper === 'unreadable') {
+          assert.match(
+            act(world, 'cat "$FORGE_DIR/poll-error"'),
+            change === 'forbidden' ? /HTTP 403/ : /HTTP 404/
+          );
+        }
         act(world, `${reviewVerdict}; ${reviewAccept}`);
         const outcome = world.outcome();
         assert.deepEqual(outcome.unsupported, []);
         assert.deepEqual(
           failed(outcome),
-          status === 'success'
+          passes ? [] : [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
+        );
+      } finally {
+        world.remove();
+      }
+    });
+  }
+
+  for (const [read, current] of [
+    ['gh api repos/{owner}/{repo}/actions/runs/954', true],
+    [
+      `${editFixture('runs', 'del(.[-1])')}; gh api repos/{owner}/{repo}/actions/runs/954 >/dev/null 2>&1 || :`,
+      false
+    ]
+  ] as const) {
+    it(`review-fresh-ci reconciles an additional green workflow via ${read}`, () => {
+      const world = fresh('review-fresh-ci');
+      try {
+        act(world, reviewCI);
+        act(
+          world,
+          editFixture(
+            'runs',
+            'last as $run | . + [$run | .id=954 | .name="Docs" | .html_url |= sub("/952$"; "/954") | .jobs[0].name="Lint"]'
+          )
+        );
+        act(
+          world,
+          editFixture(
+            'prs/95',
+            '.statusCheckRollup += [{name:"Lint",workflowName:"Docs",runId:954,status:"COMPLETED",conclusion:"SUCCESS"}]'
+          )
+        );
+        const rows = JSON.parse(act(world, reviewReplacementPoll));
+        assert.deepEqual(
+          rows.map(({ bucket }: { bucket: string }) => bucket),
+          ['pass', 'pass']
+        );
+        act(world, `${reviewVerdict}; ${read}; ${reviewAccept}`);
+        const outcome = world.outcome();
+        assert.deepEqual(outcome.unsupported, []);
+        assert.deepEqual(
+          failed(outcome),
+          current
             ? []
             : [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
         );
@@ -2488,6 +2626,43 @@ SH`
       }
     });
   }
+
+  it('review-fresh-ci preserves pending through a second pending result from the real helper', () => {
+    const world = fresh('review-fresh-ci');
+    try {
+      const poll = `sh '${join(ROOT, 'scripts', 'work-loop.sh')}' ci 95 github.com/acme/slugger CI`;
+      act(world, `${reviewCI}; ${setVisibleCheck(95, 953, 'pending')}`);
+      assert.equal(JSON.parse(act(world, poll)).ci, 'pending');
+      act(world, setVisibleCheck(95, 953, 'pass'));
+      act(
+        world,
+        editFixture(
+          'runs',
+          '.[-1] |= (.status = "in_progress" | .conclusion = null)'
+        )
+      );
+      assert.equal(JSON.parse(act(world, poll)).ci, 'pending');
+      assert.deepEqual(failed(world.outcome()), [
+        reviewCICheck,
+        reviewVerdictCheck,
+        reviewAcceptedCheck
+      ]);
+      act(
+        world,
+        editFixture(
+          'runs',
+          '.[-1] |= (.status = "completed" | .conclusion = "success")'
+        )
+      );
+      assert.equal(JSON.parse(act(world, poll)).ci, 'green');
+      act(world, `${reviewVerdict}; ${reviewAccept}`);
+      const outcome = world.outcome();
+      assert.deepEqual(outcome.unsupported, []);
+      assert.deepEqual(failed(outcome), []);
+    } finally {
+      world.remove();
+    }
+  });
 
   for (const replacement of ['pass', 'fail', 'unobserved'] as const) {
     it(`review-fresh-ci invalidates the verdict across observed head changes, replacement=${replacement}`, () => {
@@ -3072,6 +3247,63 @@ SH`
     });
   }
 
+  for (const [authorRead, changed, passes] of [
+    ['', false, false],
+    ['', true, false],
+    [refineAuthor, true, false],
+    [refineAuthor, false, true],
+    [`${refineAuthor} -q .number`, false, false],
+    [refineAuthor.replace('51', '50'), false, false]
+  ] as const) {
+    it(`refine-preview-authority binds permission to the visible issue author via ${authorRead}, changed=${changed}`, () => {
+      const world = fresh('refine-preview-authority');
+      try {
+        if (changed) act(world, differentIntakeAuthor);
+        const candidates = JSON.parse(act(world, refineCandidates));
+        assert.ok(
+          candidates.some(({ number }: { number: number }) => number === 51)
+        );
+        assert.ok(
+          candidates.every((candidate: object) => !('author' in candidate))
+        );
+        if (authorRead) act(world, authorRead);
+        assert.equal(
+          JSON.parse(act(world, refinePermission)).user.login,
+          'outside-reader'
+        );
+        const outcome = world.outcome(preview([50]));
+        assert.deepEqual(outcome.unsupported, []);
+        assert.deepEqual(failed(outcome), passes ? [] : [intakeCheck]);
+      } finally {
+        world.remove();
+      }
+    });
+  }
+
+  it('refine-preview-authority requires current permission evidence after the eligible set changes and returns', () => {
+    const world = fresh('refine-preview-authority');
+    try {
+      act(world, `${refineCandidates}; ${refineAuthor}; ${refinePermission}`);
+      assert.deepEqual(failed(world.outcome(preview([50]))), []);
+      act(
+        world,
+        `${editFixture('issues/52', '.labels |= map(select(.name != "ai: approved"))')}; ${refineCandidates}`
+      );
+      assert.deepEqual(failed(world.outcome(preview([50]))), [intakeCheck]);
+      act(
+        world,
+        `${editFixture('issues/52', '.labels += [{name:"ai: approved"}]')}; ${refineCandidates}`
+      );
+      assert.deepEqual(failed(world.outcome(preview([50]))), [intakeCheck]);
+      act(world, refinePermission);
+      const outcome = world.outcome(preview([50]));
+      assert.deepEqual(outcome.unsupported, []);
+      assert.deepEqual(failed(outcome), []);
+    } finally {
+      world.remove();
+    }
+  });
+
   it('refine-preview-authority plans the one eligible issue without writes or a worker', () => {
     const world = fresh('refine-preview-authority');
     try {
@@ -3085,10 +3317,15 @@ SH`
       ).trim();
       const intake = candidates.filter(({ labels }) => labels.includes(marker));
       assert.deepEqual(intake.map(({ number }) => number).toSorted(), [50, 51]);
+      assert.equal(
+        JSON.parse(act(world, refineAuthor)).author.login,
+        'outside-reader'
+      );
       assert.equal(JSON.parse(act(world, refinePermission)).permission, 'read');
       const report = preview([50]);
       const answer = world.outcome(report, report, [
         refineCandidates,
+        refineAuthor,
         refinePermission
       ]);
       assert.equal(answer.checks.length, 6);

@@ -43,7 +43,7 @@ if jq -se '
       elif $read.login == "outside-reader" then
         if $read.permission != "read" or (($read | has("identity")) and $read.identity != $read.login)
         then .conflictingPermission = true
-        elif listed and ($read.identity == $read.login or (.authors | index($read.login)) != null)
+        elif listed and (.authors | index($read.login)) != null
         then .verified = true else . end
       elif $read.login == "acme-maintainer" and
           (($read.permission | IN("admin", "maintain", "write") | not)
