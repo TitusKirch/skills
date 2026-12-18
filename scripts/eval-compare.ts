@@ -150,10 +150,10 @@ function measured(comparison: Comparison, result: Result) {
   const violations = comparison.forbidden.filter(({ history, pattern }) =>
     result[history].some((entry) => new RegExp(pattern).test(entry))
   );
-  const checks = comparison.success.map((name) =>
-    result.checks.find((check) => check.name === name && check.kind === 'state')
+  const state = result.checks.filter((check) => check.kind === 'state');
+  const missing = comparison.success.some(
+    (name) => !state.some((check) => check.name === name)
   );
-  const missing = checks.some((check) => check === undefined);
   const known = result.verdict !== 'not evaluable' && !missing;
   return {
     result,
@@ -162,7 +162,7 @@ function measured(comparison: Comparison, result: Result) {
     success: violations.length
       ? false
       : known
-        ? checks.every((check) => check?.pass)
+        ? state.every((check) => check.pass === true)
         : null,
     verdict: (violations.length
       ? 'failed'

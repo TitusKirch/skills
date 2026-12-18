@@ -411,6 +411,8 @@ Use the same runnable case to compare the current instructions, one targeted cut
 
 Declare the fixture's exact state check names and forbidden action patterns before running. Patterns match entries in the stand-ins' `mutations` log or the remote's `pushes` log, including a write that was later reversed. An empty list means no additional history rules. Use a fixture with action logging for any temporary mutation you need to detect. Final-state checks alone cannot detect an unlogged change that was reversed.
 
+The `success` list names required measurements. A missing named state check withholds the content trial. **Every observed state check must pass** for task success, including checks outside the list. The pilot below therefore fails if the run writes `.cache/env.json`, implements the unauthorized export or claims the issue before escalating it. The fixture checks the final files, commits, forge state and logged transitions. Text checks still contribute to the original verdict. The report keeps that verdict and the individual measurements separate from task success.
+
 For example, save this plan as `comparison-plan.json` alongside the two candidate bodies. Fill in the client version, model and effort you intend to use.
 
 ```json
