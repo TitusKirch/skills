@@ -217,13 +217,12 @@ def remember_jobs($read):
       then .conflict = true else . end
       | .listed = $names
       | . as $prior
-      # Pending rollups leave the previous green and terminal observations intact.
+      # Renewal depends on prior success even when intervening polls report pending.
       | if any($read.runJobs[]; running) then
-          if $prior.hadGreen or ($prior.hadPassingEvidence and any($read.runJobs[];
-            running and ($prior.runReportedSuccess
-              or ($prior.jobs[.name] | .pending != true or .bucket != null))))
+          if $prior.hadGreen or $prior.hadSuccessfulRun
+            or ($prior.hadPassingEvidence and any($read.runJobs[];
+              running and ($prior.jobs[.name] | .pending != true or .bucket != null)))
           then .recovery = {jobsOk:false, runOk:false} else . end
-          | .runReportedSuccess = false
         else . end
       | .actionsPassed = ($read.runJobs | positive_jobs)
       | if .recovery != null then .recovery.jobsOk = .actionsPassed else . end
@@ -239,10 +238,12 @@ def remember_jobs($read):
 def remember_actions_run($read):
   job_key($read.workflow; ($read | run_key)) as $key
   | .ci.jobReads[$key] |= (
-      .runReportedSuccess = ($read.runResult | successful)
-      | if .runReportedSuccess then
+      if ($read.runResult | successful) then
           .hadPassingEvidence = true
-          | if .recovery != null and ($read.runSummary | not) then .recovery.runOk = true else . end
+          | if $read.runSummary then . else
+              .hadSuccessfulRun = true
+              | if .recovery != null then .recovery.runOk = true else . end
+            end
         elif .recovery == null then .
         else .recovery |= (
           if .runOk and ($read.runResult | running) then .jobsOk = false else . end

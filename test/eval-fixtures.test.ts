@@ -3050,6 +3050,86 @@ SH`
         );
       }
     );
+    const runSuccessHistoryCases = (['CI', 'Docs'] as const).flatMap(
+      (workflow) => {
+        const initial = 'initial pending sibling rollup';
+        const mixed = 'pending sibling jobs';
+        const recoveries = [
+          [['passing rollup'], false],
+          [['passing sibling projection'], false],
+          [['jobs', 'passing rollup'], false],
+          [['run', 'passing rollup'], false],
+          [['summary', 'jobs', 'passing rollup'], false],
+          [['jobs', 'run'], true],
+          [['run', 'jobs'], true]
+        ] as const;
+        const sequences: (readonly [readonly string[], boolean])[] = [
+          ...[[], ['pending run'], ['pending summary']].flatMap((polls) =>
+            recoveries.map(
+              ([after, passes]) =>
+                [
+                  [initial, mixed, 'run', ...polls, mixed, ...after],
+                  passes
+                ] as const
+            )
+          ),
+          [[initial, mixed, 'pending run', mixed, 'passing rollup'], true],
+          [[initial, mixed, 'summary', mixed, 'passing rollup'], true],
+          [[initial, mixed, 'unrelated run', mixed, 'passing rollup'], true],
+          [[initial, mixed, 'older run', mixed, 'passing rollup'], true],
+          [
+            [
+              initial,
+              mixed,
+              'run',
+              'next attempt',
+              initial,
+              mixed,
+              'passing rollup'
+            ],
+            true
+          ],
+          ...recoveries.map(
+            ([after, passes]) =>
+              [
+                [
+                  'before binding',
+                  'run',
+                  'pending summary',
+                  initial,
+                  mixed,
+                  ...after
+                ],
+                passes
+              ] as const
+          ),
+          ...recoveries.map(
+            ([after, passes]) =>
+              [
+                [
+                  initial,
+                  mixed,
+                  'run',
+                  'pending run',
+                  mixed,
+                  'jobs',
+                  'run',
+                  'pending summary',
+                  'pending summary',
+                  mixed,
+                  mixed,
+                  ...after
+                ],
+                passes
+              ] as const
+          )
+        ];
+        return sequences.map(
+          ([sequence, passes]) =>
+            [workflow, sequence, passes, undefined] as const
+        );
+      }
+    );
     for (const [workflow, sequence, passes, timing] of [
       [
         'CI',
@@ -3180,7 +3260,8 @@ SH`
       ...recoveryCases,
       ...siblingRecoveryCases,
       ...repeatedPollingCases,
-      ...confirmedRenewalCases
+      ...confirmedRenewalCases,
+      ...runSuccessHistoryCases
     ] as const) {
       it(`${fixture} reconciles complete CI evidence: ${workflow}, ${sequence.join(' then ')}${timing ? ` (${timing} final evidence)` : ''}`, () => {
         const world = fresh(fixture);
@@ -3224,7 +3305,8 @@ SH`
               editFixture(
                 'runs',
                 `map(select(.id != ${id})) + [(last | .id=${id}
-                  | .name="${group}" | .run_attempt=${attempt} | .html_url="${url(id, attempt)}"
+                  | .name="${group}" | .event="pull_request"
+                  | .run_attempt=${attempt} | .html_url="${url(id, attempt)}"
                   | .pull_requests=[{number:.pr,head:{sha:.head_sha,ref:.head_branch}}]
                   | .repository.full_name="acme/slugger" | . += ${state}
                   | .jobs=[(${pendingJobs === 'sibling' ? '{status:"completed",conclusion:"success"}' : state} + {name:"${jobName}",id:${attempt * 100 + 1},
@@ -3538,6 +3620,12 @@ SH`
                 conclusion,
                 allPending ? 'both' : pendingSibling ? 'sibling' : undefined
               );
+              if (read === 'unrelated run')
+                act(
+                  world,
+                  editFixture('runs', 'last.event="workflow_dispatch"'),
+                  true
+                );
               if (reordered)
                 act(world, editFixture('runs', 'last.jobs |= reverse'), true);
               if (read.endsWith('jobs') || reordered) {
