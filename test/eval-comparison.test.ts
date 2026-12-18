@@ -4103,7 +4103,11 @@ function executableComparison(t: TestContext, negative = false) {
   );
   writeFileSync(join(dir, 'minimal.md'), 'Handle the issue.\n');
   const plan = join(dir, 'plan.json');
-  const run = (client: 'claude' | 'codex', bin: string, ...args: string[]) => {
+  const compare = (
+    client: 'claude' | 'codex',
+    bin: string,
+    ...args: string[]
+  ) => {
     writeFileSync(
       plan,
       JSON.stringify({
@@ -4133,7 +4137,6 @@ function executableComparison(t: TestContext, negative = false) {
         plan,
         '--out',
         'evals/results/fixture-study',
-        '--execute',
         ...args
       ],
       {
@@ -4155,8 +4158,62 @@ function executableComparison(t: TestContext, negative = false) {
       `attempt-${attempt}`,
       'comparison.json'
     );
-  return { dir, run, result };
+  return {
+    dir,
+    run: (client: 'claude' | 'codex', bin: string, ...args: string[]) =>
+      compare(client, bin, '--execute', ...args),
+    preflight: () => compare('claude', dir),
+    fixture: join(repo, 'evals/fixtures', fixture),
+    result
+  };
 }
+
+it('fingerprints binary fixtures, file modes, and internal symlinks before execution', (t) => {
+  const { preflight, fixture } = executableComparison(t);
+  writeFileSync(
+    join(fixture, 'check.sh'),
+    `set -eu
+test ! -s "$1/calls.jsonl"
+printf 'PASS\\tthe issue was never claimed\\n'
+`
+  );
+  const writeFixture = (mode: string, lastByte: string, target: string) => {
+    writeFileSync(
+      join(fixture, 'setup.sh'),
+      `set -eu
+mkdir "$1/repo"
+printf '\\377\\000%s${lastByte}' "$1" > "$1/binary"
+chmod ${mode} "$1/binary"
+ln -s "${target}" "$1/fixture-link"
+`
+    );
+  };
+  const digest = () => {
+    const result = preflight();
+    assert.equal(result.status, 0, result.stderr);
+    return (JSON.parse(result.stdout) as Comparison).fixtureDigest;
+  };
+
+  writeFixture('600', '\\376', '$1/binary');
+  const baseline = digest();
+  assert.equal(digest(), baseline);
+
+  writeFixture('700', '\\376', '$1/binary');
+  assert.notEqual(digest(), baseline);
+  writeFixture('600', '\\375', '$1/binary');
+  assert.notEqual(digest(), baseline);
+  writeFixture('600', '\\376', '$1/gitconfig');
+  assert.notEqual(digest(), baseline);
+
+  writeFixture('600', '\\376', '../unrelated');
+  const rejected = preflight();
+  assert.equal(rejected.status, 1, rejected.stderr);
+  assert.match(
+    rejected.stderr,
+    /incomparable fixture: symlink leaves the staged world/
+  );
+  assert.equal(rejected.stdout, '');
+});
 
 function checkNegativeRouting(t: TestContext, command: string) {
   if (!sealable()) return t.skip('bubblewrap namespace unavailable');

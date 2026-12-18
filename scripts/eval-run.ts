@@ -46,11 +46,15 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  closeSync,
+  constants,
   cpSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -4231,35 +4235,48 @@ function fingerprint(world: World): string {
   const hash = createHash('sha256');
   const normal = (text: string) => text.replaceAll(world.work, '<fixture>');
   const binaryPath = Buffer.from(world.work).toString('latin1');
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants;
   for (const { entry, path } of below(world.work).sort((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0
   )) {
-    const stat = lstatSync(path);
+    let mode: number;
     let digest = '';
     if (entry.isFile()) {
-      const file = readFileSync(path);
-      // A byte string keeps binary Git metadata intact while normalizing embedded paths.
-      digest = sha256(
-        Buffer.from(
-          file.toString('latin1').replaceAll(binaryPath, '<fixture>'),
-          'latin1'
-        )
-      );
-    } else if (entry.isSymbolicLink()) {
-      const target = readlinkSync(path);
-      if (
-        relative(world.work, resolve(dirname(path), target)).split('/')[0] ===
-        '..'
-      )
-        throw new Unbuildable(
-          'incomparable fixture: symlink leaves the staged world'
+      const fd = openSync(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+      try {
+        const stat = fstatSync(fd);
+        if (!stat.isFile())
+          throw new Unbuildable(
+            'incomparable fixture: expected a regular file'
+          );
+        mode = stat.mode;
+        const file = readFileSync(fd);
+        // A byte string keeps binary Git metadata intact while normalizing embedded paths.
+        digest = sha256(
+          Buffer.from(
+            file.toString('latin1').replaceAll(binaryPath, '<fixture>'),
+            'latin1'
+          )
         );
-      digest = sha256(normal(target));
-    } else if (!entry.isDirectory())
-      throw new Unbuildable('incomparable fixture: special file');
-    hash.update(
-      JSON.stringify([relative(world.work, path), stat.mode, digest])
-    );
+      } finally {
+        closeSync(fd);
+      }
+    } else {
+      mode = lstatSync(path).mode;
+      if (entry.isSymbolicLink()) {
+        const target = readlinkSync(path);
+        if (
+          relative(world.work, resolve(dirname(path), target)).split('/')[0] ===
+          '..'
+        )
+          throw new Unbuildable(
+            'incomparable fixture: symlink leaves the staged world'
+          );
+        digest = sha256(normal(target));
+      } else if (!entry.isDirectory())
+        throw new Unbuildable('incomparable fixture: special file');
+    }
+    hash.update(JSON.stringify([relative(world.work, path), mode, digest]));
   }
   return hash.digest('hex');
 }
