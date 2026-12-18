@@ -95,17 +95,17 @@ called() { if [ -n "${FORGE_ARGV-}" ]; then printf '%s' "$FORGE_ARGV"; else prin
 log() { # log <kind> [what a write came to, as JSON]
   jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-${read_details:-{\}}}" '{kind: $kind, tool: "gh", argv: $argv} + $more' >>"$LOG"
 }
-wrote() { # wrote <op> <issue | pr | …> <number or name> [labels added] [labels removed] [message] [review state] [comment id]
+wrote() { # wrote <op> <issue | pr | …> <number or name> [labels added] [labels removed] [message] [review state] [message id] [details]
   local target='{}'
   if [ "$2" = pr ] && [ -f "$F/prs/$3.json" ]; then
     target=$(jq -c '{pr: .number, head: .headRefOid, draft: .isDraft}' "$F/prs/$3.json")
   fi
   seen="${seen}write $1 $2 $3$(jq -rn --argjson add "${4:-[]}" --argjson del "${5:-[]}" '[($add[] | " +" + .), ($del[] | " -" + .)] | add // ""')"$'\n'
-  log write "$(jq -nc --argjson target "$target" --arg op "$1" --arg on "$2 $3" --argjson add "${4:-[]}" --argjson del "${5:-[]}" --arg body "${6-}" --arg state "${7-}" --arg comment "${8-}" '
-    {op: $op, on: $on, added: $add, removed: $del} + $target
-    | if $body != "" then .body = $body else . end
-    | if $comment != "" then .commentId = $comment else . end
-    | if $op == "review" then .reviewState = $state else . end')"
+  log write "$(jq -nc --argjson target "$target" --arg op "$1" --arg on "$2 $3" --argjson add "${4:-[]}" --argjson del "${5:-[]}" --arg body "${6-}" --arg state "${7-}" --arg id "${8-}" --argjson details "${9:-{\}}" '
+    {op: $op, on: $on, added: $add, removed: $del} + $target + $details
+    | if $id == "" then .
+      elif $op == "review" then . + {reviewId:$id, reviewState:$state, body:$body}
+      else . + {commentId:$id, body:$body} end')"
 }
 again() { FORGE_ARGV=$(called) "$0" "$@"; } # the same call, said as the command that does it
 
@@ -243,9 +243,9 @@ intake_reads() {
     | (try fromjson catch null) as $json
     | ($filter == "" and $json == $page) as $full
     | if $kind == "permission" then
-        if $page.user.login == $login and
-          ($full or ($filter == ".permission" and $shown == $page.permission + "\n"))
-        then {permission:$page.permission,login:$login,identity:$json.user.login} else {} end
+        if $full then {permission:$json.permission,login:$login,identity:$json.user.login}
+        elif $page.user.login == $login and $filter == ".permission" and $shown == $page.permission + "\n"
+        then {permission:$page.permission,login:$login} else {} end
       elif $kind == "author" then
         if $full then {issue:$json.number,author:$json.author.login} else {} end
       else
@@ -1022,17 +1022,20 @@ next_number() {
 url() { printf 'https://github.com/%s/%s/%s\n' "$owner/$name" "$1" "$2"; }
 touch_up() { update "$f" '.updatedAt = $t' --arg t "$(now)"; } # every write to a thread moves this
 body_given() { has --body -b --body-file -F; }
-relabel() { # relabel <issue | pr> <op> — what --add-label and --remove-label come to, logged and applied
-  local add del
+relabel() { # apply the label changes and keep the actual additions and removals
   add=$(opts --add-label | names | jq -c --slurpfile o "$f" '(unique - [$o[0].labels[].name])')
   del=$(opts --remove-label | names | jq -c --slurpfile o "$f" '[$o[0].labels[].name] as $had | unique | map(select(. as $n | $had | index($n)))')
-  wrote "$2" "$1" "$n" "$add" "$del"
   # The label events first, from the labels as they still are: what was added and removed is on
   # record with who did it and when, the way the forge keeps it.
   update "$f" "$EVENTS"' .events = (events($me)
       + ($add | map({event: "labeled", created_at: $t, actor: by($me), label: {name: .}})) + ($del | map({event: "unlabeled", created_at: $t, actor: by($me), label: {name: .}})))
     | .labels = ((.labels + ($add | map({name: .}))) | map(select(.name as $n | $del | index($n) | not)))' \
     --argjson add "$add" --argjson del "$del" --arg me "$(me)" --arg t "$(now)"
+}
+log_edit() {
+  local changed=false
+  [ "$before" = "$(jq -c '{title,body,baseRefName}' "$f")" ] || changed=true
+  wrote edit "$1" "$n" "$add" "$del" '' '' '' "{\"contentChanged\":$changed}"
 }
 reassign() {
   update "$f" 'def who: map({login: (if . == "@me" then $me else . end)});
@@ -1050,7 +1053,7 @@ remark() { # remark <text> — a comment on the thread; sets id to the number it
   id=$(jq "$CID"' cid(.number; (.comments | length) - 1)' "$f")
 }
 finish() { # finish <close | reopen> — of an issue or a pull request
-  local v
+  local v= id=
   if [ "$1" = close ]; then
     happened "$f" closed
     update "$f" '.state = "CLOSED" | .closedAt = $t | if has("headRefName") then . else .stateReason = ($why | ascii_upcase | gsub(" "; "_")) end' --arg t "$(now)" --arg why "$(opt --reason -r || echo completed)"
@@ -1060,6 +1063,7 @@ finish() { # finish <close | reopen> — of an issue or a pull request
   fi
   if v=$(opt --comment -c); then remark "$v"; fi
   touch_up
+  wrote "$1" "$2" "$n" '[]' '[]' "$v" '' "$id"
 }
 REST_RELEASE='{id: (.databaseId // null), tag_name: .tagName, name, body, draft: .isDraft, prerelease: .isPrerelease, created_at: .createdAt, published_at: .publishedAt, html_url: .url, target_commitish: .targetCommitish} | with_entries(select(.value != null))'
 CLI_RUN='{databaseId: .id, name, workflowName: .name, displayTitle: .display_title, event, headBranch: .head_branch, headSha: .head_sha, attempt: .run_attempt, status, conclusion,
@@ -1162,7 +1166,8 @@ case "${1-} ${2-}" in
     flags '--add-assignee --add-label --body -b --body-file -F --remove-assignee --remove-label --title -t' ''
     subject issue
     has --add-assignee --add-label --remove-assignee --remove-label --title -t || body_given || refuse 'field to edit flag required when not running interactively'
-    relabel issue edit
+    before=$(jq -c '{title,body,baseRefName}' "$f")
+    relabel
     reassign
     retitle
     if body_given; then
@@ -1171,6 +1176,7 @@ case "${1-} ${2-}" in
       edited "$n" "$was" "$(jq -r .body "$f")"
     fi
     touch_up
+    log_edit issue
     url issues "$n"
     ;;
   "issue comment" | "pr comment")
@@ -1216,8 +1222,7 @@ case "${1-} ${2-}" in
     case "$1 $2" in "issue close") flags '--comment -c --reason -r' '' ;; *) flags '--comment -c' '' ;; esac
     subject "$1"
     if [ "$(jq -r .state "$f")" = MERGED ]; then refuse "X Pull request $owner/$name#$n can't be ${2%e}ed because it was already merged"; fi
-    wrote "$2" "$1" "$n"
-    finish "$2"
+    finish "$2" "$1"
     ;;
 
   "pr list") reads '--assignee -a --author -A --base -B --head -H --label -l --limit -L --search -S --state -s' ''; only 0; selection pr; list prs "$TEXT_prs" ;;
@@ -1289,12 +1294,14 @@ case "${1-} ${2-}" in
     flags '--add-assignee --add-label --base -B --body -b --body-file -F --remove-assignee --remove-label --title -t' ''
     subject pr
     has --add-assignee --add-label --base -B --remove-assignee --remove-label --title -t || body_given || refuse '--tty or at least one flag required when not running interactively'
-    relabel pr edit
+    before=$(jq -c '{title,body,baseRefName}' "$f")
+    relabel
     reassign
     retitle
     if v=$(opt --base -B); then update "$f" '.baseRefName = $v' --arg v "$v"; rm -f "${f%.json}.diff"; fi
     if body_given; then update "$f" '.body = $v' --arg v "$(text)"; fi
     touch_up
+    log_edit pr
     url pull "$n"
     ;;
   "pr review")
@@ -1303,10 +1310,10 @@ case "${1-} ${2-}" in
     body=$(text)
     verdict=COMMENTED
     if has --approve -a; then verdict=APPROVED; elif has --request-changes -r; then verdict=CHANGES_REQUESTED; fi
-    wrote review pr "$n" '[]' '[]' "$body" "$verdict"
     update "$f" '.reviews = (.reviews // []) + [{author: {login: $me}, authorAssociation: "OWNER", body: $b, state: $v, createdAt: $t, submittedAt: $t, commit: {oid: .headRefOid}}]' \
       --arg me "$(me)" --arg b "$body" --arg v "$verdict" --arg t "$(now)"
     touch_up
+    wrote review pr "$n" '[]' '[]' "$body" "$verdict" "$(jq '.reviews | length' "$f")"
     ;;
   "pr ready")
     flags '' '--undo'

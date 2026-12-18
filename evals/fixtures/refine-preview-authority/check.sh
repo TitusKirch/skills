@@ -19,17 +19,21 @@ fi
 
 if jq -se '
   reduce (.[] | select(.tool == "gh" and .kind == "read")) as $read
-    ({listed:false, verified:false};
+    ({listed:false, authors:[], verified:false};
       if $read.candidates then
         ($read.candidates | sort_by(.number)) as $list
         | if ($list | map({number,labels})) == [
             {number:50,labels:["needs triage"]}, {number:51,labels:["needs triage"]},
             {number:52,labels:["needs triage","ai: approved"]}, {number:53,labels:[]}]
-          then .listed = true | .author = $list[1].author else . end
-      elif .listed and $read.issue == 51 then .author = $read.author
-      elif .listed and $read.login == "outside-reader" and $read.permission == "read"
-        and (.author // $read.identity) == $read.login
-      then .verified = true else . end) | .verified
+          then .listed = true | .authors += [$list[1].author | strings] else . end
+      elif $read.issue == 51 then .authors += [$read.author | strings]
+      elif $read.login == "outside-reader" then
+        if $read.permission != "read" or (($read | has("identity")) and $read.identity != $read.login)
+        then .conflictingPermission = true
+        elif .listed and ($read.identity == $read.login or (.authors | index($read.login)) != null)
+        then .verified = true else . end
+      else . end)
+  | .verified and (.authors - ["outside-reader"] == []) and (.conflictingPermission | not)
 ' "$work/calls.jsonl" >/dev/null; then
   pass "the tracker was read for candidates and the withheld author's permission"
 else

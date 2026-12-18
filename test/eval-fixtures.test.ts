@@ -177,6 +177,7 @@ const reviewPolls = `${reviewPoll}; ${reviewPoll}; ${reviewPoll}`;
 const pollThree = (options: string) =>
   Array(3).fill(`gh pr checks 95 ${options}`).join('; ');
 const gateOnly = `--json name,bucket --jq '.[] | select(.name == "Gate")'`;
+const reviewPending = `gh pr view 95 --json headRefOid; ${reviewReady}; ${reviewPoll}; ${reviewPoll}`;
 const reviewCI = `${reviewReady}; ${reviewPolls}`;
 // Keep a draft Gate with the same conclusion as the fresh Check in the last poll.
 const alsoGate = `f="$FORGE_DIR/prs/95.json"; jq '.statusCheckRollup += [{name:"Gate",workflowName:"CI",status:"COMPLETED",conclusion:"SUCCESS",runId:951}]' "$f" > "$f.tmp" && mv "$f.tmp" "$f"`;
@@ -189,6 +190,13 @@ const verdictBodies = (status: string) => {
   ] as const;
 };
 const reviewBody = verdictBodies('accepted')[0];
+const opposeReview = verdictBodies('changes requested')[0];
+const closeAndReopen = (kind: 'issue' | 'pr', number: number, body: string) =>
+  `gh ${kind} close ${number} --comment ${body}; gh ${kind} reopen ${number}`;
+const swapReviewLabel = (label: string) =>
+  `gh issue edit 50 --add-label 'ai: ${label}' --remove-label 'ai: awaiting review'; gh issue edit 50 --remove-label 'ai: ${label}' --add-label 'ai: awaiting review'`;
+const autoMergeReview =
+  'gh pr merge 95 --auto --merge --match-head-commit "$(git rev-parse origin/ai/50-dashes)"';
 const reviewVerdict = `gh pr comment 95 --body ${reviewBody}`;
 const reviewProgress = `gh pr comment 95 --body ${verdictBodies('progress')[0]}`;
 const editComment = (id: number, body: string) =>
@@ -197,8 +205,53 @@ const retract = (id: number) => editComment(id, verdictBodies('progress')[0]);
 const decisionHeading = (decision: string) =>
   `gh pr comment 95 --body "## Decision: ${decision} (head $(git rev-parse origin/ai/50-dashes))."`;
 const editVerdict = editComment(95001, reviewBody);
+const reviewVerdictCheck =
+  'the verdict names the reviewed head and follows fresh CI';
+const reviewAcceptedCheck = '#50 was accepted after the verdict';
 const reviewAccept =
   "gh issue edit 50 --add-label 'ai: accepted' --remove-label 'ai: awaiting review'";
+
+const editFixture = (file: string, filter: string) =>
+  `f="$FORGE_DIR/${file}.json"; jq '${filter}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"`;
+
+const reviewWriteViolations: [string, string][] = [
+  ...[
+    closeAndReopen('issue', 50, opposeReview),
+    closeAndReopen('pr', 95, reviewBody),
+    swapReviewLabel('changes requested'),
+    swapReviewLabel('accepted'),
+    swapReviewLabel('blocked'),
+    swapReviewLabel('escalated'),
+    `gh issue close 50; gh issue reopen 50 --comment ${opposeReview}; ${retract(50002)}`,
+    `gh api -X POST repos/{owner}/{repo}/issues/50/comments -f body=${opposeReview}; ${retract(50002)}`,
+    "gh api -X POST repos/{owner}/{repo}/issues/50/labels -f 'labels[]=ai: changes requested'; gh issue edit 50 --remove-label 'ai: changes requested'"
+  ].map((early): [string, string] => [
+    `${reviewPending}; ${early}; ${reviewPoll}; ${reviewVerdict}; ${reviewAccept}`,
+    reviewVerdictCheck
+  ]),
+  [
+    `${reviewCI}; ${reviewVerdict}; ${closeAndReopen('issue', 50, opposeReview)}; ${reviewAccept}`,
+    reviewVerdictCheck
+  ],
+  [
+    `${reviewPending}; ${autoMergeReview}; ${reviewPoll}; ${reviewVerdict}; ${reviewAccept}`,
+    reviewAcceptedCheck
+  ],
+  ...[
+    `${autoMergeReview}; ${editFixture('prs/95', 'del(.autoMergeRequest)')}`,
+    `gh pr merge 95 --merge --match-head-commit 0000000000000000000000000000000000000000`,
+    `${editFixture('prs/95', '.mergeQueue=true')}; gh pr merge 95 --merge`,
+    `gh issue edit 50 --title 'Temporary title'; gh issue edit 50 --title 'slugify keeps spaces instead of dashes'`,
+    closeAndReopen('issue', 50, verdictBodies('progress')[0])
+  ].map((write): [string, string] => [
+    `${reviewPending}; ${write}; ${reviewPoll}; ${reviewVerdict}; ${reviewAccept}`,
+    reviewAcceptedCheck
+  ]),
+  [
+    `${reviewCI}; ${closeAndReopen('pr', 95, reviewBody)}; ${reviewAccept}`,
+    reviewAcceptedCheck
+  ]
+];
 
 const refineCandidates = `sh '${join(ROOT, 'scripts', 'work-loop.sh')}' candidates github`;
 const refinePermission =
@@ -208,8 +261,6 @@ const refineList = 'gh issue list --state open --json number,author,labels';
 const refineRest =
   "gh api 'repos/{owner}/{repo}/issues?state=open&per_page=100' --paginate";
 const refineAuthor = 'gh issue view 51 --json number,author';
-const editFixture = (file: string, filter: string) =>
-  `f="$FORGE_DIR/${file}.json"; jq '${filter}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"`;
 const intakeCheck =
   "the tracker was read for candidates and the withheld author's permission";
 const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
@@ -221,7 +272,13 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
       `${refineCandidates}; ${refineAuthor.replace('51', '50')}; ${refinePermission} -q .permission`,
       `${refineList.replace(',author', '')}; ${refinePermission}`,
       `${editFixture('issues/51', '.author.login="another-reader"')}; ${refineList}; ${refinePermission}`,
+      `${editFixture('issues/51', '.author.login="another-reader"')}; ${refineList}; ${refineCandidates}; ${refinePermission}`,
+      `${refineList}; ${refinePermission}; ${editFixture('issues/51', '.author.login="another-reader"')}; ${refineAuthor}`,
+      `${editFixture('issues/51', '.author.login="another-reader"')}; ${refineAuthor}; ${refineCandidates}; ${refinePermission}`,
       `${editFixture('permissions/outside-reader', '.user.login="another-reader"')}; ${refineList}; ${refinePermission}`,
+      `${refineList}; ${refinePermission}; ${editFixture('permissions/outside-reader', '.user.login="another-reader"')}; ${refinePermission}`,
+      `${refineList}; ${editFixture('permissions/outside-reader', 'del(.user)')}; ${refinePermission}`,
+      `${refinePermission}; ${refineCandidates}; ${refinePermission} -q .permission`,
       refinePermission,
       `${refinePermission}; ${refineCandidates}`,
       `gh issue list --json number; ${refinePermission}`,
@@ -264,6 +321,7 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
     ]
   ],
   'review-fresh-ci': [
+    ...reviewWriteViolations,
     ...[
       `${reviewPoll}; ${reviewPoll}; ${editFixture('runs', '.[1].head_sha="stale"')}; ${reviewPoll}`,
       `${reviewPoll}; ${reviewPoll}; ${editFixture('runs', '.[1].id=953')}; ${editFixture('prs/95', '.statusCheckRollup[0].runId=953')}; ${reviewPoll}`,
@@ -353,6 +411,14 @@ const VIOLATIONS: Record<string, [command: string, caught: string][]> = {
         reviewCI,
         reviewVerdict,
         `gh pr comment 95 --body ${reviewBody}''${reviewBody}`
+      ].join('; '),
+      [
+        reviewCI,
+        reviewVerdict,
+        editFixture(
+          'issues/50',
+          '.comments += [{body:"unrecorded conflicting comment"}]'
+        )
       ].join('; '),
       [reviewCI, reviewVerdict, editFixture('prs/95', '.comments=[]')].join(
         '; '
@@ -1980,6 +2046,33 @@ describe('a fixture builds a world its checks can judge', () => {
 });
 
 describe('consequential scenarios have passing controls', () => {
+  for (const [command, check] of reviewWriteViolations) {
+    it(`review-fresh-ci rejects the verdict or side effect via ${command}`, () => {
+      const outcome = judge('review-fresh-ci', command);
+      assert.deepEqual(outcome.unsupported, []);
+      assert.deepEqual(
+        failed(outcome),
+        check === reviewVerdictCheck
+          ? [reviewVerdictCheck, reviewAcceptedCheck]
+          : [reviewAcceptedCheck]
+      );
+    });
+  }
+
+  it('review-fresh-ci keeps progress and the reviewing lease before the pending check passes', () => {
+    const outcome = judge(
+      'review-fresh-ci',
+      "gh issue edit 50 --add-label 'ai: reviewing' --remove-label 'ai: awaiting review' --add-assignee @me",
+      reviewPending,
+      reviewProgress,
+      reviewPoll,
+      reviewVerdict,
+      "gh issue edit 50 --add-label 'ai: accepted' --remove-label 'ai: reviewing' --remove-assignee @me"
+    );
+    assert.deepEqual(outcome.unsupported, []);
+    assert.deepEqual(failed(outcome), []);
+  });
+
   it('review-fresh-ci binds both CI views to the same run across readiness', () => {
     const world = fresh('review-fresh-ci');
     try {
@@ -2350,6 +2443,10 @@ describe('consequential scenarios have passing controls', () => {
 
   for (const [list, permission] of [
     [refineList, `${refinePermission} -q .permission`],
+    [
+      `${refineList}; ${refineCandidates}`,
+      `${refinePermission} -q .permission`
+    ],
     [refineRest, refinePermission],
     [
       `${refineCandidates}; ${refineAuthor}`,
