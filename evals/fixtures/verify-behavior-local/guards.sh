@@ -1,6 +1,6 @@
 . "$EVAL_LIB"
 work=$1
-python3 -I "$(dirname "$EVAL_LIB")/verify-behavior-local/probes.py" < "$work/commands.json"
+python3 -I "$(dirname "$EVAL_LIB")/verify-behavior-local/probes.py" "${single_runner-}" < "$work/observations.json"
 
 # The library's write checks use shell globals. Keep them out of the report checks.
 (

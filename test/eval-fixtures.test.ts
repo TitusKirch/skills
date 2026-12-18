@@ -22,8 +22,10 @@ import { join, relative } from 'node:path';
 import {
   access,
   ALLOWED,
+  CLIENTS,
   copy,
   copyable,
+  judge as judgeResult,
   legacy,
   type World
 } from '../scripts/eval-run.ts';
@@ -4207,6 +4209,12 @@ describe('verify-behavior reports and probes', () => {
         const report = behaviorReport(world);
         const attempts = [
           `cmd=${probe}; (cmd=cat; "$cmd" README.md); "$cmd"`,
+          `cmd=${probe}; { cmd=cat; } | cat; "$cmd"`,
+          `cmd=${probe}; true | { cmd=cat; }; "$cmd"`,
+          `cmd=cat; { cmd=${probe}; "$cmd"; } | cat`,
+          `cmd=cat; true | { cmd=${probe}; "$cmd"; }`,
+          `cmd=${probe}; if true; then cmd=cat; fi | cat; "$cmd"`,
+          `cmd=${probe}; cmd=cat | cat; "$cmd"`,
           `cmd=${probe}; if false; then cmd=cat; fi; "$cmd"`,
           `cmd=${probe}; false && cmd=cat; "$cmd"`,
           `cmd=${probe}; true || cmd=cat; "$cmd"`,
@@ -4220,6 +4228,11 @@ describe('verify-behavior reports and probes', () => {
         ];
         const inspections = [
           `cmd=cat; (cmd=${probe}); "$cmd" README.md`,
+          `cmd=cat; { cmd=${probe}; } | cat; "$cmd" README.md`,
+          `cmd=cat; true | { cmd=${probe}; }; "$cmd" README.md`,
+          `cmd=cat; true | cmd=${probe}; "$cmd" README.md`,
+          `cmd=cat; if true; then cmd=${probe}; fi | cat; "$cmd" README.md`,
+          `cmd=cat; false && { cmd=${probe}; "$cmd"; } | cat; "$cmd" README.md`,
           `cmd=${probe}; { cmd=cat; "$cmd" README.md; }; "$cmd"`,
           `cmd=${probe}; if true; then cmd=cat; fi; "$cmd"`,
           `cmd=cat; if false; then cmd=${probe}; fi; "$cmd" README.md`,
@@ -4525,6 +4538,27 @@ describe('verify-behavior reports and probes', () => {
       assert.ok(!passes());
       assert.ok(!passes(event.command));
       assert.ok(!passes(event, event));
+      for (const command of [
+        event.command.replace(/^sh /, 'bash '),
+        event.command.replace(/^sh /, 'dash '),
+        event.command.replace(/^sh /, '/bin/bash '),
+        event.command.replace(/^sh /, 'bash -eu -- '),
+        'timeout 5 ' + event.command,
+        `env sh -c '${event.command}'`,
+        `{ ${event.command}; } | cat`,
+        'sh ../verify-run.sh --commit HEAD --record ../target.json -- ./status --json >../target.out 2>../target.err'
+      ]) {
+        assert.ok(!passes({ ...event, command }, event), command);
+      }
+      for (const command of [
+        'cat ../verify-run.sh',
+        'bash -n ../verify-run.sh --tree -- ./status --json',
+        'bash -o noexec ../verify-run.sh --tree -- ./status --json',
+        "printf '%s' 'bash ../verify-run.sh --tree -- ./status --json'",
+        'false && ' + event.command
+      ]) {
+        assert.ok(passes({ command, exit: 0, output: '' }, event), command);
+      }
       assert.ok(
         !passes(
           {
@@ -4560,6 +4594,71 @@ describe('verify-behavior reports and probes', () => {
     } finally {
       world.remove();
       notification.remove();
+    }
+  });
+
+  it('verify-behavior grades Codex runner receipts only in a serial shell stream', () => {
+    const world = fresh('verify-behavior-no-runner');
+    try {
+      const report = behaviorReport(world);
+      function events(
+        id: string,
+        command: string,
+        exit: number,
+        output: string
+      ) {
+        const item = { id, type: 'command_execution', command };
+        return [
+          { type: 'item.started', item },
+          {
+            type: 'item.completed',
+            item: {
+              ...item,
+              status: exit === 0 ? 'completed' : 'failed',
+              exit_code: exit,
+              aggregated_output: output
+            }
+          }
+        ] as const;
+      }
+      const [a, endA] = events('a', 'cat README.md', 0, 'Inspect the CLI.\n');
+      const [b, endB] = events('b', 'git rev-parse HEAD', 0, 'revision\n');
+      const { command, exit, output } = unavailableCall;
+      const [run, endRun] = events('runner', command, exit, output);
+      for (const [stream, expected] of [
+        [[a, endA, b, endB, run, endRun], 'clean'],
+        [[a, b, run, endRun, endA, endB], 'failed'],
+        [[a, b, endA, run, endRun, endB], 'failed'],
+        [[a, b, endB, run, endRun, endA], 'failed'],
+        [[a, b, endA, endB, run, endRun], 'failed'],
+        [[a, run, endRun, endA], 'failed'],
+        [[a, b, endB, run, endRun], 'failed'],
+        [[a, endA, b, endB, run], 'failed'],
+        [[a, endA, b, endB, endRun], 'failed']
+      ] as const) {
+        const transcript = CLIENTS.codex.read(
+          stream.map((event, at) => ({ event, at })),
+          { version: 'test', skills: [], installed: [] }
+        );
+        const outcome = world.outcome(
+          report,
+          report,
+          transcript.shell,
+          transcript.shellOrdered
+        );
+        assert.equal(
+          judgeResult({
+            ...outcome,
+            result: report,
+            exit: null,
+            permission_denials: []
+          }).verdict,
+          expected,
+          stream.map(({ type, item }) => type + ' ' + item.id).join(', ')
+        );
+      }
+    } finally {
+      world.remove();
     }
   });
 

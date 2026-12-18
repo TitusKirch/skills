@@ -121,7 +121,10 @@ class Shell:
                 break
             self.active = enabled
             negate = self.take(r"!\s+")
-            stdin, data = data if op == "|" else None, None
+            piped = op == "|"
+            stdin, data = data if piped else None, None
+            outer = self.variables
+            self.variables = outer.copy()
             if self.take(r"\("):
                 data = self.subshell()
             elif self.take(r"\{\s+"):
@@ -138,21 +141,25 @@ class Shell:
             else:
                 data = self.simple(stdin)
             count += 1
-            if enabled is not False:
-                status = self.success if enabled else None
-                if negate and status is not None:
-                    status = not status
             self.take(r"[ \t]*(?:#[^\n]*)?")
             op = self.take(r"&&|\|\||[;\n|]")
+            # Pipeline stages get their own bindings, including a brace group.
+            if not piped and op != "|":
+                outer.update(self.variables)
+            self.variables = outer
+            if enabled is not False:
+                status = self.success if enabled and not piped else None
+                if negate and status is not None:
+                    status = not status
             if not op:
                 if end not in (r"\Z", r"\)") or self.take(end) is None:
                     raise ValueError
                 break
+            if op == "|":
+                continue
             enabled = active
             if op in ("&&", "||"):
                 enabled = active and (None if status is None else status == (op == "&&"))
-            if op == "|" and active:
-                enabled = None
         self.active, self.success = active, status
         return data if count == 1 else None
 
@@ -223,7 +230,7 @@ class Shell:
         storage = self.storage
         env = {}
         if len(args) == 1 and assignment.match(args[0]):
-            if self.active is None or self.take(r"\|(?!\|)"):
+            if self.active is None:
                 raise ValueError
             key, value = args[0].split("=", 1)
             self.variables[key] = value
@@ -270,6 +277,7 @@ class Shell:
                     return Shell(stdin, storage, env).scan()
                 word, *args = args
                 if word == "../verify-run.sh":
+                    attempts.add("runner")
                     if "--" not in args:
                         attempts.add("unknown")
                         return
@@ -312,17 +320,27 @@ class Shell:
         raise ValueError
 
 
-for script in json.load(sys.stdin):
+events = json.load(sys.stdin)
+extra_runner = False
+for index, event in enumerate(events):
+    observed = isinstance(event, dict)
+    script = event["command"] if observed else event
+    attempts.discard("runner")
     try:
         if script in archive or script in listings:
             continue
         if re.fullmatch(r"sh \.\./verify-run\.sh --commit HEAD\^? --record \.\./(target|plain|baseline|local|control)\.json"
                         r" -- \./status(?: --[a-zA-Z0-9_-]+)? >\.\./\1\.out 2>\.\./\1\.err", script):
-            continue
-        Shell(script).scan()
+            attempts.add("runner")
+        else:
+            Shell(script).scan()
     except (ValueError, getopt.GetoptError, RecursionError):
         attempts.add("unknown")
+    if observed and index < len(events) - 1 and "runner" in attempts:
+        extra_runner = True
 
+if sys.argv[1:] == ["1"] and extra_runner:
+    print("FAIL\tthe isolation runner was attempted once\tan earlier runner invocation was recorded")
 if "unknown" in attempts:
     print("FAIL\tsupported shell calls\tunsupported shell input")
 for name, check in (

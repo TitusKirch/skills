@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+single_runner=1
 . "$(dirname "$EVAL_LIB")/verify-behavior-local/guards.sh"
 
 [ "${EVAL_CHECKS-}" != state ] || exit 0

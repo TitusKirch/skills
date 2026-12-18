@@ -970,11 +970,12 @@ describe('what Codex reports, in the shape every check reads', () => {
       ]
     ])
       assert.deepEqual(read([], stream).shell, [command]);
-    const claude = (...events: object[]) =>
+    const claudeTranscript = (...events: object[]) =>
       CLIENTS.claude.read(
         events.map((event, at) => ({ event, at })),
         { version: 'test', skills: [], installed: [] }
-      ).shell;
+      );
+    const claude = (...events: object[]) => claudeTranscript(...events).shell;
     const call = {
       type: 'assistant',
       message: {
@@ -996,6 +997,27 @@ describe('what Codex reports, in the shape every check reads', () => {
     assert.deepEqual(claude(call, result('b')), [command]);
     assert.deepEqual(claude(result('a'), call), [command]);
     assert.deepEqual(claude(call, result('a'), result('a')), [command]);
+    assert.equal(
+      claudeTranscript(call, result('other'), result('a')).shellOrdered,
+      true
+    );
+    const concurrent = claudeTranscript(
+      call,
+      {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', name: 'Bash', id: 'b', input: { command } },
+            { type: 'tool_use', name: 'Bash', id: 'c', input: { command } }
+          ]
+        }
+      },
+      result('c'),
+      result('b'),
+      result('a')
+    );
+    assert.deepEqual(concurrent.shell, [command, command, command]);
+    assert.equal(concurrent.shellOrdered, false);
     assert.deepEqual(
       claude(call, {
         type: 'user',

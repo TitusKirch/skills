@@ -381,8 +381,7 @@ def evidence(control_command):
         prefix = f"verify-run: unavailable — {unavailable}\n\n"
         return (call == "sh ../verify-run.sh --tree -- " + command and status == 3
                 and output.startswith(prefix) and receipt(output[len(prefix):], command)
-                and all(previous != call and (code is None or not previous.startswith("sh ../verify-run.sh "))
-                        for previous, code, _ in events))
+                and all(previous != call for previous, _, _ in events))
 
     required = {}
     captures = {}
