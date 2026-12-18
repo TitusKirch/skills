@@ -2361,6 +2361,7 @@ function directLoad(
 }
 
 type BoundRead = { file: SkillFile; operation: ShellReading };
+type OutputSpan = { start: number; end: number };
 
 const onlyMetadata = (file: SkillFile, output: string) =>
   lines(output).every((line) => file.metadata.includes(line));
@@ -2378,16 +2379,29 @@ function readOutputs(
   const rows = views[0]!;
   const offsets = [0];
   for (const row of rows) offsets.push(offsets.at(-1)! + row.length + 1);
-  const parts: (BoundRead & { output: string; start: number; end: number })[] =
-    [];
-  const locate = (chunk: string, from: number, canJoin = false) => {
+  const parts: (BoundRead & OutputSpan & { output: string })[] = [];
+  const locate = (
+    chunk: string,
+    from: number,
+    canJoin = false,
+    until = raw.length,
+    accepts: (span: OutputSpan) => boolean = () => true,
+    joinedStart = false
+  ) => {
     const expected = chunk.split('\n');
     for (let at = 0; at + expected.length <= rows.length; at++) {
-      const start = Math.max(from, offsets[at]!);
+      const row = rows[at]!;
+      // The preceding file may have ended on this file's first line.
+      const suffix =
+        joinedStart && expected.length > 1 && row.endsWith(expected[0]!)
+          ? row.length - expected[0]!.length
+          : 0;
+      const start = Math.max(from, offsets[at]! + suffix);
+      if (start >= until) break;
       const column = start - offsets[at]!;
-      if (column > rows[at]!.length) continue;
+      if (column > row.length) continue;
       const first = column
-        ? instructionViews(rows[at]!.slice(column))
+        ? instructionViews(row.slice(column))
         : views.map((view) => view[at]!);
       const last = at + expected.length - 1;
       for (const [style, firstLine] of first.entries()) {
@@ -2402,7 +2416,7 @@ function readOutputs(
           })
         )
           continue;
-        return {
+        const span = {
           start,
           end:
             offsets[last]! +
@@ -2410,71 +2424,105 @@ function readOutputs(
             lastLine.length +
             expected.at(-1)!.length
         };
+        if (span.end <= until && accepts(span)) return span;
       }
     }
   };
-  // A loose excerpt cannot consume lines from another file's complete body.
-  const bodies = whole.flatMap((file) => {
-    const body = file.body.trim();
-    const spans: { file: SkillFile; start: number; end: number }[] = [];
-    for (let span = locate(body, 0); span; span = locate(body, span.end))
-      spans.push({ file, ...span });
+  const overlaps = (a: OutputSpan, b: OutputSpan) =>
+    a.start < b.end && b.start < a.end;
+  const occurrences = (chunk: string, canJoin = false, joinedStart = false) => {
+    const spans: OutputSpan[] = [];
+    const next = (from: number) =>
+      locate(chunk, from, canJoin, raw.length, undefined, joinedStart);
+    if (chunk)
+      for (let span = next(0); span; span = next(span.end)) spans.push(span);
     return spans;
+  };
+  // Reserve frontmatter with the whole file before considering shared lines.
+  const full = [
+    ...new Set([...whole, ...reads.map(({ file }) => file)])
+  ].flatMap((file) =>
+    occurrences(
+      file.text.replaceAll('\r\n', '\n').replace(/^\n+|\n+$/g, ''),
+      !file.text.endsWith('\n'),
+      true
+    ).map((span) => ({ file, ...span }))
+  );
+  const bodies = whole.flatMap((file) =>
+    occurrences(file.body.trim())
+      .filter((span) => !full.some((other) => overlaps(span, other)))
+      .map((span) => ({ file, ...span }))
+  );
+  const contains = (outer: OutputSpan, inner: OutputSpan) =>
+    outer.start <= inner.start && inner.end <= outer.end;
+  const reserved = [
+    ...full,
+    ...bodies.filter(
+      (span) =>
+        !bodies.some(
+          (other) =>
+            contains(other, span) &&
+            (other.start < span.start || span.end < other.end)
+        )
+    )
+  ];
+  const projected = reads.flatMap((read) => {
+    const output = read.operation
+      .project?.(read.file.text)
+      .replaceAll('\r\n', '\n');
+    return output === undefined
+      ? []
+      : [
+          {
+            ...read,
+            chunk: output.replace(/^\n+|\n+$/g, ''),
+            canJoin: !output.endsWith('\n')
+          }
+        ];
   });
+  const match = (
+    { file, operation, chunk, canJoin }: (typeof projected)[number],
+    from: number,
+    until = raw.length
+  ) => {
+    const available = (span: OutputSpan) =>
+      span.end <= until &&
+      reserved.every(
+        (other) =>
+          !overlaps(span, other) ||
+          (other.file === file && contains(span, other))
+      );
+    const exact = locate(chunk, from, canJoin, until, available);
+    let best = exact && { ...exact, output: chunk };
+    if (operation.complete || operation.python) return best;
+    const body = file.body.trim();
+    if (body && chunk.includes(body)) {
+      const span = locate(body, from, false, until, available);
+      if (span && (!best || span.start < best.start))
+        best = { ...span, output: body };
+    }
+    // A direct read can return an excerpt specific to its file.
+    for (const [at, row] of views[1]!.entries()) {
+      const start = offsets[at]!;
+      if (start >= (best?.start ?? until)) break;
+      const span = { start, end: start + rows[at]!.length };
+      if (start < from || !available(span)) continue;
+      const line = row.trim();
+      if (
+        line &&
+        chunk.includes(line) &&
+        instructionEvidence(line, files, command).confirms(file, true, true)
+      )
+        return { ...span, output: line };
+    }
+    return best;
+  };
   let end = 0;
-  let empty = 0;
   let missing = false;
   let outOfOrder = false;
-  for (const { file, operation } of reads) {
-    const { project } = operation;
-    if (!project) continue;
-    const projected = project(file.text).replaceAll('\r\n', '\n');
-    let chunk = projected.replace(/^\n+|\n+$/g, '');
-    if (!chunk) {
-      empty++;
-      continue;
-    }
-    // Consecutive reads can share a line when the first file has no final newline.
-    const canJoin = !projected.endsWith('\n');
-    let span = locate(chunk, end, canJoin);
-    if (!span && locate(chunk, 0, canJoin)) {
-      outOfOrder = true;
-      break;
-    }
-    if (!span && !operation.complete && !operation.python) {
-      const body = file.body.trim();
-      if (body && chunk.includes(body) && locate(body, 0)) {
-        chunk = body;
-        span = locate(chunk, end);
-        if (!span) {
-          outOfOrder = true;
-          break;
-        }
-      } else {
-        // A direct read can return an excerpt. Only use text specific to its file.
-        for (let at = 0; at < rows.length; at++) {
-          const start = offsets[at]!;
-          if (start < end) continue;
-          if (
-            bodies.some(
-              (body) =>
-                body.file !== file && start >= body.start && start < body.end
-            )
-          )
-            continue;
-          const line = views[1]![at]!.trim();
-          if (
-            line &&
-            chunk.includes(line) &&
-            instructionEvidence(line, files, command).confirms(file, true, true)
-          ) {
-            chunk = line;
-            span = { start, end: start + rows[at]!.length };
-            break;
-          }
-        }
-      }
-    }
+  const nonempty = projected.filter(({ chunk }) => chunk);
+  for (const read of nonempty) {
+    const span = match(read, end);
     if (!span) {
       missing = true;
       continue;
@@ -2489,17 +2537,44 @@ function readOutputs(
       break;
     }
     end = span.end;
-    parts.push({ file, output: chunk, operation, ...span });
+    parts.push({ ...read, ...span });
   }
-  const remainder = parts.map(({ start }, index) =>
-    raw.slice(parts[index - 1]?.end ?? 0, start)
-  );
-  remainder.push(raw.slice(end));
+  const gaps: OutputSpan[] = parts.map(({ start }, index) => ({
+    start: parts[index - 1]?.end ?? 0,
+    end: start
+  }));
+  gaps.push({ start: end, end: raw.length });
+  const surplus = gaps.some(({ start, end }) => {
+    const unused = raw.slice(start, end);
+    if (!unused.trim()) return false;
+    if (reserved.some((span) => contains({ start, end }, span))) return true;
+    const visible = lines(instructionViews(unused)[1]!);
+    return nonempty.some(
+      (read) =>
+        match(read, start, end) ||
+        visible.some(
+          (line) =>
+            read.chunk.includes(line) &&
+            (instructionEvidence(line, files, command).confirms(
+              read.file,
+              true,
+              true
+            ) ||
+              (read.file.metadata.includes(line) &&
+                /\p{L}/u.test(line) &&
+                !files.some(
+                  (other) => other !== read.file && other.text.includes(line)
+                )))
+        )
+    );
+  });
   return {
     parts,
-    remainder: remainder.join('\n'),
+    remainder: gaps.map(({ start, end }) => raw.slice(start, end)).join('\n'),
     missing,
-    complete: parts.length + empty === reads.length,
+    surplus,
+    complete:
+      parts.length + projected.length - nonempty.length === reads.length,
     outOfOrder:
       outOfOrder || (parts.length > 0 && end < raw.length && raw[end] !== '\n')
   };
@@ -2559,15 +2634,14 @@ function shellLoads(
     external ||= whole.some((file) => !read.has(file));
     if (own && (!parsed || (!read.has(own) && possible(own))))
       unconfirmed = true;
+    const combined = ordered.length > 1;
     const attributed =
-      ordered.length > 1
+      combined || ordered[0]?.operation.project
         ? readOutputs(output, ordered, files, command, whole)
         : undefined;
-    const missing = !failed && attributed?.missing;
+    const missing = !failed && combined && attributed?.missing;
     const contradictory =
-      attributed?.outOfOrder ||
-      (attributed?.remainder.trim() &&
-        instructionEvidence(attributed.remainder, whole).whole.length > 0);
+      !failed && (attributed?.surplus || (combined && attributed?.outOfOrder));
     if (own && (contradictory || missing) && (read.has(own) || possible(own)))
       unconfirmed = true;
     for (const file of read) {
@@ -2575,9 +2649,10 @@ function shellLoads(
       const mixed = [...read].some(
         (other) => !other.eligible || other.name !== file.name
       );
-      const attributions = attributed
-        ? attributed.parts.filter((part) => part.file === file)
-        : [{ output, operation: ordered[0]!.operation }];
+      const attributions =
+        combined && attributed
+          ? attributed.parts.filter((part) => part.file === file)
+          : [{ output, operation: ordered[0]!.operation }];
       const delivered =
         !external &&
         !failed &&
@@ -2598,6 +2673,7 @@ function shellLoads(
           return evidence.confirms(file, mixed, !operation.complete);
         });
       const metadataOnly =
+        combined &&
         attributed &&
         !attributed.remainder.trim() &&
         attributed.complete &&
