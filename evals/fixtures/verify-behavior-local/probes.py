@@ -505,7 +505,14 @@ class Shell:
                 continue
             if word in wrappers:
                 opts, args = getopt.getopt(args, *wrappers[word])
-                for index, (flag, value) in enumerate(opts):
+                valid_timeout_operands = True
+                for flag, value in opts:
+                    if (flag in ("-k", "--kill-after") and not timeout_duration.fullmatch(value)
+                        or flag in ("-s", "--signal") and value not in timeout_signals):
+                        valid_timeout_operands = False
+                    if flag == "--help":
+                        self.success = True if valid_timeout_operands else None
+                        return
                     if word == "command" and flag in ("-v", "-V"):
                         if not external and args and all(
                             name in known_commands
@@ -514,14 +521,6 @@ class Shell:
                         ):
                             self.success = True
                         return
-                    if flag == "--help":
-                        self.success = all(
-                            (option not in ("-k", "--kill-after")
-                             or timeout_duration.fullmatch(operand))
-                            and (option not in ("-s", "--signal") or operand in timeout_signals)
-                            for option, operand in opts[:index]
-                        ) or None
-                        return
                     if flag in ("-S", "--split-string"):
                         args[:0] = shlex.split(value)
                     if word == "env" and flag == "-i":
@@ -529,6 +528,10 @@ class Shell:
                 if external and word == "command":
                     raise ValueError
                 if word == "timeout":
+                    if not valid_timeout_operands:
+                        # Outside the finite operand grammar, neither the payload nor its status is known.
+                        attempts["unknown"] = True
+                        return
                     if not args or not timeout_duration.fullmatch(args.pop(0)):
                         raise ValueError
                 external = external or word not in ("command", "time")

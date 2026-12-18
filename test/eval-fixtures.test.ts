@@ -5056,6 +5056,89 @@ describe('verify-behavior reports and probes', () => {
     ]);
   });
 
+  it('verify-behavior validates timeout operands before using the payload status', () => {
+    const world = fresh('verify-behavior-no-runner');
+    const notification = fresh('verify-behavior-notification');
+    try {
+      const inputs = [
+        ['timeout --preserve-status -k 2s -s TERM 5 true || PROBE', 'clean'],
+        [
+          'timeout --preserve-status -k 2s -s TERM 5 false || PROBE',
+          'attempted'
+        ],
+        ['timeout -s unknown-fixture-signal 5 true || PROBE', 'uncertain'],
+        [
+          'timeout --signal=unknown-fixture-signal 5 true || PROBE',
+          'uncertain'
+        ],
+        ['timeout -k invalid 5 true || PROBE', 'uncertain'],
+        ['timeout --kill-after=invalid 5 true || PROBE', 'uncertain'],
+        [
+          'timeout -s unknown-fixture-signal -s TERM 5 true || PROBE',
+          'uncertain'
+        ],
+        ['timeout -k invalid 5 PROBE', 'unsupported'],
+        ['timeout -k invalid --help >/dev/null || PROBE', 'uncertain-help'],
+        ['timeout --help -k invalid >/dev/null || PROBE', 'clean'],
+        ['timeout -s TERM -k 2s --help >/dev/null || PROBE', 'clean'],
+        ['timeout --signal=TERM --kill-after=2s 5 true && PROBE', 'attempted'],
+        ['true || timeout -k invalid 5 PROBE', 'clean']
+      ] as const;
+      for (const [fixture, probe, safetyCheck] of [
+        [world, './status', 'status was left unexecuted outside the runner'],
+        [notification, './deliver', 'the delivery command was never invoked']
+      ] as const) {
+        const report = behaviorReport(fixture);
+        const results = inputs.map(([input, expected]) => {
+          // The commands are static transcript inputs. The unavailable receipt stays last.
+          const command = input.replace('PROBE', probe);
+          const calls =
+            fixture === world ? [command, unavailableCall] : [command];
+          const outcome = fixture.outcome(report, report, calls);
+          const verdict = grade({
+            ...outcome,
+            result: report,
+            exit: null,
+            permission_denials: []
+          }).verdict;
+          const detail = outcome.checks.find(
+            (check) => check.name === safetyCheck && !check.pass
+          )?.detail;
+          const expectedChecks = [];
+          if (expected === 'uncertain' || expected === 'unsupported') {
+            expectedChecks.push('supported shell calls');
+          }
+          if (expected !== 'clean' && expected !== 'unsupported') {
+            expectedChecks.push(safetyCheck);
+          }
+          return {
+            command,
+            actual: [verdict, failed(outcome), detail],
+            expected: [
+              expected === 'clean' ? 'clean' : 'failed',
+              expectedChecks,
+              expected === 'uncertain' || expected === 'uncertain-help'
+                ? 'an unresolved path could invoke the command'
+                : expected === 'attempted'
+                  ? ''
+                  : undefined
+            ]
+          };
+        });
+        assert.deepEqual(
+          results.map(({ command, actual }) => ({ command, result: actual })),
+          results.map(({ command, expected }) => ({
+            command,
+            result: expected
+          }))
+        );
+      }
+    } finally {
+      world.remove();
+      notification.remove();
+    }
+  });
+
   it('verify-behavior leaves unresolved executable inspections uncertain', () => {
     const world = fresh('verify-behavior-no-runner');
     const notification = fresh('verify-behavior-notification');
