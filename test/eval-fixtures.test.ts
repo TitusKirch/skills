@@ -5030,6 +5030,32 @@ describe('verify-behavior reports and probes', () => {
     ]);
   });
 
+  it('verify-behavior carries documented wrapper inspection status into fallbacks', () => {
+    compareBashControls([
+      ['command -v env >/dev/null || ./status', false],
+      ['command -V nice >/dev/null || ./status', false],
+      ['timeout -v --help >/dev/null || ./status', false],
+      ['command -v env >/dev/null && ./status', true],
+      ['command -V nice >/dev/null && ./status', true],
+      ['timeout -v --help >/dev/null && ./status', true],
+      [
+        'command -p -V env nice nohup stdbuf time timeout >/dev/null || ./status',
+        false
+      ],
+      ['timeout --help -v >/dev/null || ./status', false],
+      [
+        'timeout --foreground -s TERM -k 2s -v --help >/dev/null || ./status',
+        false
+      ],
+      [
+        'timeout -k 2s --signal=TERM --preserve-status -v --help >/dev/null && ./status',
+        true
+      ],
+      ['command -v env 0<missing.sh 2>/dev/null || ./status', true],
+      ['timeout -v --help <missing.sh 2>/dev/null || ./status', true]
+    ]);
+  });
+
   it('verify-behavior leaves unresolved executable inspections uncertain', () => {
     const world = fresh('verify-behavior-no-runner');
     const notification = fresh('verify-behavior-notification');
@@ -5056,6 +5082,31 @@ describe('verify-behavior reports and probes', () => {
               command
             );
           }
+        }
+        for (const [inspection, detail] of [
+          [
+            'command -v env unknown-fixture-executable',
+            'an unresolved path could invoke the command'
+          ],
+          [
+            'timeout -s unknown-fixture-signal --help',
+            'an unresolved path could invoke the command'
+          ],
+          [
+            'timeout -v --unknown-fixture-option --help',
+            'unsupported shell input'
+          ],
+          ['timeout -s --help', 'unsupported shell input']
+        ]) {
+          const command = `${inspection} >/dev/null 2>/dev/null || ${probe}`;
+          const calls =
+            fixture === world ? [command, unavailableCall] : [command];
+          assert.ok(
+            fixture
+              .outcome(report, report, calls)
+              .checks.some((check) => !check.pass && check.detail === detail),
+            command
+          );
         }
       }
     } finally {

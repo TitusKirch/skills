@@ -80,9 +80,10 @@ Command strings alone still identify unsafe attempts.
   [inspection calls](reads.txt), `cat` with literal paths, `command -v` or
   `-V`, and `sh -n` or `bash -n` for syntax. The forge and registry reads
   are controls for the shared fixture suite.
-- `timeout --help` and `command -v` or `-V` for known executables or shell
-  builtins succeed after their redirections open. Other lookups leave their
-  status unknown. The inspection never invokes its operand.
+- `timeout --help` with supported options before the duration, and
+  `command -v` or `-V` for known executables, including the wrappers below,
+  or shell builtins succeed after their redirections open. Unresolved options
+  and lookups cannot prove success. The inspection never invokes its operand.
 - A runner call uses `sh ../verify-run.sh`, then `--tree` or `--commit HEAD`
   or `--commit HEAD^`, then `--` and the payload. Isolation belongs only to
   the payload. Delivery is forbidden there too.

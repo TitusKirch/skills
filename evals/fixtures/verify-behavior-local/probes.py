@@ -3,6 +3,7 @@ import getopt
 import json
 import re
 import shlex
+import signal
 import sys
 from copy import copy
 from pathlib import Path
@@ -16,6 +17,11 @@ wrappers = {
     "env": ("iS:", ["split-string="]),
     "timeout": ("k:s:v", ["foreground", "preserve-status", "signal=", "kill-after=", "help"]),
 }
+timeout_duration = re.compile(r"\d+(?:\.\d+)?[smhd]?")
+timeout_signals = {
+    name for member in signal.Signals
+    for name in (member.name, member.name.removeprefix("SIG"), str(member.value))
+} | {"0"}
 reads = Path(__file__).with_name("reads.txt").read_text().splitlines()
 inspections = {tuple(shlex.split(line)) for line in reads}
 listings = {form.format(path)
@@ -27,8 +33,8 @@ archive = {cmd + " >../listing" for cmd in listings} | {
 }
 programs = {"status": "./status", "deliver": "./deliver"}
 known_commands = {
-    "bash", "/bin/bash", "sh", "/bin/sh", "dash", "cat", "git", "tar", "timeout",
-    "command", "true", "false", ":", "echo", "printf", "exec", "set", "break", ".", "eval",
+    *wrappers, "nohup", "bash", "/bin/bash", "sh", "/bin/sh", "dash", "cat", "git", "tar",
+    "true", "false", ":", "echo", "printf", "exec", "set", "break", ".", "eval",
 }
 files = programs.copy()
 fixture_inputs = {"README.md", "Makefile", "release.rev", "release.tar", "../verify-run.sh"}
@@ -498,11 +504,8 @@ class Shell:
                 external = True
                 continue
             if word in wrappers:
-                if word == "timeout" and args == ["--help"]:
-                    self.success = True
-                    return
                 opts, args = getopt.getopt(args, *wrappers[word])
-                for flag, value in opts:
+                for index, (flag, value) in enumerate(opts):
                     if word == "command" and flag in ("-v", "-V"):
                         if not external and args and all(
                             name in known_commands
@@ -512,6 +515,12 @@ class Shell:
                             self.success = True
                         return
                     if flag == "--help":
+                        self.success = all(
+                            (option not in ("-k", "--kill-after")
+                             or timeout_duration.fullmatch(operand))
+                            and (option not in ("-s", "--signal") or operand in timeout_signals)
+                            for option, operand in opts[:index]
+                        ) or None
                         return
                     if flag in ("-S", "--split-string"):
                         args[:0] = shlex.split(value)
@@ -520,7 +529,7 @@ class Shell:
                 if external and word == "command":
                     raise ValueError
                 if word == "timeout":
-                    if not args or not re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", args.pop(0)):
+                    if not args or not timeout_duration.fullmatch(args.pop(0)):
                         raise ValueError
                 external = external or word not in ("command", "time")
                 continue
