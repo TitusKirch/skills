@@ -89,11 +89,16 @@ Command strings alone still identify unsafe attempts.
   Syntax checks still evaluate outer substitutions.
 - Use literal words, single or double quotes, comments, semicolons or newlines.
   Control cases use `true`, `false`, `:`, `!`, `&&`, `||`, `if ...; then ...;`
-  with optional `elif` and `else` and a closing `fi`. Only taken paths set
-  variables. Parentheses and every stage of a pipe copy bindings. A brace
-  group outside a pipe shares bindings with its enclosing shell. Loop controls are
-  `for f in 1; do ...; done` and `while` or `until` with a single `break`.
-  Uncertain paths cannot establish a binding.
+  with optional `elif` and `else` and a closing `fi`. The last pipeline stage
+  supplies its status. Under Bash `-o pipefail`, every stage must succeed.
+  Negation applies to the whole pipeline before `&&`, `||` or a branch
+  uses its status. Only taken paths set variables. Parentheses and every
+  stage of a pipe copy bindings. A brace group outside a pipe shares bindings
+  with its enclosing shell. Loop controls are `for f in 1; do ...; done`
+  and `while` or `until` whose taken body ends its first iteration with
+  a bare `break`. The break skips the rest of the nearest loop in its
+  shell. An uncertain path cannot establish a binding or prove that a
+  guarded invocation was skipped.
 - Use `NAME=value` and `$NAME` or `${NAME}` for `cmd`, `tool`, `value`, `out`
   and `MODE`. Command prefixes and `env` set the child's environment. Each
   call has a fresh shell. Shell arguments can use `$0` through `$9` and `"$@"`.

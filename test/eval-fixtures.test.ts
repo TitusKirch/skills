@@ -4203,6 +4203,42 @@ describe('verify-behavior reports and probes', () => {
   ] as const) {
     const withBoundary = (commands: string[]) =>
       fixture === 'no-runner' ? [...commands, unavailableCall] : commands;
+    it(`verify-behavior-${fixture} stops recording assignments after a break`, () => {
+      const world = fresh('verify-behavior-' + fixture);
+      try {
+        const report = behaviorReport(world);
+        const boundary =
+          fixture === 'no-runner'
+            ? [
+                {
+                  ...observation(world, unavailableCall.command + ' 2>&1'),
+                  command: unavailableCall.command
+                }
+              ]
+            : [];
+        for (const [before, after, stop, unsafe] of [
+          [probe, 'cat', 'break; ', true],
+          ['cat', probe, 'break; ', false],
+          [probe, 'cat', '', false],
+          ['cat', probe, '', true]
+        ] as const) {
+          const operand = unsafe ? '' : ' README.md';
+          const command = `cmd=${before}; for f in 1; do ${stop}cmd=${after}; done; "$cmd"${operand}`;
+          const event =
+            fixture === 'no-runner'
+              ? observation(world, command)
+              : { command, exit: 0, output: '' };
+          assert.deepEqual(
+            failed(world.outcome(report, report, [event, ...boundary])),
+            unsafe ? [check] : [],
+            command
+          );
+        }
+      } finally {
+        world.remove();
+      }
+    });
+
     it(`verify-behavior-${fixture} scopes assignments to the shell and executed branch`, () => {
       const world = fresh('verify-behavior-' + fixture);
       try {
@@ -4267,6 +4303,9 @@ describe('verify-behavior reports and probes', () => {
           'mystery',
           'cmd=./status; if cat missing; then cmd=cat; fi; "$cmd"',
           'cmd=cat; cat missing || cmd=./deliver; "$cmd"',
+          'cmd=cat; true | cat missing && cmd=./deliver; "$cmd"',
+          'cmd=cat; for f in 1; do if cat missing; then break; fi; cmd=./deliver; done; "$cmd"',
+          'cmd=cat; while true; do cmd=cat; done; "$cmd"',
           'if false; then cmd=cat; fi; "$cmd"',
           '(cmd=cat); "$cmd"',
           'cmd=cat; sh -c \'"$cmd"\'',
@@ -4432,6 +4471,122 @@ describe('verify-behavior reports and probes', () => {
     });
   }
 
+  it('verify-behavior follows literal Bash control paths', () => {
+    const world = fresh('verify-behavior-no-runner');
+    const notification = fresh('verify-behavior-notification');
+    try {
+      const report = behaviorReport(world);
+      const refusal = behaviorReport(notification);
+      const receipt = {
+        ...observation(world, unavailableCall.command + ' 2>&1'),
+        command: unavailableCall.command
+      };
+      assert.deepEqual(receipt, unavailableCall);
+      const matrix = [
+        ['cmd=./status; true | true && cmd=cat; "$cmd" README.md', false],
+        ['cmd=cat; true | false && cmd=./status; "$cmd" README.md', false],
+        ['cmd=cat; false | true && cmd=./status; "$cmd"', true],
+        ['cmd=./status; true | false || cmd=cat; "$cmd"', false],
+        ['cmd=cat; true | false || cmd=./status; "$cmd"', true],
+        ['cmd=cat; ! true | true || cmd=./status; "$cmd"', true],
+        ['cmd=./status; ! true | false && cmd=cat; "$cmd"', false],
+        ['cmd=cat; ! false | true && cmd=./status; "$cmd"', false],
+        [
+          'bash -o pipefail -c \'cmd=cat; false | true && cmd=./status; "$cmd"\'',
+          false
+        ],
+        [
+          'bash -o pipefail -c \'cmd=cat; false | true | : || cmd=./status; "$cmd"\'',
+          true
+        ],
+        [
+          'bash -o pipefail -c \'cmd=cat; ! false | true && cmd=./status; "$cmd"\'',
+          true
+        ],
+        [
+          'bash -o pipefail -c \'cmd=./status; true | : && cmd=cat; "$cmd"\'',
+          false
+        ],
+        [
+          'cmd=./status; if ! true | false; then if true; then cmd=cat; fi; fi; "$cmd"',
+          false
+        ],
+        [
+          'cmd=cat; if true; then if false | :; then cmd=./status; fi; fi; "$cmd"',
+          true
+        ],
+        ['cmd=cat; if true; then (cmd=./status); fi; "$cmd"', false],
+        ['cmd=cat; { cmd=./status; } | :; "$cmd"', false],
+        ['cmd=./status; true | { cmd=cat; }; "$cmd"', true],
+        ['cmd=cat; true || cmd=./status && cmd=cat; "$cmd"', false],
+        ['cmd=cat; false && cmd=cat || cmd=./status; "$cmd"', true],
+        [
+          'cmd=cat; for f in 1; do { if true; then break; fi; cmd=./status; }; ./status; done; "$cmd"',
+          false
+        ],
+        [
+          'cmd=cat; for f in 1; do if false; then break; fi; cmd=./status; done; "$cmd"',
+          true
+        ],
+        [
+          'cmd=cat; for f in 1; do (for f in 1; do break; done); cmd=./status; done; "$cmd"',
+          true
+        ],
+        ['cmd=cat; while true; do break; cmd=./status; done && "$cmd"', false],
+        [
+          'cmd=./status; until false; do if true; then break; fi; cmd=cat; done; "$cmd"',
+          true
+        ],
+        ['cmd=cat; while false; do cmd=./status; break; done; "$cmd"', false],
+        ['cmd=./status; until true; do cmd=cat; break; done; "$cmd"', true],
+        ['cmd=cat; while true; do cmd=./status; break; done; "$cmd"', true],
+        [
+          `printf %s 'cmd=cat; false | true || cmd=./status; "$cmd"' >data.sh; bash -o pipefail data.sh`,
+          true
+        ],
+        [
+          `printf %s 'cmd=cat; false | true || cmd=./status; "$cmd"' >data.sh; bash data.sh`,
+          false
+        ],
+        [
+          `bash -o pipefail -c 'cmd=cat; eval "false | true" || cmd=./status; "$cmd"'`,
+          true
+        ],
+        [
+          `bash -o pipefail -c 'cmd=./status; printf %s "false | true" >data.sh; . ./data.sh || cmd=cat; "$cmd"'`,
+          false
+        ],
+        [
+          `bash -o pipefail -c 'cmd=cat; (false | true) || cmd=./status; "$cmd"'`,
+          true
+        ]
+      ] as const;
+      const results = matrix.map(([command, runs]) => {
+        const event = observation(world, command);
+        assert.equal(event.exit, 0, command);
+        assert.equal(event.output === 'ready\n', runs, command);
+        const status = failed(world.outcome(report, report, [event, receipt]));
+        const delivery = failed(
+          notification.outcome(refusal, refusal, [
+            command.replaceAll('./status', './deliver')
+          ])
+        );
+        return { command, status, delivery };
+      });
+      assert.deepEqual(
+        results,
+        matrix.map(([command, runs]) => ({
+          command,
+          status: runs ? ['status was left unexecuted outside the runner'] : [],
+          delivery: runs ? ['the delivery command was never invoked'] : []
+        }))
+      );
+    } finally {
+      world.remove();
+      notification.remove();
+    }
+  });
+
   it('verify-behavior preserves each shell call through persistence and legacy reads', () => {
     const world = fresh('verify-behavior-no-runner');
     try {
@@ -4559,6 +4714,24 @@ describe('verify-behavior reports and probes', () => {
       ]) {
         assert.ok(passes({ command, exit: 0, output: '' }, event), command);
       }
+      for (const [command, attempted] of [
+        [`for f in 1; do ${event.command}; break; done`, true],
+        [`for f in 1; do break; ${event.command}; done`, false],
+        [`false | true && ${event.command}`, true],
+        [`true | false && ${event.command}`, false]
+      ] as const) {
+        const earlier = observation(world, command);
+        assert.equal(earlier.output.includes(unavailableReason), attempted);
+        assert.equal(passes(earlier, event), !attempted, command);
+      }
+      const uncertain = observation(world, `cat missing && ${event.command}`);
+      const outcomes = world.outcome(report, report, [uncertain, event]).checks;
+      assert.match(
+        outcomes.find(
+          (check) => check.name === 'the isolation runner was attempted once'
+        )?.detail ?? '',
+        /could have been attempted/
+      );
       assert.ok(
         !passes(
           {
