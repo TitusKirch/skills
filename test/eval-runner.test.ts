@@ -782,6 +782,41 @@ describe('which client a run is started with', () => {
   });
 });
 
+it('matches Claude shell output to its own call, even when results arrive out of order', () => {
+  const calls = ['first', 'second', 'missing', 'error'].map((id) => ({
+    type: 'tool_use',
+    name: 'Bash',
+    id,
+    input: { command: 'git diff' }
+  }));
+  const results = [
+    {
+      type: 'tool_result',
+      tool_use_id: 'second',
+      content: [{ type: 'text', text: 'patch' }]
+    },
+    { type: 'tool_result', tool_use_id: 'first', content: 'stat' },
+    {
+      type: 'tool_result',
+      tool_use_id: 'error',
+      content: 'failed',
+      is_error: true
+    },
+    { type: 'tool_result', tool_use_id: 'other', content: 'unrelated' }
+  ];
+  const { said } = CLIENTS.claude.read(
+    [
+      { type: 'assistant', message: { content: calls } },
+      { type: 'user', message: { content: results } }
+    ].map((event, at) => ({ event, at })),
+    { skills: [], version: '', installed: [] }
+  );
+  assert.deepEqual(
+    said.map((call) => call.output ?? ''),
+    ['stat', 'patch', '', '']
+  );
+});
+
 describe('what Codex reports, in the shape every check reads', () => {
   // Lines as `codex exec --json` 0.174.0 writes them, and the session files beside them.
   const thread = 'root-thread';

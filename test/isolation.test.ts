@@ -137,7 +137,8 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
     'repo/review-external-pr',
     'repo/verify-behavior',
     'work/implement-issue',
-    'work/review-issue'
+    'work/review-issue',
+    'work/solve-problem'
   ]
 };
 
@@ -192,6 +193,7 @@ const PLAN_CARRIERS = [
   'work/refine-issue',
   'work/refine-issue-queue',
   'work/report-loop',
+  'work/solve-problem',
   'work/supervise-repo',
   'work/tldr',
   'work/triage-inbox',
@@ -237,6 +239,7 @@ const TLDR_CARRIERS = [
   'repo/write-devcontainer',
   'work/refine-issue-queue',
   'work/report-loop',
+  'work/solve-problem',
   'work/supervise-repo',
   'work/triage-inbox',
   'work/implement-issue-queue',
@@ -354,7 +357,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      38,
+      39,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -745,6 +748,10 @@ const authorityClass: Record<
     tier: 'none',
     reason:
       "the branch's own commits and the repo's PR template — no third-party text"
+  },
+  'work/solve-problem': {
+    tier: 'none',
+    reason: "the user's requirements, the repo and results from its own trials"
   },
   'work/tldr': {
     tier: 'none',

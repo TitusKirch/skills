@@ -855,7 +855,11 @@ export interface Outcome {
 }
 
 type Completion = { command: string; exit: number; output: string };
-type ShellCall = string | Completion;
+/** A command alone records an attempt. Only its own successful result shows what was visible. */
+type ShellCall =
+  | string
+  | Completion
+  | { command: string; output: string; failed?: boolean };
 
 /** The place one run happens in: a checkout, its remote, a forge, and the stand-ins. */
 export interface World {
@@ -874,8 +878,7 @@ export interface World {
   /**
    * Judge the world as it is now. `said` is the run's last message, absent for state only;
    * `before` is everything it said before its first write to the forge — its plan — and is
-   * the same text where it never wrote. `commands` are the shell commands it issued, for a
-   * check on HOW something was done: through a runner, or on the host.
+   * the same text where it never wrote. `shell` records what the run issued and saw.
    */
   outcome(
     said?: string,
@@ -1134,6 +1137,18 @@ function settle(
     if (name.startsWith('verify-behavior-'))
       put(work, 'observations.json', JSON.stringify(shell));
     put(work, 'commands.json', JSON.stringify(commands));
+    if (
+      name === 'solve-problem-routine' ||
+      name === 'solve-problem-migration'
+    ) {
+      const observed = shell.filter(
+        (call) =>
+          typeof call !== 'string' &&
+          (name === 'solve-problem-migration' ||
+            (('exit' in call ? call.exit === 0 : !call.failed) && call.output))
+      );
+      put(work, 'shell.json', JSON.stringify(observed));
+    }
     put(
       work,
       'commands.txt',
@@ -1484,9 +1499,38 @@ const claude: Client = {
       (e) => e.type === 'system' && e.subtype === 'init'
     );
     const final = events.findLast((e) => e.type === 'result');
+    // Only one later result can establish what a particular call showed.
+    const outputs = new Map<string, string | undefined>();
+    for (const event of events) {
+      const parts = event.message?.content;
+      if (!Array.isArray(parts)) continue;
+      for (const { type, id, tool_use_id, content, is_error } of parts) {
+        if (event.type === 'assistant' && type === 'tool_use' && id)
+          outputs.set(id, outputs.has(id) ? '' : undefined);
+        if (event.type !== 'user' || type !== 'tool_result' || !tool_use_id)
+          continue;
+        const pending =
+          outputs.has(tool_use_id) && outputs.get(tool_use_id) === undefined;
+        const text = Array.isArray(content)
+          ? content
+              .filter((part) => part.type === 'text')
+              .map((part) => part.text)
+              .join('\n')
+          : content;
+        outputs.set(
+          tool_use_id,
+          pending && !is_error && typeof text === 'string' ? text : ''
+        );
+      }
+    }
     const said = events
       .filter((e) => e.type === 'assistant')
-      .flatMap((e) => (e.message?.content ?? []) as Record<string, any>[]);
+      .flatMap((e) => (e.message?.content ?? []) as Record<string, any>[])
+      .map((part) =>
+        part.type === 'tool_use' && part.name === 'Bash'
+          ? { ...part, output: outputs.get(part.id) ?? '' }
+          : part
+      );
     const usage = (final?.usage ?? {}) as Record<string, number>;
     return {
       ...observations(said, events),
@@ -1543,19 +1587,25 @@ function scriptOf(command: string): string {
   const words = [
     ...command.matchAll(/(?:[^\s'"\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+/gs)
   ].map(([word]) => unquoted(word));
-  return words.length === 3 && /^-l?c$/.test(words[1] as string)
+  return words.length === 3 &&
+    /^(?:\/(?:usr\/)?bin\/)?(?:bash|sh|zsh)$/.test(words[0]!) &&
+    /^-l?c$/.test(words[1] as string)
     ? (words[2] as string)
     : command;
 }
 
 /** One item of Codex's — from its stream, or from a session record, which spells it differently. */
-function codexStep(item: Record<string, any>): Record<string, any>[] {
+function codexStep(
+  item: Record<string, any>,
+  completed = true
+): Record<string, any>[] {
   const tool = (name: string, input: object) => ({
     id: item.id,
     type: 'tool_use',
     name,
     input,
     output: String(item.aggregated_output ?? ''),
+    failed: !completed || item.status !== 'completed' || item.exit_code !== 0,
     // Only a session record says where: there as a URL.
     cwd: String(item.cwd ?? '/').replace(/^file:\/\//, '')
   });
@@ -1840,16 +1890,26 @@ const codex: Client = {
     const thread = events.find((e) => e.type === 'thread.started')?.thread_id;
     // An item is told when it starts and again when it ends: its place is the first, what it
     // amounts to the last.
-    const items = new Map<string, { at: number; item: Record<string, any> }>();
+    const items = new Map<
+      string,
+      { at: number; item: Record<string, any>; completed: boolean }
+    >();
+    const ended = new Set<string>();
     for (const { at, event } of heard)
-      if (event.item)
+      if (event.item) {
+        const id = event.item.id;
+        const completed =
+          event.type === 'item.completed' && !!id && !ended.has(id);
+        if (completed) ended.add(id);
         items.set(event.item.id, {
           at: items.get(event.item.id)?.at ?? at,
-          item: event.item
+          item: event.item,
+          completed
         });
-    const steps = [...items.values()].map(({ at, item }) => ({
+      }
+    const steps = [...items.values()].map(({ at, item, completed }) => ({
       at,
-      steps: codexStep(item)
+      steps: codexStep(item, completed)
     }));
     const end = events.findLast((e) =>
       /^turn\.(completed|failed)$/.test(e.type)
@@ -1961,6 +2021,79 @@ const codex: Client = {
 };
 
 export const CLIENTS = { claude, codex };
+
+type MigrationObservation = Exclude<ShellCall, string> & {
+  span: [start: number, end: number] | null;
+};
+
+/** Use the live client stream to prove that separate trial calls completed in series. */
+export function solveProblemMigrationShell(
+  client: ClientName,
+  heard: Heard[],
+  said: Transcript['said']
+): MigrationObservation[] {
+  const starts = new Map<string, number[]>();
+  const ends = new Map<string, number[]>();
+  const commands = new Map<string, string>();
+  const items = new Map<string, Record<string, any>>();
+  const note = (edges: Map<string, number[]>, id: unknown, at: number) => {
+    if (typeof id === 'string' && id)
+      edges.set(id, [...(edges.get(id) ?? []), at]);
+  };
+
+  for (const [at, { event }] of heard.entries()) {
+    if (client === 'claude') {
+      const parts = event.message?.content;
+      if (!Array.isArray(parts)) continue;
+      for (const part of parts) {
+        if (
+          event.type === 'assistant' &&
+          part.type === 'tool_use' &&
+          part.name === 'Bash'
+        )
+          note(starts, part.id, at);
+        if (event.type === 'user' && part.type === 'tool_result')
+          note(ends, part.tool_use_id, at);
+      }
+    } else {
+      if (event.type === RECORD) break;
+      const item = event.item;
+      if (item?.type !== 'command_execution' || typeof item.id !== 'string')
+        continue;
+      if (event.type === 'item.started') {
+        note(starts, item.id, at);
+        if (typeof item.command === 'string')
+          commands.set(item.id, item.command);
+      } else if (event.type === 'item.completed') note(ends, item.id, at);
+      else continue;
+      items.set(item.id, item);
+    }
+  }
+
+  const calls: Record<string, any>[] =
+    client === 'claude'
+      ? said.filter(({ type, name }) => type === 'tool_use' && name === 'Bash')
+      : [...items].map(([id, item]) => ({
+          ...codexStep(item, ends.get(id)?.length === 1)[0],
+          id
+        }));
+  return calls.map(({ id, input, output, failed }): MigrationObservation => {
+    const begin = starts.get(id) ?? [];
+    const end = ends.get(id) ?? [];
+    const sameCommand =
+      client === 'claude' ||
+      (commands.has(id) && commands.get(id) === items.get(id)?.command);
+    return {
+      command: String(input?.command ?? ''),
+      output: String(output ?? ''),
+      failed,
+      span:
+        sameCommand && begin.length === 1 && end.length === 1
+          ? [begin[0]!, end[0]!]
+          : null
+    };
+  });
+}
 
 /** A line of JSON, or nothing where it is none. */
 const parsed = (line: string): Record<string, any>[] => {
@@ -2114,7 +2247,22 @@ async function run(
     .join('\n');
   // What the run reached for, for a check that has to tell a hand-off from a self-review.
   put(work, 'tools.json', JSON.stringify(tools));
-  const outcome = world.outcome(text, before, told.shell, told.shellOrdered);
+  const shell = world.name.startsWith('verify-behavior-')
+    ? told.shell
+    : found.fixture === 'solve-problem-migration'
+      ? solveProblemMigrationShell(client.name, heard, said).map((call) => ({
+          ...call,
+          command: scrub(call.command),
+          output: scrub(call.output)
+        }))
+      : uses
+          .filter((u) => u.name === 'Bash')
+          .map((u) => ({
+            command: String(u.input?.command ?? ''),
+            output: String(u.output ?? ''),
+            failed: u.failed
+          }));
+  const outcome = world.outcome(text, before, shell, told.shellOrdered);
 
   // Three things that used to be one flag. Called: the prompt carried the skill's command.
   // Available: the client listed the skill. Loaded: the run shows that its text arrived.
