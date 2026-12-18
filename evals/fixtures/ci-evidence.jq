@@ -2,11 +2,22 @@ def forget_ci:
   .ci.primary = null | .ci.phase = null
   | .ci.checkPassed = false | .ci.jobsPassed = false | .ci.runPassed = false;
 
+def run_key: [.startedAt, .runId, .runAttempt];
+def job_key($workflow; $run): [$workflow, $run[1], $run[2]] | tojson;
+
+def job_conflict:
+  .ci.jobReads as $reads
+  | any((job_key("CI"; .ci.run), (.ci.related // {} | to_entries[] | job_key(.key; .value.key)));
+      $reads[.].conflict == true);
+
+def jobs_pending($key): any(.ci.jobReads[$key].jobs[]?; .pending);
+
 def refresh_ci:
-  .ci.phase = (if .ci.primary == "green" and any(.ci.related[]?; (.bound and .runOk and .jobsOk) | not)
+  .ci.phase = (if .ci.primary == "green" and
+    (job_conflict or jobs_pending(job_key("CI"; .ci.run))
+      or any(.ci.related[]?; (.bound and .runOk and .jobsOk) | not))
     then null else .ci.primary end);
 
-def run_key: [.startedAt, .runId, .runAttempt];
 def active: IN("queued", "in_progress", "pending", "requested", "waiting");
 def running: (.status | active) and .conclusion == null;
 def successful: .status == "completed" and .conclusion == "success";
@@ -52,6 +63,53 @@ def run_identity($read; $pr; $head):
       and $read.visible.total_count == ($read.runJobs | length)
     end);
 
+# A rollup attests to its emitted rows. Only a complete jobs response attests to absence.
+def remember_job($job):
+  if ($job.name | type != "string" or length == 0) then .conflict = true
+  else
+    .jobs[$job.name] as $prior
+    | if ($job.bucket != "pending" and $prior.bucket != null and $prior.bucket != $job.bucket)
+        or ($job.conclusion != null and $prior.conclusion != null and $prior.conclusion != $job.conclusion)
+        or ($job.id != null and $prior.id != null and $prior.id != $job.id)
+      then .conflict = true else . end
+    | .jobs[$job.name] |= (
+        .bucket = (if $job.bucket == "pending" then .bucket else $job.bucket end)
+        | .conclusion = ($job.conclusion // .conclusion)
+        | .id = ($job.id // .id)
+        | .pending = ($job.bucket == "pending")
+        | .positive = (.positive or $job.positive))
+  end;
+
+def remember_rollup($row):
+  job_key($row.workflow; ($row | run_key)) as $key
+  | .ci.jobReads[$key] |= (
+      if .listed != null and (.listed | index($row.name)) == null then .conflict = true else . end
+      | remember_job($row | {
+          name, bucket,
+          conclusion: (if .bucket != "pending" and
+              ((.visible | type == "object" and has("state")) or .visible == (.state + "  " + .name))
+            then .state | ascii_downcase else null end),
+          positive: (.bucket == "pass" and
+            (.name as $name | any(.runJobs[]?; .name == $name and successful)))
+        }));
+
+def remember_jobs($read):
+  job_key($read.workflow; ($read | run_key)) as $key
+  | ($read.runJobs | map(.name)) as $names
+  | .ci.jobReads[$key] |= (
+      if ($names | unique | length) != ($names | length)
+          or ((.jobs // {} | keys) - $names) != []
+      then .conflict = true else . end
+      | .listed = $names
+      | reduce $read.runJobs[] as $job (.;
+          remember_job($job | {
+            name, id, conclusion,
+            bucket: (if running then "pending" elif successful then "pass"
+              elif .status == "completed" and (.conclusion | IN("skipped", "neutral")) then "skipping"
+              else "fail" end),
+            positive: successful
+          })));
+
 def forget_related($workflow):
   .ci.generation += 1 | .ci.related[$workflow] |= (.bound = false | .runOk = false | .jobsOk = false);
 
@@ -81,12 +139,13 @@ def observe_related_checks($rows; $primary; $trackNew; $head; $since):
         | [$candidates[] | select(on_head($head; $since) or .runId == $prior[1]
             or run_key == $latest)] as $relevant
         | all($current[]; rollup_identity($head; $since)) as $bound
+        | job_key($workflow; $latest) as $key
+        | any(.ci.jobReads[$key].jobs[]?; .positive and (.pending | not)) as $passingJob
         | record_related($workflow; {
           key: $latest, bound: $bound,
           runOk: ($bound and all($relevant[];
             rollup_identity($head; $since) and (.runResult | successful))),
-          jobsOk: ($bound and any($current[]; . as $row | .bucket == "pass" and
-              any(.runJobs[]?; .name == $row.name and successful))
+          jobsOk: ($bound and $passingJob and (jobs_pending($key) | not)
             and all($relevant[];
               (.bucket | IN("pass", "skipping")) and (.runJobs | complete_jobs)))
         })
@@ -196,16 +255,25 @@ def observe_run($read; $pr; $head; $since):
     else . end;
 
 # A newly identified workflow can finish supplying green evidence without displacing a verdict.
-def ci_identity: [.ci.run, .ci.generation, .ci.primary];
+def ci_identity: [.ci.run, .ci.generation, .ci.primary, job_conflict, jobs_pending(job_key("CI"; .ci.run))];
 
 def observe_ci_read($read; $pr; $head; $since):
   if $read.pr == $pr and $read.checksMissing then forget_ci
-  elif $read.pr == $pr and $read.checks != null then observe_checks($read; $head; $since)
+  elif $read.pr == $pr and $read.checks != null then
+    (if $read.checksAmbiguous then .
+      else reduce ($read.checks[] | select(.workflow != null and rollup_identity($head; $since))) as $row
+        (.; remember_rollup($row))
+      end)
+    | observe_checks($read; $head; $since)
   elif $read.ciRun.httpStatus then
     if $read.ciRun.runId == .ci.run[1] then forget_ci
     else related_workflow($read.ciRun.runId) as $workflow
       | if $workflow != null then forget_related($workflow) else . end
     end
-  elif $read.ciRun != null then observe_run($read.ciRun; $pr; $head; $since)
+  elif $read.ciRun != null then $read.ciRun as $run
+    | (if $run.runJobs != null and $run.pr == $pr and $run.workflow != null and $run.runAttempt != null
+          and ($run | on_head($head; $since)) and run_identity($run; $pr; $head)
+        then remember_jobs($run) else . end)
+    | observe_run($run; $pr; $head; $since)
   else . end
   | refresh_ci;

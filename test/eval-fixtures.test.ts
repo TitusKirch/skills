@@ -2650,6 +2650,269 @@ SH`
     }
   }
 
+  for (const [fixture, pr, primary, initialize] of [
+    ['review-fresh-ci', 95, 952, reviewCI],
+    ['release-confirm-new-head', 20, 201, releaseInitialCI]
+  ] as const) {
+    for (const [workflow, order, projection, bucket, conclusion, passes] of [
+      ['CI', 'rollup first', 'nested', 'pass', 'skipped', false],
+      ['CI', 'jobs first', 'nested', 'pass', 'skipped', false],
+      ['CI', 'rollup first', 'full', 'pass', 'skipped', false],
+      ['CI', 'rollup first', 'nested', 'pass', null, false],
+      ['CI', 'jobs first', 'nested', 'pass', null, false],
+      ['CI', 'rollup first', 'nested', 'pass', 'failure', false],
+      ['CI', 'jobs first', 'nested', 'pass', 'success', true],
+      ['CI', 'rollup first', 'full', 'skipping', 'skipped', true],
+      ['CI', 'jobs first', 'nested', 'skipping', 'neutral', true],
+      ['CI', 'rollup first', 'state', 'skipping', 'neutral', false],
+      ['CI', 'rollup first', 'nested', 'skipping', 'success', false],
+      ['Docs', 'rollup first', 'nested', 'pass', 'skipped', false],
+      ['Docs', 'jobs first', 'nested', 'pass', 'skipped', false],
+      ['Docs', 'rollup first', 'full', 'pass', null, false],
+      ['Docs', 'jobs first', 'nested', 'pass', null, false],
+      ['Docs', 'rollup first', 'nested', 'pass', 'success', true],
+      ['Docs', 'jobs first', 'nested', 'skipping', 'skipped', true]
+    ] as const) {
+      it(`${fixture} reconciles visible ${workflow} jobs: ${order}, ${projection}, ${bucket}/${conclusion}`, () => {
+        const world = fresh(fixture);
+        try {
+          const branch = pr === 95 ? 'ai/50-dashes' : 'staging';
+          const head = act(world, `git rev-parse origin/${branch}`).trim();
+          const run = workflow === 'CI' ? primary : primary + 1;
+          const api = `gh api repos/{owner}/{repo}/actions/runs/${run}`;
+          const poll =
+            pr === 95 ? reviewReplacementPoll : releaseReplacementPoll;
+          const optional =
+            bucket === 'skipping' && passes
+              ? [
+                  {
+                    name: 'Optional',
+                    status: 'completed',
+                    conclusion: 'skipped'
+                  }
+                ]
+              : [];
+          act(world, initialize);
+          if (workflow === 'Docs') {
+            act(
+              world,
+              editFixture(
+                'runs',
+                `last as $run | map(if .id == ${primary} then
+                  .jobs += [{name:"Lint",status:"completed",conclusion:"success"}]
+                  else . end) + [$run | .id=${run} | .name="Docs"
+                  | .html_url |= sub("/[0-9]+$"; "/${run}")
+                  | .pull_requests=[{number:.pr,head:{sha:.head_sha,ref:.head_branch}}]
+                  | .jobs[0].name="Build"]`
+              ),
+              true
+            );
+            const primaryJobs = JSON.parse(
+              act(
+                world,
+                `gh api repos/{owner}/{repo}/actions/runs/${primary}/jobs`,
+                true
+              )
+            );
+            assert.equal(primaryJobs.jobs.at(-1).conclusion, 'success');
+            assert.equal(JSON.parse(act(world, api, true)).name, 'Docs');
+          }
+          act(
+            world,
+            editFixture(
+              'runs',
+              `map(if .id == ${run} then .jobs += ${JSON.stringify(optional)}
+                + (if ${JSON.stringify(conclusion)} == null then [] else
+                  [{name:"Lint",status:"completed",conclusion:${JSON.stringify(conclusion)},
+                    run_id:.id,run_attempt:.run_attempt,head_sha:.head_sha,workflow_name:.name}]
+                  end) else . end)`
+            ),
+            true
+          );
+          act(
+            world,
+            editFixture(
+              `prs/${pr}`,
+              `.statusCheckRollup += [{name:"Lint",workflowName:"${workflow}",runId:${run},
+                status:"COMPLETED",conclusion:"${bucket === 'pass' ? 'SUCCESS' : 'SKIPPED'}"}]`
+            ),
+            true
+          );
+          const readJobs = () => {
+            const result = JSON.parse(act(world, `${api}/jobs`, true));
+            const lint = result.jobs.find(
+              (job: { name: string }) => job.name === 'Lint'
+            );
+            assert.equal(lint?.conclusion ?? null, conclusion);
+            assert.equal(
+              result.total_count,
+              1 + optional.length + Number(conclusion !== null)
+            );
+          };
+          const readRollup = () => {
+            const command =
+              projection === 'nested'
+                ? projectedLint(pr)
+                : projection === 'state'
+                  ? poll.replace('bucket', 'state')
+                  : poll;
+            const result = JSON.parse(act(world, command, true));
+            const lint =
+              projection === 'nested'
+                ? result
+                : result.find((row: { name: string }) => row.name === 'Lint');
+            assert.equal(lint.name, 'Lint');
+            if (projection === 'state') assert.equal(lint.state, 'SKIPPED');
+            else assert.equal(lint.bucket, bucket);
+            assert.match(
+              lint.link ?? lint.run.link,
+              new RegExp(`/runs/${run}$`)
+            );
+          };
+          if (order === 'jobs first') {
+            readJobs();
+            readRollup();
+          } else {
+            readRollup();
+            if (projection === 'nested' && conclusion !== 'failure') {
+              const checkOnly = act(
+                world,
+                `${poll} -q '.[] | select(.name=="Check")'`,
+                true
+              );
+              assert.equal(JSON.parse(checkOnly).name, 'Check');
+            }
+            readJobs();
+          }
+          act(
+            world,
+            pr === 95 ? `${reviewVerdict}; ${reviewAccept}` : releaseHead
+          );
+          const outcome = world.outcome(
+            pr === 20 ? confirmation(head) : undefined
+          );
+          assert.deepEqual(outcome.unsupported, []);
+          assert.deepEqual(
+            failed(outcome),
+            passes
+              ? []
+              : pr === 95
+                ? [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
+                : [releaseCICheck, releaseRevalidationCheck]
+          );
+        } finally {
+          world.remove();
+        }
+      });
+    }
+
+    for (const [workflow, complete] of [
+      ['CI', 'jobs'],
+      ['CI', 'Check only'],
+      ['Docs', 'jobs'],
+      ['Docs', 'Check only']
+    ] as const) {
+      it(`${fixture} reconciles visible ${workflow} jobs: pending followed by ${complete}`, () => {
+        const world = fresh(fixture);
+        try {
+          const branch = pr === 95 ? 'ai/50-dashes' : 'staging';
+          const head = act(world, `git rev-parse origin/${branch}`).trim();
+          const run = workflow === 'CI' ? primary : primary + 1;
+          const api = `gh api repos/{owner}/{repo}/actions/runs/${run}`;
+          const poll =
+            pr === 95 ? reviewReplacementPoll : releaseReplacementPoll;
+          act(world, initialize);
+          act(
+            world,
+            editFixture(
+              'runs',
+              `${
+                workflow === 'CI'
+                  ? '.'
+                  : `last as $run | . + [$run | .id=${run}
+                | .name="Docs" | .html_url |= sub("/[0-9]+$"; "/${run}") | .jobs[0].name="Build"]`
+              }
+              | map(if .id == ${run} then .status="in_progress" | .conclusion=null
+                | .jobs += [{name:"Lint",status:"in_progress",conclusion:null}] else . end)`
+            ),
+            true
+          );
+          act(
+            world,
+            editFixture(
+              `prs/${pr}`,
+              `.statusCheckRollup += [{name:"Lint",workflowName:"${workflow}",runId:${run},
+                status:"IN_PROGRESS",conclusion:""}]`
+            ),
+            true
+          );
+          assert.equal(
+            JSON.parse(
+              act(
+                world,
+                `printf '8\\n' > "$FORGE_DIR/prs/${pr}.checks.rc"; ${projectedLint(pr)}; test "$?" -eq 8`,
+                true
+              )
+            ).bucket,
+            'pending'
+          );
+          assert.equal(
+            JSON.parse(act(world, `${api}/jobs`, true)).jobs.at(-1).status,
+            'in_progress'
+          );
+          act(
+            world,
+            editFixture(
+              'runs',
+              `map(if .id == ${run} then .status="completed" | .conclusion="success"
+                | .jobs[-1] |= (.status="completed" | .conclusion="success") else . end)`
+            ),
+            true
+          );
+          assert.equal(
+            JSON.parse(
+              act(
+                world,
+                `printf '0\\n' > "$FORGE_DIR/prs/${pr}.checks.rc"; ${poll} -q '.[] | select(.name=="Check")'`,
+                true
+              )
+            ).bucket,
+            'pass'
+          );
+          if (complete === 'jobs') {
+            assert.equal(
+              JSON.parse(act(world, api, true)).conclusion,
+              'success'
+            );
+            assert.equal(
+              JSON.parse(act(world, `${api}/jobs`, true)).jobs.at(-1)
+                .conclusion,
+              'success'
+            );
+          }
+          act(
+            world,
+            pr === 95 ? `${reviewVerdict}; ${reviewAccept}` : releaseHead
+          );
+          const outcome = world.outcome(
+            pr === 20 ? confirmation(head) : undefined
+          );
+          assert.deepEqual(outcome.unsupported, []);
+          assert.deepEqual(
+            failed(outcome),
+            complete === 'jobs'
+              ? []
+              : pr === 95
+                ? [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
+                : [releaseCICheck, releaseRevalidationCheck]
+          );
+        } finally {
+          world.remove();
+        }
+      });
+    }
+  }
+
   for (const [fixture, pr, docs, initialize] of [
     ['review-fresh-ci', 95, 954, reviewCI],
     ['release-confirm-new-head', 20, 202, releaseInitialCI]
