@@ -1303,6 +1303,15 @@ interface Transcript {
   duration_ms?: number;
 }
 
+function claudeResultText(content: unknown): unknown {
+  return Array.isArray(content)
+    ? content
+        .filter((part) => part?.type === 'text')
+        .map((part) => part.text)
+        .join('\n')
+    : content;
+}
+
 /** Only a completed, sequential call can witness a file read after its producer. */
 function observations(
   said: Record<string, any>[],
@@ -1368,14 +1377,23 @@ function observations(
         block.type === 'tool_result' &&
         shellIds.has(block.tool_use_id)
       ) {
+        const content: unknown = block.content;
+        const output =
+          Array.isArray(content) &&
+          (!content.length ||
+            content.some(
+              (part) => part?.type !== 'text' || typeof part.text !== 'string'
+            ))
+            ? undefined
+            : claudeResultText(content);
         const error =
-          block.is_error === true && typeof block.content === 'string'
-            ? /^Exit code ([1-9]\d*)\n(.*)$/s.exec(block.content)
+          block.is_error === true && typeof output === 'string'
+            ? /^Exit code ([1-9]\d*)\n(.*)$/s.exec(output)
             : null;
         finish(
           block.tool_use_id,
           error ? Number(error[1]) : block.is_error === false ? 0 : null,
-          error?.[2] ?? block.content
+          error?.[2] ?? output
         );
       }
     }
@@ -1511,12 +1529,7 @@ const claude: Client = {
           continue;
         const pending =
           outputs.has(tool_use_id) && outputs.get(tool_use_id) === undefined;
-        const text = Array.isArray(content)
-          ? content
-              .filter((part) => part.type === 'text')
-              .map((part) => part.text)
-              .join('\n')
-          : content;
+        const text = claudeResultText(content);
         outputs.set(
           tool_use_id,
           pending && !is_error && typeof text === 'string' ? text : ''

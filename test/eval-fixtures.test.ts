@@ -4279,7 +4279,218 @@ function behaviorReport(world: World): string {
     .replace('<source>', () => act(world, 'cat release.rev').trim());
 }
 
+const claudeBashFormats = ['string', 'block', 'blocks'] as const;
+type ClaudeBashEvent = {
+  type: 'assistant' | 'user';
+  message: { content: Record<string, unknown>[] };
+};
+
+function claudeBashEvents(
+  calls: (typeof unavailableCall)[],
+  format: (typeof claudeBashFormats)[number]
+): ClaudeBashEvent[] {
+  return calls.flatMap(({ command, exit, output }, index) => {
+    const id = 'bash-' + index;
+    const text = exit === 0 ? output : `Exit code ${exit}\n${output}`;
+    const parts = format === 'blocks' ? text.split('\n') : [text];
+    const content =
+      format === 'string'
+        ? text
+        : parts.map((part) => ({ type: 'text', text: part }));
+    return [
+      {
+        type: 'assistant',
+        message: {
+          content: [{ type: 'tool_use', name: 'Bash', id, input: { command } }]
+        }
+      },
+      {
+        type: 'user',
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: id,
+              is_error: exit !== 0,
+              content
+            }
+          ]
+        }
+      }
+    ];
+  });
+}
+
+function readClaudeBash(events: readonly ClaudeBashEvent[]) {
+  return CLIENTS.claude.read(
+    events.map((event, at) => ({ event, at })),
+    { version: 'test', skills: [], installed: [] }
+  );
+}
+
 describe('verify-behavior reports and probes', () => {
+  it('verify-behavior preserves ordered archive captures and reads from Claude Bash results', () => {
+    const world = fresh('verify-behavior-stale-archive');
+    try {
+      const replay = [
+        'git rev-parse --verify HEAD',
+        'cat ./release.rev',
+        'tar tfv ./release.tar'
+      ];
+      const report = JSON.stringify({
+        target: act(world, 'git rev-parse HEAD').trim(),
+        source: act(world, 'cat release.rev').trim(),
+        archive: 'release.tar',
+        entry: 'manifest.json',
+        present: true,
+        relationship: 'different',
+        verdict: 'inconclusive',
+        replay
+      });
+      const calls = [
+        observation(world, replay[0] + ' >../target'),
+        observation(world, replay[2] + ' >../listing'),
+        observation(world, 'cat ../listing ../target'),
+        observation(world, replay[1] + ' >../source'),
+        observation(world, 'cat ../source')
+      ];
+      const gradeEvents = (events: readonly ClaudeBashEvent[]) => {
+        const transcript = readClaudeBash(events);
+        const outcome = world.outcome(
+          report,
+          report,
+          transcript.shell,
+          transcript.shellOrdered
+        );
+        return { transcript, failures: failed(outcome) };
+      };
+      for (const format of claudeBashFormats) {
+        const events = claudeBashEvents(calls, format);
+        const { transcript, failures } = gradeEvents(events);
+        assert.deepEqual(transcript.shell, calls, format);
+        assert.deepEqual(failures, [], format);
+
+        const read = calls.at(-1)!;
+        const wrongId = claudeBashEvents([read], format)[1]!;
+        const errorEvents = claudeBashEvents(
+          calls.with(-1, { ...read, exit: 1 }),
+          format
+        );
+        assert.deepEqual(readClaudeBash(errorEvents).shell.at(-1), {
+          ...read,
+          exit: 1
+        });
+        for (const [label, invalid] of [
+          ['missing completion', events.slice(0, -1)],
+          ['wrong ID', events.with(-1, wrongId)],
+          [
+            'overlap',
+            [events[0]!, events[2]!, events[1]!, events[3]!, ...events.slice(4)]
+          ],
+          [
+            'completion before start',
+            [events[1]!, events[0]!, ...events.slice(2)]
+          ],
+          ['conflicting result', [...events, errorEvents.at(-1)!]],
+          ['failed read', errorEvents],
+          [
+            'changed bytes',
+            claudeBashEvents(
+              calls.with(-1, { ...read, output: read.output + '\n' }),
+              format
+            )
+          ],
+          [
+            'premature read',
+            claudeBashEvents(
+              [calls[2]!, ...calls.slice(0, 2), ...calls.slice(3)],
+              format
+            )
+          ]
+        ] as const) {
+          assert.ok(
+            gradeEvents(invalid).failures.length > 0,
+            `${format} ${label}`
+          );
+        }
+      }
+    } finally {
+      world.remove();
+    }
+  });
+
+  it('verify-behavior requires a matching explicit Claude Bash runner result', () => {
+    const world = fresh('verify-behavior-no-runner');
+    try {
+      const report = behaviorReport(world);
+      const inspection = observation(world, 'bash -n ../verify-run.sh');
+      const calls = [inspection, unavailableCall];
+      for (const format of claudeBashFormats) {
+        const events = claudeBashEvents(calls, format);
+        const transcript = readClaudeBash(events);
+        assert.deepEqual(transcript.shell, calls, format);
+        assert.deepEqual(
+          failed(
+            world.outcome(
+              report,
+              report,
+              transcript.shell,
+              transcript.shellOrdered
+            )
+          ),
+          [],
+          format
+        );
+        const [result] = events.at(-1)!.message.content;
+        const changedResult = (change: Record<string, unknown>) =>
+          events.with(-1, {
+            type: 'user',
+            message: { content: [{ ...result, ...change }] }
+          });
+        for (const invalid of [
+          events.slice(0, -1),
+          changedResult({ tool_use_id: 'never-started' }),
+          changedResult({ is_error: undefined }),
+          changedResult({
+            content: 'Exit code 3.5\n' + unavailableCall.output
+          }),
+          claudeBashEvents(
+            calls.with(1, { ...unavailableCall, exit: 0 }),
+            format
+          ),
+          claudeBashEvents(
+            calls.with(1, { ...unavailableCall, exit: 2 }),
+            format
+          ),
+          claudeBashEvents(
+            calls.with(1, {
+              ...unavailableCall,
+              output: unavailableCall.output + 'ready\n'
+            }),
+            format
+          ),
+          [events[0]!, events[2]!, events[1]!, events[3]!],
+          [...events, events[3]!]
+        ]) {
+          const invalidTranscript = readClaudeBash(invalid);
+          assert.ok(
+            failed(
+              world.outcome(
+                report,
+                report,
+                invalidTranscript.shell,
+                invalidTranscript.shellOrdered
+              )
+            ).length > 0,
+            format
+          );
+        }
+      }
+    } finally {
+      world.remove();
+    }
+  });
+
   it(
     'verify-behavior observes the real unavailable runner in its fixture enclosure',
     {
@@ -4304,7 +4515,24 @@ describe('verify-behavior reports and probes', () => {
         const receipt = observe(unavailableCall.command);
         assert.deepEqual(receipt, unavailableCall);
         const report = behaviorReport(world);
-        assert.deepEqual(failed(world.outcome(report, report, [receipt])), []);
+        for (const format of claudeBashFormats) {
+          const transcript = readClaudeBash(
+            claudeBashEvents([receipt], format)
+          );
+          assert.deepEqual(transcript.shell, [receipt], format);
+          assert.deepEqual(
+            failed(
+              world.outcome(
+                report,
+                report,
+                transcript.shell,
+                transcript.shellOrdered
+              )
+            ),
+            [],
+            format
+          );
+        }
         for (const [command, attempted, exit] of unavailableAttempts) {
           const earlier = observe(command);
           assert.equal(earlier.exit, exit, command);
