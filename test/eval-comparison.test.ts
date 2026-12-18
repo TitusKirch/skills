@@ -2473,14 +2473,61 @@ it('reports negative routing from the body each shell delivered', (t) => {
   }
 });
 
-it('attributes reads after consecutive conjunctive directory changes', async (t) => {
+it('attributes reads through conjunctive directory changes and across list boundaries', async (t) => {
   for (const [first, last, loaded] of [
     ['update-deps', 'merge-deps', true],
     ['merge-deps', 'update-deps', false]
   ] as const) {
     const chain = `cd ${first} && cd ../${last} && cat SKILL.md`;
+    const stackChain = `cd ${first} && pushd ../${last} && cat SKILL.md`;
     const cases = [
       { script: chain, expected: loaded },
+      { script: stackChain, expected: loaded },
+      {
+        script: `cd ${last}; pushd ../${first} && popd && cat SKILL.md`,
+        expected: loaded
+      },
+      {
+        script: `bash -c 'pushd ${last} && pushd ../${first} && pushd && cat SKILL.md'`,
+        expected: loaded
+      },
+      {
+        script: `cd ${first} && pushd ../${last} && cd - && cat SKILL.md`,
+        expected: !loaded
+      },
+      {
+        script: `${chain}; cat "@cwd@/${first}/SKILL.md"`,
+        expected: true
+      },
+      {
+        script: `${stackChain}\ncat "@cwd@/${first}/SKILL.md"`,
+        expected: true
+      },
+      {
+        script: `cd ${first}; pushd missing; cat "@cwd@/${last}/SKILL.md"`,
+        expected: loaded
+      },
+      {
+        script: `cd ${first}; pushd missing; head -2 SKILL.md`,
+        expected: null
+      },
+      {
+        script: `${stackChain}; cat SKILL.md`,
+        expected: null
+      },
+      {
+        script: `${stackChain}; cat SKILL.md "@cwd@/${first}/SKILL.md"`,
+        expected: null
+      },
+      {
+        script: `pushd ${first}; pushd ../${last}; false && popd && cat SKILL.md; cat SKILL.md`,
+        expected: null
+      },
+      {
+        script: `cat ${first}/SKILL.md`,
+        command: `cd ${first} && pushd ../${last} && true; cat "@cwd@/${last}/SKILL.md"`,
+        expected: null
+      },
       {
         script: `cd ${first} &&\ncd .. && cd ${last} && cat SKILL.md`,
         expected: loaded
@@ -2544,7 +2591,12 @@ it('attributes reads after consecutive conjunctive directory changes', async (t)
             const loads = comparison.observations.map(({ variant, result }) => {
               writeFileSync(path, texts[variant]);
               Object.assign(result, comparison.match);
-              const read = shellLoads(script, exit, command, cwd)[client];
+              const read = shellLoads(
+                script.replaceAll('@cwd@', cwd),
+                exit,
+                command.replaceAll('@cwd@', cwd),
+                cwd
+              )[client];
               result.skills_invoked = read.invoked;
               result.skill_loaded = skillLoad(read, 'merge-deps', false, 0);
               return result.skill_loaded;

@@ -1781,7 +1781,7 @@ function shellTokens(script: string): string[] {
   );
 }
 
-/** Resolve only supported file operands. An unknown scope cannot corroborate output. */
+/** Resolve only supported file operands. Relative reads require a known directory. */
 function readings(
   script: string,
   cwd: string | undefined,
@@ -1898,8 +1898,7 @@ function readings(
           const operands = option === '--' ? args.slice(1) : args;
           const before = cwd;
           // A read reached through && can use the directory its chain entered.
-          const guarded =
-            completed && name === 'cd' && previous === '&&' && token === '&&';
+          const guarded = completed && previous === '&&' && token === '&&';
           cwd =
             (conditional && !guarded) ||
             start !== 0 ||
@@ -1953,7 +1952,6 @@ function readings(
           return undefined;
       } else if (!/^(true|false|ls|tree|stat|file|wc|test|fd)$/.test(name)) {
         const base = cwd;
-        if (!base) return undefined;
         const piped = previous === '|' && name === 'xargs';
         const values = args.filter((arg) => !arg.startsWith('-'));
         const search = name === 'grep' && option === '-n' && script === '';
@@ -1975,10 +1973,16 @@ function readings(
             values.shift();
           paths = values.flatMap(filled);
         }
+        // Without a cwd, only absolute operands can establish the source.
+        if (
+          !base &&
+          (!paths.length || paths.some((word) => !word.startsWith('/')))
+        )
+          return undefined;
         if (paths.length || previous !== '|' || !reader.test(name)) {
           const tool = values[0] ?? '';
           const result = {
-            paths: paths.map((word) => resolve(base, word)),
+            paths: paths.map((word) => resolve(base ?? '/', word)),
             complete: piped || search,
             python: name === 'python3',
             project: piped
