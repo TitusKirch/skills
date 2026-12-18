@@ -2360,7 +2360,7 @@ function directLoad(
   };
 }
 
-type BoundRead = { file: SkillFile; operation: ShellReading };
+type BoundRead = { file: SkillFile; operation: ShellReading; glob: boolean };
 
 const onlyMetadata = (file: SkillFile, output: string) =>
   lines(output).every((line) => file.metadata.includes(line));
@@ -2422,13 +2422,18 @@ function readOutputs(
     return spans;
   });
   let end = 0;
+  let empty = 0;
+  let missing = false;
   let outOfOrder = false;
-  for (const { file, operation } of reads) {
+  for (const { file, operation, glob } of reads) {
     const { project } = operation;
     if (!project) continue;
     const projected = project(file.text).replaceAll('\r\n', '\n');
     let chunk = projected.replace(/^\n+|\n+$/g, '');
-    if (!chunk) continue;
+    if (!chunk) {
+      empty++;
+      continue;
+    }
     // Consecutive reads can share a line when the first file has no final newline.
     const canJoin = !projected.endsWith('\n');
     let span = locate(chunk, end, canJoin);
@@ -2470,7 +2475,11 @@ function readOutputs(
         }
       }
     }
-    if (!span) continue;
+    if (!span) {
+      // The installed file inventory only supplies candidates for a glob.
+      missing ||= !glob;
+      continue;
+    }
     if (
       end < raw.length &&
       raw[end] !== '\n' &&
@@ -2481,7 +2490,7 @@ function readOutputs(
       break;
     }
     end = span.end;
-    parts.push({ file, output: chunk, operation, ...span });
+    parts.push({ file, output: chunk, operation, glob, ...span });
   }
   const remainder = parts.map(({ start }, index) =>
     raw.slice(parts[index - 1]?.end ?? 0, start)
@@ -2490,6 +2499,8 @@ function readOutputs(
   return {
     parts,
     remainder: remainder.join('\n'),
+    missing,
+    complete: parts.length + empty === reads.length,
     outOfOrder:
       outOfOrder || (parts.length > 0 && end < raw.length && raw[end] !== '\n')
   };
@@ -2540,7 +2551,7 @@ function shellLoads(
           Buffer.compare(Buffer.from(a.match), Buffer.from(b.match))
         );
         for (const { file } of matches) {
-          ordered.push({ file, operation });
+          ordered.push({ file, operation, glob });
           read.add(file);
         }
       }
@@ -2552,11 +2563,12 @@ function shellLoads(
       ordered.length > 1
         ? readOutputs(output, ordered, files, command, whole)
         : undefined;
+    const missing = !failed && attributed?.missing;
     const contradictory =
       attributed?.outOfOrder ||
       (attributed?.remainder.trim() &&
         instructionEvidence(attributed.remainder, whole).whole.length > 0);
-    if (own && contradictory && (read.has(own) || possible(own)))
+    if (own && (contradictory || missing) && (read.has(own) || possible(own)))
       unconfirmed = true;
     for (const file of read) {
       if (!file.eligible) continue;
@@ -2570,6 +2582,7 @@ function shellLoads(
         !external &&
         !failed &&
         !contradictory &&
+        !(file.name === target && missing) &&
         attributions.some(({ output: attributed, operation }) => {
           if (ordered.length > 1 && onlyMetadata(file, attributed))
             return false;
@@ -2587,7 +2600,7 @@ function shellLoads(
       const metadataOnly =
         attributed &&
         !attributed.remainder.trim() &&
-        attributed.parts.length === ordered.length &&
+        attributed.complete &&
         attributions.every(({ output }) => onlyMetadata(file, output)) &&
         attributed.parts.every(
           ({ file: source, output }) =>

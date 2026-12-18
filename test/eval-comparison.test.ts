@@ -1096,6 +1096,82 @@ it('distinguishes target frontmatter from unknown combined shell output', (t) =>
   });
 });
 
+it('requires evidence for every nonempty combined shell read', (t) => {
+  deliveryReports(t, (cwd, text) => {
+    const cases: Record<string, Delivery[]> = {};
+    const replay = (
+      command: string,
+      script: string,
+      expected: Delivery['expected']
+    ) => {
+      for (const [client, read] of Object.entries(
+        shellLoads(script, 0, command, cwd)
+      ))
+        (cases[client] ??= []).push({
+          label: `${command} with output from ${script}`,
+          expected,
+          read
+        });
+    };
+    const combine = (reads: string[]) => reads.join('; ');
+    const target = "grep -n '' merge-deps/SKILL.md";
+    for (const other of [
+      "grep -n '' update-deps/SKILL.md",
+      "printf '%s\\n' update-deps/SKILL.md | xargs cat",
+      'cat update-deps/SKILL.md',
+      'head -2 update-deps/SKILL.md'
+    ]) {
+      for (const order of [
+        [target, other],
+        [other, target]
+      ]) {
+        const command = combine(order);
+        replay(command, target, null);
+        replay(command, other, null);
+        replay(command, "printf ''", null);
+        replay(command, combine([target, target]), null);
+        replay(command, combine([...order].reverse()), null);
+        replay(command, command, true);
+      }
+    }
+
+    const line = text.trimEnd().split('\n').length;
+    for (const [read, observed, expected] of [
+      ['head -0 merge-deps/SKILL.md', null, false],
+      ['head -2 merge-deps/SKILL.md', null, false],
+      [
+        'cat merge-deps/SKILL.md',
+        `sed -n '${line}p' merge-deps/SKILL.md; printf '\\n'`,
+        true
+      ]
+    ] as const) {
+      const other = 'cat update-deps/SKILL.md';
+      for (const readFirst of [true, false]) {
+        const ordered = (target: string) =>
+          combine(readFirst ? [target, other] : [other, target]);
+        replay(ordered(read), ordered(observed ?? read), expected);
+        if (read === 'head -2 merge-deps/SKILL.md')
+          replay(ordered(read), read, null);
+      }
+    }
+    const empty = 'head -0 update-deps/SKILL.md';
+    for (const command of [combine([target, empty]), combine([empty, target])])
+      replay(command, command, true);
+    const glob = 'cat -n merge-deps/SKILL.*';
+    const other = 'cat update-deps/SKILL.md';
+    for (const order of [
+      [glob, other],
+      [other, glob]
+    ]) {
+      const command = combine(order);
+      replay(command, glob, null);
+      replay(command, combine([...order, target]), null);
+      replay(command, command, true);
+    }
+    return cases;
+  });
+});
+
 it('keeps ambiguous installed excerpts out of both routing and content credit', (t) => {
   deliveryReports(t, (cwd, text) => {
     const target = text.indexOf('# merge-deps') + '# merge-deps\n\n'.length;
