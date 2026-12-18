@@ -2640,8 +2640,12 @@ function shellLoads(
         ? readOutputs(output, ordered, files, command, whole)
         : undefined;
     const missing = !failed && combined && attributed?.missing;
+    // A single metadata-only result can supply absence without a body span.
     const contradictory =
-      !failed && (attributed?.surplus || (combined && attributed?.outOfOrder));
+      !failed &&
+      attributed &&
+      ((attributed.surplus && (combined || attributed.parts.length > 0)) ||
+        (combined && attributed.outOfOrder));
     if (own && (contradictory || missing) && (read.has(own) || possible(own)))
       unconfirmed = true;
     for (const file of read) {
