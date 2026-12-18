@@ -2473,6 +2473,114 @@ it('reports negative routing from the body each shell delivered', (t) => {
   }
 });
 
+it('attributes reads after consecutive conjunctive directory changes', async (t) => {
+  for (const [first, last, loaded] of [
+    ['update-deps', 'merge-deps', true],
+    ['merge-deps', 'update-deps', false]
+  ] as const) {
+    const chain = `cd ${first} && cd ../${last} && cat SKILL.md`;
+    const cases = [
+      { script: chain, expected: loaded },
+      {
+        script: `cd ${first} &&\ncd .. && cd ${last} && cat SKILL.md`,
+        expected: loaded
+      },
+      { script: `( ${chain} )`, expected: loaded },
+      { script: `cat ${last}/SKILL.md`, expected: loaded },
+      { script: `cd ${last} && cat SKILL.md`, expected: loaded },
+      { script: `cd ${first}; cd ../${last}; cat SKILL.md`, expected: loaded },
+      {
+        script: `cd ${first} && cd missing/../../${last} && cat SKILL.md`,
+        exit: 1,
+        expected: null,
+        claude: false
+      },
+      {
+        script: `${chain} missing`,
+        exit: 1,
+        expected: null,
+        claude: loaded ? null : false
+      },
+      {
+        script: `cd ${first}; false && cd ../${last} && cat SKILL.md; cat SKILL.md`,
+        expected: null
+      },
+      {
+        script: `cd ${first}; true || cd ../${last} && cat SKILL.md`,
+        expected: null
+      },
+      {
+        script: `${chain} missing || true`,
+        expected: null
+      },
+      { script: `cat ${first}/SKILL.md`, command: chain, expected: null }
+    ];
+    for (const client of ['claude', 'codex'] as const) {
+      for (const sample of cases) {
+        const { script, command = script, exit = 0 } = sample;
+        const expected =
+          client === 'claude' && 'claude' in sample
+            ? sample.claude
+            : sample.expected;
+        await t.test(
+          `${client}: ${JSON.stringify(script)} as ${JSON.stringify(command)}`,
+          (sub) => {
+            const { dir, comparison, report } = stored(sub);
+            const cwd = installedPair(dir);
+            const path = join(cwd, 'merge-deps/SKILL.md');
+            const current = readFileSync(path, 'utf8');
+            const header = current.slice(0, current.indexOf('# merge-deps'));
+            const texts = {
+              current,
+              cut: header + '# merge-deps\nCheck the author before merging.',
+              minimal: header + 'Handle dependency requests.'
+            };
+            Object.assign(comparison.match, {
+              skill: 'repo/merge-deps',
+              client_name: client,
+              case: 8,
+              negative: true
+            });
+            const loads = comparison.observations.map(({ variant, result }) => {
+              writeFileSync(path, texts[variant]);
+              Object.assign(result, comparison.match);
+              const read = shellLoads(script, exit, command, cwd)[client];
+              result.skills_invoked = read.invoked;
+              result.skill_loaded = skillLoad(read, 'merge-deps', false, 0);
+              return result.skill_loaded;
+            });
+            const routing =
+              expected === null ? 'unresolved' : expected ? 'failed' : 'passed';
+            const negative = report();
+            Object.assign(comparison.match, { case: 7, negative: false });
+            for (const { result } of comparison.observations)
+              Object.assign(result, comparison.match);
+            const positive = report();
+            assert.deepEqual(
+              loads,
+              VARIANTS.map(() => expected),
+              negative + positive
+            );
+            for (const variant of VARIANTS)
+              assert.ok(
+                negative.includes(
+                  `Trial 1, ${variant}: negative routing ${routing}`
+                ),
+                negative
+              );
+            assert.ok(
+              positive.includes(
+                `Matched content trials: ${expected ? 1 : 0}/1`
+              ),
+              positive
+            );
+          }
+        );
+      }
+    }
+  }
+});
+
 it('follows directory history and the directory stack in each shell', () => {
   for (const [body, metadata] of [
     ['merge-deps', 'update-deps'],

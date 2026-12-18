@@ -1786,15 +1786,18 @@ function readings(
   script: string,
   cwd: string | undefined,
   knownDirectory: (path: string) => boolean,
+  completed: boolean,
   named = new Map([['HOME', [HOME_INSIDE]]]),
   shell = 'bash'
 ): ShellReading[] | undefined {
   if (cwd) named.set('PWD', [cwd]);
   let stack: (string | undefined)[] = [];
+  let guardedDirectory = false;
   const parents: {
     cwd: typeof cwd;
     named: typeof named;
     stack: typeof stack;
+    guardedDirectory: boolean;
   }[] = [];
   const expand = (word: string, variables: typeof named) =>
     [...variables].reduce(
@@ -1840,7 +1843,11 @@ function readings(
   let pipeline: ShellReading | undefined;
   for (const token of shellTokens(script)) {
     if (token === '&') return undefined;
-    if (token.startsWith('#') || (token === '\n' && !raw.length)) continue;
+    if (
+      token.startsWith('#') ||
+      (token === '\n' && !raw.length && previous !== ')')
+    )
+      continue;
     if (!/^(?:&&|\|\||[;&|()\n])$/.test(token)) {
       raw.push(token);
       continue;
@@ -1890,14 +1897,20 @@ function readings(
         if (!local) {
           const operands = option === '--' ? args.slice(1) : args;
           const before = cwd;
+          // A read reached through && can use the directory its chain entered.
+          const guarded =
+            completed && name === 'cd' && previous === '&&' && token === '&&';
           cwd =
-            conditional || start !== 0 || (name !== 'cd' && shell !== 'bash')
+            (conditional && !guarded) ||
+            start !== 0 ||
+            (name !== 'cd' && shell !== 'bash')
               ? undefined
               : changeDirectory(name, operands.flatMap(filled));
           if (!cwd || !knownDirectory(cwd)) {
             cwd = undefined;
             stack = [];
           }
+          guardedDirectory ||= guarded && cwd !== undefined;
           if (before && cwd) named.set('OLDPWD', [before]);
           else named.delete('OLDPWD');
           if (cwd) named.set('PWD', [cwd]);
@@ -1919,7 +1932,14 @@ function readings(
         }
         const env = new Map([['HOME', named.get('HOME') ?? ['$HOME']]]);
         assign(words.slice(0, start), env);
-        const inner = readings(innerScript, cwd, knownDirectory, env, name);
+        const inner = readings(
+          innerScript,
+          cwd,
+          knownDirectory,
+          completed,
+          env,
+          name
+        );
         if (!inner) return undefined;
         if (token === '|') {
           if (inner.length === 1) pipeline = inner[0];
@@ -1978,13 +1998,23 @@ function readings(
       if (token !== '|' || !/^(echo|printf)$/.test(name)) operands = [];
     }
     if (token === '(') {
-      parents.push({ cwd, named, stack });
+      parents.push({ cwd, named, stack, guardedDirectory });
       named = new Map(named);
       stack = [...stack];
+      guardedDirectory = false;
     } else if (token === ')') {
       const parent = parents.pop();
       if (!parent) return undefined;
-      ({ cwd, named, stack } = parent);
+      ({ cwd, named, stack, guardedDirectory } = parent);
+    } else if (guardedDirectory && token === '||') {
+      return undefined;
+    } else if (guardedDirectory && (token === ';' || token === '\n')) {
+      // Later commands can run even if the guarded directory change was skipped.
+      cwd = undefined;
+      named.delete('OLDPWD');
+      named.delete('PWD');
+      stack = [];
+      guardedDirectory = false;
     }
     raw = [];
     previous = token;
@@ -2236,7 +2266,8 @@ function shellLoads(
         cwd.startsWith(dir + '/') ||
         files.some(({ paths }) =>
           paths.some((path) => path.startsWith(dir + '/'))
-        )
+        ),
+      !failed && !incomplete
     );
     const { whole, visible, confirms, possible, identified } =
       instructionEvidence(output, files, command);
