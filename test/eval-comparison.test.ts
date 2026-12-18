@@ -1547,6 +1547,128 @@ it('attributes adjacent projections that reconstruct a whole installed skill', (
   });
 });
 
+it('attributes adjacent projections alongside direct read excerpts', (t) => {
+  deliveryReports(t, (cwd) => {
+    const cases: Record<string, Delivery[]> = {};
+    function replay(
+      command: string,
+      script: string,
+      expected: Delivery['expected'],
+      peerDelivered?: boolean
+    ) {
+      const label = `${command} with output from ${script}`;
+      const result = shellLoads(script, 0, command, cwd);
+      if (peerDelivered !== undefined)
+        assert.equal(
+          result.codex.invoked.includes('update-deps'),
+          peerDelivered,
+          label
+        );
+      for (const [client, read] of Object.entries(result))
+        (cases[client] ??= []).push({ label, expected, read });
+    }
+    for (const [sliced, direct, cue] of [
+      [
+        'merge-deps',
+        'update-deps',
+        '- **Never commit, push, open a PR or merge.** The deliverable is a verified tree.'
+      ],
+      ['update-deps', 'merge-deps', undefined]
+    ] as const) {
+      const path = `${direct}/SKILL.md`;
+      const lines = readFileSync(join(cwd, path), 'utf8').split('\n');
+      const line = cue
+        ? lines.indexOf(cue) + 1
+        : lines.indexOf(`# ${direct}`) + 3;
+      assert.ok(line > 0);
+      const first = `head -2 ${sliced}/SKILL.md`;
+      const last = `tail -n +3 ${sliced}/SKILL.md`;
+      const peer = `cat ${path}`;
+      const excerpt = `sed -n '${line}p' ${path}`;
+      const body = `sed -n '${lines.indexOf(`---`, 1) + 2},$p' ${path}`;
+      const numbered = `grep -n '' ${path}`;
+      const blank = "printf '\\n'";
+      const progress = "printf '\\nordinary progress\\n'";
+      for (const reads of [
+        [first, last, peer],
+        [peer, first, last],
+        [first, peer, last]
+      ]) {
+        for (const gaps of [false, true]) {
+          const emit = (operations: string[]) =>
+            [
+              ...(gaps ? [progress] : []),
+              ...operations.flatMap((read, at) => [
+                ...(at && (gaps || reads[at - 1] === peer || reads[at] === peer)
+                  ? [gaps ? progress : blank]
+                  : []),
+                read
+              ]),
+              ...(gaps ? [progress] : [])
+            ]
+              .filter(Boolean)
+              .join('; ');
+          const command = emit(reads);
+          const emitPeer = (reader: string) =>
+            emit(reads.map((read) => (read === peer ? reader : read)));
+          const excerptOutput = emitPeer(excerpt);
+          replay(command, excerptOutput, true, true);
+          replay(command, emitPeer(body), true, true);
+          replay(command, command, true, true);
+          replay(emitPeer(excerpt), excerptOutput, true, true);
+          replay(command, emitPeer(''), null);
+          replay(
+            emitPeer(numbered),
+            emitPeer(`${numbered} | sed -n '${line}p'`),
+            null
+          );
+          replay(
+            command,
+            emit(
+              reads.map((read) =>
+                read === first ? '' : read === peer ? excerpt : read
+              )
+            ),
+            null
+          );
+          replay(
+            command,
+            emit(
+              reads.map((read) =>
+                read === first ? last : read === last ? first : excerpt
+              )
+            ),
+            null
+          );
+          replay(command, emitPeer(`${excerpt}; ${excerpt}`), null);
+          const repeated = [command, command].join(`; ${blank}; `);
+          replay(
+            repeated,
+            [excerptOutput, excerptOutput].join(`; ${blank}; `),
+            true,
+            true
+          );
+        }
+      }
+      if (sliced === 'merge-deps') {
+        const complete = `${peer}; ${first}; ${last}`;
+        replay(`${complete}; ${first}`, complete, null, true);
+        replay(
+          `cat ${sliced}/SKILL.md; ${peer}`,
+          `cat ${sliced}/SKILL.md; ${blank}; ${excerpt}`,
+          true,
+          true
+        );
+      } else {
+        const command = `${first}; ${last}; ${peer}`;
+        const heading = `sed -n '${lines.indexOf(`# ${direct}`) + 1}p' ${path}`;
+        replay(command, `${first}; ${last}; ${heading}`, null);
+      }
+    }
+    return cases;
+  });
+});
+
 it('attributes ordered overlapping reads with ordinary progress output', (t) => {
   deliveryReports(t, (cwd) => {
     const cases: Record<string, Delivery[]> = {};

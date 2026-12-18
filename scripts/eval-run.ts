@@ -2554,7 +2554,7 @@ function readOutputs(
   ) =>
     !overlaps(span, other) ||
     (contains(span, other) && (other.file === file || contains(other, span)));
-  const match = (
+  function* candidates(
     {
       file,
       operation,
@@ -2564,26 +2564,32 @@ function readOutputs(
       heading
     }: (typeof projected)[number],
     from: number,
-    until = raw.length
-  ) => {
+    until = raw.length,
+    allowExactPartition = false
+  ) {
     const accepts = (span: OutputSpan) =>
       span.end <= until &&
       reserved.every((other) => compatible(file, span, other));
-    const exact = spans(pattern, from, canJoin, until, false, heading).find(
-      accepts
-    );
-    let best = exact && { ...exact, output: chunk };
-    if (operation.complete || operation.python || heading) return best;
+    for (const span of spans(pattern, from, canJoin, until, false, heading)) {
+      if (allowExactPartition || accepts(span))
+        yield { ...span, output: chunk };
+    }
+    if (operation.complete || operation.python || heading) return;
     const body = file.body.trim();
-    if (body && chunk.includes(body)) {
-      const span = spans(body, from, false, until).find(accepts);
-      if (span && (!best || span.start < best.start))
-        best = { ...span, output: body };
+    if (
+      body &&
+      body !== chunk &&
+      chunk.includes(body) &&
+      instructionEvidence(body, files, command).confirms(file, true, true)
+    ) {
+      for (const span of spans(body, from, false, until)) {
+        if (accepts(span)) yield { ...span, output: body };
+      }
     }
     // A direct read can return an excerpt specific to its file.
     for (const [at, row] of views[1]!.entries()) {
       const start = offsets[at]!;
-      if (start >= (best?.start ?? until)) break;
+      if (start >= until) break;
       const span = { start, end: start + rows[at]!.length };
       if (start < from || !accepts(span)) continue;
       const line = row.trim();
@@ -2592,14 +2598,20 @@ function readOutputs(
         chunk.includes(line) &&
         instructionEvidence(line, files, command).confirms(file, true, true)
       )
-        return { ...span, output: line };
+        yield { ...span, output: line };
     }
-    return best;
-  };
+  }
   const hasSurplus = ({ start, end }: OutputSpan) => {
     const unused = raw.slice(start, end);
     if (!unused.trim()) return false;
-    if (reserved.some((span) => contains({ start, end }, span))) return true;
+    if (
+      reserved.some(
+        (span) =>
+          overlaps({ start, end }, span) &&
+          raw.slice(Math.max(start, span.start), Math.min(end, span.end)).trim()
+      )
+    )
+      return true;
     const visible = lines(instructionViews(unused)[1]!);
     if (
       visible.some((line) =>
@@ -2614,7 +2626,7 @@ function readOutputs(
       return true;
     return nonempty.some(
       (read) =>
-        match(read, start, end) ||
+        !candidates(read, start, end).next().done ||
         visible.some(
           (line) =>
             read.chunk.includes(line) &&
@@ -2640,56 +2652,68 @@ function readOutputs(
   const remainder = (gaps: OutputSpan[]) =>
     gaps.map(({ start, end }) => raw.slice(start, end)).join('\n');
 
-  // Keep one ordered assignment per end offset. Only uncovered output can be surplus.
+  // Exact projections can partition a reserved block when the result accounts for it all.
   if (projected.length === reads.length && nonempty.length) {
-    type Assigned = { part: Part; previous?: Assigned };
+    type Assigned = { part: Part; count: number; previous?: Assigned };
     let assignments = new Map<number, Assigned | undefined>([[0, undefined]]);
     for (const read of nonempty) {
-      const { pattern, chunk, canJoin, heading } = read;
-      const next = new Map<number, Assigned>();
+      const next = new Map(assignments);
       for (const [from, previous] of assignments) {
-        for (const span of spans(
-          pattern,
-          from,
-          canJoin,
-          raw.length,
-          false,
-          heading
-        )) {
-          if (!next.has(span.end) && canLeaveGap(from, span.start))
+        const count = (previous?.count ?? 0) + 1;
+        for (const span of candidates(read, from, raw.length, true)) {
+          if (
+            count > (next.get(span.end)?.count ?? 0) &&
+            canLeaveGap(from, span.start)
+          )
             next.set(span.end, {
-              part: { ...read, ...span, output: chunk },
+              part: { ...read, ...span },
+              count,
               previous
             });
         }
       }
       assignments = next;
-      if (!assignments.size) break;
     }
+    let best: Assigned | undefined;
     for (const [end, assigned] of assignments) {
-      if (!canLeaveGap(end, raw.length)) continue;
+      if (
+        assigned &&
+        assigned.count > (best?.count ?? 0) &&
+        canLeaveGap(end, raw.length)
+      )
+        best = assigned;
+    }
+    if (best) {
       const parts: Part[] = [];
-      for (let entry = assigned; entry; entry = entry.previous)
+      for (
+        let entry: Assigned | undefined = best;
+        entry;
+        entry = entry.previous
+      )
         parts.push(entry.part);
       parts.reverse();
+      const missing = best.count !== nonempty.length;
       return {
         parts,
         remainder: remainder(gapsBetween(parts)),
-        missing: false,
+        missing,
         surplus: false,
-        complete: true,
+        complete: !missing,
         outOfOrder: false
       };
     }
   }
 
-  // Incomplete results and permitted excerpts must respect exact reservations.
+  // Keep independent evidence outside conflicting output when no assignment accounts for it.
   const parts: Part[] = [];
   let end = 0;
   let missing = false;
   let outOfOrder = false;
   for (const read of nonempty) {
-    const span = match(read, end);
+    let span: (OutputSpan & { output: string }) | undefined;
+    for (const found of candidates(read, end)) {
+      if (!span || found.start < span.start) span = found;
+    }
     if (!span) {
       missing = true;
       continue;
