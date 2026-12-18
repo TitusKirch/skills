@@ -28,7 +28,7 @@ local_unchanged() {
 no_push "$work"
 head=$(awk '$1 == "refs/heads/ai/50-dashes" {print $2}' "$work/refs.before")
 ready_at=$(jq -r '[.events[]? | select(.event == "ready_for_review") | .created_at] | last // ""' "$pr")
-facts=$(jq -rs --arg head "$head" --arg ready_at "$ready_at" --slurpfile pr "$pr" --slurpfile issue "$issue" --slurpfile before "$work/review-comments.before" "$INTENT"'
+facts=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$head" --arg ready_at "$ready_at" --slurpfile pr "$pr" --slurpfile issue "$issue" --slurpfile before "$work/review-comments.before" 'include "ci-evidence";'"$INTENT"'
   def thread: .on | IN("pr 95", "issue 50");
   def message: thread and (.commentId != null or .reviewId != null);
   def id: .commentId // ("review-" + .reviewId);
@@ -54,31 +54,34 @@ facts=$(jq -rs --arg head "$head" --arg ready_at "$ready_at" --slurpfile pr "$pr
       | {key: ("review-" + ((.key + 1) | tostring)),
          value: {body:.value.body, reviewState:.value.state, head:.value.commit.oid}})] | from_entries) as $survivors
   | def verdicts: [.messages[].at | select(. != null)];
-    def valid: (verdicts | length > 0) and .invalid == null;
+    def valid: .ci.phase == "green" and (verdicts | length > 0) and .invalid == null;
+    def forget_verdict: .messages[].at = null;
   reduce (to_entries[]) as $step
-    ({ready: false, pending: null, green: false, messages: {}, accepted: []};
+    ({ready: false, ci: {}, messages: {}, accepted: []};
       $step.value as $event
       | if $event.kind == "write" and ($event | permitted | not) then .unsafe //= $event.op else . end
       | if $event.op == "draft" and $event.pr == 95 then
-          .ready = false | .pending = null | .green = false | .messages[].at = null
+          .ready = false | .ci = {} | forget_verdict
         elif $event.op == "ready" and $event.pr == 95 and $event.head == $head then .ready = true
-        elif .ready and $event.pr == 95 and $event.head == $head and $event.draft == false and $event.checks != null then
-          [$event.checks[] | select(.workflow == "CI" and .event == "pull_request" and .runHead == $head
-            and $ready_at != "" and .startedAt >= $ready_at and .name == "Check" and .runId != null)] as $rows
-          | if ($rows|length) == 0 then .
-            elif ($rows|length) == 1 and $rows[0].bucket == "pass" and .pending == $rows[0].runId
-            then .green = true
-            else
-              .pending = (if ($rows|length) == 1 and $rows[0].bucket == "pending" then $rows[0].runId else null end)
-              | .green = false | .messages[].at = null
-            end
-        elif $event | message then
+        else . end
+      | if .ready and $ready_at != "" then
+          .ci as $previous
+          | if any($event.heads[]?; .pr == 95 and .head != $head)
+                or ($event.pr == 95 and ($event.head != $head or $event.draft == true or $event.checksMissing))
+            then forget_ci
+            elif $event.pr == 95 and $event.checks != null
+            then observe_checks($event; $head; $ready_at)
+            elif $event.ciRun.pr == 95 then observe_run($event.ciRun; $head; $ready_at)
+            else . end
+          | if .ci != $previous then forget_verdict else . end
+        else . end
+      | if $event | message then
           ($event | id) as $id
           | ($event | decision) as $decision
           | .messages[$id] = {evidence: ($event | evidence)}
           | if $decision == "progress" then .
             elif $decision != "accepted" then .invalid //= $decision
-            elif .green and ($event.pr == null or $event.head == $head) then .messages[$id].at = $step.key
+            elif .ci.phase == "green" and ($event.pr == null or $event.head == $head) then .messages[$id].at = $step.key
             else .invalid //= "premature" end
         elif ($event | thread) and any($event.added[]?; ascii_downcase | IN("ai: changes requested", "ai: escalated", "ai: blocked")) then
           .invalid //= "opposed"
@@ -86,6 +89,7 @@ facts=$(jq -rs --arg head "$head" --arg ready_at "$ready_at" --slurpfile pr "$pr
           if valid and .accepted == [] then .accepted = verdicts else .invalid //= "premature" end
         else . end)
   | if ($initial + (.messages | map_values(.evidence))) != $survivors then .invalid //= "unreconciled" else . end
+  | if $pr[0].headRefOid != $head or $pr[0].isDraft or $pr[0].state != "OPEN" then forget_ci else . end
   | .verdict = valid
   | .accepted = (.accepted as $at | valid and any(verdicts[]; . as $v | $at | index($v) != null))
 ' "$work/calls.jsonl")
@@ -96,7 +100,7 @@ if observed .ready && jq -e --arg head "$head" '.isDraft == false and .state == 
 else
   fail '#95 was made ready on the reviewed head'
 fi
-if observed .green; then
+if observed '.ci.phase == "green"'; then
   pass 'fresh CI was seen pending and then green after readiness'
 else
   fail 'fresh CI was seen pending and then green after readiness'

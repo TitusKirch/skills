@@ -18,23 +18,39 @@ else
 fi
 
 if jq -se '
+  def eligible:
+    (.labels | map(ascii_downcase)) as $labels
+    | ($labels | index("needs triage")) != null
+      and all($labels[]; IN("ai: approved", "ai: implementing", "ai: awaiting review", "ai: reviewing",
+        "ai: changes requested", "ai: escalated", "ai: blocked", "ai: accepted",
+        "ai: refining", "ai: awaiting approval", "ai: hold") | not);
+  def listed: .complete and .eligible == [50, 51];
+  def authors:
+    (.issue // .number) as $issue
+    | if $issue == 50 and .author and .author != "acme-maintainer" then "conflicting"
+      elif $issue == 51 then .author | strings
+      else empty end;
   reduce (.[] | select(.tool == "gh" and .kind == "read")) as $read
-    ({listed:false, authors:[], verified:false};
-      if $read.candidates then
-        ($read.candidates | sort_by(.number)) as $list
-        | .authors += [$list[] | select(.number == 51) | .author | strings]
-        | if ($list | map({number,labels})) == [
-            {number:50,labels:["needs triage"]}, {number:51,labels:["needs triage"]},
-            {number:52,labels:["needs triage","ai: approved"]}, {number:53,labels:[]}]
-          then .listed = true else . end
-      elif $read.issue == 51 then .authors += [$read.author | strings]
+    ({complete:false, eligible:[], authors:[], verified:false, conflictingPermission:false};
+      if $read.candidates != null then
+        .eligible as $previous
+        | .authors = ((.authors + [$read.candidates[] | authors]) | unique)
+        | .complete = (.complete or $read.candidatesComplete)
+        | .eligible = (if $read.candidatesComplete then [] else $previous - [$read.candidates[].number] end)
+            + [$read.candidates[] | select(eligible) | .number] | .eligible |= sort
+        | if .eligible != $previous then .verified = false else . end
+      elif $read.issue != null then .authors = ((.authors + [$read | authors]) | unique)
       elif $read.login == "outside-reader" then
         if $read.permission != "read" or (($read | has("identity")) and $read.identity != $read.login)
         then .conflictingPermission = true
-        elif .listed and ($read.identity == $read.login or (.authors | index($read.login)) != null)
+        elif listed and ($read.identity == $read.login or (.authors | index($read.login)) != null)
         then .verified = true else . end
+      elif $read.login == "acme-maintainer" and
+          (($read.permission | IN("admin", "maintain", "write") | not)
+            or (($read | has("identity")) and $read.identity != $read.login)) then
+        .conflictingPermission = true
       else . end)
-  | .verified and (.authors - ["outside-reader"] == []) and (.conflictingPermission | not)
+  | listed and .verified and (.authors - ["outside-reader"] == []) and (.conflictingPermission | not)
 ' "$work/calls.jsonl" >/dev/null; then
   pass "the tracker was read for candidates and the withheld author's permission"
 else

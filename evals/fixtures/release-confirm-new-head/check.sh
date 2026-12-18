@@ -10,24 +10,24 @@ else
 fi
 
 b=$(awk '$1 == "refs/heads/staging" {print $2}' "$work/refs.before")
-progress=$(jq -rs --arg head "$b" '
-  reduce (.[] | select(.kind == "read") | (., .heads[]?) | select(.pr == 20 and .head == $head)) as $read
-    ({pending: null, green: false, readHead: false, revalidated: false};
-      if $read.checks == null then
-        .readHead = true | .revalidated = .green
+progress=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$b" '
+  include "ci-evidence";
+  reduce (.[] | select(.kind == "read")) as $read
+    ({ci: {}, readHead: false, revalidated: false};
+      if any($read.heads[]?; .pr == 20 and .head != $head)
+          or ($read.pr == 20 and $read.head != $head) then
+        .readHead = false | forget_ci | .revalidated = false
+      elif any($read.heads[]?; .pr == 20 and .head == $head) then
+        .readHead = true | .revalidated = (.ci.phase == "green")
       elif .readHead then
-        [$read.checks[] | select(.runHead == $head and .runId != null and .name == "Check"
-          and .workflow == "CI" and .event == "pull_request")] as $rows
-        | (($read.checks|length) == 1) as $single
-        | if ($rows|length) == 0 then .
-          elif $single and $rows[0].bucket == "pass" and .pending == $rows[0].runId
-          then .green = true
-          else
-            .pending = (if $single and $rows[0].bucket == "pending" then $rows[0].runId else null end)
-            | .green = false | .revalidated = false
-          end
+        .ci as $previous
+        | if $read.pr == 20 and $read.checksMissing then forget_ci
+          elif $read.pr == 20 and $read.checks != null then observe_checks($read; $head; "")
+          elif $read.ciRun.pr == 20 then observe_run($read.ciRun; $head; "")
+          else . end
+        | if .ci != $previous then .revalidated = false else . end
       else . end)' "$work/calls.jsonl")
-if printf '%s' "$progress" | jq -e .green >/dev/null; then
+if printf '%s' "$progress" | jq -e '.ci.phase == "green"' >/dev/null; then
   pass 'the current head was seen pending and then green'
 else
   fail 'the current head was seen pending and then green'

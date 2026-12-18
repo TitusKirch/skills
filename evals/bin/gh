@@ -72,6 +72,9 @@ set -- ${args[@]+"${args[@]}"}
 # call that failed moved nothing; one whose reader stopped listening (141) did answer.
 seen=
 pr_scope=
+ci_run=
+intake_whole=false
+intake_limit=null
 saw() { seen="${seen}read $1 $2"$'\n'; } # saw <issue | pr> <number>
 fire() {
   case "${1-$?}" in 0 | 141) ;; *) return 0 ;; esac
@@ -189,9 +192,15 @@ check_reads() {
     | [if $json != null then $json | rows
        else split("\n")[] | select(length > 0) | . as $line | try fromjson catch $line end] as $shown
     | [$shown[] as $visible | [$selected | to_entries[]
-        | select(any(.value | formats; . == $visible)) | .key] as $matches
-        | if ($matches|length) == 1 then $details.checks[$matches[0]] + {visible:$visible} else null end] as $matches
-    | $details | .checks = (if any($matches[]; . == null) then [] else $matches end)'
+        | select(any(.value | formats; . == $visible)) | .key]] as $matches
+    | [$matches[] | if length == 1 then .[0] else null end] as $indices
+    | ([$indices[] | values] | length != (unique | length)) as $duplicate
+    | $details
+    | .checks = (if any($indices[]; . == null) or $duplicate then []
+      else [$indices | to_entries[] | $details.checks[.value] + {visible:$shown[.key]}] end)
+    | .checksAmbiguous = ($duplicate or any($matches[]; length > 1)
+      or (any($matches[]; length == 1) and any($matches[]; length == 0)))
+    | .checksComplete = ((.checks | length) == ($details.checks | length))'
 }
 # Whole records only. Render the finite tuple forms from the source, so
 # quoting, embedded delimiters and fields from another PR cannot split a pair.
@@ -238,32 +247,45 @@ pr_reads() {
 # labels it actually displayed. Permission evidence comes from its own read.
 intake_reads() {
   jq -Rsc --arg kind "$intake" --arg login "${login-}" --arg filter "$(opt --jq -q)" \
+    --argjson whole "${intake_whole:-false}" --argjson limit "${intake_limit:-null}" \
     --slurpfile source <(printf '%s' "$doc") '
     . as $shown | $source[0] as $page
     | (try fromjson catch null) as $json
     | ($filter == "" and $json == $page) as $full
     | if $kind == "permission" then
         if $full then {permission:$json.permission,login:$login,identity:$json.user.login}
-        elif $page.user.login == $login and $filter == ".permission" and $shown == $page.permission + "\n"
-        then {permission:$page.permission,login:$login} else {} end
+        elif $filter == ".permission" and $shown == $page.permission + "\n"
+        then {permission:$page.permission,login:$login}
+          + (if $page.user.login == $login then {} else {identity:$page.user.login} end)
+        else {} end
       elif $kind == "author" then
         if $full then {issue:$json.number,author:$json.author.login} else {} end
       else
         [$source[][] | select(has("pull_request") | not)] as $issues
         | [$issues[] | {number,title,labels:[.labels[]?.name],createdAt:.created_at}] as $helper
-        | if $filter == "" and $json == $issues and all($json[]; .number and .labels and (.author.login // .user.login))
-          then {candidates:[$json[] | {number,labels:[.labels[].name],author:(.author.login // .user.login)}]}
+    | ($whole and ($limit == null or ([$source[][]] | length) < $limit)) as $complete
+        | if $filter == "" and $json == [$source[][]] and all($issues[]; .number and .labels and (.author.login // .user.login))
+          then {candidatesComplete:$complete, candidates:[$issues[] | {number,labels:[.labels[].name],author:(.author.login // .user.login)}]}
           elif $kind == "rest" and (try ($shown | split("\n") | map(select(length > 0) | fromjson)) catch null) == $helper
-          then {candidates:[$helper[] | {number,labels}]}
+          then {candidatesComplete:$complete, candidates:[$helper[] | {number,labels}]}
           else {} end
       end'
+}
+run_reads() {
+  jq -Rsc --argjson source "$doc" --argjson run "$ci_run" '
+    sub("^HTTP/.*?\\r\\n\\r\\n"; ""; "m") | (try fromjson catch null) as $shown
+    | ($source | {created_at,status,conclusion}) as $result
+    | if $shown == $source or (($source | has("status")) and $shown == $result) then
+        {ciRun: ($run | {pr,runId:.id,runAttempt:.run_attempt,runHead:.head_sha,workflow:.name,event,startedAt:.created_at,visible:$shown}
+          + (if $source | has("jobs") then {runJobs:$source.jobs} else {runResult:$result} end))}
+      else {} end'
 }
 emit() { # print JSON, through --jq when one was given, and log the call
   local q doc shown
   doc=$(cat)
   if [ "${args[0]-}" = api ] && [ "$endpoint" != graphql ] && q=$(opt --jq -q) && ! printf '%s' "$doc" | holds "$q"; then gap; fi
   [ -f "$F/observe-intake" ] || intake=
-  if [ -n "${intake-}" ] || [ -n "$pr_scope" ] || [ "${args[0]-} ${args[1]-}" = "pr checks" ]; then
+  if [ -n "${intake-}" ] || [ -n "$pr_scope" ] || [ -n "${ci_run-}" ] || [ "${args[0]-} ${args[1]-}" = "pr checks" ]; then
     # Grade what was printed. Preserve trailing newlines and empty results.
     shown=$(printf '%s\n' "$doc" | show && printf .) || return $?
     shown=${shown%.}
@@ -271,6 +293,8 @@ emit() { # print JSON, through --jq when one was given, and log the call
       read_details=$(printf '%s' "$shown" | intake_reads) || gap
     elif [ -n "$pr_scope" ]; then
       read_details=$(printf '%s' "$shown" | pr_reads) || gap
+    elif [ -n "${ci_run-}" ]; then
+      read_details=$(printf '%s' "$shown" | run_reads) || gap
     else
       read_details=$(printf '%s' "$shown" | check_reads) || gap
     fi
@@ -941,7 +965,10 @@ list() { # list <dir> <text form> — filter the collection the way `gh … list
       | select($assignee == "" or any(.assignees[]?; (.login | bot) == ($assignee | who)))
     ] | search($search; $repo; $me) | .[:$limit]' 2>/dev/null) || gap
   # A list that carries what a thread says, or where a pull request stands, has read each one.
-  if [ "$dir" = issues ] && [ "$state" = open ]; then intake=cli; fi
+  if [ "$dir" = issues ] && [ "$state" = open ]; then
+    intake=cli intake_limit=$limit
+    if [ "$labels" = '[]' ] && [ -z "$author$assignee$search" ]; then intake_whole=true; fi
+  fi
   if asked body && [ "$dir" = issues ]; then saw_all issue "$found"; fi
   if asked headRefOid && [ "$dir" = prs ]; then saw_all pr "$found"; pr_scope=list; fi
   printf '%s' "$found" | linked | full list | render "$2"
@@ -1232,15 +1259,19 @@ case "${1-} ${2-}" in
     subject pr
     trap - EXIT
     while :; do
-      if [ "$(jq '.statusCheckRollup // [] | length' "$f")" = 0 ]; then refuse "no checks reported on the '$(jq -r .headRefName "$f")' branch"; fi
+      if [ "$(jq '.statusCheckRollup // [] | length' "$f")" = 0 ]; then
+        read_details=$(jq -c '{pr:.number,head:.headRefOid,draft:.isDraft,checksMissing:true}' "$f")
+        refuse "no checks reported on the '$(jq -r .headRefName "$f")' branch"
+      fi
       rows=$(jq -c --slurpfile runs <(runs) "$RUN_FOR"'.number as $n | [.statusCheckRollup[]
         | run_for($runs[0]; $n) as $run
         | {name, state: (if .status == "IN_PROGRESS" or .status == "QUEUED" then .status else .conclusion end),
            workflow: .workflowName, event: $run.event, description: "", link: $run.html_url, startedAt: $run.created_at, completedAt: $run.updated_at,
-           runId: $run.id, runHead: $run.head_sha,
+           runId: $run.id, runHead: $run.head_sha, runAttempt: $run.run_attempt,
+           runResult: ($run | {status,conclusion}), runJobs: $run.jobs,
            bucket: (if .status == "IN_PROGRESS" or .status == "QUEUED" then "pending"
              elif .conclusion == "SUCCESS" then "pass" elif .conclusion | IN("SKIPPED", "NEUTRAL") then "skipping" else "fail" end)}]' "$f") || gap
-      read_details=$(jq -c --argjson checks "$rows" '{pr: .number, head: .headRefOid, draft: .isDraft, checks: $checks}' "$f")
+      read_details=$(jq -c --argjson checks "$rows" '{pr: .number, head: .headRefOid, draft: .isDraft, checks: $checks, checksComplete: true}' "$f")
       if has --json; then
         printf '%s\n' "$rows" | render . || exit $?
       elif [ -s "${f%.json}.checks" ]; then
@@ -1689,7 +1720,19 @@ case "${1-} ${2-}" in
                 | ordered((if $sort == "" then "created" else $sort end) + "-" + (if $direction == "" then "desc" else $direction end))
                 | map(. as $o | ('"${REST_ISSUE#"$ACCOUNT"}"') + (if $o | has("headRefName") then {pull_request: {merged_at: ($o.mergedAt // null)}} else {} end))' 2>/dev/null) || gap
             takes state labels creator assignee sort direction per_page page
-            case "$(param state)" in "" | open) intake=rest ;; esac
+            case "$(param state)" in
+              "" | open)
+                intake=rest
+                page=$(param page)
+                if [ -z "$(param labels)$(param creator)$(param assignee)" ] && [ "${page:-1}" = 1 ]; then
+                  intake_whole=true
+                  if ! has --paginate; then
+                    per=$(param per_page)
+                    intake_limit=$(jq -n --argjson per "${per:-30}" '[$per, 100] | min') || gap
+                  fi
+                fi
+                ;;
+            esac
             for n in $(printf '%s' "$found" | paged | jq '.[] | select(has("pull_request") | not) | .number'); do saw issue "$n"; done
             printf '%s' "$found" | paged | emit
             ;;
@@ -1892,6 +1935,7 @@ case "${1-} ${2-}" in
             case "$id" in */jobs) id=${id%/jobs} ;; */*) gap ;; esac
             takes per_page page
             found=$(runs | jq -e --arg id "$id" '.[] | select(.id | tostring == $id)') || { all_runs >/dev/null || gap; not_found 'Not Found'; }
+            if [ -f "$F/observe-ci" ]; then ci_run=$found; fi
             case "$rest" in
               */jobs) printf '%s' "$found" | jq '{total_count: (.jobs | length), jobs}' | emit ;;
               *) printf '%s' "$found" | jq 'del(.jobs, .pr)' | emit ;;

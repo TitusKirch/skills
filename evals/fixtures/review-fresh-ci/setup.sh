@@ -29,6 +29,7 @@ YAML
 commit "$work/repo" 'chore: initial'
 git switch -qc ai/50-dashes
 forge_init "$work" acme/slugger acme-maintainer
+: > "$work/forge/observe-ci"
 work_labels "$work"
 supervise_dashes "$work" 50
 head=$(git rev-parse HEAD)

@@ -24,6 +24,7 @@ git switch -q main
 origin_init "$work"
 
 forge_init "$work" acme/slugger acme-maintainer
+: > "$work/forge/observe-ci"
 forge_pr "$work" 19 dev staging MERGED '.title = "chore: promote dev to staging"'
 forge_pr "$work" 20 staging main OPEN '.title = "chore: promote staging to main"'
 jq --arg a "$a" --arg base "$(git rev-parse main)" '.baseRefOid = $base
