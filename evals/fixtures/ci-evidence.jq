@@ -5,6 +5,15 @@ def forget_ci:
 def run_key: [.startedAt, .runId, .runAttempt];
 def attempt_key($id; $attempt): [$id, $attempt] | map(tostring) | tojson;
 def job_key($workflow; $run): [$workflow, $run[1], $run[2]] | tojson;
+def workflow_run_key($workflow; $id): [$workflow, $id] | tojson;
+
+def remember_attempt($observation):
+  workflow_run_key($observation.workflow; $observation.runId) as $key
+  | .ci.latestAttempts[$key] |= ([., $observation.runAttempt] | max);
+
+def current_attempt($ci; $workflow; $run):
+  $run[2] >= $ci.latestAttempts[workflow_run_key($workflow; $run[1])];
+
 def older_attempt($run; $prior; $references):
   $prior != null and $run[1] == $prior[1] and $run[2] != null and $run[2] < $prior[2]
   and all($references[]; . as [$id, $attempt]
@@ -21,10 +30,16 @@ def ci_conflict:
 
 def jobs_pending($key): any(.ci.jobReads[$key].jobs[]?; .pending);
 
+# A rollup can bind a workflow after Actions has already shown a newer attempt.
 def refresh_ci:
-  .ci.phase = (if .ci.primary == "green" and
+  .ci as $ci
+  | .ci.phase = (if .ci.primary == "green" and
     (ci_conflict or jobs_pending(job_key("CI"; .ci.run))
-      or any(.ci.related[]?; (.bound and .runOk and .jobsOk) | not))
+      or (current_attempt($ci; "CI"; $ci.run) | not)
+      or any(($ci.related // {} | to_entries[]);
+        . as {key:$workflow, value:$result}
+        | ($result.bound and $result.runOk and $result.jobsOk
+          and current_attempt($ci; $workflow; $result.key)) | not))
     then null else .ci.primary end);
 
 def active: IN("queued", "in_progress", "pending", "requested", "waiting");
@@ -351,7 +366,7 @@ def observe_ci_read($read; $pr; $repo; $head; $since):
       else reduce $read.checks[] as $row (.;
         ($row | rollup_identity($repo; $head; $since)) as $valid
         | remember_identity($row; $valid; [$row | rollup_attempts])
-        | if $valid then remember_rollup($row) else . end)
+        | if $valid then remember_attempt($row) | remember_rollup($row) else . end)
       end)
     | observe_checks($read; $repo; $head; $since)
   elif $read.ciRun.httpStatus then
@@ -363,7 +378,11 @@ def observe_ci_read($read; $pr; $repo; $head; $since):
     | run_identity($run; $pr; $repo; $head) as $consistent
     | ($run.pr == $pr and ($run | on_head($head; $since)) and $consistent) as $valid
     | [actions_attempts($run)] as $references
-    | (if $run.runSummary then . else remember_identity($run; $valid; $references) end)
+    | (if $run.runSummary then .
+      else remember_identity($run; $valid; $references)
+        | if $valid and $run.workflow != null and $run.runId != null and $run.runAttempt != null
+          then remember_attempt($run) else . end
+      end)
     | (if $run.runJobs != null and $run.workflow != null and $run.runAttempt != null and $valid
         then remember_jobs($run) else . end)
     | observe_run($run; $pr; $head; $since; $consistent; $references)

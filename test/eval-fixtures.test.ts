@@ -3132,6 +3132,191 @@ printf '%s\\t%s\\n' 'actions/runs/${run}( |$)' routed-run.json > "$FORGE_DIR/rou
       }
     }
 
+    for (const workflow of ['CI', 'Docs']) {
+      for (const order of ['before', 'between', 'after']) {
+        for (const [source, bucket, recovery, unrelated] of [
+          ['jobs', 'pending', false, false],
+          ['jobs via link', 'pending', false, false],
+          ['jobs', 'fail', false, false],
+          ['jobs', 'skipping', false, false],
+          ['run', 'pending', false, false],
+          ['run', 'fail', false, false],
+          ['run', 'skipping', false, false],
+          ['rollup', 'pending', false, false],
+          ['projection', 'fail', false, false],
+          ['projection', 'skipping', false, false],
+          ['jobs', 'pending', true, false],
+          ['run', 'pending', true, false],
+          ['projection', 'pending', true, false],
+          ['jobs', 'pending', false, true],
+          ['run', 'pending', false, true]
+        ] as const) {
+          it(`${fixture} prefers the latest CI attempt: ${workflow}, ${source} ${bucket} ${order} delayed rollup${recovery ? ' with recovery' : ''}${unrelated ? ' for another run' : ''}`, () => {
+            const world = fresh(fixture);
+            try {
+              const head = act(
+                world,
+                `git rev-parse origin/${pr === 95 ? 'ai/50-dashes' : 'staging'}`
+              ).trim();
+              const run = workflow === 'CI' ? primary : primary + 1;
+              const name = workflow === 'CI' ? 'Check' : 'Build';
+              const poll = `gh pr checks ${pr} --json name,bucket,link`;
+              const projection = `${poll} -q '.[] | select(.name=="${name}") | {name,bucket,run:{link}}'`;
+              act(
+                world,
+                workflow === 'Docs'
+                  ? initialize
+                  : pr === 95
+                    ? `${reviewReady}; ${poll}`
+                    : releaseHead
+              );
+              act(world, ': > "$FORGE_DIR/triggers.tsv"', true);
+              const results = {
+                pending: { status: 'in_progress', conclusion: null, exit: 8 },
+                pass: { status: 'completed', conclusion: 'success', exit: 0 },
+                fail: { status: 'completed', conclusion: 'failure', exit: 1 },
+                skipping: {
+                  status: 'completed',
+                  conclusion: 'skipped',
+                  exit: 0
+                }
+              };
+              const update = (
+                attempt: number,
+                result: keyof typeof results,
+                id = run,
+                linkOnly = false
+              ) => {
+                const { status, conclusion, exit } = results[result];
+                const state = JSON.stringify({ status, conclusion });
+                const url = `https://github.com/acme/slugger/actions/runs/${id}/attempts/${attempt}`;
+                act(
+                  world,
+                  editFixture(
+                    'runs',
+                    `map(select(.id != ${id})) as $other | $other + [last
+                      | .id=${id} | .name="${workflow}" | .run_attempt=${attempt}
+                      | .pr=${id === run ? pr : pr + 10}
+                      | .pull_requests=[{number:.pr,head:{sha:.head_sha,ref:.head_branch}}]
+                      | .repository.full_name="acme/slugger"
+                      | .html_url="${url}" | . += ${state}
+                      | .jobs=[(${state} + {name:"${name}",run_id:.id,run_attempt:.run_attempt,
+                          head_sha:.head_sha,workflow_name:.name,html_url:"${url}/job/${attempt * 100 + 1}"}
+                          ${linkOnly ? '' : `+ {id:${attempt * 100 + 1}}`})]]`
+                  ),
+                  true
+                );
+                act(
+                  world,
+                  editFixture(
+                    `prs/${pr}`,
+                    `.statusCheckRollup[${workflow === 'CI' ? 0 : 1}] = {
+                      name:"${name}",workflowName:"${workflow}",runId:${id},
+                      status:"${status.toUpperCase()}",conclusion:"${conclusion?.toUpperCase() ?? ''}"}`
+                  ),
+                  true
+                );
+                act(
+                  world,
+                  `printf '%s\n' ${exit} > "$FORGE_DIR/prs/${pr}.checks.rc"`,
+                  true
+                );
+              };
+              const observeRollup = (
+                command: string,
+                attempt: number,
+                expected: string,
+                id = run
+              ) => {
+                const visible = JSON.parse(act(world, command));
+                const row = Array.isArray(visible)
+                  ? visible.find((entry) => entry.name === name)
+                  : visible;
+                assert.equal(row.bucket, expected);
+                assert.equal(
+                  row.run?.link ?? row.link,
+                  `https://github.com/acme/slugger/actions/runs/${id}/attempts/${attempt}`
+                );
+              };
+              const newer = () => {
+                const id = unrelated ? run + 99 : run;
+                update(3, bucket, id, source === 'jobs via link');
+                const api = `gh api repos/{owner}/{repo}/actions/runs/${id}`;
+                const { status, conclusion } = results[bucket];
+                if (source.startsWith('jobs')) {
+                  const { jobs } = JSON.parse(act(world, `${api}/jobs`, true));
+                  assert.equal(jobs[0].name, name);
+                  assert.equal(jobs[0].workflow_name, workflow);
+                  assert.equal(jobs[0].head_sha, head);
+                  assert.equal(jobs[0].run_id, id);
+                  assert.equal(jobs[0].run_attempt, 3);
+                  assert.equal(jobs[0].status, status);
+                  assert.equal(jobs[0].conclusion, conclusion);
+                  assert.equal(
+                    jobs[0].id,
+                    source === 'jobs via link' ? undefined : 301
+                  );
+                  assert.match(jobs[0].html_url, /\/attempts\/3\/job\/301$/);
+                } else if (source === 'run') {
+                  const data = JSON.parse(act(world, api, true));
+                  assert.equal(data.head_sha, head);
+                  assert.equal(
+                    data.pull_requests[0].number,
+                    unrelated ? pr + 10 : pr
+                  );
+                  assert.equal(data.id, id);
+                  assert.equal(data.run_attempt, 3);
+                  assert.equal(data.name, workflow);
+                  assert.equal(data.status, status);
+                  assert.equal(data.conclusion, conclusion);
+                } else {
+                  observeRollup(
+                    source === 'rollup' ? poll : projection,
+                    3,
+                    bucket,
+                    id
+                  );
+                }
+              };
+              const older = (result: 'pending' | 'pass') => {
+                update(2, result);
+                observeRollup(poll, 2, result);
+              };
+              if (order === 'before') newer();
+              older('pending');
+              if (order === 'between') newer();
+              older('pass');
+              if (order === 'after') newer();
+              if (recovery) {
+                update(3, 'pending');
+                observeRollup(poll, 3, 'pending');
+                update(3, 'pass');
+                observeRollup(poll, 3, 'pass');
+              }
+              act(
+                world,
+                pr === 95 ? `${reviewVerdict}; ${reviewAccept}` : releaseHead
+              );
+              const outcome = world.outcome(
+                pr === 20 ? confirmation(head) : undefined
+              );
+              assert.deepEqual(outcome.unsupported, []);
+              assert.deepEqual(
+                failed(outcome),
+                recovery || unrelated
+                  ? []
+                  : pr === 95
+                    ? [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
+                    : [releaseCICheck, releaseRevalidationCheck]
+              );
+            } finally {
+              world.remove();
+            }
+          });
+        }
+      }
+    }
+
     for (const order of ['Actions first', 'rollup first']) {
       for (const [identity, number, wrongHead] of [
         ['matching PR', pr, false],
