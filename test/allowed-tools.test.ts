@@ -557,6 +557,7 @@ const READ_ONLY = [
   'repo/maintain-repo',
   'repo/prevent-regressions',
   'repo/release',
+  'repo/verify-behavior',
   'work/report-loop',
   'work/supervise-repo',
   'work/tldr',

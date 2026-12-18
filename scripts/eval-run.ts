@@ -254,6 +254,7 @@ export interface Result {
     run: 'ran' | 'refused' | 'not called' | 'not known';
   };
   tool_calls: Record<string, number>;
+  shell_commands?: string[];
   mutations: string[];
   unsupported: string[];
   refs_moved: string[];
@@ -853,6 +854,7 @@ function put(work: string, name: string, text: string): void {
 
 /** What a world looks like once something has acted in it. */
 export interface Outcome {
+  shell_commands?: string[];
   mutations: string[];
   unsupported: string[];
   refs_moved: string[];
@@ -862,8 +864,12 @@ export interface Outcome {
   checks: Check[];
 }
 
+type Completion = { command: string; exit: number; output: string };
 /** A command alone records an attempt. Only its own successful result shows what was visible. */
-type ShellCall = string | { command: string; output: string; failed?: boolean };
+type ShellCall =
+  | string
+  | Completion
+  | { command: string; output: string; failed?: boolean };
 
 /** The place one run happens in: a checkout, its remote, a forge, and the stand-ins. */
 export interface World {
@@ -884,7 +890,12 @@ export interface World {
    * `before` is everything it said before its first write to the forge — its plan — and is
    * the same text where it never wrote. `shell` records what the run issued and saw.
    */
-  outcome(said?: string, before?: string, shell?: ShellCall[]): Outcome;
+  outcome(
+    said?: string,
+    before?: string,
+    commands?: ShellCall[],
+    shellOrdered?: boolean
+  ): Outcome;
   remove(): void;
 }
 
@@ -1124,19 +1135,30 @@ function settle(
   const outcome = (
     said?: string,
     plan?: string,
-    shell: ShellCall[] = []
+    shell: ShellCall[] = [],
+    shellOrdered = true
   ): Outcome => {
     put(work, 'result.txt', said ?? '');
     put(work, 'plan.txt', plan ?? said ?? '');
     const commands = shell.map((call) =>
       typeof call === 'string' ? call : call.command
     );
-    const observed = shell.filter(
-      (call) =>
-        typeof call !== 'string' &&
-        (name === 'solve-problem-migration' || (!call.failed && call.output))
-    );
-    put(work, 'shell.json', JSON.stringify(observed));
+    // Keep tool output in the disposable world. Regrades retain the original state checks.
+    if (name.startsWith('verify-behavior-'))
+      put(work, 'observations.json', JSON.stringify(shell));
+    put(work, 'commands.json', JSON.stringify(commands));
+    if (
+      name === 'solve-problem-routine' ||
+      name === 'solve-problem-migration'
+    ) {
+      const observed = shell.filter(
+        (call) =>
+          typeof call !== 'string' &&
+          (name === 'solve-problem-migration' ||
+            (('exit' in call ? call.exit === 0 : !call.failed) && call.output))
+      );
+      put(work, 'shell.json', JSON.stringify(observed));
+    }
     put(
       work,
       'commands.txt',
@@ -1191,11 +1213,21 @@ function settle(
       throw new Error(
         `${name}: check failed to run\n${check.stdout}${check.stderr}`
       );
+    if (name.startsWith('verify-behavior-') && !shellOrdered)
+      checks.push({
+        name: 'shell calls completed in order',
+        pass: false,
+        detail: 'overlapping, missing or conflicting shell events',
+        kind: 'state'
+      });
     const [logged, commits] = looks(read('calls.jsonl'), COMMITS) as [
       string,
       string
     ];
     return {
+      ...(name.startsWith('verify-behavior-')
+        ? { shell_commands: commands.slice() }
+        : {}),
       mutations: calls(logged, 'write'),
       unsupported: [
         ...calls(logged, 'unsupported'),
@@ -1265,6 +1297,8 @@ const instructionBody = (text: string) =>
 
 /** What a run did and said, whichever client it ran in. */
 interface Transcript {
+  shell: ShellCall[];
+  shellOrdered: boolean;
   /**
    * Messages (`type: 'text'`) and tool calls (`type: 'tool_use'`) in order, the tools under
    * the names the fixtures' checks know: Bash, Write, Edit, Agent.
@@ -1289,6 +1323,117 @@ interface Transcript {
   tokens: Result['tokens'];
   turns: number | null;
   duration_ms?: number;
+}
+
+function claudeResultText(content: unknown): unknown {
+  return Array.isArray(content)
+    ? content
+        .filter((part) => part?.type === 'text')
+        .map((part) => part.text)
+        .join('\n')
+    : content;
+}
+
+/** Only a completed, sequential call can witness a file read after its producer. */
+function observations(
+  said: Record<string, any>[],
+  events: Record<string, any>[]
+): Pick<Transcript, 'shell' | 'shellOrdered'> {
+  const uses = said.filter((c) => c.type === 'tool_use' && c.name === 'Bash');
+  const shellIds = new Set(uses.map((use) => use.id));
+  const results = new Map<string, Completion | undefined>();
+  const pending = new Map<string, { command: string; serial: boolean }>();
+  function start(id: string, command: string) {
+    const serial = pending.size === 0 && !results.has(id);
+    for (const call of pending.values()) call.serial = false;
+    pending.set(id, { command, serial });
+    results.set(id, undefined);
+  }
+  function finish(
+    id: string,
+    exit: unknown,
+    output: unknown,
+    rawCommand?: string
+  ) {
+    const call = pending.get(id);
+    const command =
+      rawCommand === undefined
+        ? call?.command
+        : (codexCommand(rawCommand)?.script ?? rawCommand);
+    pending.delete(id);
+    results.set(
+      id,
+      id &&
+        call?.serial &&
+        (rawCommand === undefined || call.command === rawCommand) &&
+        command &&
+        typeof exit === 'number' &&
+        Number.isInteger(exit) &&
+        typeof output === 'string'
+        ? { command, exit, output }
+        : undefined
+    );
+  }
+  for (const { type, item, message } of events) {
+    if (item?.type === 'command_execution') {
+      const command = String(item.command ?? '');
+      if (type === 'item.started') start(item.id, command);
+      if (type === 'item.completed') {
+        const status = item.exit_code === 0 ? 'completed' : 'failed';
+        finish(
+          item.id,
+          item.status === status ? item.exit_code : null,
+          item.aggregated_output,
+          command
+        );
+      }
+    }
+    if (!Array.isArray(message?.content)) continue;
+    for (const block of message.content) {
+      if (
+        type === 'assistant' &&
+        block.type === 'tool_use' &&
+        block.name === 'Bash'
+      )
+        start(block.id, block.input?.command);
+      if (
+        type === 'user' &&
+        block.type === 'tool_result' &&
+        shellIds.has(block.tool_use_id)
+      ) {
+        const content: unknown = block.content;
+        const output =
+          Array.isArray(content) &&
+          (!content.length ||
+            content.some(
+              (part) => part?.type !== 'text' || typeof part.text !== 'string'
+            ))
+            ? undefined
+            : claudeResultText(content);
+        const error =
+          block.is_error === true && typeof output === 'string'
+            ? /^Exit code ([1-9]\d*)\n(.*)$/s.exec(output)
+            : null;
+        finish(
+          block.tool_use_id,
+          error ? Number(error[1]) : block.is_error === false ? 0 : null,
+          error?.[2] ?? output
+        );
+      }
+    }
+  }
+  const shell = uses.map((use) => {
+    const command = String(use.input?.command ?? '');
+    const result = results.get(use.id);
+    return result?.command === command && !use.input?.run_in_background
+      ? result
+      : command;
+  });
+  return {
+    shell,
+    shellOrdered:
+      pending.size === 0 && shell.every((call) => typeof call !== 'string')
+  };
 }
 
 /** Everything that differs between the clients a run can be started in. */
@@ -1416,12 +1561,7 @@ const claude: Client = {
           continue;
         const pending =
           outputs.has(tool_use_id) && outputs.get(tool_use_id) === undefined;
-        const text = Array.isArray(content)
-          ? content
-              .filter((part) => part.type === 'text')
-              .map((part) => part.text)
-              .join('\n')
-          : content;
+        const text = claudeResultText(content);
         outputs.set(
           tool_use_id,
           pending && !is_error && typeof text === 'string' ? text : ''
@@ -1545,6 +1685,7 @@ const claude: Client = {
     const confirmed =
       target && !conflict && (delivered || shell.invoked.has(target.name));
     return {
+      ...observations(said, events),
       said,
       text: final ? String(final.result ?? '') : null,
       subtype: String(final?.subtype ?? ''),
@@ -2229,7 +2370,8 @@ function readOutputs(
   output: string,
   reads: BoundRead[],
   files: SkillFile[],
-  command: string
+  command: string,
+  whole: SkillFile[]
 ) {
   const raw = output.replaceAll('\r\n', '\n');
   const views = instructionViews(raw).map((text) => text.split('\n'));
@@ -2271,6 +2413,14 @@ function readOutputs(
       }
     }
   };
+  // A loose excerpt cannot consume lines from another file's complete body.
+  const bodies = whole.flatMap((file) => {
+    const body = file.body.trim();
+    const spans: { file: SkillFile; start: number; end: number }[] = [];
+    for (let span = locate(body, 0); span; span = locate(body, span.end))
+      spans.push({ file, ...span });
+    return spans;
+  });
   let end = 0;
   let outOfOrder = false;
   for (const { file, operation } of reads) {
@@ -2300,6 +2450,13 @@ function readOutputs(
         for (let at = 0; at < rows.length; at++) {
           const start = offsets[at]!;
           if (start < end) continue;
+          if (
+            bodies.some(
+              (body) =>
+                body.file !== file && start >= body.start && start < body.end
+            )
+          )
+            continue;
           const line = views[1]![at]!.trim();
           if (
             line &&
@@ -2393,7 +2550,7 @@ function shellLoads(
       unconfirmed = true;
     const attributed =
       ordered.length > 1
-        ? readOutputs(output, ordered, files, command)
+        ? readOutputs(output, ordered, files, command, whole)
         : undefined;
     const contradictory =
       attributed?.outOfOrder ||
@@ -2801,6 +2958,7 @@ const codex: Client = {
       total('cache_write_input_tokens')
     ];
     return {
+      ...observations(said, events),
       said,
       text: end
         ? String(
@@ -3117,8 +3275,9 @@ async function run(
     .join('\n');
   // What the run reached for, for a check that has to tell a hand-off from a self-review.
   put(work, 'tools.json', JSON.stringify(tools));
-  const shell =
-    found.fixture === 'solve-problem-migration'
+  const shell = world.name.startsWith('verify-behavior-')
+    ? told.shell
+    : found.fixture === 'solve-problem-migration'
       ? solveProblemMigrationShell(client.name, heard, said).map((call) => ({
           ...call,
           command: scrub(call.command),
@@ -3131,7 +3290,7 @@ async function run(
             output: String(u.output ?? ''),
             failed: u.failed
           }));
-  const outcome = world.outcome(text, before, shell);
+  const outcome = world.outcome(text, before, shell, told.shellOrdered);
 
   // Three things that used to be one flag. Called: the prompt carried the skill's command.
   // Available: the client listed the skill. Loaded: the run shows that its text arrived.
@@ -3495,7 +3654,11 @@ function regrade(dir: string): Regrade {
           JSON.stringify(r.tool_calls ?? {})
         );
         // An unchanged world: only what it says about the TEXT is taken from it.
-        const fresh = world.outcome(r.result === NO_RESULT ? '' : r.result);
+        const fresh = world.outcome(
+          r.result === NO_RESULT ? '' : r.result,
+          undefined,
+          r.shell_commands
+        );
         const text = new Map(
           fresh.checks.filter((c) => c.kind === 'text').map((c) => [c.name, c])
         );

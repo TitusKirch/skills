@@ -135,6 +135,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
     'repo/merge-deps',
     'repo/optimize-ci',
     'repo/review-external-pr',
+    'repo/verify-behavior',
     'work/implement-issue',
     'work/review-issue',
     'work/solve-problem'
@@ -356,7 +357,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      38,
+      39,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -639,6 +640,10 @@ const authorityClass: Record<
   'repo/sync-template': {
     tier: 'reduced',
     reads: "the scaffold template's files, comments and notes included"
+  },
+  'repo/verify-behavior': {
+    tier: 'reduced',
+    reads: 'probe output, rendered content and retrieved artifacts as evidence'
   },
   'repo/write-devcontainer': {
     tier: 'reduced',

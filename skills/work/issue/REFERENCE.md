@@ -305,41 +305,23 @@ Drafting from **thin or ambiguous** input means guessing a scope the confirmatio
 | **a skill name**     | that skill, as the interview engine   |
 | **`null` / `false`** | nothing — never grill, draft directly |
 
-**The key names a _skill_, not a _mode_**, so a new interview engine arrives by having its name typed in — no schema change, and no enum value that names a mode nothing implements.
-
-**It lives at the root, not under `issue.*`**: `refine-issue` drives the same engine at its step 6, and an interview style belongs to the repo — two per-skill keys would drift apart.
-
-**Three values means three states, so ask whether the key is there before reading it.** The `labelOrOff` recipe used for `work.labels.*` — `select(. != null)` and fall through to a default — is the wrong shape here: it filters an explicit `null` exactly as it filters an absent key, so `"grillWith": null` reads as absent and the run drives `grilling`. A configured **never grill** would silently become **grill with the default engine** — the same failure the table below refuses one row lower, arrived at through the read rather than through a substitution. (`false` survives that recipe; only `null` inverts.) So presence first, value second:
+The root key is shared with `refine-issue` and names a skill directly. New engines need no schema change. Check root-key presence before reading its value: the `labelOrOff` recipe filters explicit null, which would otherwise re-enable the default.
 
 ```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-# Three states, so presence is asked for before the value is read.
+# $resolved is the resolved root config.
 if printf '%s' "$resolved" | jq -e 'has("grillWith")' >/dev/null 2>&1; then
   engine=$(printf '%s' "$resolved" | jq -r '.grillWith | select(. != null) | tostring' 2>/dev/null) || engine=
-  [ "$engine" = 'false' ] && engine=   # false → never grill
-  # present-and-null leaves $engine empty → never grill
+  [ "$engine" = 'false' ] && engine=
 else
-  engine='grilling'                    # absent → the default engine
+  engine='grilling'
 fi
 ```
 
-`has("grillWith")` is asked of the **resolved root**, not of `.issue` — the key is a root key, and asking `(.issue // {}) | has("grillWith")` reports every config as absent.
-
-**`attended: false` is read before any of this, and wins.** Nobody at the terminal means nobody to interview, so an unattended run drives no engine whatever `grillWith` names — `--grill` included — and drafts directly; `grillWith` keeps its three states for attended runs only. A profile switching the interview off for a runner therefore sets `attended: false` ([Attended or not](#attended-or-not)), not `grillWith: null`, which would leave that run's confirmation gate still waiting for an answer.
+**Check `attended: false` first.** Unattended runs skip interviews and draft directly even with `--grill`. Use the unattended profile to disable prompts and interviews together (see **Attended or not**).
 
 ### What is a valid value
 
-**A model-invocable interview skill, and nothing else.** `grill-me` and `batch-grill-me` are **not** valid values: both are user-facing on-ramps declaring `disable-model-invocation: true`, so no skill can drive them — they are invocation paths for a human's slash command, not for a skill. (`grill-me`'s entire body is `Run a /grilling session.`, so naming it would in any case select what `grilling` already does, by a path no skill may take.)
-
-**Three states, three behaviours** — and only the third is new:
-
-| The named skill                           | The pass                                                                     |
-| :---------------------------------------- | :--------------------------------------------------------------------------- |
-| **not installed**                         | **skip it and draft as today**, saying so — the optional-call fallback       |
-| **installed and model-invocable**         | **drive it**                                                                 |
-| **installed, `disable-model-invocation`** | **report it as a config error and skip the pass** — never substitute another |
-
-That third row is the one worth stating outright: silently falling back to `grilling` for a mis-configured value would run **a different interview than the one configured** and report success. A wrong value is a config error a human fixes in one edit; guessing past it hides the edit forever.
+Drive an installed, model-invocable interview skill. If absent, report the optional-call fallback and draft directly. A skill with `disable-model-invocation: true`, including `grill-me` and `batch-grill-me`, is an invalid engine. Report the config error, skip the pass and draft directly without substituting an engine.
 
 ## Drafting — the full rules
 
@@ -385,38 +367,15 @@ relations
 
 ## Issue templates
 
-**A template is a repo statement, not a tracker feature.** `.github/ISSUE_TEMPLATE/` says how _this project_ writes issues, and that stays true whichever tracker receives them — so the same files are read on **GitHub and Linear alike**. The tracker decides **where** an issue is filed; it does not decide **what shape** the body has. Nothing extra is needed to make that work: the skill composes the body itself on both trackers, a `.md` template is plain markdown, and only `.yml` forms need turning into headings — work the GitHub path already does. The directory name is a repo convention that GitHub happens to also render; it is not a reason to drop the structure on Linear.
+Use the repo's `.github/ISSUE_TEMPLATE/` on GitHub and Linear. Compose the body in the skill and send it with `--body-file` on GitHub. In `gh` 2.92, `--template` conflicts with `--body` and `--body-file`, and its GraphQL `repository.issueTemplates` lookup sees only Markdown templates.
 
-`issue.template` is a **repo-relative path** to the file (`.github/ISSUE_TEMPLATE/bug_report.yml`), not a template name. A path stays a single identifier across both formats and both trackers, which a name cannot be.
+- **Forced** — `issue.template` is the repo-relative path to the template, such as `.github/ISSUE_TEMPLATE/bug_report.yml`. Use it directly.
+- **Selected** — enumerate `*.md` and `*.yml` except `config.yml`. Match the intent to each template's `name` and `about` (Markdown) or `description` (form). Use the best fit.
+- **No match** — read the chooser's `config.yml`. With `blank_issues_enabled: false`, a template is mandatory on both trackers even though their APIs allow blank issues. Ask the human to choose via the plan. With `true` or no file, use the default body. Ignore `contact_links` for selection.
 
-**GitHub writes the drafted body with `--body-file`.** In `gh` 2.92, `--template` is incompatible with `--body` and `--body-file`. Its name lookup uses GraphQL `repository.issueTemplates`, which returns only `.md` templates. A repo with only `.yml` forms gets an empty list.
+For Markdown, drop frontmatter and fill the existing sections. For forms, use each field's `label` as an `##` heading, answer required fields and skip `type: markdown` instructions.
 
-The two formats are different kinds of file and are filled differently — the same way on either tracker, since the body is composed before it is sent:
-
-| File    | What it is                                                                             | How the body is produced                                                                                                                                                                                                           |
-| :------ | :------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `*.md`  | a body, optionally preceded by `name`/`about`/`labels`/`title`/`assignees` frontmatter | drop the frontmatter, keep the markdown, fill its sections                                                                                                                                                                         |
-| `*.yml` | a **form definition** GitHub renders in its web UI — the file is never a body          | the API stores whatever markdown it is sent, so reproduce each field's `label` as an `##` heading and answer it; keep `validations.required` fields, and skip `type: markdown` blocks — those are web-UI instructions, not content |
-
-Either format may also declare `labels`, `title` and `assignees` alongside the body — those are **fields**, not content, and are handled below rather than written into the body.
-
-**Choosing one — read the templates, don't map them.** `issue.template` forces a template and ends the choice. With no forced value the skill picks one itself, exactly as it picks labels from the catalog:
-
-1. Enumerate `.github/ISSUE_TEMPLATE/*.md` and `*.yml`, skipping `config.yml`.
-2. Read each one's own selection rule — `name` + `description` (`.yml` forms), `name` + `about` (`.md` frontmatter). That text states **when the template applies**; it is structurally the same job a skill's `description` does when Claude picks between skills.
-3. Match the drafted intent against it and take the best fit. No fit → fall back to the [default body structure](#default-body-structure), unless blank issues are disabled (below).
-
-A `"bug" → "🐛 Bug report"` table in the config would be a **second copy** of what the templates already say, drifting the moment one is renamed. There is deliberately no such key: force one template, or none.
-
-**`blank_issues_enabled: false` is binding — on both trackers.** `.github/ISSUE_TEMPLATE/config.yml` is the chooser's own config, not a template — never treat it as one — but it **is** read:
-
-- `blank_issues_enabled: false` — the repo refuses template-less issues. GitHub's web UI enforces that; **no API does**, so the skill must, and it is the repo talking rather than GitHub, so it binds on Linear too. A template is then mandatory: pick one, and if none fits, say so in the plan and let the human choose rather than filing a blank issue.
-- `blank_issues_enabled: true`, or the file absent — a template-less body is fine when nothing fits.
-- `contact_links` are external destinations, not templates — never select one.
-
-**Template labels are already decided.** Add only labels the template leaves uncovered. `issue.labels.exclude` filters those additions. Before writing, resolve declared labels and assignees against the cached catalog for the GitHub repo or configured Linear team. Apply matches and list unresolved names in the plan. GitHub rejects the whole call on an unknown label or assignee. Use tracker fields for these values. Keep the template's `title:` prefix verbatim and apply `issue.title.convention` to the drafted part.
-
-Name the chosen template and why it was chosen in the [plan](#plan-output) beside the title, body and labels so the human can redirect the choice.
+Treat declared `labels`, `assignees` and `title` as fields. Resolve labels and assignees against the repo or team catalog and list skipped names in the plan. GitHub rejects the whole write on an unknown label or assignee. Use the title prefix verbatim and apply the configured convention to the drafted part. Add only labels the template leaves uncovered and apply `issue.labels.exclude` to additions. Name the chosen template and why in the plan.
 
 ## Default body structure
 
