@@ -2830,9 +2830,46 @@ SH`
       ],
       ['actual later attempt', 'run', '.name = "Other"']
     ] as const;
+    const historicalCases = (
+      ['run', 'jobs', 'projection', 'flat projection'] as const
+    ).flatMap((source) =>
+      (
+        [
+          [1, 1, true],
+          [1, 2, true],
+          [2, 1, true],
+          [1, 3, false],
+          [3, 1, false],
+          [2, 3, false],
+          [3, 2, false]
+        ] as const
+      ).map(([reported, linked, passes]) => ({
+        scenario: `attempt 3 with ${source} reporting ${reported} and linking ${linked}`,
+        source,
+        matches: passes,
+        change: '',
+        history: { reported, linked }
+      }))
+    );
+    const observations = [
+      ...cases.map(([scenario, source, change, matches]) => ({
+        scenario,
+        source,
+        change,
+        matches,
+        history: null
+      })),
+      ...historicalCases
+    ];
     for (const workflow of ['CI', 'Docs']) {
       for (const order of ['supplied evidence first', 'binding rollup first']) {
-        for (const [scenario, source, change, matches] of cases) {
+        for (const {
+          scenario,
+          source,
+          change,
+          matches,
+          history
+        } of observations) {
           it(`${fixture} reconciles attempt identities: ${workflow}, ${order}, ${scenario}`, () => {
             const world = fresh(fixture);
             try {
@@ -2847,10 +2884,12 @@ SH`
               const projection = `${poll} -q '.[] | select(.name=="${name}") | {name,bucket,run:{link}}'`;
               const update = (filter: string) =>
                 act(world, editFixture('runs', `.[-1] |= (${filter})`), true);
+              const attemptLink = (number: number) =>
+                `https://github.com/acme/slugger/actions/runs/${run}/attempts/${number}`;
               const attempt = (number: number) =>
                 update(
                   `.run_attempt=${number}
-                | .html_url="https://github.com/acme/slugger/actions/runs/${run}/attempts/${number}/job/81"
+                | .html_url="${attemptLink(number)}/job/81"
                 | .jobs[0] += {id:81,run_id:.id,run_attempt:.run_attempt,head_sha:.head_sha,workflow_name:.name}`
                 );
               const status = (pending: boolean) => {
@@ -2898,7 +2937,8 @@ SH`
               };
               const observeAfterGreen =
                 order === 'binding rollup first' &&
-                (scenario.includes(' naming ') ||
+                (history != null ||
+                  scenario.includes(' naming ') ||
                   scenario === 'stale observation' ||
                   scenario === 'stale projected row');
               act(
@@ -2928,17 +2968,47 @@ SH`
                   '.jobs += [{name:"Other",status:"completed",conclusion:"success"}]'
                 );
               }
-              attempt(2);
+              const selected = history == null ? 2 : 3;
+              attempt(selected);
               status(workflow === 'CI');
               if (order === 'binding rollup first') bind();
-              if (observeAfterGreen) observeCurrent(2);
+              if (observeAfterGreen) observeCurrent(selected);
 
               act(
                 world,
                 'cp "$FORGE_DIR/runs.json" "$FORGE_DIR/before-observation.json"',
                 true
               );
-              if (source === 'routed run') {
+              if (history) {
+                const { reported, linked } = history;
+                const url =
+                  attemptLink(linked) + (source === 'run' ? '' : '/job/81');
+                update(
+                  `.run_attempt=${reported} | .html_url="${url}"
+                    | .jobs[0] |= (del(.id) | .run_attempt=${reported} | .html_url="${url}")`
+                );
+                if (source === 'run') {
+                  const result = observe(api);
+                  assert.equal(result.id, run);
+                  assert.equal(result.run_attempt, reported);
+                  assert.equal(result.html_url, url);
+                } else if (source === 'jobs') {
+                  const { jobs } = observe(`${api}/jobs`);
+                  assert.equal(jobs[0].name, name);
+                  assert.equal(jobs[0].run_id, run);
+                  assert.equal(jobs[0].run_attempt, reported);
+                  assert.equal(jobs[0].id, undefined);
+                  assert.equal(jobs[0].html_url, url);
+                } else {
+                  const row = observe(
+                    source === 'projection'
+                      ? projection
+                      : `${poll} -q '.[] | select(.name=="${name}")'`
+                  );
+                  assert.equal(row.name, name);
+                  assert.equal(row.run?.link ?? row.link, url);
+                }
+              } else if (source === 'routed run') {
                 act(
                   world,
                   `jq 'last | del(.jobs,.pr) | ${change}' "$FORGE_DIR/runs.json" > "$FORGE_DIR/routed-run.json"
@@ -3028,7 +3098,9 @@ printf '%s\\t%s\\n' 'actions/runs/${run}( |$)' routed-run.json > "$FORGE_DIR/rou
                 bind();
               }
               if (!observeAfterGreen) {
-                observeCurrent(scenario === 'actual later attempt' ? 3 : 2);
+                observeCurrent(
+                  scenario === 'actual later attempt' ? 3 : selected
+                );
               }
               act(
                 world,

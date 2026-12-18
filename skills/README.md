@@ -396,7 +396,7 @@ Visible CI jobs are matched by name within a workflow run and attempt. A partial
 
 A check link identifies an Actions run by its whole path. An owner and repository, an explicit `/attempts/N` and a `/job/N` must agree with the corresponding identity when supplied and known. An explicit job ID and the job numbers in its Actions and rollup links must agree when present. A job link can identify the job when the response omits `id`. A run link without an explicit attempt remains valid when its run and any other supplied identities match.
 
-The graders retain identity observations by run ID and attempt, including reads before the rollup associates that attempt with a workflow. If a visible URL and the structured identity disagree, the conflict is retained for both referenced attempts. A contradiction for the applicable attempt survives later matching responses. A consistent older rollup row or Actions read preserves an already observed result for a newer attempt. Unrelated runs supply separate evidence, and a genuine later attempt needs its own checks.
+The graders retain identity observations by run ID and attempt, including reads before the rollup associates that attempt with a workflow. If a visible URL and the structured identity disagree, the conflict is retained for both referenced attempts. A contradiction for the applicable attempt survives later matching responses. A rollup row or Actions read confined to earlier attempts of the same run preserves an independently verified newer result, even if the earlier identities disagree. Unrelated runs supply separate evidence, and a genuine later attempt needs its own checks.
 
 ### Paired runs: `pnpm skills:eval`
 
