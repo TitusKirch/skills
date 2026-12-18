@@ -412,6 +412,109 @@ it('withholds packets with known clues in the prompt or visible response', (t) =
   assert.match(summary, /response.*synthetic-engine/);
 });
 
+it('checks declared Unicode clues in every visible packet text field', async (t) => {
+  const fields = ['prompt', 'rubric', 'response 1', 'response 2', 'response 3'];
+  const clues = [
+    ['variant\u2011alpha', 'variant\u2010alpha', 'variant\u2011beta'],
+    ['pilot ①', 'pilot 1', 'pilot ②'],
+    ['cafe\u0301 rubric', 'café rubric', 'cafe\u0301 review']
+  ] as const;
+  for (const [declared, equivalent, different] of clues) {
+    const cases = [
+      { term: declared, visible: declared, excluded: true },
+      { term: declared, visible: equivalent, excluded: true },
+      { term: equivalent, visible: declared, excluded: true },
+      { term: declared, visible: different, excluded: false },
+      { term: equivalent, visible: equivalent, excluded: true }
+    ];
+    for (const field of fields) {
+      for (const { term, visible, excluded } of cases) {
+        await t.test(
+          `${field} with ${JSON.stringify([term, visible])}`,
+          (sub) => {
+            const { dir, comparison, save, report, cli } = stored(sub);
+            comparison.blindTerms = [term];
+            const text = `Consider ${visible}.`;
+            switch (field) {
+              case 'prompt':
+                comparison.match.prompt = text;
+                for (const { result } of comparison.observations)
+                  result.prompt = text;
+                break;
+              case 'rubric':
+                comparison.rubric = text;
+                break;
+              default:
+                comparison.observations[
+                  Number(field.at(-1)) - 1
+                ]!.result.result = text;
+            }
+            save();
+            const out = join(dir, 'packets');
+            const exported = cli('blind', dir, '--out', out);
+            assert.equal(exported.status, 0, exported.stderr);
+            const files = readdirSync(out);
+            const summary = report();
+            if (excluded) {
+              assert.deepEqual(files, []);
+              assert.ok(
+                summary.includes(
+                  `Trial 1 excluded before export. ${field} contains ${JSON.stringify(term)}.`
+                ),
+                summary
+              );
+            } else {
+              assert.equal(files.length, 3);
+              for (const file of files)
+                assert.ok(
+                  readFileSync(join(out, file), 'utf8').includes(
+                    JSON.stringify(text)
+                  )
+                );
+              assert.match(summary, /Private mapping: 3 packets/);
+              assert.doesNotMatch(summary, /excluded before export/);
+            }
+          }
+        );
+      }
+    }
+  }
+});
+
+it('checks declared Unicode clues in the export directory and packet filenames', async (t) => {
+  const cases = [
+    ['variant\u2011alpha', 'variant\u2011alpha', /neutral packet directory/],
+    ['variant\u2011alpha', 'variant\u2010alpha', /neutral packet directory/],
+    ['pilot ①', 'pilot 1', /neutral packet directory/],
+    ['cafe\u0301 rubric', 'café rubric', /neutral packet directory/],
+    ['variant\u2011alpha', 'variant\u2011beta', null],
+    ['pilot ①', 'pilot ②', null],
+    ['cafe\u0301 rubric', 'cafe\u0301 review', null],
+    ['ｊｓｏｎ', 'packets', /Generated packet filename contains a clue/],
+    ['json', 'packets', /Generated packet filename contains a clue/],
+    ['ｔｘｔ', 'packets', null]
+  ] as const;
+  for (const [term, basename, rejection] of cases) {
+    await t.test(`${term} in ${basename}`, (sub) => {
+      const { dir, comparison, save, cli } = stored(sub);
+      comparison.blindTerms = [term];
+      save();
+      const out = join(dir, basename);
+      const exported = cli('blind', dir, '--out', out);
+      if (rejection) {
+        assert.equal(exported.status, 1, exported.stderr);
+        assert.match(exported.stderr, rejection);
+        assert.ok(!readdirSync(dir).includes('blind-mapping.json'));
+        if (readdirSync(dir).includes(basename))
+          assert.deepEqual(readdirSync(out), []);
+      } else {
+        assert.equal(exported.status, 0, exported.stderr);
+        assert.equal(readdirSync(out).length, 3);
+      }
+    });
+  }
+});
+
 it('preflights matched copies and variant digests before any client starts', (t) => {
   const { dir, cli } = stored(t);
   writeFileSync(

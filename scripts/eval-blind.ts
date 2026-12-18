@@ -53,14 +53,16 @@ function scanner(comparison: Comparison) {
   const patterns = [...terms].map((term) => ({
     term,
     pattern: new RegExp(
-      `(?<![\\p{L}\\p{N}])${RegExp.escape(term)}(?![\\p{L}\\p{N}])`,
+      `(?<![\\p{L}\\p{N}])${RegExp.escape(term.normalize('NFKC'))}(?![\\p{L}\\p{N}])`,
       'iu'
     )
   }));
-  return (where: string, value: string) =>
-    patterns
-      .filter(({ pattern }) => pattern.test(value.normalize('NFKC')))
+  return (where: string, value: string) => {
+    const text = value.normalize('NFKC');
+    return patterns
+      .filter(({ pattern }) => pattern.test(text))
       .map(({ term }) => `${where} contains ${JSON.stringify(term)}`);
+  };
 }
 
 export function exportBlind(
