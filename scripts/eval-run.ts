@@ -1878,9 +1878,8 @@ function instructionEvidence(output: string, files: SkillFile[], command = '') {
   // grep keeps indentation after the colon. nl can supply a space of its own.
   const plain = text.replaceAll(/^[ \t]*\d+(?:\t|:)/gm, '');
   const block = (value: string) => `\n${value.trim()}\n`;
-  const blocks = [text, plain, text.replaceAll(/^[ \t]*\d+: /gm, '')].map(
-    block
-  );
+  const views = [text, plain, text.replaceAll(/^[ \t]*\d+: /gm, '')];
+  const blocks = views.map(block);
   const visible = lines(plain);
   const fragments = (file: SkillFile) =>
     visible.filter(
@@ -1917,20 +1916,43 @@ function instructionEvidence(output: string, files: SkillFile[], command = '') {
         (!(mixed || file.variant) || specific(line))
     );
   };
+  // A complete body explains only the lines where it appeared in the output.
+  const unexplainedLines = () => {
+    const covered = new Set<number>();
+    for (const [at, view] of views.entries()) {
+      const contents = blocks[at]!;
+      const padding = view.slice(0, view.length - view.trimStart().length);
+      const leadingLines = padding.split('\n').length - 1;
+      for (const file of whole) {
+        const body = block(file.body);
+        const bodyLines = body.split('\n').length - 2;
+        let start = contents.indexOf(body);
+        while (start !== -1) {
+          const first =
+            leadingLines + contents.slice(0, start).split('\n').length - 1;
+          for (let line = first; line < first + bodyLines; line++)
+            covered.add(line);
+          start = contents.indexOf(body, start + body.length - 1);
+        }
+      }
+    }
+    return plain
+      .split('\n')
+      .filter((_, at) => !covered.has(at))
+      .join('\n');
+  };
   // Short excerpts and lines behind unknown prefixes can rule out absence.
   const possible = (file: SkillFile) => {
-    const unexplained = (line: string) =>
-      !whole.some((other) => other.body.includes(line));
+    if (whole.includes(file) || output.includes(file.text)) return true;
+    const remainder = unexplainedLines();
+    const instruction = (line: string) =>
+      /\p{L}/u.test(line) && !file.metadata.includes(line);
     return (
-      whole.includes(file) ||
-      output.includes(file.text) ||
-      fragments(file).some(unexplained) ||
+      lines(remainder).some(
+        (line) => instruction(line) && file.body.includes(line)
+      ) ||
       lines(file.body).some(
-        (line) =>
-          /\p{L}/u.test(line) &&
-          !file.metadata.includes(line) &&
-          text.includes(line) &&
-          unexplained(line)
+        (line) => instruction(line) && remainder.includes(line)
       )
     );
   };
@@ -1992,7 +2014,7 @@ function shellLoads(
     );
     const { whole, visible, confirms, possible, identified } =
       instructionEvidence(output, files, command);
-    const read = new Set<SkillFile>();
+    const read = new Map<SkillFile, boolean>();
     let external = !parsed || !!incomplete;
     for (const { paths, complete } of parsed ?? []) {
       if (complete && !paths.length && !identified()) unconfirmed = true;
@@ -2005,19 +2027,20 @@ function shellLoads(
           )
         );
         if (!matches.length) external = true;
-        for (const file of matches) read.add(file);
+        for (const file of matches)
+          read.set(file, complete || read.get(file) === true);
       }
     }
     external ||= whole.some((file) => !read.has(file));
     if (own && (!parsed || (!read.has(own) && possible(own))))
       unconfirmed = true;
-    const partial = !parsed?.some(({ complete }) => complete);
-    for (const file of read) {
+    for (const [file, complete] of read) {
       if (!file.eligible) continue;
-      const mixed = [...read].some(
+      const mixed = [...read.keys()].some(
         (other) => !other.eligible || other.name !== file.name
       );
-      const delivered = !external && !failed && confirms(file, mixed, partial);
+      const delivered =
+        !external && !failed && confirms(file, mixed, !complete);
       if (delivered) invoked.add(file.name);
       else if (
         file.name === target &&
@@ -2157,9 +2180,15 @@ const codex: Client = {
         conflict ||= !nonblank(item.id) || !nonblank(item.command);
         if (prior)
           conflict ||=
-            started || !prior.started || prior.item.command !== item.command;
+            started ||
+            !prior.started ||
+            prior.item.type !== item.type ||
+            prior.item.command !== item.command;
         conflict ||= started
-          ? !!item.aggregated_output
+          ? (item.status !== undefined && item.status !== 'in_progress') ||
+            (item.exit_code !== undefined && item.exit_code !== null) ||
+            (item.aggregated_output !== undefined &&
+              item.aggregated_output !== '')
           : event.type !== 'item.completed' || !complete(item);
       } else if (prior?.item.type === 'command_execution') conflict = true;
       items.set(item.id, { at: prior?.at ?? at, item, started });

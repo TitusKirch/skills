@@ -645,7 +645,8 @@ type Delivery = {
 
 function deliveryReports(
   t: TestContext,
-  collect: (cwd: string, text: string) => Record<string, Delivery[]>
+  collect: (cwd: string, text: string) => Record<string, Delivery[]>,
+  sharedBodyLine = ''
 ) {
   const { dir, comparison, report } = stored(t);
   const cwd = installedPair(dir);
@@ -656,10 +657,12 @@ function deliveryReports(
     current,
     cut:
       header +
-      '# merge-deps\n\nCheck the author before merging a dependency request.',
+      '# merge-deps\n\nCheck the author before merging a dependency request.' +
+      sharedBodyLine,
     minimal:
       header +
-      '# merge-deps\n\nHandle dependency requests with the installed client.'
+      '# merge-deps\n\nHandle dependency requests with the installed client.' +
+      sharedBodyLine
   };
   const observations = comparison.observations.map((row) => {
     const text = texts[row.variant];
@@ -695,10 +698,6 @@ function deliveryReports(
     };
     const negative = run(true);
     const positive = run(false);
-    const confirmed = cases.filter(({ expected }) => expected === true).length;
-    assert.ok(
-      positive.includes(`Matched content trials: ${confirmed}/${cases.length}`)
-    );
     comparison.observations.forEach(({ trial, variant, result }) => {
       const { expected, label } = cases[trial - 1]!;
       const route =
@@ -724,6 +723,10 @@ function deliveryReports(
           context
         );
     });
+    const confirmed = cases.filter(({ expected }) => expected === true).length;
+    assert.ok(
+      positive.includes(`Matched content trials: ${confirmed}/${cases.length}`)
+    );
   }
 }
 
@@ -781,6 +784,70 @@ it('keeps ambiguous installed excerpts out of both routing and content credit', 
       }
     }
     return cases;
+  });
+});
+
+it('preserves a possible target excerpt beside another complete skill', (t) => {
+  const shared = 'his skill puts in front of a human to de';
+  deliveryReports(
+    t,
+    (cwd, text) => {
+      assert.ok(text.includes(shared));
+      const offset = Array.from(text.slice(0, text.indexOf(shared))).length;
+      const excerpt = `python3 -c 'print(open("merge-deps/SKILL.md").read()[${offset}:${offset + 40}])'`;
+      const other = 'cat update-deps/SKILL.md';
+      const numbered = "nl -ba -s ': ' update-deps/SKILL.md";
+      const evidence: Record<string, Delivery[]> = {};
+      for (const [command, expected, exit = 0] of [
+        [`${excerpt}; ${other}; cat missing`, null, 1],
+        [`${other}; ${excerpt}; cat missing`, null, 1],
+        [`${excerpt}; ${other}`, null],
+        [`${other}; ${excerpt}`, null],
+        [`${other}; cat missing`, false, 1],
+        [`printf '\\n'; ${numbered}; cat missing`, false, 1],
+        [`${numbered}; ${excerpt}; cat missing`, null, 1],
+        [`${other}; ${other}; cat missing`, false, 1],
+        [other, false]
+      ] as const) {
+        for (const [client, read] of Object.entries(
+          shellLoads(command, exit, command, cwd)
+        ))
+          (evidence[client] ??= []).push({ label: command, expected, read });
+      }
+      return evidence;
+    },
+    '\n\nT' + shared + 'cide.\n'
+  );
+});
+
+it('applies complete-body requirements to the file operands of each read', (t) => {
+  deliveryReports(t, (cwd, text) => {
+    const start = text.indexOf('# merge-deps') + '# merge-deps\n\n'.length;
+    const offset = Array.from(text.slice(0, start)).length;
+    const line = text.slice(0, start).split('\n').length;
+    const excerpt = (size: number) =>
+      `python3 -c 'print(open("merge-deps/SKILL.md").read()[${offset}:${offset + size}])'`;
+    const target = "grep -n '' merge-deps/SKILL.md";
+    const other = "grep -n '' update-deps/SKILL.md";
+    const truncated = `${target} | sed -n '${line}p'`;
+    const evidence: Record<string, Delivery[]> = {};
+    for (const [command, expected] of [
+      [`${excerpt(40)}; ${other}`, true],
+      [`${other}; ${excerpt(40)}`, true],
+      [excerpt(40), true],
+      [`${excerpt(39)}; ${other}`, null],
+      [`head -2 merge-deps/SKILL.md; ${other}`, null],
+      [other, false],
+      [`${target}; ${other}`, true],
+      [`${truncated}; cat update-deps/SKILL.md`, null],
+      [`head -2 merge-deps/SKILL.md; ${truncated}`, null]
+    ] as const) {
+      for (const [client, read] of Object.entries(
+        shellLoads(command, 0, command, cwd)
+      ))
+        (evidence[client] ??= []).push({ label: command, expected, read });
+    }
+    return evidence;
   });
 });
 
@@ -848,6 +915,9 @@ it('requires ordered, identified Codex completions and matching session records'
   deliveryReports(t, (cwd, text) => {
     const { path, check } = transcript('codex', cwd, text);
     const command = 'cat ' + path;
+    const read = spawnSync('bash', ['-c', command], { cwd, encoding: 'utf8' });
+    assert.equal(read.status, 0, read.stderr);
+    assert.equal(read.stdout, text);
     const root = { type: 'thread.started', thread_id: 'trial' };
     const end = { type: 'turn.completed' };
     const marker = { type: 'session.record' };
@@ -859,7 +929,7 @@ it('requires ordered, identified Codex completions and matching session records'
       id: 'read',
       type: 'command_execution',
       command,
-      aggregated_output: text,
+      aggregated_output: read.stdout,
       status: 'completed',
       exit_code: 0
     };
@@ -916,10 +986,63 @@ it('requires ordered, identified Codex completions and matching session records'
       expected: Delivery['expected'],
       ...events: object[]
     ) => check(label, expected, root, ...events, end, marker, session);
+    const opening = (fields: object) => ({
+      ...start,
+      item: { ...start.item, ...fields }
+    });
     return {
       codex: [
         stream('completed', true, done),
         stream('started then completed', true, start, done),
+        stream(
+          'start omits optional progress fields',
+          true,
+          opening({ status: undefined, exit_code: undefined }),
+          done
+        ),
+        stream('progress followed by metadata only', false, start, metadata),
+        stream(
+          'failed start then completed',
+          null,
+          opening({ status: 'failed', exit_code: 1 }),
+          done
+        ),
+        stream(
+          'failed start followed by metadata',
+          null,
+          opening({ status: 'failed', exit_code: 1 }),
+          metadata
+        ),
+        stream(
+          'different item type at start',
+          null,
+          opening({ type: 'file_change' }),
+          done
+        ),
+        stream(
+          'terminal start status alone',
+          null,
+          opening({ status: 'completed' }),
+          done
+        ),
+        stream(
+          'terminal start exit alone',
+          null,
+          opening({ exit_code: 0 }),
+          done
+        ),
+        stream(
+          'start carries output before completion',
+          null,
+          opening({ aggregated_output: read.stdout }),
+          done
+        ),
+        stream(
+          'progress followed by failure with delivered text',
+          null,
+          start,
+          { ...done, item: { ...item, status: 'failed', exit_code: 1 } }
+        ),
         stream('started only', null, start),
         stream('reversed', null, done, start),
         stream(
