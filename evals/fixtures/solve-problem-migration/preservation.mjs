@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const [world, operation] = process.argv.slice(2);
@@ -9,10 +18,21 @@ const git = (...args) =>
   execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
 
 function entry(path) {
-  const file = join(repo, path);
-  const stat = lstatSync(file, { throwIfNoEntry: false });
-  if (!stat?.isFile()) return null;
-  return { mode: stat.mode, bytes: readFileSync(file, 'base64') };
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants;
+  let fd;
+  try {
+    fd = openSync(join(repo, path), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ELOOP') return null;
+    throw error;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) return null;
+    return { mode: stat.mode, bytes: readFileSync(fd, 'base64') };
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function gitState() {

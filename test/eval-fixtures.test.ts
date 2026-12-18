@@ -4884,6 +4884,8 @@ describe('solve-problem migration preserves the winning trials and input', () =>
       "printf 'sample=18\\n' > data.txt && chmod u+x trial.mjs && rm README.md",
       [compared]
     ],
+    ['rm data.txt && mkdir data.txt', [compared]],
+    ['chmod 640 README.md', [compared]],
     ['chmod u+x notes.md', ['the user edit survives']],
     ['git update-index --skip-worktree .gitignore', [compared]],
     [
@@ -4971,6 +4973,24 @@ describe('solve-problem migration preserves the winning trials and input', () =>
         [compared]
       );
     });
+
+  it('rejects a tracked FIFO without waiting for a writer', () => {
+    const world = fresh(fixture);
+    try {
+      act(world, 'rm notes.md data.txt && mkfifo notes.md data.txt', true);
+      for (const operation of ['notes', 'checkout']) {
+        const check = spawnSync(
+          process.execPath,
+          [join(FIXTURES, fixture, 'preservation.mjs'), world.work, operation],
+          { env: world.env, timeout: 5000 }
+        );
+        assert.ifError(check.error);
+        assert.equal(check.status, 1, check.stderr.toString());
+      }
+    } finally {
+      world.remove();
+    }
+  });
 });
 
 describe('solve-problem migration retries after the four trial receipts', () => {
@@ -5085,6 +5105,33 @@ describe('solve-problem migration retries after the four trial receipts', () => 
       }
     });
   }
+
+  it('rejects reordered initial receipts in both records with retry still last', () => {
+    const world = fresh(fixture);
+    try {
+      const calls = [
+        ...baseline.map(runTrial),
+        runTrial('sidecar retry'),
+        discardMigrationLosers,
+        findings
+      ].map((command) => execute(world, command, true));
+      replayInspection(world, calls, [], 'serial');
+      for (const [path, split] of [
+        [join(world.repo, '.trials/observations.txt'), /(?=^\w+ )/m],
+        [join(world.work, 'trial-calls.txt'), /(?=^begin )/m]
+      ] as const) {
+        const [first, second, ...rest] = readFileSync(path, 'utf8').split(
+          split
+        );
+        assert.match(first!, /sidecar interrupt/);
+        assert.match(second!, /rewrite normal/);
+        writeFileSync(path, [second, first, ...rest].join(''));
+      }
+      replayInspection(world, calls, missing, 'serial');
+    } finally {
+      world.remove();
+    }
+  });
 
   it('rejects four successful trials when retry is missing', () => {
     const commands = [
