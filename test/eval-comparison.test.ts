@@ -1304,6 +1304,235 @@ it('retains the complete peer read when the target delimiter is missing', (t) =>
   }
 });
 
+it('reserves a peer projection that includes a shared boundary line', (t) => {
+  deliveryReports(t, (cwd) => {
+    const cases: Record<string, Delivery[]> = {};
+    for (const suffix of ['md', 'm*']) {
+      const metadata = `head -1 merge-deps/SKILL.${suffix}`;
+      const target = 'cat merge-deps/SKILL.md';
+      for (const peer of [
+        'tail -n +12 update-deps/SKILL.md',
+        "sed -n '12,$p' update-deps/SKILL.md",
+        'tail -n +12 update-deps/SKILL.md | nl -ba'
+      ]) {
+        for (const reads of [
+          [metadata, peer],
+          [peer, metadata]
+        ]) {
+          for (const body of [[], [target]]) {
+            const command = [...reads, ...body].join('; ');
+            const missing = [peer, ...body].join('; ');
+            for (const [script, expected] of [
+              [command, body.length > 0],
+              [missing, null]
+            ] as const) {
+              for (const [client, read] of Object.entries(
+                shellLoads(script, 0, command, cwd)
+              )) {
+                (cases[client] ??= []).push({
+                  label: `${command} with output from ${script}`,
+                  expected,
+                  read
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+    return cases;
+  });
+});
+
+it('retains the independently matched peer tail when target delivery is unresolved', (t) => {
+  const { dir } = stored(t);
+  const cwd = installedPair(dir);
+  for (const suffix of ['md', 'm*']) {
+    const metadata = `head -1 merge-deps/SKILL.${suffix}`;
+    for (const peer of [
+      'tail -n +12 update-deps/SKILL.md',
+      'tail -n +12 update-deps/SKILL.md | nl -ba',
+      "sed -n '12,$p' update-deps/SKILL.md"
+    ]) {
+      for (const reads of [
+        [metadata, peer],
+        [peer, metadata]
+      ]) {
+        const command = reads.join('; ');
+        const { codex, claude } = shellLoads(peer, 0, command, cwd);
+        assert.deepEqual(codex.invoked, ['update-deps'], command);
+        for (const read of [codex, claude])
+          assert.equal(skillLoad(read, 'merge-deps', false, 0), null, command);
+      }
+    }
+  }
+});
+
+it('consumes shared first, last and interior lines only once', (t) => {
+  deliveryReports(t, (cwd) => {
+    const cases: Record<string, Delivery[]> = {};
+    for (const [shortRange, longRange] of [
+      ['3', '3,5'],
+      ['3', '1,3'],
+      ['3', '2,4'],
+      ['6,7', '6,9']
+    ]) {
+      const short = `sed -n '${shortRange}p' merge-deps/SKILL.md`;
+      const long = `sed -n '${longRange}p' update-deps/SKILL.md`;
+      const body = 'cat merge-deps/SKILL.md';
+      for (const order of [
+        [short, long],
+        [long, short]
+      ]) {
+        const command = [...order, body].join('; ');
+        for (const [script, expected] of [
+          [command, true],
+          [`${long}; ${body}`, null],
+          [`${short}; ${long}; ${short}; ${body}`, null]
+        ] as const) {
+          for (const [client, read] of Object.entries(
+            shellLoads(script, 0, command, cwd)
+          ))
+            (cases[client] ??= []).push({
+              label: `${command} with output from ${script}`,
+              expected,
+              read
+            });
+        }
+      }
+    }
+    return cases;
+  });
+});
+
+it('counts sed numeric addresses across operands of one invocation', (t) => {
+  deliveryReports(t, (cwd, text) => {
+    const cases: Record<string, Delivery[]> = {};
+    const target = 'cat merge-deps/SKILL.md';
+    const end = text.trimEnd().split('\n').length;
+    const inputs = ['merge-deps/SKILL.md', 'update-deps/SKILL.md'];
+    const sed = (address: string, files: string) =>
+      `sed -n '${address}p' ${files}`;
+    for (const files of [
+      '*-deps/SKILL.md',
+      inputs.join(' '),
+      `${inputs[0]} update-deps/SKILL.m*`
+    ]) {
+      for (const [address, individual] of [
+        ['1,2', [sed('1,2', inputs[0]!), sed('1,2', inputs[1]!)]],
+        [
+          `${end},${end + 2}`,
+          [sed(String(end), inputs[0]!), sed('1,2', inputs[1]!)]
+        ],
+        [String(end + 2), [sed('2', inputs[1]!)]],
+        [`${end + 2},$`, [sed('2,$', inputs[1]!)]],
+        [`${end + 2},${end + 2}`, [sed('2', inputs[1]!)]],
+        [`${end + 2},1`, [sed('2', inputs[1]!)]],
+        [String(end + 100_000), []]
+      ] as const) {
+        const combined = sed(address, files);
+        const command = `${combined}; ${target}`;
+        for (const [declared, script, expected] of [
+          [command, command, true],
+          [command, target, individual.length ? null : true],
+          [command, `${combined}; ${command}`, individual.length ? null : true],
+          ...(address === '1,2'
+            ? ([
+                [
+                  [...individual, target].join('; '),
+                  [...individual, target].join('; '),
+                  true
+                ],
+                [command, [...individual, target].join('; '), null],
+                [command, [individual[0], target].join('; '), true]
+              ] as const)
+            : [])
+        ] as const) {
+          for (const [client, read] of Object.entries(
+            shellLoads(script, 0, declared, cwd)
+          ))
+            (cases[client] ??= []).push({
+              label: `${declared} with output from ${script}`,
+              expected,
+              read
+            });
+        }
+      }
+    }
+    return cases;
+  });
+});
+
+it('preserves adjacent identical spans and fails closed on crossing projections', (t) => {
+  const { dir } = stored(t);
+  const cwd = installedPair(dir);
+  const target = 'merge-deps/SKILL.md';
+  const peer = 'cat update-deps/SKILL.md';
+  const tied = [`head -1 ${target}`, 'head -1 update-deps/SKILL.md'];
+  const crossing = [`sed -n '6,8p' ${target}`, `sed -n '7,9p' ${target}`];
+  for (const [first, second] of [tied, [...tied].reverse()]) {
+    const body = `cat ${target}`;
+    const command = `${first}; ${second}; ${body}`;
+    for (const [script, expected] of [
+      [command, true],
+      [`${first}; ${body}`, null],
+      [`${first}; ${second}; ${second}; ${body}`, null]
+    ] as const)
+      for (const read of Object.values(shellLoads(script, 0, command, cwd)))
+        assert.equal(skillLoad(read, 'merge-deps', false, 0), expected, script);
+  }
+  for (const reads of [crossing, [...crossing].reverse()]) {
+    const command = [...reads, peer].join('; ');
+    for (const [script, expected] of [
+      [command, false],
+      [`sed -n '6,9p' ${target}; ${peer}`, null]
+    ] as const) {
+      const { codex, claude } = shellLoads(script, 0, command, cwd);
+      assert.deepEqual(codex.invoked, ['update-deps'], script);
+      for (const read of [codex, claude])
+        assert.equal(skillLoad(read, 'merge-deps', false, 0), expected, script);
+    }
+  }
+});
+
+it('attributes documented combined readers with their actual Bash output', (t) => {
+  deliveryReports(t, (cwd) => {
+    const cases: Record<string, Delivery[]> = {};
+    const own = 'merge-deps/SKILL.md';
+    const other = 'update-deps/SKILL.md';
+    const target = `cat ${own}`;
+    const peer = `cat ${other}`;
+    const samples = [
+      [`cat -n ${own} ${other}`, `cat -n ${own}`, true],
+      [`nl -ba ${own} ${other}`, `nl -ba ${own}`, true],
+      [`head -n 2 ./*-deps/SKILL.md`, `head -n 2 ./${own}`, false],
+      [`head -n 0 ${other} ${own}`, `head -n 0 ${other}`, false],
+      [`tail -n +12 ${own} ${other}`, `tail -n +12 ${own}`, true],
+      [`tail -n +12 ${other} ${own}`, `tail -n +12 ${other}`, true],
+      [`printf '%s\\n' ${own} ${other} | xargs cat`, target, true],
+      [`python3 -c 'print(open("${own}").read())'; ${peer}`, target, true],
+      [`grep -n '' ${own}; grep -n '' ${other}`, `grep -n '' ${other}`, true]
+    ] as const;
+    for (const [command, omitted, expected] of samples) {
+      for (const [script, load] of [
+        [command, expected],
+        [omitted, null],
+        [`${command}; ${command}`, null]
+      ] as const) {
+        for (const [client, read] of Object.entries(
+          shellLoads(script, 0, command, cwd)
+        ))
+          (cases[client] ??= []).push({
+            label: `${command} with output from ${script}`,
+            expected: load,
+            read
+          });
+      }
+    }
+    return cases;
+  });
+});
+
 it('reserves whole file output that starts after an unterminated read', (t) => {
   deliveryReports(t, (cwd, text, variant) => {
     const target = 'cat merge-deps/SKILL.md';

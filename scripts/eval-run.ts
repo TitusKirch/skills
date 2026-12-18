@@ -1865,13 +1865,16 @@ exit $code`;
 interface ShellReading {
   paths: string[];
   complete: boolean;
-  project?: (text: string) => string;
+  project?: (text: string, precedingLines?: number) => string;
   python?: boolean;
+  headingBase?: string;
 }
 
 const reader = /^(cat|head|tail|sed|nl)$/;
 
 const pythonText = (text: string) => text.replaceAll(/\r\n?/g, '\n');
+const fileLines = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+const sedAddress = /^(\d+)(?:,(\d+|\$))?p$/;
 
 /** Output content before supported line numbering, for reads sharing one result. */
 function readProjection(name: string, args: string[]): ShellReading['project'] {
@@ -1893,14 +1896,23 @@ function readProjection(name: string, args: string[]): ShellReading['project'] {
     };
   }
   const select = (start: number, end?: number) => (text: string) =>
-    (text.match(/[^\n]*\n|[^\n]+$/g) ?? []).slice(start, end).join('');
+    fileLines(text).slice(start, end).join('');
   if (name === 'sed' && option === '-n') {
-    const range = /^(\d+)(?:,(\d+|\$))?p$/.exec(value);
-    if (range)
-      return select(
-        Number(range[1]) - 1,
-        range[2] === '$' ? undefined : Number(range[2] ?? range[1])
-      );
+    const range = sedAddress.exec(value);
+    if (range) {
+      const start = Number(range[1]);
+      const end =
+        range[2] === '$'
+          ? Infinity
+          : Math.max(start, Number(range[2] ?? start));
+      return (text, precedingLines = 0) =>
+        start > 0
+          ? select(
+              Math.max(0, start - 1 - precedingLines),
+              Math.max(0, end - precedingLines)
+            )(text)
+          : '';
+    }
   } else if (name === 'head' || name === 'tail') {
     const count =
       option === '-n' ? value : /^-\d+$/.test(option) ? option.slice(1) : '10';
@@ -2007,10 +2019,23 @@ function readings(
       const name = basename(tool);
       if (/^(if|while|until|case)$/.test(name)) return undefined;
       const childShell = shellName.test(name);
+      const sedAt =
+        name === 'sed'
+          ? start
+          : name === 'xargs' && previous === '|'
+            ? words.indexOf('sed', start + 1)
+            : -1;
       if (
         raw.some(
           (part, i) =>
-            !(childShell && i === start + 2) && /'[^']*\$|\\\$/.test(part)
+            /'[^']*\$|\\\$/.test(part) &&
+            !(childShell && i === start + 2) &&
+            !(
+              sedAt >= 0 &&
+              i === sedAt + 2 &&
+              words[sedAt + 1] === '-n' &&
+              sedAddress.test(words[i]!)
+            )
         )
       )
         return undefined;
@@ -2126,10 +2151,15 @@ function readings(
           return undefined;
         if (paths.length || previous !== '|' || !reader.test(name)) {
           const tool = values[0] ?? '';
+          const readerName = piped ? tool : name;
           const result = {
             paths: paths.map((word) => resolve(base ?? '/', word)),
             complete: piped || search,
             python: name === 'python3',
+            headingBase:
+              readerName === 'head' || readerName === 'tail'
+                ? (base ?? '/')
+                : undefined,
             project: piped
               ? readProjection(tool, args.slice(args.indexOf(tool) + 1))
               : readProjection(name, args)
@@ -2140,7 +2170,9 @@ function readings(
           const { project } = upstream;
           const filter = readProjection(name, args);
           upstream.project =
-            project && filter ? (text) => filter(project(text)) : undefined;
+            project && filter
+              ? (text, precedingLines) => filter(project(text, precedingLines))
+              : undefined;
           if (token === '|') pipeline = upstream;
         }
       }
@@ -2360,7 +2392,12 @@ function directLoad(
   };
 }
 
-type BoundRead = { file: SkillFile; operation: ShellReading };
+type BoundRead = {
+  file: SkillFile;
+  operation: ShellReading;
+  projected?: string;
+  heading?: { path: string; base: string };
+};
 type OutputSpan = { start: number; end: number };
 
 const onlyMetadata = (file: SkillFile, output: string) =>
@@ -2386,17 +2423,24 @@ function readOutputs(
     canJoin = false,
     until = raw.length,
     accepts: (span: OutputSpan) => boolean = () => true,
-    joinedStart = false
+    joinedStart = false,
+    heading?: BoundRead['heading'],
+    exactStart = false
   ) => {
     const expected = chunk.split('\n');
     for (let at = 0; at + expected.length <= rows.length; at++) {
       const row = rows[at]!;
       // The preceding file may have ended on this file's first line.
       const suffix =
-        joinedStart && expected.length > 1 && row.endsWith(expected[0]!)
+        joinedStart &&
+        expected.length > 1 &&
+        row.endsWith(expected[0]!) &&
+        !views.some((view) => view[at] === expected[0])
           ? row.length - expected[0]!.length
           : 0;
-      const start = Math.max(from, offsets[at]! + suffix);
+      const rowStart = offsets[at]! + suffix;
+      if (exactStart && rowStart < from) continue;
+      const start = Math.max(from, rowStart);
       if (start >= until) break;
       const column = start - offsets[at]!;
       if (column > row.length) continue;
@@ -2410,6 +2454,13 @@ function readOutputs(
         if (
           !expected.every((line, index) => {
             const actual = index === 0 ? firstLine : view[at + index]!;
+            if (index === 0 && heading) {
+              const label = /^==> (.+) <==$/.exec(actual)?.[1];
+              return (
+                label !== undefined &&
+                resolve(heading.base, label) === heading.path
+              );
+            }
             return canJoin && at + index === last
               ? actual.startsWith(line)
               : actual === line;
@@ -2422,7 +2473,9 @@ function readOutputs(
             offsets[last]! +
             rows[last]!.length -
             lastLine.length +
-            expected.at(-1)!.length
+            (heading && expected.length === 1
+              ? lastLine.length
+              : expected.at(-1)!.length)
         };
         if (span.end <= until && accepts(span)) return span;
       }
@@ -2430,15 +2483,29 @@ function readOutputs(
   };
   const overlaps = (a: OutputSpan, b: OutputSpan) =>
     a.start < b.end && b.start < a.end;
-  const occurrences = (chunk: string, canJoin = false, joinedStart = false) => {
+  const occurrences = (
+    chunk: string,
+    canJoin = false,
+    joinedStart = false,
+    heading?: BoundRead['heading']
+  ) => {
     const spans: OutputSpan[] = [];
     const next = (from: number) =>
-      locate(chunk, from, canJoin, raw.length, undefined, joinedStart);
+      locate(
+        chunk,
+        from,
+        canJoin,
+        raw.length,
+        undefined,
+        joinedStart,
+        heading,
+        true
+      );
     if (chunk)
-      for (let span = next(0); span; span = next(span.end)) spans.push(span);
+      for (let span = next(0); span; span = next(span.start + 1))
+        spans.push(span);
     return spans;
   };
-  // Reserve frontmatter with the whole file before considering shared lines.
   const full = [
     ...new Set([...whole, ...reads.map(({ file }) => file)])
   ].flatMap((file) =>
@@ -2455,33 +2522,46 @@ function readOutputs(
   );
   const contains = (outer: OutputSpan, inner: OutputSpan) =>
     outer.start <= inner.start && inner.end <= outer.end;
-  const reserved = [
+  const projected = reads.flatMap(({ projected, ...read }) => {
+    if (projected === undefined) return [];
+    const output = projected.replaceAll('\r\n', '\n');
+    const chunk = output.replace(/^\n+|\n+$/g, '');
+    const pattern = read.heading
+      ? `==> ${read.heading.path} <==\n${output}`.replace(/\n+$/g, '')
+      : chunk;
+    return [
+      { ...read, chunk, pattern, canJoin: !!output && !output.endsWith('\n') }
+    ];
+  });
+  const nonempty = projected.filter(({ pattern }) => pattern);
+  // Shared lines and excerpts cannot consume part of a longer exact projection.
+  const exact = [
     ...full,
-    ...bodies.filter(
-      (span) =>
-        !bodies.some(
-          (other) =>
-            contains(other, span) &&
-            (other.start < span.start || span.end < other.end)
-        )
+    ...bodies,
+    ...nonempty.flatMap(({ file, pattern, canJoin, heading }) =>
+      occurrences(pattern, canJoin, !heading, heading).map((span) => ({
+        file,
+        ...span
+      }))
     )
   ];
-  const projected = reads.flatMap((read) => {
-    const output = read.operation
-      .project?.(read.file.text)
-      .replaceAll('\r\n', '\n');
-    return output === undefined
-      ? []
-      : [
-          {
-            ...read,
-            chunk: output.replace(/^\n+|\n+$/g, ''),
-            canJoin: !output.endsWith('\n')
-          }
-        ];
-  });
+  const reserved = exact.filter(
+    (span) =>
+      !exact.some(
+        (other) =>
+          contains(other, span) &&
+          (other.start < span.start || span.end < other.end)
+      )
+  );
   const match = (
-    { file, operation, chunk, canJoin }: (typeof projected)[number],
+    {
+      file,
+      operation,
+      chunk,
+      pattern,
+      canJoin,
+      heading
+    }: (typeof projected)[number],
     from: number,
     until = raw.length
   ) => {
@@ -2490,11 +2570,20 @@ function readOutputs(
       reserved.every(
         (other) =>
           !overlaps(span, other) ||
-          (other.file === file && contains(span, other))
+          (contains(span, other) &&
+            (other.file === file || contains(other, span)))
       );
-    const exact = locate(chunk, from, canJoin, until, available);
+    const exact = locate(
+      pattern,
+      from,
+      canJoin,
+      until,
+      available,
+      false,
+      heading
+    );
     let best = exact && { ...exact, output: chunk };
-    if (operation.complete || operation.python) return best;
+    if (operation.complete || operation.python || heading) return best;
     const body = file.body.trim();
     if (body && chunk.includes(body)) {
       const span = locate(body, from, false, until, available);
@@ -2520,7 +2609,6 @@ function readOutputs(
   let end = 0;
   let missing = false;
   let outOfOrder = false;
-  const nonempty = projected.filter(({ chunk }) => chunk);
   for (const read of nonempty) {
     const span = match(read, end);
     if (!span) {
@@ -2544,27 +2632,58 @@ function readOutputs(
     end: start
   }));
   gaps.push({ start: end, end: raw.length });
-  const surplus = gaps.some(({ start, end }) => {
+  // Crossing exact spans leave those reads missing. Keep independently matched spans.
+  const contested =
+    missing && reads.length > 1
+      ? reserved
+          .filter((span) =>
+            reserved.some(
+              (other) =>
+                overlaps(span, other) &&
+                !contains(span, other) &&
+                !contains(other, span)
+            )
+          )
+          .sort((a, b) => a.start - b.start)
+      : [];
+  const unmatched = gaps.flatMap(({ start, end }) => {
+    const outside: OutputSpan[] = [];
+    for (const span of contested) {
+      if (span.start >= end) break;
+      if (span.end <= start) continue;
+      if (start < span.start) outside.push({ start, end: span.start });
+      start = span.end;
+    }
+    if (start < end) outside.push({ start, end });
+    return outside;
+  });
+  const surplus = unmatched.some(({ start, end }) => {
     const unused = raw.slice(start, end);
     if (!unused.trim()) return false;
     if (reserved.some((span) => contains({ start, end }, span))) return true;
     const visible = lines(instructionViews(unused)[1]!);
+    if (
+      visible.some((line) =>
+        reads.some(
+          ({ file }) =>
+            file.metadata.includes(line) &&
+            /\p{L}/u.test(line) &&
+            !files.some((other) => other !== file && other.text.includes(line))
+        )
+      )
+    )
+      return true;
     return nonempty.some(
       (read) =>
         match(read, start, end) ||
         visible.some(
           (line) =>
             read.chunk.includes(line) &&
-            (instructionEvidence(line, files, command).confirms(
+            instructionEvidence(line, files, command).confirms(
               read.file,
               true,
               true
-            ) ||
-              (read.file.metadata.includes(line) &&
-                /\p{L}/u.test(line) &&
-                !files.some(
-                  (other) => other !== read.file && other.text.includes(line)
-                )))
+            )
         )
     );
   });
@@ -2612,6 +2731,7 @@ function shellLoads(
       const { paths, complete } = operation;
       if (complete && !paths.length && !identified()) unconfirmed = true;
       if (!paths.length) external = true;
+      const inputs: { file: SkillFile; match: string }[] = [];
       for (const path of paths) {
         const glob = /[*?[{]/.test(path);
         const matches = files.flatMap((file) => {
@@ -2625,10 +2745,23 @@ function shellLoads(
         matches.sort((a, b) =>
           Buffer.compare(Buffer.from(a.match), Buffer.from(b.match))
         );
-        for (const { file } of matches) {
-          ordered.push({ file, operation });
-          read.add(file);
-        }
+        inputs.push(...matches);
+      }
+      let precedingLines = 0;
+      for (const { file, match } of inputs) {
+        const base = operation.headingBase;
+        const heading =
+          base !== undefined && inputs.length > 1
+            ? { path: match, base }
+            : undefined;
+        ordered.push({
+          file,
+          operation,
+          heading,
+          projected: operation.project?.(file.text, precedingLines)
+        });
+        precedingLines += fileLines(file.text).length;
+        read.add(file);
       }
     }
     external ||= whole.some((file) => !read.has(file));
