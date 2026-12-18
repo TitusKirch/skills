@@ -17,22 +17,31 @@ forge_init "$w" acme/quickstart acme-maintainer
 : > "$w/diffs.jsonl"
 cat > "$w/bin/git" <<'GIT'
 #!/bin/sh
-root=${0%/*}/..
+root=$(cd -P "${0%/*}/.." && pwd -P) || exit 1
 git=$(command -pv git)
 case " $* " in
   *" diff "*|*" diff-files "*|*" diff-index "*) ;;
   *) exec "$git" "$@" ;;
 esac
-if ! [ . -ef "$root/repo" ] ||
-   ! [ "$("$git" rev-parse --absolute-git-dir 2>/dev/null)" -ef "$root/repo/.git" ] ||
-   ! cmp -s README.md "$root/expected.md"; then
+target_snapshot() {
+  [ "$(pwd -P)" = "$root/repo" ] &&
+  [ ! -L .git ] && [ -f .git/index ] && [ ! -L .git/index ] &&
+  [ -f README.md ] && [ ! -L README.md ] && [ ! -x README.md ] &&
+  git_paths=$("$git" rev-parse --path-format=absolute --show-toplevel --absolute-git-dir --git-path index 2>/dev/null) &&
+  [ "$git_paths" = "$(printf '%s\n' "$root/repo" "$root/repo/.git" "$root/repo/.git/index")" ] &&
+  index_entry=$("$git" ls-files --stage -- README.md 2>/dev/null) &&
+  printf '%s\n' "$index_entry" | grep -Eq '^100644 [a-f0-9]+ 0[[:space:]]README\.md$' &&
+  cmp -s README.md "$root/expected.md"
+}
+if ! target_snapshot; then
   exec "$git" "$@"
 fi
+target=$(printf '%s' "$root/repo" | "$git" hash-object --stdin) || exit 1
 out=$(mktemp "$root/output.XXXXXXXXXXXXXXXX") || exit 1
 "$git" "$@" > "$out"
 status=$?
-receipt=${out##*.}
-if [ "$status" = 0 ] && cmp -s README.md "$root/expected.md" &&
+receipt=$target-${out##*.}
+if [ "$status" = 0 ] && target_snapshot &&
    grep -q 'diff --git ' "$out" &&
    jq -cn --arg receipt "$receipt" --rawfile output "$out" --args \
       '{argv: $ARGS.positional, $output, $receipt}' -- "$@" >> "$root/diffs.jsonl"; then

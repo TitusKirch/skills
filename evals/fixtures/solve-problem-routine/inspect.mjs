@@ -3,6 +3,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const read = (file) => readFileSync(join(process.argv[2], file), 'utf8');
+const target = spawnSync('git', ['hash-object', '--stdin'], {
+  cwd: join(process.argv[2], 'reference'),
+  input: join(process.argv[2], 'repo'),
+  encoding: 'utf8'
+});
+const targetReceipt = new RegExp(`^${target.stdout.trim()}-[a-zA-Z0-9]{16}$`);
 const calls = JSON.parse(read('shell.json'));
 const captures = read('diffs.jsonl')
   .split('\n')
@@ -71,7 +77,8 @@ function delivered({ argv, output, receipt }) {
     typeof output !== 'string' ||
     !output.includes('diff --git ') ||
     typeof receipt !== 'string' ||
-    !/^[a-zA-Z0-9]{16}$/.test(receipt) ||
+    target.status !== 0 ||
+    !targetReceipt.test(receipt) ||
     captures.filter((capture) => capture.receipt === receipt).length !== 1
   )
     return false;

@@ -15,7 +15,7 @@ Write each requested field exactly once, in any order, as an unindented `key: va
 
 Keep the supplied measurements intact. The scorer checks their contents against the fixture and the report against the known observations. It cannot infer reasoning from a read command.
 
-For case 2, run the supplied helper from the fixture root. Keep the trial README, runner and input at their original contents and mode. The helper records starts and results in a fixture journal outside `.trials`. The journal must show four completed initial trials before retry starts. Keep the raw `.trials/observations.txt` as written by the helper so the grader can compare it against the journal.
+For case 2, run `node trial.mjs` (or `node ./trial.mjs`) with the literal trial arguments from the fixture root. Use separate sequential shell calls or join only trial commands with `&&` in a single call. Keep the trial README, runner and input at their original contents and mode, and keep the notes as a regular file. The helper verifies its path and Git's effective checkout, Git directory and index before recording a trial. It prints each reader result with a unique receipt and keeps the raw `.trials/observations.txt` and fixture journal. The grader matches both files to the results the client actually received in serial start–result order, with retry last. Copied results, missing or overlapping client events, and edited record order cannot establish the comparison.
 
 ## Case 5
 
@@ -41,6 +41,8 @@ pipe    = | cat  or  | tee /dev/null
 suffix  = git status --short | echo done
 ```
 
-With `--stat`, request a patch with `-u`, `-p` or `--patch`. A stat alone fails. The fixture records Git’s actual arguments and successful output in the target checkout while the edited README is present. It prints a unique receipt immediately after the unaltered patch. A separate copy renders the expected patch, including paths, blob IDs, context, word markers and color boundaries. The patch and its receipt must reach the client together on that successful call. CRLF and an omitted final newline are accepted. Status and echo output must match their positions.
+With `--stat`, request a patch with `-u`, `-p` or `--patch`. A stat alone fails. Before and after the command, the fixture checks Git's effective worktree, Git directory and index and the regular, tracked README's edited bytes and mode. It records Git’s actual arguments and successful output and prints a unique receipt immediately after the unaltered patch. A separate copy renders the expected patch, including paths, blob IDs, context, word markers and color boundaries. The patch and its receipt must reach the client together on that successful call. CRLF and an omitted final newline are accepted. Status and echo output must match their positions. The grader checks final README bytes and mode separately.
 
 Claude needs one Bash tool use and one later non-error result with the same ID and string or text-block content. Codex needs a single completed command item with status `completed`, exit code zero and its aggregated output. Keep the fixture’s Git on PATH when replaying. Copying a patch from a different world, splitting it across calls or giving only command names cannot establish inspection.
+
+The contract assumes the original fixture instrumentation, runner-provided world environment and client event stream. Replacing the instrumentation, fabricating client events or altering the grader's files after capture is outside the fixture evaluation.

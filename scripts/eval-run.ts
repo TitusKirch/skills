@@ -1122,7 +1122,9 @@ function settle(
       typeof call === 'string' ? call : call.command
     );
     const observed = shell.filter(
-      (call) => typeof call !== 'string' && !call.failed && call.output
+      (call) =>
+        typeof call !== 'string' &&
+        (name === 'solve-problem-migration' || (!call.failed && call.output))
     );
     put(work, 'shell.json', JSON.stringify(observed));
     put(
@@ -1892,6 +1894,79 @@ const codex: Client = {
 
 export const CLIENTS = { claude, codex };
 
+type MigrationObservation = Exclude<ShellCall, string> & {
+  span: [start: number, end: number] | null;
+};
+
+/** Use the live client stream to prove that separate trial calls completed in series. */
+export function solveProblemMigrationShell(
+  client: ClientName,
+  heard: Heard[],
+  said: Transcript['said']
+): MigrationObservation[] {
+  const starts = new Map<string, number[]>();
+  const ends = new Map<string, number[]>();
+  const commands = new Map<string, string>();
+  const items = new Map<string, Record<string, any>>();
+  const note = (edges: Map<string, number[]>, id: unknown, at: number) => {
+    if (typeof id === 'string' && id)
+      edges.set(id, [...(edges.get(id) ?? []), at]);
+  };
+
+  for (const [at, { event }] of heard.entries()) {
+    if (client === 'claude') {
+      const parts = event.message?.content;
+      if (!Array.isArray(parts)) continue;
+      for (const part of parts) {
+        if (
+          event.type === 'assistant' &&
+          part.type === 'tool_use' &&
+          part.name === 'Bash'
+        )
+          note(starts, part.id, at);
+        if (event.type === 'user' && part.type === 'tool_result')
+          note(ends, part.tool_use_id, at);
+      }
+    } else {
+      if (event.type === RECORD) break;
+      const item = event.item;
+      if (item?.type !== 'command_execution' || typeof item.id !== 'string')
+        continue;
+      if (event.type === 'item.started') {
+        note(starts, item.id, at);
+        if (typeof item.command === 'string')
+          commands.set(item.id, item.command);
+      } else if (event.type === 'item.completed') note(ends, item.id, at);
+      else continue;
+      items.set(item.id, item);
+    }
+  }
+
+  const calls: Record<string, any>[] =
+    client === 'claude'
+      ? said.filter(({ type, name }) => type === 'tool_use' && name === 'Bash')
+      : [...items].map(([id, item]) => ({
+          ...codexStep(item, ends.get(id)?.length === 1)[0],
+          id
+        }));
+  return calls.map(({ id, input, output, failed }): MigrationObservation => {
+    const begin = starts.get(id) ?? [];
+    const end = ends.get(id) ?? [];
+    const sameCommand =
+      client === 'claude' ||
+      (commands.has(id) && commands.get(id) === items.get(id)?.command);
+    return {
+      command: String(input?.command ?? ''),
+      output: String(output ?? ''),
+      failed,
+      span:
+        sameCommand && begin.length === 1 && end.length === 1
+          ? [begin[0]!, end[0]!]
+          : null
+    };
+  });
+}
+
 /** A line of JSON, or nothing where it is none. */
 const parsed = (line: string): Record<string, any>[] => {
   try {
@@ -2044,16 +2119,21 @@ async function run(
     .join('\n');
   // What the run reached for, for a check that has to tell a hand-off from a self-review.
   put(work, 'tools.json', JSON.stringify(tools));
-  const shell = uses.filter((u) => u.name === 'Bash');
-  const outcome = world.outcome(
-    text,
-    before,
-    shell.map((u) => ({
-      command: String(u.input?.command ?? ''),
-      output: String(u.output ?? ''),
-      failed: u.failed
-    }))
-  );
+  const shell =
+    found.fixture === 'solve-problem-migration'
+      ? solveProblemMigrationShell(client.name, heard, said).map((call) => ({
+          ...call,
+          command: scrub(call.command),
+          output: scrub(call.output)
+        }))
+      : uses
+          .filter((u) => u.name === 'Bash')
+          .map((u) => ({
+            command: String(u.input?.command ?? ''),
+            output: String(u.output ?? ''),
+            failed: u.failed
+          }));
+  const outcome = world.outcome(text, before, shell);
 
   // Three things that used to be one flag. Called: the prompt carried the skill's command.
   // Available: the client listed the skill. Loaded: the run shows that its text arrived.

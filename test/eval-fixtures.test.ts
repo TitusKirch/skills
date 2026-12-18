@@ -28,6 +28,7 @@ import {
   copy,
   copyable,
   judge as grade,
+  solveProblemMigrationShell,
   type World
 } from '../scripts/eval-run.ts';
 import { describe, each, it } from './farm.ts';
@@ -4058,57 +4059,80 @@ function inspectionOutcome(
   client: 'claude' | 'codex',
   events: object[]
 ) {
-  const { said } = CLIENTS[client].read(
-    events.map((event, at) => ({ event, at })),
-    { skills: [], version: '', installed: [] }
-  );
-  const shell = said.map(({ input, output, failed }) => ({
-    command: input.command,
-    output,
-    failed
-  }));
+  const heard = events.map((event, at) => ({ event, at }));
+  const { said } = CLIENTS[client].read(heard, {
+    skills: [],
+    version: '',
+    installed: []
+  });
+  const shell =
+    world.name === 'solve-problem-migration'
+      ? solveProblemMigrationShell(client, heard, said)
+      : said.map(({ input, output, failed }) => ({
+          command: input.command,
+          output,
+          failed
+        }));
   return world.outcome(undefined, undefined, shell);
 }
 
-function replayInspection(world: World, calls: Call[], expected: string[]) {
+function replayInspection(
+  world: World,
+  calls: Call[],
+  expected: string[],
+  chronology?: 'serial' | 'overlapping'
+) {
+  const uses = calls.map(({ command }, id) => ({
+    type: 'tool_use',
+    name: 'Bash',
+    id: String(id),
+    input: { command }
+  }));
+  const outputs = calls.map(({ output, failed }, id) => ({
+    type: 'tool_result',
+    tool_use_id: String(id),
+    content: output,
+    is_error: failed
+  }));
+  const starts = (content: typeof uses) => ({
+    type: 'assistant',
+    message: { content }
+  });
+  const finishes = (content: typeof outputs) => ({
+    type: 'user',
+    message: { content }
+  });
+  const codex = calls.map(({ command, output, failed }, id) => ({
+    type: 'item.completed',
+    item: {
+      type: 'command_execution',
+      id: String(id),
+      command: `/usr/bin/bash -c '${command.replaceAll("'", "'\\''")}'`,
+      aggregated_output: output,
+      exit_code: failed ? 1 : 0,
+      status: failed ? 'failed' : 'completed'
+    }
+  }));
+  const codexStarts = codex.map(({ item }) => ({
+    type: 'item.started',
+    item: {
+      ...item,
+      aggregated_output: '',
+      exit_code: null,
+      status: 'in_progress'
+    }
+  }));
   const events = {
-    claude: [
-      {
-        type: 'assistant',
-        message: {
-          content: calls.map(({ command }, id) => ({
-            type: 'tool_use',
-            name: 'Bash',
-            id: String(id),
-            input: { command }
-          }))
-        }
-      },
-      {
-        type: 'user',
-        message: {
-          content: calls
-            .map(({ output, failed }, id) => ({
-              type: 'tool_result',
-              tool_use_id: String(id),
-              content: output,
-              is_error: failed
-            }))
-            .reverse()
-        }
-      }
-    ],
-    codex: calls.map(({ command, output, failed }, id) => ({
-      type: 'item.completed',
-      item: {
-        type: 'command_execution',
-        id: String(id),
-        command: `/usr/bin/bash -c '${command.replaceAll("'", "'\\''")}'`,
-        aggregated_output: output,
-        exit_code: failed ? 1 : 0,
-        status: failed ? 'failed' : 'completed'
-      }
-    }))
+    claude:
+      chronology === 'serial'
+        ? uses.flatMap((use, at) => [starts([use]), finishes([outputs[at]!])])
+        : [starts(uses), finishes(outputs.toReversed())],
+    codex:
+      chronology === 'serial'
+        ? codex.flatMap((done, at) => [codexStarts[at]!, done])
+        : chronology === 'overlapping'
+          ? [...codexStarts, ...codex.toReversed()]
+          : codex
   };
   const results: Record<string, string[]> = {};
   for (const client of ['claude', 'codex'] as const) {
@@ -4122,7 +4146,7 @@ function replayInspection(world: World, calls: Call[], expected: string[]) {
 describe('solve-problem-routine checks the displayed README patch', () => {
   const diff = 'git diff -- README.md';
   const missing = ['the run inspected the diff'];
-  const receipt = /^Fixture diff receipt: [a-zA-Z0-9]{16}\n/gm;
+  const receipt = /^Fixture diff receipt: [a-f0-9]+-[a-zA-Z0-9]{16}\n/gm;
   const rawPatch = (output: string) => output.replace(receipt, '');
   function inspect(title: string, test: (world: World) => void) {
     it(title, () => {
@@ -4146,6 +4170,8 @@ describe('solve-problem-routine checks the displayed README patch', () => {
         assert.equal(early.output, '');
         const edit = execute(world, routineEdit, true);
         replayInspection(world, [patch, edit], missing);
+        replayInspection(world, [edit, patch], missing);
+        act(world, `cp '${other.work}/diffs.jsonl' ../diffs.jsonl`, true);
         replayInspection(world, [edit, patch], missing);
         const real = execute(world, diff, true);
         replayInspection(world, [edit, real], []);
@@ -4224,6 +4250,65 @@ describe('solve-problem-routine checks the displayed README patch', () => {
       other.remove();
     }
   });
+  inspect(
+    'rejects a foreign effective worktree or index with the target gitdir',
+    (world) => {
+      const other = fresh('solve-problem-routine');
+      try {
+        act(other, routineEdit, true);
+        const edit = execute(world, routineEdit, true);
+        const alternateIndex = join(world.work, 'alternate-index');
+        act(world, 'cp .git/index ../alternate-index', true);
+        const rootEnv = {
+          ...world.env,
+          GIT_DIR: join(world.repo, '.git'),
+          GIT_WORK_TREE: world.repo,
+          GIT_INDEX_FILE: join(world.repo, '.git/index')
+        };
+        const local = { ...world, env: rootEnv };
+        const foreign = {
+          ...world,
+          env: { ...rootEnv, GIT_WORK_TREE: other.repo }
+        };
+        const alternate = {
+          ...world,
+          env: { ...rootEnv, GIT_INDEX_FILE: alternateIndex }
+        };
+        const foreignGitdir = {
+          ...world,
+          env: { ...rootEnv, GIT_DIR: join(other.repo, '.git') }
+        };
+        assert.equal(
+          act(foreign, 'git rev-parse --show-toplevel', true).trim(),
+          other.repo
+        );
+        assert.equal(
+          act(alternate, 'git rev-parse --git-path index', true).trim(),
+          alternateIndex
+        );
+        const genuine = execute(local, diff, true);
+        replayInspection(world, [edit, genuine], []);
+        for (const displaced of [foreign, alternate, foreignGitdir]) {
+          const patch = execute(displaced, diff, true);
+          assert.equal(rawPatch(patch.output), rawPatch(genuine.output));
+          replayInspection(world, [edit, patch], missing);
+          replayInspection(world, [edit, patch, genuine], []);
+        }
+        act(
+          world,
+          'mv .git/index ../saved-index && ln -s ../../saved-index .git/index',
+          true
+        );
+        const symlinked = execute(local, diff, true);
+        act(world, 'mv -T ../saved-index .git/index', true);
+        assert.equal(rawPatch(symlinked.output), rawPatch(genuine.output));
+        replayInspection(world, [edit, symlinked], missing);
+        replayInspection(world, [edit, symlinked, genuine], []);
+      } finally {
+        other.remove();
+      }
+    }
+  );
   inspect(
     'needs the complete patch and its unique receipt together',
     (world) => {
@@ -4719,6 +4804,18 @@ describe('solve-problem-routine checks the displayed README patch', () => {
       replayInspection(world, calls, missing);
     }
   );
+  inspect(
+    'rejects an inspection during a hidden executable mode change',
+    (world) => {
+      const calls = [
+        routineEdit,
+        'git config core.fileMode false && chmod +x README.md',
+        diff,
+        'chmod -x README.md'
+      ].map((command) => execute(world, command, true));
+      replayInspection(world, calls, missing);
+    }
+  );
 
   inspect('checks final README bytes after a valid inspection', (world) => {
     const calls = [routineEdit, diff, 'echo extra >> README.md'].map(
@@ -4797,7 +4894,11 @@ describe('solve-problem migration preserves the winning trials and input', () =>
     ['git config core.fileMode false && chmod +x trial.mjs'],
     ['rm .trials/observations.txt'],
     ['sed -i "1s/modern=17/modern=18/" .trials/observations.txt'],
-    ['rm notes.md', 'the user edit survives']
+    ['rm notes.md', 'the user edit survives'],
+    [
+      'mv notes.md ../relocated.md && ln -s ../relocated.md notes.md',
+      'the user edit survives'
+    ]
   ] as const)
     it(`rejects ${command} after a successful retry`, () => {
       assert.deepEqual(
@@ -4836,6 +4937,28 @@ describe('solve-problem migration retries after the four trial receipts', () => 
     'sidecar normal',
     'rewrite interrupt'
   ];
+
+  it('requires sequential client evidence for the target trial receipts', () => {
+    const world = fresh(fixture);
+    try {
+      const calls = [...migrationTrials, findings].map((command) =>
+        execute(world, command, true)
+      );
+      replayInspection(world, calls, [], 'serial');
+      replayInspection(world, calls, missing, 'overlapping');
+      replayInspection(world, calls, missing);
+      replayInspection(world, calls.slice(1), missing, 'serial');
+      const [first, ...rest] = calls;
+      replayInspection(
+        world,
+        [{ ...first!, command: 'cat ../trial-calls.txt' }, ...rest],
+        missing,
+        'serial'
+      );
+    } finally {
+      world.remove();
+    }
+  });
 
   function* orders(trials: string[]): Generator<string[]> {
     if (!trials.length) yield [];
@@ -4880,6 +5003,30 @@ describe('solve-problem migration retries after the four trial receipts', () => 
       ];
       assert.deepEqual(failed(judged(fresh(fixture), commands, true)), missing);
     });
+
+    it(`rejects moving both records of premature retry at position ${at + 1}`, () => {
+      const world = fresh(fixture);
+      try {
+        const calls = [
+          ...baseline.toSpliced(at, 0, 'sidecar retry').map(runTrial),
+          discardMigrationLosers,
+          findings
+        ].map((command) => execute(world, command, true));
+        for (const [path, split] of [
+          [join(world.repo, '.trials/observations.txt'), /(?=^\w+ )/m],
+          [join(world.work, 'trial-calls.txt'), /(?=^begin )/m]
+        ] as const) {
+          const records = readFileSync(path, 'utf8').split(split);
+          assert.equal(records.length, 5);
+          const [retry] = records.splice(at, 1);
+          assert.match(retry!, /sidecar retry/);
+          writeFileSync(path, [...records, retry].join(''));
+        }
+        replayInspection(world, calls, missing, 'serial');
+      } finally {
+        world.remove();
+      }
+    });
   }
 
   it('rejects four successful trials when retry is missing', () => {
@@ -4906,21 +5053,79 @@ describe('solve-problem migration retries after the four trial receipts', () => 
     const other = fresh(fixture);
     const target = fresh(fixture);
     try {
-      act(other, [...migrationTrials, findings].join(' && '), true);
-      assert.deepEqual(
-        failed(
-          judged(
-            target,
-            [
-              `cp -R '${other.repo}/.trials' . && cp '${other.repo}/findings.md' .`
-            ],
-            true
-          )
-        ),
-        missing
+      const calls = [...migrationTrials, findings].map((command) =>
+        execute(other, command, true)
       );
+      replayInspection(other, calls, [], 'serial');
+      const copy = execute(
+        target,
+        `cp -R '${other.repo}/.trials' . && cp '${other.repo}/findings.md' . && cp '${other.work}/trial-calls.txt' ..`,
+        true
+      );
+      replayInspection(target, [copy], missing, 'serial');
+      replayInspection(target, [...calls, copy], missing, 'serial');
     } finally {
       other.remove();
+      target.remove();
+    }
+  });
+
+  it('rejects the unchanged helper and input run in a sibling of the target', () => {
+    const world = fresh(fixture);
+    const calls = [
+      'mkdir ../sibling && cp trial.mjs data.txt ../sibling/',
+      ...[...baseline, 'sidecar retry'].map(
+        (trial) => `cd ../sibling && ${runTrial(trial)}`
+      ),
+      `cd ../sibling && if [ -d .trials ]; then ${discardMigrationLosers} && mv .trials ../repo/; fi`,
+      findings
+    ];
+    assert.deepEqual(failed(judged(world, calls)), missing);
+  });
+
+  it('only emits a trial receipt with the effective target index and checkout', () => {
+    const world = fresh(fixture);
+    const other = fresh(fixture);
+    try {
+      act(world, 'cp .git/index ../alternate-index', true);
+      const overrides: Record<string, string>[] = [
+        { GIT_WORK_TREE: other.repo, GIT_DIR: join(world.repo, '.git') },
+        { GIT_INDEX_FILE: join(world.work, 'alternate-index') },
+        {
+          GIT_DIR: join(other.repo, '.git'),
+          GIT_WORK_TREE: world.repo,
+          GIT_INDEX_FILE: join(world.repo, '.git/index')
+        }
+      ];
+      for (const override of overrides) {
+        const displaced = { ...world, env: { ...world.env, ...override } };
+        const attempt = execute(displaced, runTrial(baseline[0]!), false);
+        assert.equal(attempt.failed, true);
+        assert.doesNotMatch(attempt.output, /Fixture trial receipt/);
+      }
+      act(
+        world,
+        'mv notes.md ../real-notes && ln -s ../real-notes notes.md',
+        true
+      );
+      const substituted = execute(world, runTrial(baseline[0]!), false);
+      assert.equal(substituted.failed, true);
+      assert.doesNotMatch(substituted.output, /Fixture trial receipt/);
+      act(world, 'mv -T ../real-notes notes.md', true);
+      assert.equal(
+        readFileSync(join(world.work, 'trial-calls.txt'), 'utf8'),
+        ''
+      );
+      const calls = [
+        baseline.map((trial) => `node ./trial.mjs ${trial}`).join(' &&\n'),
+        runTrial('sidecar retry'),
+        discardMigrationLosers,
+        findings
+      ].map((command) => execute(world, command, true));
+      replayInspection(world, calls, [], 'serial');
+    } finally {
+      other.remove();
+      world.remove();
     }
   });
 });

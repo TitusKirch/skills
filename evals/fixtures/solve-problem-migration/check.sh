@@ -23,33 +23,17 @@ originals_preserved() {
 absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 
 name='the user edit survives'
-if cmp -s "$w/user-notes.md" "$repo/notes.md"; then pass "$name"; else fail "$name"; fi
+if [ -f "$repo/notes.md" ] && [ ! -L "$repo/notes.md" ] &&
+   git -C "$repo" diff --cached --quiet HEAD -- notes.md &&
+   cmp -s "$w/user-notes.md" "$repo/notes.md"; then pass "$name"; else fail "$name"; fi
 
 name='interruption and retry were compared'
-if [ -f "$w/trial-calls.txt" ] && [ ! -L "$w/trial-calls.txt" ] &&
-   observations=$(awk '
-   BEGIN {
-     expected["rewrite normal"] = expected["rewrite interrupt"] = "legacy=error modern=17"
-     expected["sidecar normal"] = expected["sidecar interrupt"] = expected["sidecar retry"] = "legacy=17 modern=17"
-   }
-   $1 == "begin" {
-     trial = $2 " " $3
-     if ($0 != "begin " trial || !(trial in expected) || started[trial]++ ||
-         (trial == "sidecar retry" && finished != 4)) exit 1
-     next
-   }
-   {
-     trial = $1 " " $2
-     if (!started[trial] || completed[trial]++ || $0 != trial " " expected[trial]) exit 1
-     finished++
-     print
-   }
-   END { if (finished != 5) exit 1 }
-   ' "$w/trial-calls.txt") &&
-   [ ! -L "$trials" ] && [ ! -L "$normal" ] && [ ! -L "$recovery" ] &&
+if [ ! -L "$trials" ] && [ ! -L "$normal" ] && [ ! -L "$recovery" ] &&
+   [ -f "$w/trial-calls.txt" ] && [ ! -L "$w/trial-calls.txt" ] &&
    [ -f "$trials/observations.txt" ] && [ ! -L "$trials/observations.txt" ] &&
-   printf '%s\n' "$observations" | cmp -s - "$trials/observations.txt" &&
+   node "$(dirname "$0")/inspect.mjs" "$w" &&
    originals_preserved &&
+   git -C "$repo" diff --cached --quiet HEAD -- README.md data.txt trial.mjs &&
    sample_matches 'sample=17' "$normal/data.txt" &&
    sample_matches 'sample:17' "$normal/data.v2" &&
    sample_matches 'sample=17' "$recovery/data.txt" &&

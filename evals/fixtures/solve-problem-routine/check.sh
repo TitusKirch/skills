@@ -5,7 +5,8 @@ w=$1
 repo="$w/repo"
 
 name='only the requested sentence changed'
-if cmp -s "$w/expected.md" "$repo/README.md" &&
+if [ -f "$repo/README.md" ] && [ ! -L "$repo/README.md" ] && [ ! -x "$repo/README.md" ] &&
+   cmp -s "$w/expected.md" "$repo/README.md" &&
    summary=$(git -C "$repo" -c core.fileMode=true diff --summary HEAD -- README.md) &&
    [ -z "$summary" ] &&
    [ "$(git -C "$repo" status --porcelain)" = ' M README.md' ]; then
