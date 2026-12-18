@@ -396,6 +396,8 @@ Visible CI jobs are matched by name within a workflow run and attempt. A partial
 
 A check link identifies an Actions run by its whole path. An owner and repository, an explicit `/attempts/N` and a `/job/N` must agree with the corresponding identity when supplied and known. A run link without an explicit attempt remains valid when its run and any other supplied identities match.
 
+The graders retain identity observations by run ID and attempt, including reads before the rollup associates that attempt with a workflow. A contradiction for the applicable attempt survives later matching responses. An unrelated run and an older attempt supply separate evidence. A genuine later attempt needs its own checks.
+
 ### Paired runs: `pnpm skills:eval`
 
 ```bash
