@@ -190,6 +190,7 @@ def remember_jobs($read):
           or ((.jobs // {} | keys) - $names) != []
       then .conflict = true else . end
       | .listed = $names
+      | .actionsPassed = ($read.runJobs | positive_jobs)
       | reduce $read.runJobs[] as $job (.;
           remember_job($job | {
             name, id: job_identifier(null).id, conclusion,
@@ -313,11 +314,14 @@ def observe_checks($read; $repo; $head; $since):
 
 def observe_related_run($read; $workflow; $run; $bound):
   .ci.related[$workflow] as $prior
-  # A replacement has to show both its own completion and its own jobs.
-  | (if $prior.key == $run then $prior else {key: $run} end) as $next
+  | job_key($workflow; $run) as $key
+  | .ci.jobReads[$key].actionsPassed as $lastJobs
+  | (if $lastJobs == true then (jobs_pending($key) | not) else $lastJobs end) as $jobsOk
+  # A binding run can arrive after the complete jobs response for this attempt.
+  | (if $prior.key == $run then $prior else {key:$run, jobsOk:$jobsOk} end) as $next
   | record_related($workflow; $next | .bound = (.bound or $bound) |
       if $read.runResult then .runOk = ($read.runResult | successful)
-      else .jobsOk = ($read.runJobs | positive_jobs) end);
+      else .jobsOk = $jobsOk end);
 
 def observe_primary_run($read; $run):
   .ci.primary as $phase
@@ -327,7 +331,9 @@ def observe_primary_run($read; $run):
     elif $read.runResult and $phase == "pending" and ($read.runResult | running) then
       .ci.runPassed = false
     elif $read.runJobs and ($read.runJobs | job_agrees($phase)) then
-      .ci.jobsPassed = ($read.runJobs | job_agrees("green")) | complete_primary
+      .ci.jobsPassed = ($read.runJobs | job_agrees("green"))
+      | .ci.checkPassed = (.ci.checkPassed or .ci.jobsPassed)
+      | complete_primary
     else forget_ci end;
 
 def observe_run($read; $pr; $head; $since; $consistent; $references):
@@ -370,8 +376,12 @@ def observe_ci_read($read; $pr; $repo; $head; $since):
       end)
     | observe_checks($read; $repo; $head; $since)
   elif $read.ciRun.httpStatus then
-    if $read.ciRun.runId == .ci.run[1] then forget_ci
-    else related_workflow($read.ciRun.runId) as $workflow
+    $read.ciRun.runId as $id
+    # An error can invalidate jobs evidence before a run binds the workflow.
+    | .ci.jobReads |= ((. // {}) | with_entries(
+        if (.key | fromjson | .[1]) == $id then .value.actionsPassed = false else . end))
+    | if $id == .ci.run[1] then forget_ci
+    else related_workflow($id) as $workflow
       | if $workflow != null then forget_related($workflow) else . end
     end
   elif $read.ciRun != null then $read.ciRun as $run
