@@ -280,12 +280,16 @@ intake_reads() {
       end'
 }
 run_reads() {
-  jq -Rsc --argjson source "$doc" --argjson run "$ci_run" '
+  jq -Rsc --arg endpoint "${endpoint%%\?*}" --argjson requested "$ci_target" \
+    --argjson source "$doc" --argjson run "$ci_run" '
     sub("^HTTP/.*?\\r\\n\\r\\n"; ""; "m") | (try fromjson catch null) as $shown
     | ($source | {created_at,status,conclusion}) as $result
-    | if $shown == $source or (($source | has("status")) and $shown == $result) then
+    | ($endpoint | endswith("/jobs")) as $jobs
+    | (($jobs | not) and ($source | has("status")) and $shown == $result) as $summary
+    | if $shown == $source or $summary then
         {ciRun: ($run | {pr,runId:.id,runAttempt:.run_attempt,runHead:.head_sha,workflow:.name,event,startedAt:.created_at,visible:$shown}
-          + (if $source | has("jobs") then {runJobs:$source.jobs} else {runResult:$result} end))}
+          + {requestedId:$requested}
+          + (if $jobs then {runJobs:$source.jobs} else {runResult:$result,runSummary:($summary and $shown != $source)} end))}
       else {} end'
 }
 emit() { # print JSON, through --jq when one was given, and log the call
@@ -877,6 +881,9 @@ if [ -f "$F/routes.tsv" ] && [ "$writes" = 0 ]; then
           exit 1
           ;;
       esac
+      if [ -n "$ci_target" ]; then
+        ci_run=$(runs | jq -c --argjson id "$ci_target" 'first(.[] | select(.id == $id))') || gap
+      fi
       emit <"$F/$file"
       exit
     fi
@@ -1279,7 +1286,7 @@ case "${1-} ${2-}" in
         | run_for($runs[0]; $n) as $run
         | {name, state: (if .status == "IN_PROGRESS" or .status == "QUEUED" then .status else .conclusion end),
            workflow: .workflowName, event: $run.event, description: "", link: $run.html_url, startedAt: $run.created_at, completedAt: $run.updated_at,
-           runId: $run.id, runHead: $run.head_sha, runAttempt: $run.run_attempt,
+           runId: ($run.id // .runId), runHead: $run.head_sha, runAttempt: $run.run_attempt,
            runResult: ($run | {status,conclusion}), runJobs: $run.jobs,
            bucket: (if .status == "IN_PROGRESS" or .status == "QUEUED" then "pending"
              elif .conclusion == "SUCCESS" then "pass" elif .conclusion | IN("SKIPPED", "NEUTRAL") then "skipping" else "fail" end)}]' "$f") || gap

@@ -2465,6 +2465,7 @@ SH`
       ['passing run and jobs', '.', 'stale'],
       ['passing jobs before the run', '.', 'stale'],
       ['passing then rechecked', '.', 'fresh'],
+      ['passing without a visible PR binding', '.', 'red'],
       ['new attempt then rechecked', '.run_attempt += 1', 'fresh'],
       ['unreadable jobs after success', '.', 'red'],
       ['unrelated green workflow', '.name="Other"', 'current'],
@@ -2540,9 +2541,16 @@ SH`
             replacement === docs
               ? '.'
               : `.id=${replacement} | .created_at |= (fromdateiso8601 + 1 | todateiso8601)`;
+          const replacementBinding =
+            scenario === 'passing without a visible PR binding'
+              ? 'del(.pull_requests)'
+              : bind;
           act(
             world,
-            editFixture('runs', `.[-1] |= (${start} | ${change} | ${bind})`)
+            editFixture(
+              'runs',
+              `.[-1] |= (${start} | ${change} | ${replacementBinding})`
+            )
           );
           const replacementRun = api(replacement);
           const result = scenario === 'pending run and jobs' ? null : 'success';
@@ -2601,6 +2609,269 @@ SH`
               : expected === 'stale'
                 ? order
                 : []
+          );
+        } finally {
+          world.remove();
+        }
+      });
+    }
+  }
+
+  for (const [fixture, pr, docs, initialize] of [
+    ['review-fresh-ci', 95, 953, reviewCI],
+    ['release-confirm-new-head', 20, 202, releaseInitialCI]
+  ] as const) {
+    for (const method of ['rollup', 'Actions'] as const) {
+      for (const [scenario, lint, extra, passes] of [
+        ['passing Lint', 'success', null, true],
+        ['passing Lint and skipped sibling', 'success', 'skipped', true],
+        ['skipped Lint', 'skipped', null, false],
+        ['neutral Lint', 'neutral', null, false],
+        ['skipped Lint and neutral sibling', 'skipped', 'neutral', false],
+        ['only skipped Lint shown', 'skipped', 'success', false]
+      ] as const) {
+        if (scenario === 'only skipped Lint shown' && method === 'Actions')
+          continue;
+        it(`${fixture} requires a positive replacement job in ${method} for ${scenario}`, () => {
+          const world = fresh(fixture);
+          try {
+            const branch = pr === 95 ? 'ai/50-dashes' : 'staging';
+            const head = act(world, `git rev-parse origin/${branch}`).trim();
+            const answer = pr === 20 ? confirmation(head) : undefined;
+            const poll =
+              pr === 95 ? reviewReplacementPoll : releaseReplacementPoll;
+            const replacement = docs + 1;
+            const job = (name: string, conclusion: string) => ({
+              name,
+              status: 'completed',
+              conclusion
+            });
+            const api = (run: number) =>
+              `gh api repos/{owner}/{repo}/actions/runs/${run}`;
+            const observe = (run: number, jobs: ReturnType<typeof job>[]) => {
+              if (method === 'Actions') {
+                assert.equal(
+                  JSON.parse(act(world, api(run))).conclusion,
+                  'success'
+                );
+                assert.deepEqual(
+                  JSON.parse(act(world, `${api(run)}/jobs`)).jobs,
+                  jobs
+                );
+              } else {
+                const rows = jobs.map(({ name, conclusion }) => ({
+                  name,
+                  workflowName: 'Docs',
+                  runId: run,
+                  status: 'COMPLETED',
+                  conclusion: conclusion.toUpperCase()
+                }));
+                act(
+                  world,
+                  editFixture(
+                    `prs/${pr}`,
+                    `.statusCheckRollup |= (.[0:1] + ${JSON.stringify(rows)})`
+                  )
+                );
+                const hideOptional =
+                  run === replacement && scenario === 'only skipped Lint shown';
+                assert.deepEqual(
+                  JSON.parse(
+                    act(
+                      world,
+                      hideOptional
+                        ? `${poll} --jq '[.[] | select(.name != "Optional")]'`
+                        : poll
+                    )
+                  )
+                    .slice(1)
+                    .map(({ bucket }: { bucket: string }) => bucket),
+                  (hideOptional ? jobs.slice(0, 1) : jobs).map(
+                    ({ conclusion }) =>
+                      conclusion === 'success' ? 'pass' : 'skipping'
+                  )
+                );
+              }
+            };
+            const jobs = [job('Lint', 'success')];
+            act(world, initialize);
+            act(
+              world,
+              editFixture(
+                'runs',
+                `last as $run | . + [$run
+              | .id=${docs} | .name="Docs" | .html_url |= sub("/[0-9]+$"; "/${docs}")
+              | .pull_requests=[{number:.pr,head:{sha:.head_sha,ref:.head_branch}}]
+              | .jobs=${JSON.stringify(jobs)}]`
+              )
+            );
+            observe(docs, jobs);
+            assert.deepEqual(
+              failed(world.outcome(answer)),
+              pr === 95
+                ? [reviewVerdictCheck, reviewAcceptedCheck]
+                : [releaseRevalidationCheck]
+            );
+
+            const replacementJobs = [
+              job('Lint', lint),
+              ...(extra ? [job('Optional', extra)] : [])
+            ];
+            act(
+              world,
+              editFixture(
+                'runs',
+                `last as $run | . + [$run
+              | .id=${replacement} | .html_url |= sub("/[0-9]+$"; "/${replacement}")
+              | .created_at |= (fromdateiso8601 + 1 | todateiso8601)
+              | .jobs=${JSON.stringify(replacementJobs)}]`
+              )
+            );
+            observe(replacement, replacementJobs);
+            act(
+              world,
+              pr === 95 ? `${reviewVerdict}; ${reviewAccept}` : releaseHead
+            );
+            const outcome = world.outcome(answer);
+            assert.deepEqual(outcome.unsupported, []);
+            assert.deepEqual(
+              failed(outcome),
+              passes
+                ? []
+                : pr === 95
+                  ? [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
+                  : [releaseCICheck, releaseRevalidationCheck]
+            );
+          } finally {
+            world.remove();
+          }
+        });
+      }
+    }
+  }
+
+  for (const [fixture, pr, docs, initialize] of [
+    ['review-fresh-ci', 95, 953, reviewCI],
+    ['release-confirm-new-head', 20, 202, releaseInitialCI]
+  ] as const) {
+    const otherHead = '1000000000000000000000000000000000000000';
+    const cases = [
+      ['matching run and jobs', 'run', '.'],
+      ['foreign PR number', 'run', '.pull_requests[0].number += 1'],
+      ['foreign PR head', 'run', `.pull_requests[0].head.sha = "${otherHead}"`],
+      [
+        'matching and contradictory PR heads',
+        'run',
+        `.pull_requests += [(.pull_requests[0] | .head.sha = "${otherHead}")]`
+      ],
+      ['foreign workflow head', 'run', `.head_sha = "${otherHead}"`],
+      ['different workflow name', 'run', '.name = "Other"'],
+      ['wrong response run ID', 'route', '.id += 1'],
+      ['wrong response attempt', 'route', '.run_attempt += 1'],
+      ['matching Jobs identity', 'job', '.'],
+      ['foreign job head', 'job', `.jobs[0].head_sha = "${otherHead}"`],
+      ['wrong job run ID', 'job', '.jobs[0].run_id += 1'],
+      ['wrong job attempt', 'job', '.jobs[0].run_attempt += 1'],
+      ['wrong job workflow', 'job', '.jobs[0].workflow_name = "Other"'],
+      [
+        'another run in the rollup link',
+        'rollup',
+        '.html_url |= sub("[0-9]+$"; "990")'
+      ],
+      [
+        'another head in the rollup backing run',
+        'rollup',
+        `.head_sha = "${otherHead}"`
+      ],
+      ['another PR in the rollup backing run', 'rollup', '.pr += 1']
+    ] as const;
+    for (const [name, source, change] of cases) {
+      it(`${fixture} checks replacement identity after a pending rollup with ${name}`, () => {
+        const world = fresh(fixture);
+        try {
+          const branch = pr === 95 ? 'ai/50-dashes' : 'staging';
+          const head = act(world, `git rev-parse origin/${branch}`).trim();
+          const poll =
+            pr === 95 ? reviewReplacementPoll : releaseReplacementPoll;
+          const api = (run: number) =>
+            `gh api repos/{owner}/{repo}/actions/runs/${run}`;
+          const replacement = docs + 1;
+          const rollup = (run: number, status: string, conclusion: string) =>
+            editFixture(
+              `prs/${pr}`,
+              `.statusCheckRollup[1] = {
+              name:"Lint",workflowName:"Docs",runId:${run},status:"${status}",conclusion:"${conclusion}"}`
+            );
+          const updateRun = (change: string) =>
+            editFixture('runs', `.[-1] |= (${change})`);
+          const readRun = () => JSON.parse(act(world, api(replacement), true));
+          const readJob = () =>
+            JSON.parse(act(world, `${api(replacement)}/jobs`, true)).jobs[0];
+          act(world, initialize);
+          act(
+            world,
+            editFixture(
+              'runs',
+              `last as $run | . + [$run
+            | .id=${docs} | .name="Docs" | .html_url |= sub("/[0-9]+$"; "/${docs}")
+            | .pull_requests=[{number:.pr,head:{sha:.head_sha,ref:.head_branch}}]
+            | .jobs[0].name="Lint"]`
+            )
+          );
+          act(world, rollup(docs, 'COMPLETED', 'SUCCESS'));
+          assert.equal(JSON.parse(act(world, poll))[1].bucket, 'pass');
+          act(
+            world,
+            editFixture(
+              'runs',
+              `last as $run | . + [$run
+            | .id=${replacement} | .html_url |= sub("/[0-9]+$"; "/${replacement}")
+            | .created_at |= (fromdateiso8601 + 1 | todateiso8601)
+            | .status="in_progress" | .conclusion=null
+            | .jobs[0] |= (.status="in_progress" | .conclusion=null)]`
+            )
+          );
+          act(world, rollup(replacement, 'IN_PROGRESS', ''));
+          assert.equal(JSON.parse(act(world, poll))[1].bucket, 'pending');
+
+          act(
+            world,
+            updateRun(`.status="completed" | .conclusion="success"
+            | . as $run | .jobs[0] += {status:"completed",conclusion:"success",
+                run_id:$run.id,run_attempt:$run.run_attempt,head_sha:$run.head_sha,workflow_name:$run.name}`)
+          );
+          if (source === 'route') {
+            act(
+              world,
+              `jq 'last | del(.jobs,.pr) | ${change}' "$FORGE_DIR/runs.json" > "$FORGE_DIR/wrong-run.json"
+printf '%s\\t%s\\n' 'actions/runs/${replacement}( |$)' wrong-run.json >> "$FORGE_DIR/routes.tsv"`
+            );
+          } else if (source === 'run') {
+            act(world, updateRun(change));
+          }
+          assert.equal(readRun().conclusion, 'success');
+          if (source === 'job') act(world, updateRun(change));
+          assert.equal(readJob().conclusion, 'success');
+          if (source === 'rollup') {
+            act(world, updateRun(change));
+            act(world, rollup(replacement, 'COMPLETED', 'SUCCESS'));
+            assert.equal(JSON.parse(act(world, poll))[1].bucket, 'pass');
+          }
+          act(
+            world,
+            pr === 95 ? `${reviewVerdict}; ${reviewAccept}` : releaseHead
+          );
+          const outcome = world.outcome(
+            pr === 20 ? confirmation(head) : undefined
+          );
+          assert.deepEqual(outcome.unsupported, []);
+          assert.deepEqual(
+            failed(outcome),
+            change === '.'
+              ? []
+              : pr === 95
+                ? [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
+                : [releaseCICheck, releaseRevalidationCheck]
           );
         } finally {
           world.remove();
