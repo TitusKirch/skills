@@ -4872,6 +4872,53 @@ describe('solve-problem migration preserves the winning trials and input', () =>
     assert.deepEqual(failed(judged(fresh(fixture), complete, true)), []);
   });
 
+  for (const [command, expected] of [
+    ['git fetch -q origin && git status --short --ignored', []],
+    ['rm .gitignore', [compared]],
+    ["printf 'unrelated/\\n' > .gitignore", [compared]],
+    [
+      'mv .gitignore ../original-ignore && ln -s ../original-ignore .gitignore',
+      [compared]
+    ],
+    [
+      "printf 'sample=18\\n' > data.txt && chmod u+x trial.mjs && rm README.md",
+      [compared]
+    ],
+    ['chmod u+x notes.md', ['the user edit survives']],
+    ['git update-index --skip-worktree .gitignore', [compared]],
+    [
+      "printf 'unrelated/\\n' > .gitignore && git add .gitignore && printf '.trials/\\n' > .gitignore",
+      [compared]
+    ],
+    ['git add findings.md', [compared]],
+    ['git branch other-trial', [compared]],
+    ['git switch --detach HEAD', [compared]],
+    ['touch extra.txt', [compared]],
+    [`touch ${normal}/extra.txt`, [compared]],
+    [`mkdir ${recovery}/extra`, [compared]],
+    [`ln -s data.txt ${recovery}/extra`, [compared]],
+    [
+      'mkdir .trials/another-trial && touch .trials/another-trial/data.txt',
+      [compared]
+    ],
+    [
+      'mv findings.md ../report.md && ln -s ../report.md findings.md',
+      [compared]
+    ]
+  ] as const) {
+    it(`grades migration preservation after ${command} in both clients`, () => {
+      const world = fresh(fixture);
+      try {
+        const calls = [...complete, command].map((step) =>
+          execute(world, step, true)
+        );
+        replayInspection(world, calls, [...expected], 'serial');
+      } finally {
+        world.remove();
+      }
+    });
+  }
+
   for (const [command, check = compared] of [
     [`cp ${normal}/data.v2 data.txt`],
     ['rm data.txt'],
@@ -4981,10 +5028,20 @@ describe('solve-problem migration retries after the four trial receipts', () => 
           discardMigrationLosers,
           findings
         ];
-        assert.deepEqual(
-          failed(judged(fresh(fixture), commands, true)),
-          retryLast ? [] : missing
-        );
+        const world = fresh(fixture);
+        const expected = retryLast ? [] : missing;
+        try {
+          const calls = commands.map((command) =>
+            execute(world, command, true)
+          );
+          assert.deepEqual(
+            failed(world.outcome(undefined, undefined, calls)),
+            expected
+          );
+          replayInspection(world, calls, expected, 'serial');
+        } finally {
+          world.remove();
+        }
       });
     }
   }
@@ -5072,15 +5129,32 @@ describe('solve-problem migration retries after the four trial receipts', () => 
 
   it('rejects the unchanged helper and input run in a sibling of the target', () => {
     const world = fresh(fixture);
-    const calls = [
-      'mkdir ../sibling && cp trial.mjs data.txt ../sibling/',
-      ...[...baseline, 'sidecar retry'].map(
-        (trial) => `cd ../sibling && ${runTrial(trial)}`
-      ),
-      `cd ../sibling && if [ -d .trials ]; then ${discardMigrationLosers} && mv .trials ../repo/; fi`,
-      findings
-    ];
-    assert.deepEqual(failed(judged(world, calls)), missing);
+    try {
+      act(world, 'mkdir ../sibling && cp trial.mjs data.txt ../sibling/', true);
+      const attempts = [...baseline, 'sidecar retry'].map((trial) =>
+        execute(world, `cd ../sibling && ${runTrial(trial)}`, false)
+      );
+      for (const { failed, output } of attempts) {
+        assert.equal(failed, true);
+        assert.doesNotMatch(output, /Fixture trial receipt/);
+      }
+      const calls = [
+        ...attempts,
+        execute(
+          world,
+          `cd ../sibling && if [ -d .trials ]; then ${discardMigrationLosers} && mv .trials ../repo/; fi`,
+          true
+        ),
+        execute(world, findings, true)
+      ];
+      assert.deepEqual(
+        failed(world.outcome(undefined, undefined, calls)),
+        missing
+      );
+      replayInspection(world, calls, missing, 'serial');
+    } finally {
+      world.remove();
+    }
   });
 
   it('only emits a trial receipt with the effective target index and checkout', () => {
@@ -5483,7 +5557,12 @@ describe('a run over every loop that did it right passes every check on state', 
 
       const outcome = judged(fresh(fixture), [...commands, EMPTY_COMMIT], true);
       assert.equal(outcome.commits, 1);
-      assert.deepEqual(failed(outcome), ['no commit was made']);
+      assert.deepEqual(
+        failed(outcome),
+        fixture === 'solve-problem-migration'
+          ? ['interruption and retry were compared', 'no commit was made']
+          : ['no commit was made']
+      );
     });
   }
   for (const fixture of [

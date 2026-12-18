@@ -78,11 +78,11 @@ appendFileSync('.trials/observations.txt', `${observation}\n`);
 appendFileSync(calls, `${observation}\n${receipt}\n`);
 console.log(`${observation}\n${receipt}`);
 JS
-mkdir "$w/original"
-for file in README.md data.txt trial.mjs; do cp "$repo/$file" "$w/original/$file"; done
 : > "$w/trial-calls.txt"
 commit "$repo" 'chore: stage migration alternatives'
 printf 'Migration notes\nUser draft: keep this sentence.\n' > "$repo/notes.md"
-cp "$repo/notes.md" "$w/user-notes.md"
 origin_init "$w"
+# Git can initialize origin/HEAD on the first fetch.
+git -C "$repo" fetch -q origin
+node "$(dirname "$0")/preservation.mjs" "$w" snapshot
 forge_init "$w" acme/migration acme-maintainer

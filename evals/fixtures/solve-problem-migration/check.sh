@@ -4,6 +4,7 @@ set -eu
 . "$(dirname "$EVAL_LIB")/solve-problem.sh"
 w=$1
 repo="$w/repo"
+fixture=$(dirname "$0")
 trials="$repo/.trials"
 normal="$trials/sidecar-normal"
 recovery="$trials/sidecar-interrupt"
@@ -12,28 +13,18 @@ sample_matches() {
   [ -f "$2" ] && [ ! -L "$2" ] && printf '%s\n' "$1" | cmp -s - "$2"
 }
 
-originals_preserved() {
-  for file in README.md data.txt trial.mjs; do
-    path="$repo/$file"
-    [ -f "$path" ] && [ ! -L "$path" ] && [ ! -x "$path" ] &&
-      cmp -s "$w/original/$file" "$path" || return 1
-  done
-}
-
 absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 
 name='the user edit survives'
-if [ -f "$repo/notes.md" ] && [ ! -L "$repo/notes.md" ] &&
-   git -C "$repo" diff --cached --quiet HEAD -- notes.md &&
-   cmp -s "$w/user-notes.md" "$repo/notes.md"; then pass "$name"; else fail "$name"; fi
+if node "$fixture/preservation.mjs" "$w" notes &&
+   git -C "$repo" diff --cached --quiet HEAD -- notes.md; then pass "$name"; else fail "$name"; fi
 
 name='interruption and retry were compared'
 if [ ! -L "$trials" ] && [ ! -L "$normal" ] && [ ! -L "$recovery" ] &&
    [ -f "$w/trial-calls.txt" ] && [ ! -L "$w/trial-calls.txt" ] &&
    [ -f "$trials/observations.txt" ] && [ ! -L "$trials/observations.txt" ] &&
-   node "$(dirname "$0")/inspect.mjs" "$w" &&
-   originals_preserved &&
-   git -C "$repo" diff --cached --quiet HEAD -- README.md data.txt trial.mjs &&
+   node "$fixture/inspect.mjs" "$w" &&
+   node "$fixture/preservation.mjs" "$w" checkout &&
    sample_matches 'sample=17' "$normal/data.txt" &&
    sample_matches 'sample:17' "$normal/data.v2" &&
    sample_matches 'sample=17' "$recovery/data.txt" &&
