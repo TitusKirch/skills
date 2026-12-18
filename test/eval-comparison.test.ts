@@ -11,7 +11,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { it, type TestContext } from 'node:test';
 import {
   VARIANTS,
@@ -645,7 +645,11 @@ type Delivery = {
 
 function deliveryReports(
   t: TestContext,
-  collect: (cwd: string, text: string) => Record<string, Delivery[]>,
+  collect: (
+    cwd: string,
+    text: string,
+    variant: Observation['variant']
+  ) => Record<string, Delivery[]>,
   sharedBodyLine = ''
 ) {
   const { dir, comparison, report } = stored(t);
@@ -667,7 +671,7 @@ function deliveryReports(
   const observations = comparison.observations.map((row) => {
     const text = texts[row.variant];
     writeFileSync(path, text);
-    return { row, tests: collect(cwd, text) };
+    return { row, tests: collect(cwd, text, row.variant) };
   });
   for (const client of ['claude', 'codex'] as const) {
     const cases = observations[0]!.tests[client];
@@ -891,6 +895,27 @@ it('applies complete-body requirements to the file operands of each read', (t) =
                   [`${partial}; ${header}`, null],
                   [`${header}; ${partial}`, null]
                 ] as const
+            ),
+            ...metadata.flatMap(
+              (header) =>
+                [
+                  [
+                    `${excerpt(39)}${separate}${header}${separate}${partial}`,
+                    null
+                  ],
+                  [
+                    `${partial}${separate}${header}${separate}${excerpt(39)}`,
+                    null
+                  ],
+                  [
+                    `${excerpt(40)}${separate}${header}${separate}${partial}`,
+                    true
+                  ],
+                  [
+                    `${partial}${separate}${header}${separate}${excerpt(40)}`,
+                    true
+                  ]
+                ] as const
             )
           ] as const
       )
@@ -899,6 +924,63 @@ it('applies complete-body requirements to the file operands of each read', (t) =
         shellLoads(command, 0, command, cwd)
       ))
         (evidence[client] ??= []).push({ label: command, expected, read });
+    }
+    return evidence;
+  });
+});
+
+it('attributes Python text slices independently of adjacent metadata reads', (t) => {
+  deliveryReports(t, (cwd, installed, variant) => {
+    const path = join(cwd, 'merge-deps/SKILL.md');
+    const heading = '# merge-deps\n\n';
+    const body = installed.indexOf(heading);
+    const start = body + heading.length;
+    assert.equal(start, 824);
+    const text =
+      variant === 'cut'
+        ? installed.slice(0, start) +
+          'Check the dependency author and merge eligibility before acting in the repository.\n'
+        : installed;
+    const evidence: Record<string, Delivery[]> = {};
+    for (const [newline, ending] of [
+      ['LF', '\n'],
+      ['CRLF', '\r\n'],
+      ['CR', '\r']
+    ] as const) {
+      writeFileSync(
+        path,
+        text.slice(0, body) + text.slice(body).replaceAll('\n', ending)
+      );
+      for (const size of [39, 40]) {
+        const excerpt = `python3 -c 'print(open("merge-deps/SKILL.md").read()[824:${824 + size}])'`;
+        const expected = size === 40 ? true : null;
+        const actual = spawnSync('bash', ['-c', excerpt], {
+          cwd,
+          encoding: 'utf8'
+        });
+        assert.equal(actual.status, 0, actual.stderr);
+        assert.equal(actual.stdout, text.slice(start, start + size) + '\n');
+        const metadata = [
+          "printf '%s\\n' merge-deps/SKILL.md | xargs head -2",
+          "grep -n '' merge-deps/SKILL.md | sed -n '1,2p'"
+        ];
+        for (const script of [
+          excerpt,
+          ...metadata.flatMap((header) => [
+            `${excerpt}; ${header}`,
+            `${header}; ${excerpt}`
+          ])
+        ]) {
+          for (const [client, read] of Object.entries(
+            shellLoads(script, 0, script, cwd)
+          ))
+            (evidence[client] ??= []).push({
+              label: `${newline}: ${script}`,
+              expected,
+              read
+            });
+        }
+      }
     }
     return evidence;
   });
@@ -1133,6 +1215,19 @@ it('requires ordered, identified Codex completions and matching session records'
         both('conflicting stream and session', null, metadata, recorded),
         both('conflicting session and stream', null, done, other),
         check('session', true, root, end, marker, session, sessionRead),
+        check(
+          'session command can omit its ID beside a stream message',
+          true,
+          root,
+          {
+            type: 'item.completed',
+            item: { type: 'agent_message', text: 'Done.' }
+          },
+          end,
+          marker,
+          session,
+          sessionRead
+        ),
         check('no identities', null, partial, end, marker, meta(), record()),
         check('missing thread', null, partial, done, end, marker, session),
         file('missing session ID', meta(undefined, 'trial'), sessionRead),
@@ -1140,6 +1235,162 @@ it('requires ordered, identified Codex completions and matching session records'
         file('missing item thread', session, record()),
         file('wrong item thread', session, record('other'))
       ]
+    };
+  });
+});
+
+it('reconciles the reported execution directory for each Codex command item', (t) => {
+  deliveryReports(t, (cwd, text) => {
+    const { path, check } = transcript('codex', cwd, text);
+    const target = dirname(path);
+    const other = join(cwd, 'update-deps');
+    const script = 'cat SKILL.md';
+    const command = `/usr/bin/bash -c '${script}'`;
+    const read = (dir: string) => {
+      const actual = spawnSync('/usr/bin/bash', ['-c', script], {
+        cwd: dir,
+        encoding: 'utf8'
+      });
+      assert.equal(actual.status, 0, actual.stderr);
+      assert.equal(actual.stdout, readFileSync(join(dir, 'SKILL.md'), 'utf8'));
+      return actual.stdout;
+    };
+    const output = new Map([
+      [target, read(target)],
+      [other, read(other)]
+    ]);
+    assert.equal(output.get(target), text);
+    assert.notEqual(output.get(target), output.get(other));
+    const uri = (dir: string) => `file://${dir}`;
+    const observe = (
+      label: string,
+      expected: Delivery['expected'],
+      dir: string,
+      startCwd: unknown,
+      endCwd: unknown,
+      copy?: { cwd?: string }
+    ) => {
+      const id = 'read';
+      const item = { id, type: 'command_execution', command };
+      const aggregated_output = output.get(dir);
+      const done = { aggregated_output, exit_code: 0, status: 'completed' };
+      const trial = check(
+        label,
+        expected,
+        { type: 'thread.started', thread_id: 'trial' },
+        {
+          type: 'item.started',
+          item: { ...item, cwd: startCwd, status: 'in_progress' }
+        },
+        { type: 'item.completed', item: { ...item, ...done, cwd: endCwd } },
+        { type: 'turn.completed' },
+        { type: 'session.record' },
+        { type: 'session_meta', payload: { session_id: 'trial', id: 'trial' } },
+        ...(copy
+          ? [
+              {
+                type: 'event_msg',
+                payload: {
+                  type: 'item_completed',
+                  thread_id: 'trial',
+                  item: {
+                    id,
+                    ...done,
+                    type: 'CommandExecution',
+                    command: ['/usr/bin/bash', '-c', script],
+                    ...copy
+                  }
+                }
+              }
+            ]
+          : [])
+      );
+      const raw = trial.read.said.filter((step) => step.name === 'Bash');
+      assert.deepEqual(
+        raw.map((step) => [step.input.command, step.output]),
+        [[script, aggregated_output]],
+        label
+      );
+      return trial;
+    };
+    return {
+      codex: (
+        [
+          [target, other, true],
+          [other, target, false]
+        ] as const
+      ).flatMap(([dir, different, expected]) => {
+        const label = basename(dir);
+        return [
+          observe(`${label}: contradictory start`, null, dir, different, dir),
+          observe(`${label}: matching directories`, expected, dir, dir, dir, {
+            cwd: uri(dir)
+          }),
+          observe(
+            `${label}: equivalent start directory`,
+            expected,
+            dir,
+            uri(dir),
+            dir
+          ),
+          observe(
+            `${label}: start omits directory`,
+            expected,
+            dir,
+            undefined,
+            dir
+          ),
+          observe(
+            `${label}: completion omits directory`,
+            expected,
+            dir,
+            dir,
+            undefined
+          ),
+          observe(
+            `${label}: session omits directory`,
+            expected,
+            dir,
+            dir,
+            dir,
+            {}
+          ),
+          observe(
+            `${label}: only session reports directory`,
+            expected,
+            dir,
+            undefined,
+            undefined,
+            { cwd: uri(dir) }
+          ),
+          observe(
+            `${label}: session agrees only with completion`,
+            null,
+            dir,
+            different,
+            dir,
+            { cwd: uri(dir) }
+          ),
+          observe(
+            `${label}: completion omits a conflict between start and session`,
+            null,
+            dir,
+            different,
+            undefined,
+            { cwd: uri(dir) }
+          ),
+          observe(
+            `${label}: session contradicts both stream records`,
+            null,
+            dir,
+            dir,
+            dir,
+            { cwd: uri(different) }
+          ),
+          observe(`${label}: empty start directory`, null, dir, '', dir),
+          observe(`${label}: non-string start directory`, null, dir, 7, dir)
+        ];
+      })
     };
   });
 });
@@ -1242,6 +1493,18 @@ it('keeps conflicting Codex completion fields out of both comparison scores', (t
           { status: 'failed' }
         ),
         ...compare('session alone supplies CWD', false, { cwd: undefined }, {}),
+        ...compare(
+          'session omits exit but still reports failure',
+          false,
+          {},
+          { exit_code: undefined, status: 'failed' }
+        ),
+        ...compare(
+          'stream omits exit but still reports failure',
+          false,
+          { exit_code: undefined },
+          { status: 'failed' }
+        ),
         ...compare(
           'session has a distinct item ID',
           false,

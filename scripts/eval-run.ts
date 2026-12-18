@@ -1562,6 +1562,12 @@ const commandWords = (command: string) =>
 const wrappedScript = (words: string[]) =>
   words.length === 3 && /^-l?c$/.test(words[1]!);
 
+function commandDirectory(value: unknown): string | undefined {
+  if (!nonblank(value)) return undefined;
+  const path = value.replace(/^file:\/\/(?=\/)/, '');
+  return path.startsWith('/') ? path : undefined;
+}
+
 function scriptOf(command: string): string {
   const words = commandWords(command);
   return wrappedScript(words) ? words[2]! : command;
@@ -1578,7 +1584,6 @@ function codexStep(item: Record<string, any>): Record<string, any>[] {
     failed:
       item.status === 'failed' ||
       (typeof item.exit_code === 'number' && item.exit_code !== 0),
-    // Only a session record says where: there as a URL.
     cwd: String(item.cwd ?? '/').replace(/^file:\/\//, '')
   });
   switch (item.type) {
@@ -1633,12 +1638,16 @@ function readProjection(name: string, args: string[]): ShellReading['project'] {
   if (/^(cat|nl|grep)$/.test(name)) return (text) => text;
   if (name === 'python3') {
     const slice = /\.read\(\)\[(\d*):(\d*)\]\)$/.exec(value);
-    return slice
-      ? (text) =>
-          Array.from(text)
+    return (text) => {
+      // Python's default text mode translates newlines before slicing.
+      const read = text.replaceAll(/\r\n?/g, '\n');
+      const output = slice
+        ? Array.from(read)
             .slice(Number(slice[1]), slice[2] ? Number(slice[2]) : undefined)
-            .join('') + '\n'
-      : (text) => text + '\n';
+            .join('')
+        : read;
+      return output + '\n';
+    };
   }
   const select = (start: number, end?: number) => (text: string) =>
     (text.match(/[^\n]*\n|[^\n]+$/g) ?? []).slice(start, end).join('');
@@ -2283,27 +2292,38 @@ const codex: Client = {
     const complete = (item: Record<string, any>) =>
       typeof item.aggregated_output === 'string' &&
       [undefined, 'completed', 'failed'].includes(item.status) &&
-      (item.exit_code === undefined || Number.isInteger(item.exit_code)) &&
-      (item.cwd === undefined || nonblank(item.cwd));
+      (item.exit_code === undefined || Number.isInteger(item.exit_code));
 
     // Preserve the first position and final tool observation independently of load evidence.
     const items = new Map<
       string,
-      { at: number; item: Record<string, any>; started: boolean }
+      {
+        at: number;
+        item: Record<string, any>;
+        started: boolean;
+        directory?: string;
+      }
     >();
     for (const { at, event } of heard) {
       const { item } = event;
       if (!item) continue;
       const prior = items.get(item.id);
       const started = event.type === 'item.started';
+      const directory = commandDirectory(item.cwd);
       if (item.type === 'command_execution') {
-        conflict ||= !nonblank(item.id) || !nonblank(item.command);
+        conflict ||=
+          !nonblank(item.id) ||
+          !nonblank(item.command) ||
+          (item.cwd !== undefined && directory === undefined);
         if (prior)
           conflict ||=
             started ||
             !prior.started ||
             prior.item.type !== item.type ||
-            prior.item.command !== item.command;
+            prior.item.command !== item.command ||
+            (prior.directory !== undefined &&
+              directory !== undefined &&
+              prior.directory !== directory);
         conflict ||= started
           ? (item.status !== undefined && item.status !== 'in_progress') ||
             (item.exit_code !== undefined && item.exit_code !== null) ||
@@ -2311,12 +2331,13 @@ const codex: Client = {
               item.aggregated_output !== '')
           : event.type !== 'item.completed' || !complete(item);
       } else if (prior?.item.type === 'command_execution') conflict = true;
-      items.set(item.id, { at: prior?.at ?? at, item, started });
+      items.set(item.id, {
+        at: prior?.at ?? at,
+        item,
+        started,
+        directory: directory ?? prior?.directory
+      });
     }
-    const steps = [...items.values()].map(({ at, item }) => ({
-      at,
-      steps: codexStep(item)
-    }));
     const end = events.findLast((e) =>
       /^turn\.(completed|failed)$/.test(e.type)
     );
@@ -2325,7 +2346,13 @@ const codex: Client = {
     // The stream leaves out every sub-agent — that one was started, and all it did. The
     // session records have them, one file per agent.
     const injected: string[] = [];
-    const ran: Record<string, any>[] = [];
+    type Steps = {
+      at: number;
+      steps: ReturnType<typeof codexStep>;
+      directory?: string;
+    };
+    const children: Steps[] = [];
+    const ran: Steps[] = [];
     const sessions = new Set<string>();
     for (const record of records) {
       const entries = record.map(({ event }) => ({
@@ -2347,7 +2374,7 @@ const codex: Client = {
         sessions.has(owner);
       sessions.add(owner);
       const completed = new Set<string>();
-      const own = [];
+      const own: Steps[] = [];
       for (const { at, payload } of entries) {
         if (payload.type === 'message' && payload.role === 'user')
           for (const part of payload.content ?? [])
@@ -2360,16 +2387,27 @@ const codex: Client = {
         }
         const item = payload.item ?? {};
         const observed = codexStep(item);
-        own.push({ at: payload.started_at_ms ?? at, steps: observed });
+        const directory = commandDirectory(item.cwd);
         const command = item.type === 'CommandExecution';
         if (command)
-          conflict ||= !complete(item) || !nonblank(observed[0]?.input.command);
-        if (item.id === undefined) continue;
-        conflict ||= !nonblank(item.id) || completed.has(item.id);
-        completed.add(item.id);
-        const stream = owner === thread && items.get(item.id);
-        if (!stream || (!command && stream.item.type !== 'command_execution'))
+          conflict ||=
+            !complete(item) ||
+            !nonblank(observed[0]?.input.command) ||
+            (item.cwd !== undefined && directory === undefined);
+        if (item.id !== undefined) {
+          conflict ||= !nonblank(item.id) || completed.has(item.id);
+          completed.add(item.id);
+        }
+        const stream =
+          item.id !== undefined && owner === thread && items.get(item.id);
+        if (!stream || (!command && stream.item.type !== 'command_execution')) {
+          own.push({
+            at: payload.started_at_ms ?? at,
+            steps: observed,
+            directory
+          });
           continue;
+        }
         if (
           !command ||
           stream.item.type !== 'command_execution' ||
@@ -2389,21 +2427,25 @@ const codex: Client = {
               words.length !== item.command.length ||
               words.some((word, at) => word !== item.command[at]))) ||
           fromStream.aggregated_output !== item.aggregated_output ||
-          fromStream.exit_code !== item.exit_code ||
-          // Session records can omit status and provide the exit value alone.
+          (fromStream.exit_code !== undefined &&
+            item.exit_code !== undefined &&
+            fromStream.exit_code !== item.exit_code) ||
+          // Either record can report status or exit alone.
           (fromStream.status !== undefined &&
             item.status !== undefined &&
             fromStream.status !== item.status) ||
           first?.failed !== second?.failed ||
-          (fromStream.cwd !== undefined &&
-            item.cwd !== undefined &&
-            first?.cwd !== second?.cwd);
+          (stream.directory !== undefined &&
+            directory !== undefined &&
+            stream.directory !== directory);
+        // A matching copy contributes its directory to the original observation.
+        stream.directory ??= directory;
       }
       if (owner === thread) {
-        ran.push(...own.flatMap((entry) => entry.steps));
+        ran.push(...own);
         continue;
       }
-      steps.push(
+      children.push(
         {
           at: meta.at,
           steps: [{ type: 'tool_use', name: 'Agent', input: {} }]
@@ -2415,20 +2457,28 @@ const codex: Client = {
           ?.total_token_usage ?? {}
       );
     }
-    const said = steps
-      .toSorted((a, b) => a.at - b.at)
-      .flatMap((entry) => entry.steps);
+    const ordered = [
+      ...[...items.values()].map(({ at, item, directory }) => ({
+        at,
+        steps: codexStep(item),
+        directory
+      })),
+      ...children
+    ].sort((a, b) => a.at - b.at);
+    const said = ordered.flatMap((entry) => entry.steps);
     const files = skillFiles(seen, target, 'codex');
     const shell = shellLoads(
-      [...said, ...ran]
-        .filter((step) => step.name === 'Bash')
-        .map((step) => ({
-          command: step.input.command,
-          cwd: step.cwd,
-          output: step.output,
-          incomplete: step.incomplete,
-          failed: step.failed
-        })),
+      [...ordered, ...ran].flatMap(({ steps, directory }) =>
+        steps
+          .filter((step) => step.name === 'Bash')
+          .map((step) => ({
+            command: step.input.command,
+            cwd: directory ?? step.cwd,
+            output: step.output,
+            incomplete: step.incomplete,
+            failed: step.failed
+          }))
+      ),
       files,
       target?.name
     );
