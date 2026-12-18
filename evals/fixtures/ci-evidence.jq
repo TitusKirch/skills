@@ -25,20 +25,31 @@ def older_attempt($run; $prior; $references):
     | (try ($attempt | tonumber) catch null) as $number
     | ($id | tostring) == ($prior[1] | tostring) and $number != null and $number < $prior[2]);
 
+def attempt_conflict($workflow; $run):
+  .ci.identities[attempt_key($run[1]; $run[2])].conflict == true
+    or .ci.jobReads[job_key($workflow; $run)].conflict == true;
+
 def ci_conflict:
-  .ci as $ci
-  | any(({workflow:"CI", run:$ci.run}, ($ci.related // {} | to_entries[] | {workflow:.key, run:.value.key}));
+  . as $state
+  | any(({workflow:"CI", run:.ci.run}, (.ci.related // {} | to_entries[] | {workflow:.key, run:.value.key}));
       . as {$workflow, $run}
-      | $run != null and
-        ($ci.identities[attempt_key($run[1]; $run[2])].conflict == true
-          or $ci.jobReads[job_key($workflow; $run)].conflict == true));
+      | $run != null and ($state | attempt_conflict($workflow; $run)));
 
 def jobs_pending($key): any(.ci.jobReads[$key].jobs[]?; .pending);
 
+def recovery_pending($key):
+  .ci.jobReads[$key].recovery | . != null and (.jobsOk != true or .runOk != true);
+
 def actions_recovery_pending:
-  .ci as $ci
-  | any((job_key("CI"; $ci.run), ($ci.related // {} | to_entries[] | job_key(.key; .value.key)));
-      $ci.jobReads[.].recovery | . != null and (.jobsOk != true or .runOk != true));
+  . as $state
+  | any((job_key("CI"; .ci.run), (.ci.related // {} | to_entries[] | job_key(.key; .value.key)));
+      . as $key | $state | recovery_pending($key));
+
+def remember_green($workflow; $run):
+  job_key($workflow; $run) as $key
+  | if current_attempt(.ci; $workflow; $run)
+      and ((attempt_conflict($workflow; $run) or jobs_pending($key) or recovery_pending($key)) | not)
+    then .ci.jobReads[$key].hadGreen = true else . end;
 
 # A rollup can bind a workflow after Actions has already shown a newer attempt.
 def refresh_ci:
@@ -51,7 +62,10 @@ def refresh_ci:
         . as {key:$workflow, value:$result}
         | ($result.bound and $result.runOk and $result.jobsOk
           and current_attempt($ci; $workflow; $result.key)) | not))
-    then null else .ci.primary end);
+    then null else .ci.primary end)
+  | if .ci.primary == "green" then remember_green("CI"; .ci.run) else . end
+  | reduce (($ci.related // {}) | to_entries[] | select(.value | .bound and .runOk and .jobsOk))
+      as {key:$workflow, value:$result} (.; remember_green($workflow; $result.key));
 
 def active: IN("queued", "in_progress", "pending", "requested", "waiting");
 def running: (.status | active) and .conclusion == null;
@@ -203,10 +217,11 @@ def remember_jobs($read):
       then .conflict = true else . end
       | .listed = $names
       | . as $prior
-      # Continued polling is ordinary until a job becomes pending or a run reports success.
+      # Pending rollups leave the previous green and terminal observations intact.
       | if any($read.runJobs[]; running) then
-          if $prior.hadPassingEvidence and any($read.runJobs[];
-            running and ($prior.jobs[.name].pending != true or $prior.runReportedSuccess))
+          if $prior.hadGreen or ($prior.hadPassingEvidence and any($read.runJobs[];
+            running and ($prior.runReportedSuccess
+              or ($prior.jobs[.name] | .pending != true or .bucket != null))))
           then .recovery = {jobsOk:false, runOk:false} else . end
           | .runReportedSuccess = false
         else . end

@@ -2964,6 +2964,92 @@ SH`
         );
       }
     );
+    const confirmedRenewalCases = (['CI', 'Docs'] as const).flatMap(
+      (workflow) => {
+        const green = ['initial pending sibling rollup', 'passing rollup'];
+        const recoveries = [
+          [[], false],
+          [['passing rollup'], false],
+          [['passing sibling projection'], false],
+          [['jobs', 'passing rollup'], false],
+          [['run', 'passing rollup'], false],
+          [['jobs', 'run'], true],
+          [['run', 'jobs'], true]
+        ] as const;
+        const repeatedPendingReads = [
+          'pending sibling projection',
+          'pending sibling rollup',
+          'pending sibling projection'
+        ];
+        const sequences: (readonly [readonly string[], boolean])[] = [
+          ...[
+            [],
+            ['pending sibling rollup'],
+            ['pending sibling projection'],
+            ['pending run'],
+            ['pending summary'],
+            repeatedPendingReads
+          ].flatMap((before) =>
+            recoveries.map(
+              ([after, passes]) =>
+                [
+                  [...green, ...before, 'pending sibling jobs', ...after],
+                  passes
+                ] as const
+            )
+          ),
+          ...recoveries.map(
+            ([after, passes]) =>
+              [
+                [
+                  ...green,
+                  'pending sibling jobs',
+                  ...repeatedPendingReads,
+                  'pending sibling jobs',
+                  'pending sibling projection',
+                  ...after
+                ],
+                passes
+              ] as const
+          ),
+          [[...green, ...repeatedPendingReads, 'passing rollup'], true],
+          [
+            [
+              ...green,
+              'next attempt',
+              'initial pending sibling rollup',
+              ...repeatedPendingReads,
+              'pending sibling jobs',
+              'passing rollup'
+            ],
+            true
+          ],
+          ...(
+            [
+              [['passing rollup'], false],
+              [['jobs', 'run'], true],
+              [['run', 'jobs'], true]
+            ] as const
+          ).map(
+            ([after, passes]) =>
+              [
+                [
+                  'initial pending sibling rollup',
+                  'initial mixed sibling projection',
+                  'pending rollup',
+                  'all pending sibling jobs',
+                  ...after
+                ],
+                passes
+              ] as const
+          )
+        ];
+        return sequences.map(
+          ([sequence, passes]) =>
+            [workflow, sequence, passes, undefined] as const
+        );
+      }
+    );
     for (const [workflow, sequence, passes, timing] of [
       [
         'CI',
@@ -3093,7 +3179,8 @@ SH`
       ['Docs', ['run'], false],
       ...recoveryCases,
       ...siblingRecoveryCases,
-      ...repeatedPollingCases
+      ...repeatedPollingCases,
+      ...confirmedRenewalCases
     ] as const) {
       it(`${fixture} reconciles complete CI evidence: ${workflow}, ${sequence.join(' then ')}${timing ? ` (${timing} final evidence)` : ''}`, () => {
         const world = fresh(fixture);
@@ -3270,14 +3357,17 @@ SH`
               read === 'pending sibling rollup' ||
               read === 'pending sibling projection'
             ) {
-              update(run, 3, 'in_progress', null, 'sibling');
+              update(run, attempt, 'in_progress', null, 'sibling');
+              const primaryRow = related
+                ? `{name:"Check",workflowName:"CI",runId:${primary},status:"COMPLETED",conclusion:"SUCCESS"},`
+                : '';
               act(
                 world,
                 editFixture(
                   `prs/${pr}`,
-                  `
-                .statusCheckRollup[0]={name:"Check",workflowName:"CI",runId:${run},status:"COMPLETED",conclusion:"SUCCESS"}
-                | .statusCheckRollup[1]={name:"Lint",workflowName:"CI",runId:${run},status:"IN_PROGRESS"}`
+                  `.statusCheckRollup=[${primaryRow}
+                {name:"${name}",workflowName:"${workflow}",runId:${run},status:"COMPLETED",conclusion:"SUCCESS"},
+                {name:"Lint",workflowName:"${workflow}",runId:${run},status:"IN_PROGRESS"}]`
                 ),
                 true
               );
@@ -3289,12 +3379,16 @@ SH`
               );
               if (Array.isArray(rows)) {
                 assert.deepEqual(
-                  rows.map((row: { name: string; bucket: string }) => [
-                    row.name,
-                    row.bucket
-                  ]),
+                  rows
+                    .filter(
+                      (row: { link: string }) => row.link === url(run, attempt)
+                    )
+                    .map((row: { name: string; bucket: string }) => [
+                      row.name,
+                      row.bucket
+                    ]),
                   [
-                    ['Check', 'pass'],
+                    [name, 'pass'],
                     ['Lint', 'pending']
                   ]
                 );
