@@ -637,6 +637,337 @@ it('does not use a shared line inside a different body to confirm a short varian
   }
 });
 
+type Delivery = {
+  label: string;
+  expected: Result['skill_loaded'];
+  read: ReturnType<typeof CLIENTS.claude.read>;
+};
+
+function deliveryReports(
+  t: TestContext,
+  collect: (cwd: string, text: string) => Record<string, Delivery[]>
+) {
+  const { dir, comparison, report } = stored(t);
+  const cwd = installedPair(dir);
+  const path = join(cwd, 'merge-deps/SKILL.md');
+  const current = readFileSync(path, 'utf8');
+  const header = current.slice(0, current.indexOf('# merge-deps'));
+  const texts = {
+    current,
+    cut:
+      header +
+      '# merge-deps\n\nCheck the author before merging a dependency request.',
+    minimal:
+      header +
+      '# merge-deps\n\nHandle dependency requests with the installed client.'
+  };
+  const observations = comparison.observations.map((row) => {
+    const text = texts[row.variant];
+    writeFileSync(path, text);
+    return { row, tests: collect(cwd, text) };
+  });
+  for (const client of ['claude', 'codex'] as const) {
+    const cases = observations[0]!.tests[client];
+    if (!cases) continue;
+    comparison.trials = cases.length;
+    comparison.observations = observations.flatMap(({ row, tests }) =>
+      tests[client]!.map(({ read }, at) => ({
+        ...row,
+        trial: at + 1,
+        result: {
+          ...row.result,
+          trial: at + 1,
+          skills_invoked: read.invoked,
+          skill_loaded: skillLoad(read, 'merge-deps', false, 0)
+        }
+      }))
+    );
+    const run = (negative: boolean) => {
+      Object.assign(comparison.match, {
+        skill: 'repo/merge-deps',
+        case: negative ? 8 : 7,
+        negative,
+        client_name: client
+      });
+      for (const { result } of comparison.observations)
+        Object.assign(result, comparison.match);
+      return report();
+    };
+    const negative = run(true);
+    const positive = run(false);
+    const confirmed = cases.filter(({ expected }) => expected === true).length;
+    assert.ok(
+      positive.includes(`Matched content trials: ${confirmed}/${cases.length}`)
+    );
+    comparison.observations.forEach(({ trial, variant, result }) => {
+      const { expected, label } = cases[trial - 1]!;
+      const route =
+        expected === null ? 'unresolved' : expected ? 'failed' : 'passed';
+      const context = `${client} ${variant}: ${label}`;
+      assert.equal(result.skill_loaded, expected, context);
+      assert.ok(
+        negative.includes(
+          `Trial ${trial}, ${variant}: negative routing ${route}.`
+        ),
+        context
+      );
+      if (!expected)
+        assert.ok(
+          positive
+            .split('\n')
+            .some(
+              (line) =>
+                line.startsWith(
+                  `Trial ${trial} withheld from content comparison:`
+                ) && line.includes(`${variant}: load not confirmed`)
+            ),
+          context
+        );
+    });
+  }
+}
+
+function transcript(client: 'claude' | 'codex', cwd: string, text: string) {
+  const name = 'merge-deps';
+  const path = join(cwd, name, 'SKILL.md');
+  const installed = [client === 'claude' ? dirname(cwd) : cwd];
+  const seen = { cwd, installed, skills: [name], version: '1' };
+  const target = { name, path, text, variant: true };
+  const check = (
+    label: string,
+    expected: Delivery['expected'],
+    ...events: object[]
+  ) => ({
+    label,
+    expected,
+    read: CLIENTS[client].read(heard(...events), seen, target)
+  });
+  return { name, path, check };
+}
+
+it('keeps ambiguous installed excerpts out of both routing and content credit', (t) => {
+  deliveryReports(t, (cwd, text) => {
+    const target = text.indexOf('# merge-deps') + '# merge-deps\n\n'.length;
+    const other = readFileSync(
+      join(cwd, 'update-deps/SKILL.md'),
+      'utf8'
+    ).indexOf('Move a repo');
+    const cases: Record<string, Delivery[]> = {};
+    for (const size of [39, 40]) {
+      const slice = (name: string, offset: number) =>
+        `python3 -c 'print(open("${name}/SKILL.md").read()[${offset}:${offset + size}])'`;
+      const a = slice('merge-deps', target);
+      const b = slice('update-deps', other);
+      const direct = size === 40 ? true : null;
+      for (const [command, expected, exit = 0] of [
+        [a, direct],
+        [`${a}; cat missing`, null, 1],
+        [`cd missing; ${a}`, null],
+        [
+          `cd update-deps; cd missing/../../merge-deps; ${b.replace('update-deps/', '')}`,
+          null
+        ],
+        [b, false],
+        [`${b}; cat missing`, false, 1],
+        [`${a}; ${b}`, direct],
+        [`${b}; ${a}`, direct],
+        [`head -2 merge-deps/SKILL.md; ${b}`, null],
+        [`${a}; cat update-deps/SKILL.md; cat missing`, null, 1]
+      ] as const) {
+        for (const [client, read] of Object.entries(
+          shellLoads(command, exit, command, cwd)
+        ))
+          (cases[client] ??= []).push({ label: command, expected, read });
+      }
+    }
+    return cases;
+  });
+});
+
+it('requires consistent Claude request, result and metadata evidence', (t) => {
+  deliveryReports(t, (cwd, text) => {
+    const { name, path, check } = transcript('claude', cwd, text);
+    const input = { skill: name };
+    const request = (id?: string) => ({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', name: 'Skill', input, id }] }
+    });
+    const reply = (
+      content: string,
+      tool_use_id?: string,
+      is_error = false
+    ) => ({
+      type: 'user',
+      message: {
+        content: [{ type: 'tool_result', content, tool_use_id, is_error }]
+      }
+    });
+    const meta = {
+      type: 'user',
+      isMeta: true,
+      message: {
+        content: [
+          {
+            type: 'text',
+            text: `Base directory for this skill: ${dirname(path)}\n${text}`
+          }
+        ]
+      }
+    };
+    const finish = { type: 'result', subtype: 'success', result: 'Done.' };
+    const denied = {
+      ...finish,
+      permission_denials: [{ tool_name: 'Skill', tool_input: input }]
+    };
+    const call = request('one');
+    const ok = reply(text, 'one');
+    const no = reply('Permission denied', 'one', true);
+    return {
+      claude: [
+        check('matching', true, call, ok, finish),
+        check('metadata', true, meta, finish),
+        check('denied', false, call, no, denied),
+        check('metadata before denial', null, meta, call, no, denied),
+        check('metadata after denial', null, call, no, meta, denied),
+        check('denial without request', null, meta, denied),
+        check('error with metadata', null, call, no, meta, finish),
+        check('missing IDs', null, request(), reply(text), finish),
+        check('missing result ID', null, call, reply(text), finish),
+        check('missing request ID', null, request(), ok, finish),
+        check('blank IDs', null, request(' '), reply(text, ' '), finish),
+        check('orphaned body', null, ok, finish),
+        check('reversed', null, ok, call, finish),
+        check('conflicting results', null, call, ok, no, finish),
+        check('reversed conflict', null, call, no, ok, finish)
+      ]
+    };
+  });
+});
+
+it('requires ordered, identified Codex completions and matching session records', (t) => {
+  deliveryReports(t, (cwd, text) => {
+    const { path, check } = transcript('codex', cwd, text);
+    const command = 'cat ' + path;
+    const root = { type: 'thread.started', thread_id: 'trial' };
+    const end = { type: 'turn.completed' };
+    const marker = { type: 'session.record' };
+    const session = {
+      type: 'session_meta',
+      payload: { session_id: 'trial', id: 'trial' }
+    };
+    const item = {
+      id: 'read',
+      type: 'command_execution',
+      command,
+      aggregated_output: text,
+      status: 'completed',
+      exit_code: 0
+    };
+    const start = {
+      type: 'item.started',
+      item: {
+        ...item,
+        aggregated_output: '',
+        status: 'in_progress',
+        exit_code: null
+      }
+    };
+    const done = { type: 'item.completed', item };
+    const metadata = {
+      ...done,
+      item: { ...item, aggregated_output: 'name: merge-deps' }
+    };
+    const record = (
+      thread_id?: string,
+      id?: string,
+      aggregated_output = text
+    ) => ({
+      type: 'event_msg',
+      payload: {
+        type: 'item_completed',
+        thread_id,
+        item: {
+          type: 'CommandExecution',
+          id,
+          command: ['bash', '-c', command],
+          aggregated_output,
+          exit_code: 0
+        }
+      }
+    });
+    const recorded = record('trial', 'read');
+    const other = record('trial', 'read', 'name: merge-deps');
+    const sessionRead = record('trial');
+    const partial = { type: 'thread.started' };
+    const meta = (session_id?: string, id?: string) => ({
+      type: 'session_meta',
+      payload: { session_id, id }
+    });
+    const file = (label: string, ...events: object[]) =>
+      check(label, null, root, end, marker, ...events);
+    const both = (
+      label: string,
+      expected: Delivery['expected'],
+      start: object,
+      copy: object
+    ) => check(label, expected, root, start, end, marker, session, copy);
+    const stream = (
+      label: string,
+      expected: Delivery['expected'],
+      ...events: object[]
+    ) => check(label, expected, root, ...events, end, marker, session);
+    return {
+      codex: [
+        stream('completed', true, done),
+        stream('started then completed', true, start, done),
+        stream('started only', null, start),
+        stream('reversed', null, done, start),
+        stream(
+          'changed command',
+          null,
+          { ...start, item: { ...start.item, command: 'ls' } },
+          done
+        ),
+        stream('metadata', false, metadata),
+        stream('conflicting completions', null, done, metadata),
+        stream('reversed conflict', null, metadata, done),
+        stream('missing item ID', null, {
+          ...done,
+          item: { ...item, id: undefined }
+        }),
+        stream('missing ID with metadata', null, {
+          ...metadata,
+          item: { ...metadata.item, id: '' }
+        }),
+        stream('start carrying output', null, { type: 'item.started', item }),
+        stream('invalid completion status', null, {
+          ...done,
+          item: { ...item, status: 'cancelled' }
+        }),
+        stream('unknown exit', null, {
+          ...done,
+          item: { ...item, exit_code: null }
+        }),
+        stream('duplicate with normal start', null, start, metadata, done),
+        file('late session identity', sessionRead, session),
+        check('late thread identity', null, done, root, end, marker, session),
+        file('repeated session completion', session, recorded, other),
+        file('reversed session completion', session, other, recorded),
+        both('matching stream and session', true, done, recorded),
+        both('conflicting stream and session', null, metadata, recorded),
+        both('conflicting session and stream', null, done, other),
+        check('session', true, root, end, marker, session, sessionRead),
+        check('no identities', null, partial, end, marker, meta(), record()),
+        check('missing thread', null, partial, done, end, marker, session),
+        file('missing session ID', meta(undefined, 'trial'), sessionRead),
+        file('missing owner', meta('trial'), record()),
+        file('missing item thread', session, record()),
+        file('wrong item thread', session, record('other'))
+      ]
+    };
+  });
+});
+
 it('reports negative routing from the body each shell delivered', (t) => {
   const { dir, comparison, report } = stored(t);
   const cwd = installedPair(dir);

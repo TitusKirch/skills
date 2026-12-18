@@ -1322,6 +1322,9 @@ const pluginName = () =>
     ) as { name: string }
   ).name;
 
+const nonblank = (id: unknown): id is string =>
+  typeof id === 'string' && id.trim().length > 0;
+
 const claude: Client = {
   name: 'claude',
   title: 'Claude Code',
@@ -1401,38 +1404,34 @@ const claude: Client = {
     )
       ? final.permission_denials
       : null;
-    const requests = target
-      ? said.filter(
-          (part) =>
-            part.type === 'tool_use' &&
-            ['Bash', 'Skill', 'Read'].includes(part.name)
-        )
-      : [];
-    const callsTarget = (request: Record<string, any>) =>
-      request.name === 'Skill' &&
-      String(request.input?.skill ?? '')
+    const callsTarget = (tool: string, input: Record<string, any>) =>
+      tool === 'Skill' &&
+      String(input?.skill ?? '')
         .split(':')
         .at(-1) === target?.name;
-    const allowed = requests.filter(
-      (request) =>
-        !denials?.some((denial) =>
-          denial.tool_use_id
-            ? denial.tool_use_id === request.id
-            : denial.tool_name === request.name &&
-              ['skill', 'file_path', 'command'].some(
-                (key) =>
-                  request.input?.[key] != null &&
-                  denial.tool_input?.[key] === request.input[key]
-              )
-        )
-    );
+    const refused = (request: Record<string, any>) =>
+      denials?.some((denial) =>
+        nonblank(denial.tool_use_id)
+          ? denial.tool_use_id === request.id
+          : denial.tool_name === request.name &&
+            ['skill', 'file_path', 'command'].some(
+              (key) =>
+                request.input?.[key] != null &&
+                denial.tool_input?.[key] === request.input[key]
+            )
+      );
     const files = target ? skillFiles(seen, target, 'claude') : [];
-    const results = new Map<string, Record<string, any> | null | undefined>();
+    const calls = new Map<
+      string,
+      { request: Record<string, any>; result?: Record<string, any> }
+    >();
+    let conflict = false;
     const base = target
       ? `Base directory for this skill: ${dirname(target.path)}\n`
       : '';
     let delivered = false;
     let uncertain = false;
+    let metadata = false;
     const direct = (text: string, requested: boolean) => {
       const evidence = directLoad(
         text,
@@ -1447,62 +1446,64 @@ const claude: Client = {
       if (event.type !== 'assistant' && event.type !== 'user') continue;
       for (const part of event.message?.content ?? []) {
         if (event.type === 'assistant') {
-          if (part.type === 'tool_use')
-            results.set(part.id, results.has(part.id) ? null : undefined);
+          if (part.type !== 'tool_use') continue;
+          if (!nonblank(part.id) || calls.has(part.id)) conflict = true;
+          else calls.set(part.id, { request: part });
           continue;
         }
         if (part.type === 'tool_result') {
-          const id = part.tool_use_id;
-          results.set(
-            id,
-            results.has(id) && results.get(id) === undefined ? part : null
-          );
+          const call = calls.get(part.tool_use_id);
+          if (!call || call.result) conflict = true;
+          else call.result = part;
         }
         if (
           base &&
           event.isMeta === true &&
           part.type === 'text' &&
-          String(part.text).startsWith(base) &&
-          (!requests.some(callsTarget) || allowed.some(callsTarget))
-        )
-          direct(String(part.text).slice(base.length), true);
+          typeof part.text === 'string' &&
+          part.text.startsWith(base)
+        ) {
+          metadata = true;
+          direct(part.text.slice(base.length), true);
+        }
       }
     }
     const bash = [];
-    for (const request of requests) {
-      const result = results.get(request.id);
-      const denied = !allowed.includes(request);
-      if (denied && result === undefined) continue;
-      if (result === null || typeof request.id !== 'string' || !request.id) {
-        uncertain = true;
+    if (
+      metadata &&
+      denials?.some((d) => callsTarget(d.tool_name, d.tool_input))
+    )
+      conflict = true;
+    for (const { request, result } of calls.values()) {
+      if (!target || !['Bash', 'Skill', 'Read'].includes(request.name))
         continue;
-      }
-      const command = String(request.input?.command ?? '');
+      const skill = callsTarget(request.name, request.input);
+      const denied = refused(request) || result?.is_error;
+      if (metadata && denied && skill) conflict = true;
+      if (!result && denied) continue;
       const output = Array.isArray(result?.content)
         ? result.content.map((block) => block.text ?? '').join('\n')
         : String(result?.content ?? '');
-      if (denied || result?.is_error) direct(output, false);
+      if (denied) direct(output, false);
       else if (request.name === 'Bash')
         bash.push({
-          command,
+          command: String(request.input?.command ?? ''),
           cwd: seen.cwd ?? '/',
           output,
           incomplete: !result
         });
-      else {
-        const path = resolve(
-          seen.cwd ?? '/',
-          String(request.input?.file_path ?? '')
-        );
+      else
         direct(
           output,
-          callsTarget(request) ||
-            (request.name === 'Read' && path === target?.path)
+          skill ||
+            (request.name === 'Read' &&
+              resolve(seen.cwd ?? '/', request.input?.file_path ?? '') ===
+                target.path)
         );
-      }
     }
     const shell = shellLoads(bash, files, target?.name);
-    if (target && shell.invoked.has(target.name)) delivered = true;
+    const confirmed =
+      target && !conflict && (delivered || shell.invoked.has(target.name));
     return {
       said,
       text: final ? String(final.result ?? '') : null,
@@ -1512,8 +1513,9 @@ const claude: Client = {
       version: String(init?.claude_code_version ?? ''),
       skills: (init?.skills ?? []) as string[],
       commands: (init?.slash_commands ?? []) as string[],
-      invoked: target && delivered ? [target.name] : [],
-      loadUnconfirmed: !delivered && (uncertain || shell.unconfirmed),
+      invoked: confirmed ? [target.name] : [],
+      loadUnconfirmed:
+        !confirmed && (conflict || uncertain || shell.unconfirmed),
       denials,
       cost_usd: metric(final?.total_cost_usd),
       tokens: {
@@ -1880,6 +1882,13 @@ function instructionEvidence(output: string, files: SkillFile[], command = '') {
     block
   );
   const visible = lines(plain);
+  const fragments = (file: SkillFile) =>
+    visible.filter(
+      (line) =>
+        /\p{L}/u.test(line) &&
+        !file.metadata.includes(line) &&
+        file.body.includes(line)
+    );
   const whole = files.filter(
     ({ main, body }) =>
       main && body.trim() && blocks.some((value) => value.includes(block(body)))
@@ -1901,25 +1910,30 @@ function instructionEvidence(output: string, files: SkillFile[], command = '') {
       return true;
     if (!partial) return false;
     const own = new Set(lines(body));
-    return visible.some(
+    return fragments(file).some(
       (line) =>
-        /\p{L}/u.test(line) &&
-        !file.metadata.includes(line) &&
-        (own.has(line) || (line.length >= 40 && body.includes(line))) &&
+        (own.has(line) || [...line].length >= 40) &&
         !command.includes(line) &&
         (!(mixed || file.variant) || specific(line))
     );
   };
-  // A line behind an unknown prefix can rule out absence, never establish a load.
-  const possible = (file: SkillFile) =>
-    whole.includes(file) ||
-    lines(file.body).some(
-      (line) =>
-        /\p{L}/u.test(line) &&
-        !file.metadata.includes(line) &&
-        text.includes(line) &&
-        !whole.some((other) => other.body.includes(line))
+  // Short excerpts and lines behind unknown prefixes can rule out absence.
+  const possible = (file: SkillFile) => {
+    const unexplained = (line: string) =>
+      !whole.some((other) => other.body.includes(line));
+    return (
+      whole.includes(file) ||
+      output.includes(file.text) ||
+      fragments(file).some(unexplained) ||
+      lines(file.body).some(
+        (line) =>
+          /\p{L}/u.test(line) &&
+          !file.metadata.includes(line) &&
+          text.includes(line) &&
+          unexplained(line)
+      )
     );
+  };
   const identified = () =>
     whole.some((file) =>
       blocks.some((value) => block(file.text).endsWith(value))
@@ -1995,7 +2009,7 @@ function shellLoads(
       }
     }
     external ||= whole.some((file) => !read.has(file));
-    if (own && ((!parsed && whole.length) || (!read.has(own) && possible(own))))
+    if (own && (!parsed || (!read.has(own) && possible(own))))
       unconfirmed = true;
     const partial = !parsed?.some(({ complete }) => complete);
     for (const file of read) {
@@ -2120,16 +2134,36 @@ const codex: Client = {
     const heard = all.slice(0, marks[0]);
     const records = marks.map((mark, at) => all.slice(mark + 1, marks[at + 1]));
     const events = heard.map(({ event }) => event);
-    const thread = events.find((e) => e.type === 'thread.started')?.thread_id;
-    // An item is told when it starts and again when it ends: its place is the first, what it
-    // amounts to the last.
-    const items = new Map<string, { at: number; item: Record<string, any> }>();
-    for (const { at, event } of heard)
-      if (event.item)
-        items.set(event.item.id, {
-          at: items.get(event.item.id)?.at ?? at,
-          item: event.item
-        });
+    const roots = events.filter((e) => e.type === 'thread.started');
+    const thread = roots[0]?.thread_id;
+    let conflict =
+      roots.length !== 1 || roots[0] !== events[0] || !nonblank(thread);
+    const complete = (item: Record<string, any>) =>
+      typeof item.aggregated_output === 'string' &&
+      [undefined, 'completed', 'failed'].includes(item.status) &&
+      (item.exit_code === undefined || Number.isInteger(item.exit_code));
+
+    // Preserve the first position and final tool observation independently of load evidence.
+    const items = new Map<
+      string,
+      { at: number; item: Record<string, any>; started: boolean }
+    >();
+    for (const { at, event } of heard) {
+      const { item } = event;
+      if (!item) continue;
+      const prior = items.get(item.id);
+      const started = event.type === 'item.started';
+      if (item.type === 'command_execution') {
+        conflict ||= !nonblank(item.id) || !nonblank(item.command);
+        if (prior)
+          conflict ||=
+            started || !prior.started || prior.item.command !== item.command;
+        conflict ||= started
+          ? !!item.aggregated_output
+          : event.type !== 'item.completed' || !complete(item);
+      } else if (prior?.item.type === 'command_execution') conflict = true;
+      items.set(item.id, { at: prior?.at ?? at, item, started });
+    }
     const steps = [...items.values()].map(({ at, item }) => ({
       at,
       steps: codexStep(item)
@@ -2143,34 +2177,57 @@ const codex: Client = {
     // session records have them, one file per agent.
     const injected: string[] = [];
     const ran: Record<string, any>[] = [];
-    let recorded = false;
+    const sessions = new Set<string>();
     for (const record of records) {
       const entries = record.map(({ event }) => ({
         at: Date.parse(event.timestamp),
         type: event.type,
         payload: (event.payload ?? {}) as Record<string, any>
       }));
-      const meta = entries.find((e) => e.type === 'session_meta');
-      if (!meta || meta.payload.session_id !== thread) continue;
-      // Called by name, a skill's text is put in front of the model as a message.
-      for (const { payload } of entries)
+      const metadata = entries.filter((e) => e.type === 'session_meta');
+      const meta = metadata[0];
+      if (!meta || meta.payload.session_id !== thread) {
+        conflict = true;
+        continue;
+      }
+      const owner = meta.payload.id;
+      conflict ||=
+        metadata.length !== 1 ||
+        meta !== entries[0] ||
+        !nonblank(owner) ||
+        sessions.has(owner);
+      sessions.add(owner);
+      const completed = new Set<string>();
+      const own = [];
+      for (const { at, payload } of entries) {
         if (payload.type === 'message' && payload.role === 'user')
-          for (const part of payload.content ?? []) {
+          for (const part of payload.content ?? [])
             if (typeof part.text === 'string') injected.push(part.text);
-          }
-      const own = entries
-        .filter(
-          ({ payload }) =>
-            payload.type === 'item_completed' &&
-            payload.thread_id === meta.payload.id
-        )
-        .map(({ at, payload }) => ({
-          at: payload.started_at_ms ?? at,
-          steps: codexStep(payload.item ?? {})
-        }));
-      ran.push(...own.flatMap((entry) => entry.steps));
-      if (meta.payload.id === thread) {
-        recorded = true;
+        if (payload.type !== 'item_completed') continue;
+        if (payload.thread_id !== owner) {
+          // A child can inherit the parent's items.
+          if (payload.thread_id !== thread) conflict = true;
+          continue;
+        }
+        const item = payload.item ?? {};
+        const observed = codexStep(item);
+        own.push({ at: payload.started_at_ms ?? at, steps: observed });
+        if (item.type !== 'CommandExecution') continue;
+        conflict ||= !complete(item) || !nonblank(observed[0]?.input.command);
+        if (item.id === undefined) continue;
+        conflict ||= !nonblank(item.id) || completed.has(item.id);
+        completed.add(item.id);
+        const stream = owner === thread && items.get(item.id);
+        if (stream) {
+          const first = codexStep(stream.item)[0];
+          conflict ||=
+            first?.input?.command !== observed[0]?.input.command ||
+            first?.output !== observed[0]?.output ||
+            first?.failed !== observed[0]?.failed;
+        }
+      }
+      if (owner === thread) {
+        ran.push(...own.flatMap((entry) => entry.steps));
         continue;
       }
       steps.push(
@@ -2210,6 +2267,11 @@ const codex: Client = {
       const evidence = directLoad(message, files, name, target?.name);
       if (evidence.confirmed) invoked.add(name);
       unconfirmed ||= evidence.unconfirmed;
+    }
+    const recorded = sessions.has(thread);
+    if (conflict || !recorded) {
+      invoked.clear();
+      unconfirmed = true;
     }
 
     /** Over every agent — not known as soon as one of them did not report it. */
