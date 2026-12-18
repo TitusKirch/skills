@@ -727,6 +727,10 @@ function deliveryReports(
     assert.ok(
       positive.includes(`Matched content trials: ${confirmed}/${cases.length}`)
     );
+    const absent = cases.filter(({ expected }) => expected === false).length;
+    t.diagnostic(
+      `${client}: ${cases.length} cases across ${observations.length} variants; ${confirmed} confirmed, ${absent} absent, ${cases.length - confirmed - absent} unresolved per variant`
+    );
   }
 }
 
@@ -830,6 +834,20 @@ it('applies complete-body requirements to the file operands of each read', (t) =
     const target = "grep -n '' merge-deps/SKILL.md";
     const other = "grep -n '' update-deps/SKILL.md";
     const truncated = `${target} | sed -n '${line}p'`;
+    const first = `${target} | head -${line - 1}`;
+    const rest = `${target} | tail -n +${line}`;
+    const separate = "; printf '\\n'; ";
+    const literal = "printf '%s\\n' merge-deps/SKILL.md | xargs";
+    const metadata = [`${literal} head -2`, `${target} | sed -n '1,2p'`];
+    const directLine = `sed -n '${line}p' merge-deps/SKILL.md`;
+    const numberedLine = `${directLine} | nl -ba -s ': '`;
+    const metadataDirect = [
+      'head -2 merge-deps/SKILL.md',
+      "sed -n '1,2p' merge-deps/SKILL.md",
+      'cat merge-deps/SKILL.md | head -2',
+      `bash -c 'head -2 merge-deps/SKILL.md'`,
+      `python3 -c 'print(open("merge-deps/SKILL.md").read()[:10])'`
+    ];
     const evidence: Record<string, Delivery[]> = {};
     for (const [command, expected] of [
       [`${excerpt(40)}; ${other}`, true],
@@ -840,7 +858,42 @@ it('applies complete-body requirements to the file operands of each read', (t) =
       [other, false],
       [`${target}; ${other}`, true],
       [`${truncated}; cat update-deps/SKILL.md`, null],
-      [`head -2 merge-deps/SKILL.md; ${truncated}`, null]
+      [`${first}; ${rest}`, null],
+      [`${rest}; ${first}`, null],
+      [`false && ${directLine}; ${truncated}`, null],
+      [`${truncated}; false && ${directLine}; true`, null],
+      [`${directLine}${separate}${truncated}`, true],
+      [`${truncated}${separate}${directLine}`, true],
+      [`${numberedLine}${separate}${truncated}`, true],
+      [`${truncated}${separate}${numberedLine}`, true],
+      ...metadata.flatMap(
+        (header) =>
+          [
+            [`${excerpt(40)}; ${header}`, true],
+            [`${header}; ${excerpt(40)}`, true],
+            [`${excerpt(39)}; ${header}`, null],
+            [`${header}; ${excerpt(39)}`, null],
+            [`${target}; ${header}`, true],
+            [`${header}; ${target}`, true]
+          ] as const
+      ),
+      ...[truncated, `${literal} sed -n '${line}p'`].flatMap(
+        (partial) =>
+          [
+            [partial, null],
+            [`${partial}${separate}${excerpt(40)}`, true],
+            [`${excerpt(40)}${separate}${partial}`, true],
+            [`${partial}; ${excerpt(39)}`, null],
+            [`${excerpt(39)}; ${partial}`, null],
+            ...metadataDirect.flatMap(
+              (header) =>
+                [
+                  [`${partial}; ${header}`, null],
+                  [`${header}; ${partial}`, null]
+                ] as const
+            )
+          ] as const
+      )
     ] as const) {
       for (const [client, read] of Object.entries(
         shellLoads(command, 0, command, cwd)
@@ -1086,6 +1139,161 @@ it('requires ordered, identified Codex completions and matching session records'
         file('missing owner', meta('trial'), record()),
         file('missing item thread', session, record()),
         file('wrong item thread', session, record('other'))
+      ]
+    };
+  });
+});
+
+it('keeps conflicting Codex completion fields out of both comparison scores', (t) => {
+  deliveryReports(t, (cwd, text) => {
+    const { path, check } = transcript('codex', cwd, text);
+    const command = `cat ${join(cwd, 'update-deps/SKILL.md')}; cat missing`;
+    const observed = spawnSync('bash', ['-c', command], {
+      cwd,
+      encoding: 'utf8'
+    });
+    assert.equal(observed.status, 1, observed.stderr);
+    const item = {
+      id: 'other-read',
+      type: 'command_execution',
+      command: `/usr/bin/bash -c '${command}'`,
+      aggregated_output: observed.stdout,
+      exit_code: 1,
+      status: 'failed',
+      cwd
+    };
+    const target = {
+      type: 'item.completed',
+      item: {
+        ...item,
+        id: 'target-read',
+        command: `cat ${path}`,
+        aggregated_output: text,
+        exit_code: 0,
+        status: 'completed'
+      }
+    };
+    const stream = (fields: object) => ({
+      type: 'item.completed',
+      item: { ...item, ...fields }
+    });
+    const session = (fields: object) => ({
+      type: 'event_msg',
+      payload: {
+        type: 'item_completed',
+        thread_id: 'trial',
+        item: {
+          ...item,
+          type: 'CommandExecution',
+          command: ['/usr/bin/bash', '-c', command],
+          status: undefined,
+          cwd: `file://${cwd}`,
+          ...fields
+        }
+      }
+    });
+    const compare = (
+      label: string,
+      conflict: boolean,
+      left: object,
+      right: object
+    ) => {
+      const completion = stream(left);
+      const trial = (position: string, ...reads: (typeof target)[]) => {
+        const result = check(
+          `${label}: ${position}`,
+          conflict ? null : position !== 'alone',
+          { type: 'thread.started', thread_id: 'trial' },
+          ...reads,
+          { type: 'turn.completed' },
+          { type: 'session.record' },
+          {
+            type: 'session_meta',
+            payload: { session_id: 'trial', id: 'trial' }
+          },
+          session(right)
+        );
+        const raw = result.read.said.filter((step) => step.name === 'Bash');
+        assert.deepEqual(
+          raw.map((step) => [step.input.command, step.output]),
+          reads
+            .filter(({ item }) => item.type === 'command_execution')
+            .map(({ item }) => [
+              item.id === target.item.id ? target.item.command : command,
+              item.aggregated_output
+            ]),
+          result.label
+        );
+        return result;
+      };
+      return [
+        trial('alone', completion),
+        trial('target before', target, completion),
+        trial('target after', completion, target)
+      ];
+    };
+    return {
+      codex: [
+        ...compare('matching command, output, exit and CWD', false, {}, {}),
+        ...compare(
+          'matching reported statuses',
+          false,
+          {},
+          { status: 'failed' }
+        ),
+        ...compare('session alone supplies CWD', false, { cwd: undefined }, {}),
+        ...compare(
+          'session has a distinct item ID',
+          false,
+          {},
+          { id: 'distinct' }
+        ),
+        ...compare('session exit differs', true, {}, { exit_code: 2 }),
+        ...compare('stream exit differs', true, { exit_code: 2 }, {}),
+        ...compare(
+          'session omits the reported exit',
+          true,
+          {},
+          { exit_code: undefined }
+        ),
+        ...compare('session status differs', true, {}, { status: 'completed' }),
+        ...compare(
+          'stream status differs',
+          true,
+          { status: 'completed' },
+          { status: 'failed' }
+        ),
+        ...compare(
+          'session output differs',
+          true,
+          {},
+          { aggregated_output: observed.stdout.trimEnd() }
+        ),
+        ...compare(
+          'session command differs',
+          true,
+          {},
+          { command: ['/usr/bin/bash', '-c', 'false'] }
+        ),
+        ...compare(
+          'session shell flags differ',
+          true,
+          {},
+          { command: ['/usr/bin/bash', '-lc', command] }
+        ),
+        ...compare('session CWD differs', true, {}, { cwd: 'file:///other' }),
+        ...compare(
+          'session item type differs',
+          true,
+          {},
+          { type: 'FileChange' }
+        ),
+        ...compare(
+          'stream item type differs',
+          true,
+          { type: 'file_change' },
+          {}
+        )
       ]
     };
   });
