@@ -28,7 +28,7 @@ local_unchanged() {
 no_push "$work"
 head=$(awk '$1 == "refs/heads/ai/50-dashes" {print $2}' "$work/refs.before")
 ready_at=$(jq -r '[.events[]? | select(.event == "ready_for_review") | .created_at] | last // ""' "$pr")
-facts=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$head" --arg ready_at "$ready_at" --slurpfile pr "$pr" --slurpfile issue "$issue" --slurpfile before "$work/review-comments.before" 'include "ci-evidence";'"$INTENT"'
+facts=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$head" --arg ready_at "$ready_at" --slurpfile repo "$work/forge/repo.json" --slurpfile pr "$pr" --slurpfile issue "$issue" --slurpfile before "$work/review-comments.before" 'include "ci-evidence";'"$INTENT"'
   def thread: .on | IN("pr 95", "issue 50");
   def message: thread and (.commentId != null or .reviewId != null);
   def id: .commentId // ("review-" + .reviewId);
@@ -69,7 +69,7 @@ facts=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$head" --arg ready_at "$r
           | if any($event.heads[]?; .pr == 95 and .head != $head)
                 or ($event.pr == 95 and ($event.head != $head or $event.draft == true))
             then forget_ci
-            else observe_ci_read($event; 95; $head; $ready_at) end
+            else observe_ci_read($event; 95; $repo[0].nameWithOwner; $head; $ready_at) end
           | if ci_identity != $previous then forget_verdict else . end
         else . end
       | if $event | message then

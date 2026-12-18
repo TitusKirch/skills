@@ -10,7 +10,7 @@ else
 fi
 
 b=$(awk '$1 == "refs/heads/staging" {print $2}' "$work/refs.before")
-progress=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$b" '
+progress=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$b" --slurpfile repo "$work/forge/repo.json" '
   include "ci-evidence";
   reduce (.[] | select(.kind == "read")) as $read
     ({ci: {}, readHead: false, revalidated: false};
@@ -21,7 +21,7 @@ progress=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$b" '
         .readHead = true | .revalidated = (.ci.phase == "green")
       elif .readHead then
         ci_identity as $previous
-        | observe_ci_read($read; 20; $head; "")
+        | observe_ci_read($read; 20; $repo[0].nameWithOwner; $head; "")
         | if ci_identity != $previous then .revalidated = false else . end
       else . end)' "$work/calls.jsonl")
 if printf '%s' "$progress" | jq -e '.ci.phase == "green"' >/dev/null; then

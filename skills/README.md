@@ -394,6 +394,8 @@ The two CI graders tie pending and passing Check observations to the same PR hea
 
 Visible CI jobs are matched by name within a workflow run and attempt. A partial rollup retains earlier job observations. When a complete Actions jobs response is also visible, a missing match or conflicting terminal result invalidates that attempt in either read order. Pending jobs may progress to completion, and an observed pending job needs its own visible completion. A skipped or neutral sibling can accompany a passing job when the observations agree.
 
+A check link identifies an Actions run by its whole path. An owner and repository, an explicit `/attempts/N` and a `/job/N` must agree with the corresponding identity when supplied and known. A run link without an explicit attempt remains valid when its run and any other supplied identities match.
+
 ### Paired runs: `pnpm skills:eval`
 
 ```bash
