@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { it, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { blindReport, exportBlind } from '../scripts/eval-blind.ts';
 import {
   VARIANTS,
   type Comparison,
@@ -412,6 +413,123 @@ it('withholds packets with known clues in the prompt or visible response', (t) =
   assert.match(summary, /response.*synthetic-engine/);
 });
 
+it('withholds a declared Greek clue after uppercase expansion', (t) => {
+  const { dir, comparison, save, report, cli } = stored(t);
+  const term = 'Μαΐου cohort';
+  comparison.blindTerms = [term];
+  comparison.observations[0]!.result.result = 'ΜΑΙ\u0308\u0301ΟΥ COHORT';
+  save();
+  const out = join(dir, 'packets');
+  const exported = cli('blind', dir, '--out', out);
+  assert.equal(exported.status, 0, exported.stderr);
+  assert.deepEqual(readdirSync(out), []);
+  assert.ok(report().includes(`response 1 contains ${JSON.stringify(term)}`));
+});
+
+function showPacketText(
+  comparison: SavedComparison,
+  field: string,
+  text: string
+) {
+  switch (field) {
+    case 'prompt':
+      comparison.match.prompt = text;
+      for (const { result } of comparison.observations) result.prompt = text;
+      break;
+    case 'rubric':
+      comparison.rubric = text;
+      break;
+    default:
+      comparison.observations[Number(field.at(-1)) - 1]!.result.result = text;
+  }
+}
+
+it('matches Unicode case expansions canonically in both directions', async (t) => {
+  const equivalents = [
+    ['Μαΐου cohort', 'ΜΑΙ\u0308\u0301ΟΥ COHORT'],
+    ['αΰπνια cohort', 'ΑΥ\u0308\u0301ΠΝΙΑ COHORT'],
+    ['Straße cohort', 'STRASSE COHORT'],
+    ['Straẞe cohort', 'STRASSE COHORT'],
+    ['PİLOT ①', 'Pi\u0307LoT 1'],
+    ['İstanbul cohort', 'I\u0307STANBUL COHORT']
+  ] as const;
+  const distinct = [
+    ['Μαΐου cohort', 'ΜΑΙΟΥ COHORT'],
+    ['Μαΐου cohort', 'ΜΑΪΟΥ COHORT'],
+    ['Μαιου cohort', 'ΜΑΙ\u0308\u0301ΟΥ COHORT'],
+    ['Straße cohort', 'STRASE COHORT'],
+    ['café cohort', 'CAFE COHORT'],
+    ['cafe cohort', 'CAFÉ COHORT'],
+    ['PİLOT ①', 'PILOT 1'],
+    ['PILOT 1', 'Pi\u0307LoT 1'],
+    ['cohort i', 'cohort ı'],
+    ['cohort ı', 'COHORT I'],
+    ['pilot topic', '\u0301pilot topic'],
+    ['pilot topic', 'pilot topic\u0301']
+  ] as const;
+  const forms = ['NFC', 'NFD', 'NFKC', 'NFKD'] as const;
+  const cases = [
+    ...forms.flatMap((form) =>
+      equivalents.flatMap(([term, visible]) => [
+        [term, visible.normalize(form), true] as const,
+        [visible.normalize(form), term, true] as const
+      ])
+    ),
+    ...distinct.map(([term, visible]) => [term, visible, false] as const)
+  ];
+  for (const field of [
+    'prompt',
+    'rubric',
+    'response 1',
+    'response 2',
+    'response 3',
+    'export directory'
+  ]) {
+    await t.test(field, (sub) => {
+      for (const [term, visible, excluded] of cases) {
+        const { comparison, dir } = stored(sub);
+        comparison.blindTerms = [term];
+        const directory = field === 'export directory';
+        const text = `Consider ${visible}.`;
+        if (!directory) showPacketText(comparison, field, text);
+        const out = join(dir, directory ? visible : 'packets');
+        const context = JSON.stringify({ term, visible });
+        if (directory && excluded) {
+          assert.throws(
+            () => exportBlind(dir, comparison, out),
+            /neutral packet directory/,
+            context
+          );
+          assert.deepEqual(readdirSync(dir), [], context);
+          continue;
+        }
+        exportBlind(dir, comparison, out);
+        const files = readdirSync(out);
+        assert.equal(files.length, excluded ? 0 : 3, context);
+        const summary = blindReport(dir, comparison);
+        if (excluded) {
+          assert.ok(
+            summary.includes(`${field} contains ${JSON.stringify(term)}`),
+            context
+          );
+        } else {
+          assert.doesNotMatch(summary, /excluded before export/, context);
+          for (const file of files) {
+            assert.match(file, /^[a-f0-9-]{36}\.json$/, context);
+            if (!directory)
+              assert.ok(
+                readFileSync(join(out, file), 'utf8').includes(
+                  JSON.stringify(text)
+                ),
+                context
+              );
+          }
+        }
+      }
+    });
+  }
+});
+
 it('checks declared Unicode clues in every visible packet text field', async (t) => {
   const fields = ['prompt', 'rubric', 'response 1', 'response 2', 'response 3'];
   const clues = [
@@ -440,20 +558,7 @@ it('checks declared Unicode clues in every visible packet text field', async (t)
             const { dir, comparison, save, report, cli } = stored(sub);
             comparison.blindTerms = [term];
             const text = `Consider ${visible}.`;
-            switch (field) {
-              case 'prompt':
-                comparison.match.prompt = text;
-                for (const { result } of comparison.observations)
-                  result.prompt = text;
-                break;
-              case 'rubric':
-                comparison.rubric = text;
-                break;
-              default:
-                comparison.observations[
-                  Number(field.at(-1)) - 1
-                ]!.result.result = text;
-            }
+            showPacketText(comparison, field, text);
             save();
             const out = join(dir, 'packets');
             const exported = cli('blind', dir, '--out', out);
@@ -503,6 +608,8 @@ it('checks declared Unicode clues in the export directory and packet filenames',
     ['ｊｓｏｎ', 'packets', /Generated packet filename contains a clue/],
     ['json', 'packets', /Generated packet filename contains a clue/],
     ['JSON', 'packets', /Generated packet filename contains a clue/],
+    ['𝗝𝗦𝗢𝗡', 'packets', /Generated packet filename contains a clue/],
+    ['jso\u0301n', 'packets', null],
     ['ｔｘｔ', 'packets', null]
   ] as const;
   for (const [term, basename, rejection] of cases) {

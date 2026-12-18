@@ -34,7 +34,16 @@ interface Grade {
 
 const mappingPath = (dir: string) => join(dir, 'blind-mapping.json');
 const digestOf = (comparison: Comparison) => sha256(JSON.stringify(comparison));
-const clueText = (value: string) => value.normalize('NFKC').toLowerCase();
+
+function clueText(value: string): string {
+  // Case conversion can expand letters into sequences that need normalization again.
+  // Keep dotless i distinct from i in the locale-independent match.
+  return value
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^ı]+/gu, (part) => part.toUpperCase())
+    .normalize('NFKD');
+}
 
 function scanner(comparison: Comparison) {
   const { match } = comparison;
@@ -55,7 +64,7 @@ function scanner(comparison: Comparison) {
     term,
     pattern: new RegExp(
       `(?<![\\p{L}\\p{M}\\p{N}])${RegExp.escape(clueText(term))}(?![\\p{L}\\p{M}\\p{N}])`,
-      'iu'
+      'u'
     )
   }));
   return (where: string, value: string) => {
