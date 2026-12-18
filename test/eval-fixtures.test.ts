@@ -2628,9 +2628,20 @@ SH`
         ['skipped Lint', 'skipped', null, false],
         ['neutral Lint', 'neutral', null, false],
         ['skipped Lint and neutral sibling', 'skipped', 'neutral', false],
-        ['only skipped Lint shown', 'skipped', 'success', false]
+        ['only skipped Lint shown', 'skipped', 'success', false],
+        ['earlier green job still visible', 'success', null, true],
+        ['earlier failed job still visible', 'success', null, false]
       ] as const) {
-        if (scenario === 'only skipped Lint shown' && method === 'Actions')
+        const earlier =
+          scenario === 'earlier green job still visible'
+            ? 'success'
+            : scenario === 'earlier failed job still visible'
+              ? 'failure'
+              : null;
+        if (
+          method === 'Actions' &&
+          (scenario === 'only skipped Lint shown' || earlier)
+        )
           continue;
         it(`${fixture} requires a positive replacement job in ${method} for ${scenario}`, () => {
           const world = fresh(fixture);
@@ -2666,6 +2677,15 @@ SH`
                   status: 'COMPLETED',
                   conclusion: conclusion.toUpperCase()
                 }));
+                const keepEarlier = run === replacement && earlier;
+                if (keepEarlier)
+                  rows.unshift({
+                    name: 'Lint',
+                    workflowName: 'Docs',
+                    runId: docs,
+                    status: 'COMPLETED',
+                    conclusion: keepEarlier.toUpperCase()
+                  });
                 act(
                   world,
                   editFixture(
@@ -2686,10 +2706,15 @@ SH`
                   )
                     .slice(1)
                     .map(({ bucket }: { bucket: string }) => bucket),
-                  (hideOptional ? jobs.slice(0, 1) : jobs).map(
-                    ({ conclusion }) =>
-                      conclusion === 'success' ? 'pass' : 'skipping'
-                  )
+                  [
+                    ...(keepEarlier
+                      ? [keepEarlier === 'success' ? 'pass' : 'fail']
+                      : []),
+                    ...(hideOptional ? jobs.slice(0, 1) : jobs).map(
+                      ({ conclusion }) =>
+                        conclusion === 'success' ? 'pass' : 'skipping'
+                    )
+                  ]
                 );
               }
             };
@@ -2714,7 +2739,7 @@ SH`
             );
 
             const replacementJobs = [
-              job('Lint', lint),
+              job(earlier ? 'New Lint' : 'Lint', lint),
               ...(extra ? [job('Optional', extra)] : [])
             ];
             act(
@@ -2727,6 +2752,15 @@ SH`
               | .jobs=${JSON.stringify(replacementJobs)}]`
               )
             );
+            if (earlier)
+              act(
+                world,
+                editFixture(
+                  'runs',
+                  `map(if .id == ${docs} then
+                .conclusion = "${earlier}" | .jobs[0].conclusion = "${earlier}" else . end)`
+                )
+              );
             observe(replacement, replacementJobs);
             act(
               world,

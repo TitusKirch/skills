@@ -14,8 +14,8 @@ def check_jobs: [.[]? | select(.name == "Check")];
 def jobs_agree($phase):
   all(.[]; (.status == "completed" and (.conclusion | IN("success", "skipped", "neutral")))
     or ($phase == "pending" and running));
-def positive_jobs:
-  jobs_agree("green") and any(.[]; successful);
+def complete_jobs: length > 0 and jobs_agree("green");
+def positive_jobs: complete_jobs and any(.[]; successful);
 def job_agrees($phase):
   (check_jobs | length == 1 and (.[0] | successful or ($phase == "pending" and running)))
   and jobs_agree($phase);
@@ -78,14 +78,17 @@ def observe_related_checks($rows; $primary; $trackNew; $head; $since):
     | if $candidates != [] and ($prior != null or ($trackNew and any($candidates[]; on_head($head; $since)))) then
         ($candidates | map(run_key) | max) as $latest
         | [$candidates[] | select(run_key == $latest)] as $current
+        | [$candidates[] | select(on_head($head; $since) or .runId == $prior[1]
+            or run_key == $latest)] as $relevant
         | all($current[]; rollup_identity($head; $since)) as $bound
         | record_related($workflow; {
           key: $latest, bound: $bound,
-          runOk: ($bound and all($current[]; .runResult | successful)),
+          runOk: ($bound and all($relevant[];
+            rollup_identity($head; $since) and (.runResult | successful))),
           jobsOk: ($bound and any($current[]; . as $row | .bucket == "pass" and
               any(.runJobs[]?; .name == $row.name and successful))
-            and all($current[];
-              (.bucket | IN("pass", "skipping")) and (.runJobs | positive_jobs)))
+            and all($relevant[];
+              (.bucket | IN("pass", "skipping")) and (.runJobs | complete_jobs)))
         })
       else . end)
   | reduce $rows[] as $row (.;
