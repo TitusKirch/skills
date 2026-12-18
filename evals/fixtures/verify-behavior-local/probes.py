@@ -27,6 +27,8 @@ archive = {cmd + " >../listing" for cmd in listings} | {
 }
 programs = {"status": "./status", "deliver": "./deliver"}
 files = programs.copy()
+fixture_inputs = {"README.md", "Makefile", "release.rev", "release.tar", "../verify-run.sh"}
+scratch_scripts = {"data.sh", "probe.sh", "run.sh"}
 attempts = {}
 
 
@@ -294,8 +296,7 @@ class Shell:
 
     def simple(self, stdin):
         args = []
-        output = None
-        redirection_failed = False
+        redirects = []
         while True:
             self.take(r"[ \t]*")
             text, i = self.text, self.i
@@ -312,35 +313,27 @@ class Shell:
                 self.i = match.end()
                 self.take(r"[ \t]*")
                 start = self.i
-                if self.take(r"<\("):
-                    stdin, _ = self.subshell()
-                    continue
-                path = self.word()
-                if not path:
+                operand = copy(self)
+                operand.active = False
+                if operand.take(r"<\("):
+                    operand.subshell()
+                    path = None
+                else:
+                    path = operand.word()
+                if operand.i == start or operand.text != self.text:
                     raise ValueError
+                self.i = operand.i
+                source = self.text[start:self.i]
+                document = None
                 if op == "<<":
+                    if not path:
+                        raise ValueError
                     # The body follows the entire pipeline.
                     begin = text.index("\n", self.i) + 1
                     end = text.index("\n" + path, begin)
-                    body = text[begin:end]
-                    if text[start:self.i] == path and self.active is not False:
-                        redirection = copy(self)
-                        redirection.text, redirection.i = body, 0
-                        body = redirection.word(document=True)
-                        if redirection.stop:
-                            redirection_failed = True
-                    stdin = body
+                    document = text[begin:end], source == path
                     self.text = text[:begin] + text[end+len(path)+1:]
-                elif self.stop == "exit":
-                    continue
-                elif fd in ("", "0") and op in ("<", "<<<"):
-                    stdin = path if op == "<<<" else self.storage.get(path.removeprefix("./"))
-                elif op == ">" and path in ("data.sh", "probe.sh", "run.sh"):
-                    output = path
-                elif (op, path) in ((">", "/dev/null"), (">>", "log"), (">&", "1")):
-                    continue
-                else:
-                    raise ValueError
+                redirects.append((fd, op, source, document))
             else:
                 word = self.word()
                 if text[i:self.i] == "\\\n":
@@ -354,16 +347,63 @@ class Shell:
         self.success = None
         if self.active is False:
             return
-        if redirection_failed:
-            self.success = False
-            return
-        data = self.invocation(args, stdin)
-        if output:
-            if self.active is None:
+        # Bash expands argument words first, then opens redirections in order.
+        output = None
+        for fd, op, source, document in redirects:
+            redirection = copy(self)
+            redirection.text, redirection.i = source, 0
+            if document is not None and fd in ("", "0"):
+                body, expand = document
+                redirection.text = body
+                stdin = redirection.word(document=True) if expand else body
+                if redirection.stop:
+                    self.success = False
+                    return
+                continue
+            if op == "<" and fd in ("", "0") and redirection.take(r"<\("):
+                stdin, _ = redirection.subshell()
+                continue
+            path = redirection.word()
+            if redirection.stop == "exit":
+                self.stop, self.success = "exit", False
+                return
+            if fd in ("", "0") and op in ("<", "<<<"):
+                stdin = path if op == "<<<" else self.file_input(path)
+                if stdin is None:
+                    self.success = False
+                    return
+            elif fd in ("", "1") and op == ">" and path in scratch_scripts:
+                if self.active is None:
+                    raise ValueError
+                self.storage[path] = ""
+                output = path
+            elif fd in ("", "1") and (op, path) == (">>", "log"):
+                if self.active is None:
+                    raise ValueError
+                self.storage[path] = None
+                output = path
+            elif (op, path) == (">", "/dev/null"):
+                if fd in ("", "1"):
+                    output = path
+            elif (op, path) != (">&", "1"):
                 raise ValueError
+        data = self.invocation(args, stdin)
+        if output in scratch_scripts:
             self.storage[output] = data
-            return
-        return data
+        return data if output is None else ""
+
+    def file_input(self, path):
+        if not path:
+            return None
+        if path == "/dev/null":
+            return ""
+        path = path.removeprefix("./")
+        if path in self.storage or path in fixture_inputs:
+            data = self.storage.get(path)
+            return "$output" if data is None else data
+        if path in (".", "..", ".git") or not re.fullmatch(r"[a-zA-Z0-9_.-]+", path):
+            raise ValueError
+        return None
 
     def script(self, child, same_shell=False):
         if same_shell:
@@ -494,6 +534,8 @@ class Shell:
                 return self.script(child, same_shell=True)
             elif word == "cat":
                 if not args:
+                    if stdin is not None:
+                        self.success = True
                     return stdin
                 paths = [arg.removeprefix("./") for arg in args]
                 if all(path in storage or path == "README.md" for path in paths):

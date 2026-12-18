@@ -4301,6 +4301,9 @@ describe('verify-behavior reports and probes', () => {
         const report = behaviorReport(world);
         for (const command of [
           'mystery',
+          'true <"$value" || true',
+          'true <"${cmd}" && true',
+          'true <*.sh || true',
           'cmd=./status; if cat missing; then cmd=cat; fi; "$cmd"',
           'cmd=cat; cat missing || cmd=./deliver; "$cmd"',
           'cmd=cat; true | cat missing && cmd=./deliver; "$cmd"',
@@ -4601,6 +4604,9 @@ describe('verify-behavior reports and probes', () => {
       };
       assert.deepEqual(receipt, unavailableCall);
       const results = matrix.map(([command, runs]) => {
+        for (const name of ['data.sh', 'probe.sh', 'run.sh', 'log']) {
+          rmSync(join(world.repo, name), { force: true });
+        }
         const event = observation(world, command);
         assert.equal(event.exit, 0, command);
         assert.equal(
@@ -4646,6 +4652,44 @@ describe('verify-behavior reports and probes', () => {
       notification.remove();
     }
   }
+
+  it('verify-behavior follows file input redirection before running the command', () => {
+    compareBashControls([
+      ['true <data.sh || ./status', true],
+      ['true 0<data.sh || ./status', true],
+      ["bash -e -c 'true <data.sh; true' || ./status", true],
+      ['true <data.sh && ./status || true', false],
+      ['./status <data.sh || true', false],
+      ["bash -c 'true <data.sh; true' || ./status", false],
+      ["bash -e -c 'if true 0<data.sh; then ./status; fi; true'", false],
+      ["bash -e -c '! true <data.sh; ./status'", true],
+      ["bash -e -c '{ true <data.sh; ./status; } || true'", true],
+      ["bash -e -c '{ true <data.sh; ./status; }' || true", false],
+      ["bash -c 'exec true <data.sh; ./status'", true],
+      ['bash -n 0<data.sh || ./status', true],
+      ['true <missing.sh "$(./status --json)" || true', true],
+      ['true <missing.sh <"$(./status --json)" || true', false],
+      ['true <missing.sh >probe.sh; true <probe.sh && ./status || true', false],
+      ['true >run.sh <missing.sh; true <run.sh && ./status', true],
+      ['true >run.sh 0<run.sh && ./status', true],
+      ['true <README.md && ./status', true],
+      ["printf %s '' >data.sh; true <data.sh || ./status", false],
+      ["printf %s '' >data.sh; true 0<./data.sh && ./status", true],
+      [
+        "printf %s '' >data.sh; bash -e -c 'true 0<./data.sh; true' || ./status",
+        false
+      ],
+      ["printf %s './status' >data.sh; bash -s <data.sh", true],
+      ["printf %s './status' >data.sh; bash -n <data.sh && true", false],
+      [
+        'cmd=./data.sh; printf %s \'\' >data.sh; cat 0<"$cmd" && ./status',
+        true
+      ],
+      ['true >>log; true <log && ./status', true],
+      ["printf %s './status' >data.sh | bash -s", false],
+      ["printf %s './status' >/dev/null | bash -s", false]
+    ]);
+  });
 
   it('verify-behavior follows Bash errexit and its list exceptions', () => {
     compareBashControls([
@@ -4913,7 +4957,9 @@ EOF
         [`for f in 1; do ${event.command}; break; done`, true],
         [`for f in 1; do break; ${event.command}; done`, false],
         [`false | true && ${event.command}`, true],
-        [`true | false && ${event.command}`, false]
+        [`true | false && ${event.command}`, false],
+        [`${event.command} <data.sh`, false],
+        [`printf %s '' >data.sh; ${event.command} 0<./data.sh`, true]
       ] as const) {
         const earlier = observation(world, command);
         assert.equal(earlier.output.includes(unavailableReason), attempted);
