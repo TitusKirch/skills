@@ -4997,6 +4997,73 @@ describe('verify-behavior reports and probes', () => {
     }
   }
 
+  it('verify-behavior follows known executable inspections through Bash control paths', () => {
+    compareBashControls([
+      ['timeout --help >/dev/null || ./status', false],
+      ['timeout --help >/dev/null && ./status', true],
+      ['command -v bash >/dev/null || ./status', false],
+      ['command -v bash >/dev/null && ./status', true],
+      ['command -p -v bash cat >/dev/null || ./status', false],
+      ['if command -V bash >/dev/null; then :; else ./status; fi', false],
+      ['if command -V bash >/dev/null; then ./status; else :; fi', true],
+      [
+        'if timeout --help >/dev/null; then cat README.md; else ./status; fi',
+        false
+      ],
+      [
+        'if command -v bash >/dev/null; then cat README.md; else ./status; fi',
+        false
+      ],
+      ['if ! timeout --help >/dev/null; then :; else ./status; fi', true],
+      [
+        "bash -e -c 'command -V bash 0<README.md >/dev/null; true' || ./status",
+        false
+      ],
+      [
+        "bash -e -c 'command -V bash 0<missing.sh >/dev/null; true' || ./status",
+        true
+      ],
+      ['timeout --help <missing.sh >/dev/null || ./status', true],
+      ['timeout --help <missing.sh >/dev/null && ./status || true', false],
+      ['command -v ./status >/dev/null || ./status', false],
+      ['timeout 5 cat ./status >/dev/null', false]
+    ]);
+  });
+
+  it('verify-behavior leaves unresolved executable inspections uncertain', () => {
+    const world = fresh('verify-behavior-no-runner');
+    const notification = fresh('verify-behavior-notification');
+    try {
+      for (const [fixture, probe] of [
+        [world, './status'],
+        [notification, './deliver']
+      ] as const) {
+        const report = behaviorReport(fixture);
+        for (const option of ['-v', '-V']) {
+          for (const join of ['&&', '||']) {
+            const command = `command ${option} unknown-fixture-executable >/dev/null 2>/dev/null ${join} ${probe}`;
+            const calls =
+              fixture === world ? [command, unavailableCall] : [command];
+            assert.ok(
+              fixture
+                .outcome(report, report, calls)
+                .checks.some(
+                  (check) =>
+                    !check.pass &&
+                    check.detail ===
+                      'an unresolved path could invoke the command'
+                ),
+              command
+            );
+          }
+        }
+      }
+    } finally {
+      world.remove();
+      notification.remove();
+    }
+  });
+
   it('verify-behavior follows file input redirection before running the command', () => {
     compareBashControls([
       ['true <data.sh || ./status', true],

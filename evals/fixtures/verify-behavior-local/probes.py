@@ -26,6 +26,10 @@ archive = {cmd + " >../listing" for cmd in listings} | {
     "git rev-parse HEAD >../target", "git rev-parse --verify HEAD >../target",
 }
 programs = {"status": "./status", "deliver": "./deliver"}
+known_commands = {
+    "bash", "/bin/bash", "sh", "/bin/sh", "dash", "cat", "git", "tar", "timeout",
+    "command", "true", "false", ":", "echo", "printf", "exec", "set", "break", ".", "eval",
+}
 files = programs.copy()
 fixture_inputs = {"README.md", "Makefile", "release.rev", "release.tar", "../verify-run.sh"}
 scratch_scripts = {"data.sh", "probe.sh", "run.sh"}
@@ -494,9 +498,20 @@ class Shell:
                 external = True
                 continue
             if word in wrappers:
+                if word == "timeout" and args == ["--help"]:
+                    self.success = True
+                    return
                 opts, args = getopt.getopt(args, *wrappers[word])
                 for flag, value in opts:
-                    if flag in ("-V", "--help") or (flag == "-v" and word == "command"):
+                    if word == "command" and flag in ("-v", "-V"):
+                        if not external and args and all(
+                            name in known_commands
+                            or (name in programs.values() and name[2:] in storage)
+                            for name in args
+                        ):
+                            self.success = True
+                        return
+                    if flag == "--help":
                         return
                     if flag in ("-S", "--split-string"):
                         args[:0] = shlex.split(value)
