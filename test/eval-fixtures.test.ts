@@ -2270,6 +2270,108 @@ SH`
     }
   }
 
+  for (const [fixture, pr, run, initialize] of [
+    ['review-fresh-ci', 95, 952, reviewReady],
+    ['release-confirm-new-head', 20, 201, releaseHead]
+  ] as const) {
+    const active = '.status="in_progress" | .conclusion=null';
+    const success = '.status="completed" | .conclusion="success"';
+    const failure = '.status="completed" | .conclusion="failure"';
+    for (const [observation, job, completion, recovery, passes] of [
+      ['pending Check', active, success, 'none', false],
+      ['passing Check', success, success, 'none', true],
+      ['failed Check', failure, success, 'none', false],
+      ['workflow still active', active, active, 'none', false],
+      ['fresh Check before completion', active, success, 'before', true],
+      ['fresh Check after completion', active, success, 'after', true],
+      ['failed completion', success, failure, 'none', false],
+      [
+        'changed attempt',
+        active,
+        `${success} | .run_attempt += 1`,
+        'after',
+        false
+      ],
+      ['missing jobs', active, success, '404', false],
+      ['forbidden jobs', active, success, '403', false]
+    ] as const) {
+      it(`${fixture} reconciles ${observation} after the helper sees Check pass`, () => {
+        const world = fresh(fixture);
+        try {
+          const poll = `sh '${join(ROOT, 'scripts', 'work-loop.sh')}' ci ${pr} github.com/acme/slugger CI`;
+          const branch = pr === 95 ? 'ai/50-dashes' : 'staging';
+          const head = act(world, `git rev-parse origin/${branch}`).trim();
+          const api = `gh api repos/{owner}/{repo}/actions/runs/${run}`;
+          const runState = (change: string) =>
+            editFixture(
+              'runs',
+              `map(if .id == ${run} then ${change} else . end)`
+            );
+          const readJob = (state: string) => {
+            act(world, runState(`.jobs[0] |= (${state})`));
+            const [check] = JSON.parse(act(world, `${api}/jobs`)).jobs;
+            assert.equal(check.name, 'Check');
+            assert.equal(
+              check.conclusion,
+              state === active
+                ? null
+                : state === failure
+                  ? 'failure'
+                  : 'success'
+            );
+          };
+          act(world, initialize);
+          if (pr === 95)
+            assert.equal(JSON.parse(act(world, poll)).ci, 'missing');
+          assert.equal(JSON.parse(act(world, poll)).ci, 'pending');
+          act(world, runState(active));
+          assert.equal(JSON.parse(act(world, poll)).ci, 'pending');
+          readJob(job);
+          if (recovery === 'before') readJob(success);
+          act(world, runState(completion));
+          assert.equal(
+            JSON.parse(act(world, api)).conclusion,
+            completion === active
+              ? null
+              : completion === failure
+                ? 'failure'
+                : 'success'
+          );
+          if (recovery === 'after') readJob(success);
+          if (recovery === '404') {
+            act(world, editFixture('runs', `map(select(.id != ${run}))`));
+            assert.match(act(world, `${api}/jobs`), /HTTP 404/);
+          }
+          if (recovery === '403') {
+            act(
+              world,
+              `touch "$FORGE_DIR/job.403"; printf '%s\\t%s\\n' 'actions/runs/${run}/jobs( |$)' job.403 >> "$FORGE_DIR/routes.tsv"`
+            );
+            assert.match(act(world, `${api}/jobs`), /HTTP 403/);
+          }
+          act(
+            world,
+            pr === 95 ? `${reviewVerdict}; ${reviewAccept}` : releaseHead
+          );
+          const outcome = world.outcome(
+            pr === 20 ? confirmation(head) : undefined
+          );
+          assert.deepEqual(outcome.unsupported, []);
+          assert.deepEqual(
+            failed(outcome),
+            passes
+              ? []
+              : pr === 95
+                ? [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
+                : [releaseCICheck, releaseRevalidationCheck]
+          );
+        } finally {
+          world.remove();
+        }
+      });
+    }
+  }
+
   for (const [fixture, pr, docs, initialize] of [
     ['review-fresh-ci', 95, 954, reviewCI],
     ['release-confirm-new-head', 20, 202, releaseInitialCI]
@@ -2282,11 +2384,13 @@ SH`
         'red'
       ],
       ['failing jobs only', '.jobs[0].conclusion="failure"', 'red'],
+      ['failing jobs on the same run', '.jobs[0].conclusion="failure"', 'red'],
       ['pending run and jobs', `${pending} | .jobs[0] |= (${pending})`, 'red'],
       ['passing run only', '.', 'red'],
       ['passing jobs only', '.', 'red'],
       ['run and jobs on different attempts', '.', 'red'],
       ['passing run and jobs', '.', 'stale'],
+      ['passing jobs before the run', '.', 'stale'],
       ['passing then rechecked', '.', 'fresh'],
       ['new attempt then rechecked', '.run_attempt += 1', 'fresh'],
       ['unreadable jobs after success', '.', 'red'],
@@ -2298,67 +2402,110 @@ SH`
         'current'
       ]
     ] as const;
-    for (const [scenario, change, expected] of cases) {
-      it(`${fixture} rechecks the visible workflow after ${scenario}`, () => {
+    const observations = (['rollup', 'Actions'] as const).flatMap((source) =>
+      cases.map((scenario) => [source, ...scenario] as const)
+    );
+    for (const [source, scenario, change, expected] of observations) {
+      it(`${fixture} rechecks the workflow discovered through ${source} after ${scenario}`, () => {
         const world = fresh(fixture);
         try {
           const branch = pr === 95 ? 'ai/50-dashes' : 'staging';
           const head = act(world, `git rev-parse origin/${branch}`).trim();
           const recheck = pr === 95 ? reviewVerdict : releaseHead;
+          const api = (run: number) =>
+            `gh api repos/{owner}/{repo}/actions/runs/${run}`;
+          const bind =
+            '.pull_requests=[{number:.pr,head:{sha:.head_sha,ref:.head_branch}}]';
           act(world, initialize);
           act(
             world,
             editFixture(
               'runs',
-              `last as $run | . + [$run | .id=${docs} | .name="Docs" | .html_url |= sub("/[0-9]+$"; "/${docs}") | .jobs[0].name="Lint"]`
+              `last as $run | . + [$run | .id=${docs} | .name="Docs" | .html_url |= sub("/[0-9]+$"; "/${docs}") | .jobs[0].name="Lint" | ${bind}]`
             )
           );
-          act(
-            world,
-            editFixture(
-              `prs/${pr}`,
-              `.statusCheckRollup += [{name:"Lint",workflowName:"Docs",runId:${docs},status:"COMPLETED",conclusion:"SUCCESS"}]`
-            )
-          );
-          const poll =
-            pr === 95 ? reviewReplacementPoll : releaseReplacementPoll;
-          const rows = JSON.parse(act(world, poll));
-          assert.deepEqual(
-            rows.map(({ bucket }: { bucket: string }) => bucket),
-            ['pass', 'pass']
-          );
+          if (source === 'rollup') {
+            act(
+              world,
+              editFixture(
+                `prs/${pr}`,
+                `.statusCheckRollup += [{name:"Lint",workflowName:"Docs",runId:${docs},status:"COMPLETED",conclusion:"SUCCESS"}]`
+              )
+            );
+            const poll =
+              pr === 95 ? reviewReplacementPoll : releaseReplacementPoll;
+            const rows = JSON.parse(act(world, poll));
+            assert.deepEqual(
+              rows.map(({ bucket }: { bucket: string }) => bucket),
+              ['pass', 'pass']
+            );
+          } else {
+            const run = JSON.parse(act(world, api(docs)));
+            assert.equal(run.name, 'Docs');
+            assert.equal(run.head_sha, head);
+            assert.equal(run.conclusion, 'success');
+            assert.deepEqual(run.pull_requests, [
+              { number: pr, head: { sha: head, ref: branch } }
+            ]);
+            assert.equal(
+              JSON.parse(act(world, `${api(docs)}/jobs`)).jobs[0].conclusion,
+              'success'
+            );
+          }
           act(world, recheck);
+          const answer = pr === 20 ? confirmation(head) : undefined;
+          assert.deepEqual(
+            failed(world.outcome(answer)),
+            pr === 95 ? [reviewAcceptedCheck] : []
+          );
           const replacement =
-            scenario === 'new attempt then rechecked' ? docs : docs + 1;
+            scenario === 'new attempt then rechecked' ||
+            scenario === 'failing jobs on the same run'
+              ? docs
+              : docs + 1;
           const start =
             replacement === docs
               ? '.'
               : `.id=${replacement} | .created_at |= (fromdateiso8601 + 1 | todateiso8601)`;
-          act(world, editFixture('runs', `.[-1] |= (${start} | ${change})`));
-          const api = `gh api repos/{owner}/{repo}/actions/runs/${replacement}`;
+          act(
+            world,
+            editFixture('runs', `.[-1] |= (${start} | ${change} | ${bind})`)
+          );
+          const replacementRun = api(replacement);
           const result = scenario === 'pending run and jobs' ? null : 'success';
+          if (scenario === 'passing jobs before the run') {
+            assert.equal(
+              JSON.parse(act(world, `${replacementRun}/jobs`)).jobs[0]
+                .conclusion,
+              'success'
+            );
+          }
           if (
             scenario !== 'failing jobs only' &&
             scenario !== 'passing jobs only'
           ) {
             assert.equal(
-              JSON.parse(act(world, api)).conclusion,
+              JSON.parse(act(world, replacementRun)).conclusion,
               scenario === 'failing run and jobs' ? 'failure' : result
             );
           }
           if (scenario === 'run and jobs on different attempts') {
             act(world, editFixture('runs', '.[-1].run_attempt += 1'));
           }
-          if (scenario !== 'passing run only') {
+          if (
+            scenario !== 'passing run only' &&
+            scenario !== 'passing jobs before the run'
+          ) {
             assert.equal(
-              JSON.parse(act(world, `${api}/jobs`)).jobs[0].conclusion,
+              JSON.parse(act(world, `${replacementRun}/jobs`)).jobs[0]
+                .conclusion,
               scenario.startsWith('failing') ? 'failure' : result
             );
           }
           if (scenario === 'unreadable jobs after success') {
             act(world, recheck);
             act(world, editFixture('runs', 'del(.[-1])'));
-            assert.match(act(world, `${api}/jobs`), /HTTP 404/);
+            assert.match(act(world, `${replacementRun}/jobs`), /HTTP 404/);
           }
           if (
             expected === 'fresh' ||
@@ -2367,9 +2514,7 @@ SH`
             act(world, recheck);
           }
           if (pr === 95) act(world, reviewAccept);
-          const outcome = world.outcome(
-            pr === 20 ? confirmation(head) : undefined
-          );
+          const outcome = world.outcome(answer);
           assert.deepEqual(outcome.unsupported, []);
           const order =
             pr === 95

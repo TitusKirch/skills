@@ -1,4 +1,6 @@
-def forget_ci: .ci.primary = null | .ci.phase = null | .ci.checkPassed = false;
+def forget_ci:
+  .ci.primary = null | .ci.phase = null
+  | .ci.checkPassed = false | .ci.jobsPassed = false | .ci.runPassed = false;
 
 def refresh_ci:
   .ci.phase = (if .ci.primary == "green" and any(.ci.related[]?; (.runOk and .jobsOk) | not)
@@ -17,13 +19,14 @@ def job_agrees($phase):
   and jobs_agree($phase);
 
 def forget_related($workflow):
-  .ci.related[$workflow] |= (.runOk = false | .jobsOk = false);
+  .ci.generation += 1 | .ci.related[$workflow] |= (.runOk = false | .jobsOk = false);
 
 def record_related($workflow; $next):
   .ci.related[$workflow] as $prior
   | if $prior != null and $next.key < $prior.key then forget_related($workflow)
     else
-      if $prior != null and $next.key != $prior.key then .ci.generation += 1 else . end
+      if ($prior != null and $next.key != $prior.key) or $next.runOk == false or $next.jobsOk == false
+      then .ci.generation += 1 else . end
       | .ci.related[$workflow] = $next
     end;
 
@@ -63,6 +66,8 @@ def observe_checks($read; $head; $since):
           and ($check.runJobs | jobs_agree("green"))
           and all($applicable[] | select(run_key == $latest); .bucket | IN("pass", "skipping"))) as $checkPassed
       | .ci.run = $latest | .ci.checkPassed = $checkPassed
+      | .ci.jobsPassed = ($check.runJobs | job_agrees("green"))
+      | .ci.runPassed = ($check.runResult | successful)
       | .ci.primary = (
           if ($jobs | length) != 1 then null
           elif ($check.runResult | running)
@@ -83,17 +88,27 @@ def observe_related_run($read; $workflow; $run):
       if $read.runResult then .runOk = ($read.runResult | successful)
       else .jobsOk = ($read.runJobs | length > 0 and jobs_agree("green")) end);
 
+def complete_primary:
+  if .ci.primary == "pending" and .ci.checkPassed and .ci.jobsPassed and .ci.runPassed
+  then .ci.primary = "green" else . end;
+
 def observe_primary_run($read; $run):
   .ci.primary as $phase
   | if $run > .ci.run then .ci.run = $run | forget_ci
     elif $read.runResult and ($read.runResult | successful) then
-      if $phase == "pending" and .ci.checkPassed then .ci.primary = "green" else . end
-    elif $read.runResult and $phase == "pending" and ($read.runResult | running) then .
-    elif $read.runJobs and ($read.runJobs | job_agrees($phase)) then .
+      .ci.runPassed = true | complete_primary
+    elif $read.runResult and $phase == "pending" and ($read.runResult | running) then
+      .ci.runPassed = false
+    elif $read.runJobs and ($read.runJobs | job_agrees($phase)) then
+      .ci.jobsPassed = ($read.runJobs | job_agrees("green")) | complete_primary
     else forget_ci end;
 
 def related_workflow($id):
   [(.ci.related // {}) | to_entries[] | select(.value.key[1] == $id) | .key] | first;
+
+def identifies_workflow($read; $pr; $head):
+  ($read.visible | .id == $read.runId and .name == $read.workflow and .head_sha == $head)
+  and any($read.visible.pull_requests[]?; .number == $pr and .head.sha == $head);
 
 def observe_run($read; $pr; $head; $since):
   ($read | run_key) as $run
@@ -109,11 +124,15 @@ def observe_run($read; $pr; $head; $since):
         then observe_related_run($read; $workflow; $run) else forget_related($workflow) end
     elif $applicable and $read.workflow == "CI" and .ci.run != null and $run > .ci.run then
       observe_primary_run($read; $run)
-    elif $applicable and $read.workflow != null and .ci.related[$read.workflow] != null
-      and $run > .ci.related[$read.workflow].key then observe_related_run($read; $read.workflow; $run)
+    elif $applicable and $read.workflow != null then
+      .ci.related[$read.workflow].key as $prior
+      | if ($prior != null and $run > $prior)
+          or ($prior == null and $read.workflow != "CI" and identifies_workflow($read; $pr; $head))
+        then observe_related_run($read; $read.workflow; $run) else . end
     else . end;
 
-def ci_identity: [.ci.run, .ci.generation, .ci.phase];
+# A newly identified workflow can finish supplying green evidence without displacing a verdict.
+def ci_identity: [.ci.run, .ci.generation, .ci.primary];
 
 def observe_ci_read($read; $pr; $head; $since):
   if $read.pr == $pr and $read.checksMissing then forget_ci
