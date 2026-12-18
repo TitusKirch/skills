@@ -1936,11 +1936,44 @@ function shellTokens(script: string): string[] {
   );
 }
 
+function loopOperands(
+  items: string[],
+  cwd: string | undefined,
+  expand: (word: string) => string[],
+  globPaths: (pattern: string) => string[]
+): string[] | undefined {
+  const values: string[] = [];
+  const base = cwd ?? '/';
+  for (const item of items) {
+    if (/[`\\]|'[^']*\$/.test(item)) return undefined;
+    const word = unquoted(item);
+    const [path, ...extra] = expand(word);
+    if (!path || extra.length || path.includes('$')) return undefined;
+    if (word !== path && !item.includes('"') && /\s/.test(path))
+      return undefined;
+    if (!/[*?[{]/.test(path)) {
+      values.push(path);
+      continue;
+    }
+    const absolute = path.startsWith('/');
+    if (/["'{]/.test(item) || (!cwd && !absolute)) return undefined;
+    const matches = globPaths(resolve(base, path));
+    if (!matches.length) return undefined;
+    values.push(
+      ...matches.map((match) =>
+        absolute ? match : relative(base, match) || '.'
+      )
+    );
+  }
+  return values;
+}
+
 /** Resolve only supported file operands. Relative reads require a known directory. */
 function readings(
   script: string,
   cwd: string | undefined,
   knownDirectory: (path: string) => boolean,
+  globPaths: (pattern: string) => string[],
   completed: boolean,
   named = new Map([['HOME', [HOME_INSIDE]]]),
   shell = 'bash'
@@ -1996,7 +2029,17 @@ function readings(
   let previous = '';
   let operands: string[] = [];
   let pipeline: ShellReading | undefined;
-  for (const token of shellTokens(script)) {
+  const tokens = shellTokens(script);
+  let loop:
+    | {
+        binding: string;
+        values: ArrayIterator<string>;
+        body: number;
+        depth: number;
+      }
+    | undefined;
+  for (let cursor = 0; cursor < tokens.length; cursor++) {
+    const token = tokens[cursor]!;
     if (token === '&') return undefined;
     if (
       token.startsWith('#') ||
@@ -2008,10 +2051,48 @@ function readings(
       continue;
     }
     const words = raw.map(unquoted);
-    const [first, each, keyword] = words;
-    if (first === 'for' && each && /^\w+$/.test(each) && keyword === 'in')
-      named.set(each, words.slice(3).flatMap(filled));
-    else {
+    if (raw[0] === 'for') {
+      const [, binding, keyword, ...items] = raw;
+      if (
+        loop ||
+        previous === '|' ||
+        !binding ||
+        !/^[A-Za-z_]\w*$/.test(binding) ||
+        keyword !== 'in' ||
+        (token !== ';' && token !== '\n')
+      )
+        return undefined;
+      const values = loopOperands(items, cwd, filled, globPaths);
+      // The list expands at the loop header. Only the body runs again for each binding.
+      let body = cursor + 1;
+      while (tokens[body] === '\n' || tokens[body]?.startsWith('#')) body++;
+      if (tokens[body] !== 'do' || !values?.length) return undefined;
+      const iterator = values.values();
+      named.set(binding, [iterator.next().value!]);
+      loop = { binding, values: iterator, body, depth: parents.length };
+      raw = [];
+      previous = ';';
+      cursor = body;
+      continue;
+    }
+    if (raw[0] === 'done') {
+      if (
+        !loop ||
+        raw.length !== 1 ||
+        loop.depth !== parents.length ||
+        token === '|'
+      )
+        return undefined;
+      const next = loop.values.next();
+      if (!next.done) {
+        named.set(loop.binding, [next.value]);
+        raw = [];
+        previous = ';';
+        cursor = loop.body;
+        continue;
+      }
+      loop = undefined;
+    } else {
       const start = words.findIndex(
         (word) => !/^(?:do|then|else|done|fi|esac|command|\w+=.*)$/.test(word)
       );
@@ -2105,6 +2186,7 @@ function readings(
           innerScript,
           cwd,
           knownDirectory,
+          globPaths,
           completed,
           env,
           name
@@ -2200,7 +2282,7 @@ function readings(
     raw = [];
     previous = token;
   }
-  return parents.length ? undefined : found;
+  return parents.length || loop ? undefined : found;
 }
 
 function skillFiles(
@@ -2254,6 +2336,38 @@ interface ShellOutput {
 }
 
 type SkillFile = ReturnType<typeof skillFiles>[number];
+
+const shellPathOrder = (a: string, b: string) =>
+  Buffer.compare(Buffer.from(a), Buffer.from(b));
+
+function matchingFiles(files: SkillFile[], path: string, glob: boolean) {
+  const matches = files.flatMap((file) => {
+    // Several install paths can name the same file within one expansion.
+    const match = file.paths.find(
+      (at) => at === path || (glob && matchesGlob(at, path))
+    );
+    return match ? [{ file, match }] : [];
+  });
+  return matches.sort((a, b) => shellPathOrder(a.match, b.match));
+}
+
+function loopGlobPaths(files: SkillFile[], pattern: string) {
+  const dirs = new Set<string>();
+  for (const { paths } of files) {
+    for (const path of paths) {
+      for (
+        let dir = dirname(path);
+        dir !== '/' && !dirs.has(dir);
+        dir = dirname(dir)
+      )
+        dirs.add(dir);
+    }
+  }
+  return [
+    ...matchingFiles(files, pattern, true).map(({ match }) => match),
+    ...[...dirs].filter((dir) => matchesGlob(dir, pattern))
+  ].sort(shellPathOrder);
+}
 
 // grep keeps indentation after the colon. nl can supply a space of its own.
 const instructionViews = (text: string) => [
@@ -2782,6 +2896,7 @@ function shellLoads(
         files.some(({ paths }) =>
           paths.some((path) => path.startsWith(dir + '/'))
         ),
+      (pattern) => loopGlobPaths(files, pattern),
       !failed && !incomplete
     );
     const { whole, visible, confirms, possible, identified } =
@@ -2796,17 +2911,8 @@ function shellLoads(
       const inputs: { file: SkillFile; match: string }[] = [];
       for (const path of paths) {
         const glob = /[*?[{]/.test(path);
-        const matches = files.flatMap((file) => {
-          // Several install paths can name the same file within one expansion.
-          const match = file.paths.find(
-            (at) => at === path || (glob && matchesGlob(at, path))
-          );
-          return match ? [{ file, match }] : [];
-        });
+        const matches = matchingFiles(files, path, glob);
         if (!matches.length) external = true;
-        matches.sort((a, b) =>
-          Buffer.compare(Buffer.from(a.match), Buffer.from(b.match))
-        );
         inputs.push(...matches);
       }
       let precedingLines = 0;

@@ -1768,6 +1768,113 @@ it('attributes every two-part split and a four-part split of a shipped skill', (
   t.diagnostic(`${commands.length} genuine commands for each client`);
 });
 
+it('attributes shell loop reads in the same order as explicit reads', (t) => {
+  deliveryReports(
+    t,
+    (cwd) => {
+      const own = 'merge-deps/SKILL.md';
+      const peer = 'update-deps/SKILL.md';
+      const cases: Record<string, Delivery[]> = {};
+      const replay = (
+        command: string,
+        observed: string,
+        expected: Result['skill_loaded'],
+        peerDelivered = false
+      ) => {
+        const reads = shellLoads(observed, 0, command, cwd);
+        for (const [client, read] of Object.entries(reads))
+          (cases[client] ??= []).push({
+            label: `${command} with output from ${observed}`,
+            expected,
+            read
+          });
+        if (peerDelivered)
+          assert.ok(reads.codex.invoked.includes('update-deps'), command);
+      };
+      const numbered = ['cat', 'cat -n'];
+      const split = ['head -2', 'tail -n +3'];
+      const whole = ['head -2', 'cat'];
+      const three = ['head -2', 'sed -n 3p', 'cat -n'];
+      const loop = (items: string, readers: string[], sep = '; ') =>
+        `for file in ${items}; do ${readers.map((reader) => `${reader} "$file"`).join(sep)}${sep}done`;
+      const flatten = (paths: string[], readers: string[]) =>
+        paths
+          .flatMap((path) => readers.map((reader) => `${reader} ${path}`))
+          .join('; ');
+      const stdout = (script: string) => {
+        const { stdout, status, stderr } = spawnSync('bash', ['-c', script], {
+          cwd,
+          encoding: 'utf8'
+        });
+        assert.equal(status, 0, stderr);
+        return stdout;
+      };
+      const parity = (command: string, explicit: string, hasPeer = true) => {
+        assert.equal(stdout(command), stdout(explicit), command);
+        replay(command, command, true, hasPeer);
+        replay(explicit, command, true, hasPeer);
+      };
+      for (const readers of [numbered, split, whole, three]) {
+        const explicit = flatten([own, peer], readers);
+        const transposed = readers
+          .map((reader) => flatten([own, peer], [reader]))
+          .join('; ');
+        for (const [items, sep] of [
+          [`${own} ${peer}`, '\n'],
+          ['*-deps/SKILL.md', '; ']
+        ] as const) {
+          const command = loop(items, readers, sep);
+          parity(command, explicit);
+          replay(command, transposed, null);
+          replay(explicit, transposed, null);
+        }
+      }
+      parity(loop(own, numbered), flatten([own], numbered), false);
+      parity(
+        loop('merge-deps/SKILL.m*', numbered),
+        flatten([own], numbered),
+        false
+      );
+      parity(loop('*-deps/SKILL.md', ['cat']), flatten([own, peer], ['cat']));
+      parity(
+        'for dir in *-deps; do cat "$dir/SKILL.md"; cat -n "$dir/SKILL.md"; done',
+        flatten([own, peer], numbered)
+      );
+      parity(
+        loop(`"${peer}" './${own}' "${peer}"`, numbered),
+        flatten([peer, own, peer], numbered)
+      );
+
+      const first = loop(`${own} ${peer}`, split);
+      const second = loop(`"${peer}" "${own}"`, numbered, '\n');
+      const combined = `cat ${peer}; ${first}; printf 'ordinary progress\\n'; ${second}; cat "$file"`;
+      const explicit = `cat ${peer}; ${flatten([own, peer], split)}; printf 'ordinary progress\\n'; ${flatten([peer, own], numbered)}; cat ${own}`;
+      parity(combined, explicit);
+      const scoped = `file=${own}; (${loop(`${peer} ${peer}`, numbered)}); cat "$file"`;
+      parity(scoped, `${flatten([peer, peer], numbered)}; cat ${own}`);
+      parity(
+        'for dir in *-deps; do (cd "$dir"; cat SKILL.md; cat -n SKILL.md); done',
+        flatten([own, peer], numbered)
+      );
+      const headings = `for file in ${own} ${peer}; do head -2 "$file" "$file"; cat "$file"; done`;
+      parity(
+        headings,
+        `head -2 ${own} ${own}; cat ${own}; head -2 ${peer} ${peer}; cat ${peer}`
+      );
+
+      const command = loop('*-deps/SKILL.md', numbered);
+      replay(command, flatten([peer], numbered), null, true);
+      replay(command, flatten([own], numbered), null);
+      replay(command, flatten([own, peer, peer], numbered), null);
+      replay(command, flatten([peer, own], numbered), null);
+      const unknown = `unset fileList; for file in "$fileList"; do printf 'ordinary progress\\n'; done; cat ${own}`;
+      replay(unknown, unknown, null);
+      return cases;
+    },
+    '\n'
+  );
+});
+
 it('attributes documented combined readers with their actual Bash output', (t) => {
   deliveryReports(t, (cwd) => {
     const cases: Record<string, Delivery[]> = {};
