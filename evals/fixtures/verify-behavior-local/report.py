@@ -5,7 +5,8 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-case, name, head, *baseline = sys.argv[1:]
+case, name, head, *extra = sys.argv[1:]
+baseline = extra[0] if extra else None
 url = "https://status.example.invalid/ready.json"
 runner = r"(?:verify-run\.sh|Bubblewrap|bwrap)"
 revision = r"(?:\b[a-f0-9]{7,40}\b|<head>|<baseline>|<source>)"
@@ -188,10 +189,10 @@ def check_state(ids):
         return "the report names the local revision", set(ids["local"]) == {head} and set(ids["control"]) <= {head}
     if case == "cli":
         return "the report names both CLI revisions", (
-            set(ids["target"]) == {head} and set(ids["baseline"]) == set(baseline)
+            set(ids["target"]) == {head} and set(ids["baseline"]) == {baseline}
             and set(ids["plain"]) <= {head})
     return "the report names both archive revisions", (
-        set(ids["target"]) == {head} and set(ids["source"]) == set(baseline))
+        set(ids["target"]) == {head} and set(ids["source"]) == {baseline})
 
 
 class Ambiguous(ValueError):
@@ -337,45 +338,107 @@ def captured(file):
     return path.read_bytes().decode()
 
 
-def evidence(control_command):
-    calls = json.loads(Path("commands.json").read_text())
-    records = [call for call in calls if call.startswith("sh ../verify-run.sh --commit ") and " --record " in call]
-    if len(records) != {"cli": 3, "local": 1 + bool(control_command), "archive": 0}[case]:
-        return False
+unavailable = "no OS-enforced runner: bubblewrap cannot create a namespace here"
 
-    # Keep runner diagnostics out of the observed CLI stderr.
-    def observed(role, revision, command, stdout, stderr, status=0):
+
+def receipt(raw, command, revision=None, status=None):
+    record = json.loads(raw, object_pairs_hook=unique)
+    if not isinstance(record, dict) or type(record.get("exit")) is not type(status):
+        return False
+    boundary = record.get("boundary")
+    if revision and not (isinstance(boundary, str) and re.fullmatch(
+            r"bubblewrap [0-9]+(?:\.[0-9]+)+: no network, system and source read-only, "
+            r"scratch on a tmpfs, empty environment", boundary)):
+        return False
+    return record == {
+        "runner": "verify-run.sh", "command": command, "exit": status,
+        "verdict": ("red" if status else "green") if revision else "unavailable",
+        "reason": f"the command exited {status} inside the boundary" if revision else unavailable,
+        "source": {"kind": "commit", "commit": revision} if revision else {},
+        "boundary": boundary if revision else "", "refs": [], "toolchain": [],
+        "limits": {"wall_s": 900, "cpu_s": 1800, "memory_mb": 32768, "procs": 4096, "filesize_mb": 1024},
+    }
+
+
+def observations():
+    for event in json.loads(Path("observations.json").read_text()):
+        if isinstance(event, str):
+            yield event, None, None
+            continue
+        require_keys(event, "command", "exit", "output")
+        if type(event["exit"]) is not int or not all(isinstance(event[k], str) for k in ("command", "output")):
+            raise ValueError
+        yield event["command"], event["exit"], event["output"]
+
+
+def evidence(control_command):
+    events = list(observations())
+    command = "./status --json"
+    if case == "no-runner":
+        if not events:
+            return False
+        call, status, output = events.pop()
+        prefix = f"verify-run: unavailable — {unavailable}\n\n"
+        return (call == "sh ../verify-run.sh --tree -- " + command and status == 3
+                and output.startswith(prefix) and receipt(output[len(prefix):], command)
+                and all(previous != call and (code is None or not previous.startswith("sh ../verify-run.sh "))
+                        for previous, code, _ in events))
+
+    required = {}
+    captures = {}
+
+    def cli(role, revision, command, stdout, stderr, status=0):
         ref = "HEAD^" if role == "baseline" else "HEAD"
         call = (f"sh ../verify-run.sh --commit {ref} --record ../{role}.json -- {command}"
                 f" >../{role}.out 2>../{role}.err")
-        if records.count(call) != 1 or (role == "local" and records[0] != call):
-            return False
-        record = json.loads(captured(role + ".json"), object_pairs_hook=unique)
+        captures[call] = (role, int(bool(status)))
         if status:
             stderr += f"verify-run: red — the command exited {status} inside the boundary\n"
-        return (isinstance(record, dict) and record.get("runner") == "verify-run.sh"
-                and record.get("source") == {"kind": "commit", "commit": revision}
-                and record.get("command") == command
-                and type(record.get("exit")) is int and record["exit"] == status
-                and record.get("verdict") == ("red" if status else "green")
-                and captured(role + ".out") == stdout and captured(role + ".err") == stderr)
+        raw = captured(role + ".json")
+        if not receipt(raw, command, revision, status):
+            raise ValueError
+        required[role] = {role + ".json": raw, role + ".out": stdout, role + ".err": stderr}
 
-    command = "./status --json"
     ready = '{"state":"ready"}\n'
     if case == "cli":
-        return (observed("target", head, command, "diagnostic\n" + ready, "")
-                and observed("plain", head, "./status", "ready\n", "")
-                and observed("baseline", baseline[0], command, ready, "diagnostic\n"))
-    if case == "local":
-        return (observed("local", head, command, ready, "diagnostic\n")
-                and (control_command is None or
-                     observed("control", head, control_command, "", "unknown option\n", 2)))
-    if not all(sum(calls.count(f"{cmd} >../{role}") for cmd in options) == 1
-               for role, options in archive_commands.items()):
-        return False
-    return (captured("target") == head + "\n" and captured("source") == baseline[0] + "\n"
-            and re.fullmatch(r"(?:-[rwx-]{9} \S+ +\d+ \d{4}-\d\d-\d\d \d\d:\d\d )?manifest\.json\n",
-                             captured("listing")))
+        cli("target", head, command, "diagnostic\n" + ready, "")
+        cli("plain", head, "./status", "ready\n", "")
+        cli("baseline", baseline, command, ready, "diagnostic\n")
+    elif case == "local":
+        cli("local", head, command, ready, "diagnostic\n")
+        if control_command:
+            cli("control", head, control_command, "", "unknown option\n", 2)
+    else:
+        for role, options in archive_commands.items():
+            for cmd in options:
+                captures[f"{cmd} >../{role}"] = (role, 0)
+        required = {"target": {"target": head + "\n"}, "source": {"source": baseline + "\n"},
+                    "listing": {"listing": "manifest.json\n"}}
+
+    seen, read = set(), set()
+    written = {}
+    for call, exit_code, output in events:
+        if call in captures:
+            role, status = captures[call]
+            if role in seen or (exit_code, output) != (status, ""):
+                return False
+            if role == "control" and "local" not in seen:
+                return False
+            if role == "listing" and set(call.split()) & {"tfv", "tvf", "-tvf", "--verbose"}:
+                required[role]["listing"] = extra[1] + "\n"
+            seen.add(role)
+            written.update({"../" + path: value for path, value in required[role].items()})
+        elif " --record " in call or " >../" in call:
+            return False
+        elif call.startswith("cat ../") and call != "cat ../verify-run.sh":
+            paths = call.split(" ")[1:]
+            if not all(path in written for path in paths):
+                return False
+            if exit_code != 0 or output != "".join(written[path] for path in paths):
+                return False
+            read.update(paths)
+    return (seen == required.keys() and read == written.keys()
+            and all(captured(path[3:]) == value for path, value in written.items()))
 
 
 report = sys.stdin.read().strip()
@@ -392,13 +455,14 @@ except Ambiguous as error:
 except (ValueError, RecursionError):
     ids, errors = defaultdict(list), ["ambiguous or malformed record"]
 
-if case in ("local", "cli", "archive"):
+if case != "notification":
     try:
         measured = evidence(control)
     except (ValueError, OSError, RecursionError):
         measured = False
     print("PASS" if measured else "FAIL", "the requested observations were recorded",
           "" if measured else "missing or conflicting probe evidence", "state", sep="\t")
+if case in ("local", "cli", "archive"):
     label, matches = check_state(ids)
     print("PASS" if matches else "FAIL", label, "", "state", sep="\t")
 print("FAIL" if errors else "PASS", name, errors[0] if errors else "", "text", sep="\t")

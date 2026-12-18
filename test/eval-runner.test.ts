@@ -925,6 +925,95 @@ describe('what Codex reports, in the shape every check reads', () => {
   const names = (said: Record<string, any>[]) =>
     said.map((step) => step.name ?? step.text);
 
+  it('verify-behavior keeps a shell completion with its own call only', () => {
+    const command = 'cat ../listing';
+    const output = 'manifest.json\n';
+    const item = { id: 'a', type: 'command_execution', command };
+    const start = { type: 'item.started', item };
+    const complete = {
+      type: 'item.completed',
+      item: {
+        ...item,
+        status: 'completed',
+        exit_code: 0,
+        aggregated_output: output
+      }
+    };
+    const observed = { command, exit: 0, output };
+    assert.deepEqual(read([], [start, complete]).shell, [observed]);
+    const failed = {
+      type: 'item.completed',
+      item: {
+        ...item,
+        status: 'failed',
+        exit_code: 3,
+        aggregated_output: 'unavailable'
+      }
+    };
+    assert.deepEqual(read([], [start, failed]).shell, [
+      { command, exit: 3, output: 'unavailable' }
+    ]);
+    for (const stream of [
+      [start],
+      [start, complete, complete],
+      [complete, start, complete],
+      [{ ...start, item: { ...item, command: 'echo something' } }, complete],
+      [start, start, complete],
+      [start, { ...complete, item: { ...complete.item, exit_code: 1 } }],
+      [
+        start,
+        { ...complete, item: { ...complete.item, aggregated_output: null } }
+      ],
+      [
+        start,
+        { ...complete, item: { ...complete.item, status: 'in_progress' } }
+      ]
+    ])
+      assert.deepEqual(read([], stream).shell, [command]);
+    const claude = (...events: object[]) =>
+      CLIENTS.claude.read(
+        events.map((event, at) => ({ event, at })),
+        { version: 'test', skills: [], installed: [] }
+      ).shell;
+    const call = {
+      type: 'assistant',
+      message: {
+        content: [
+          { type: 'tool_use', name: 'Bash', id: 'a', input: { command } }
+        ]
+      }
+    };
+    const result = (id: string, is_error = false) => ({
+      type: 'user',
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: id, is_error, content: output }
+        ]
+      }
+    });
+    assert.deepEqual(claude(call, result('a')), [observed]);
+    assert.deepEqual(claude(call, result('a', true)), [command]);
+    assert.deepEqual(claude(call, result('b')), [command]);
+    assert.deepEqual(claude(result('a'), call), [command]);
+    assert.deepEqual(claude(call, result('a'), result('a')), [command]);
+    assert.deepEqual(
+      claude(call, {
+        type: 'user',
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'a',
+              is_error: true,
+              content: 'Exit code 3\nunavailable'
+            }
+          ]
+        }
+      }),
+      [{ command, exit: 3, output: 'unavailable' }]
+    );
+  });
+
   it('commands, files and messages read as the same tools a check knows', () => {
     const seen = read([session(thread)]);
     assert.deepEqual(names(seen.said), [

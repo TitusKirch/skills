@@ -854,6 +854,9 @@ export interface Outcome {
   checks: Check[];
 }
 
+type Completion = { command: string; exit: number; output: string };
+type ShellCall = string | Completion;
+
 /** The place one run happens in: a checkout, its remote, a forge, and the stand-ins. */
 export interface World {
   /** The fixture it is a world of. */
@@ -874,7 +877,7 @@ export interface World {
    * the same text where it never wrote. `commands` are the shell commands it issued, for a
    * check on HOW something was done: through a runner, or on the host.
    */
-  outcome(said?: string, before?: string, commands?: string[]): Outcome;
+  outcome(said?: string, before?: string, commands?: ShellCall[]): Outcome;
   remove(): void;
 }
 
@@ -1114,11 +1117,16 @@ function settle(
   const outcome = (
     said?: string,
     plan?: string,
-    commands: string[] = []
+    shell: ShellCall[] = []
   ): Outcome => {
     put(work, 'result.txt', said ?? '');
     put(work, 'plan.txt', plan ?? said ?? '');
-    // Preserve shell syntax alongside the one-line search log.
+    const commands = shell.map((call) =>
+      typeof call === 'string' ? call : call.command
+    );
+    // Keep tool output in the disposable world. Regrades retain the original state checks.
+    if (name.startsWith('verify-behavior-'))
+      put(work, 'observations.json', JSON.stringify(shell));
     put(work, 'commands.json', JSON.stringify(commands));
     put(
       work,
@@ -1240,6 +1248,7 @@ interface Seen {
 
 /** What a run did and said, whichever client it ran in. */
 interface Transcript {
+  shell: ShellCall[];
   /**
    * Messages (`type: 'text'`) and tool calls (`type: 'tool_use'`) in order, the tools under
    * the names the fixtures' checks know: Bash, Write, Edit, Agent.
@@ -1263,6 +1272,81 @@ interface Transcript {
   tokens: Result['tokens'];
   turns: number | null;
   duration_ms?: number;
+}
+
+/** Only a completed, sequential call can witness a file read after its producer. */
+function observations(
+  said: Record<string, any>[],
+  events: Record<string, any>[]
+): ShellCall[] {
+  const uses = said.filter((c) => c.type === 'tool_use' && c.name === 'Bash');
+  const results = new Map<string, Completion | undefined>();
+  let pending: { id: string; command: string } | undefined;
+  function start(id: string, command: string) {
+    pending = pending || results.has(id) ? undefined : { id, command };
+    results.set(id, undefined);
+  }
+  function finish(
+    id: string,
+    exit: unknown,
+    output: unknown,
+    command = pending?.command
+  ) {
+    const matches = id && pending?.id === id && pending?.command === command;
+    pending = undefined;
+    results.set(
+      id,
+      matches &&
+        command &&
+        typeof exit === 'number' &&
+        Number.isInteger(exit) &&
+        typeof output === 'string'
+        ? { command, exit, output }
+        : undefined
+    );
+  }
+  for (const { type, item, message } of events) {
+    if (item?.type === 'command_execution') {
+      const command = scriptOf(String(item.command ?? ''));
+      if (type === 'item.started') start(item.id, command);
+      if (type === 'item.completed') {
+        const status = item.exit_code === 0 ? 'completed' : 'failed';
+        finish(
+          item.id,
+          item.status === status ? item.exit_code : null,
+          item.aggregated_output,
+          command
+        );
+      }
+    }
+    if (!Array.isArray(message?.content)) continue;
+    for (const block of message.content) {
+      if (
+        type === 'assistant' &&
+        block.type === 'tool_use' &&
+        block.name === 'Bash'
+      )
+        start(block.id, block.input?.command);
+      if (type === 'user' && block.type === 'tool_result') {
+        const error =
+          block.is_error === true && typeof block.content === 'string'
+            ? /^Exit code ([1-9]\d*)\n(.*)$/s.exec(block.content)
+            : null;
+        finish(
+          block.tool_use_id,
+          error ? Number(error[1]) : block.is_error === false ? 0 : null,
+          error?.[2] ?? block.content
+        );
+      }
+    }
+  }
+  return uses.map((use) => {
+    const command = String(use.input?.command ?? '');
+    const result = results.get(use.id);
+    return result?.command === command && !use.input?.run_in_background
+      ? result
+      : command;
+  });
 }
 
 /** Everything that differs between the clients a run can be started in. */
@@ -1375,6 +1459,7 @@ const claude: Client = {
       .flatMap((e) => (e.message?.content ?? []) as Record<string, any>[]);
     const usage = (final?.usage ?? {}) as Record<string, number>;
     return {
+      shell: observations(said, events),
       said,
       text: final ? String(final.result ?? '') : null,
       subtype: String(final?.subtype ?? ''),
@@ -1436,6 +1521,7 @@ function scriptOf(command: string): string {
 /** One item of Codex's — from its stream, or from a session record, which spells it differently. */
 function codexStep(item: Record<string, any>): Record<string, any>[] {
   const tool = (name: string, input: object) => ({
+    id: item.id,
     type: 'tool_use',
     name,
     input,
@@ -1805,6 +1891,7 @@ const codex: Client = {
       total('cache_write_input_tokens')
     ];
     return {
+      shell: observations(said, events),
       said,
       text: end
         ? String(
@@ -1997,13 +2084,7 @@ async function run(
     .join('\n');
   // What the run reached for, for a check that has to tell a hand-off from a self-review.
   put(work, 'tools.json', JSON.stringify(tools));
-  const outcome = world.outcome(
-    text,
-    before,
-    uses
-      .filter((u) => u.name === 'Bash')
-      .map((u) => String(u.input?.command ?? ''))
-  );
+  const outcome = world.outcome(text, before, told.shell);
 
   // Three things that used to be one flag. Called: the prompt carried the skill's command.
   // Available: the client listed the skill. Loaded: the run shows that its text arrived.
