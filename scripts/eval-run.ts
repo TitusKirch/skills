@@ -1598,16 +1598,28 @@ function sameCodexCommand(
 }
 
 function commandDirectory(value: unknown): string | undefined {
-  if (!nonblank(value)) return undefined;
-  const path = value.replace(/^file:\/\/(?=\/)/, '');
-  if (!path.startsWith('/')) return undefined;
-  return (
-    '/' +
-    path
-      .split('/')
-      .filter((part) => part && part !== '.')
-      .join('/')
-  );
+  if (!nonblank(value) || !value.isWellFormed()) return undefined;
+  let path = value;
+  if (/^file:\/\//i.test(value)) {
+    // URL parsing repairs some inputs and drops parent segments before decoding.
+    if (
+      !/^file:\/\/(?:localhost)?\/[^\s?#\\]*$/i.test(value) ||
+      /\/(?:\.|%2e){2}(?=\/|$)/i.test(value) ||
+      Array.from(value).some(
+        (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127
+      )
+    )
+      return undefined;
+    try {
+      path = fileURLToPath(value, { windows: false });
+    } catch {
+      return undefined;
+    }
+  }
+  if (!path.startsWith('/') || path.includes('\0')) return undefined;
+  const parts = path.split('/');
+  if (parts.includes('..')) return undefined;
+  return '/' + parts.filter((part) => part && part !== '.').join('/');
 }
 
 /** One item of Codex's — from its stream, or from a session record, which spells it differently. */
@@ -1624,7 +1636,7 @@ function codexStep(
     failed:
       item.status === 'failed' ||
       (typeof item.exit_code === 'number' && item.exit_code !== 0),
-    cwd: String(item.cwd ?? '/').replace(/^file:\/\//, '')
+    cwd: String(item.cwd ?? '/')
   });
   switch (item.type) {
     case 'agent_message':
@@ -2548,7 +2560,7 @@ const codex: Client = {
           .filter((step) => step.name === 'Bash')
           .map((step) => ({
             command: step.input.command,
-            cwd: directory ?? step.cwd,
+            cwd: directory ?? '/',
             output: step.output,
             incomplete: step.incomplete,
             failed: step.failed

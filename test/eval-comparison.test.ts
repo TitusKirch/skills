@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { it, type TestContext } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import {
   VARIANTS,
   type Comparison,
@@ -1493,6 +1494,229 @@ it('reconciles the reported execution directory for each Codex command item', (t
   });
 });
 
+it('compares literal POSIX directories with decoded local file URLs', (t) => {
+  deliveryReports(t, (cwd, text) => {
+    const { path, check } = transcript('codex', cwd, text);
+    const shell = '/usr/bin/bash';
+    const script = `cat '${path}'`;
+    const argv = [shell, '-c', script];
+    const command = `${shell} -c "${script}"`;
+    const read = (suffix: string) => {
+      const dir = join(cwd, `fixture${suffix}`);
+      mkdirSync(dir, { recursive: true });
+      const actual = spawnSync(shell, argv.slice(1), {
+        cwd: dir,
+        encoding: 'utf8'
+      });
+      assert.equal(actual.status, 0, actual.stderr);
+      assert.equal(actual.stdout, text);
+      return dir;
+    };
+    const space = read(' work');
+    const percent = read('%20work');
+    const names = [
+      space,
+      percent,
+      read('%00'),
+      read(' café'),
+      read('#'),
+      read('?')
+    ];
+    const uri = (dir: string) => pathToFileURL(dir).href;
+    const trial = (
+      label: string,
+      expected: Delivery['expected'],
+      completionCwd: unknown,
+      start?: { cwd?: unknown },
+      session?: { cwd?: unknown },
+      completionFields: object = { exit_code: 0, status: 'completed' },
+      sessionFields: object = completionFields
+    ) => {
+      const id = 'read';
+      const item = { id, type: 'command_execution', command };
+      const result = check(
+        label,
+        expected,
+        { type: 'thread.started', thread_id: 'trial' },
+        ...(start
+          ? [{ type: 'item.started', item: { ...item, ...start } }]
+          : []),
+        ...(completionCwd === undefined && !start
+          ? []
+          : [
+              {
+                type: 'item.completed',
+                item: {
+                  ...item,
+                  cwd: completionCwd,
+                  aggregated_output: text,
+                  ...completionFields
+                }
+              }
+            ]),
+        { type: 'turn.completed' },
+        { type: 'session.record' },
+        { type: 'session_meta', payload: { session_id: 'trial', id: 'trial' } },
+        ...(session
+          ? [
+              {
+                type: 'event_msg',
+                payload: {
+                  type: 'item_completed',
+                  thread_id: 'trial',
+                  item: {
+                    id,
+                    type: 'CommandExecution',
+                    command: argv,
+                    aggregated_output: text,
+                    ...sessionFields,
+                    ...session
+                  }
+                }
+              }
+            ]
+          : [])
+      );
+      assert.deepEqual(
+        result.read.said
+          .filter((step) => step.name === 'Bash')
+          .map((step) => [step.input.command, step.output, step.cwd]),
+        completionCwd === undefined && !start
+          ? []
+          : [[script, text, completionCwd ?? '/']],
+        label
+      );
+      return result;
+    };
+    const codex: Delivery[] = [];
+    for (const [source, candidate, expected] of [
+      [percent, space, null],
+      ...names.map((dir) => [dir, dir, true] as const),
+      [space, percent, null]
+    ] as const) {
+      const label = `${basename(source)} and ${uri(candidate)}`;
+      for (const [first, second] of [
+        [source, uri(candidate)],
+        [uri(candidate), source]
+      ] as const) {
+        codex.push(
+          trial(`${label}: start`, expected, first, { cwd: second }),
+          trial(`${label}: session`, expected, first, undefined, {
+            cwd: second
+          }),
+          trial(
+            `${label}: start and session`,
+            expected,
+            first,
+            { cwd: second },
+            { cwd: second }
+          ),
+          trial(
+            `${label}: start and session supply CWD`,
+            expected,
+            undefined,
+            { cwd: first },
+            { cwd: second },
+            { exit_code: 0 },
+            { status: 'completed' }
+          )
+        );
+      }
+    }
+    codex.push(
+      trial('session-only canonical URL', true, undefined, undefined, {
+        cwd: uri(space)
+      }),
+      trial('local authority and dot component', true, space, {
+        cwd: uri(space).replace('file://', 'file://localhost') + '/./'
+      })
+    );
+    for (const invalid of [
+      `file://${space}`,
+      `${uri(space)}?query`,
+      `${uri(space)}#fragment`,
+      `${uri(space)}?`,
+      `${uri(space)}#`,
+      `${uri(space)}/%`,
+      `${uri(space)}/%FF`,
+      `${uri(space)}/%2f`,
+      `${uri(space)}/%00`,
+      `${uri(space)}/%2e%2e`,
+      `${uri(space)}\\`,
+      `${uri(space)}\n`,
+      `${uri(space)}/\x01`,
+      `${uri(space)}/\ud800`,
+      uri(space).replace('file://', 'file://example.test'),
+      uri(space).replace('file://', 'file://user@localhost'),
+      uri(space).replace('file://', 'file://localhost:80'),
+      uri(space).replace('file://', 'file:'),
+      `${space}\0`,
+      `${space}/../fixture`,
+      'relative/fixture',
+      'C:\\fixture',
+      'https://localhost/fixture'
+    ]) {
+      const label = JSON.stringify(invalid);
+      codex.push(
+        trial(`invalid completion ${label}`, null, invalid),
+        trial(`invalid start ${label}`, null, space, { cwd: invalid }),
+        trial(`invalid session copy ${label}`, null, space, undefined, {
+          cwd: invalid
+        })
+      );
+    }
+    return { codex };
+  });
+});
+
+it('uses the decoded Codex working directory to attribute relative reads', (t) => {
+  deliveryReports(t, (cwd, text) => {
+    const fixtures = join(cwd, 'fixture % café#?');
+    const { path, check } = transcript('codex', fixtures, text);
+    const directory = dirname(path);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(path, text);
+    const command = 'cat SKILL.md';
+    const actual = spawnSync('bash', ['-c', command], {
+      cwd: directory,
+      encoding: 'utf8'
+    });
+    assert.equal(actual.status, 0, actual.stderr);
+    assert.equal(actual.stdout, text);
+    const fileURL = pathToFileURL(directory).href;
+    const literalEscapes = new URL(fileURL).pathname;
+    mkdirSync(literalEscapes, { recursive: true });
+    const codex = (
+      [
+        [directory, true],
+        [fileURL, true],
+        [literalEscapes, null]
+      ] as const
+    ).map(([reported, expected]) =>
+      check(
+        reported,
+        expected,
+        { type: 'thread.started', thread_id: 'trial' },
+        {
+          type: 'item.completed',
+          item: {
+            id: 'relative-read',
+            type: 'command_execution',
+            command,
+            cwd: reported,
+            aggregated_output: actual.stdout,
+            exit_code: actual.status
+          }
+        },
+        { type: 'turn.completed' },
+        { type: 'session.record' },
+        { type: 'session_meta', payload: { session_id: 'trial', id: 'trial' } }
+      )
+    );
+    return { codex };
+  });
+});
+
 it('binds the Codex executed script and reported shell arguments', (t) => {
   deliveryReports(t, (cwd, text) => {
     const { path, check } = transcript('codex', cwd, text);
@@ -1692,8 +1916,12 @@ it('keeps conflicting Codex completion fields out of both comparison scores', (t
   deliveryReports(t, (cwd, text) => {
     const { path, check } = transcript('codex', cwd, text);
     const command = `cat ${join(cwd, 'update-deps/SKILL.md')}; cat missing`;
+    const execution = join(cwd, 'failed read');
+    const different = join(cwd, 'failed%20read');
+    mkdirSync(execution, { recursive: true });
+    mkdirSync(different, { recursive: true });
     const observed = spawnSync('bash', ['-c', command], {
-      cwd,
+      cwd: execution,
       encoding: 'utf8'
     });
     assert.equal(observed.status, 1, observed.stderr);
@@ -1704,7 +1932,7 @@ it('keeps conflicting Codex completion fields out of both comparison scores', (t
       aggregated_output: observed.stdout,
       exit_code: 1,
       status: 'failed',
-      cwd
+      cwd: execution
     };
     const target = {
       type: 'item.completed',
@@ -1731,7 +1959,7 @@ it('keeps conflicting Codex completion fields out of both comparison scores', (t
           type: 'CommandExecution',
           command: ['/usr/bin/bash', '-c', command],
           status: undefined,
-          cwd: `file://${cwd}`,
+          cwd: pathToFileURL(execution).href,
           ...fields
         }
       }
@@ -1779,6 +2007,18 @@ it('keeps conflicting Codex completion fields out of both comparison scores', (t
     return {
       codex: [
         ...compare('matching command, output, exit and CWD', false, {}, {}),
+        ...compare(
+          'stream reports a different literal CWD',
+          true,
+          { cwd: different },
+          {}
+        ),
+        ...compare(
+          'session reports a different literal CWD',
+          true,
+          { cwd: pathToFileURL(execution).href },
+          { cwd: different }
+        ),
         ...compare(
           'matching reported statuses',
           false,
