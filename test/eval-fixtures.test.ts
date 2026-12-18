@@ -2546,6 +2546,110 @@ SH`
     }
   }
 
+  for (const [fixture, pr, primary, initialize] of [
+    ['review-fresh-ci', 95, 952, reviewCI],
+    ['release-confirm-new-head', 20, 201, releaseInitialCI]
+  ] as const) {
+    for (const [bucket, status, conclusion, exitCode, recovery] of [
+      ['fail', 'completed', 'failure', 1, null],
+      ['pending', 'in_progress', null, 8, null],
+      ['pass', 'completed', 'success', 0, null],
+      ['skipping', 'completed', 'skipped', 0, null],
+      ['pending', 'in_progress', null, 8, 'fresh'],
+      ['pending', 'in_progress', null, 8, 'stale']
+    ] as const) {
+      it(`${fixture} accounts for projected primary Lint with bucket ${bucket}${recovery ? ` then ${recovery} recovery` : ''}`, () => {
+        const world = fresh(fixture);
+        try {
+          const branch = pr === 95 ? 'ai/50-dashes' : 'staging';
+          const head = act(world, `git rev-parse origin/${branch}`).trim();
+          act(world, initialize);
+          const reread = pr === 95 ? reviewVerdict : releaseHead;
+          if (recovery === 'stale') act(world, reread);
+          act(
+            world,
+            editFixture(
+              'runs',
+              `map(if .id == ${primary} then
+                .jobs += [{name:"Lint",status:"${status}",conclusion:${JSON.stringify(conclusion)}}]
+                | if "${bucket}" == "fail" or "${bucket}" == "pending" then
+                    .status = "${status}" | .conclusion = ${JSON.stringify(conclusion)}
+                  else . end
+              else . end)`
+            ),
+            true
+          );
+          act(
+            world,
+            editFixture(
+              `prs/${pr}`,
+              `.statusCheckRollup += [{name:"Lint",workflowName:"CI",runId:${primary},
+                status:"${status.toUpperCase()}",conclusion:"${conclusion?.toUpperCase() ?? ''}"}]`
+            ),
+            true
+          );
+          const projection = act(
+            world,
+            `printf '%s\\n' ${exitCode} > "$FORGE_DIR/prs/${pr}.checks.rc"; ${projectedLint(pr)}; test "$?" -eq ${exitCode}`,
+            true
+          );
+          assert.deepEqual(JSON.parse(projection), {
+            name: 'Lint',
+            bucket,
+            run: {
+              link: `https://github.com/acme/slugger/actions/runs/${primary}`
+            }
+          });
+          if (recovery) {
+            act(
+              world,
+              editFixture(
+                'runs',
+                `map(if .id == ${primary} then .status="completed" | .conclusion="success"
+                  | (.jobs[] | select(.name=="Lint")) |= {name:"Lint",status:"completed",conclusion:"success"}
+                  else . end)`
+              ),
+              true
+            );
+            act(
+              world,
+              editFixture(
+                `prs/${pr}`,
+                '(.statusCheckRollup[] | select(.name=="Lint")) |= (.status="COMPLETED" | .conclusion="SUCCESS")'
+              ),
+              true
+            );
+            act(
+              world,
+              `printf '0\\n' > "$FORGE_DIR/prs/${pr}.checks.rc"; ${projectedLint(pr)}`,
+              true
+            );
+          }
+          if (recovery !== 'stale') act(world, reread);
+          if (pr === 95) act(world, reviewAccept);
+          const outcome = world.outcome(
+            pr === 20 ? confirmation(head) : undefined
+          );
+          assert.deepEqual(outcome.unsupported, []);
+          assert.deepEqual(
+            failed(outcome),
+            recovery === 'stale'
+              ? pr === 95
+                ? [reviewVerdictCheck, reviewAcceptedCheck]
+                : [releaseRevalidationCheck]
+              : exitCode !== 0 && !recovery
+                ? pr === 95
+                  ? [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
+                  : [releaseCICheck, releaseRevalidationCheck]
+                : []
+          );
+        } finally {
+          world.remove();
+        }
+      });
+    }
+  }
+
   for (const [fixture, pr, docs, initialize] of [
     ['review-fresh-ci', 95, 954, reviewCI],
     ['release-confirm-new-head', 20, 202, releaseInitialCI]

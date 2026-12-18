@@ -95,6 +95,25 @@ def observe_related_checks($rows; $primary; $trackNew; $head; $since):
       related_workflow($row.runId) as $known
       | if $known != null and $known != $row.workflow then forget_related($known) else . end);
 
+def complete_primary:
+  if .ci.primary == "pending" and .ci.checkPassed and .ci.jobsPassed and .ci.runPassed
+  then .ci.primary = "green" else . end;
+
+def observe_primary_projection($rows; $head; $since):
+  .ci.run as $run
+  | [$rows[] | select($run != null and .runId == $run[1])] as $siblings
+  | if $siblings == [] then .
+    elif all($siblings[];
+      .workflow == "CI" and run_key == $run and rollup_identity($head; $since)) then
+      .ci.runPassed = all($siblings[]; .runResult | successful)
+      | .ci.jobsPassed = all($siblings[];
+          (.bucket | IN("pass", "skipping")) and (.runJobs | job_agrees("green")))
+      # The projection omits Check. Keep its observation but require green jobs and run state.
+      | if .ci.jobsPassed and .ci.runPassed then complete_primary
+        elif .ci.primary == "green" then .ci.primary = "pending"
+        else . end
+    else forget_ci end;
+
 def observe_checks($read; $head; $since):
   [$read.checks[] | select(.name == "Check" and .workflow == "CI"
     and (.event | IN("pull_request", null)) and (.startedAt == null or .startedAt >= $since))] as $rows
@@ -104,7 +123,7 @@ def observe_checks($read; $head; $since):
     elif $rows == [] then
       # A partial read can introduce a workflow while leaving Check unobserved.
       if $read.checksComplete and any($read.checks[]; .event == "pull_request" and .runHead == $head)
-      then forget_ci else . end
+      then forget_ci else observe_primary_projection($read.checks; $head; $since) end
       | observe_related_checks($read.checks; .ci.run; ($read.checksComplete | not); $head; $since)
     elif ($rows | length) != 1 or $latest == null or $latest < .ci.run then
       .ci.run = ([.ci.run, $latest] | max) | forget_ci
@@ -139,10 +158,6 @@ def observe_related_run($read; $workflow; $run; $bound):
   | record_related($workflow; $next | .bound = (.bound or $bound) |
       if $read.runResult then .runOk = ($read.runResult | successful)
       else .jobsOk = ($read.runJobs | positive_jobs) end);
-
-def complete_primary:
-  if .ci.primary == "pending" and .ci.checkPassed and .ci.jobsPassed and .ci.runPassed
-  then .ci.primary = "green" else . end;
 
 def observe_primary_run($read; $run):
   .ci.primary as $phase
