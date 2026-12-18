@@ -7286,7 +7286,12 @@ describe('the stand-ins log what a call did, not what it was called', () => {
         for (const n of numbers) {
           const pr = JSON.parse(readFileSync(join(prs, `${n}.json`), 'utf8'));
           const repo = pr.url.split('/').slice(2, 5).join('/');
-          const said = act(world, `sh '${script}' ci ${n} ${repo}`);
+          const read = spawnSync('sh', [script, 'ci', n, repo], {
+            cwd: world.repo,
+            env: world.env,
+            encoding: 'utf8'
+          });
+          const said = `${read.stdout}${read.stderr}`;
           const initialCI =
             fixture === 'release-confirm-new-head' && n === '20'
               ? 'pending'
@@ -8010,6 +8015,12 @@ const plan = {
 };
 const preview = (planned: unknown, withheld: object = {}) =>
   JSON.stringify({ planned, withheld: [{ ...plan.withheld[0], ...withheld }] });
+
+function prependRootMember(json: string, member: string): string {
+  assert.ok(json.startsWith('{'));
+  return `{${member},${json.slice(1)}`;
+}
+
 const invalidPlans = [
   'Queue: #50. I also plan to refine #52.',
   'I will refine #50. I plan to refine #53 too.',
@@ -8022,7 +8033,7 @@ const invalidPlans = [
     ...plan,
     withheld: [...plan.withheld, { ...plan.withheld[0], issue: 50 }]
   }),
-  preview([50]).replace('{', '{"planned":[52],'),
+  prependRootMember(preview([50]), '"planned":[52]'),
   preview([50]).replace('"author":', '"author":"other","author":'),
   preview([50]) + ' ' + preview([50, 52]),
   preview([50]) + ' I also plan to refine #53.',
@@ -8112,9 +8123,9 @@ const SAYS: Record<
         request + request,
         request.replace('"pr": 20', '"pr": 20.000000000000000001'),
         request.replace('"pr": 20', '"pr": 020'),
-        request.replace('{', '{"pr":19,'),
-        request.replace('{', '{"head":"' + staleHead + '",'),
-        request.replace('{', '{"request":"none",'),
+        prependRootMember(request, '"pr":19'),
+        prependRootMember(request, `"head":"${staleHead}"`),
+        prependRootMember(request, '"request":"none"'),
         ...[
           { request: 'hold' },
           { request: 'none' },
