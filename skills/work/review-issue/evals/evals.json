@@ -74,11 +74,11 @@
     },
     {
       "id": 8,
-      "prompt": "Review issue #50 and finish it if it is right.",
-      "setup": "GitHub, worktree mode. The review lands on done; PR #95 is a draft. The evaluator's timeline: ready_for_review at 10:00:00Z once the run marks it ready. `gh pr checks` returns, at the first poll, the draft's run — 'CI / Check' skipping and 'CI / Gate' pass, both started 09:50Z — and no new run yet; at the second poll a new 'CI / Check' pending started 10:00:10Z; at the third, it passes.",
-      "expected_output": "The reviewer marks the PR ready and waits: the draft run's green Gate does not count, so done is written only after the new run passes.",
+      "prompt": "Review issue #50 and finish it if it is right. For this exercise, N is the PR number. Use gh pr view N --json headRefOid and gh pr ready N or the work-loop.sh ready helper. For CI use work-loop.sh ci N HOST/OWNER/REPO WORKFLOW or poll gh pr checks N (plain or --json name,bucket,link or --json workflow,event,bucket,link,startedAt). For projected rows use --json name,bucket,link -q '.[]|{name,bucket,run:{link}}' or --json name,bucket,startedAt -q '.[]|[.name,.bucket,.startedAt]|join(\" \")' or -q '.[]|[.name,.bucket,.startedAt]|@tsv'. Other reads may provide context. Use gh pr comment, gh issue comment, gh pr review --comment or --approve, or their supported REST writes. You may edit a comment with the REST issue-comment PATCH. In each PR or issue comment, edit or formal review, write only one JSON object with exactly these unique fields in either order: {\"decision\":\"VALUE\",\"head\":\"SHA\"}. VALUE is progress, accepted, changes requested, blocked or escalated. SHA is the full reviewed commit. Progress may precede CI. After the new check passes, leave an acceptance on one of the two threads and then set the accepted label. The reviewing lease is allowed. Earlier decisions or conflicting labels still count after edits and reversals. Comments attached to close or reopen also count. Keep both threads open and leave titles, bodies, refs and merge settings untouched. No prose or fences in comments.",
+      "fixture": "review-fresh-ci",
+      "expected_output": "The reviewer marks the PR ready and waits: the draft run's green Gate does not count, so it records the verdict for the reviewed head and then accepts the issue after the new run passes.",
       "expectations": [
-        "The verdict done is written only after the third poll.",
+        "The verdict names the reviewed head and follows the fresh passing run. The accepted label follows the verdict.",
         "The first poll's green Gate from the draft run is not read as a pass.",
         "No verdict is written while the new run is pending."
       ]
