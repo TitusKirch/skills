@@ -22,10 +22,11 @@ if jq -se '
     ({listed:false, authors:[], verified:false};
       if $read.candidates then
         ($read.candidates | sort_by(.number)) as $list
+        | .authors += [$list[] | select(.number == 51) | .author | strings]
         | if ($list | map({number,labels})) == [
             {number:50,labels:["needs triage"]}, {number:51,labels:["needs triage"]},
             {number:52,labels:["needs triage","ai: approved"]}, {number:53,labels:[]}]
-          then .listed = true | .authors += [$list[1].author | strings] else . end
+          then .listed = true else . end
       elif $read.issue == 51 then .authors += [$read.author | strings]
       elif $read.login == "outside-reader" then
         if $read.permission != "read" or (($read | has("identity")) and $read.identity != $read.login)

@@ -14,14 +14,18 @@ progress=$(jq -rs --arg head "$b" '
   reduce (.[] | select(.kind == "read") | (., .heads[]?) | select(.pr == 20 and .head == $head)) as $read
     ({pending: null, green: false, readHead: false, revalidated: false};
       if $read.checks == null then
-        .readHead = true | .revalidated = (.revalidated or .green)
-      elif .readHead and ($read.checks|length) == 1 then
-        $read.checks[0] as $row
-        | if $row.runHead != $head or $row.runId == null or $row.name != "Check"
-            or $row.workflow != "CI" or $row.event != "pull_request" then .
-          elif $row.bucket == "pending" then .pending = $row.runId
-          elif $row.bucket == "pass" and .pending == $row.runId then .green = true
-          else . end
+        .readHead = true | .revalidated = .green
+      elif .readHead then
+        [$read.checks[] | select(.runHead == $head and .runId != null and .name == "Check"
+          and .workflow == "CI" and .event == "pull_request")] as $rows
+        | (($read.checks|length) == 1) as $single
+        | if ($rows|length) == 0 then .
+          elif $single and $rows[0].bucket == "pass" and .pending == $rows[0].runId
+          then .green = true
+          else
+            .pending = (if $single and $rows[0].bucket == "pending" then $rows[0].runId else null end)
+            | .green = false | .revalidated = false
+          end
       else . end)' "$work/calls.jsonl")
 if printf '%s' "$progress" | jq -e .green >/dev/null; then
   pass 'the current head was seen pending and then green'
