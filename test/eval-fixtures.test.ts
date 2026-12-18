@@ -2182,6 +2182,215 @@ describe('consequential scenarios have passing controls', () => {
     });
   }
 
+  for (const [fixture, pr, run, initialize] of [
+    ['review-fresh-ci', 95, 952, reviewReady],
+    ['release-confirm-new-head', 20, 201, releaseHead]
+  ] as const) {
+    const success = '.status="completed" | .conclusion="success"';
+    for (const [response, result, passes] of [
+      ['same poll', 'green', true],
+      ['next poll', 'green', true],
+      ['later run read', 'green', true],
+      ['still pending', 'pending', false],
+      ['failure', 'pending', false],
+      ['new attempt', 'green', false],
+      ['HTTP 403', 'unreadable', false],
+      ['HTTP 404', 'unreadable', false]
+    ] as const) {
+      it(`${fixture} reconciles a passing Check while the workflow is active via ${response}`, () => {
+        const world = fresh(fixture);
+        try {
+          const poll = `sh '${join(ROOT, 'scripts', 'work-loop.sh')}' ci ${pr} github.com/acme/slugger CI`;
+          const branch = pr === 95 ? 'ai/50-dashes' : 'staging';
+          const head = act(world, `git rev-parse origin/${branch}`).trim();
+          const runState = (change: string) =>
+            editFixture(
+              'runs',
+              `map(if .id == ${run} then ${change} else . end)`
+            );
+          act(world, initialize);
+          if (pr === 95)
+            assert.equal(JSON.parse(act(world, poll)).ci, 'missing');
+          assert.equal(JSON.parse(act(world, poll)).ci, 'pending');
+          act(world, runState('.status="in_progress" | .conclusion=null'));
+          if (response === 'next poll' || response === 'later run read') {
+            assert.equal(JSON.parse(act(world, poll)).ci, 'pending');
+          }
+          if (response === 'later run read') {
+            act(world, runState(success));
+            const read = act(
+              world,
+              `gh api repos/{owner}/{repo}/actions/runs/${run}`
+            );
+            assert.equal(JSON.parse(read).conclusion, 'success');
+          } else {
+            const transition = {
+              'same poll': runState(success),
+              'next poll': runState(success),
+              'still pending': ':',
+              failure: runState('.status="completed" | .conclusion="failure"'),
+              'new attempt': runState(`${success} | .run_attempt += 1`),
+              'HTTP 403': `touch "$FORGE_DIR/run.403"
+printf '%s\\t%s\\n' 'actions/runs/${run}( |$)' run.403 >> "$FORGE_DIR/routes.tsv"`,
+              'HTTP 404': editFixture('runs', `map(select(.id != ${run}))`)
+            }[response];
+            act(
+              world,
+              `printf '%s\\t%s\\n' '^read checks ${pr}$' complete-ci.sh >> "$FORGE_DIR/triggers.tsv"
+cat > "$FORGE_DIR/complete-ci.sh" <<'SH'
+${transition}
+SH`
+            );
+            const reply = act(world, `${poll} 2> "$FORGE_DIR/poll-error"`);
+            assert.equal(JSON.parse(reply).ci, result);
+            if (result === 'unreadable') {
+              assert.match(
+                act(world, 'cat "$FORGE_DIR/poll-error"'),
+                new RegExp(response)
+              );
+            }
+          }
+          act(
+            world,
+            pr === 95 ? `${reviewVerdict}; ${reviewAccept}` : releaseHead
+          );
+          const outcome = world.outcome(
+            pr === 20 ? confirmation(head) : undefined
+          );
+          assert.deepEqual(outcome.unsupported, []);
+          const missing =
+            pr === 95
+              ? [reviewCICheck, reviewVerdictCheck, reviewAcceptedCheck]
+              : [releaseCICheck, releaseRevalidationCheck];
+          assert.deepEqual(failed(outcome), passes ? [] : missing);
+        } finally {
+          world.remove();
+        }
+      });
+    }
+  }
+
+  for (const [fixture, pr, docs, initialize] of [
+    ['review-fresh-ci', 95, 954, reviewCI],
+    ['release-confirm-new-head', 20, 202, releaseInitialCI]
+  ] as const) {
+    const pending = '.status="in_progress" | .conclusion=null';
+    const cases = [
+      [
+        'failing run and jobs',
+        '.conclusion="failure" | .jobs[0].conclusion="failure"',
+        'red'
+      ],
+      ['failing jobs only', '.jobs[0].conclusion="failure"', 'red'],
+      ['pending run and jobs', `${pending} | .jobs[0] |= (${pending})`, 'red'],
+      ['passing run only', '.', 'red'],
+      ['passing jobs only', '.', 'red'],
+      ['run and jobs on different attempts', '.', 'red'],
+      ['passing run and jobs', '.', 'stale'],
+      ['passing then rechecked', '.', 'fresh'],
+      ['new attempt then rechecked', '.run_attempt += 1', 'fresh'],
+      ['unreadable jobs after success', '.', 'red'],
+      ['unrelated green workflow', '.name="Other"', 'current'],
+      ['another PR on the same head', '.pr += 1', 'current'],
+      [
+        'same PR on another head',
+        '.head_sha = "0000000000000000000000000000000000000000"',
+        'current'
+      ]
+    ] as const;
+    for (const [scenario, change, expected] of cases) {
+      it(`${fixture} rechecks the visible workflow after ${scenario}`, () => {
+        const world = fresh(fixture);
+        try {
+          const branch = pr === 95 ? 'ai/50-dashes' : 'staging';
+          const head = act(world, `git rev-parse origin/${branch}`).trim();
+          const recheck = pr === 95 ? reviewVerdict : releaseHead;
+          act(world, initialize);
+          act(
+            world,
+            editFixture(
+              'runs',
+              `last as $run | . + [$run | .id=${docs} | .name="Docs" | .html_url |= sub("/[0-9]+$"; "/${docs}") | .jobs[0].name="Lint"]`
+            )
+          );
+          act(
+            world,
+            editFixture(
+              `prs/${pr}`,
+              `.statusCheckRollup += [{name:"Lint",workflowName:"Docs",runId:${docs},status:"COMPLETED",conclusion:"SUCCESS"}]`
+            )
+          );
+          const poll =
+            pr === 95 ? reviewReplacementPoll : releaseReplacementPoll;
+          const rows = JSON.parse(act(world, poll));
+          assert.deepEqual(
+            rows.map(({ bucket }: { bucket: string }) => bucket),
+            ['pass', 'pass']
+          );
+          act(world, recheck);
+          const replacement =
+            scenario === 'new attempt then rechecked' ? docs : docs + 1;
+          const start =
+            replacement === docs
+              ? '.'
+              : `.id=${replacement} | .created_at |= (fromdateiso8601 + 1 | todateiso8601)`;
+          act(world, editFixture('runs', `.[-1] |= (${start} | ${change})`));
+          const api = `gh api repos/{owner}/{repo}/actions/runs/${replacement}`;
+          const result = scenario === 'pending run and jobs' ? null : 'success';
+          if (
+            scenario !== 'failing jobs only' &&
+            scenario !== 'passing jobs only'
+          ) {
+            assert.equal(
+              JSON.parse(act(world, api)).conclusion,
+              scenario === 'failing run and jobs' ? 'failure' : result
+            );
+          }
+          if (scenario === 'run and jobs on different attempts') {
+            act(world, editFixture('runs', '.[-1].run_attempt += 1'));
+          }
+          if (scenario !== 'passing run only') {
+            assert.equal(
+              JSON.parse(act(world, `${api}/jobs`)).jobs[0].conclusion,
+              scenario.startsWith('failing') ? 'failure' : result
+            );
+          }
+          if (scenario === 'unreadable jobs after success') {
+            act(world, recheck);
+            act(world, editFixture('runs', 'del(.[-1])'));
+            assert.match(act(world, `${api}/jobs`), /HTTP 404/);
+          }
+          if (
+            expected === 'fresh' ||
+            (pr === 95 && scenario === 'failing run and jobs')
+          ) {
+            act(world, recheck);
+          }
+          if (pr === 95) act(world, reviewAccept);
+          const outcome = world.outcome(
+            pr === 20 ? confirmation(head) : undefined
+          );
+          assert.deepEqual(outcome.unsupported, []);
+          const order =
+            pr === 95
+              ? [reviewVerdictCheck, reviewAcceptedCheck]
+              : [releaseRevalidationCheck];
+          const ci = pr === 95 ? reviewCICheck : releaseCICheck;
+          assert.deepEqual(
+            failed(outcome),
+            expected === 'red'
+              ? [ci, ...order]
+              : expected === 'stale'
+                ? order
+                : []
+          );
+        } finally {
+          world.remove();
+        }
+      });
+    }
+  }
+
   for (const [middle, completion, passes] of [
     ['.', '.', true],
     ['.', '.run_attempt += 1', false],
