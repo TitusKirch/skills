@@ -853,7 +853,7 @@ it('does not use a shared line inside a different body to confirm a short varian
       const both = shellLoads(command, 0, command, cwd);
       for (const read of Object.values(both)) {
         assert.equal(read.invoked.includes('merge-deps'), false, command);
-        assert.equal(read.loadUnconfirmed, true, command);
+        assert.equal(read.loadUnconfirmed, false, command);
       }
     }
   }
@@ -978,6 +978,124 @@ function transcript(client: 'claude' | 'codex', cwd: string, text: string) {
   return { name, path, check };
 }
 
+it('uses inherited directory history in nested shell delivery', (t) => {
+  deliveryReports(t, (cwd) => {
+    const cases: Record<string, Delivery[]> = {};
+    for (const [first, last, expected] of [
+      ['merge-deps', 'update-deps', true],
+      ['update-deps', 'merge-deps', false]
+    ] as const) {
+      for (const shell of ['bash', 'sh']) {
+        const setup = `cd ${first} && cd ../${last}`;
+        for (const [command, load] of [
+          [`${setup} && ${shell} -c 'cd -; cat SKILL.md'`, expected],
+          [`${setup}; ${shell} -c 'cd -'; cd -; cat SKILL.md`, null],
+          [
+            `cd ${first}; cd ../${last}; ${shell} -c 'cd -'; cd -; cat SKILL.md`,
+            expected
+          ],
+          [
+            `cd ${last}; ${shell} -c 'cd ../${first}; cd -; cat SKILL.md'`,
+            !expected
+          ],
+          [`cd ${first}; ${shell} -c 'cd missing; head -2 SKILL.md'`, null]
+        ] as const) {
+          for (const [client, read] of Object.entries(
+            shellLoads(command, 0, command, cwd)
+          ))
+            (cases[client] ??= []).push({
+              label: command,
+              expected: load,
+              read
+            });
+        }
+      }
+    }
+    return cases;
+  });
+});
+
+it('attributes ordered shell output across distinct installed files', (t) => {
+  deliveryReports(t, (cwd) => {
+    const cases: Record<string, Delivery[]> = {};
+    const other = 'cat update-deps/SKILL.md';
+    for (const target of [
+      "grep -n '' merge-deps/SKILL.md",
+      'cat merge-deps/SKILL.md'
+    ]) {
+      for (const [first, second] of [
+        [target, other],
+        [other, target]
+      ]) {
+        const command = `${first}; ${second}`;
+        for (const [script, load] of [
+          [command, true],
+          [`${second}; ${first}`, null]
+        ] as const) {
+          for (const [client, read] of Object.entries(
+            shellLoads(script, 0, command, cwd)
+          ))
+            (cases[client] ??= []).push({
+              label: `${command} with output from ${script}`,
+              expected: load,
+              read
+            });
+        }
+      }
+    }
+    for (const [command, script, expected] of [
+      [
+        'cat merge-deps/SKILL.md update-deps/SKILL.md',
+        'cat update-deps/SKILL.md merge-deps/SKILL.md',
+        null
+      ],
+      [
+        'cat merge-deps/SKILL.md merge-deps/SKILL.md; cat update-deps/SKILL.md',
+        'cat merge-deps/SKILL.md update-deps/SKILL.md',
+        null
+      ]
+    ] as const) {
+      for (const [client, read] of Object.entries(
+        shellLoads(script, 0, command, cwd)
+      ))
+        (cases[client] ??= []).push({
+          label: `${command} with output from ${script}`,
+          expected,
+          read
+        });
+    }
+    return cases;
+  });
+});
+
+it('distinguishes target frontmatter from unknown combined shell output', (t) => {
+  deliveryReports(t, (cwd) => {
+    const cases: Record<string, Delivery[]> = {};
+    const header = 'head -2 merge-deps/SKILL.md';
+    const other = 'cat update-deps/SKILL.md';
+    const before = `${header}; ${other}`;
+    const after = `${other}; ${header}`;
+    for (const [command, script, expected] of [
+      [before, before, false],
+      [after, after, false],
+      [before, after, null],
+      [after, before, null],
+      [before, other, null],
+      [before, `${before}; echo unclassified`, null]
+    ] as const) {
+      for (const [client, read] of Object.entries(
+        shellLoads(script, 0, command, cwd)
+      ))
+        (cases[client] ??= []).push({
+          label: `${command} with output from ${script}`,
+          expected,
+          read
+        });
+    }
+    return cases;
+  });
+});
+
 it('keeps ambiguous installed excerpts out of both routing and content credit', (t) => {
   deliveryReports(t, (cwd, text) => {
     const target = text.indexOf('# merge-deps') + '# merge-deps\n\n'.length;
@@ -1080,7 +1198,7 @@ it('applies complete-body requirements to the file operands of each read', (t) =
       [`${other}; ${excerpt(40)}`, true],
       [excerpt(40), true],
       [`${excerpt(39)}; ${other}`, null],
-      [`head -2 merge-deps/SKILL.md; ${other}`, null],
+      [`head -2 merge-deps/SKILL.md; ${other}`, false],
       [other, false],
       [`${target}; ${other}`, true],
       [`${truncated}; cat update-deps/SKILL.md`, null],
@@ -2427,7 +2545,7 @@ it('reports negative routing from the body each shell delivered', (t) => {
     ['dir=merge-deps; dir=update-deps true; cat "$dir/SKILL.md"', 'failed'],
     [
       'dir=update-deps; dir=merge-deps head -2 merge-deps/SKILL.md; cat "$dir/SKILL.md"',
-      'unresolved'
+      'passed'
     ],
     ['cat merge-deps/SKILL.md merge-deps/NOTES.md', 'unresolved', 1]
   ] as const) {
@@ -2695,7 +2813,7 @@ it('credits the outer skill body after a subshell reads only metadata', () => {
       client === 'codex' ? ['update-deps'] : [],
       client
     );
-    assert.equal(other[client].loadUnconfirmed, true, client);
+    assert.equal(other[client].loadUnconfirmed, false, client);
     assert.deepEqual(target[client].invoked, ['merge-deps'], client);
   }
 });

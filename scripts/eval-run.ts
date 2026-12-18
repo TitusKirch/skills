@@ -1735,7 +1735,9 @@ const pythonText = (text: string) => text.replaceAll(/\r\n?/g, '\n');
 /** Output content before supported line numbering, for reads sharing one result. */
 function readProjection(name: string, args: string[]): ShellReading['project'] {
   const [option = '', value = ''] = args;
-  if (/^(cat|nl|grep)$/.test(name)) return (text) => text;
+  if (name === 'cat') return (text) => text;
+  if (name === 'nl' || name === 'grep')
+    return (text) => (text && !text.endsWith('\n') ? text + '\n' : text);
   if (name === 'python3') {
     const slice = /\.read\(\)\[(\d*):(\d*)\]\)$/.exec(value);
     return (text) => {
@@ -1930,6 +1932,8 @@ function readings(
           innerScript = expanded[0];
         }
         const env = new Map([['HOME', named.get('HOME') ?? ['$HOME']]]);
+        const oldpwd = named.get('OLDPWD');
+        if (oldpwd) env.set('OLDPWD', oldpwd);
         assign(words.slice(0, start), env);
         const inner = readings(
           innerScript,
@@ -2215,39 +2219,123 @@ function directLoad(
   };
 }
 
-/** Match each read of the same file to its own ordered block of the combined output. */
-function readOutputs(output: string, file: SkillFile, reads: ShellReading[]) {
-  const views = instructionViews(output.replaceAll('\r\n', '\n')).map((text) =>
-    text.split('\n')
-  );
-  const parts: { output: string; operation: ShellReading }[] = [];
-  let end = 0;
-  for (const operation of reads) {
-    const { project } = operation;
-    if (!project) return [];
-    const chunk = project(file.text)
-      .replaceAll('\r\n', '\n')
-      .replace(/^\n+|\n+$/g, '');
-    if (!chunk) continue;
+type BoundRead = { file: SkillFile; operation: ShellReading };
+
+const onlyMetadata = (file: SkillFile, output: string) =>
+  lines(output).every((line) => file.metadata.includes(line));
+
+/** Attribute each read to its own span of the combined output. */
+function readOutputs(
+  output: string,
+  reads: BoundRead[],
+  files: SkillFile[],
+  command: string
+) {
+  const raw = output.replaceAll('\r\n', '\n');
+  const views = instructionViews(raw).map((text) => text.split('\n'));
+  const rows = views[0]!;
+  const offsets = [0];
+  for (const row of rows) offsets.push(offsets.at(-1)! + row.length + 1);
+  const parts: (BoundRead & { output: string; start: number; end: number })[] =
+    [];
+  const locate = (chunk: string, from: number, canJoin = false) => {
     const expected = chunk.split('\n');
-    let first = Infinity;
-    for (const view of views) {
-      for (
-        let at = view.indexOf(expected[0]!, end);
-        at !== -1;
-        at = view.indexOf(expected[0]!, at + 1)
-      ) {
-        if (!expected.every((line, offset) => line === view[at + offset]))
+    for (let at = 0; at + expected.length <= rows.length; at++) {
+      const start = Math.max(from, offsets[at]!);
+      const column = start - offsets[at]!;
+      if (column > rows[at]!.length) continue;
+      const first = column
+        ? instructionViews(rows[at]!.slice(column))
+        : views.map((view) => view[at]!);
+      const last = at + expected.length - 1;
+      for (const [style, firstLine] of first.entries()) {
+        const view = views[style]!;
+        const lastLine = at === last ? firstLine : view[last]!;
+        if (
+          !expected.every((line, index) => {
+            const actual = index === 0 ? firstLine : view[at + index]!;
+            return canJoin && at + index === last
+              ? actual.startsWith(line)
+              : actual === line;
+          })
+        )
           continue;
-        first = Math.min(first, at);
-        break;
+        return {
+          start,
+          end:
+            offsets[last]! +
+            rows[last]!.length -
+            lastLine.length +
+            expected.at(-1)!.length
+        };
       }
     }
-    if (first === Infinity) return [];
-    end = first + expected.length;
-    parts.push({ output: chunk, operation });
+  };
+  let end = 0;
+  let outOfOrder = false;
+  for (const { file, operation } of reads) {
+    const { project } = operation;
+    if (!project) continue;
+    const projected = project(file.text).replaceAll('\r\n', '\n');
+    let chunk = projected.replace(/^\n+|\n+$/g, '');
+    if (!chunk) continue;
+    // Consecutive reads can share a line when the first file has no final newline.
+    const canJoin = !projected.endsWith('\n');
+    let span = locate(chunk, end, canJoin);
+    if (!span && locate(chunk, 0, canJoin)) {
+      outOfOrder = true;
+      break;
+    }
+    if (!span && !operation.complete && !operation.python) {
+      const body = file.body.trim();
+      if (body && chunk.includes(body) && locate(body, 0)) {
+        chunk = body;
+        span = locate(chunk, end);
+        if (!span) {
+          outOfOrder = true;
+          break;
+        }
+      } else {
+        // A direct read can return an excerpt. Only use text specific to its file.
+        for (let at = 0; at < rows.length; at++) {
+          const start = offsets[at]!;
+          if (start < end) continue;
+          const line = views[1]![at]!.trim();
+          if (
+            line &&
+            chunk.includes(line) &&
+            instructionEvidence(line, files, command).confirms(file, true, true)
+          ) {
+            chunk = line;
+            span = { start, end: start + rows[at]!.length };
+            break;
+          }
+        }
+      }
+    }
+    if (!span) continue;
+    if (
+      end < raw.length &&
+      raw[end] !== '\n' &&
+      parts.length &&
+      span.start !== end
+    ) {
+      outOfOrder = true;
+      break;
+    }
+    end = span.end;
+    parts.push({ file, output: chunk, operation, ...span });
   }
-  return parts;
+  const remainder = parts.map(({ start }, index) =>
+    raw.slice(parts[index - 1]?.end ?? 0, start)
+  );
+  remainder.push(raw.slice(end));
+  return {
+    parts,
+    remainder: remainder.join('\n'),
+    outOfOrder:
+      outOfOrder || (parts.length > 0 && end < raw.length && raw[end] !== '\n')
+  };
 }
 
 /** One shell event can combine multiple files in a single unlabelled output. */
@@ -2275,47 +2363,59 @@ function shellLoads(
     );
     const { whole, visible, confirms, possible, identified } =
       instructionEvidence(output, files, command);
-    const read = new Map<SkillFile, ShellReading[]>();
+    const read = new Set<SkillFile>();
+    const ordered: BoundRead[] = [];
     let external = !parsed || !!incomplete;
     for (const operation of parsed ?? []) {
       const { paths, complete } = operation;
       if (complete && !paths.length && !identified()) unconfirmed = true;
       if (!paths.length) external = true;
-      const bound = new Set<SkillFile>();
       for (const path of paths) {
-        const matches = files.filter((file) =>
-          file.paths.some(
-            (at) =>
-              at === path || (/[*?[{]/.test(path) && matchesGlob(at, path))
-          )
-        );
+        const glob = /[*?[{]/.test(path);
+        const matches = files.flatMap((file) => {
+          const match = file.paths.find(
+            (at) => at === path || (glob && matchesGlob(at, path))
+          );
+          return match ? [{ file, match }] : [];
+        });
         if (!matches.length) external = true;
-        for (const file of matches) bound.add(file);
-      }
-      for (const file of bound) {
-        const operations = read.get(file);
-        if (operations) operations.push(operation);
-        else read.set(file, [operation]);
+        matches.sort((a, b) =>
+          Buffer.compare(Buffer.from(a.match), Buffer.from(b.match))
+        );
+        for (const { file } of matches) {
+          ordered.push({ file, operation });
+          read.add(file);
+        }
       }
     }
     external ||= whole.some((file) => !read.has(file));
     if (own && (!parsed || (!read.has(own) && possible(own))))
       unconfirmed = true;
-    for (const [file, operations] of read) {
+    const attributed =
+      ordered.length > 1
+        ? readOutputs(output, ordered, files, command)
+        : undefined;
+    const contradictory =
+      attributed?.outOfOrder ||
+      (attributed?.remainder.trim() &&
+        instructionEvidence(attributed.remainder, whole).whole.length > 0);
+    if (own && contradictory && (read.has(own) || possible(own)))
+      unconfirmed = true;
+    for (const file of read) {
       if (!file.eligible) continue;
-      const mixed = [...read.keys()].some(
+      const mixed = [...read].some(
         (other) => !other.eligible || other.name !== file.name
       );
-      const [first] = operations;
-      const attributions =
-        operations.length > 1 &&
-        operations.some(({ complete, python }) => complete || python)
-          ? readOutputs(output, file, operations)
-          : [{ output, operation: first! }];
+      const attributions = attributed
+        ? attributed.parts.filter((part) => part.file === file)
+        : [{ output, operation: ordered[0]!.operation }];
       const delivered =
         !external &&
         !failed &&
+        !contradictory &&
         attributions.some(({ output: attributed, operation }) => {
+          if (ordered.length > 1 && onlyMetadata(file, attributed))
+            return false;
           const evidence =
             attributed === output && !operation.python
               ? { confirms }
@@ -2327,13 +2427,24 @@ function shellLoads(
                 );
           return evidence.confirms(file, mixed, !operation.complete);
         });
+      const metadataOnly =
+        attributed &&
+        !attributed.remainder.trim() &&
+        attributed.parts.length === ordered.length &&
+        attributions.every(({ output }) => onlyMetadata(file, output)) &&
+        attributed.parts.every(
+          ({ file: source, output }) =>
+            onlyMetadata(source, output) ||
+            instructionEvidence(output, [source]).whole.length > 0
+        );
       if (delivered) invoked.add(file.name);
       else if (
         file.name === target &&
         (failed
           ? possible(file)
-          : !visible.length ||
-            visible.some((line) => !file.metadata.includes(line)))
+          : !metadataOnly &&
+            (!visible.length ||
+              visible.some((line) => !file.metadata.includes(line))))
       )
         unconfirmed = true;
     }
