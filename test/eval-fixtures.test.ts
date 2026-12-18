@@ -2836,6 +2836,15 @@ SH`
                   'pass'
                 );
               };
+              const observeCurrent = (number: number) => {
+                assert.equal(observe(api).run_attempt, number);
+                assert.equal(observe(`${api}/jobs`).jobs[0].id, 81);
+                assert.equal(observe(projection).bucket, 'pass');
+              };
+              const staleReadLast =
+                order === 'binding rollup first' &&
+                (scenario === 'stale observation' ||
+                  scenario === 'stale projected row');
               act(
                 world,
                 workflow === 'Docs'
@@ -2866,6 +2875,7 @@ SH`
               attempt(2);
               status(workflow === 'CI');
               if (order === 'binding rollup first') bind();
+              if (staleReadLast) observeCurrent(2);
 
               act(
                 world,
@@ -2931,12 +2941,9 @@ printf '%s\\t%s\\n' 'actions/runs/${run}( |$)' routed-run.json > "$FORGE_DIR/rou
                 attempt(3);
                 bind();
               }
-              assert.equal(
-                observe(api).run_attempt,
-                scenario === 'actual later attempt' ? 3 : 2
-              );
-              assert.equal(observe(`${api}/jobs`).jobs[0].id, 81);
-              assert.equal(observe(projection).bucket, 'pass');
+              if (!staleReadLast) {
+                observeCurrent(scenario === 'actual later attempt' ? 3 : 2);
+              }
               act(
                 world,
                 pr === 95 ? `${reviewVerdict}; ${reviewAccept}` : releaseHead
