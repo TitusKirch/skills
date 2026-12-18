@@ -2506,20 +2506,6 @@ function readOutputs(
         spans.push(span);
     return spans;
   };
-  const full = [
-    ...new Set([...whole, ...reads.map(({ file }) => file)])
-  ].flatMap((file) =>
-    occurrences(
-      file.text.replaceAll('\r\n', '\n').replace(/^\n+|\n+$/g, ''),
-      !file.text.endsWith('\n'),
-      true
-    ).map((span) => ({ file, ...span }))
-  );
-  const bodies = whole.flatMap((file) =>
-    occurrences(file.body.trim())
-      .filter((span) => !full.some((other) => overlaps(span, other)))
-      .map((span) => ({ file, ...span }))
-  );
   const contains = (outer: OutputSpan, inner: OutputSpan) =>
     outer.start <= inner.start && inner.end <= outer.end;
   const projected = reads.flatMap(({ projected, ...read }) => {
@@ -2534,17 +2520,70 @@ function readOutputs(
     ];
   });
   const nonempty = projected.filter(({ pattern }) => pattern);
+  const adjacent = (start: number, end: number) =>
+    /^\n*$/.test(raw.slice(start, end));
+  const exactRun = (
+    index: number,
+    start: number,
+    until: number,
+    accepts: (file: SkillFile, span: OutputSpan) => boolean = () => true
+  ) => {
+    const matched: typeof parts = [];
+    let end = start;
+    for (const read of nonempty.slice(index)) {
+      const { chunk, pattern, canJoin, heading } = read;
+      const span = locate(
+        pattern,
+        end,
+        canJoin,
+        until,
+        (span) => adjacent(end, span.start) && accepts(read.file, span),
+        false,
+        heading
+      );
+      if (!span) break;
+      matched.push({ ...read, ...span, output: chunk });
+      end = span.end;
+      if (adjacent(end, until)) return matched;
+    }
+  };
+  // An exact concatenation already accounts for the projected lines in order.
+  const concatenated =
+    nonempty.length > 1 && projected.length === reads.length
+      ? exactRun(0, 0, raw.length)
+      : undefined;
+  if (concatenated?.length === nonempty.length)
+    return {
+      parts: concatenated,
+      remainder: '',
+      missing: false,
+      surplus: false,
+      complete: true,
+      outOfOrder: false
+    };
+  const full = [
+    ...new Set([...whole, ...reads.map(({ file }) => file)])
+  ].flatMap((file) =>
+    occurrences(
+      file.text.replaceAll('\r\n', '\n').replace(/^\n+|\n+$/g, ''),
+      !file.text.endsWith('\n'),
+      true
+    ).map((span) => ({ file, ...span }))
+  );
+  const bodies = whole.flatMap((file) =>
+    occurrences(file.body.trim())
+      .filter((span) => !full.some((other) => overlaps(span, other)))
+      .map((span) => ({ file, ...span }))
+  );
   // Shared lines and excerpts cannot consume part of a longer exact projection.
-  const exact = [
-    ...full,
-    ...bodies,
-    ...nonempty.flatMap(({ file, pattern, canJoin, heading }) =>
-      occurrences(pattern, canJoin, !heading, heading).map((span) => ({
-        file,
-        ...span
-      }))
-    )
-  ];
+  const projections = nonempty.flatMap(({ file, pattern, canJoin, heading }) =>
+    occurrences(pattern, canJoin, !heading, heading).map((span) => ({
+      file,
+      ...span
+    }))
+  );
+  const inferred = new Set([...full, ...bodies]);
+  const exact = [...inferred, ...projections];
   const reserved = exact.filter(
     (span) =>
       !exact.some(
@@ -2553,6 +2592,17 @@ function readOutputs(
           (other.start < span.start || span.end < other.end)
       )
   );
+  const compatible = (
+    file: SkillFile,
+    span: OutputSpan,
+    other: OutputSpan & { file: SkillFile }
+  ) =>
+    !overlaps(span, other) ||
+    (contains(span, other) && (other.file === file || contains(other, span)));
+  // Consecutive projections of one file can jointly explain an inferred block.
+  const partitions = reserved
+    .filter((span) => inferred.has(span))
+    .sort((a, b) => a.start - b.start);
   const match = (
     {
       file,
@@ -2565,20 +2615,15 @@ function readOutputs(
     from: number,
     until = raw.length
   ) => {
-    const available = (span: OutputSpan) =>
+    const accepts = (span: OutputSpan) =>
       span.end <= until &&
-      reserved.every(
-        (other) =>
-          !overlaps(span, other) ||
-          (contains(span, other) &&
-            (other.file === file || contains(other, span)))
-      );
+      reserved.every((other) => compatible(file, span, other));
     const exact = locate(
       pattern,
       from,
       canJoin,
       until,
-      available,
+      accepts,
       false,
       heading
     );
@@ -2586,7 +2631,7 @@ function readOutputs(
     if (operation.complete || operation.python || heading) return best;
     const body = file.body.trim();
     if (body && chunk.includes(body)) {
-      const span = locate(body, from, false, until, available);
+      const span = locate(body, from, false, until, accepts);
       if (span && (!best || span.start < best.start))
         best = { ...span, output: body };
     }
@@ -2595,7 +2640,7 @@ function readOutputs(
       const start = offsets[at]!;
       if (start >= (best?.start ?? until)) break;
       const span = { start, end: start + rows[at]!.length };
-      if (start < from || !available(span)) continue;
+      if (start < from || !accepts(span)) continue;
       const line = row.trim();
       if (
         line &&
@@ -2609,9 +2654,32 @@ function readOutputs(
   let end = 0;
   let missing = false;
   let outOfOrder = false;
-  for (const read of nonempty) {
+  for (let index = 0; index < nonempty.length; index++) {
+    const read = nonempty[index]!;
     const span = match(read, end);
-    if (!span) {
+    let matched: typeof parts = span ? [{ ...read, ...span }] : [];
+    for (const block of partitions) {
+      if (block.start >= (span?.start ?? raw.length)) break;
+      if (block.start < end || block.file !== read.file) continue;
+      // Check declared projections inside the block as well as other reservations.
+      const partition = exactRun(
+        index,
+        block.start,
+        block.end,
+        (file, part) =>
+          file === block.file &&
+          reserved.every(
+            (other) => other === block || compatible(file, part, other)
+          ) &&
+          projections.every((other) => compatible(file, part, other))
+      );
+      if (partition && partition.length > 1) {
+        matched = partition;
+        break;
+      }
+    }
+    const first = matched[0];
+    if (!first) {
       missing = true;
       continue;
     }
@@ -2619,13 +2687,14 @@ function readOutputs(
       end < raw.length &&
       raw[end] !== '\n' &&
       parts.length &&
-      span.start !== end
+      first.start !== end
     ) {
       outOfOrder = true;
       break;
     }
-    end = span.end;
-    parts.push({ ...read, ...span });
+    end = matched.at(-1)!.end;
+    parts.push(...matched);
+    index += matched.length - 1;
   }
   const gaps: OutputSpan[] = parts.map(({ start }, index) => ({
     start: parts[index - 1]?.end ?? 0,

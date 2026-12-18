@@ -1495,6 +1495,81 @@ it('preserves adjacent identical spans and fails closed on crossing projections'
   }
 });
 
+it('attributes adjacent projections that reconstruct a whole installed skill', (t) => {
+  deliveryReports(t, (cwd) => {
+    const cases: Record<string, Delivery[]> = {};
+    const peer = 'cat update-deps/SKILL.md';
+    for (const own of ['merge-deps/SKILL.md', './merge-deps/SKILL.m*']) {
+      for (const [first, last] of [
+        [`head -2 ${own}`, `tail -n +3 ${own}`],
+        [`sed -n '1,12p' ${own}`, `sed -n '13,$p' ${own}`],
+        [`head -2 ${own} | nl -ba`, `tail -n +3 ${own} | nl -ba`]
+      ] as const) {
+        const parts = `${first}; ${last}`;
+        const reversed = `${last}; ${first}`;
+        for (const [command, omitted, transposed] of [
+          [`${parts}; ${peer}`, `${last}; ${peer}`, `${reversed}; ${peer}`],
+          [`${peer}; ${parts}`, `${peer}; ${first}`, `${peer}; ${reversed}`]
+        ] as const) {
+          for (const [script, expected] of [
+            [command, true],
+            [omitted, null],
+            [transposed, null]
+          ] as const) {
+            const label = `${command} with output from ${script}`;
+            const reads = shellLoads(script, 0, command, cwd);
+            if (script !== transposed)
+              assert.ok(reads.codex.invoked.includes('update-deps'), label);
+            for (const [client, read] of Object.entries(reads))
+              (cases[client] ??= []).push({ label, expected, read });
+          }
+        }
+        for (const command of [
+          `${first}; ${peer}; ${last}`,
+          `${reversed}; ${peer}`,
+          `${peer}; ${parts}; ${parts}`,
+          `${peer}; ${parts}; printf '\\ndone\\n'`,
+          `printf 'starting\\n'; ${parts}; ${peer}`,
+          `${first}; printf 'next\\n'; ${peer}; ${last}`
+        ]) {
+          const reads = shellLoads(command, 0, command, cwd);
+          assert.ok(reads.codex.invoked.includes('update-deps'), command);
+          for (const [client, read] of Object.entries(reads))
+            (cases[client] ??= []).push({
+              label: command,
+              expected: true,
+              read
+            });
+        }
+      }
+    }
+    return cases;
+  });
+});
+
+it('attributes every two-part split and a four-part split of a shipped skill', (t) => {
+  const { dir } = stored(t);
+  const cwd = installedPair(dir);
+  const own = 'merge-deps/SKILL.md';
+  const peer = 'cat update-deps/SKILL.md';
+  const count = readFileSync(join(cwd, own), 'utf8')
+    .trimEnd()
+    .split('\n').length;
+  const commands = Array.from(
+    { length: count - 1 },
+    (_, at) => `head -${at + 1} ${own}; tail -n +${at + 2} ${own}; ${peer}`
+  );
+  const slices = `head -2 ${own}; sed -n '3,10p' ${own}; sed -n '11,20p' ${own}; tail -n +21 ${own}`;
+  commands.push(`${slices}; ${peer}`, `${peer}; ${slices}; printf 'done\\n'`);
+  for (const command of commands) {
+    const { claude, codex } = shellLoads(command, 0, command, cwd);
+    assert.ok(codex.invoked.includes('update-deps'), command);
+    for (const read of [claude, codex])
+      assert.equal(skillLoad(read, 'merge-deps', false, 0), true, command);
+  }
+  t.diagnostic(`${commands.length} genuine commands for each client`);
+});
+
 it('attributes documented combined readers with their actual Bash output', (t) => {
   deliveryReports(t, (cwd) => {
     const cases: Record<string, Delivery[]> = {};
