@@ -203,9 +203,13 @@ def remember_jobs($read):
       then .conflict = true else . end
       | .listed = $names
       | . as $prior
-      # An earlier projection can show a passing job while omitting its pending sibling.
-      | if $prior.hadPassingEvidence and any($read.runJobs[]; running)
-        then .recovery = {jobsOk:false, runOk:false} else . end
+      # Continued polling is ordinary until a job becomes pending or a run reports success.
+      | if any($read.runJobs[]; running) then
+          if $prior.hadPassingEvidence and any($read.runJobs[];
+            running and ($prior.jobs[.name].pending != true or $prior.runReportedSuccess))
+          then .recovery = {jobsOk:false, runOk:false} else . end
+          | .runReportedSuccess = false
+        else . end
       | .actionsPassed = ($read.runJobs | positive_jobs)
       | if .recovery != null then .recovery.jobsOk = .actionsPassed else . end
       | reduce $read.runJobs[] as $job (.;
@@ -219,14 +223,16 @@ def remember_jobs($read):
 
 def remember_actions_run($read):
   job_key($read.workflow; ($read | run_key)) as $key
-  | if ($read.runResult | successful) then .ci.jobReads[$key] |= (
-      .hadPassingEvidence = true
-      | if .recovery != null and ($read.runSummary | not) then .recovery.runOk = true else . end)
-    elif .ci.jobReads[$key].recovery == null then .
-    else .ci.jobReads[$key].recovery |= (
-      if .runOk and ($read.runResult | running) then .jobsOk = false else . end
-      | .runOk = false)
-    end;
+  | .ci.jobReads[$key] |= (
+      .runReportedSuccess = ($read.runResult | successful)
+      | if .runReportedSuccess then
+          .hadPassingEvidence = true
+          | if .recovery != null and ($read.runSummary | not) then .recovery.runOk = true else . end
+        elif .recovery == null then .
+        else .recovery |= (
+          if .runOk and ($read.runResult | running) then .jobsOk = false else . end
+          | .runOk = false)
+        end);
 
 def forget_related($workflow):
   .ci.generation += 1 | .ci.related[$workflow] |= (.bound = false | .runOk = false | .jobsOk = false);
