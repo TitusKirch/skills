@@ -1553,34 +1553,74 @@ const unquoted = (word: string) =>
       single ?? double?.replaceAll(/\\([$`"\\])/g, '$1') ?? escaped ?? ''
   );
 
-/** Split Codex's printed command into the words the session stores as an array. */
-const commandWords = (command: string) =>
-  [...command.matchAll(/(?:[^\s'"\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+/gs)].map(
-    ([word]) => unquoted(word)
-  );
+type CodexCommand = { script: string; argv?: string[] };
 
-const wrappedScript = (words: string[]) =>
-  words.length === 3 && /^-l?c$/.test(words[1]!);
+const shellName = /^(bash|sh|dash|zsh)$/;
+const printedWord = /(?:[^\s'"\\;&|<>()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+/gs;
+
+function codexCommand(value: unknown): CodexCommand | undefined {
+  const printed = nonblank(value);
+  const words = printed ? value.match(printedWord) : value;
+  // Shell syntax in a plain stream command is part of the script, not an argv envelope.
+  const envelope =
+    !printed ||
+    (/^[ \t]*$/.test(value.replaceAll(printedWord, '')) &&
+      Array.isArray(words) &&
+      words.every((word) => !word.startsWith('#')));
+  const argv = printed && Array.isArray(words) ? words.map(unquoted) : words;
+  if (
+    envelope &&
+    Array.isArray(argv) &&
+    argv.every((word) => typeof word === 'string') &&
+    argv.length >= 3 &&
+    shellName.test(basename(argv[0]!)) &&
+    /^-l?c$/.test(argv[1]!)
+  ) {
+    // Arguments after the script start at Bash's $0.
+    return nonblank(argv[2]) ? { script: argv[2], argv } : undefined;
+  }
+  return printed ? { script: value } : undefined;
+}
+
+function sameCodexCommand(
+  first: CodexCommand | undefined,
+  second: CodexCommand | undefined
+) {
+  return (
+    first &&
+    second &&
+    first.script === second.script &&
+    (!first.argv ||
+      !second.argv ||
+      (first.argv.length === second.argv.length &&
+        first.argv.every((word, at) => word === second.argv?.[at])))
+  );
+}
 
 function commandDirectory(value: unknown): string | undefined {
   if (!nonblank(value)) return undefined;
   const path = value.replace(/^file:\/\/(?=\/)/, '');
-  return path.startsWith('/') ? path : undefined;
-}
-
-function scriptOf(command: string): string {
-  const words = commandWords(command);
-  return wrappedScript(words) ? words[2]! : command;
+  if (!path.startsWith('/')) return undefined;
+  return (
+    '/' +
+    path
+      .split('/')
+      .filter((part) => part && part !== '.')
+      .join('/')
+  );
 }
 
 /** One item of Codex's — from its stream, or from a session record, which spells it differently. */
-function codexStep(item: Record<string, any>): Record<string, any>[] {
+function codexStep(
+  item: Record<string, any>,
+  started = false
+): Record<string, any>[] {
   const tool = (name: string, input: object) => ({
     type: 'tool_use',
     name,
     input,
     output: String(item.aggregated_output ?? ''),
-    incomplete: item.status === 'in_progress',
+    incomplete: started || item.status === 'in_progress',
     failed:
       item.status === 'failed' ||
       (typeof item.exit_code === 'number' && item.exit_code !== 0),
@@ -1590,9 +1630,13 @@ function codexStep(item: Record<string, any>): Record<string, any>[] {
     case 'agent_message':
       return [{ type: 'text', text: String(item.text ?? '') }];
     case 'command_execution':
-      return [tool('Bash', { command: scriptOf(String(item.command)) })];
     case 'CommandExecution':
-      return [tool('Bash', { command: String(item.command?.at(-1) ?? '') })];
+      return [
+        tool('Bash', {
+          command:
+            codexCommand(item.command)?.script ?? String(item.command ?? '')
+        })
+      ];
     case 'file_change':
     case 'FileChange':
       return (
@@ -1628,9 +1672,12 @@ interface ShellReading {
   paths: string[];
   complete: boolean;
   project?: (text: string) => string;
+  python?: boolean;
 }
 
 const reader = /^(cat|head|tail|sed|nl)$/;
+
+const pythonText = (text: string) => text.replaceAll(/\r\n?/g, '\n');
 
 /** Output content before supported line numbering, for reads sharing one result. */
 function readProjection(name: string, args: string[]): ShellReading['project'] {
@@ -1640,7 +1687,7 @@ function readProjection(name: string, args: string[]): ShellReading['project'] {
     const slice = /\.read\(\)\[(\d*):(\d*)\]\)$/.exec(value);
     return (text) => {
       // Python's default text mode translates newlines before slicing.
-      const read = text.replaceAll(/\r\n?/g, '\n');
+      const read = pythonText(text);
       const output = slice
         ? Array.from(read)
             .slice(Number(slice[1]), slice[2] ? Number(slice[2]) : undefined)
@@ -1756,7 +1803,7 @@ function readings(
       const [tool = '', ...args] = start < 0 ? [] : words.slice(start);
       const name = basename(tool);
       if (/^(if|while|until|case)$/.test(name)) return undefined;
-      const childShell = /^(?:bash|sh|dash|zsh)$/.test(name);
+      const childShell = shellName.test(name);
       if (
         raw.some(
           (part, i) =>
@@ -1860,6 +1907,7 @@ function readings(
           const result = {
             paths: paths.map((word) => resolve(base, word)),
             complete: piped || search,
+            python: name === 'python3',
             project: piped
               ? readProjection(tool, args.slice(args.indexOf(tool) + 1))
               : readProjection(name, args)
@@ -1951,7 +1999,16 @@ const instructionViews = (text: string) => [
 ];
 
 /** A path can corroborate a read, but cannot attribute another skill's shared lines. */
-function instructionEvidence(output: string, files: SkillFile[], command = '') {
+function instructionEvidence(
+  output: string,
+  files: SkillFile[],
+  command = '',
+  python = false
+) {
+  const bodyOf = (file: SkillFile) =>
+    python ? pythonText(file.body) : file.body;
+  const textOf = (file: SkillFile) =>
+    python ? pythonText(file.text) : file.text;
   const text = output.replaceAll('\r\n', '\n');
   const views = instructionViews(text);
   const plain = views[1]!;
@@ -1963,23 +2020,27 @@ function instructionEvidence(output: string, files: SkillFile[], command = '') {
       (line) =>
         /\p{L}/u.test(line) &&
         !file.metadata.includes(line) &&
-        file.body.includes(line)
+        bodyOf(file).includes(line)
     );
-  const whole = files.filter(
-    ({ main, body }) =>
-      main && body.trim() && blocks.some((value) => value.includes(block(body)))
-  );
+  const whole = files.filter((file) => {
+    const body = bodyOf(file);
+    return (
+      file.main &&
+      body.trim() &&
+      blocks.some((value) => value.includes(block(body)))
+    );
+  });
 
   const confirms = (file: SkillFile, mixed: boolean, partial: boolean) => {
     const specific = (value: string) =>
       !files.some(
         (other) =>
           (other.name !== file.name || !other.eligible) &&
-          other.text.includes(value)
+          textOf(other).includes(value)
       );
-    const body = file.body.trim();
+    const body = bodyOf(file).trim();
     if (
-      (whole.includes(file) || output.includes(file.text)) &&
+      (whole.includes(file) || output.includes(textOf(file))) &&
       !command.includes(body) &&
       (!mixed || specific(body))
     )
@@ -2001,7 +2062,7 @@ function instructionEvidence(output: string, files: SkillFile[], command = '') {
       const padding = view.slice(0, view.length - view.trimStart().length);
       const leadingLines = padding.split('\n').length - 1;
       for (const file of whole) {
-        const body = block(file.body);
+        const body = block(bodyOf(file));
         const bodyLines = body.split('\n').length - 2;
         let start = contents.indexOf(body);
         while (start !== -1) {
@@ -2020,22 +2081,22 @@ function instructionEvidence(output: string, files: SkillFile[], command = '') {
   };
   // Short excerpts and lines behind unknown prefixes can rule out absence.
   const possible = (file: SkillFile) => {
-    if (whole.includes(file) || output.includes(file.text)) return true;
+    if (whole.includes(file) || output.includes(textOf(file))) return true;
     const remainder = unexplainedLines();
     const instruction = (line: string) =>
       /\p{L}/u.test(line) && !file.metadata.includes(line);
     return (
       lines(remainder).some(
-        (line) => instruction(line) && file.body.includes(line)
+        (line) => instruction(line) && bodyOf(file).includes(line)
       ) ||
-      lines(file.body).some(
+      lines(bodyOf(file)).some(
         (line) => instruction(line) && remainder.includes(line)
       )
     );
   };
   const identified = () =>
     whole.some((file) =>
-      blocks.some((value) => block(file.text).endsWith(value))
+      blocks.some((value) => block(textOf(file)).endsWith(value))
     ) ||
     (visible.length &&
       files.some((file) =>
@@ -2072,9 +2133,10 @@ function readOutputs(output: string, file: SkillFile, reads: ShellReading[]) {
   const views = instructionViews(output.replaceAll('\r\n', '\n')).map((text) =>
     text.split('\n')
   );
-  const parts: { output: string; complete: boolean }[] = [];
+  const parts: { output: string; operation: ShellReading }[] = [];
   let end = 0;
-  for (const { project, complete } of reads) {
+  for (const operation of reads) {
+    const { project } = operation;
     if (!project) return [];
     const chunk = project(file.text)
       .replaceAll('\r\n', '\n')
@@ -2096,7 +2158,7 @@ function readOutputs(output: string, file: SkillFile, reads: ShellReading[]) {
     }
     if (first === Infinity) return [];
     end = first + expected.length;
-    parts.push({ output: chunk, complete });
+    parts.push({ output: chunk, operation });
   }
   return parts;
 }
@@ -2156,19 +2218,27 @@ function shellLoads(
       const mixed = [...read.keys()].some(
         (other) => !other.eligible || other.name !== file.name
       );
-      const complete = operations.some((operation) => operation.complete);
+      const [first] = operations;
+      const attributions =
+        operations.length > 1 &&
+        operations.some(({ complete, python }) => complete || python)
+          ? readOutputs(output, file, operations)
+          : [{ output, operation: first! }];
       const delivered =
         !external &&
         !failed &&
-        (complete && operations.length > 1
-          ? readOutputs(output, file, operations).some((part) =>
-              instructionEvidence(part.output, files, command).confirms(
-                file,
-                mixed,
-                !part.complete
-              )
-            )
-          : confirms(file, mixed, !complete));
+        attributions.some(({ output: attributed, operation }) => {
+          const evidence =
+            attributed === output && !operation.python
+              ? { confirms }
+              : instructionEvidence(
+                  attributed,
+                  files,
+                  command,
+                  operation.python
+                );
+          return evidence.confirms(file, mixed, !operation.complete);
+        });
       if (delivered) invoked.add(file.name);
       else if (
         file.name === target &&
@@ -2301,6 +2371,7 @@ const codex: Client = {
         at: number;
         item: Record<string, any>;
         started: boolean;
+        command?: CodexCommand;
         directory?: string;
       }
     >();
@@ -2310,17 +2381,21 @@ const codex: Client = {
       const prior = items.get(item.id);
       const started = event.type === 'item.started';
       const directory = commandDirectory(item.cwd);
+      const command =
+        item.type === 'command_execution' && nonblank(item.command)
+          ? codexCommand(item.command)
+          : undefined;
       if (item.type === 'command_execution') {
         conflict ||=
           !nonblank(item.id) ||
-          !nonblank(item.command) ||
+          !command ||
           (item.cwd !== undefined && directory === undefined);
         if (prior)
           conflict ||=
             started ||
             !prior.started ||
             prior.item.type !== item.type ||
-            prior.item.command !== item.command ||
+            !sameCodexCommand(prior.command, command) ||
             (prior.directory !== undefined &&
               directory !== undefined &&
               prior.directory !== directory);
@@ -2335,6 +2410,7 @@ const codex: Client = {
         at: prior?.at ?? at,
         item,
         started,
+        command: command?.argv ? command : (prior?.command ?? command),
         directory: directory ?? prior?.directory
       });
     }
@@ -2389,10 +2465,14 @@ const codex: Client = {
         const observed = codexStep(item);
         const directory = commandDirectory(item.cwd);
         const command = item.type === 'CommandExecution';
+        const reported =
+          command && Array.isArray(item.command)
+            ? codexCommand(item.command)
+            : undefined;
         if (command)
           conflict ||=
             !complete(item) ||
-            !nonblank(observed[0]?.input.command) ||
+            !reported ||
             (item.cwd !== undefined && directory === undefined);
         if (item.id !== undefined) {
           conflict ||= !nonblank(item.id) || completed.has(item.id);
@@ -2419,13 +2499,8 @@ const codex: Client = {
         const fromStream = stream.item;
         const first = codexStep(fromStream)[0];
         const second = observed[0];
-        const words = commandWords(String(fromStream.command));
         conflict ||=
-          first?.input.command !== second?.input.command ||
-          (wrappedScript(words) &&
-            (!Array.isArray(item.command) ||
-              words.length !== item.command.length ||
-              words.some((word, at) => word !== item.command[at]))) ||
+          !sameCodexCommand(stream.command, reported) ||
           fromStream.aggregated_output !== item.aggregated_output ||
           (fromStream.exit_code !== undefined &&
             item.exit_code !== undefined &&
@@ -2458,9 +2533,9 @@ const codex: Client = {
       );
     }
     const ordered = [
-      ...[...items.values()].map(({ at, item, directory }) => ({
+      ...[...items.values()].map(({ at, item, started, directory }) => ({
         at,
-        steps: codexStep(item),
+        steps: codexStep(item, started && item.type === 'command_execution'),
         directory
       })),
       ...children

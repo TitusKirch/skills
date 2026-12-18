@@ -893,7 +893,23 @@ it('applies complete-body requirements to the file operands of each read', (t) =
               (header) =>
                 [
                   [`${partial}; ${header}`, null],
-                  [`${header}; ${partial}`, null]
+                  [`${header}; ${partial}`, null],
+                  [
+                    `${partial}${separate}${header}${separate}${excerpt(39)}`,
+                    null
+                  ],
+                  [
+                    `${excerpt(39)}${separate}${header}${separate}${partial}`,
+                    null
+                  ],
+                  [
+                    `${partial}${separate}${header}${separate}${excerpt(40)}`,
+                    true
+                  ],
+                  [
+                    `${excerpt(40)}${separate}${header}${separate}${partial}`,
+                    true
+                  ]
                 ] as const
             ),
             ...metadata.flatMap(
@@ -929,46 +945,75 @@ it('applies complete-body requirements to the file operands of each read', (t) =
   });
 });
 
-it('attributes Python text slices independently of adjacent metadata reads', (t) => {
+it('attributes Python text reads independently of adjacent metadata reads', (t) => {
   deliveryReports(t, (cwd, installed, variant) => {
     const path = join(cwd, 'merge-deps/SKILL.md');
     const heading = '# merge-deps\n\n';
     const body = installed.indexOf(heading);
     const start = body + heading.length;
     assert.equal(start, 824);
+    const minimalFull =
+      installed.slice(0, body) +
+      '# merge-deps\nReview the open dependency PRs.\nCheck the author before merging.\n';
     const text =
       variant === 'cut'
         ? installed.slice(0, start) +
           'Check the dependency author and merge eligibility before acting in the repository.\n'
-        : installed;
+        : variant === 'minimal'
+          ? minimalFull + '\n' + installed.slice(start)
+          : installed;
+    const excerptStart =
+      variant === 'minimal'
+        ? text.indexOf('Handle dependency requests')
+        : start;
+    const offset = Array.from(text.slice(0, excerptStart)).length;
+    const python = (suffix = '') =>
+      `python3 -c 'print(open("merge-deps/SKILL.md").read()${suffix})'`;
+    const metadata = [
+      "printf '%s\\n' merge-deps/SKILL.md | xargs head -2",
+      "grep -n '' merge-deps/SKILL.md | sed -n '1,2p'"
+    ];
     const evidence: Record<string, Delivery[]> = {};
     for (const [newline, ending] of [
       ['LF', '\n'],
       ['CRLF', '\r\n'],
       ['CR', '\r']
     ] as const) {
-      writeFileSync(
-        path,
-        text.slice(0, body) + text.slice(body).replaceAll('\n', ending)
-      );
-      for (const size of [39, 40]) {
-        const excerpt = `python3 -c 'print(open("merge-deps/SKILL.md").read()[824:${824 + size}])'`;
-        const expected = size === 40 ? true : null;
-        const actual = spawnSync('bash', ['-c', excerpt], {
+      for (const [source, command, output, expected] of [
+        [
+          variant === 'minimal' ? minimalFull : text,
+          python(),
+          variant === 'minimal' ? minimalFull : text,
+          true
+        ],
+        [
+          text,
+          python(`[${offset}:${offset + 40}]`),
+          text.slice(excerptStart, excerptStart + 40),
+          true
+        ],
+        [
+          text,
+          python(`[${offset}:${offset + 39}]`),
+          text.slice(excerptStart, excerptStart + 39),
+          null
+        ]
+      ] as const) {
+        const installedBytes = Buffer.from(
+          source.slice(0, body) + source.slice(body).replaceAll('\n', ending)
+        );
+        writeFileSync(path, installedBytes);
+        const actual = spawnSync('bash', ['-c', command], {
           cwd,
           encoding: 'utf8'
         });
         assert.equal(actual.status, 0, actual.stderr);
-        assert.equal(actual.stdout, text.slice(start, start + size) + '\n');
-        const metadata = [
-          "printf '%s\\n' merge-deps/SKILL.md | xargs head -2",
-          "grep -n '' merge-deps/SKILL.md | sed -n '1,2p'"
-        ];
+        assert.equal(actual.stdout, output + '\n');
         for (const script of [
-          excerpt,
+          command,
           ...metadata.flatMap((header) => [
-            `${excerpt}; ${header}`,
-            `${header}; ${excerpt}`
+            `${command}; ${header}`,
+            `${header}; ${command}`
           ])
         ]) {
           for (const [client, read] of Object.entries(
@@ -980,6 +1025,7 @@ it('attributes Python text slices independently of adjacent metadata reads', (t)
               read
             });
         }
+        assert.deepEqual(readFileSync(path), installedBytes);
       }
     }
     return evidence;
@@ -1179,6 +1225,27 @@ it('requires ordered, identified Codex completions and matching session records'
           { ...done, item: { ...item, status: 'failed', exit_code: 1 } }
         ),
         stream('started only', null, start),
+        stream(
+          'started only without optional completion fields',
+          null,
+          opening({
+            status: undefined,
+            exit_code: undefined,
+            aggregated_output: undefined
+          })
+        ),
+        ...['in_progress', undefined].map((status) =>
+          stream(
+            `relative command started without a directory: ${status ?? 'no status'}`,
+            null,
+            opening({
+              command: 'cat SKILL.md',
+              status,
+              exit_code: undefined,
+              aggregated_output: undefined
+            })
+          )
+        ),
         stream('reversed', null, done, start),
         stream(
           'changed command',
@@ -1334,6 +1401,37 @@ it('reconciles the reported execution directory for each Codex command item', (t
             dir
           ),
           observe(
+            `${label}: trailing slash on start`,
+            expected,
+            dir,
+            dir + '/',
+            dir
+          ),
+          observe(
+            `${label}: trailing slash on completion and dot in session`,
+            expected,
+            dir,
+            dir,
+            dir + '/',
+            { cwd: uri(dir + '/./') }
+          ),
+          observe(
+            `${label}: only session and start report equivalent directories`,
+            expected,
+            dir,
+            dir + '//',
+            undefined,
+            { cwd: uri(dir) }
+          ),
+          observe(
+            `${label}: only session and completion report equivalent directories`,
+            expected,
+            dir,
+            undefined,
+            dir,
+            { cwd: uri(dir + '/') }
+          ),
+          observe(
             `${label}: start omits directory`,
             expected,
             dir,
@@ -1392,6 +1490,201 @@ it('reconciles the reported execution directory for each Codex command item', (t
         ];
       })
     };
+  });
+});
+
+it('binds the Codex executed script and reported shell arguments', (t) => {
+  deliveryReports(t, (cwd, text) => {
+    const { path, check } = transcript('codex', cwd, text);
+    const dir = dirname(path);
+    const cat = 'cat SKILL.md';
+    const head = 'head -n 10000 SKILL.md';
+    const shell = '/usr/bin/bash';
+    const actual = (script: string, ...args: string[]) => {
+      const read = spawnSync(shell, ['-c', script, ...args], {
+        cwd: dir,
+        encoding: 'utf8'
+      });
+      assert.equal(read.status, 0, read.stderr);
+      assert.equal(read.stdout, text);
+      return read.stdout;
+    };
+    const codex: Delivery[] = [];
+    for (const [label, expected, printed, argv, script, args = [], opening] of [
+      [
+        'plain script and its matching argv',
+        true,
+        cat,
+        [shell, '-c', cat],
+        cat
+      ],
+      [
+        'plain cat and head with cat as argv zero',
+        null,
+        cat,
+        [shell, '-c', head, cat],
+        head,
+        [cat]
+      ],
+      [
+        'plain head and cat with head as argv zero',
+        null,
+        head,
+        [shell, '-c', cat, head],
+        cat,
+        [head]
+      ],
+      [
+        'plain and wrapped scripts with omitted wrapper fields',
+        true,
+        cat,
+        [shell, '-c', cat, head],
+        cat,
+        [head]
+      ],
+      [
+        'matching wrapped argv',
+        true,
+        `${shell} -c '${head}' '${cat}' first`,
+        [shell, '-c', head, cat, 'first'],
+        head,
+        [cat, 'first']
+      ],
+      [
+        'equivalent wrapped quoting',
+        true,
+        `${shell} -c "${head}" "${cat}" 'first'`,
+        [shell, '-c', head, cat, 'first'],
+        head,
+        [cat, 'first']
+      ],
+      [
+        'wrapped scripts differ',
+        null,
+        `${shell} -c '${cat}' '${cat}' first`,
+        [shell, '-c', head, cat, 'first'],
+        head,
+        [cat, 'first']
+      ],
+      [
+        'reported argv zero differs',
+        null,
+        `${shell} -c '${head}' '${cat}' first`,
+        [shell, '-c', head, head, 'first'],
+        head,
+        [head, 'first']
+      ],
+      [
+        'reported argv one differs',
+        null,
+        `${shell} -c '${head}' '${cat}' first`,
+        [shell, '-c', head, cat, 'second'],
+        head,
+        [cat, 'second']
+      ],
+      [
+        'reported argv lengths differ',
+        null,
+        `${shell} -c '${head}' '${cat}' first`,
+        [shell, '-c', head, cat],
+        head,
+        [cat]
+      ],
+      [
+        'reported shell differs',
+        null,
+        `/usr/bin/sh -c '${cat}'`,
+        [shell, '-c', cat],
+        cat
+      ],
+      [
+        'argv zero cannot supply a missing script',
+        null,
+        cat,
+        [shell, '-c', '', cat],
+        cat
+      ],
+      [
+        'start supplies argv that completion omits',
+        true,
+        head,
+        [shell, '-c', head, cat],
+        head,
+        [cat],
+        `${shell} -c '${head}' '${cat}'`
+      ],
+      [
+        'start contradicts session argv that completion omits',
+        null,
+        head,
+        [shell, '-c', head, cat],
+        head,
+        [cat],
+        `${shell} -c '${head}' '${head}'`
+      ],
+      [
+        'start and completion wrap the same argv with different quoting',
+        true,
+        `${shell} -c "${head}" "${cat}"`,
+        [shell, '-c', head, cat],
+        head,
+        [cat],
+        `${shell} -c '${head}' '${cat}'`
+      ],
+      [
+        'an unquoted shell separator is part of the stream script',
+        null,
+        `${shell} -c '${cat}'; true`,
+        [shell, '-c', cat, ';', 'true'],
+        cat,
+        [';', 'true']
+      ]
+    ] as const) {
+      const done = {
+        id: 'read',
+        cwd: dir,
+        aggregated_output: actual(script, ...args),
+        exit_code: 0
+      };
+      codex.push(
+        check(
+          label,
+          expected,
+          { type: 'thread.started', thread_id: 'trial' },
+          ...(opening
+            ? [
+                {
+                  type: 'item.started',
+                  item: {
+                    id: 'read',
+                    type: 'command_execution',
+                    command: opening
+                  }
+                }
+              ]
+            : []),
+          {
+            type: 'item.completed',
+            item: { ...done, type: 'command_execution', command: printed }
+          },
+          { type: 'turn.completed' },
+          { type: 'session.record' },
+          {
+            type: 'session_meta',
+            payload: { session_id: 'trial', id: 'trial' }
+          },
+          {
+            type: 'event_msg',
+            payload: {
+              type: 'item_completed',
+              thread_id: 'trial',
+              item: { ...done, type: 'CommandExecution', command: argv }
+            }
+          }
+        )
+      );
+    }
+    return { codex };
   });
 });
 
@@ -1504,6 +1797,24 @@ it('keeps conflicting Codex completion fields out of both comparison scores', (t
           false,
           { exit_code: undefined },
           { status: 'failed' }
+        ),
+        ...compare(
+          'exit and status report the same failure',
+          false,
+          { status: undefined },
+          { exit_code: undefined, status: 'failed' }
+        ),
+        ...compare(
+          'status and exit report the same failure',
+          false,
+          { exit_code: undefined },
+          {}
+        ),
+        ...compare(
+          'the reported exit has a different type',
+          true,
+          {},
+          { exit_code: '1' }
         ),
         ...compare(
           'session has a distinct item ID',
