@@ -35,11 +35,17 @@ def ci_conflict:
 
 def jobs_pending($key): any(.ci.jobReads[$key].jobs[]?; .pending);
 
+def actions_recovery_pending:
+  .ci as $ci
+  | any((job_key("CI"; $ci.run), ($ci.related // {} | to_entries[] | job_key(.key; .value.key)));
+      $ci.jobReads[.].recovery | . != null and (.jobsOk != true or .runOk != true));
+
 # A rollup can bind a workflow after Actions has already shown a newer attempt.
 def refresh_ci:
   .ci as $ci
   | .ci.phase = (if .ci.primary == "green" and
     (ci_conflict or jobs_pending(job_key("CI"; .ci.run))
+      or actions_recovery_pending
       or (current_attempt($ci; "CI"; $ci.run) | not)
       or any(($ci.related // {} | to_entries[]);
         . as {key:$workflow, value:$result}
@@ -195,7 +201,13 @@ def remember_jobs($read):
           or ((.jobs // {} | keys) - $names) != []
       then .conflict = true else . end
       | .listed = $names
+      | . as $prior
+      # The first pending observation can still progress through the rollup.
+      | if any($read.runJobs[]; running and ($prior.recovery != null
+          or $prior.actionsPassed or $prior.runWasSuccessful or $prior.jobs[.name].positive))
+        then .recovery = {jobsOk:false, runOk:false} else . end
       | .actionsPassed = ($read.runJobs | positive_jobs)
+      | if .recovery != null then .recovery.jobsOk = .actionsPassed else . end
       | reduce $read.runJobs[] as $job (.;
           remember_job($job | {
             name, id: job_identifier(null).id, conclusion,
@@ -204,6 +216,17 @@ def remember_jobs($read):
               else "fail" end),
             positive: successful
           })));
+
+def remember_actions_run($read):
+  job_key($read.workflow; ($read | run_key)) as $key
+  | if ($read.runResult | successful) then .ci.jobReads[$key] |= (
+      .runWasSuccessful = true
+      | if .recovery != null and ($read.runSummary | not) then .recovery.runOk = true else . end)
+    elif .ci.jobReads[$key].recovery == null then .
+    else .ci.jobReads[$key].recovery |= (
+      if .runOk and ($read.runResult | running) then .jobsOk = false else . end
+      | .runOk = false)
+    end;
 
 def forget_related($workflow):
   .ci.generation += 1 | .ci.related[$workflow] |= (.bound = false | .runOk = false | .jobsOk = false);
@@ -372,8 +395,9 @@ def observe_run($read; $pr; $head; $since; $consistent; $references):
         else . end
     else . end;
 
-# A newly identified workflow can finish supplying green evidence without displacing a verdict.
-def ci_identity: [.ci.run, .ci.generation, .ci.primary, ci_conflict, jobs_pending(job_key("CI"; .ci.run))];
+# A newly identified green workflow need not displace a verdict.
+def ci_identity: [.ci.run, .ci.generation, .ci.primary, ci_conflict, actions_recovery_pending,
+  jobs_pending(job_key("CI"; .ci.run))];
 
 def observe_ci_read($read; $pr; $repo; $head; $since):
   if $read.pr == $pr and $read.checksMissing then forget_ci
@@ -389,7 +413,10 @@ def observe_ci_read($read; $pr; $repo; $head; $since):
     $read.ciRun.runId as $id
     # An error can invalidate jobs evidence before a run binds the workflow.
     | .ci.jobReads |= ((. // {}) | with_entries(
-        if (.key | fromjson | .[1]) == $id then .value.actionsPassed = false else . end))
+        if (.key | fromjson | .[1]) == $id then
+          .value |= (.actionsPassed = false
+            | if .recovery != null then .recovery = {jobsOk:false, runOk:false} else . end)
+        else . end))
     | if $id == .ci.run[1] then forget_ci
     else related_workflow($id) as $workflow
       | if $workflow != null then forget_related($workflow) else . end
@@ -403,8 +430,10 @@ def observe_ci_read($read; $pr; $repo; $head; $since):
         | if $valid and $run.workflow != null and $run.runId != null and $run.runAttempt != null
           then remember_attempt($run) else . end
       end)
-    | (if $run.runJobs != null and $run.workflow != null and $run.runAttempt != null and $valid
-        then remember_jobs($run) else . end)
+    | (if $valid and $run.workflow != null and $run.runAttempt != null then
+        if $run.runJobs != null then remember_jobs($run)
+        elif $run.runResult != null then remember_actions_run($run) else . end
+      else . end)
     | observe_run($run; $pr; $head; $since; $consistent; $references)
   else . end
   | refresh_ci;
