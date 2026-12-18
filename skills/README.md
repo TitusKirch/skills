@@ -357,7 +357,7 @@ Three fields decide what a run is told and what it has to find out:
 
 **State never goes into the `prompt` of a case that has a world.** A prompt that says what `gh pr checks` will return grades whether the model can read; the same sentence in `setup` or behind a `fixture` makes the run earn it. `test/eval-fixtures.test.ts` holds every prompt to that. A case with only `setup` is a case somebody still has to stage by hand; a case with a `fixture` is **runnable**.
 
-With `dev` at `991f401e` and the three fixtures below, **115 of 469 cases** name runnable fixtures across **20 of 44 skills**. There are **220** setup-only cases and **134** decision cases. These counts describe fixture coverage. The paired runs below measure model performance.
+With `dev` at `69a8f752` and the three fixtures below, **120 of 474 cases** name runnable fixtures across **21 of 45 skills**. There are **220** setup-only cases and **134** decision cases. These counts describe fixture coverage. The paired runs below measure model performance.
 
 To refresh the inventory after a merge, run these commands from a clean checkout of the revision to count:
 

@@ -1,0 +1,11 @@
+tar tf {}
+tar tfv {}
+tar tvf {}
+tar -tf {}
+tar -tvf {}
+tar -t -f {}
+tar --list -f {}
+tar --list --file {}
+tar --list --file={}
+tar --file {} --list
+tar --list --verbose --file={}

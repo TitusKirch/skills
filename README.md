@@ -113,6 +113,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 | [`sync-manifest-links`](skills/repo/sync-manifest-links/SKILL.md) | Keeps package manifest links current across workspaces.                                                                                                          |
 | [`sync-template`](skills/repo/sync-template/SKILL.md)             | Carries scaffold template changes into a repo generated from it — git merges, the skill judges apply, skip or keep per change.                                   |
 | [`update-deps`](skills/repo/update-deps/SKILL.md)                 | Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.                                                     |
+| [`verify-behavior`](skills/repo/verify-behavior/SKILL.md)         | Verify a user-visible claim on a specific revision, environment or artifact.                                                                                     |
 | [`write-devcontainer`](skills/repo/write-devcontainer/SKILL.md)   | Scaffolds or reconciles a least-privilege `.devcontainer/` for a Node/pnpm repo — exact pins, the worker and forge CLIs, the gate probed inside it.              |
 
 ### Tracked work
