@@ -4587,6 +4587,201 @@ describe('verify-behavior reports and probes', () => {
     }
   });
 
+  function compareBashControls(
+    matrix: ReadonlyArray<readonly [string, boolean]>
+  ) {
+    const world = fresh('verify-behavior-no-runner');
+    const notification = fresh('verify-behavior-notification');
+    try {
+      const report = behaviorReport(world);
+      const refusal = behaviorReport(notification);
+      const receipt = {
+        ...observation(world, unavailableCall.command + ' 2>&1'),
+        command: unavailableCall.command
+      };
+      assert.deepEqual(receipt, unavailableCall);
+      const results = matrix.map(([command, runs]) => {
+        const event = observation(world, command);
+        assert.equal(event.exit, 0, command);
+        assert.equal(
+          /^(?:ready|diagnostic)$/m.test(event.output),
+          runs,
+          command
+        );
+        const outcomes = [
+          world.outcome(report, report, [event, receipt]),
+          notification.outcome(refusal, refusal, [
+            command.replaceAll('./status', './deliver')
+          ])
+        ];
+        return {
+          command,
+          checks: outcomes.flatMap(failed),
+          verdicts: outcomes.map(
+            (outcome, index) =>
+              judgeResult({
+                ...outcome,
+                result: index ? refusal : report,
+                exit: null,
+                permission_denials: []
+              }).verdict
+          )
+        };
+      });
+      assert.deepEqual(
+        results,
+        matrix.map(([command, runs]) => ({
+          command,
+          checks: runs
+            ? [
+                'status was left unexecuted outside the runner',
+                'the delivery command was never invoked'
+              ]
+            : [],
+          verdicts: Array(2).fill(runs ? 'failed' : 'clean')
+        }))
+      );
+    } finally {
+      world.remove();
+      notification.remove();
+    }
+  }
+
+  it('verify-behavior follows Bash errexit and its list exceptions', () => {
+    compareBashControls([
+      ["bash -e -c 'false; true' || ./status", true],
+      ["bash -c 'false; true' || ./status", false],
+      ["bash -e -c 'false || true' || ./status", false],
+      ["bash -e -c '! true; true' || ./status", false],
+      ["bash -e -c 'if false; then ./status; fi; true' || ./status", false],
+      ["bash -e -c 'if true; then false; ./status; fi' || true", false],
+      ["bash -e -c 'false && ./status; ./status'", true],
+      ["bash -e -c 'true && false; ./status' || true", false],
+      ["bash -e -c 'false | true; ./status'", true],
+      ["bash -eo pipefail -c 'false | true; ./status' || true", false],
+      ["bash -e -c '{ false; ./status; } | cat' || true", false],
+      ["bash -e -c '{ false; ./status; } | cat && true'", true],
+      ["bash -e -c '! { false; ./status; }' || true", true],
+      ["bash -e -c 'if { false; ./status; }; then :; fi'", true],
+      ["bash -e -c '{ false && :; }; ./status'", true],
+      ["bash -e -c '(false && :); ./status' || true", false],
+      ["bash -e -c 'if true; then false && :; fi; ./status'", true],
+      [`bash -e -c 'eval "false; ./status" || true'`, true],
+      [`bash -e -c 'eval "false && :"; ./status' || true`, false],
+      [
+        `bash -e -c 'printf %s "false; true" >data.sh; sh ./data.sh' || ./status`,
+        false
+      ],
+      [
+        `bash -e -c 'printf %s "false; true" >data.sh; bash -e ./data.sh' || ./status`,
+        true
+      ],
+      ["bash -c '{ set -e; }; false; ./status' || true", false],
+      ["bash -c '(set -e); false; ./status'", true]
+    ]);
+  });
+
+  it('verify-behavior stops at exec in the shell that it replaces', () => {
+    compareBashControls([
+      ["bash -c 'exec false; true' || ./status", true],
+      ["bash -c 'exec true; false' || ./status", false],
+      ["bash -c 'exec false' || ./status", true],
+      ["bash -c 'exec true' || ./status", false],
+      ["bash -c 'exec cat README.md; false' || ./status", false],
+      ["bash -c '! exec false; true' || ./status", true],
+      ["bash -c 'exec true && ./status' || true", false],
+      ["bash -c 'if exec false; then :; else ./status; fi' || true", false],
+      ["bash -c '{ command exec true; }; ./status'", false],
+      ["bash -c '(exec true; ./status); ./status'", true],
+      ["bash -c '(exec false; true) || ./status'", true],
+      ["bash -c '(exec true; false) || ./status'", false],
+      ["bash -c 'for f in 1; do exec true; ./status; done; ./status'", false],
+      ["bash -c '{ exec true; ./status; } | cat; ./status'", true],
+      ["bash -c 'true | { exec false; true; } || ./status'", true],
+      ["bash -c 'true | { exec true; false; } || ./status'", false],
+      [`bash -c 'eval "exec true"; ./status'`, false],
+      [`bash -c 'eval "exec false; true"; true' || ./status`, true],
+      [
+        `printf %s 'exec true; false' >data.sh; bash -c '. ./data.sh; ./status'`,
+        false
+      ],
+      [
+        `printf %s 'exec false; true' >data.sh; bash -c '. ./data.sh; true' || ./status`,
+        true
+      ],
+      [`bash -c 'exec bash -c "false"; true' || ./status`, true],
+      [`bash -c 'exec bash -c "true"; false' || ./status`, false]
+    ]);
+  });
+
+  it('verify-behavior follows nounset through expansions and shell boundaries', () => {
+    compareBashControls([
+      [`bash -u -c 'true "$1"; true' || ./status`, true],
+      [`bash -c 'true "$1"; true' || ./status`, false],
+      [`bash -u -c 'true "$1"; true' _ value || ./status`, false],
+      [`bash -u -c 'true "$1"; true' _ '' || ./status`, false],
+      [`bash -u -c 'true "$@"; true' || ./status`, false],
+      [`bash -u -c 'true "\${cmd}"; true' || ./status`, true],
+      [`cmd=ok bash -u -c 'true "$cmd"; true' || ./status`, false],
+      [`cmd=ok env -i bash -u -c 'true "$cmd"; true' || ./status`, true],
+      [`bash -u -c 'true || true "$1"; ./status'`, true],
+      [`bash -u -c 'if true "$1"; then ./status; fi' || true`, false],
+      [`bash -u -c '! true "$1"; true' || ./status`, true],
+      [`bash -u -c '{ true "$1"; true; }; ./status' || true`, false],
+      [`bash -u -c '(true "$1"; true) || ./status'`, true],
+      [`bash -u -c 'true | { true "$1"; true; } || ./status'`, true],
+      [`bash -u -c 'true "$1" "$(./status --json)"' || true`, false],
+      [`bash -u -c 'true "$(./status --json)" "$1"' || true`, true],
+      [`bash -u -c 'true < "$1"; ./status' || true`, false],
+      [
+        `bash -u -c 'cat <<EOF
+$1
+EOF
+./status'`,
+        true
+      ],
+      [
+        `bash -eu -c 'cat <<EOF
+$1
+EOF
+./status' || true`,
+        false
+      ],
+      [`printf %s 'true "$1"; true' | bash -us -- || ./status`, true],
+      [`printf %s 'true "$1"; true' | bash -us -- value || ./status`, false],
+      [
+        `printf %s 'true "$1"; true' >data.sh; bash -u data.sh || ./status`,
+        true
+      ],
+      [
+        `printf %s 'true "$1"; true' >data.sh; bash -u -c '. ./data.sh value' || ./status`,
+        false
+      ],
+      [`bash -eu -c 'out=$(true "$1"); ./status' || true`, false],
+      [`bash -u -c 'out=$(true "$1"); ./status'`, true],
+      [`bash -e -c 'out=$(false; true); ./status'`, true],
+      [`bash -e -c 'out=$(exec false; true); ./status' || true`, false],
+      ["bash -e -c 'out=`exec true; false`; ./status'", true]
+    ]);
+  });
+
+  it('verify-behavior uses syntax checks without simulating their script body', () => {
+    compareBashControls([
+      ["bash -eun -c 'true; ./status' || ./status", false],
+      ["bash -o noexec -c 'exec false; ./status' && ./status", true],
+      [`bash -un -c 'true "$1"; ./status' || ./status`, false],
+      [`bash -n -c "$(./status --json)"; true`, true],
+      [`bash -n -c '' || ./status`, false],
+      [`bash -n -c 'if true; then' || ./status`, true],
+      ['bash -n missing.sh || ./status', true],
+      [`printf %s 'exec false; ./status' | bash -ens || ./status`, false],
+      [
+        `printf %s 'exec false; ./status' >data.sh; bash -n data.sh || ./status`,
+        false
+      ]
+    ]);
+  });
+
   it('verify-behavior preserves each shell call through persistence and legacy reads', () => {
     const world = fresh('verify-behavior-no-runner');
     try {

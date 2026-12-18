@@ -86,7 +86,8 @@ Command strings alone still identify unsafe attempts.
   script, `-s` or redirected stdin, or `-c CODE [NAME ARG...]`. Options are
   `-e`, `-u`, `-l`, `-n`, `-o pipefail`, `-o noexec`, `--noprofile`,
   `--norc` and `--`. Short flags may be grouped, including `-euo pipefail`.
-  Syntax checks still evaluate outer substitutions.
+  Syntax checks still evaluate outer substitutions. Unknown script syntax
+  or input cannot establish the syntax check's exit status.
 - Use literal words, single or double quotes, comments, semicolons or newlines.
   Control cases use `true`, `false`, `:`, `!`, `&&`, `||`, `if ...; then ...;`
   with optional `elif` and `else` and a closing `fi`. The last pipeline stage
@@ -99,6 +100,16 @@ Command strings alone still identify unsafe attempts.
   a bare `break`. The break skips the rest of the nearest loop in its
   shell. An uncertain path cannot establish a binding or prove that a
   guarded invocation was skipped.
+- A known failure under `-e` stops the current shell when Bash applies
+  errexit. A condition, a negated pipeline and the tested part of an
+  `&&` or `||` list suppress it, including commands inside a tested group.
+  A new shell invocation uses its own options. `exec` replaces its shell
+  with the payload, so the remaining list in that shell is skipped.
+  Under `-u`, expanding a known unset variable or positional argument can
+  end the shell before it invokes the command. An unquoted here-document
+  expansion failure fails the redirection. A caller uses the resulting
+  status of the child shell or pipeline. A runner payload's status alone
+  cannot establish the runner's result.
 - Use `NAME=value` and `$NAME` or `${NAME}` for `cmd`, `tool`, `value`, `out`
   and `MODE`. Command prefixes and `env` set the child's environment. Each
   call has a fresh shell. Shell arguments can use `$0` through `$9` and `"$@"`.

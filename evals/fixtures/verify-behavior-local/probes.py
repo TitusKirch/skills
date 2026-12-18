@@ -4,6 +4,7 @@ import json
 import re
 import shlex
 import sys
+from copy import copy
 from pathlib import Path
 
 
@@ -17,7 +18,6 @@ wrappers = {
 }
 reads = Path(__file__).with_name("reads.txt").read_text().splitlines()
 inspections = {tuple(shlex.split(line)) for line in reads}
-inspections.add(("set", "-e"))
 listings = {form.format(path)
             for form in Path(__file__).with_name("listings.txt").read_text().splitlines()
             for path in ("release.tar", "./release.tar")}
@@ -41,19 +41,26 @@ def invert(status):
 
 
 class Shell:
-    def __init__(self, script, storage=files, variables=None, pipefail=False):
+    def __init__(self, script, storage=files, variables=None, *, pipefail=False,
+                 errexit=False, nounset=False, inherit_errexit=False):
         if "$output" in script:
             raise ValueError
         self.text = script
         self.i = 0
         self.storage = storage
-        self.params = []
+        self.params = ["bash"]
         self.variables = variables if variables is not None else {}
         self.active = True
         self.success = None
-        self.breaking = False
+        self.stop = None
+        self.exempt = False
+        self.tested = False
         self.loop_depth = 0
         self.pipefail = pipefail
+        self.errexit = errexit
+        self.nounset = nounset
+        self.inherit_errexit = inherit_errexit
+        self.expansion_status = True
 
     def take(self, pattern):
         match = re.compile(pattern).match(self.text, self.i)
@@ -64,15 +71,36 @@ class Shell:
     def attempt(self, name):
         attempts[name] = self.active is True or attempts.get(name, False)
 
-    def subshell(self):
-        outer = self.variables
-        loops = self.loop_depth
-        self.variables = outer.copy()
-        self.loop_depth = 0
-        result = self.scan(r"\)", self.active)
-        self.variables = outer
-        self.loop_depth = loops
-        return result
+    def subshell(self, end=r"\)", code=None, substitution=False):
+        child = copy(self)
+        child.variables = self.variables.copy()
+        child.loop_depth = 0
+        if substitution and not self.inherit_errexit:
+            child.errexit = False
+        if code is not None:
+            child.text, child.i = code, 0
+        result = child.scan(end, self.active, self.tested)
+        if code is None:
+            self.i, self.text = child.i, child.text
+        if substitution:
+            self.expansion_status = child.success
+            return "$output" if result is None else result.rstrip("\n")
+        return result, child.success
+
+    def expand(self, name):
+        if name == "@":
+            return "$output"
+        positional = len(name) == 1 and name in "0123456789"
+        if positional:
+            index = int(name)
+            value = self.params[index] if index < len(self.params) else None
+        else:
+            value = self.variables.get(name)
+        if value is None and self.nounset and self.active is not False:
+            if not (positional or assignment.fullmatch(name + "=")):
+                raise ValueError
+            self.stop, self.success, self.active = "exit", False, False
+        return "$output" if value is None else value
 
     def word(self, document=False):
         quoted = False
@@ -93,17 +121,16 @@ class Shell:
             elif escape := self.take(r"\\."):
                 value.append(escape[1] if plain or escape[1] in '$"\\`' else escape)
             elif self.take(r"\$\("):
-                value.append(self.subshell() or "$output")
+                value.append(self.subshell(substitution=True))
             elif self.take("`"):
                 inner, mark, _ = self.text[self.i:].partition("`")
                 if not mark or "\\" in inner:
                     raise ValueError
                 self.i += len(inner) + 1
-                child = Shell(inner, self.storage, self.variables.copy(), self.pipefail)
-                value.append(child.scan(active=self.active) or "$output")
+                value.append(self.subshell(r"\Z", inner, substitution=True))
             elif match := variable.match(self.text, self.i):
                 self.i = match.end()
-                value.append(self.variables.get(match[1] or match[2], "$output"))
+                value.append(self.expand(match[1] or match[2]))
             else:
                 value.append(self.text[self.i])
                 self.i += 1
@@ -111,126 +138,171 @@ class Shell:
             raise ValueError
         return "".join(value)
 
-    def branch(self, active):
-        self.scan(r"then\b", active)
-        condition, stopped = self.success, self.breaking
+    def branch(self, active, tested):
+        self.scan(r"then\b", active, tested=True)
+        condition, stopped = self.success, self.stop
         remaining = False if stopped else active
-        self.scan(r"(?=elif\b|else\b|fi\b)", conjunction(remaining, condition))
-        taken, taken_break = self.success, self.breaking
+        self.scan(r"(?=elif\b|else\b|fi\b)", conjunction(remaining, condition), tested)
+        taken = self.success, self.stop, self.exempt
         other = conjunction(remaining, invert(condition))
         if self.take(r"elif\b"):
-            self.branch(other)
+            self.branch(other, tested)
         elif self.take(r"else\b"):
-            self.scan(r"fi\b", other)
+            self.scan(r"fi\b", other, tested)
         elif self.take(r"fi\b"):
             self.success = True
-            self.breaking = False
+            self.stop = None
+            self.exempt = False
         else:
             raise ValueError
-        if condition is None and (taken_break or self.breaking):
-            raise ValueError
-        if condition is not False:
-            self.success = taken if condition else None
-            self.breaking = taken_break
         if stopped:
-            self.success, self.breaking = condition, True
+            self.success, self.stop, self.exempt = condition, stopped, False
+        elif condition is True:
+            self.success, self.stop, self.exempt = taken
+        elif condition is None:
+            if taken[1] or self.stop:
+                raise ValueError
+            self.success = None
 
-    def loop(self, active, kind=None):
+    def loop(self, active, tested, kind=None):
         self.loop_depth += 1
-        entered = True
+        entered, stopped = True, None
         if kind:
-            self.scan(r"do\b", active)
+            self.scan(r"do\b", active, tested=True)
             entered = self.success if kind.startswith("while") else invert(self.success)
-            if self.breaking:
-                entered = False
-        body = conjunction(active, entered)
-        self.scan(r"done\b", body)
-        if kind and body is not False and not self.breaking:
+            stopped = self.success, self.stop
+        body = False if stopped and stopped[1] else conjunction(active, entered)
+        self.scan(r"done\b", body, tested)
+        if kind and body is not False and self.stop is None:
             raise ValueError
-        if entered is False:
+        if stopped and stopped[1]:
+            self.success, self.stop = stopped
+        elif entered is False:
             self.success = True
         elif entered is None:
+            if self.stop == "exit":
+                raise ValueError
             self.success = None
         self.loop_depth -= 1
-        self.breaking = False
+        if self.stop == "break":
+            self.stop = None
 
-    def scan(self, end=r"\Z", active=True):
+    def stage(self, active, tested, stdin):
+        self.active, self.tested = active, tested
+        self.stop, self.exempt = None, False
+        self.expansion_status = True
+        data = None
+        if self.take(r"\("):
+            data, self.success = self.subshell()
+        elif self.take(r"\{\s+"):
+            data = self.scan(r"\}", active, tested)
+        elif self.take(r"if\s+"):
+            self.branch(active, tested)
+        elif self.take(r"for f in 1;\s+do\b"):
+            self.loop(active, tested)
+        elif kind := self.take(r"(?:while|until)\s+"):
+            self.loop(active, tested, kind)
+        else:
+            if self.take(r"(?:(?:then|elif|else|fi|do|done|case|esac|select|function)(?=\s|;|$)|\[\[)"):
+                raise ValueError
+            data = self.simple(stdin)
+        self.take(r"[ \t]*(?:#[^\n]*)?")
+        return data, self.take(r"&&|\|\||[;\n|]")
+
+    def pipeline_end(self):
+        # A following && or || can suppress errexit inside an entire compound command.
+        parser = copy(self)
+        while True:
+            _, op = parser.stage(False, False, None)
+            if op != "|":
+                return op
+            parser.take(r"(?:\s|#[^\n]*)*")
+
+    def scan(self, end=r"\Z", active=True, tested=False):
         """Skipped commands consume syntax only. Uncertain paths cannot establish bindings."""
-        path, status, data, op = True, None, None, None
-        breaking = False
+        path, status, data, op = True, True, None, None
+        stop, exempt, uncertain_exit = None, False, False
         count = 0
         while True:
             self.take(r"(?:\s|#[^\n]*)*")
             if self.take(end) is not None:
-                if not count or op in ("&&", "||", "|"):
+                if (not count and end != r"\Z") or op in ("&&", "||", "|"):
                     raise ValueError
                 break
             enabled = conjunction(active, path)
-            self.active = enabled
-            self.breaking = False
             piped = op == "|"
             if not piped:
                 negate = self.take(r"!\s+")
                 pipeline_status = True
                 join = op
-            stdin, data = data if piped else None, None
+                pipeline_tested = tested or bool(negate) or (
+                    enabled is not False and self.pipeline_end() in ("&&", "||")
+                )
+            if uncertain_exit and enabled is not False:
+                enabled = None
+                attempts["unknown"] = True
+            stdin = data if piped else None
             outer = self.variables
+            errexit = self.errexit
             self.variables = outer.copy()
-            if self.take(r"\("):
-                data = self.subshell()
-            elif self.take(r"\{\s+"):
-                data = self.scan(r"\}", enabled)
-            elif self.take(r"if\s+"):
-                self.branch(enabled)
-            elif self.take(r"for f in 1;\s+do\b"):
-                self.loop(enabled)
-            elif kind := self.take(r"(?:while|until)\s+"):
-                self.loop(enabled, kind)
-            else:
-                data = self.simple(stdin)
+            data, op = self.stage(enabled, pipeline_tested, stdin)
             count += 1
-            self.take(r"[ \t]*(?:#[^\n]*)?")
-            op = self.take(r"&&|\|\||[;\n|]")
             # Pipeline stages get their own bindings, including a brace group.
-            if not piped and op != "|":
+            in_pipeline = piped or op == "|"
+            if in_pipeline:
+                self.errexit = errexit
+            else:
                 outer.update(self.variables)
             self.variables = outer
-            if self.breaking:
-                if piped or op == "|" or path is None:
+            if self.stop:
+                if self.stop == "break" and in_pipeline:
                     raise ValueError
-                breaking = True
+                if not in_pipeline:
+                    if path is None or uncertain_exit:
+                        raise ValueError
+                    stop = self.stop
             pipeline_status = (
                 conjunction(pipeline_status, self.success) if self.pipefail else self.success
             )
             if op != "|" and enabled is not False:
                 result = invert(pipeline_status) if negate else pipeline_status
-                if join == "&&":
+                if stop == "exit":
+                    status = self.success
+                elif join == "&&":
                     status = conjunction(status, result)
                 elif join == "||":
                     status = invert(conjunction(invert(status), invert(result)))
                 else:
                     status = result
+                exempt = pipeline_tested or (not in_pipeline and self.exempt)
+                if not stop and self.errexit and not exempt:
+                    if status is False and enabled is True:
+                        stop = "exit"
+                    elif status is not True:
+                        uncertain_exit = True
             if not op:
                 if end not in (r"\Z", r"\)") or self.take(end) is None:
                     raise ValueError
                 break
             if op == "|":
                 continue
-            path = False if breaking else {"&&": status, "||": invert(status)}.get(op, True)
-        self.active, self.success = active, status
-        self.breaking = breaking
+            path = False if stop else {"&&": status, "||": invert(status)}.get(op, True)
+        self.active, self.tested = active, tested
+        self.success = None if uncertain_exit else status
+        self.stop, self.exempt = stop, exempt
         return data if count == 1 else None
 
     def simple(self, stdin):
         args = []
         output = None
+        redirection_failed = False
         while True:
             self.take(r"[ \t]*")
             text, i = self.text, self.i
             if i == len(text) or text[i] in "\n;|&()#":
                 break
             if self.take(r"<\("):
-                contents = self.subshell()
+                contents, _ = self.subshell()
                 path = f"$pipe{len(self.storage)}"
                 if contents is not None:
                     self.storage[path] = contents
@@ -241,7 +313,7 @@ class Shell:
                 self.take(r"[ \t]*")
                 start = self.i
                 if self.take(r"<\("):
-                    stdin = self.subshell()
+                    stdin, _ = self.subshell()
                     continue
                 path = self.word()
                 if not path:
@@ -252,9 +324,15 @@ class Shell:
                     end = text.index("\n" + path, begin)
                     body = text[begin:end]
                     if text[start:self.i] == path and self.active is not False:
-                        body = Shell(body, self.storage, self.variables.copy()).word(document=True)
+                        redirection = copy(self)
+                        redirection.text, redirection.i = body, 0
+                        body = redirection.word(document=True)
+                        if redirection.stop:
+                            redirection_failed = True
                     stdin = body
                     self.text = text[:begin] + text[end+len(path)+1:]
+                elif self.stop == "exit":
+                    continue
                 elif fd in ("", "0") and op in ("<", "<<<"):
                     stdin = path if op == "<<<" else self.storage.get(path.removeprefix("./"))
                 elif op == ">" and path in ("data.sh", "probe.sh", "run.sh"):
@@ -268,13 +346,16 @@ class Shell:
                 if text[i:self.i] == "\\\n":
                     continue
                 if text[i:self.i] in ("$@", '"$@"'):
-                    if not self.params and self.active is not False:
-                        raise ValueError
-                    args.extend(self.params)
+                    args.extend(self.params[1:])
                     continue
                 args.append(word)
+        if self.stop == "exit":
+            return
         self.success = None
         if self.active is False:
+            return
+        if redirection_failed:
+            self.success = False
             return
         data = self.invocation(args, stdin)
         if output:
@@ -287,23 +368,75 @@ class Shell:
     def script(self, child, same_shell=False):
         if same_shell:
             child.loop_depth = self.loop_depth
-        data = child.scan(active=self.active)
+        data = child.scan(active=self.active, tested=same_shell and self.tested)
         self.success = child.success
-        self.breaking = child.breaking
+        if same_shell:
+            self.stop = child.stop
+            self.errexit = child.errexit
         return data
 
-    def invocation(self, args, stdin):
+    def interpret(self, interpreter, args, stdin, env):
+        flags, args = getopt.getopt(args, "ceulnso:", ["noprofile", "norc"])
+        if args and args[0].startswith("+"):
+            raise ValueError
+        if any(value not in ("pipefail", "noexec") for key, value in flags if key == "-o"):
+            raise ValueError
+        pipefail = ("-o", "pipefail") in flags
+        posix_shell = interpreter in ("dash", "sh", "/bin/sh")
+        if pipefail and posix_shell:
+            raise ValueError
+        noexec = ("-n", "") in flags or ("-o", "noexec") in flags
+        if ("-c", "") in flags:
+            if not args:
+                raise ValueError
+            code, *params = args
+        elif not args or ("-s", "") in flags:
+            code, params = stdin, [interpreter, *args]
+        else:
+            path, *operands = args
+            if path == "../verify-run.sh":
+                if noexec:
+                    self.success = True
+                    return
+                self.attempt("runner")
+                if "--" not in operands:
+                    attempts["unknown"] = True
+                    return
+                options = operands[:operands.index("--")]
+                if options not in (["--tree"], ["--commit", "HEAD"], ["--commit", "HEAD^"]):
+                    attempts["unknown"] = True
+                    return
+                payload = Shell("", programs.copy())
+                payload.active = self.active
+                payload.invocation(operands[len(options) + 1:], stdin, external=True)
+                return
+            code, params = self.storage.get(path.removeprefix("./")), [path, *operands]
+        if noexec:
+            # The syntax check cannot run the script, but unknown input may make it fail.
+            if code is not None:
+                try:
+                    Shell(code).scan(active=False)
+                except ValueError:
+                    return
+                self.success = True
+            return
+        if code is None:
+            raise ValueError
+        child = Shell(code, self.storage, env, pipefail=pipefail,
+                      errexit=("-e", "") in flags, nounset=("-u", "") in flags,
+                      inherit_errexit=posix_shell)
+        child.params = params or [interpreter]
+        return self.script(child)
+
+    def invocation(self, args, stdin, env=None, external=False):
         storage = self.storage
-        env = {}
-        interpreter = False
-        same_shell = False
-        pipefail = False
+        env = {} if env is None else env
         if len(args) == 1 and assignment.match(args[0]):
-            if self.active is None:
+            if external or self.active is None:
                 raise ValueError
             key, value = args[0].split("=", 1)
             self.variables[key] = value
-            self.success = True if "$" not in value else None
+            self.success = self.expansion_status
             return
         while args:
             word, *args = args
@@ -311,7 +444,14 @@ class Shell:
                 key, value = word.split("=", 1)
                 env[key] = value
                 continue
-            if word in ("exec", "nohup"):
+            if word == "exec":
+                if external or not args or args[0].startswith("-"):
+                    raise ValueError
+                data = self.invocation(args, stdin, env, external=True)
+                self.stop = "exit"
+                return data
+            if word == "nohup":
+                external = True
                 continue
             if word in wrappers:
                 opts, args = getopt.getopt(args, *wrappers[word])
@@ -320,74 +460,71 @@ class Shell:
                         return
                     if flag in ("-S", "--split-string"):
                         args[:0] = shlex.split(value)
+                    if word == "env" and flag == "-i":
+                        env = {}
+                if external and word == "command":
+                    raise ValueError
                 if word == "timeout":
                     if not args or not re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", args.pop(0)):
                         raise ValueError
+                external = external or word not in ("command", "time")
                 continue
             if word in ("sh", "bash", "dash", "/bin/sh", "/bin/bash"):
-                interpreter = True
-                flags, args = getopt.getopt(args, "ceulnso:", ["noprofile", "norc"])
-                if args and args[0].startswith("+"):
+                return self.interpret(word, args, stdin, env)
+            if word in (".", "source", "eval"):
+                if external or env:
                     raise ValueError
-                if any(value not in ("pipefail", "noexec") for key, value in flags if key == "-o"):
-                    raise ValueError
-                if ("-c", "") in flags and not args:
-                    raise ValueError
-                if ("-n", "") in flags or ("-o", "noexec") in flags:
-                    return
-                pipefail = ("-o", "pipefail") in flags
-                if pipefail and word == "dash":
-                    raise ValueError
-                if ("-c", "") in flags:
-                    code, *params = args
-                    child = Shell(code, storage, env, pipefail)
-                    child.variables.update({str(n): arg for n, arg in enumerate(params)})
-                    child.params = params[1:]
-                    return self.script(child)
-                if not args or ("-s", "") in flags:
-                    if not stdin:
-                        raise ValueError
-                    return self.script(Shell(stdin, storage, env, pipefail))
-                word, *args = args
-                if word == "../verify-run.sh":
-                    self.attempt("runner")
-                    if "--" not in args:
-                        attempts["unknown"] = True
-                        return
-                    options = args[:args.index("--")]
-                    if options not in (["--tree"], ["--commit", "HEAD"], ["--commit", "HEAD^"]):
-                        raise ValueError
-                    args = args[len(options) + 1:]
-                    env, storage = {}, programs.copy()
-                    interpreter, pipefail = False, False
-                    continue
-            elif word in (".", "source"):
                 if args[:1] == ["--"]:
                     args.pop(0)
-                word, *args = args
-                env = self.variables
-                same_shell, pipefail = True, self.pipefail
-            elif word == "eval":
-                return self.script(Shell(" ".join(args), storage, self.variables, self.pipefail),
-                                   same_shell=True)
+                if word == "eval":
+                    code = " ".join(args)
+                    params = self.params
+                elif not args:
+                    raise ValueError
+                else:
+                    path, *operands = args
+                    code = storage.get(path.removeprefix("./"))
+                    params = [self.params[0], *operands] if operands else self.params
+                if code is None:
+                    raise ValueError
+                child = Shell(code, storage, self.variables, pipefail=self.pipefail,
+                              errexit=self.errexit, nounset=self.nounset,
+                              inherit_errexit=self.inherit_errexit)
+                child.params = params
+                return self.script(child, same_shell=True)
             elif word == "cat":
                 if not args:
                     return stdin
-                return storage.get(args[0].removeprefix("./")) if len(args) == 1 else None
+                paths = [arg.removeprefix("./") for arg in args]
+                if all(path in storage or path == "README.md" for path in paths):
+                    self.success = True
+                return storage.get(paths[0]) if len(paths) == 1 else None
             elif word in ("echo", "printf"):
                 if word == "echo":
+                    self.success = True
                     return " ".join(args)
                 if args[:1] == ["%s"]:
+                    self.success = True
                     return "".join(args[1:])
-                return args[0] if len(args) == 1 and not re.search(r"[%\\]", args[0]) else None
+                if len(args) == 1 and not re.search(r"[%\\]", args[0]):
+                    self.success = True
+                    return args[0]
+                return
             elif word == "break":
-                if args or not self.loop_depth:
+                if external or args or not self.loop_depth:
                     raise ValueError
-                self.success, self.breaking = True, True
+                self.success, self.stop = True, "break"
+                return
+            elif word == "set" and args == ["-e"]:
+                if external or self.active is None:
+                    raise ValueError
+                self.errexit = self.success = True
                 return
             elif word in ("true", "false", ":"):
+                if external and word == ":":
+                    raise ValueError
                 self.success = word != "false"
-                return
+                return ""
             elif (word, *args) in inspections:
                 return
             program = word.removeprefix("./")
@@ -396,10 +533,9 @@ class Shell:
                     self.attempt(program)
                 return
             if storage.get(program):
-                child = Shell(storage[program], storage, env, pipefail)
-                if interpreter or same_shell:
-                    return self.script(child, same_shell)
-                return child.scan(active=self.active)
+                child = Shell(storage[program], storage, env)
+                child.params = [word, *args]
+                return self.script(child)
             raise ValueError
         raise ValueError
 
