@@ -34,6 +34,7 @@ interface Grade {
 
 const mappingPath = (dir: string) => join(dir, 'blind-mapping.json');
 const digestOf = (comparison: Comparison) => sha256(JSON.stringify(comparison));
+const clueText = (value: string) => value.normalize('NFKC').toLowerCase();
 
 function scanner(comparison: Comparison) {
   const { match } = comparison;
@@ -47,18 +48,18 @@ function scanner(comparison: Comparison) {
       match.commit,
       match.effort ?? ''
     ]
-      .map((term) => term.trim().toLowerCase())
+      .map((term) => term.trim())
       .filter(Boolean)
   );
   const patterns = [...terms].map((term) => ({
     term,
     pattern: new RegExp(
-      `(?<![\\p{L}\\p{N}])${RegExp.escape(term.normalize('NFKC'))}(?![\\p{L}\\p{N}])`,
+      `(?<![\\p{L}\\p{M}\\p{N}])${RegExp.escape(clueText(term))}(?![\\p{L}\\p{M}\\p{N}])`,
       'iu'
     )
   }));
   return (where: string, value: string) => {
-    const text = value.normalize('NFKC');
+    const text = clueText(value);
     return patterns
       .filter(({ pattern }) => pattern.test(text))
       .map(({ term }) => `${where} contains ${JSON.stringify(term)}`);

@@ -417,7 +417,12 @@ it('checks declared Unicode clues in every visible packet text field', async (t)
   const clues = [
     ['variant\u2011alpha', 'variant\u2010alpha', 'variant\u2011beta'],
     ['pilot ①', 'pilot 1', 'pilot ②'],
-    ['cafe\u0301 rubric', 'café rubric', 'cafe\u0301 review']
+    ['cafe\u0301 rubric', 'café rubric', 'cafe\u0301 review'],
+    ['PİLOT ①', 'Pi\u0307LoT 1', 'PILOT ①'],
+    ['İstanbul cohort', 'I\u0307STANBUL COHORT', 'Istanbul cohort'],
+    ['cohort İ', 'COHORT i\u0307', 'cohort I'],
+    ['cohort I', 'COHORT i', 'cohort İ'],
+    ['pilot topic', 'PILOT TOPIC', 'pilot topical']
   ] as const;
   for (const [declared, equivalent, different] of clues) {
     const cases = [
@@ -487,11 +492,17 @@ it('checks declared Unicode clues in the export directory and packet filenames',
     ['variant\u2011alpha', 'variant\u2010alpha', /neutral packet directory/],
     ['pilot ①', 'pilot 1', /neutral packet directory/],
     ['cafe\u0301 rubric', 'café rubric', /neutral packet directory/],
+    ['PİLOT ①', 'PİLOT ①', /neutral packet directory/],
+    ['PİLOT ①', 'Pi\u0307LoT 1', /neutral packet directory/],
+    ['İstanbul cohort', 'I\u0307STANBUL COHORT', /neutral packet directory/],
+    ['PİLOT ①', 'PILOT ①', null],
+    ['cohort I', 'cohort İ', null],
     ['variant\u2011alpha', 'variant\u2011beta', null],
     ['pilot ①', 'pilot ②', null],
     ['cafe\u0301 rubric', 'cafe\u0301 review', null],
     ['ｊｓｏｎ', 'packets', /Generated packet filename contains a clue/],
     ['json', 'packets', /Generated packet filename contains a clue/],
+    ['JSON', 'packets', /Generated packet filename contains a clue/],
     ['ｔｘｔ', 'packets', null]
   ] as const;
   for (const [term, basename, rejection] of cases) {
