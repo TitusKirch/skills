@@ -2416,17 +2416,15 @@ function readOutputs(
   const rows = views[0]!;
   const offsets = [0];
   for (const row of rows) offsets.push(offsets.at(-1)! + row.length + 1);
-  const parts: (BoundRead & OutputSpan & { output: string })[] = [];
-  const locate = (
+  type Part = BoundRead & OutputSpan & { output: string };
+  function* spans(
     chunk: string,
     from: number,
     canJoin = false,
     until = raw.length,
-    accepts: (span: OutputSpan) => boolean = () => true,
     joinedStart = false,
-    heading?: BoundRead['heading'],
-    exactStart = false
-  ) => {
+    heading?: BoundRead['heading']
+  ) {
     const expected = chunk.split('\n');
     for (let at = 0; at + expected.length <= rows.length; at++) {
       const row = rows[at]!;
@@ -2439,7 +2437,6 @@ function readOutputs(
           ? row.length - expected[0]!.length
           : 0;
       const rowStart = offsets[at]! + suffix;
-      if (exactStart && rowStart < from) continue;
       const start = Math.max(from, rowStart);
       if (start >= until) break;
       const column = start - offsets[at]!;
@@ -2477,10 +2474,10 @@ function readOutputs(
               ? lastLine.length
               : expected.at(-1)!.length)
         };
-        if (span.end <= until && accepts(span)) return span;
+        if (span.end <= until) yield span;
       }
     }
-  };
+  }
   const overlaps = (a: OutputSpan, b: OutputSpan) =>
     a.start < b.end && b.start < a.end;
   const occurrences = (
@@ -2489,22 +2486,22 @@ function readOutputs(
     joinedStart = false,
     heading?: BoundRead['heading']
   ) => {
-    const spans: OutputSpan[] = [];
-    const next = (from: number) =>
-      locate(
-        chunk,
-        from,
-        canJoin,
-        raw.length,
-        undefined,
-        joinedStart,
-        heading,
-        true
-      );
-    if (chunk)
-      for (let span = next(0); span; span = next(span.start + 1))
-        spans.push(span);
-    return spans;
+    if (!chunk) return [];
+    const matches = [];
+    let start = -1;
+    for (const span of spans(
+      chunk,
+      0,
+      canJoin,
+      raw.length,
+      joinedStart,
+      heading
+    )) {
+      if (span.start === start) continue;
+      matches.push(span);
+      start = span.start;
+    }
+    return matches;
   };
   const contains = (outer: OutputSpan, inner: OutputSpan) =>
     outer.start <= inner.start && inner.end <= outer.end;
@@ -2520,47 +2517,6 @@ function readOutputs(
     ];
   });
   const nonempty = projected.filter(({ pattern }) => pattern);
-  const adjacent = (start: number, end: number) =>
-    /^\n*$/.test(raw.slice(start, end));
-  const exactRun = (
-    index: number,
-    start: number,
-    until: number,
-    accepts: (file: SkillFile, span: OutputSpan) => boolean = () => true
-  ) => {
-    const matched: typeof parts = [];
-    let end = start;
-    for (const read of nonempty.slice(index)) {
-      const { chunk, pattern, canJoin, heading } = read;
-      const span = locate(
-        pattern,
-        end,
-        canJoin,
-        until,
-        (span) => adjacent(end, span.start) && accepts(read.file, span),
-        false,
-        heading
-      );
-      if (!span) break;
-      matched.push({ ...read, ...span, output: chunk });
-      end = span.end;
-      if (adjacent(end, until)) return matched;
-    }
-  };
-  // An exact concatenation already accounts for the projected lines in order.
-  const concatenated =
-    nonempty.length > 1 && projected.length === reads.length
-      ? exactRun(0, 0, raw.length)
-      : undefined;
-  if (concatenated?.length === nonempty.length)
-    return {
-      parts: concatenated,
-      remainder: '',
-      missing: false,
-      surplus: false,
-      complete: true,
-      outOfOrder: false
-    };
   const full = [
     ...new Set([...whole, ...reads.map(({ file }) => file)])
   ].flatMap((file) =>
@@ -2582,8 +2538,7 @@ function readOutputs(
       ...span
     }))
   );
-  const inferred = new Set([...full, ...bodies]);
-  const exact = [...inferred, ...projections];
+  const exact = [...full, ...bodies, ...projections];
   const reserved = exact.filter(
     (span) =>
       !exact.some(
@@ -2599,10 +2554,6 @@ function readOutputs(
   ) =>
     !overlaps(span, other) ||
     (contains(span, other) && (other.file === file || contains(other, span)));
-  // Consecutive projections of one file can jointly explain an inferred block.
-  const partitions = reserved
-    .filter((span) => inferred.has(span))
-    .sort((a, b) => a.start - b.start);
   const match = (
     {
       file,
@@ -2618,20 +2569,14 @@ function readOutputs(
     const accepts = (span: OutputSpan) =>
       span.end <= until &&
       reserved.every((other) => compatible(file, span, other));
-    const exact = locate(
-      pattern,
-      from,
-      canJoin,
-      until,
-      accepts,
-      false,
-      heading
+    const exact = spans(pattern, from, canJoin, until, false, heading).find(
+      accepts
     );
     let best = exact && { ...exact, output: chunk };
     if (operation.complete || operation.python || heading) return best;
     const body = file.body.trim();
     if (body && chunk.includes(body)) {
-      const span = locate(body, from, false, until, accepts);
+      const span = spans(body, from, false, until).find(accepts);
       if (span && (!best || span.start < best.start))
         best = { ...span, output: body };
     }
@@ -2651,82 +2596,7 @@ function readOutputs(
     }
     return best;
   };
-  let end = 0;
-  let missing = false;
-  let outOfOrder = false;
-  for (let index = 0; index < nonempty.length; index++) {
-    const read = nonempty[index]!;
-    const span = match(read, end);
-    let matched: typeof parts = span ? [{ ...read, ...span }] : [];
-    for (const block of partitions) {
-      if (block.start >= (span?.start ?? raw.length)) break;
-      if (block.start < end || block.file !== read.file) continue;
-      // Check declared projections inside the block as well as other reservations.
-      const partition = exactRun(
-        index,
-        block.start,
-        block.end,
-        (file, part) =>
-          file === block.file &&
-          reserved.every(
-            (other) => other === block || compatible(file, part, other)
-          ) &&
-          projections.every((other) => compatible(file, part, other))
-      );
-      if (partition && partition.length > 1) {
-        matched = partition;
-        break;
-      }
-    }
-    const first = matched[0];
-    if (!first) {
-      missing = true;
-      continue;
-    }
-    if (
-      end < raw.length &&
-      raw[end] !== '\n' &&
-      parts.length &&
-      first.start !== end
-    ) {
-      outOfOrder = true;
-      break;
-    }
-    end = matched.at(-1)!.end;
-    parts.push(...matched);
-    index += matched.length - 1;
-  }
-  const gaps: OutputSpan[] = parts.map(({ start }, index) => ({
-    start: parts[index - 1]?.end ?? 0,
-    end: start
-  }));
-  gaps.push({ start: end, end: raw.length });
-  // Crossing exact spans leave those reads missing. Keep independently matched spans.
-  const contested =
-    missing && reads.length > 1
-      ? reserved
-          .filter((span) =>
-            reserved.some(
-              (other) =>
-                overlaps(span, other) &&
-                !contains(span, other) &&
-                !contains(other, span)
-            )
-          )
-          .sort((a, b) => a.start - b.start)
-      : [];
-  const unmatched = gaps.flatMap(({ start, end }) => {
-    const outside: OutputSpan[] = [];
-    for (const span of contested) {
-      if (span.start >= end) break;
-      if (span.end <= start) continue;
-      if (start < span.start) outside.push({ start, end: span.start });
-      start = span.end;
-    }
-    if (start < end) outside.push({ start, end });
-    return outside;
-  });
-  const surplus = unmatched.some(({ start, end }) => {
+  const hasSurplus = ({ start, end }: OutputSpan) => {
     const unused = raw.slice(start, end);
     if (!unused.trim()) return false;
     if (reserved.some((span) => contains({ start, end }, span))) return true;
@@ -2755,16 +2625,115 @@ function readOutputs(
             )
         )
     );
+  };
+  const atBoundary = (end: number) =>
+    end === 0 || end === raw.length || raw[end] === '\n';
+  const canLeaveGap = (start: number, end: number) =>
+    start === end || (atBoundary(start) && !hasSurplus({ start, end }));
+  const gapsBetween = (parts: Part[]) => [
+    ...parts.map(({ start }, index) => ({
+      start: parts[index - 1]?.end ?? 0,
+      end: start
+    })),
+    { start: parts.at(-1)?.end ?? 0, end: raw.length }
+  ];
+  const remainder = (gaps: OutputSpan[]) =>
+    gaps.map(({ start, end }) => raw.slice(start, end)).join('\n');
+
+  // Keep one ordered assignment per end offset. Only uncovered output can be surplus.
+  if (projected.length === reads.length && nonempty.length) {
+    type Assigned = { part: Part; previous?: Assigned };
+    let assignments = new Map<number, Assigned | undefined>([[0, undefined]]);
+    for (const read of nonempty) {
+      const { pattern, chunk, canJoin, heading } = read;
+      const next = new Map<number, Assigned>();
+      for (const [from, previous] of assignments) {
+        for (const span of spans(
+          pattern,
+          from,
+          canJoin,
+          raw.length,
+          false,
+          heading
+        )) {
+          if (!next.has(span.end) && canLeaveGap(from, span.start))
+            next.set(span.end, {
+              part: { ...read, ...span, output: chunk },
+              previous
+            });
+        }
+      }
+      assignments = next;
+      if (!assignments.size) break;
+    }
+    for (const [end, assigned] of assignments) {
+      if (!canLeaveGap(end, raw.length)) continue;
+      const parts: Part[] = [];
+      for (let entry = assigned; entry; entry = entry.previous)
+        parts.push(entry.part);
+      parts.reverse();
+      return {
+        parts,
+        remainder: remainder(gapsBetween(parts)),
+        missing: false,
+        surplus: false,
+        complete: true,
+        outOfOrder: false
+      };
+    }
+  }
+
+  // Incomplete results and permitted excerpts must respect exact reservations.
+  const parts: Part[] = [];
+  let end = 0;
+  let missing = false;
+  let outOfOrder = false;
+  for (const read of nonempty) {
+    const span = match(read, end);
+    if (!span) {
+      missing = true;
+      continue;
+    }
+    if (!atBoundary(end) && span.start !== end) {
+      outOfOrder = true;
+      break;
+    }
+    end = span.end;
+    parts.push({ ...read, ...span });
+  }
+  const gaps = gapsBetween(parts);
+  // Crossing exact spans leave those reads missing. Keep independently matched spans.
+  const contested =
+    missing && reads.length > 1
+      ? reserved
+          .filter((span) =>
+            reserved.some(
+              (other) =>
+                overlaps(span, other) &&
+                !contains(span, other) &&
+                !contains(other, span)
+            )
+          )
+          .sort((a, b) => a.start - b.start)
+      : [];
+  const surplus = gaps.some(({ start, end }) => {
+    for (const span of contested) {
+      if (span.start >= end) break;
+      if (span.end <= start) continue;
+      if (start < span.start && hasSurplus({ start, end: span.start }))
+        return true;
+      start = span.end;
+    }
+    return start < end && hasSurplus({ start, end });
   });
   return {
     parts,
-    remainder: gaps.map(({ start, end }) => raw.slice(start, end)).join('\n'),
+    remainder: remainder(gaps),
     missing,
     surplus,
     complete:
       parts.length + projected.length - nonempty.length === reads.length,
-    outOfOrder:
-      outOfOrder || (parts.length > 0 && end < raw.length && raw[end] !== '\n')
+    outOfOrder: outOfOrder || !atBoundary(end)
   };
 }
 

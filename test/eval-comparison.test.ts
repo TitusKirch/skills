@@ -1547,6 +1547,82 @@ it('attributes adjacent projections that reconstruct a whole installed skill', (
   });
 });
 
+it('attributes ordered overlapping reads with ordinary progress output', (t) => {
+  deliveryReports(t, (cwd) => {
+    const cases: Record<string, Delivery[]> = {};
+    for (const [first, last, peer, overlap] of [
+      [
+        'head -2 merge-deps/SKILL.md',
+        'tail -n +3 merge-deps/SKILL.md',
+        'cat update-deps/SKILL.md',
+        'head -3 merge-deps/SKILL.md'
+      ],
+      [
+        "sed -n '1,2p' ./merge-deps/SKILL.m*",
+        "sed -n '3,$p' ./merge-deps/SKILL.m*",
+        'cat -n update-deps/SKILL.md',
+        'cat merge-deps/SKILL.m*'
+      ],
+      [
+        'head -2 merge-deps/SKILL.md | nl -ba',
+        'tail -n +3 merge-deps/SKILL.md | nl -ba',
+        'cat update-deps/SKILL.md',
+        'head -3 merge-deps/SKILL.md | nl -ba'
+      ]
+    ] as const) {
+      for (const reads of [
+        [first, last, peer, overlap],
+        [overlap, peer, first, last]
+      ]) {
+        const progress = [0, 1, 2, 3, 4];
+        for (const slots of [[], ...progress.map((at) => [at]), progress]) {
+          const emit = (operations: string[]) =>
+            [...operations, '']
+              .flatMap((read, at) => [
+                slots.includes(at)
+                  ? at === 0
+                    ? "printf 'starting\\n'"
+                    : "printf '\\nordinary progress\\n'"
+                  : '',
+                read
+              ])
+              .filter(Boolean)
+              .join('; ');
+          const command = emit(reads);
+          for (const [operations, expected, peerDelivered] of [
+            [reads, true, true],
+            [reads.map((read) => (read === first ? '' : read)), null, true],
+            [reads.map((read) => (read === last ? '' : read)), null, false],
+            [
+              reads.map((read) =>
+                read === first ? first + '; ' + first : read
+              ),
+              null,
+              false
+            ],
+            [
+              reads.map((read) =>
+                read === first ? last : read === last ? first : read
+              ),
+              null,
+              false
+            ]
+          ] as const) {
+            const script = emit(operations);
+            const label = `${command} with output from ${script}`;
+            const result = shellLoads(script, 0, command, cwd);
+            if (peerDelivered)
+              assert.ok(result.codex.invoked.includes('update-deps'), label);
+            for (const [client, read] of Object.entries(result))
+              (cases[client] ??= []).push({ label, expected, read });
+          }
+        }
+      }
+    }
+    return cases;
+  });
+});
+
 it('attributes every two-part split and a four-part split of a shipped skill', (t) => {
   const { dir } = stored(t);
   const cwd = installedPair(dir);
