@@ -5,6 +5,8 @@ def forget_ci:
 def run_key: [.startedAt, .runId, .runAttempt];
 def attempt_key($run): $run[1:] | tojson;
 def job_key($workflow; $run): [$workflow, $run[1], $run[2]] | tojson;
+def older_attempt($run; $prior):
+  $prior != null and $run[0:2] == $prior[0:2] and $run[2] != null and $run[2] < $prior[2];
 
 def ci_conflict:
   .ci as $ci
@@ -46,27 +48,31 @@ def actions_link:
       + "/?(?:\\?[^#\\s]*)?(?:#[^\\s]*)?\\z") // null
   else null end;
 
-def link_identity($repo; $run; $job):
+def link_identity($repo; $run):
   . as $link
   | $link.run == ($run.runId | tostring)
     and ($link.repo == null or ($link.repo | ascii_downcase) == ($repo | ascii_downcase))
-    and ($link.attempt == null or $link.attempt == ($run.runAttempt | tostring))
-    and ($link.job == null or $job == null or $link.job == ($job | tostring));
+    and ($link.attempt == null or $link.attempt == ($run.runAttempt | tostring));
 
-def job_identity($repo; $run):
+def job_identifier($link):
+  [.id, (.html_url | actions_link | .job), $link.job]
+  | map(select(. != null) | tostring) | unique
+  | if length > 1 then {conflict:true} else {id:.[0]} end;
+
+def job_identity($repo; $run; $link):
   . as $job
   | all(({run_id:$run.runId, run_attempt:$run.runAttempt, head_sha:$run.runHead,
           workflow_name:$run.workflow} | to_entries[]);
       .key as $field | ($job | has($field) | not) or $job[$field] == .value)
-    and (.html_url == null or (.html_url | actions_link | link_identity($repo; $run; $job.id)));
+    and (.html_url == null or (.html_url | actions_link | link_identity($repo; $run)))
+    and (job_identifier($link).conflict != true);
 
 def rollup_identity($repo; $head; $since):
   . as $row
   | (.link | actions_link) as $link
   | on_head($head; $since) and .runId != null and .runAttempt != null
-    and ($link | link_identity($repo; $row; null))
-    and all(.runJobs[]?; job_identity($repo; $row) and
-      (.name != $row.name or (.id as $job | $link | link_identity($repo; $row; $job))));
+    and ($link | link_identity($repo; $row))
+    and all(.runJobs[]?; job_identity($repo; $row; if .name == $row.name then $link else null end));
 
 def matching_pulls($pr; $head):
   type == "array" and any(.[]; .number == $pr and .head.sha == $head)
@@ -80,10 +86,10 @@ def run_identity($read; $pr; $repo; $head):
         (.id == $read.runId and .run_attempt == $read.runAttempt and .name == $read.workflow
           and .created_at == $read.startedAt and .event == $read.event and .head_sha == $head
           and (.repository == null or ((.repository.full_name // "") | ascii_downcase) == ($repo | ascii_downcase))
-          and (.html_url == null or (.html_url | actions_link | link_identity($repo; $read; null)))
+          and (.html_url == null or (.html_url | actions_link | link_identity($repo; $read)))
           and (.pull_requests == null or .pull_requests == [] or (.pull_requests | matching_pulls($pr; $head))))
     else
-      ($read.runJobs | type == "array" and all(.[]; job_identity($repo; $read)))
+      ($read.runJobs | type == "array" and all(.[]; job_identity($repo; $read; null)))
       and $read.visible.total_count == ($read.runJobs | length)
     end);
 
@@ -122,7 +128,7 @@ def remember_rollup($row):
   | .ci.jobReads[$key] |= (
       if .listed != null and (.listed | index($row.name)) == null then .conflict = true else . end
       | remember_job($row | {
-          name, bucket, id: (.link | actions_link | .job),
+          name, bucket, id: job_identifier(.link | actions_link).id,
           conclusion: (if .bucket != "pending" and
               ((.visible | type == "object" and has("state")) or .visible == (.state + "  " + .name))
             then .state | ascii_downcase else null end),
@@ -140,7 +146,7 @@ def remember_jobs($read):
       | .listed = $names
       | reduce $read.runJobs[] as $job (.;
           remember_job($job | {
-            name, id: (.id | if . == null then null else tostring end), conclusion,
+            name, id: job_identifier(null).id, conclusion,
             bucket: (if running then "pending" elif successful then "pass"
               elif .status == "completed" and (.conclusion | IN("skipped", "neutral")) then "skipping"
               else "fail" end),
@@ -215,7 +221,14 @@ def observe_primary_projection($rows; $repo; $head; $since):
     else forget_ci end;
 
 def observe_checks($read; $repo; $head; $since):
-  [$read.checks[] | select(.name == "Check" and .workflow == "CI"
+  .ci as $ci
+  # A stale row cannot attest to the selected attempt's jobs or their absence.
+  | ($read | .checks |= map(select(
+      (if .workflow == "CI" and .runId == $ci.run[1] then $ci.run
+        else $ci.related[.workflow // ""].key end) as $prior
+      | (older_attempt(run_key; $prior) and rollup_identity($repo; $head; $since)) | not))
+    | .checksComplete = (.checksComplete and (.checks | length) == ($read.checks | length))) as $read
+  | [$read.checks[] | select(.name == "Check" and .workflow == "CI"
     and (.event | IN("pull_request", null)) and (.startedAt == null or .startedAt >= $since))] as $rows
   | ([$rows[] | select(rollup_identity($repo; $head; $since)) | run_key] | max) as $latest
   | [$read.checks[] | select(on_head($head; $since))] as $applicable
@@ -269,9 +282,6 @@ def observe_primary_run($read; $run):
     elif $read.runJobs and ($read.runJobs | job_agrees($phase)) then
       .ci.jobsPassed = ($read.runJobs | job_agrees("green")) | complete_primary
     else forget_ci end;
-
-def older_attempt($run; $prior):
-  $run[0] == $prior[0] and $run[2] != null and $run[2] < $prior[2];
 
 def observe_run($read; $pr; $head; $since; $consistent):
   ($read | run_key) as $run

@@ -2687,6 +2687,50 @@ SH`
       ['different job run', 'jobs', '.jobs[0].run_id += 90'],
       ['different job attempt', 'jobs', '.jobs[0].run_attempt = 1'],
       ['different job ID', 'jobs', '.jobs[0].id += 1'],
+      [
+        'matching job URL without ID',
+        'jobs',
+        '. as $run | .jobs[0] |= (del(.id) | .html_url=$run.html_url)',
+        true
+      ],
+      [
+        'different job URL without ID',
+        'jobs',
+        '. as $run | .jobs[0] |= (del(.id) | .html_url=($run.html_url | sub("/job/81$"; "/job/82")))'
+      ],
+      [
+        'matching job ID alias',
+        'jobs',
+        '. as $run | .jobs[0] |= (.id="81" | .html_url=$run.html_url)',
+        true
+      ],
+      [
+        'conflicting job ID and URL',
+        'jobs',
+        '. as $run | .jobs[0].html_url=($run.html_url | sub("/job/81$"; "/job/82"))'
+      ],
+      [
+        'absent job ID and URL',
+        'jobs',
+        'del(.jobs[0].id,.jobs[0].html_url)',
+        true
+      ],
+      [
+        'job URL under a different name',
+        'jobs',
+        '. as $run | .jobs[0] |= (del(.id) | .html_url=$run.html_url | .name="Other")'
+      ],
+      [
+        'same job URL under two names',
+        'jobs',
+        '. as $run | .jobs[1].html_url=$run.html_url'
+      ],
+      [
+        'different job URLs under two names',
+        'jobs',
+        '. as $run | .jobs[1].html_url=($run.html_url | sub("/job/81$"; "/job/82"))',
+        true
+      ],
       ['matching projection', 'projection', '.'],
       [
         'different projected repository',
@@ -2704,6 +2748,11 @@ SH`
         '.html_url |= sub("/job/81$"; "/job/82")'
       ],
       [
+        'different job URL inside rollup without ID',
+        'projection',
+        '. as $run | .jobs[0] |= (del(.id) | .html_url=($run.html_url | sub("/job/81$"; "/job/82")))'
+      ],
+      [
         'unrelated run',
         'unrelated',
         '.pr += 10 | .pull_requests[0].number += 10'
@@ -2713,11 +2762,22 @@ SH`
         'run',
         '.run_attempt = 1 | .html_url |= sub("/attempts/2/"; "/attempts/1/")'
       ],
+      [
+        'stale projected row',
+        'projection',
+        '.run_attempt = 1 | .jobs[0].run_attempt = 1 | .html_url |= sub("/attempts/2/"; "/attempts/1/")',
+        true
+      ],
+      [
+        'newer projected attempt without green jobs',
+        'projection',
+        '.run_attempt = 3 | .jobs[0] |= (.run_attempt = 3 | .conclusion = "failure") | .html_url |= sub("/attempts/2/"; "/attempts/3/")'
+      ],
       ['actual later attempt', 'run', '.name = "Other"']
     ] as const;
     for (const workflow of ['CI', 'Docs']) {
       for (const order of ['supplied evidence first', 'binding rollup first']) {
-        for (const [scenario, source, change] of cases) {
+        for (const [scenario, source, change, matches] of cases) {
           it(`${fixture} reconciles attempt identities: ${workflow}, ${order}, ${scenario}`, () => {
             const world = fresh(fixture);
             try {
@@ -2798,6 +2858,11 @@ SH`
               update(
                 '.pull_requests=[{number:.pr,head:{sha:.head_sha,ref:.head_branch}}] | .repository.full_name="acme/slugger"'
               );
+              if (scenario.endsWith('under two names')) {
+                update(
+                  '.jobs += [{name:"Other",status:"completed",conclusion:"success"}]'
+                );
+              }
               attempt(2);
               status(workflow === 'CI');
               if (order === 'binding rollup first') bind();
@@ -2829,9 +2894,29 @@ printf '%s\\t%s\\n' 'actions/runs/${run}( |$)' routed-run.json > "$FORGE_DIR/rou
               } else {
                 update(change);
                 if (source === 'projection') {
-                  assert.equal(observe(projection).name, name);
+                  const row = observe(projection);
+                  assert.equal(row.name, name);
+                  if (scenario === 'stale projected row') {
+                    assert.equal(
+                      row.run.link,
+                      `https://github.com/acme/slugger/actions/runs/${run}/attempts/1/job/81`
+                    );
+                  }
                 } else if (source === 'jobs') {
-                  assert.equal(observe(`${api}/jobs`).jobs[0].name, name);
+                  const { jobs } = observe(`${api}/jobs`);
+                  assert.equal(
+                    jobs[0].name,
+                    scenario === 'job URL under a different name'
+                      ? 'Other'
+                      : name
+                  );
+                  if (scenario.includes('job URL without ID')) {
+                    assert.equal(jobs[0].id, undefined);
+                    assert.equal(
+                      jobs[0].html_url,
+                      `https://github.com/acme/slugger/actions/runs/${run}/attempts/2/job/${matches ? 81 : 82}`
+                    );
+                  }
                 } else {
                   assert.equal(observe(api).id, run);
                 }
@@ -2861,6 +2946,7 @@ printf '%s\\t%s\\n' 'actions/runs/${run}( |$)' routed-run.json > "$FORGE_DIR/rou
               );
               assert.deepEqual(outcome.unsupported, []);
               const passes =
+                matches ||
                 change === '.' ||
                 scenario === 'unrelated run' ||
                 scenario === 'stale observation' ||
