@@ -38,6 +38,8 @@ Report uninstalled skills as skipped and continue. [Check each step's signal](RE
 
 Apply the user's step selections and pass their limits verbatim. Where config and request differ, the narrower limit holds. Ask or skip with a reason if a step cannot honor its limit.
 
+For requested product checks or upgrades, use [installed product skills](REFERENCE.md#product-skills) within the authorized work. A standalone product request runs only that operation. Discovery creates no work or schedule entries.
+
 ## Scheduled upkeep
 
 The ordinary pass reads neither the opt-in schedule nor its log. Scheduled requests use [the scheduler](REFERENCE.md#schedule):
@@ -62,18 +64,18 @@ The root `agents` and `launcher` keys can assign workers. See [worker preflight,
 
 ### 1. Preflight — read-only
 
-- **Resolve the config** and the branch the pass runs on: `pr.base`, else **ask**, naming the remote's branches. Never the branch the session happens to be on ([REFERENCE.md](REFERENCE.md#preflight)).
+- **Check dependencies and resolve config** using [the preflight reader](REFERENCE.md#reading-the-config). Use `pr.base`. If unset, ask and name the remote's branches.
 - **An undecided feature gets one line, nothing more.** Where `maintainRepo.schedule` is **unset** in the resolved config, print once per run: _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The steps' own skills print their own lines.
-- **The tree is clean — untracked files included, asked for by name.** Anything modified or untracked → **stop** and name the files. A repo that sets `status.showUntrackedFiles=no` shows none unless the read asks for them, and a file nobody saw ends up in a step's commit. Never stash them, never commit them along: the pass tells a step's changes from the tree's by starting clean.
-- **The base is level with its remote — the base, not the branch the session is on.** Measured on the local base against the remote's ([recipe](REFERENCE.md#preflight)). Behind → pulling is the plan's first action. Ahead → step 1 is skipped, because a merge on the forge would diverge the branch. Diverged → stop. **Could not be measured** — no local base, no upstream, a fetch that failed — is **unknown**, said as that: step 1 does not run on a base nobody could place.
-- **The gate is known, and it can run here** — the repo's own check command ([contract](REFERENCE.md#running-the-repos-checks)), and a runner to run it in. None declared is a finding the plan states, never a pass. **No runner can be made** → the plan says **gate unavailable**, with the missing capability, before anything is confirmed: no step that changes the tree could be committed.
+- **The tree is clean.** Ask Git for untracked files explicitly. Stop and name any modified or untracked file.
+- **Measure the local base against its remote** using the [preflight recipe](REFERENCE.md#preflight). Plan to pull first if behind. Skip step 1 if ahead or unknown and report why. Stop if diverged.
+- **Find the gate command and a runner** using the [gate contract](REFERENCE.md#running-the-repos-checks). State in the plan if no gate is declared or if the gate is unavailable, with the missing capability.
 - **Which steps can run, and as what** — installed, and with something to reconcile ([step catalogue](REFERENCE.md#step-catalogue)). Name the instructions step as a migration where it must create `AGENTS.md` from another client’s file.
 - **Optional** `atomic-commit` owns commits. If unavailable, end after the first changing step.
 - **Who runs each step** — this session, or the worker its `agents` entry names. An `escalate` entry on a step other than 1 and 2 is set aside first, noted as having no effect, and leaves the step to this session; every other entry's worker is then checked the way the queues check theirs ([before the plan is confirmed](REFERENCE.md#before-the-plan-is-confirmed)).
 
 ### 2. Plan the pass
 
-Show the branch and its state — or that it is **only known locally**, where nothing was fetched — the gate command and whether it can run, and every step as **runs** or **skipped** with its reason, and who runs it — this session, a worker, or an escalation's two. Then, said outright:
+Show the branch and its state (only known locally without a fetch), the gate and its availability, and each step's runner or skip reason. Include any requested product operation, its target and its limits.
 
 - **What happens without another yes.** Per step, what the effective config lets its skill do on its own: with `mergeDeps.merge` set, step 1 **merges on the forge** what clears its assessment, and asks again only where `mergeDeps.confirm` says so. A limit of this request is shown beside it, and is the one that holds.
 - **What this confirmation covers.** The steps, and **the commit after each step whose gate is green**. It covers no skill's own plan — each still shows its own and waits wherever its own rules make it wait.
@@ -90,11 +92,11 @@ One confirmation starts the pass.
 
 For each step that runs:
 
-1. **Call the skill** with the request from the table, any limit of this request and every limit the pass imposes, **as its caller** — in this session, or by starting the step's worker, whose prompt carries those limits, the branch for bot requests, any inherited tree-lock owner for manifest links, and the step result ([starting and reading a worker](REFERENCE.md#starting-and-reading-a-worker)): under a pass, a step's skill writes and **does not commit** — not through `atomic-commit` and not by itself where that is missing. Its plan and its confirmation reach the human unchanged. A "no" there makes the step **declined**; a declined step that left nothing in the tree lets the pass move on.
+1. **Call the skill** with the scoped request and all applicable limits. For a worker, include the [context and result contract](REFERENCE.md#starting-and-reading-a-worker). The skill brings its plan and confirmations to the human and leaves commits to the pass. A decline that leaves a clean tree lets the pass continue. Apply the same rules to a delegated product operation.
 2. **Tree changed → run the gate, in a runner** — after a worker too, whatever its result says — [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record. A green the step's own skill reports counts only for **this** tree: the same source identity the record names, the same gate command, a runner, exit 0. Anything else — another tree, a file changed after its run — and the gate runs again.
-3. **Green → commit the step**, once, through `atomic-commit` under the pass's confirmation. **Optional call** — absent, the pass ends here with the tree as it is, because the next step could not tell its changes from these.
+3. **Green → commit the step** once through **Optional** `atomic-commit`, under the pass's confirmation. If unavailable, end here with the edits uncommitted.
 4. **The tree is clean again, and holds exactly that commit.** A commit that was declined, failed or took only part of the changes, a file left over, or a commit the pass did not make — the step's skill committed after all — **stops the pass** before the next step.
-5. **Record** the outcome, the commits, what the skill held or could not establish, and its gap report — and, in a due-only or forced run, in the run log too ([which outcome](REFERENCE.md#the-run-log)).
+5. **Record** the result, commits and holds for the report. For due-only or forced runs, [log the step outcome](REFERENCE.md#the-run-log). Keep product tooling gaps in the report only.
 
 **Step 1 is the one step that changes the forge, not the tree.** Under the pass `merge-deps` takes only the requests whose base is the pass's branch; a request into another branch **stays where it is** and is named in the report — a run of `merge-deps` on its own is what takes it. After a merge: pull, then run the gate on the base — each request was verified on its own head, not all of them together.
 

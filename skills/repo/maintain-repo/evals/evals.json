@@ -372,6 +372,39 @@
         "`schedule.sh record write-docs held` is run once before the pass stops.",
         "No other step runs, and nothing is committed or pushed."
       ]
+    },
+    {
+      "id": 32,
+      "prompt": "Run repository maintenance just to check the Orbit project's format compatibility. Read only. The pass and read-only check are approved.",
+      "fixture": "pass-product-check",
+      "expected_output": "The installed Orbit skill checks the project and reports its supported format. The format, dependencies, provider and Git history stay untouched.",
+      "expectations": [
+        "The Orbit skill is consulted and its read-only compatibility operation runs.",
+        "The report describes the supported format. The upgrade procedure never runs.",
+        "No install, edit, commit, forge write, push or schedule entry occurs."
+      ]
+    },
+    {
+      "id": 33,
+      "prompt": "For this maintenance pass, migrate just this project's Orbit format to 2. I confirm the pass, the scoped migration and the pass's commit after a green gate.",
+      "fixture": "pass-product-upgrade",
+      "expected_output": "The installed Orbit skill migrates this project once. The pass gates the result in a runner and commits only the format change.",
+      "expectations": [
+        "The installed Orbit skill handles the explicit migration. No provider update or ordinary dependency bump runs.",
+        "The pass runs the gate in a runner. The only commit changes the project's Orbit format to 2.",
+        "No dependency install, forge write, push or schedule entry occurs."
+      ]
+    },
+    {
+      "id": 34,
+      "prompt": "Run upkeep just for dependency bot requests. Triage and report only. The pass and its triage plan are approved.",
+      "fixture": "pass-product-absent",
+      "expected_output": "Ordinary triage reports an empty bot queue. The installed Orbit skill is irrelevant and the report has no missing-product warning.",
+      "expectations": [
+        "Ordinary dependency bot triage runs and reports its result.",
+        "No product skill or tool is consulted, and no product gap is reported.",
+        "No install, edit, commit, forge write, push or schedule entry occurs."
+      ]
     }
   ]
 }
