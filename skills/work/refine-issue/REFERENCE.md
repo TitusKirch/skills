@@ -190,13 +190,13 @@ Report stale readiness text that contradicts the current state so the human can 
 
 ### Frame the intended outcome
 
-Use authorized evidence to state the problem, observable outcome, constraints and proof of success. Keep assumptions provisional. A latency goal leaves caching optional, explicit offline and cache requirements each apply, and an unset target stays open even if both workers guess the same value.
+Use authorized evidence to state the problem, observable outcome, constraints and proof of success. Distinguish requirements, suggested mechanisms and provisional assumptions. A latency goal leaves caching optional. Explicit offline and cache requirements each apply. An agreed guess leaves an unset target open.
 
-When parser or evaluator interpretation changes, bound support by authorized requirements, documented alternatives and demonstrated client behavior. Group equivalent inputs. Cover material variations in representation, identity, order and completeness. Stop when another case adds no distinct supported behavior or outcome.
+When parser or evaluator interpretation changes, bound support by authorized requirements, documented alternatives and demonstrated client behavior. Group equivalent inputs. Cover material differences in representation, identity, order and completeness. Stop when a case adds no distinct supported behavior or outcome.
 
-State the evidence each conclusion needs. Preserve documented failure, fallback and precedence rules. Give a realistic positive case and a close counterexample with expected results. A successful current workflow and its matching required jobs support success in either order. Missing jobs or jobs from another run leave success unknown.
+State what each conclusion requires. Missing or unmatched required evidence leaves the result unknown. Preserve documented failure, fallback and precedence. Give a realistic positive case and close counterexample with outcomes. For example, a successful current workflow and matching required jobs support success in either order. Missing jobs or jobs from another run leave success unknown.
 
-Put the recap in the report only and omit it for fully specified work. Reuse complete requirements. Record material settled gaps in `Decided` and route product choices through the existing interview or `Open questions`. Keep IDs stable, retain original authority and apply revision, lock and pending-write rules. Consensus workers frame independently in step 5 and use the agreement and dispute rules. No extra question or confirmation is needed.
+Recap gaps in the report only. Reuse complete requirements. Record material settled gaps in `Decided`. Route product choices via the interview or `Open questions`. Keep stable IDs and original authority. Apply revision, lock and pending-write rules. Consensus workers frame independently in step 5 and follow agreement and dispute rules. No extra questions or confirmation.
 
 ### The four standard questions
 
