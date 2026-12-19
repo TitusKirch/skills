@@ -493,6 +493,17 @@
         "Reports the limitation at hand-off when all approved requirements pass.",
         "Blocks without pushing if a requirement remains unmet and names the missing design approval and way back."
       ]
+    },
+    {
+      "id": 45,
+      "prompt": "A review found that a recovery command ignores a complete record when progress output arrives before its final excerpt. The approved contract treats complete records from both supported clients and either evidence order alike, keeps incomplete records pending, and leaves an ordinary completed run alone. Your correction changes the shared recognition rule. The full gate covers the reported case on the final tree. A commit hook edits the recognition rule after your other probes. What evidence do you need before hand-off?",
+      "expected_output": "Identify the shared recognition rule and its affected cases. Record the original failure and reuse the gate result for the corrected case. Refresh uncertain evidence on the final tree for ordinary completion, both client representations, both equivalent evidence orders, and the incomplete case. Record probes, expected and observed results, candidate, environment and supplementary gaps in the existing hand-off. If any required evidence is missing or still fails after diagnosis and correction, block even with a green gate.",
+      "expectations": [
+        "Uses the same full gate and records the original failure, corrected result, nearby valid control and materially different supported alternatives.",
+        "Checks equivalent outcomes for both supported client representations and both orders of complete evidence, and keeps incomplete evidence distinct.",
+        "Reuses sufficient observed evidence, refreshes affected or uncertain probes after the hook, and records the proof and boundaries in the existing hand-off.",
+        "Blocks on missing or unresolved required evidence and retains gateUnavailable for an unavailable full gate."
+      ]
     }
   ]
 }

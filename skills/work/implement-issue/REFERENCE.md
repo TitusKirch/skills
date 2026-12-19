@@ -518,13 +518,15 @@ Red in step 6 is part of TDD. Step 7 decides delivery. The hand-off names the se
 
 ## Outcome evidence
 
-For each affected approved criterion, record the observable probe, expected and actual result, target revision or tree, and environment. One existing test can cover every claim it demonstrates. Reuse its observed results when the gate already ran it. For prose-only work, record a brief inspection and its result alongside the full gate.
+For each affected approved criterion, include the probe, expected and actual results, tested revision or tree, and environment in the existing hand-off or same-head confirmation. Reuse observed evidence, including gate tests, where it proves a case. For prose, record the inspection and its result alongside the full gate.
 
-The implementer can reuse `verify-behavior` when installed and helpful, or choose and run the smallest sufficient probes directly. Keep execution isolated under the rules above and within existing authority. Record any unavailable preview and why. An authorized substitute can establish the outcome unless the brief requires that method. Only supplementary gaps can remain at hand-off.
+When a review correction affects a shared rule, identify the rule and its affected cases from the approved brief and established contract. Show the reported failure before the correction and its corrected outcome, a nearby valid control, and representative examples of each materially different supported alternative affected by the rule. Check that supported client representations or orders of complete evidence agree where the contract treats them as equivalent. Check meaningful distinctions that the rule must preserve, such as incomplete evidence. Record the cases and any untested boundary in the same hand-off. Keep the fix within [review scope](#a-review-fix-is-the-smallest-change-that-removes-the-defect).
 
-Use the [diagnosis discipline](#diagnosis-discipline) for a failed required probe. Fix within scope and recheck. An unresolved failure or missing required evidence follows the unfinished-work `blocked` exit. An unavailable full gate still returns `gateUnavailable`.
+Run the smallest sufficient isolated probes within existing authority, directly or with `verify-behavior` if installed and helpful. Explain unavailable previews and other supplementary gaps. An authorized substitute can establish the outcome where the brief permits it.
 
-After edits, hooks, rebases, conflict resolution or retries, repeat affected probes and any whose validity is uncertain on the final candidate. Keep unaffected evidence with its original target and why it still applies. Keep the existing gate reruns, locks and tracker checks. Put the evidence in the existing hand-off or same-head confirmation.
+[Diagnose](#diagnosis-discipline), fix in scope and recheck required failures. Unresolved failures or missing required proof take the unfinished-work `blocked` exit. An unavailable full gate returns `gateUnavailable`.
+
+Repeat affected or uncertain probes on the final candidate after edits, hooks, rebases, conflict resolution or retries. For reused earlier evidence, name its original target and why it still applies. Keep the full gate, its reruns, locks and tracker checks.
 
 ## Diagnosis discipline
 
@@ -536,15 +538,15 @@ Diagnose an issue that is itself a bug (step 6) or a failed gate or required pro
 
 ## Review fixes and open decisions
 
-This section bounds what the implementer **builds** and **decides**. Every rule is read against the **approved brief**: the approved revision of the body ([author authority](#author-authority)) and the `Decided` entries an authorized human wrote.
+Apply these rules to the [approved brief](#author-authority) and authorized human `Decided` entries.
 
 ### A review fix is the smallest change that removes the defect
 
-- **Every demonstrated instance.** The fix covers each place the same defect is shown to occur — those the finding names, and any other the run demonstrates. "Local" is not a file count.
-- **The smallest behaviour change.** No lock, retry, switch, exception type, recovery path or test category the defect did not need. A broader fix is the next round's finding (**What the verdict does with them** in `review-issue`'s REFERENCE).
-- **Test first, where a test can reach it**: one focused regression test, red on the defect before the fix. Not a concurrency or architecture test per finding.
+- **Every demonstrated instance.** Cover the defect wherever the finding or this run demonstrates it.
+- **The smallest behaviour change.** Limit changes to locks, retries, switches, exceptions, recovery and tests to what the defect requires. Review flags broader fixes.
+- **Test first where reachable.** Write one focused regression test that fails before the fix.
 
-A **hint** is required work only under `work.review.hints.duringRound: required`, optional by default and left alone under `ignore`. One addressed gets the smallest change that removes it; one left never blocks. One that names the previous round's change as too broad is answered by narrowing that change.
+A **hint** follows `work.review.hints.duringRound` (`optional` by default, `required` or `ignore`). Address it with the smallest fix, narrowing the previous change if it was too broad. An unaddressed hint never blocks.
 
 ### A design needs text that approves the design
 
