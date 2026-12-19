@@ -1,12 +1,12 @@
 # Worked examples
 
-## Recovering an offline installer
+## Offline installer
 
-A Linux packaging workflow fell from 14 to 7 minutes after dropping an offline installer. The target was 8 minutes with a smoke-tested offline install. Restoring packaging took 11 minutes. Timings showed two identical builds. Reusing the tested binary brought it to 7:40. Check the installer contents, run an install with networking disabled and report cache conditions and runner cost.
+A 14-minute build took 7 minutes without the installer, 11 with it. Reusing the tested binary hit the 8-minute target at 7:40. Check contents, smoke-test offline and report cache conditions and runner cost.
 
-## Keeping older readers working
+## Older readers
 
-An in-place rewrite and an atomic sidecar pass new-reader tests. Interrupt after the first write. The rewrite breaks the old reader. With a sidecar the old file stays readable and the new reader derives its view until publication. Retry and check that both return the source values. Keep trials separate and remove only the losing trial's scratch.
+An in-place rewrite and atomic sidecar pass new-reader checks. Interrupt after the first write. The rewrite breaks the old reader. The sidecar keeps the old file and derives the new view until publication. Retry, check both readers' source values and remove only losing trial scratch.
 
 ## Config
 

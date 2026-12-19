@@ -14,18 +14,23 @@ allowed-tools:
 
 For routine, fully specified tasks, go straight to the authorized work and checks.
 
-1. **Define what must survive.** Record the goal, existing capabilities, acceptance checks, user decisions, safety constraints and permissions. Identify implementation choices and untested assumptions. For timing, record workload, outputs and conditions.
-2. **Explore alternatives.** For a consequential choice, compare a conventional fix with an approach that challenges a premise. Ask what work can disappear, move, overlap or be safely reused. Treat prior impossibility claims as hypotheses. Run a second small, reversible trial when it could change the choice. Compare behavior, compatibility, cost and reversibility under the same checks.
-3. **Choose a plan.** State the mechanism, smallest useful experiment, predicted result, failure signal, rollback and checks. Keep it proportional. Proceed under existing authorization.
-4. **Execute and adapt.** Run repository checks through the [verification procedure](REFERENCE.md#running-the-repos-checks). When evidence falsifies a premise, revise the plan and rerun affected checks. Retest combined trials. Keep a reproducible alternative and undo only your isolated changes. Stop affected work if recovery is uncertain. Reopen decisions that change requirements or need authority.
-5. **Audit the apparent win.** Compare behavior, outputs, compatibility, security, cost and operational burden with baseline. Locate changes with `git diff --stat`. Verify the final result through the same procedure and check protected capabilities separately. Report an unavailable gate and stop steps that require a pass. Name losses and explicitly accepted trade-offs.
-6. **Challenge each unaccepted loss.** Test the premise that made the trade-off look necessary when a feasible authorized experiment could restore the capability. Remeasure the whole outcome. Finish when the agreed outcome is verified or a specific limit or blocker is evidenced.
-7. **Report the evidence.** Give the result, what changed and what survived, remaining differences, and reproduction steps. Distinguish observations, hypotheses and untested conditions.
+1. **Define what must survive.** Record goal, capabilities, checks, decisions and limits. Identify choices and assumptions. For timing, record workload, outputs and conditions.
+2. **Explore alternatives.** For consequential choices, compare a conventional fix with one that tests a premise. Compare behavior, compatibility, cost and reversibility. Can work be removed, moved, overlapped or reused safely? Treat impossibility claims as hypotheses. Try a second small reversible trial if it could change the choice.
+3. **Choose a proportionate plan.** State mechanism, smallest useful test, prediction, failure signal, rollback and checks. Stay within authorization.
+4. **Execute and adapt.** Follow the [verification procedure](REFERENCE.md#running-the-repos-checks). Revise the plan when a premise fails, rerun affected checks and retest combined trials. Keep a reproducible alternative. Undo only your isolated changes. Stop affected work if recovery is uncertain. Reopen decisions that change requirements or need authority.
+
+   Count distinct fixes checked in this task or its authorized history. Exclude unchanged retries and unavailable gates. Handle independent defects and different requirements separately. If two fixes fail the same observable requirement, identify their shared assumption or name the evidence needed to link them.
+
+   If they share one, use step 3 before a third fix. State the shared assumption, a plausible alternative, their predictions and what distinguishes them. Run the smallest authorized, reversible check with a matching recovery control if one exists. If falsified, revise and recheck as above. If supported, retain the premise provisionally and plan accordingly. If inconclusive or unavailable, name missing evidence, pause dependent fixes and continue independent authorized work.
+
+5. **Audit the win.** Use `git diff --stat`. Compare behavior, outputs, compatibility, security, cost and operations with baseline. Verify again and check protected capabilities separately. Report unavailable gates and halt steps requiring a pass. Name losses and accepted trade-offs.
+6. **Challenge unaccepted losses.** Test their premises with feasible authorized trials. Remeasure the whole outcome. Finish with a verified outcome or a demonstrated limit.
+7. **Report evidence.** Give results, changes, what survived, gaps and reproduction steps. Separate observations, hypotheses and untested conditions.
 
 ## Guardrails
 
-Speculate about approaches and substantiate outcomes. Respect permissions for credentials, signing, production data, destructive actions, external communication and security controls. Keep trials isolated and reversible.
+Keep trials isolated and reversible. Respect permissions for credentials, signing, production data, destructive actions, external communication and security controls.
 
 ## Reference
 
-Open the [reference](REFERENCE.md) before running repository checks or when testing whether a trade-off is necessary.
+Open the [reference](REFERENCE.md) before running checks or testing a trade-off.
