@@ -44,7 +44,7 @@ Find comments that **restate the code**, show the candidates and remove only tho
 
 - **Read the file, not the hunk.** `Grep` finds comments; only reading the surrounding code tells you whether one is redundant. A comment that looks obvious in isolation is often the only place a non-obvious constraint is written down.
 - **Resolve what the code actually does** before judging — what the called function returns, what the constant feeds, whether the "obvious" line is obvious only because the comment taught you to read it that way.
-- **Identify the language and its comment forms**, including its doc form (`/** */`, `///`, `//!`, PHPDoc, docstrings). Per-language table: [REFERENCE.md](REFERENCE.md#comment-forms-by-language). **A language whose doc convention you cannot confirm gets no _preselected_ candidates** — everything it yields goes to the never-preselected tier, listed for the reader to opt into rather than guessed at in either direction.
+- **Identify the language and its comment forms**, including its doc form (`/** */`, `///`, `//!`, PHPDoc, docstrings). See [language reference](REFERENCE.md#comment-forms-by-language). **If you cannot confirm the doc convention, put every candidate in the never-preselected tier for the reader to opt into.**
 
 ### 3. Judge — the delete test, applied per comment
 
