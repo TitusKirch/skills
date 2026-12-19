@@ -22,8 +22,8 @@
 #   work-loop.sh worker
 #       The worker an issue gets, from its approved revision on stdin: {"start":"today"},
 #       {"start":"run"|"hard","worker":…} or {"hold":…}.
-#   work-loop.sh worker-result <hc address> <station> <issue> <lock ref> [<observation JSON>]
-#       One bounded wait: {state, wait, result?, reason?, observation?}.
+#   work-loop.sh worker-result [--drain <run> | --solo <run>] <hc address> <station> <issue> <lock ref> [<observation JSON>]
+#       Bounded wait and observation: {state, wait, result?, reason?, observation?}.
 #       state is working | result | indeterminate; wait preserves the full witnessed exit.
 #   work-loop.sh usage-start <run> <implement|review> <issue>
 #   work-loop.sh usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
@@ -611,6 +611,29 @@ read_worker_screen() {
     then .[0] else error("invalid hc read response") end'
 }
 
+worker_drain_deadline() {
+  deadline=
+  tree_lock=
+  [ "$station" != implement ] || tree_lock=tree
+  for name in "$station" $tree_lock; do
+    code=0
+    owner=$(sh "$(dirname "$0")/worklock.sh" judge "$name") || code=$?
+    case $code in 0 | 10 | 11) ;; *) return "$code" ;; esac
+    if [ "$(printf '%s\n' "$owner" | sed -n 's/^run=//p')" != "$drain_run" ]; then
+      [ "$name" != tree ] || continue
+      echo "worker-result: $name drain lock is not held by $drain_run" >&2
+      return 1
+    fi
+    refreshed=$(printf '%s\n' "$owner" | sed -n 's/^refreshed=//p')
+    stale=$(printf '%s\n' "$owner" | sed -n 's/^window=//p')
+    case $refreshed in '' | *[!0-9]*) return 1 ;; esac
+    case $stale in '' | *[!0-9]*) return 1 ;; esac
+    due=$(jq -nr --arg refreshed "$refreshed" --arg stale "$stale" '
+      ($refreshed | tonumber) + ($stale | tonumber) | [., 9007199254740991] | min') || return 1
+    if [ -z "$deadline" ] || [ "$due" -lt "$deadline" ]; then deadline=$due; fi
+  done
+}
+
 observe_working_worker() {
   history=$(read_worker_screen 2000) || return "$?"
   if printf '%s\n' "$history" | jq -e '.how == "history"' >/dev/null; then
@@ -650,12 +673,11 @@ observe_working_worker() {
   observation=$(jq -cn --arg hash "$digest" --argjson now "$now" --argjson previous "$previous" '
     {hash: $hash, since: (if $previous.hash == $hash and $previous.since <= $now
                         then $previous.since else $now end)}') || return 1
-  if [ "$lock_status" -ne 10 ] && printf '%s\n' "$observation" |
-    jq -e --argjson now "$now" --argjson window "$window" '$now - .since >= $window' >/dev/null
-  then
-    report_worker indeterminate silent
-  else
-    report_worker working
+  silence=clear
+  if [ "$lock_status" -ne 10 ]; then
+    silence=$(printf '%s\n' "$observation" | jq -er --argjson now "$now" --argjson window "$window" '
+      ($window - ($now - .since)) as $left
+      | if $left <= 0 then "due" elif $left < 15 then "near" else "clear" end') || return 1
   fi
 }
 
@@ -1761,6 +1783,10 @@ sys.exit(status)
 PY
   ;;
 worker-result)
+  mode='' drain_run=''
+  case ${1-} in
+    --drain | --solo) [ -n "${2-}" ] || usage; mode=$1 drain_run=$2; shift 2 ;;
+  esac
   [ "$#" -ge 4 ] && [ "$#" -le 5 ] || usage
   address=$1 station=$2 issue=$3 lock_ref=$4
   case $address in t[0-9a-z]*) case $address in *[!0-9a-z]*) usage ;; esac ;; *) usage ;; esac
@@ -1771,28 +1797,45 @@ worker-result)
       (.hash | type == "string") and (.since | type == "number" and . >= 0 and floor == .)))
     then .[0] else error("invalid previous observation") end
   ') || exit 2
-  waited=$(hc wait --json --timeout 15 "$address") || exit "$?"
-  waited=$(printf '%s\n' "$waited" | jq -sec --arg address "$address" '
-    if length == 1 and (.[0] | .terminal == $address and (.reason | type) == "string"
-      and (.ended | type) == "boolean" and (.turn | type) == "number"
-      and (.reason != "exit" or .ended))
-    then .[0] | if .reason == "exit" then . else {terminal, ended, reason, status, turn} end
-    else error("invalid hc wait response") end') || exit 1
-  reason=$(printf '%s\n' "$waited" | jq -r .reason) || exit 1
-  status=$(printf '%s\n' "$waited" | jq -r .status) || exit 1
-  case $reason:$status in
-    message:*) observation=$previous report_worker working; exit ;;
-    exit:*) ;;
-    *:blocked) report_worker indeterminate waiting-for-input; exit ;;
-    *:error) report_worker indeterminate worker-error; exit ;;
-    status:done) ;;
-    status:idle)
-      if ! printf '%s\n' "$waited" | jq -e '.turn > 0' >/dev/null; then
-        observe_working_worker; exit
-      fi ;;
-    timeout:* | not_started:* | status:working) observe_working_worker; exit ;;
-    *) echo "unsupported hc wait response: $reason/$status" >&2; exit 1 ;;
-  esac
+  timeout=15
+  if [ -n "$drain_run" ]; then
+    worker_drain_deadline || exit "$?"
+    started=$(date +%s) || exit "$?"
+    left=$((deadline - started - 1))
+    if [ "$left" -lt "$timeout" ]; then timeout=$((left > 0 ? left : 0)); fi
+  fi
+  for poll in 1 2; do
+    observation=
+    waited=$(hc wait --json --timeout "$timeout" "$address") || exit "$?"
+    waited=$(printf '%s\n' "$waited" | jq -sec --arg address "$address" '
+      if length == 1 and (.[0] | .terminal == $address and (.reason | type) == "string"
+        and (.ended | type) == "boolean" and (.turn | type) == "number"
+        and (.reason != "exit" or .ended))
+      then .[0] | if .reason == "exit" then . else {terminal, ended, reason, status, turn} end
+      else error("invalid hc wait response") end') || exit 1
+    reason=$(printf '%s\n' "$waited" | jq -r .reason) || exit 1
+    status=$(printf '%s\n' "$waited" | jq -r .status) || exit 1
+    case $reason:$status in
+      message:*) observation=$previous report_worker working; exit ;;
+      exit:* | status:done) break ;;
+      *:blocked) report_worker indeterminate waiting-for-input; exit ;;
+      *:error) report_worker indeterminate worker-error; exit ;;
+      status:idle) if printf '%s\n' "$waited" | jq -e '.turn > 0' >/dev/null; then break; fi ;;
+      timeout:* | not_started:* | status:working) ;;
+      *) echo "unsupported hc wait response: $reason/$status" >&2; exit 1 ;;
+    esac
+    observe_working_worker || exit "$?"
+    if [ "$silence" = due ]; then
+      report_worker indeterminate silent; exit
+    fi
+    # Keep the next progress check on the 15-second cadence, or give control back.
+    if [ "$mode:$poll:$reason:$status:$timeout" != --solo:1:timeout:working:15 ] ||
+      [ "$((now + 15))" -ge "$deadline" ] || [ "$silence" = near ]
+    then
+      report_worker working; exit
+    fi
+    previous=$observation
+  done
   screen=$(read_worker_screen 2000) || exit "$?"
   # The shortcuts footer identifies a dividerless Codex composer.
   transcript=$(printf '%s\n' "$screen" | jq -r '

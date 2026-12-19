@@ -68,7 +68,8 @@ function workLoop(
   config: unknown,
   args: string[],
   input = '',
-  tools: Record<string, string> = {}
+  tools: Record<string, string> = {},
+  setup?: (dir: string, env: NodeJS.ProcessEnv) => void
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'work-loop-'));
   try {
@@ -77,11 +78,16 @@ function workLoop(
     mkdirSync(join(dir, 'bin'));
     for (const [name, body] of Object.entries(tools))
       writeFileSync(join(dir, 'bin', name), body, { mode: 0o755 });
+    const env = {
+      ...bare(dir),
+      PATH: `${join(dir, 'bin')}:${process.env.PATH}`
+    };
+    setup?.(dir, env);
     return spawnSync('sh', [join(ROOT, WORK_LOOP), ...args], {
       cwd: dir,
       input,
       encoding: 'utf8',
-      env: { ...bare(dir), PATH: `${join(dir, 'bin')}:${process.env.PATH}` }
+      env
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -172,6 +178,209 @@ describe('hc queue worker results', () => {
     ['## Unit result', '```json', JSON.stringify(value, null, 2), '```'].join(
       '\n'
     );
+
+  function timedPoll(
+    mode: 'legacy' | 'solo' | 'drain',
+    now: number,
+    eventAt: number,
+    options: {
+      previous?: unknown;
+      progressAt?: number;
+      lockSince?: number;
+      address?: string;
+      event?: object;
+      transcript?: string;
+      complete?: boolean;
+    } = {}
+  ) {
+    const {
+      previous,
+      progressAt = 9999,
+      lockSince = now,
+      address = 't7',
+      event = wait,
+      transcript = `• Finished.\n${block(result)}`,
+      complete = true
+    } = options;
+    const args = ['worker-result'];
+    if (mode !== 'legacy') args.push(`--${mode}`, 'test-drain');
+    args.push(address, 'review', issue, '42', JSON.stringify(previous ?? null));
+    const observed = workLoop(
+      { work: { lock: { staleAfter: 60 } } },
+      args,
+      '',
+      {
+        date: '#!/bin/sh\ncat clock\n',
+        hc: `#!/bin/sh
+case "$1" in
+  wait)
+    now=$(cat clock)
+    next=$((now + $4))
+    if [ ${eventAt} -le "$next" ]; then
+      if [ ${eventAt} -gt "$now" ]; then echo ${eventAt} >clock; fi
+      echo '${JSON.stringify({ ...event, terminal: address })}'
+    else
+      echo "$next" >clock
+      echo '{"terminal":"${address}","ended":false,"reason":"timeout","status":"working","turn":1}'
+    fi
+    echo "wait $(cat clock)" >&2
+    ;;
+  read)
+    echo read >&2
+    if [ "$3" = --lines ] && [ "$4" = 0 ]; then
+      if [ "$(cat clock)" -lt ${progressAt} ]; then text=working; else text=progress; fi
+      jq -cn --arg text "$text" '{text:$text,complete:true,how:"screen"}'
+    elif [ "$(cat clock)" -lt ${eventAt} ]; then
+      echo '{"text":"Working","complete":false,"how":"screen"}'
+    else
+      cat <<'READ'
+${JSON.stringify({ text: transcript, complete, how: 'history' })}
+READ
+    fi
+    ;;
+  *) exit 99 ;;
+esac
+`
+      },
+      (dir, env) => {
+        env.HC_TERMINAL_ID = '';
+        writeFileSync(join(dir, 'clock'), String(lockSince));
+        const lock = spawnSync(
+          'sh',
+          [
+            join(ROOT, 'scripts/worklock.sh'),
+            'acquire',
+            'review',
+            'test-drain'
+          ],
+          { cwd: dir, env, encoding: 'utf8' }
+        );
+        assert.equal(lock.status, 0, lock.stderr);
+        writeFileSync(join(dir, 'clock'), String(now));
+      }
+    );
+    assert.equal(observed.status, 0, observed.stderr);
+    return {
+      verdict: JSON.parse(observed.stdout),
+      waits: [...observed.stderr.matchAll(/^wait (\d+)$/gm)].map(([, at]) =>
+        Number(at)
+      ),
+      reads: (observed.stderr.match(/^read$/gm) ?? []).length
+    };
+  }
+
+  it('observes a solo worker after each wait and returns its result in the same call', () => {
+    const observed = timedPoll('solo', 0, 20);
+    assert.deepEqual(observed.waits, [15, 20]);
+    assert.equal(observed.reads, 3);
+    assert.deepEqual(observed.verdict, { state: 'result', wait, result });
+  });
+
+  it('reduces solo coordinator turns without delaying results or stalls', () => {
+    function run(mode: 'legacy' | 'solo', eventAt: number, progressAt: number) {
+      let now = 0;
+      let reads = 0;
+      let previous: unknown;
+      for (let calls = 1; calls <= 8; calls++) {
+        const observed = timedPoll(mode, now, eventAt, {
+          previous,
+          progressAt
+        });
+        now = observed.waits.at(-1)!;
+        reads += observed.reads;
+        const { state, observation, reason } = observed.verdict;
+        if (state !== 'working')
+          return { calls, reads, now, end: reason ?? state };
+        previous = observation;
+      }
+      assert.fail('the worker result or stall was never detected');
+    }
+
+    for (const [event, progress, end, now, reads, before, after] of [
+      [5, 9999, 'result', 5, 1, 1, 1],
+      [110, 55, 'result', 110, 15, 8, 4],
+      [9999, 9999, 'silent', 75, 10, 5, 3],
+      [9999, 20, 'silent', 90, 12, 6, 3]
+    ] as const) {
+      assert.deepEqual(run('legacy', event, progress), {
+        calls: before,
+        reads,
+        now,
+        end
+      });
+      assert.deepEqual(run('solo', event, progress), {
+        calls: after,
+        reads,
+        now,
+        end
+      });
+    }
+  });
+
+  it('returns to the caller on schedule when a peer may finish first', () => {
+    function run(mode: 'legacy' | 'drain') {
+      const slow = timedPoll(mode, 0, 37);
+      const fast = timedPoll(mode, slow.waits.at(-1)!, 7, { address: 't8' });
+      const later = timedPoll(mode, fast.waits.at(-1)!, 37, {
+        previous: slow.verdict.observation
+      });
+      const last = timedPoll(mode, later.waits.at(-1)!, 37, {
+        previous: later.verdict.observation
+      });
+      assert.equal(fast.verdict.state, 'result');
+      assert.equal(last.verdict.state, 'result');
+      return {
+        calls: 4,
+        reads: slow.reads + fast.reads + later.reads + last.reads,
+        peerDelay: fast.waits[0]! - 7,
+        lastDelay: last.waits[0]! - 37
+      };
+    }
+
+    const expected = { calls: 4, reads: 6, peerDelay: 8, lastDelay: 0 };
+    assert.deepEqual(run('legacy'), expected);
+    assert.deepEqual(run('drain'), expected);
+  });
+
+  it('gives the drain time to refresh its lock before it goes stale', () => {
+    assert.deepEqual(timedPoll('solo', 40, 100, { lockSince: 0 }).waits, [55]);
+    assert.deepEqual(timedPoll('solo', 50, 100, { lockSince: 0 }).waits, [59]);
+    assert.deepEqual(timedPoll('drain', 50, 100, { lockSince: 0 }).waits, [59]);
+  });
+
+  it('returns immediately from a second wait on actionable events', () => {
+    for (const [event, state, reason] of [
+      [
+        { reason: 'message', status: 'working', ended: false },
+        'working',
+        undefined
+      ],
+      [
+        { reason: 'status', status: 'blocked' },
+        'indeterminate',
+        'waiting-for-input'
+      ],
+      [{ reason: 'status', status: 'error' }, 'indeterminate', 'worker-error'],
+      [
+        { reason: 'exit', status: null, signal: 9 },
+        'indeterminate',
+        'incomplete-read'
+      ]
+    ] as const) {
+      const observed = timedPoll('solo', 0, 19, {
+        event: { ...wait, ...event },
+        transcript: '• Finished.\n## Unit result\n```json\n{',
+        complete: false
+      });
+      assert.deepEqual(observed.waits, [15, 19]);
+      assert.equal(observed.verdict.state, state);
+      assert.equal(observed.verdict.reason, reason);
+      if (event.reason === 'message')
+        assert.equal(observed.verdict.observation.since, 15);
+      if (event.reason === 'exit')
+        assert.equal(observed.verdict.wait.signal, 9);
+    }
+  });
 
   function observe(
     transcript: string,
@@ -4838,6 +5047,11 @@ esac
             .replace('/absolute/path/to/this/skill', join(skills, skill))
             .replace(/ \[<[^\]]*\]/g, '')
             .replace(/<[a-z][^<>\n]*>/gi, (blank) => blanks[blank] ?? blank);
+          const drain = filled.includes('worker-result --drain')
+            ? `sh "$skill/templates/worklock.sh" acquire "$station" "$run" >/dev/null
+trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EXIT
+`
+            : '';
           const done = spawnSync(
             'sh',
             [
@@ -4848,7 +5062,7 @@ read_commit=$(git rev-parse HEAD)
 read=$(git hash-object --no-filters "$snapshot")
 issue=local:0007-a fingerprint=$read append=hint.txt
 after=$read
-set -e -- ready\n${filled}`
+set -e -- ready\n${drain}${filled}`
             ],
             {
               cwd: dir,
