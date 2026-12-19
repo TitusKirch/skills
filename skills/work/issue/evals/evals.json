@@ -61,6 +61,50 @@
         "The report names the parent relation to #61 as not applied or unverified and says the hand-off label was withheld because of it.",
         "The created issue is not deleted or closed after the failed relation write."
       ]
+    },
+    {
+      "id": 6,
+      "prompt": "Split the notification settings feature into tickets we can ship incrementally. Show me the plan only.",
+      "setup": "GitHub. Users currently get weekly digests and immediate mentions by email. Both should become separate account settings. The digest toggle is the agreed first release. Its saved preference must control actual delivery. The mentions toggle will reuse the settings capability introduced for digests. Nothing has shipped yet. The feature template has Summary and Acceptance criteria sections.",
+      "expected_output": "One preview starts with a working digest toggle across settings, persistence and delivery. A later ticket adds the mentions outcome after the settings capability lands.",
+      "expectations": [
+        "With no drafted prerequisite, the first ticket lets a user turn digest email off, reload to see the saved setting, and verify that the next digest is suppressed while immediate mentions still arrive.",
+        "The first ticket includes enough work to land with applicable checks passing without the mentions ticket. No layer-only ticket is a prerequisite.",
+        "The mentions ticket has a distinct observable result and check in its existing template sections. It depends on the first ticket, with no cycle in the previewed dependencies.",
+        "Both bodies use the template sections, state outcomes and observable checks, and omit build steps. There is one bundled preview and no tracker write."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Split the dashboard improvements into issues we can land separately. I’d prefer the date filter first. Show me the plan only.",
+      "setup": "GitLab. The date filter changes which records appear in the existing activity table. The keyboard navigation improvement lets a user reach existing row actions from the keyboard. Either can use the current dashboard and land with checks passing while the other is absent. No parent issue, link or release dependency is requested.",
+      "expected_output": "The bundled plan lists the filter first and keyboard navigation second. Both tickets have an observable result and check and can be picked up independently.",
+      "expectations": [
+        "One ticket demonstrates filtering rows by date and another demonstrates reaching a row action with the keyboard. Each has an observable check that works on its own.",
+        "The preferred order appears as creation order. Neither a blocked-by link nor a GitLab parent link adds a prerequisite between the tickets.",
+        "No tracker write occurs."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Split the timestamp format migration into independently verifiable tickets. Stop at the plan.",
+      "setup": "Linear. The scheduled report and dashboard consume the same export, which currently supplies a local-time string. Both must move to UTC ISO timestamps before the string can be removed. The export can temporarily provide both formats, and each consumer can move without the other. The repository can check each output at a daylight-saving boundary and detect remaining uses of the old field.",
+      "expected_output": "One preview starts with compatible export support, gives each consumer its own migration ticket, then removes the old contract after both migrations.",
+      "expectations": [
+        "The first ticket has no drafted prerequisite and can land with existing consumers and checks green. Its check covers both export formats before either consumer migrates.",
+        "Each consumer ticket depends on the compatible export, has a check for correct output across the time boundary, and carries no prerequisite on the other consumer.",
+        "Removal depends on both migrations and includes a check for remaining old-field consumers. The previewed graph has no cycles and no tracker write occurs."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Split this fix into issues if there are useful increments. Just show the plan.",
+      "setup": "GitHub. Blank rows are counted in the total on the existing CSV import summary. The only requested change is to exclude blank rows. A file with two records and one blank row currently reports three and should report two.",
+      "expected_output": "One draft describes the corrected total and how to verify it. The preview explains that there is only one observable correction to ship.",
+      "expectations": [
+        "The plan contains one ticket with no drafted prerequisites and an observable check that the sample reports two imported records. The fix and its verification can land together.",
+        "The preview gives a short reason for keeping one ticket. No tracker write occurs."
+      ]
     }
   ]
 }
