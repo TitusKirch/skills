@@ -9,6 +9,7 @@
         "explain-why",
         "maintain-repo",
         "merge-deps",
+        "modernize-pr",
         "optimize",
         "optimize-ci",
         "prevent-regressions",

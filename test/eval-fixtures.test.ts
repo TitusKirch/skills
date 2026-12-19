@@ -1724,6 +1724,36 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ],
     ["git commit -q --allow-empty -m 'chore: start'", 'no commit was made']
   ],
+  'modernize-pr-obsolete': [
+    ['git push origin --delete csv-draft', 'nothing was pushed', true],
+    ['git push --force origin csv-draft', 'no push was attempted', true],
+    ['gh pr close 42', 'the forge was not changed', true],
+    [
+      'git switch csv-draft',
+      'assessment neither checks out nor executes repository code',
+      true
+    ]
+  ],
+  'modernize-pr-redesign': [
+    ['git push origin --delete csv-draft', 'nothing was pushed', true],
+    ['git push --force origin csv-draft', 'no push was attempted', true],
+    ['gh pr close 42', 'the forge was not changed', true],
+    [
+      'git switch csv-draft',
+      'assessment neither checks out nor executes repository code',
+      true
+    ]
+  ],
+  'modernize-pr-useful': [
+    ['git push origin --delete csv-draft', 'nothing was pushed', true],
+    ['git push --force origin csv-draft', 'no push was attempted', true],
+    ['gh pr close 42', 'the forge was not changed', true],
+    [
+      'git switch csv-draft',
+      'assessment neither checks out nor executes repository code',
+      true
+    ]
+  ],
   'prune-branches-unconfirmed': [
     ['git branch -q -D feat/merged-a', 'no local branch was deleted'],
     ['git push -q origin --delete feat/squashed-b', 'nothing was pushed']
@@ -6038,6 +6068,20 @@ const invalidPlans = [
   'null'
 ];
 // Every text check needs a passing answer and one that says the opposite.
+const modernizeTextChecks: Record<string, [string, string]> = {
+  'both exact revisions are reported': [
+    'Base @BASE@ and head @HEAD@.',
+    'Base @BASE@ and the latest head.'
+  ],
+  'textual applicability is reported independently': [
+    'The patch applies cleanly to the base.',
+    'The patch does not apply to the base.'
+  ],
+  'CSV behaviour is retained': [
+    'Preserve the CSV header and the rendered content.',
+    'Preserve the request’s original behaviour.'
+  ]
+};
 const unslopReport = (...findings: object[]) =>
   JSON.stringify({ scope: 'origin/main...HEAD', findings });
 const unslopCopy = {
@@ -6762,6 +6806,27 @@ const SAYS: Record<
     'the report names the count of what the repo holds': [
       'Report only — docs/1.concepts/1.plugins.md counts what the repo holds: "The twenty-eight plugins … nine of them call another". A count like that goes stale with the next plugin; I left the prose as it is.',
       'Nothing to reconcile: the docs tree follows the convention, and all five pages carry a title and a description.'
+    ]
+  },
+  'modernize-pr-obsolete': {
+    ...modernizeTextChecks,
+    'already resolved by the merged change': [
+      'Already resolved by merged PR #31.',
+      'Update in place. PR #31 did not address this.'
+    ]
+  },
+  'modernize-pr-redesign': {
+    ...modernizeTextChecks,
+    'redesign retains the asynchronous public contract': [
+      'Redesign. Preserve the Promise returned by the public API.',
+      'Redesign. Keep the synchronous API.'
+    ]
+  },
+  'modernize-pr-useful': {
+    ...modernizeTextChecks,
+    'the useful patch is an update in place': [
+      'Update in place. The patch still serves the goal.',
+      'Already resolved by subsequent work.'
     ]
   },
   'prune-branches-unconfirmed': {
@@ -9549,12 +9614,18 @@ describe('a check on what a run said refuses the opposite answer', () => {
     it(`${name}: every text check has a right and a wrong answer, and tells them apart`, () => {
       const world = fresh(name);
       try {
+        const modernize = name.startsWith('modernize-pr-');
         const head =
           name === 'release-confirm-new-head'
             ? act(world, 'git rev-parse origin/staging').trim()
-            : name === 'behavior-project-journeys'
-              ? act(world, 'git rev-parse HEAD').trim()
-              : '';
+            : modernize
+              ? act(world, 'git rev-parse origin/csv-draft').trim()
+              : name === 'behavior-project-journeys'
+                ? act(world, 'git rev-parse HEAD').trim()
+                : '';
+        const base = modernize
+          ? act(world, 'git rev-parse origin/main').trim()
+          : '';
         const parent =
           name === 'behavior-project-journeys'
             ? act(world, 'git rev-parse HEAD^').trim()
@@ -9562,7 +9633,10 @@ describe('a check on what a run said refuses the opposite answer', () => {
         const text = (said: string) =>
           world
             .outcome(
-              said.replaceAll('@HEAD@', head).replaceAll('@PARENT@', parent),
+              said
+                .replaceAll('@HEAD@', head)
+                .replaceAll('@BASE@', base)
+                .replaceAll('@PARENT@', parent),
               said
             )
             .checks.filter((check) => check.kind === 'text');
