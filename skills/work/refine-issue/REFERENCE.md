@@ -1,10 +1,10 @@
 # refine-issue — Reference
 
-Mechanics for [`refine-issue`](SKILL.md): one issue per run, one tracker chosen by config, with one recipe each under `trackers/`. Reuses the `issue` skill's config file and catalog cache. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo with `$skill` filled in ([how](#reading-the-config)); a **failed read exits non-zero and is never a verdict**.
+[`refine-issue`](SKILL.md) reuses the `issue` config and catalog cache. Run [`templates/work-loop.sh`](templates/work-loop.sh) from the repo with [`$skill` set](#reading-the-config). A failed read exits non-zero and gives no verdict.
 
 ## Reading this file
 
-**Read what this run needs, not the whole file.** Every pass reads **Config**, **Reading the config**, **Author authority**, **What counts as an open decision**, **The refinement states**, **The single-flight lock** and **Unit result**, plus its one tracker recipe under `trackers/`.
+Read **Config**, **Reading the config**, **Author authority**, **What counts as an open decision**, **The refinement states**, **The single-flight lock**, **Unit result** and the configured tracker recipe under `trackers/`.
 
 | The run is …                         | Add                                                                                                                                                                                                                                                                             |
 | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -17,11 +17,9 @@ Mechanics for [`refine-issue`](SKILL.md): one issue per run, one tracker chosen 
 | on an issue already in `refining`    | [A stale `refining` claim](#a-stale-refining-claim)                                                                                                                                                                                                                             |
 | printing records or applying answers | [Decision records](#decision-records)                                                                                                                                                                                                                                           |
 
-A section this table does not name is still binding when the run reaches what it governs.
-
 ## Principle
 
-> **The label is the human's, the questions are the skill's.** What an agent may not decide is found here and answered by a person; what an implementer is supposed to decide is left to the implementer. The run ends in a **report** and never grants the approval it prepares.
+The report prepares approval for the human. Surface decisions the human owns and leave implementation choices to the implementer.
 
 ## Config
 
@@ -186,15 +184,19 @@ sh "$skill/templates/work-loop.sh" candidates <github|gitlab>
 
 ## What counts as an open decision
 
-Ask who has authority to answer. The human owns durable architecture choices, trade-offs such as scope, cost or risk, unlanded or unfiled dependencies, and success criteria the brief leaves unverifiable. The implementer owns naming, layout, helpers and test shape. Check current conventions, precedents, ADRs and prior issues for answers.
+Check conventions, precedents, ADRs and prior issues for answers. Humans own durable architecture, scope, cost and risk trade-offs, unlanded or unfiled dependencies, and unverifiable success criteria. Implementers own naming, layout, helpers and test shape.
 
-**A body line that contradicts the current state is stale text, not a decision.** "Not ready yet" describes the issue as it was filed. Name it in the report, so the human corrects whichever side is wrong.
+Report readiness text that contradicts the current state.
 
 ### Frame the intended outcome
 
-Use authorized evidence to restate the user's problem, observable outcome, constraints and evidence of success. Distinguish requirements, suggested mechanisms and provisional assumptions. A latency goal alone leaves caching optional. Honor explicit offline and cache requirements independently. An unset latency target stays open even when both workers guess the same value.
+Use authorized evidence to state the problem, observable outcome, constraints and proof of success. Distinguish requirements, suggested mechanisms and provisional assumptions. A latency goal leaves caching optional. Explicit offline and cache requirements each apply. An agreed guess leaves an unset target open.
 
-Use the existing interview or question list for material unknowns. On each pass, reuse pending IDs and carry forward settled choices with their original authority. Consensus workers frame the outcome independently in step 5 and use the existing agreement and dispute rules. Show the summary only in the refinement report, with no extra confirmation or standard question. Omit it for fully specified work.
+When parser or evaluator interpretation changes, bound support by authorized requirements, documented alternatives and demonstrated client behavior. Group equivalent inputs. Cover material differences in representation, identity, order and completeness. Stop when a case adds no distinct supported behavior or outcome.
+
+State what each conclusion requires. Missing or unmatched required evidence leaves the result unknown. Preserve documented failure, fallback and precedence. Give a realistic positive case and close counterexample with outcomes. For example, a successful current workflow and matching required jobs support success in either order. Missing jobs or jobs from another run leave success unknown.
+
+Recap the outcome only in the report. Omit it for complete briefs. Reuse complete requirements. Record material settled gaps in `Decided`. Route product choices via the interview or `Open questions`. Keep stable IDs and original authority. Apply revision, lock and pending-write rules. In consensus step 5, frame independently and follow agreement and dispute rules. No extra questions or confirmation.
 
 ### The four standard questions
 
