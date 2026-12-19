@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { it, type TestContext } from 'node:test';
+import { it as registerTest, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { blindReport, exportBlind } from '../scripts/eval-blind.ts';
 import {
@@ -28,7 +28,19 @@ import {
   type Result
 } from '../scripts/eval-run.ts';
 import { ROOT } from './helpers.ts';
+import { readCaseShard } from './shard.ts';
 import { fresh } from './worlds.ts';
+
+const shard = readCaseShard();
+let position = 0;
+
+function it(
+  name: string,
+  body: (context: TestContext) => void | Promise<void>
+) {
+  const index = position++;
+  if (!shard || index % shard.total === shard.index) registerTest(name, body);
+}
 
 type SavedComparison = Omit<Comparison, 'observations'> & {
   observations: Extract<Observation, { result: Result }>[];
