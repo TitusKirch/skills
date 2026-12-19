@@ -21,16 +21,16 @@ Run an ordered upkeep pass on explicit request. Each skill owns its edits. This 
 
 ## The pass
 
-| Step               | Skill                                      | Request                                                    |
-| :----------------- | :----------------------------------------- | :--------------------------------------------------------- |
-| Bot requests       | **Optional** `merge-deps`                  | Assess and merge dependency bot requests                   |
-| Dependencies       | **Optional** `update-deps`                 | Update in the default range and report holds               |
-| Skills config      | **Optional** `configure-tituskirch-skills` | Reconcile drift and offer undecided features               |
-| Manifest links     | **Optional** `sync-manifest-links`         | Reconcile package links from config and local Git metadata |
-| Agent instructions | **Optional** `write-agent-instructions`    | Reconcile, migrate or compact                              |
-| Contributor guide  | **Optional** `write-contributing`          | Reconcile                                                  |
-| README             | **Optional** `compact-readme`              | Compact a grown README                                     |
-| Docs               | **Optional** `write-docs`                  | Reconcile                                                  |
+| Step               | Skill                                   | Request                                                    |
+| :----------------- | :-------------------------------------- | :--------------------------------------------------------- |
+| Bot requests       | **Optional** `merge-deps`               | Assess and merge dependency bot requests                   |
+| Dependencies       | **Optional** `update-deps`              | Update in the default range and report holds               |
+| Skills config      | **Optional** `tituskirch-skills-setup`  | Reconcile drift and offer undecided features               |
+| Manifest links     | **Optional** `sync-manifest-links`      | Reconcile package links from config and local Git metadata |
+| Agent instructions | **Optional** `write-agent-instructions` | Reconcile, migrate or compact                              |
+| Contributor guide  | **Optional** `write-contributing`       | Reconcile                                                  |
+| README             | **Optional** `compact-readme`           | Compact a grown README                                     |
+| Docs               | **Optional** `write-docs`               | Reconcile                                                  |
 
 Dependencies can change the tools later steps run. Config feeds the links and writing steps. Instructions and guide precede the README and docs that link to them.
 
@@ -65,7 +65,7 @@ The root `agents` and `launcher` keys can assign workers. See [worker preflight,
 ### 1. Preflight — read-only
 
 - **Check dependencies and resolve config** using [the preflight reader](REFERENCE.md#reading-the-config). Use `pr.base`. If unset, ask and name the remote's branches.
-- **An undecided feature gets one line, nothing more.** Where `maintainRepo.schedule` is **unset** in the resolved config, print once per run: _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The steps' own skills print their own lines.
+- **An undecided feature gets one line, nothing more.** Where `maintainRepo.schedule` is **unset** in the resolved config, print once per run: _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The steps' own skills print their own lines.
 - **The tree is clean.** Ask Git for untracked files explicitly. Stop and name any modified or untracked file.
 - **Measure the local base against its remote** using the [preflight recipe](REFERENCE.md#preflight). Plan to pull first if behind. Skip step 1 if ahead or unknown and report why. Stop if diverged.
 - **Find the gate command and a runner** using the [gate contract](REFERENCE.md#running-the-repos-checks). State in the plan if no gate is declared or if the gate is unavailable, with the missing capability.
