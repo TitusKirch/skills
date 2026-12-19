@@ -304,6 +304,22 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 
 </skills-verify-isolated>
 
+## Product routing
+
+Identify products from the workflow files and keep measurement, bottleneck selection, experiments, regression checks and project policy here. During analysis, consult the applicable skill for an existing caller or report before selecting an experiment. Start a first integration or version migration only when explicitly requested. Analyze projects without these products as usual unless integration is requested.
+
+| Workflow reference         | Skill                                     | Authorized scope                                                   |
+| -------------------------- | ----------------------------------------- | ------------------------------------------------------------------ |
+| `kirchDev/workflows`       | **Optional** `kirchdev-workflows`         | Interpret an existing caller or handle requested first integration |
+| `kirchDev/workflows`       | **Optional** `upgrade-kirchdev-workflows` | Handle a requested version migration                               |
+| `kirchDev/coverage-report` | **Optional** `coverage-report`            | Interpret existing reporting or handle requested reporting setup   |
+
+Run the dependency checker with `--optional <name>` and the same scopes. Keep and recheck the binding before calling the installed, model-invocable skill. Require documented or reported support for the operation and interface or revision. For migration, verify both revisions. Ambiguous support is unavailable.
+
+If a skill is absent, incompatible, fails or lacks release evidence, name it once with the missing capability or evidence. Leave dependent changes undone, mark product claims unverified and continue independent analysis from repository and pinned-revision evidence. Attribute unsupported setup or upgrade work to its owning skill. Offline, use local or recorded evidence, name outstanding validation and fetch or install nothing. Never install a skill implicitly or substitute an unreleased ref, branch, interface or source install for a missing release.
+
+Limit delegated work to project authorization and the called skill's confirmation rules. Count its runs and runner minutes in the same budget and concurrency limit. Recommendations grant no authority to broaden access, publish reports or trigger CI. Attribute edits, avoid overlapping changes, inspect the final diff and have the responsible actor undo only regressions introduced by the experiment. Preserve unrelated work and report unresolved cleanup. Apply step 4 to delegated edits too. Reporting alone cannot establish that the same checks ran.
+
 ## CI evidence
 
 Use `git --no-optional-locks status --short` before local experiments to identify work to preserve.
@@ -377,20 +393,8 @@ Put the CI outcome, target versus measured range, actions, decisions and unknown
 
 ## Worked example · bumpthis
 
-The 3:00 target covered all of CI, including Windows and cleanup. Site, security and publishing ran separately. The `dev` baseline took 27:40. A 28:50 diagnostic PR spent 28:47 on Windows and 6:54 on Linux. Windows spent about 5:32 compiling for a preliminary selection and 22:14 running a fixture step, including 911.62 seconds for 128 `release_pr.rs` tests. [Baseline](https://github.com/kirchDev/bumpthis/actions/runs/49968147966), [diagnostic PR](https://github.com/kirchDev/bumpthis/actions/runs/49972190782).
+The 3:00 target included Windows and cleanup. The 27:40 baseline led to a diagnostic PR where Windows took 28:47, including 22:14 on fixtures, and Linux took 6:54. [Baseline](https://github.com/kirchDev/bumpthis/actions/runs/49968147966), [diagnostic PR](https://github.com/kirchDev/bumpthis/actions/runs/49972190782).
 
-- **Linux** overlapped static and release checks with workspace checks, tests and builds. The gate still required both Linux workflows. After a cold run exposed a missing locked dependency, CI fetched host dependencies before the offline build and kept the offline check.
-- **Windows** removed overlapping preliminary runs for 22 MCP and one Poetry case. Test discovery and exact-name selection let the team distribute long cases, isolate a workspace rehearsal and reject empty or duplicate selections. Twenty groups and six test threads per worker fit that runner pool. Process counters on one rehearsal found 1,573 Git calls and 750 Python starts. Calling Git directly and reusing a Python interpreter with fresh state per request reduced startup work while concurrent publisher tests kept separate processes.
-- **Builds and cache** used a development/test profile for the Windows CI archive and smoke-tested that archive. Publishing kept optimized release builds, full release tests and archive upload. One push worker wrote the cache and PRs read it. After checking library access, the writer excluded 9,206 unused extracted upstream test-data files and kept the complete crate archive. Median restore across 20 workers was 36, 39.5 and 23 seconds in the last three runs. [Complete diff](https://github.com/kirchDev/bumpthis/compare/541b89573db33653c5bba251481c92afc5be0e7e...7f7b6d1b731495a05d6829f292434f493bc53d29).
+Linux overlapped independent checks and staged locked host dependencies after a cold offline failure. Windows removed duplicate preliminary tests, balanced 20 groups at six threads each and reduced process startup. CI smoke-tested a dev-profile archive while publishing kept optimized release builds, tests and uploads. Only a push worker wrote the cache. [Complete diff](https://github.com/kirchDev/bumpthis/compare/541b89573db33653c5bba251481c92afc5be0e7e...7f7b6d1b731495a05d6829f292434f493bc53d29).
 
-| Run                                                                                 | Elapsed   | Evidence                                   |
-| ----------------------------------------------------------------------------------- | --------- | ------------------------------------------ |
-| [First split](https://github.com/kirchDev/bumpthis/actions/runs/49977549767)        | Cancelled | Cold Windows jobs ranged from 2:57 to 4:47 |
-| [Offline check](https://github.com/kirchDev/bumpthis/actions/runs/49978119623)      | 3:50      | Failed on a missing dependency             |
-| [17 Windows groups](https://github.com/kirchDev/bumpthis/actions/runs/49979713223)  | 3:05      | Green, five seconds over target            |
-| [Windows 2025 trial](https://github.com/kirchDev/bumpthis/actions/runs/49980155636) | 3:52      | Regression with several variables changed  |
-| [Rebalanced groups](https://github.com/kirchDev/bumpthis/actions/runs/49980637381)  | 2:50      | First green run below target               |
-| [Shell and cache](https://github.com/kirchDev/bumpthis/actions/runs/49981061121)    | 2:55      | Second green run below target              |
-| [Last measured run](https://github.com/kirchDev/bumpthis/actions/runs/49981526284)  | 2:36      | 27 successful jobs                         |
-
-The final three warm push revisions each matched 430 Windows and 599 Linux Rust test executions by name and count, including Linux doctests. Redundant baseline selections were counted separately. The last run cut elapsed time by 90.6% while summed job time rose from 35.12 to 47.25 minutes. These runs show warm push feasibility. Cold-cache, PR, p95 and post-cleanup repeatability remained open. The temporary branch trigger was removed after the [timed revision](https://github.com/kirchDev/bumpthis/commit/78bee72866776adea49e8d0eef921fc67835d930). [Cleanup commit](https://github.com/kirchDev/bumpthis/commit/7f7b6d1b731495a05d6829f292434f493bc53d29).
+The 3:05 split missed the target and a confounded runner trial regressed to 3:52. The last three warm pushes took 2:50, 2:55 and 2:36. Each matched 430 Windows and 599 Linux Rust executions by name and count, including Linux doctests. Summed job time rose from 35.12 to 47.25 minutes. Cold-cache, PR, p95 and post-cleanup repeatability remained open. [Timed run](https://github.com/kirchDev/bumpthis/actions/runs/49981526284), [cleanup](https://github.com/kirchDev/bumpthis/commit/7f7b6d1b731495a05d6829f292434f493bc53d29).
