@@ -40,7 +40,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 - **`awaitingReview`** → claim it (step 4), then review (steps 5–7).
 - **`reviewing` assigned to this runner** → a review that crashed; **resume**: take the issue lock as step 4 says, since only the label and the assignment are still this runner's, and re-run steps 5–7. Held by a **different** runner → not ours.
 - **`escalated` + a human verdict this session** → apply the human's call: "looks good" → `accepted`; feedback → `changes-requested`, with the feedback recorded. Nowhere else does a human's word resolve an escalation.
-- **`escalated`, handed over by the review queue as a late CI result** → issue lock and **no lease**, whatever `labels.reviewing` says. Check the four conditions under the lock, read CI once without waiting, and re-check all four immediately before the first write. One failing, at either read → write nothing ([a late CI result](REFERENCE.md#a-late-ci-result)).
+- **`escalated`, handed over as a late CI result** → issue lock and **no lease**. Follow [A late CI result](REFERENCE.md#a-late-ci-result) for the locked proof, single CI poll, pre-write recheck and refusal report.
 - **Anything else** (`approved`, `implementing`, `changes-requested`, `accepted`, `blocked`) → not ours; nothing to do. `accepted` is terminal: a red check on it is reported and changes no label.
 
 ### 4. Lock the issue — always — then claim it where `reviewing` is on

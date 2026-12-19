@@ -33,23 +33,17 @@ The two loops meet at two hand-off labels: `awaitingReview` (implement → revie
 
 Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; every key, type and default: [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json)). Review-specific keys:
 
-| Key                            | Effect                                                                                                                                                                                                                         | Default                         |
-| :----------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------ |
-| `work.review.maxRounds`        | max **blocking** verdicts before `escalated` instead of `changes-requested`; a round without progress escalates sooner ([round limits](#round-limits))                                                                         | 3                               |
-| `work.review.hardCap`          | the emergency brake: max entries into review, blocking or not; a value below `maxRounds` is rejected                                                                                                                           | the larger of 5 and `maxRounds` |
-| `work.review.blockOn`          | finding kinds that send work back beside the fixed floor: `hardening`, `style` ([what blocks](#what-blocks))                                                                                                                   | `[]`                            |
-| `work.review.hints`            | where the findings that do not block go ([where hints go](#where-hints-go))                                                                                                                                                    | nothing written to the tracker  |
-| `work.review.timeout`          | seconds bounding the wait for CI after a draft was marked ready; on a pipeline that outlasts it, every issue escalates                                                                                                         | 600                             |
-| `work.feedback`                | where the verdict's comment is written, `pr` or `issue` ([feedback recipes](#feedback-recipes))                                                                                                                                | follows `work.branch`           |
-| `work.labels.awaitingReview`   | the review queue's **input**                                                                                                                                                                                                   | `ai: awaiting review`           |
-| `work.labels.reviewing`        | the review loop's **lease** label; off on `local` unless set ([the `reviewing` lease](#the-reviewing-lease))                                                                                                                   | `ai: reviewing`                 |
-| `work.labels.changesRequested` | hands back to the implement loop                                                                                                                                                                                               | `ai: changes requested`         |
-| `work.labels.escalated`        | escalated to a human                                                                                                                                                                                                           | `ai: escalated`                 |
-| `work.labels.accepted`         | terminal: the AI is finished with the issue, **not** "shipped" ([why](#accepted-is-not-shipped))                                                                                                                               | `ai: accepted`                  |
-| `work.loop.*`                  | how a repeating driver paces a **backpressure** wait between review drains: `mode`, `wait` (the floor), `maxWait` (the ceiling on a **single** wait, no budget for the run) — **Queue state** in `implement-issue`'s REFERENCE | `auto`, 120, 600                |
-| `verify` _(root)_              | the repo's own check command, run here against the **pushed head** ([running the repo's checks](#running-the-repos-checks))                                                                                                    | detected                        |
-| `verifyRefs` _(root)_          | the Git refs the gate reads, carried into every run, a tier's included                                                                                                                                                         | none                            |
-| `verifyTiers` _(root)_         | narrower gates beside `verify`, under `worktree` only ([sizing the gate](#sizing-the-gate-to-the-change))                                                                                                                      | none                            |
+- `work.review.maxRounds` defaults to 3 blocking verdicts. A round without progress escalates sooner ([round limits](#round-limits)).
+- `work.review.hardCap` defaults to the larger of 5 and `maxRounds`. Values below `maxRounds` are rejected.
+- `work.review.blockOn` adds `hardening` or `style` to the [blocking floor](#what-blocks). Default `[]`.
+- `work.review.hints` routes [nonblocking findings](#where-hints-go). By default it writes nothing to the tracker.
+- `work.review.timeout` bounds the [CI wait](#marking-ready-then-waiting-for-ci). Default 600 seconds.
+- `work.review.githubLabelMirror` designates one GitHub account for [proven late CI mirrors](trackers/github.md#late-ci-label-mirror). Off by default.
+- `work.feedback` selects `pr` or `issue` for [verdict comments](#feedback-recipes). The default follows `work.branch`.
+- `work.labels.awaitingReview` is the queue input (default `ai: awaiting review`). `work.labels.reviewing` is the [lease](#the-reviewing-lease) (default `ai: reviewing`, off on `local` unless set).
+- `work.labels.changesRequested` returns the issue to implementation (`ai: changes requested`). `work.labels.escalated` returns it to a human (`ai: escalated`). `work.labels.accepted` is [terminal for review](#accepted-is-not-shipped) (`ai: accepted`).
+- `work.loop.*` paces the driver between drains in backpressure. Defaults are `mode: auto`, `wait: 120` and `maxWait: 600` for a single wait. See **Queue state** in `implement-issue`'s REFERENCE.
+- Root `verify` chooses the [gate on the pushed head](#running-the-repos-checks) and defaults to detection. Root `verifyRefs` carries refs into every gate, including tiers. Root `verifyTiers` sets [narrower gates](#sizing-the-gate-to-the-change) in worktree mode only. Neither has a default.
 
 **Reasoning effort is not among these keys**: it comes from the **session**, or from the worker the operator names under the root `agents` key, which only a queue reads (**Worker effort** and **Launching a worker** in `implement-issue`'s REFERENCE).
 
@@ -1024,7 +1018,7 @@ sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow
 
 **On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where the project's CI file (`ci_config_path` in `glab api projects/:id`, else `.gitlab-ci.yml`) creates one for it, and where either cannot be read. Only a pipeline of the head itself with the source `merge_request_event` counts; one that ran on a merged result is `unreadable`. Marking ready normally starts no new one, so the draft's counts too. Where its rules read the draft state, one whose `created` in the answer is older than `ready` settles nothing: `escalated`, saying so.
 
-Repeat it while `ci` is `pending` or `missing` and `left` is not 0; `none` needs no further wait. **`left` is what remains of `work.review.timeout`**, derived anew on every call from the latest of the newest un-draft, the head's own commit, its newest pull-request run and the newest start of a check without a run: on a re-work round, size the timeout against the span since the push. `left: null` → no deadline could be derived: `escalated`, saying so.
+Poll again for `pending` or `missing` while `left` is positive. Each poll measures `work.review.timeout` from the latest un-draft, head commit, newest PR run or newest start of a check without a run. At re-work size the budget from the push. A null `left` means no deadline could be derived, so escalate and say why. To inform a maintainer's override, compare required attempts on the same workflow and trigger, recording queued time, elapsed time to completion and incomplete attempts as lower bounds where observable.
 
 | `ci`                        | What it means                                        | Verdict                                                                                                                                               |
 | :-------------------------- | :--------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1075,14 +1069,14 @@ Escalation: CI timeout only — head <full SHA>
 
 List hint ids in that comment. If clearing the lease assignment, record the assignee and claim evidence.
 
-**Four conditions, each read under the review issue lock; one failing leaves the issue alone:**
+**Four conditions** apply in the read-only queue sweep, under the worker's issue lock and immediately before its first write, including hint routing or a red attribution comment. A failed condition leaves the issue alone.
 
 1. **Same open, unmerged PR** — bound to the issue and carrying the escalation comment, or named in it under `feedback: issue`.
 2. **Same head** — the PR head matches the marker's full SHA.
-3. **Timeout only** — the issue's newest verdict comment is that escalation and carries the marker.
-4. **No intervening activity** — read both histories after the comment for comments, labels, assignees, body edits, reviews, pushes, closes and draft changes. Ignore check results. The first lifecycle transition adds `escalated`, which still stands, and removes `reviewing`, or `awaitingReview` where `reviewing` is off. Where both are off it adds `escalated` alone.
+3. **Timeout only** — the issue's newest verdict is the escalation with that marker and no blocking finding.
+4. **No intervening activity** — read complete issue and PR histories for comments, labels, assignees, body edits, reviews, pushes, closes and draft changes since the marker. Ignore check results. The first issue transition adds `escalated` and removes `reviewing`, or `awaitingReview` where `reviewing` is off. With both off it adds `escalated` alone. The issue stays open with `escalated` as its sole lifecycle state.
    Count proven lease removal in the escalation write as part of the transition. Match separate events via [GitHub](trackers/github.md#late-ci-assignee-removal) or [GitLab](trackers/gitlab.md#late-ci-assignee-removal). Other assignee events stop late CI.
-   On GitHub and Linear ignore a **completed hold** paired in history and absent now, even if added before the marker. Count other changes in combined events. An active hold, unreadable history or unpaired event stops the late result.
+   On GitHub and Linear ignore a **completed hold** paired in history and absent now, even if added before the marker. GitHub may also count [one proven PR mirror](trackers/github.md#late-ci-label-mirror) as part of the transition. An active hold, incomplete history or any unexplained activity stops reuse.
 
 **The issue lock is the only claim.** Keep the issue, assignee and `escalated` marker as they are until the verdict.
 
@@ -1094,9 +1088,9 @@ List hint ids in that comment. If clearing the lease assignment, record the assi
 | **red**                                            | [attribute it](#attributing-a-red-check), and route as that table says                                                                  |
 | **still pending, still missing, none, unreadable** | write nothing — the issue stays `escalated` with its marker, and the next drain looks again                                             |
 
-**Re-read the four conditions immediately before the first write**, the hint routing of an `accepted` and an inconclusive red's comment included: a reproduction can run for minutes while a person acts. One failing now → nothing written.
+Report a refusal where detected. Name the failed condition, reviewed head, and the expected workflow, blocking event or failed read where known. Distinguish unresolved CI from invalidated evidence. If the issue has since moved to `awaitingReview`, report its normal requeue and treat the next review as fresh. A refusal writes nothing and never requeues.
 
-The verdict comment names the escalation it resolves and the late result it rests on. A late result never writes `escalated` a second time: an inconclusive red adds a comment with the attribution and leaves the label.
+The verdict names the resolved escalation and late CI result. Inconclusive red adds its attribution comment and leaves the existing escalation label.
 
 **`accepted` stays terminal.** A check that turns red on an issue already `accepted` is reported to a person with the failing job, the head and the log link: no label, no comment, whether the bound pull request is open, merged or closed. Only the **pull request's** own checks on the head the `accepted` verdict named are read. Re-opening is a person's decision.
 
