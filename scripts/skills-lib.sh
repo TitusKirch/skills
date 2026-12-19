@@ -15,7 +15,7 @@
 # read — the only one of the two Codex reads at all. Linking both, unconditionally
 # rather than by a client argument, is what keeps unlink deterministic: see ADR-0016.
 #
-# Shared by link-skills.sh and unlink-skills.sh so the two cannot disagree — unlink
+# Shared by link-skills.sh, unlink-skills.sh and check-skill-links.sh — unlink
 # has to remove exactly what link created, and a second copy of this list is the one
 # way that stops being true.
 SKILL_LINK_DESTS=("$HOME/.claude/skills" "$HOME/.agents/skills")
@@ -96,21 +96,21 @@ link_origin() {
 }
 
 # A whole-folder link this checkout's link run created: named like the folder it points at.
-# Usage: skill_link_is_ours <entry> <repo>
+# Usage: skill_link_is_ours <entry> <repo> [origin]
 skill_link_is_ours() {
-  local origin
+  local origin="${3-}"
   [ -L "$1" ] || return 1
-  origin="$(link_origin "$1")" || return 1
+  [ -n "$origin" ] || origin="$(link_origin "$1")" || return 1
   case "$origin" in "$2"/skills/*/"$(basename "$1")") return 0 ;; *) return 1 ;; esac
 }
 
 # One entry of a link tree: a link named like the file it points at, inside the skill folder
 # the tree is named after.
-# Usage: skill_tree_entry_is_ours <entry> <repo>
+# Usage: skill_tree_entry_is_ours <entry> <repo> [origin]
 skill_tree_entry_is_ours() {
-  local origin
+  local origin="${3-}"
   [ -L "$1" ] || return 1
-  origin="$(link_origin "$1")" || return 1
+  [ -n "$origin" ] || origin="$(link_origin "$1")" || return 1
   case "$origin" in "$2"/skills/*/"$(basename "$(dirname "$1")")"/"$(basename "$1")") return 0 ;; *) return 1 ;; esac
 }
 
