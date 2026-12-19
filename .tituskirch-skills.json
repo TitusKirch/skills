@@ -28,6 +28,7 @@
       "handoff",
       "issue",
       "merge-deps",
+      "modernize-pr",
       "optimize",
       "optimize-ci",
       "prevent-regressions",
