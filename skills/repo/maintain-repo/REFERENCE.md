@@ -17,6 +17,8 @@ Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step need
 
 A participating skill decides whether any change is needed. A missing file is scaffolding only on request, except migration from a lone client file such as `CLAUDE.md` to `AGENTS.md`. Name the migration and its file effects in the plan. A pass never compacts a newly scaffolded README.
 
+Scaffold a requested README with **Optional** `write-readme`. If unavailable, report the missing skill and skip scaffolding.
+
 Give `merge-deps` the pass's branch. Requests targeting other branches stay open and are reported with their targets. If the local base is ahead, skip merges and explain that pushing first would clear the divergence risk.
 
 ## Preflight
@@ -199,7 +201,7 @@ Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run ta
 | `escalate`, steps 1 and 2 | the first worker, and the second where the first hands on — [escalation](#escalation)                                                     |
 | `escalate`, steps 3–8     | this session — the plan and the report say the entry **has no effect** there, because only steps whose risky decisions are rules escalate |
 
-**The launcher, the launch table and the checks are the work loops'.** A worker is `client:model@effort`, started from the launch table and checked as **Launching a worker** in `implement-issue`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `implement-issue` is not installed there is no table to start from, and every step whose entry starts a worker is **skipped — worker unavailable**. An `escalate` entry on steps 3–8 starts none, so nothing about a launcher can skip its step.
+Start and check `client:model@effort` workers using **Launching a worker** in **Optional** `implement-issue`'s REFERENCE. If unavailable, mark worker-backed steps **skipped — worker unavailable**. An `escalate` entry on steps 3–8 runs its step without a worker.
 
 ### Before the plan is confirmed
 
@@ -328,18 +330,21 @@ This skill keeps **no cache**. The ordinary pass keeps no state between runs: wh
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. Use [the resolver](templates/resolve-config.sh) for profile overlays and private layers.
+Each layer allows one file. [The resolver](templates/resolve-config.sh) checks its bundled interface and applies profiles and private layers.
+
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
+For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
+Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
+# Use the directory the skill was loaded from.
 skill=/absolute/path/to/this/skill
 
-# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+# Resolve all keys as JSON.
 resolved=$(sh "$skill/templates/resolve-config.sh") || exit
 [ -n "$resolved" ] || resolved='{}'
 
-# One key with its documented default, and whether a human is there: true or false.
+# One key and the attendance setting.
 value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
