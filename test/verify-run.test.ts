@@ -197,6 +197,24 @@ it(
         check: '$ unknown-check',
         failure: ['something broke'],
         evidence: /inconclusive.*unknown-check.*captured log/i
+      },
+      {
+        check: '$ node --test import.test.mjs',
+        failure: [
+          '✖ failing tests:',
+          'test at import.test.mjs:1:1',
+          '✖ import.test.mjs (161.197384ms)',
+          "  'test failed'"
+        ],
+        evidence: /inconclusive.*node --test import\.test\.mjs.*captured log/i
+      },
+      {
+        check: '$ cargo test --locked',
+        failure: [
+          'error: could not compile `gate-probe` due to 1 previous error',
+          'error: test failed, to rerun pass `--lib`'
+        ],
+        evidence: /inconclusive.*cargo test --locked.*captured log/i
       }
     ];
     for (const { check, failure, evidence } of cases) {
@@ -281,6 +299,88 @@ it(
     assert.doesNotMatch(result.stderr, /font test|when appropriate|ELIFECYCLE/);
     assert.ok(Buffer.byteLength(result.stderr) < Buffer.byteLength(output));
     assert.equal(readFileSync(log, 'utf8'), output);
+  }
+);
+
+it(
+  'reports the Node import error before the test-file failure summary',
+  { skip },
+  () => {
+    const dir = repo({ 'import.test.mjs': 'import "./missing-module.mjs";\n' });
+    const log = join(dir, 'gate.log');
+    const args = [
+      '--tool',
+      NODE,
+      '--',
+      'node',
+      '--test',
+      '--test-reporter=spec',
+      'import.test.mjs'
+    ];
+    const result = run(dir, ['--log', log, ...args]);
+    assert.equal(result.status, 1, result.stderr);
+    const captured = readFileSync(log, 'utf8');
+    assert.match(captured, /Error \[ERR_MODULE_NOT_FOUND\]/);
+    assert.match(
+      result.stderr,
+      /\[node --test .+\].*Error \[ERR_MODULE_NOT_FOUND\].*missing-module\.mjs/
+    );
+    assert.ok(result.stderr.includes(log));
+  }
+);
+
+it(
+  'reports Cargo compiler errors and test panics with their source locations',
+  { skip },
+  () => {
+    const cases = [
+      {
+        output: [
+          'error[E0308]: mismatched types',
+          ' --> src/lib.rs:1:24',
+          '  |',
+          '  | expected `i32`, found `bool`',
+          'error: could not compile `gate-probe` (lib) due to 1 previous error'
+        ],
+        evidence: /\[cargo test --locked\].*error\[E0308\].*src\/lib\.rs:1:24/
+      },
+      {
+        output: [
+          '---- tests::keeps_header_row stdout ----',
+          '',
+          "thread 'tests::keeps_header_row' (53) panicked at src/lib.rs:2:25:",
+          'assertion `left == right` failed',
+          '  left: 2',
+          ' right: 1',
+          'note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace',
+          'error: test failed, to rerun pass `--lib`'
+        ],
+        evidence:
+          /\[cargo test --locked\].*keeps_header_row.*src\/lib\.rs:2:25.*assertion.*left: 2.*right: 1/
+      }
+    ];
+    for (const { output, evidence } of cases) {
+      const dir = repo({
+        'output.txt': ['$ cargo test --locked', ...output].join('\n')
+      });
+      const log = join(dir, 'gate.log');
+      const result = run(dir, [
+        '--log',
+        log,
+        '--',
+        'sh',
+        '-c',
+        'cat output.txt; exit 101'
+      ]);
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(result.record.exit, 101);
+      assert.match(result.stderr, evidence);
+      assert.doesNotMatch(
+        result.stderr,
+        /error: could not compile|error: test failed/
+      );
+      assert.ok(result.stderr.includes(log));
+    }
   }
 );
 

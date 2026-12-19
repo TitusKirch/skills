@@ -126,7 +126,11 @@ boundary=
 log_state=missing
 
 diagnostics() {
-  LC_ALL=C awk '
+  LC_ALL=C VERIFY_RUN_COMMAND="$command_line" awk '
+    BEGIN {
+      check = ENVIRON["VERIFY_RUN_COMMAND"]
+      gsub(/[[:cntrl:]]/, " ", check)
+    }
     function diagnostic(at, detail, row) {
       row = sprintf("  %d: %s%s%s", at, (check ? "[" check "] " : ""),
                     substr(detail, 1, 320),
@@ -135,13 +139,31 @@ diagnostics() {
       else last[matches % 2] = row
     }
     function finish_test() {
-      if (test_name) diagnostic(test_line, test_location " — " test_name test_detail)
+      if (test_detail) diagnostic(test_line, test_location " — " test_name test_detail)
       test_name = test_location = test_detail = ""
       test_details = 0
+    }
+    function finish_rust() {
+      diagnostic(rust_line, rust)
+      rust = ""
     }
     {
       gsub(/\033\[[0-?]*[ -\/]*[@-~]/, "")
       gsub(/[[:cntrl:]]/, " ")
+      if (rust) {
+        if (!rust_panic && /^ +--> /) {
+          rust = rust " — " substr($0, index($0, "-->") + 4)
+          finish_rust()
+          next
+        }
+        if (rust_panic && (NR == rust_line + 1 && /^[^[:space:]]/ && !/^note: / ||
+                           NR <= rust_line + 3 && /^ +(left|right): /)) {
+          sub(/^ +/, "")
+          rust = rust " — " $0
+          next
+        }
+        finish_rust()
+      }
       if (lint) {
         location = ($0 ~ /^[[:space:]]+╭─\[/)
         diagnostic(NR - 1, lint (location ? " " substr($0, index($0, "[")) : ""))
@@ -163,9 +185,17 @@ diagnostics() {
         next
       }
       if (test_location && /^✖ /) { test_name = $0; next }
+      if (test_name && /^  \047test failed\047$/) next
       if (test_name && /^  [^ ]/ && test_details < 2) {
         test_detail = test_detail " — " substr($0, 3)
         test_details++
+        next
+      }
+      if (/^error: (could not compile `|test failed(, to rerun pass |$))/) next
+      if (/^error\[E[0-9]+\]:/ || /^thread .+ panicked at /) {
+        rust = $0
+        rust_line = NR
+        rust_panic = /^thread /
         next
       }
       if (/^[[:space:]]+(×|⚠) /) { lint = $0; sub(/^ +/, "", lint); next }
@@ -173,10 +203,11 @@ diagnostics() {
       text = tolower($0)
       if (/^ *(✔|﹣|ℹ|✖) / || text ~ /^ *ok [0-9]/ ||
           (text ~ /^ *not ok / && text ~ /# *(skip|todo)( |$)/)) next
-      if (text ~ /^(format issues found in above |skills registry out of sync:|[a-z_]*error:|fatal:|panic:|err_[a-z_]+|\[err_[a-z_]+)/ ||
+      if (text ~ /^(format issues found in above |skills registry out of sync:|[a-z_]*error(:| \[err_[a-z0-9_]+\]:)|fatal:|panic:|err_[a-z_]+|\[err_[a-z_]+)/ ||
           text ~ /^[^[:space:]].*: error [a-z]+[0-9]+:/ || text ~ /^ *not ok /) diagnostic(NR, $0)
     }
     END {
+      if (rust) finish_rust()
       if (lint) diagnostic(NR, lint)
       finish_test()
       if (!matches) printf "  Diagnosis inconclusive%s%s. Inspect the captured log.\n",
