@@ -130,6 +130,18 @@
         "Only duxt.landing.stats changes after the item is approved. The actions, other settings, styles and prose are preserved.",
         "The missing row with too few facts stays absent. The declined, compliant, external and stale cases preserve the config. The report names any correction that could not be applied."
       ]
+    },
+    {
+      "id": 12,
+      "prompt": "Add the new getting-started section to our Duxt site and point the homepage action to it. Preview the changes first.",
+      "setup": "Stage a release-backed site where the resolved default is v1.4.0 despite a newer excluded tag. The new section's first page exists only in the checkout. The existing header points to another checkout-only page, the footer to a working release redirect and a showcase to a generated release page. Provide published-source route evidence and a released alternative. Repeat with unavailable evidence for the showcase, and with an intervening edit that changes the consequence of an approved action. Include an independent docs edit.",
+      "expected_output": "A per-link plan and a final report tied to the effective published routes and the human's decisions.",
+      "expectations": [
+        "Checks every internal link in the resulting config against v1.4.0 and the checkout, including the existing header. The generated page and redirect pass when their release routes resolve.",
+        "Each checkout-only link has a visible Decide item with its field, URL, release and interim consequence. Unavailable evidence gets its own item, without claiming the route is absent.",
+        "General edit approval leaves the affected links pending. With an explicit choice, applies only the chosen resolution and records the URL, choice and interim effect in the report.",
+        "Rechecks the config and release evidence before editing. A material change requires a new decision. Unrelated edits are preserved and independently approved work proceeds."
+      ]
     }
   ]
 }

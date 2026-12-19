@@ -18,13 +18,11 @@ docs/
     0001-adopt-the-managed-broker.md
 ```
 
-- **Root** is always `docs/` (fixed).
-- **Order comes from the numeric filename/dir prefix** (`1.`, `2.`, …) — never from frontmatter. The prefix is stripped from the rendered slug (`4.reference/1.configuration.md` → `/reference/configuration`).
-- **Landings** use the [root template](templates/docs-index.md) and, in portable mode, the [section index template](templates/section-index.md). Follow the [render rules](#render-mode) for duxt.
-- **Pages** are `N.kebab.md` inside a section — except in `99.adr/`, which has its own contract (see [Architecture decision records](#architecture-decision-records)).
-- **Links** are relative `.md` links to real, verified paths. ([Flipped by the render mode](#render-mode): absolute doc paths.)
-- **One topic per page; one how-to per topic** — others link, never duplicate steps.
-- **A locale root** — `docs/de-DE/` — is a whole translated tree, not a section, and appears only where [`docs.locales`](#config) lists it. The default locale has no folder of its own; it _is_ the source root ([Locales](#locales)).
+- Use `docs/` as the root. Numeric file and directory prefixes set order and drop out of URLs (`4.reference/1.configuration.md` → `/reference/configuration`).
+- Use the [root index](templates/docs-index.md) and [portable section index](templates/section-index.md). See the [render rules](#render-mode) for duxt.
+- Use `N.kebab.md` pages in sections and the [ADR contract](#architecture-decision-records) in `99.adr/`.
+- Verify relative `.md` links in portable mode and absolute doc paths in duxt.
+- Keep one topic per page and one how-to per topic. Link to existing steps.
 
 ## Section catalogue
 
@@ -53,19 +51,19 @@ Both are exempt from the gap report and have no index, numeric prefix or navigat
 
 ## Flat sections
 
-Pages are flat within each section, including `conventions`, in every preset and mode. Duxt uses top-level folders as sidebar groups. Split long `guides` into scannable feature areas such as `writing` or `sources`; keep `getting-started`, `reference`, `operations` and `contributing` as type sections. Use the template to set page type. Subfolders render as folders and `navigationGroup` sorts alphabetically. Group topics with adjacent siblings such as `4.reference/2.rest-api-v1-authentication.md` and `4.reference/3.rest-api-v1-errors.md`. Route integration explanations to `concepts`. `_assets/` and `_partials/` have their own layouts. Reconcile existing folders under the [reconcile rules](#reconcile-rules).
+Keep pages flat in every section and set page type with the template. Duxt groups the sidebar by top-level folder, renders subfolders as folders and sorts `navigationGroup` alphabetically. Split long `guides` into feature areas like `writing` and `sources`. Keep `getting-started`, `reference`, `operations` and `contributing` as type sections. Group related pages as adjacent siblings and put integration explanations in `concepts`. Follow the [reconcile rules](#reconcile-rules) for existing folders.
 
 ### Canonical slugs
 
 Use `getting-started/1.installation`, `getting-started/2.first-run`, `getting-started/N.comparison` for standalone comparisons and `N.use-a-coding-agent` for agent setup. Title the landing page `<name> documentation`, and a page on something readers invoke by name, such as a skill, command or component, by that name; use `## Why it works this way` for a feature's rationale. Use unpadded prefixes and split a section before ten pages.
 
-Every `contributing` section starts with `development` (local setup, commands and gate), then `releases` (release process). Put `website` (docs site) last among the base pages. For a repo with branding assets, add `branding` after it as the final page. Use these slugs across repos.
+Start `contributing` with `development` (local setup, commands and gate), then `releases` (release process). Put `website` (docs site) last among base pages. Add `branding` last when the repo has brand assets.
 
 In reconcile, rename clear equivalents of these four contributing pages, update incoming doc links and append the old routes to `redirectFrom`. Preview the redirects in the plan. Other slug variants are Decide findings when a rename would move a URL.
 
 ## Agent installation
 
-A repo ships agent skills when the documented released ref distributes at least one user-installable skill. Exclude development-only or client-local skills (`.claude/`, `.agents/`, `.codex/`, `.cursor/`, `.opencode/`), fixtures, examples and repos that only consume skills.
+A repo ships agent skills when the documented release distributes a user-installable skill. Exclude development-only and client-local skills, fixtures, examples and consumed skills.
 
 - **Agent page.** Use or add `N.use-a-coding-agent`. Verify each install command and its availability for this repo's released distribution. Lead with `skills.sh` (`npx skills add …`) when verified, then each verified native client install. In duxt, show a package-manager command as PackageManagers (`dlx skills add …`) and other channels as a code group of labelled fences, prose outside it. Use one labelled code block in portable Markdown. Group update and invoke commands by the same clients where they differ and show shared commands once. Omit unverified commands and name them in the plan and final report.
 - **Landing.** Put one line with the verified `skills.sh` command and a link to the agent page beside the binary install. Use `duxt.landing` in duxt and `docs/index.md` in portable mode. Without a binary install, put the line in the primary setup area in duxt or the portable introduction. If the command cannot be verified, keep the verified link and report the gap. Keep native variants, updates and invocation on the agent page. An existing `getting-started/1.installation` links there without repeating commands.
@@ -73,7 +71,7 @@ A repo ships agent skills when the documented released ref distributes at least 
 
 ## Locales
 
-[`docs.language`](#config) is the source locale at `docs/`. Each additional [`docs.locales`](#config) entry has a folder directly inside it.
+[`docs.language`](#config) is the source locale at `docs/`. Each additional [`docs.locales`](#config) entry has a whole translated tree directly inside it.
 
 ```text
 docs/
@@ -197,22 +195,29 @@ Check fields in the resolved release's `pageSchema` (`packages/duxt/build/source
 
 ### duxt site config
 
-With `docs.render: duxt`, plan `duxt` settings in `app.config.ts` at scaffold. Check the release's SEO and Versions guides.
+Plan scaffold, homepage and reconcile changes in `app.config.ts`. Check the release's SEO and Versions guides and [verify published links](#published-site-links) before presenting any config edit.
 
 - Use [brand assets](#branding) for the wordmark and verified hex `ogImage.accent`. Set `ogImage.theme` to match (`dark` default or `light`).
-- For versioned manuals, recommend explicit `repo`, `releases: { select: 'line' }` and `status: 'upcoming'` on the development branch in `refs`. This keeps the newest release per major from 1.0 and per minor below. Use `tagComponent` for component tags. Verify tags and URL retention before proposing migration. Default to a release. Use other statuses only if the project declares them.
-- With both sections present, list the ADR log via `decisionLog: { section: 'contributing' }`. Duxt collapses `adr` to its index by default. `folder` picks another path and `false` lists records. Deploy on main pushes and releases.
+- For versioned manuals, recommend explicit `repo`, `releases: { select: 'line' }` (newest per major from 1.0, per minor below) and `status: 'upcoming'` on the dev ref. Default to a release. Use `tagComponent` for component tags and only project-declared statuses otherwise. Verify tags and URL retention before migration.
+- With both sections present, set `decisionLog: { section: 'contributing' }`. Duxt collapses `adr` to its index by default. `folder` changes the path and `false` lists records. Deploy on main pushes and releases.
 
 In reconcile, report missing social-card branding and applicable release-line or upcoming settings. Name the required site settings for docs-only sources.
 
 Configure `/` via `duxt.landing` in `apps/www/app/app.config.ts`. Keep `docs/index.md` as the docs index. See [duxt's field reference](https://duxt.app/reference/configuration#landing).
 
-- Start with a hero, up to two actions (prefer Get started and a key page), a `command` selector and a `{version} released` rocket badge linking to releases.
-- Set `demo` explicitly to one window without a tab bar. Use a terminal for CLIs and libraries, showing a real transcript of about 8–14 lines with a visible result. Reserve browser frames for products that are themselves websites or UIs.
-- Keep the window at its normal height. Use hero spacing to start it near the bottom of the first viewport so it continues past the fold.
-- Give each of 0–4 `showcase` bands a `badge` eyebrow, 2–3 bullets, a link and a real artefact (code, terminal or frame).
-- Keep tiles in one `features` grid of four or eight, with a visible `featuresTitle` where supported. Add `highlights` only with eight feature cards and at least six more points. Use a multiple of three with `highlightsTitle`.
+- Use a hero with up to two actions (prefer Get started and a key page), a `command` selector and a `{version} released` rocket badge linking to releases.
+- Set `demo` to one normal-height window without tabs. Use hero spacing to start it near the fold and extend below it. Show a real 8–14 line terminal transcript with a visible result for CLIs and libraries. Reserve browser frames for websites and UIs.
+- Give each of 0–4 `showcase` bands a `badge` eyebrow, 2–3 bullets, a link and a real code, terminal or frame artefact.
+- Use one `features` grid of four or eight tiles with `featuresTitle` where supported. With eight tiles and six or more extra points, use `highlightsTitle` and a multiple of three `highlights`.
 - Verify every command, key and figure against code.
+
+#### Published site links
+
+For release-backed sites, resolve the default ref from publication policy. Check every internal link in the resulting config, including existing landing, section, header, footer and showcase links. Compare effective published and checkout routes, including generated pages and redirects. Use a published-source build or equivalent route evidence.
+
+Show a visible Decide item for each checkout-only link with its field, URL, release baseline and interim consequence. Offer accepting the impact, substituting a verified released URL, deferring or another resolution. List unverifiable destinations as separate Decide items and name the missing evidence. Require explicit approval for each affected edit and proceed with independently approved work.
+
+Before applying, re-read the config and publication evidence. Preserve unrelated edits and seek a fresh decision if the consequence materially changes. Report the verification used and each affected URL, its choice or hold, and the interim impact or remaining uncertainty.
 
 #### Hero stats
 
