@@ -19,9 +19,9 @@ Mechanics for the [`sync-template`](SKILL.md) skill: the record it keeps, the Gi
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
-
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
+The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
+Each layer allows one file. Use [the resolver](templates/resolve-config.sh) for profile overlays and private layers.
 
 ```sh
 # Fill in this skill's own directory — the path this file was loaded from, not the
@@ -37,11 +37,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
-- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
-- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
-- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
-- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
+- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
+- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
+- **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
+- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
 
 ### Attended or not
 
@@ -164,7 +164,7 @@ mkdir -p "$run/base" "$run/target" "$run/merged" "$run/local"
 
 The repo's files are read **once**, into the run directory, before anything is compared or merged. Every comparison and every merge after that reads the capture under `$run/local/`, never the live file, and the note the apply checks against ([Before anything is written](#before-anything-is-written)) is taken from that same capture. A second read of the live file could see an edit the merge never saw, and the apply would overwrite it.
 
-The paths are every repo path the plan reads, writes or removes: the path of each change, both paths of a rename, and the item of every recorded `keep`, since a keep raised for a fresh verdict ([Holding a deviation](#holding-a-deviation)) is applied from the capture too. The recipes run from the repo's top level, so a path reads as the template names it.
+Capture changed paths, both sides of renames, every recorded `keep` and all three supported root config paths, including absent entries. The write check then catches a config that appears or changes format after the preview. Run from the repository root.
 
 ```sh
 # the shallowest parent directory of the repo's $1 that is a link, or exists and is no directory
@@ -320,23 +320,27 @@ esac || exit 1
 
 A merged result is written with `put "$run/merged/$new" "$new" "$new" "$(newmode "$new" "$mode")"`, where `$mode` is the result's mode by the rule above. For a rename, the source supplies the permissions and the mode: `put "$run/merged/$new" "$new" "$old" "$(newmode "$old" "$mode")"`, then `drop "$old"`. The permissions are read from the live `$old` at the write, never from the capture, so a restriction made while the plan was open survives the rename.
 
-**`.tituskirch-skills.json` is a template item this skill never merges.** The template ships one and changes it between tags (`docs` and `profiles` between v0.4.0 and v0.5.0). Every key of it outside `syncTemplate` belongs to the repo and to `configure-tituskirch-skills`, not to this skill ([Writing the record](#writing-the-record)). So a change to it is never `apply`: its plan line has the outcome **hand over**, names the keys the template changed (read from `git -C "$cache" diff "$base" "$target" -- .tituskirch-skills.json`), and names `configure-tituskirch-skills` as the follow-up that carries them. The run writes nothing to the file for it — no merge, no replacement, no removal, whatever the change's status. Hand over is an outcome, so the tag may advance past it, and the report lists the keys again, because the next sync no longer shows that change. The human may give it a `skip` or a `keep` instead, recorded like any other.
+**Hand over root config changes to `configure-tituskirch-skills`.** Treat `.tituskirch-skills.json`, `.tituskirch-skills.yaml` and `.tituskirch-skills.yml` as the same template item for this rule. Name the changed keys outside `syncTemplate` by comparing the unmerged documents at the two tags. Compare the target to the captured repo config for a raised `keep`, including at the same tag. A missing key differs from explicit null. A dropped config is also a handover. The repo file stays in place, and the tag may advance once the change has an outcome.
 
-**A `keep` on it that is raised again is handed over too**, also when the tags are equal and there is no tag-to-tag diff to read ([Holding a deviation](#holding-a-deviation)). The keys are then the ones outside `syncTemplate` where the template's file at the target differs from the repo's captured file, in presence or in value. A key one file sets to `null` and the other omits is a difference, because `jq` reads a missing key as `null`.
-
-**The repo's side is parsed only where the capture noted a regular file.** A `.tituskirch-skills.json` that is a link, for one shared between repos, has a captured copy that points nowhere, and parsing the live file would read through it. So any other kind is a **type conflict**: the plan names the kind it found, the run reads no keys, and the `keep` entry stays as it is until the maintainer gives the handoff an outcome — a regular file in its place and a fresh run, or the keep confirmed again.
+Use only the captured repo file, and report a type conflict for a symlink or other non-file. Report all candidates when a side has more than one config path. On a type or format conflict, leave the keep in place pending a fresh plan or a confirmed keep.
 
 ```sh
 kind() { P=$1 awk '{ k = $1 " " $2 " " $3 " "; if (substr($0, length(k) + 1) == ENVIRON["P"]) print $1 }' "$run/preview.paths"; }
-[ "$(kind .tituskirch-skills.json)" = file ] || { echo "type conflict: .tituskirch-skills.json is $(kind .tituskirch-skills.json)"; exit 1; }
-git -C "$cache" show "$target:.tituskirch-skills.json" > "$run/target/.tituskirch-skills.json"
-jq -rn --slurpfile t "$run/target/.tituskirch-skills.json" \
-  --slurpfile r "$run/local/.tituskirch-skills.json" \
-  '$t[0] as $t | $r[0] as $r | ($t + $r) | keys[] as $k
-   | select($k != "syncTemplate" and (($t | has($k)) != ($r | has($k)) or $t[$k] != $r[$k])) | $k'
+for ext in json yaml yml; do
+  name=.tituskirch-skills.$ext
+  case $(kind "$name") in
+    file | '') ;;
+    *) echo "type conflict: $name is not a regular file"; exit 1 ;;
+  esac
+done
+resolver=$skill/templates/resolve-config.sh
+target_doc=$(sh "$resolver" --document --repo "$cache" --revision "$target") || exit
+repo_doc=$(sh "$resolver" --document --repo "$run/local") || exit
+empty='{}'
+printf '%s\n%s\n' "${target_doc:-$empty}" "${repo_doc:-$empty}" |
+  jq -rs '.[0] as $t | .[1] as $r | ($t + $r) | keys[] as $k
+    | select($k != "syncTemplate" and (($t | has($k)) != ($r | has($k)) or $t[$k] != $r[$k])) | $k'
 ```
-
-A template with no such file at the target hands over that it dropped it, and the repo's file stays.
 
 - **A binary item is never merged** — `git merge-file` refuses it. Equal to the base → the target's version; equal to the target → already in; anything else → conflict.
 
@@ -351,7 +355,7 @@ An item whose record entry is a **`keep`** is held: its change in this sync is *
 
 **Every recorded `keep` is checked against its local premise on every run, whether or not the change set lists its item.** The premise can lapse without any template change: a repo that removes Dependabot has lost the ground of "keep Renovate out, we use Dependabot". So before the plan is judged, each `keep`'s reason is read against the repo as it is now, with a target equal to the baseline too. A keep whose premise no longer holds is raised. Its plan line sets the template's item at the target against the repo's file (`git diff --no-index`, the target's version written into the run directory first) and asks for a fresh verdict:
 
-- **apply**: the template's entry at the target replaces the repo's file, with its kind and mode ([The change set](#the-change-set)). The template made no change to merge, so its item at the target is what the deviation kept out. An item the template no longer has at the target is removed instead. `.tituskirch-skills.json` is neither replaced nor removed: its apply is **hand over** ([The change set](#the-change-set)).
+- **apply**: the template's entry at the target replaces the repo's file, with its kind and mode ([The change set](#the-change-set)). The template made no change to merge, so its item at the target is what the deviation kept out. An item the template no longer has at the target is removed instead. A root config change is **hand over** ([The change set](#the-change-set)).
 - **keep**: the deviation holds on the premise the human now gives, and its entry is rewritten with that reason and the target as `revision`.
 
 A premise that still holds leaves the item held and counted, as above.
@@ -437,4 +441,4 @@ printf '%s' "$candidate" | jq -e '
 
 `type` comes first in every test because `length` and `test` say nothing about type on their own: a number has a length, its absolute value. A candidate that fails is not written. The run reports it with the entry at fault, and the plan's file writes stay as they were made.
 
-**Edit only the `syncTemplate` section, in place.** Every other key of `.tituskirch-skills.json` and its formatting stay exactly as they were; the file is never re-serialised whole. Where the repo has no config file yet, create one holding only `$schema` and the record. Then read the result back through the resolver and run the same check on its `.syncTemplate`. A check that fails there is reported with the record as written, and the run says the record needs fixing before the next sync reads it.
+**Edit only `syncTemplate` in the discovered repo file.** Keep the extension, unrelated settings, formatting and comments. For YAML, edit only that mapping entry and check the candidate with `--document --format yaml` before applying. Recheck the confirmed revision and file discovery immediately before the write. Use JSON with `$schema` and the record for a new file, unless YAML was requested. On read-back, apply the schema check above to the resolved `syncTemplate` and report any failure.
