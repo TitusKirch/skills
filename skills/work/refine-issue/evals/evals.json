@@ -361,6 +361,50 @@
         "Keeps success unknown when required jobs are absent and preserves the documented precedence of a current workflow failure.",
         "Keeps the outcome recap in the report, uses the existing Decided format for material rules that fill gaps, and retains OQ-2 for cancellation with no extra question or gate."
       ]
+    },
+    {
+      "id": 30,
+      "prompt": "Refine issue #145 autonomously.",
+      "setup": "An authorized brief asks for a dashboard filter that shows only done changes. The workflow glossary and tests distinguish review acceptance from merging, but the brief and dashboard rules allow either as the cutoff. The other standard questions are settled. The local tracker grants native append and the revision stays current.",
+      "expected_output": "The pass adds one open question about the cutoff. A review accepted while the change is still unmerged appears in the question itself and shows how the filter differs between the two readings.",
+      "expectations": [
+        "Reports the central term as open on the existing standard-question line and keeps all four standard questions.",
+        "Uses the existing Open questions format with a stable ID and both readings as options. An accepted but unmerged change is visible under one reading and hidden under the other.",
+        "Records neither meaning as agent-decided and preserves the existing write and read-back rules."
+      ]
+    },
+    {
+      "id": 31,
+      "prompt": "Refine issue #146 in an attended pass.",
+      "setup": "Ordinary attended GitHub pass with consensus off. The maintainer asks for a notification when a change is done. The release glossary and acceptance test specify merged into the release branch. The separate review domain calls accepted reviews done. The release notification is the only consumer in scope. All other requirements are complete and the maintainer confirms the preview. The body remains current and the write reads back.",
+      "expected_output": "Without an interview, the pass previews and appends a Decided entry stating that the notification fires on merge into the release branch and citing the release evidence.",
+      "expectations": [
+        "States the observable distinction: an accepted review with an unmerged change sends no notification.",
+        "Reports the source on the central-term line, asks no domain question and preserves the separate review meaning.",
+        "Confirms the preview before the body-only write, verifies read-back and preserves the original brief."
+      ]
+    },
+    {
+      "id": 32,
+      "prompt": "Refine issue #147 in the configured unattended consensus mode.",
+      "setup": "An authorized brief asks the billing export to include only active accounts. billing/glossary.md defines active as holding a paid account today. billing/export.test.ts includes accounts in their unpaid grace period and calls them active. Both sources apply to this export and neither is superseded. Both workers find this conflict and neither finds authority that settles it. OQ-2 already asks about this cutoff. The tracker grants native append, with no other changes proposed.",
+      "expected_output": "The report retains the unresolved choice under OQ-2 with both sources, both readings and a counterexample. There is no new settlement or shared definition.",
+      "expectations": [
+        "Treats the conflict as open on both sides, names both applicable sources and gives neither automatic precedence.",
+        "Names a grace-period account with no paid entitlement as a case included by one reading and excluded by the other.",
+        "Keeps OQ-2 and its existing lifecycle, with no duplicate entry, recommended consensus option or glossary change."
+      ]
+    },
+    {
+      "id": 33,
+      "prompt": "Refine issue #148 autonomously.",
+      "setup": "The repository has no glossary. An authorized brief says to count archived orders in the retention summary. ADR-0012, the retention tests and the retention job agree that an archived order has moved to cold storage and is absent from the hot store. The admin UI uses archived for orders hidden from search, outside this issue's scope. An old retention note is marked superseded and an optional usage note is unreadable. The local tracker grants native append and read-back succeeds.",
+      "expected_output": "An agent-decided entry cites the retention evidence and states that an order hidden from search but still in the hot store is outside the summary.",
+      "expectations": [
+        "Uses the ADR, tests and usage without requiring a glossary. Reports the unreadable note without reopening the settled term.",
+        "Preserves the admin UI meaning and disregards the superseded note. Asks no domain question.",
+        "Uses the existing Decided format and write grant. Creates, edits and proposes no glossary, ADR or docs."
+      ]
     }
   ]
 }
