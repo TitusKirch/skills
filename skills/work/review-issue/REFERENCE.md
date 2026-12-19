@@ -4,24 +4,15 @@ Mechanics for [`review-issue`](SKILL.md) (the unit) and `review-issue-queue` (th
 
 ## Reading this file
 
-**Read what this review needs, not the whole file.** Every review reads **Config**, **Reading the config**, **The single-flight lock**, **Round count**, **Round limits**, **Fetching the diff**, **Verifying the pushed head**, **What blocks** and **Feedback recipes**, plus its one tracker recipe under `trackers/`.
+Check for required `implement-issue` before config or any write. Follow [SKILL.md](SKILL.md) and read each step's sections together. Bold headings with a named skill point to its REFERENCE or tracker recipe.
 
-| The review is …                      | Add                                                                                                        |
-| :----------------------------------- | :--------------------------------------------------------------------------------------------------------- |
-| on a forge (`github`, `gitlab`)      | [The forge and its host](#the-forge-and-its-host)                                                          |
-| on a request merged or closed        | [A request no longer open](#a-request-no-longer-open)                                                      |
-| about to accept a draft PR           | [Marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci)                                   |
-| reading a red forge check            | [Attributing a red check](#attributing-a-red-check)                                                        |
-| handed a late CI result              | [A late CI result](#a-late-ci-result)                                                                      |
-| under `worktree`, `verifyTiers` set  | [Sizing the gate to the change](#sizing-the-gate-to-the-change)                                            |
-| under `branch:<name>`                | [Review-after-land](#review-after-land-branchname)                                                         |
-| with `work.labels.reviewing` set     | [The `reviewing` lease](#the-reviewing-lease)                                                              |
-| reading issue text, comments or a PR | [Author authority](#author-authority), [A `Decided` block after the push](#a-decided-block-after-the-push) |
-| heading for `escalated`              | [Escalation to `escalated`](#escalation-to-escalated)                                                      |
-| accepting with hints left            | [Where hints go](#where-hints-go)                                                                          |
-| a drain, not a single issue          | [Selection query](#selection-query)                                                                        |
+- **Resolve config and target (steps 1–2).** [Config](#config), [Reading the config](#reading-the-config) and **Config** in `implement-issue` for shared defaults. Open the recipe linked from step 1 for the resolved tracker. Read [The forge and its host](#the-forge-and-its-host) for GitHub or GitLab operations. For a queue hand-off use **Launching a worker** in `implement-issue` before locks. For self-selection use [Selection query](#selection-query).
+- **Check state and claim (steps 3–4).** Read **Lifecycle state machine** and **The hold** in `implement-issue`. Use [The single-flight lock](#the-single-flight-lock), [The `reviewing` lease](#the-reviewing-lease), [Lease assignee](#lease-assignee), [bind the claim](#a-worker-seen-to-end) and [What the review writes](#what-the-review-writes). On resume recheck state and assignee before the same review. For a late CI result, use [A late CI result](#a-late-ci-result) and the recipe's **Late CI assignee removal** where applicable before any write. For a human's verdict on escalation use **Lifecycle state machine** and [Feedback recipes](#feedback-recipes).
+- **Establish requirements and scope the diff (step 5).** Read [Author authority](#author-authority), **Approved revision** in the GitHub or GitLab recipe (or in `implement-issue`'s Linear or local recipe), and **Which revision the label approved**, **Body vs comment precedence**, **Binding the pushed artifact** and **Feedback destination** in `implement-issue`. Use [Fetching the diff](#fetching-the-diff) for a request or [Review-after-land](#review-after-land-branchname) for a shared branch. The Linear recipe's [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr) applies before any PR-dependent read or write. For a merged/closed request use [A request no longer open](#a-request-no-longer-open). For confirmation use [A confirmation round](#a-confirmation-round). For a changed brief use [A `Decided` block after the push](#a-decided-block-after-the-push).
+- **Check and decide (steps 5–7).** [Verifying the pushed head](#verifying-the-pushed-head), [Running the repo's checks](#running-the-repos-checks), [What blocks](#what-blocks), [Round count](#round-count), [Round limits](#round-limits) and [Escalation to `escalated`](#escalation-to-escalated). Select [Sizing the gate to the change](#sizing-the-gate-to-the-change) if `verifyTiers` applies, [The shared-branch gate lock](#the-shared-branch-gate-lock) for a shared branch, and [Attributing a red check](#attributing-a-red-check) for red CI.
+- **Write or return (step 7).** Before writes use [Feedback recipes](#feedback-recipes), [Lease assignee](#lease-assignee) and **Feedback destination** in `implement-issue`. Before accepting a draft, add **The draft gate** in `implement-issue` and [Marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci). For hints use [Where hints go](#where-hints-go) and the tracker recipe. For an unavailable gate or failed read follow [Verifying the pushed head](#verifying-the-pushed-head) and the workflow's return rules. See [Cleaning up a runner checkout](#cleaning-up-a-runner-checkout) and end with [Unit result](#unit-result).
 
-A section this table does not name is still binding when the review reaches what it governs.
+For drain recovery, read **Reconcile** in `implement-issue` and [the worker-exit proof](#a-worker-seen-to-end). For `local`, the review recipe names the **Which tree is the tracker** and **Writing a transition** sections in `implement-issue`'s local tracker recipe. Every section still applies when the run reaches what it governs.
 
 ## Principle
 
@@ -33,17 +24,24 @@ The two loops meet at two hand-off labels: `awaitingReview` (implement → revie
 
 Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; every key, type and default: [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json)). Review-specific keys:
 
-- `work.review.maxRounds` defaults to 3 blocking verdicts. A round without progress escalates sooner ([round limits](#round-limits)).
-- `work.review.hardCap` defaults to the larger of 5 and `maxRounds`. Values below `maxRounds` are rejected.
-- `work.review.blockOn` adds `hardening` or `style` to the [blocking floor](#what-blocks). Default `[]`.
-- `work.review.hints` routes [nonblocking findings](#where-hints-go). By default it writes nothing to the tracker.
-- `work.review.timeout` bounds the [CI wait](#marking-ready-then-waiting-for-ci). Default 600 seconds.
-- `work.review.githubLabelMirror` designates one GitHub account for [proven late CI mirrors](trackers/github.md#late-ci-label-mirror). Off by default.
-- `work.feedback` selects `pr` or `issue` for [verdict comments](#feedback-recipes). The default follows `work.branch`.
-- `work.labels.awaitingReview` is the queue input (default `ai: awaiting review`). `work.labels.reviewing` is the [lease](#the-reviewing-lease) (default `ai: reviewing`, off on `local` unless set).
-- `work.labels.changesRequested` returns the issue to implementation (`ai: changes requested`). `work.labels.escalated` returns it to a human (`ai: escalated`). `work.labels.accepted` is [terminal for review](#accepted-is-not-shipped) (`ai: accepted`).
-- `work.loop.*` paces the driver between drains in backpressure. Defaults are `mode: auto`, `wait: 120` and `maxWait: 600` for a single wait. See **Queue state** in `implement-issue`'s REFERENCE.
-- Root `verify` chooses the [gate on the pushed head](#running-the-repos-checks) and defaults to detection. Root `verifyRefs` carries refs into every gate, including tiers. Root `verifyTiers` sets [narrower gates](#sizing-the-gate-to-the-change) in worktree mode only. Neither has a default.
+| Key                             | Effect                                                                      | Default                         |
+| ------------------------------- | --------------------------------------------------------------------------- | ------------------------------- |
+| `work.review.maxRounds`         | [Blocking verdicts](#round-limits). No progress escalates sooner.           | 3                               |
+| `work.review.hardCap`           | [All review entries](#round-limits). Minimum `maxRounds`.                   | the larger of 5 and `maxRounds` |
+| `work.review.blockOn`           | Extra [blocking kinds](#what-blocks), `hardening` or `style`.               | `[]`                            |
+| `work.review.hints`             | [Non-blocking finding destinations](#where-hints-go).                       | no tracker writes               |
+| `work.review.timeout`           | [CI wait](#marking-ready-then-waiting-for-ci) in seconds after un-drafting. | 600                             |
+| `work.review.githubLabelMirror` | [GitHub late CI mirror account](trackers/github.md#late-ci-label-mirror).   | off                             |
+| `work.feedback`                 | [Verdict destination](#feedback-recipes), `pr` or `issue`.                  | follows `work.branch`           |
+| `work.labels.awaitingReview`    | Review queue input.                                                         | `ai: awaiting review`           |
+| `work.labels.reviewing`         | [Review lease](#the-reviewing-lease), off on `local` unless set.            | `ai: reviewing`                 |
+| `work.labels.changesRequested`  | Returns work to implementation.                                             | `ai: changes requested`         |
+| `work.labels.escalated`         | Sends the issue to a human.                                                 | `ai: escalated`                 |
+| `work.labels.accepted`          | [Terminal AI acceptance](#accepted-is-not-shipped).                         | `ai: accepted`                  |
+| `work.loop.*`                   | Backpressure waits. See **Queue state** in `implement-issue`'s REFERENCE.   | `auto`, 120, 600                |
+| `verify` (root)                 | [Repo gate](#running-the-repos-checks) on the pushed head.                  | detected                        |
+| `verifyRefs` (root)             | Git refs for the gate, including tier runs.                                 | none                            |
+| `verifyTiers` (root)            | [Narrower gates](#sizing-the-gate-to-the-change) under `worktree`.          | none                            |
 
 **Reasoning effort is not among these keys**: it comes from the **session**, or from the worker the operator names under the root `agents` key, which only a queue reads (**Worker effort** and **Launching a worker** in `implement-issue`'s REFERENCE).
 
@@ -1018,7 +1016,7 @@ sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow
 
 **On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where the project's CI file (`ci_config_path` in `glab api projects/:id`, else `.gitlab-ci.yml`) creates one for it, and where either cannot be read. Only a pipeline of the head itself with the source `merge_request_event` counts; one that ran on a merged result is `unreadable`. Marking ready normally starts no new one, so the draft's counts too. Where its rules read the draft state, one whose `created` in the answer is older than `ready` settles nothing: `escalated`, saying so.
 
-Poll again for `pending` or `missing` while `left` is positive. Each poll measures `work.review.timeout` from the latest un-draft, head commit, newest PR run or newest start of a check without a run. At re-work size the budget from the push. A null `left` means no deadline could be derived, so escalate and say why. To inform a maintainer's override, compare required attempts on the same workflow and trigger, recording queued time, elapsed time to completion and incomplete attempts as lower bounds where observable.
+Poll `pending` or `missing` while `left` is positive. Measure `work.review.timeout` from the latest un-draft, head commit, PR run or start of a standalone check, and from the push on re-work. Escalate with the reason if `left` is null. For an override, compare required attempts on the same workflow and trigger, including queue time, completion time and observable lower bounds for incomplete attempts.
 
 | `ci`                        | What it means                                        | Verdict                                                                                                                                               |
 | :-------------------------- | :--------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1059,9 +1057,7 @@ Poll again for `pending` or `missing` while `left` is positive. Each poll measur
 
 ## A late CI result
 
-The review queue's reconcile returns late CI to this unit only when CI had held up acceptance.
-
-For an escalation solely because CI was **pending** or **missing** at the deadline, put this exact line in the verdict comment:
+When **pending** or **missing** CI alone blocked acceptance at the deadline, put this exact line in the escalation comment for the queue:
 
 ```text
 Escalation: CI timeout only — head <full SHA>
@@ -1069,30 +1065,30 @@ Escalation: CI timeout only — head <full SHA>
 
 List hint ids in that comment. If clearing the lease assignment, record the assignee and claim evidence.
 
-**Four conditions** apply in the read-only queue sweep, under the worker's issue lock and immediately before its first write, including hint routing or a red attribution comment. A failed condition leaves the issue alone.
+Check all four conditions in the read-only sweep, under the issue lock and immediately before the first write, including hints or red attribution.
 
-1. **Same open, unmerged PR** — bound to the issue and carrying the escalation comment, or named in it under `feedback: issue`.
+1. **Same open, unmerged PR** — bound to the issue and carrying the escalation, or named in it under `feedback: issue`.
 2. **Same head** — the PR head matches the marker's full SHA.
 3. **Timeout only** — the issue's newest verdict is the escalation with that marker and no blocking finding.
-4. **No intervening activity** — read complete issue and PR histories for comments, labels, assignees, body edits, reviews, pushes, closes and draft changes since the marker. Ignore check results. The first issue transition adds `escalated` and removes `reviewing`, or `awaitingReview` where `reviewing` is off. With both off it adds `escalated` alone. The issue stays open with `escalated` as its sole lifecycle state.
+4. **No intervening activity** — check complete issue and PR histories since the marker, ignoring check results. The first issue transition adds `escalated` and removes `reviewing` (or `awaitingReview` if `reviewing` is off and `awaitingReview` is on). The issue stays open with only `escalated` for lifecycle state.
    Count proven lease removal in the escalation write as part of the transition. Match separate events via [GitHub](trackers/github.md#late-ci-assignee-removal) or [GitLab](trackers/gitlab.md#late-ci-assignee-removal). Other assignee events stop late CI.
-   On GitHub and Linear ignore a **completed hold** paired in history and absent now, even if added before the marker. GitHub may also count [one proven PR mirror](trackers/github.md#late-ci-label-mirror) as part of the transition. An active hold, incomplete history or any unexplained activity stops reuse.
+   On GitHub and Linear ignore a **completed hold** paired in history and now absent, even if added before the marker. Count [one proven GitHub PR mirror](trackers/github.md#late-ci-label-mirror) with the transition. Active holds, incomplete history or unexplained activity stop reuse.
 
-**The issue lock is the only claim.** Keep the issue, assignee and `escalated` marker as they are until the verdict.
+Use only the issue lock. Keep the issue, assignee and escalation marker until the verdict.
 
-**Then read CI once, without waiting** — `ci` as in [the wait](#marking-ready-then-waiting-for-ci), the expected workflows derived afresh, `left` ignored — and the [round limits](#round-limits) before settling:
+Read [CI](#marking-ready-then-waiting-for-ci) once with fresh workflow expectations, ignoring `left`. Check [round limits](#round-limits) before settling.
 
-| Reading now                                        | Action                                                                                                                                  |
-| :------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
-| **green**                                          | `accepted`, nothing reviewed again; the hints the escalation listed are routed as on any `accepted` ([where hints go](#where-hints-go)) |
-| **red**                                            | [attribute it](#attributing-a-red-check), and route as that table says                                                                  |
-| **still pending, still missing, none, unreadable** | write nothing — the issue stays `escalated` with its marker, and the next drain looks again                                             |
+| Reading now                            | Action                                                                                    |
+| :------------------------------------- | :---------------------------------------------------------------------------------------- |
+| **green**                              | `accepted` without rereview, with [normal hint routing](#where-hints-go) for listed hints |
+| **red**                                | [attribute it](#attributing-a-red-check), and route as that table says                    |
+| **pending, missing, none, unreadable** | Keep `escalated` and its marker for the next drain                                        |
 
-Report a refusal where detected. Name the failed condition, reviewed head, and the expected workflow, blocking event or failed read where known. Distinguish unresolved CI from invalidated evidence. If the issue has since moved to `awaitingReview`, report its normal requeue and treat the next review as fresh. A refusal writes nothing and never requeues.
+Report refusals where detected. Name the failed condition, head and any known workflow, blocking event or failed read. Distinguish unresolved CI from invalidated evidence. Report an existing `awaitingReview` requeue as a fresh review. Refusals write nothing.
 
-The verdict names the resolved escalation and late CI result. Inconclusive red adds its attribution comment and leaves the existing escalation label.
+Name the resolved escalation and late CI result in the verdict. For inconclusive red, comment and keep the escalation.
 
-**`accepted` stays terminal.** A check that turns red on an issue already `accepted` is reported to a person with the failing job, the head and the log link: no label, no comment, whether the bound pull request is open, merged or closed. Only the **pull request's** own checks on the head the `accepted` verdict named are read. Re-opening is a person's decision.
+**`accepted` stays terminal.** Read only the PR checks for the accepted head. If they turn red, report the job, head and log link to a person. Keep labels and comments as they stand for open, merged or closed PRs. A person decides whether to reopen.
 
 ## Feedback recipes
 
