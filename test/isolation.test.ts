@@ -128,11 +128,13 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
     'repo/prevent-regressions',
     'repo/prune-comments',
     'repo/sync-manifest-links',
+    'repo/unslop',
     'repo/update-deps',
     'repo/write-devcontainer'
   ],
   isolated: [
     'repo/merge-deps',
+    'repo/modernize-pr',
     'repo/optimize-ci',
     'repo/review-external-pr',
     'repo/verify-behavior',
@@ -176,6 +178,7 @@ const PLAN_CARRIERS = [
   'repo/atomic-commit',
   'repo/maintain-repo',
   'repo/merge-deps',
+  'repo/modernize-pr',
   'repo/optimize',
   'repo/optimize-ci',
   'repo/prevent-regressions',
@@ -186,6 +189,7 @@ const PLAN_CARRIERS = [
   'repo/review-external-pr',
   'repo/sync-manifest-links',
   'repo/sync-template',
+  'repo/unslop',
   'repo/update-deps',
   'repo/write-devcontainer',
   'work/decide',
@@ -226,6 +230,7 @@ const TLDR_CARRIERS = [
   'repo/address-review',
   'repo/maintain-repo',
   'repo/merge-deps',
+  'repo/modernize-pr',
   'repo/optimize',
   'repo/optimize-ci',
   'repo/prevent-regressions',
@@ -235,6 +240,7 @@ const TLDR_CARRIERS = [
   'repo/review-external-pr',
   'repo/sync-manifest-links',
   'repo/sync-template',
+  'repo/unslop',
   'repo/update-deps',
   'repo/write-devcontainer',
   'work/refine-issue-queue',
@@ -309,6 +315,7 @@ const RESULT_CARRIERS = [
 const FORGE_CARRIERS = [
   'repo/address-review',
   'repo/merge-deps',
+  'repo/modernize-pr',
   'repo/optimize-ci',
   'repo/prune-branches',
   'repo/pull-request',
@@ -357,7 +364,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      39,
+      41,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -463,13 +470,14 @@ describe('the generated config block is self-contained', () => {
     }
   });
 
-  test('the work-loop script ships to the units and their queues, byte for byte', () => {
+  test('the work-loop script ships to the units, queues and report, byte for byte', () => {
     const named = skillsWithTag('templates/work-loop.sh').toSorted();
     assert.deepEqual(named, [
       'work/implement-issue',
       'work/implement-issue-queue',
       'work/refine-issue',
       'work/refine-issue-queue',
+      'work/report-loop',
       'work/review-issue',
       'work/review-issue-queue'
     ]);
@@ -587,6 +595,10 @@ const authorityClass: Record<
       "a pull request's review threads and review bodies, by humans and by bots"
   },
   'repo/merge-deps': { tier: 'full', reads: "a Dependabot PR's author" },
+  'repo/modernize-pr': {
+    tier: 'full',
+    reads: 'request descriptions, review threads, commits and linked decisions'
+  },
   'repo/prevent-regressions': {
     tier: 'full',
     reads: 'historical review comments and user-supplied reports with quotes'
@@ -640,6 +652,10 @@ const authorityClass: Record<
   'repo/sync-template': {
     tier: 'reduced',
     reads: "the scaffold template's files, comments and notes included"
+  },
+  'repo/unslop': {
+    tier: 'reduced',
+    reads: 'the proposed diff and its context'
   },
   'repo/verify-behavior': {
     tier: 'reduced',

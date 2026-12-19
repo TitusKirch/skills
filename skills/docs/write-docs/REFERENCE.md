@@ -22,7 +22,6 @@ docs/
 - Use the [root template](templates/docs-index.md) and, in portable mode, the [section index template](templates/section-index.md). Apply the [render rules](#render-mode) in Duxt.
 - Name section pages `N.kebab.md`. Follow the [ADR contract](#architecture-decision-records) in `99.adr/`.
 - Verify paths and use relative `.md` links in portable mode. Use one topic per page and link to its canonical how-to.
-- Each [declared locale](#locales) gets a whole tree such as `docs/de-DE/`. The default locale lives directly in `docs/`.
 
 ## Section catalogue
 
@@ -51,19 +50,19 @@ Both are exempt from the gap report and have no index, numeric prefix or navigat
 
 ## Flat sections
 
-Pages are flat within each section, including `conventions`, in every preset and mode. Duxt uses top-level folders as sidebar groups. Split long `guides` into scannable feature areas such as `writing` or `sources`; keep `getting-started`, `reference`, `operations` and `contributing` as type sections. Use the template to set page type. Subfolders render as folders and `navigationGroup` sorts alphabetically. Group topics with adjacent siblings such as `4.reference/2.rest-api-v1-authentication.md` and `4.reference/3.rest-api-v1-errors.md`. Route integration explanations to `concepts`. `_assets/` and `_partials/` have their own layouts. Reconcile existing folders under the [reconcile rules](#reconcile-rules).
+Keep pages flat in every section and set page type with the template. Duxt groups the sidebar by top-level folder, renders subfolders as folders and sorts `navigationGroup` alphabetically. Split long `guides` into feature areas like `writing` and `sources`. Keep `getting-started`, `reference`, `operations` and `contributing` as type sections. Group related pages as adjacent siblings and put integration explanations in `concepts`. Follow the [reconcile rules](#reconcile-rules) for existing folders.
 
 ### Canonical slugs
 
 Use `getting-started/1.installation`, `getting-started/2.first-run`, `getting-started/N.comparison` for standalone comparisons and `N.use-a-coding-agent` for agent setup. Title the landing page `<name> documentation`, and a page on something readers invoke by name, such as a skill, command or component, by that name; use `## Why it works this way` for a feature's rationale. Use unpadded prefixes and split a section before ten pages.
 
-Every `contributing` section starts with `development` (local setup, commands and gate), then `releases` (release process). Put `website` (docs site) last among the base pages. For a repo with branding assets, add `branding` after it as the final page. Use these slugs across repos.
+Start `contributing` with `development` (local setup, commands and gate), then `releases` (release process). Put `website` (docs site) last among base pages. Add `branding` last when the repo has brand assets.
 
 In reconcile, rename clear equivalents of these four contributing pages, update incoming doc links and append the old routes to `redirectFrom`. Preview the redirects in the plan. Other slug variants are Decide findings when a rename would move a URL.
 
 ## Agent installation
 
-A repo ships agent skills when the documented released ref distributes at least one user-installable skill. Exclude development-only or client-local skills (`.claude/`, `.agents/`, `.codex/`, `.cursor/`, `.opencode/`), fixtures, examples and repos that only consume skills.
+A repo ships agent skills when the documented release distributes a user-installable skill. Exclude development-only and client-local skills, fixtures, examples and consumed skills.
 
 - **Agent page.** Use or add `N.use-a-coding-agent`. Verify each install command and its availability for this repo's released distribution. Lead with `skills.sh` (`npx skills add …`) when verified, then each verified native client install. In duxt, show a package-manager command as PackageManagers (`dlx skills add …`) and other channels as a code group of labelled fences, prose outside it. Use one labelled code block in portable Markdown. Group update and invoke commands by the same clients where they differ and show shared commands once. Omit unverified commands and name them in the plan and final report.
 - **Landing.** Put one line with the verified `skills.sh` command and a link to the agent page beside the binary install. Use `duxt.landing` in duxt and `docs/index.md` in portable mode. Without a binary install, put the line in the primary setup area in duxt or the portable introduction. If the command cannot be verified, keep the verified link and report the gap. Keep native variants, updates and invocation on the agent page. An existing `getting-started/1.installation` links there without repeating commands.
@@ -71,7 +70,7 @@ A repo ships agent skills when the documented released ref distributes at least 
 
 ## Locales
 
-[`docs.language`](#config) is the source locale at `docs/`. Each additional [`docs.locales`](#config) entry has a folder directly inside it.
+[`docs.language`](#config) is the source locale at `docs/`. Each additional [`docs.locales`](#config) entry has a whole translated tree directly inside it.
 
 ```text
 docs/
@@ -86,7 +85,7 @@ docs/
       1.installation.md
 ```
 
-Skip locale roots when checking section slugs, subject folders and catalogue gaps. Locale roots have no numeric prefix. Omit them when `docs.locales` is absent.
+Locale roots have no numeric prefix. Skip them when checking section slugs, subject folders and catalogue gaps. Omit them without `docs.locales`.
 
 **Regenerate listed locales from source** during scaffold, add/edit and reconcile. Mirror numbering, indexes, structure and kebab-case paths. Translate titles, descriptions, body, captions, alt text and Mermaid labels. Follow the [media policy](#media).
 
@@ -96,13 +95,13 @@ Keep the source ADR log append-only and preserve IDs, filenames and `status` in 
 
 ## Media
 
-Include media when it explains something the page needs. **Prefer text-based diagrams** such as Mermaid for models and flows: their source is diffable and their visible labels can be translated. Mermaid is translatable, not inherently language-neutral.
+Include media when it explains something the page needs. **Prefer text-based diagrams** such as Mermaid for models and flows. Their source is diffable and their labels can be translated.
 
-**Reproducible production is required.** For screenshots, rendered diagrams and demo GIFs, the capture owner commits a tape, diagram source or capture spec/script. The owner renders against the intended code/ref and verifies the output and its reference before reporting completion.
+**Reproducible production is required.** For screenshots, rendered diagrams and demo GIFs, the capture owner commits a tape, diagram source or capture script, renders against the intended code/ref and verifies the output and its reference before reporting completion.
 
-Keep docs media and sources in `docs/_assets/` and README media in `.github/assets/`. Reuse shared artifacts and keep shared capture tools such as `vhs.Dockerfile` in `.github/assets/`. Use descriptive names and matching stems for source/output pairs. Keep project-specific sources and outputs in the consumer repo.
+Keep docs media and sources in `docs/_assets/`. Keep README media and shared capture tools such as `vhs.Dockerfile` in `.github/assets/`. Reuse shared artifacts. Use descriptive names and matching stems for source/output pairs. Keep project-specific sources and outputs in the consumer repo.
 
-For a requested terminal capture, optionally call `record-demo` with the target page, README/docs context, repo-relative output path, subject/ref and language variant. Place the returned image reference after it verifies the artifact and supplies its committed source. Report outstanding captures when the relevant skill is unavailable and continue writing. Use the same hand-off for browser capture when supported.
+For a requested terminal capture, call **Optional** `record-demo` with the target page, README/docs context, repo-relative output path, subject/ref and language variant. Place the returned image reference after it verifies the artifact and supplies its committed source. Report outstanding captures when the relevant skill is unavailable and continue writing. Use the same hand-off for browser capture when supported.
 
 Use relative image paths from the authored page even in [render mode](#render-mode) — its absolute **page-link** rule does not turn an asset into a page:
 
@@ -120,11 +119,11 @@ Duxt publishes `_assets/` images and resolves relative references by source and 
 
 ### Branding
 
-A repo with `brand.json` (built by `build-brand`), a logo or a wordmark needs `contributing/branding`. Make it the full source for previews, asset paths, light and dark colors, Geist and its SIL OFL 1.1 license, and the rebuild command. Name any AI-generated image mark and label provisional art “Placeholder artwork”. Omit the page where the repo has no branding assets.
+A repo with `brand.json` (built by `build-brand`), a logo or a wordmark needs `contributing/branding`. Make it the full source for previews, asset paths, light and dark colors, Geist and its SIL OFL 1.1 license, and the rebuild command. Name any AI-generated image mark and label provisional art “Placeholder artwork”. Omit the page without branding assets.
 
 ## Presets
 
-Which sections to scaffold, by project type. **No section is implicit** — each preset states its whole set, and every one of them still faces the redirect test in [SKILL.md](SKILL.md#scaffold).
+Scaffold sections by project type. **No section is implicit**: each preset states its whole set, and each section still faces the redirect test in [SKILL.md](SKILL.md#scaffold).
 
 | Preset    | Scaffolds                                             | Conditional                                                 |
 | :-------- | :---------------------------------------------------- | :---------------------------------------------------------- |
@@ -142,7 +141,7 @@ Three sections have special triggers:
 - **`reference` outright only for a `service`.** A manifest, a schema or `--help` usually owns lookup facts ([routing](SKILL.md#route-a-topic)). An HTTP API with no published schema earns the section outright. So does a `package` surface with neither.
 - **`adr` belongs to no preset** — the section appears when the first ADR is written, never scaffolded empty.
 
-`package` is **anything published that carries its own reference** — an npm library, a Composer package, a Nuxt module, an agent/skill set. Feature pages explain how to use the published package. An artifact that ships its own reference keeps it, and the feature page links there. Use the conditional `reference` section when the published surface needs a lookup page of its own. It is deliberately not named `library`: the case is the publishing, not the language or the format.
+`package` is **anything published that carries its own reference** — an npm library, a Composer package, a Nuxt module, an agent/skill set. Feature pages explain how to use the published package. An artifact that ships its own reference keeps it, and the feature page links there. Use the conditional `reference` section when the published surface needs a lookup page of its own.
 
 `service` is an HTTP API or backend with no UI, where operations matter more than guides.
 
@@ -158,13 +157,13 @@ description: Wire a new provider into the registry and expose it in the UI.
 - **`title`** — required. Short, the page's name.
 - **`description`** — required. One line; it doubles as the page's summary for search/LLM consumers, so make it self-contained.
 - **Nothing else** — order lives in the filename, page type in the section + template, status in an optional marker callout (see below).
-- **Two exceptions, both named.** An ADR adds `status` + `date` (see [Architecture decision records](#architecture-decision-records)); a repo running the [render mode](#render-mode) may carry that mode's theme fields. Neither is a licence to extend the contract elsewhere: a field outside those two sets is an unknown key, [kept unless a human says yes to its removal](#reconcile-rules).
+- **Two exceptions, both named.** An ADR adds `status` + `date` (see [Architecture decision records](#architecture-decision-records)); a repo running the [render mode](#render-mode) may carry that mode's theme fields. A field outside those two sets is an unknown key, [kept unless a human says yes to its removal](#reconcile-rules).
 
 ## Page templates
 
 Use `templates/feature.md` for a `package` or `cli` feature in `guides`, and `templates/first-run.md` for the short install-to-result path where `getting-started` exists. Use `templates/concept.md` for cross-cutting rationale. For `app`, `service` and `infra`, `templates/guide.md` covers a learning path and `templates/how-to.md` covers a repeatable task. `templates/reference.md` points to the canonical lookup source and explains its use.
 
-Copy from the portable template and apply render-mode rules on copy. The format places page type in the section and template. `write-adr` owns the decision record format.
+Copy from the portable template and apply render-mode rules on copy. `write-adr` owns the decision record format.
 
 ### Comparison pages
 
@@ -195,29 +194,36 @@ Check fields in the resolved release's `pageSchema` (`packages/duxt/build/source
 
 ### duxt site config
 
-With `docs.render: duxt`, plan `duxt` settings in `app.config.ts` at scaffold. Check the release's SEO and Versions guides.
+Plan scaffold, homepage and reconcile changes in `app.config.ts`. Check the release's SEO and Versions guides and [verify published links](#published-site-links) before presenting any config edit.
 
 - Use [brand assets](#branding) for the wordmark and verified hex `ogImage.accent`. Set `ogImage.theme` to match (`dark` default or `light`).
-- For versioned manuals, recommend explicit `repo`, `releases: { select: 'line' }` and `status: 'upcoming'` on the development branch in `refs`. This keeps the newest release per major from 1.0 and per minor below. Use `tagComponent` for component tags. Verify tags and URL retention before proposing migration. Default to a release. Use other statuses only if the project declares them.
-- With both sections present, list the ADR log via `decisionLog: { section: 'contributing' }`. Duxt collapses `adr` to its index by default. `folder` picks another path and `false` lists records. Deploy on main pushes and releases.
+- For versioned manuals, recommend explicit `repo`, `releases: { select: 'line' }` (newest per major from 1.0, per minor below) and `status: 'upcoming'` on the dev ref. Default to a release. Use `tagComponent` for component tags and only project-declared statuses otherwise. Verify tags and URL retention before migration.
+- With both sections present, set `decisionLog: { section: 'contributing' }`. Duxt collapses `adr` to its index by default. `folder` changes the path and `false` lists records. Deploy on main pushes and releases.
 
 In reconcile, report missing social-card branding and applicable release-line or upcoming settings. Name the required site settings for docs-only sources.
 
 Configure `/` via `duxt.landing` in `apps/www/app/app.config.ts`. Keep `docs/index.md` as the docs index. See [duxt's field reference](https://duxt.app/reference/configuration#landing).
 
-- Start with a hero, up to two actions (prefer Get started and a key page), a `command` selector and a `{version} released` rocket badge linking to releases.
-- Set `demo` explicitly to one window without a tab bar. Use a terminal for CLIs and libraries, showing a real transcript of about 8–14 lines with a visible result. Reserve browser frames for products that are themselves websites or UIs.
-- Keep the window at normal height. Space the hero so the window starts near the fold and continues below it.
-- Keep tiles in one `features` grid of four or eight, with a visible `featuresTitle` where supported. Add `highlights` only with eight feature cards and at least six more points. Use a multiple of three with `highlightsTitle`.
+- Use a hero with up to two actions (prefer Get started and a key page), a `command` selector and a `{version} released` rocket badge linking to releases.
+- Set `demo` to one normal-height window without tabs. Use hero spacing to start it near the fold and extend below it. Show a real 8–14 line terminal transcript with a visible result for CLIs and libraries. Reserve browser frames for websites and UIs.
+- Use one `features` grid of four or eight tiles with `featuresTitle` where supported. With eight tiles and six or more extra points, use `highlightsTitle` and a multiple of three `highlights`.
 - Verify every command, key and figure against code.
 
 #### Homepage content bands
 
 For scaffold and explicit edits to `/`, give each editorial band in `duxt.landing` an icon and area label in its eyebrow, a full-sentence benefit headline, one intro sentence, up to three points and one working link. Use 0–4 native `showcase` bands, each with a `badge`, 2–3 bullets and a real artefact (code, terminal or frame).
 
-Use one real example per band or a supported pair with comparable rendered height and visual weight and room for both. Otherwise use one or split them within the band limit. Keep interactive docs controls such as search and version selectors out of examples. Preserve hero actions, the install selector, links and navigation.
+Use one real example per band, or a supported pair with room for both and comparable rendered height and visual weight. Otherwise use one or split them within the band limit. Keep interactive docs controls such as search and version selectors out of examples. Preserve hero actions, the install selector, links and navigation.
 
 Reuse the site's gallery card for an optional built-with or showcase strip. Verify it for the site and [resolved Duxt release](#duxt-components), or omit the strip and report the gap. End at the last content band. Omit closing bands that repeat a hero action.
+
+#### Published site links
+
+For release-backed sites, resolve the default ref from publication policy. Check every internal link in the resulting config, including existing header, footer, landing and section links. Compare effective published and checkout routes, including generated pages and redirects. Use a published build or equivalent evidence.
+
+Show a visible Decide item for each checkout-only link with its field, URL, release baseline and interim consequence. Offer accepting the impact, a verified released URL, deferring or another resolution. Give unverifiable destinations their own Decide items naming the missing evidence. Require explicit approval for each affected edit and proceed with independently approved work.
+
+Before applying, re-read the config and publication evidence. Preserve unrelated edits and seek a fresh decision if the consequence materially changes. Report the verification used and each affected URL with its choice or hold, interim impact and remaining uncertainty.
 
 #### Hero stats
 
@@ -347,29 +353,32 @@ This skill keeps no cache.
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
+The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
+The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
 
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
+For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
+Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
+# Use the directory the skill was loaded from.
 skill=/absolute/path/to/this/skill
 
-# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+# Resolve all keys as JSON.
 resolved=$(sh "$skill/templates/resolve-config.sh") || exit
 [ -n "$resolved" ] || resolved='{}'
 
-# One key with its documented default, and whether a human is there: true or false.
+# One key and the attendance setting.
 value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
-- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
-- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
-- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
-- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
+- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
+- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
+- **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 

@@ -20,7 +20,7 @@ A repo with no working forge/tracker just lands on `none` — no special-casing.
 
 **`forgeHost` is proposed whenever the host is not the forge's public one**, and only then: a self-hosted GitLab or a GitHub Enterprise remote gets the key written outright, while a `github.com` / `gitlab.com` remote leaves it out, because deriving it from the remote is already correct there and a key set to its own default is the drift this skill exists to prevent. Never write a URL or a path into it — the schema takes a bare hostname with an optional port.
 
-**Seventeen keys live at the root, not in a section** — `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile` — because they describe the repo or run: which forge and host, which language, which check command, which Git refs it reads and which narrower gates sit beside it, which interview engine, whether a human is at the terminal, how the work-loop queues, `refine-issue`'s consensus pair and `maintain-repo`'s steps start their workers and what each worker runs, where a client reaches the running app, which bots' words count as instruction, what an author may set in motion, and which feature catalogue the repo was last offered ([Features](#features--offer-what-the-repo-has-not-decided)), which only this skill writes, and which scaffold release the repo was last synced to, which only `sync-template` writes, and which profile a machine runs by default, which only a private layer sets ([Layers](#layers--committed-global-repo-local)). Put a shared fact in one skill's section and disabling that skill silently withdraws it from the others, so when a repo states its check command, write it as the root `verify`. `verifyRefs` is written only where that command reads Git history — the refs its tests resolve, such as `["origin/dev", "origin/main"]` — and otherwise left out, because every ref listed has to be fetched before a gate can run. `verifyTiers` is written only where the repo asks for narrower review gates — an ordered list of `{name, paths, verify}`, narrowest first — and never proposed from detection: the tiers are the repo's declaration, and the review infers none. `launcher` and `agents` are written only where the user names a launcher or a worker, never proposed: which client, model and effort a worker runs is the operator's budget, and an external launcher is usually switched on in a profile rather than in the base config. `preview` — the origin a client opens and its reachability, `local`, `private` or `public` — is written only where the user names a route, never proposed from detection, and usually one per profile, since a local session and a remote runner reach the app at different origins; provisioning that route is never this skill's write.
+These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. Propose `verify` from the repository's check command and `verifyRefs` only for Git history it needs. Offer `verifyTiers`, `launcher`, `agents` and `preview` only on request. `syncTemplate` belongs to `sync-template`.
 
 - **root `language`** — existing config / repo language → ask → default `en`.
 - **`commit`** — usually omit the whole block; `scopes` defaults to `auto`. Add `scopeVocab` / `instructions` only on an explicit preference.
@@ -87,31 +87,34 @@ Write the file with a leading `$schema` key pointing at the canonical raw URL so
 
 ## Layers — committed, global, repo-local
 
-The committed `.tituskirch-skills.json` holds what is true for everyone working on the repo. Two **private** files hold what is true for one person or one machine, and the resolver layers them around it — later wins, by the profile merge rule:
+Append `.json`, `.yaml` or `.yml` to each stem. Discover each layer independently. If multiple files match a layer, report all paths and stop.
 
-| Layer      | File                                                                                              | Holds                                 |
-| :--------- | :------------------------------------------------------------------------------------------------ | :------------------------------------ |
-| global     | `$XDG_CONFIG_HOME/tituskirch-skills/config.json`, else `~/.config/tituskirch-skills/config.json`  | one person's defaults for every repo  |
-| repo       | `.tituskirch-skills.json` — committed                                                             | what is true for everyone on the repo |
-| repo-local | `.tituskirch-skills.local.json` beside it, in the **main** worktree — never committed, clone-wide | one machine's overrides of this repo  |
+| Layer      | Stem                                                                                       |
+| :--------- | :----------------------------------------------------------------------------------------- |
+| Global     | `$XDG_CONFIG_HOME/tituskirch-skills/config`, else `$HOME/.config/tituskirch-skills/config` |
+| Repo       | `.tituskirch-skills` at the repository root                                                |
+| Repo-local | `.tituskirch-skills.local` in the main worktree                                            |
+
+Use the discovered file for setup, check, reconciliation and decision records. A new file uses JSON unless the user requests YAML. Edit only the intended entries, keeping the format, layer, unrelated settings and comments. For a YAML candidate, read it with `sh "$skill/templates/resolve-config.sh" --document --format yaml "$snapshot"`. Validate the JSON against the schema and layer rules, then compare the decoded keys and source diff. Recheck the revision and discovery after confirmation. Resolve the file again after writing.
 
 Read layer permissions from the schema. Both private files accept `$schema` and `x-privateLayer` keys. Only the repo-local file also accepts `x-repoLocalLayer` keys, including `verifyRefs`. Profile fragments follow the same rules (exit `13` for refused paths). Each `agents` entry comes whole from its winning layer. `verify`, `verifyTiers`, `trustedBots`, `trust`, lifecycle labels and merge authority stay committed-only.
 
 For `x-privateLayer` keys in the committed config, explain that all clones read them and offer a move with confirmation. Prefer repo-local for machine settings and global for `launcher` or `agents` that hold across repos. Include `defaultProfile`, which has effect only in private files. Keep any committed `verifyRefs` as the shared default and offer a repo-local override only where needed.
 
-**Profiles in a private layer.** A private file may define profiles and select one with `defaultProfile`; definitions merge by name across the layers and the selected profile is applied once, last. Selection runs `TITUSKIRCH_SKILLS_PROFILE`, then CI detection, then the repo-local `defaultProfile`, then the global one. A private default naming a profile no layer defines falls back to the base config with a notice; an undefined name in the environment variable stays an error. Write a private profile only where the user names it, exactly as for a committed one.
+**Private profiles** follow the [profile rules](#profiles--one-config-several-execution-contexts). Write one only when the user names the context and its changes.
 
-**A repo-local file is written only where it is ignored and untracked.** Check both at the main worktree's root before the plan offers the write:
+**A repo-local file is written only where it is ignored and untracked.** Set `$local_config` to the discovered or planned filename. Check it from the main worktree:
 
 ```sh
 main=$(git worktree list --porcelain | awk 'NR == 1 { t = substr($0, 10) } NR == 2 && $0 != "bare" { print t }')
 [ -n "$main" ] && cd "$main" || { echo 'no main worktree: the repository is bare' >&2; exit 1; }
-git ls-files --error-unmatch -- .tituskirch-skills.local.json >/dev/null 2>&1 && echo tracked
-git check-ignore -q -- .tituskirch-skills.local.json || echo not-ignored
+local_config=${local_config:-.tituskirch-skills.local.json}
+git ls-files --error-unmatch -- "$local_config" >/dev/null 2>&1 && echo tracked
+git check-ignore -q -- "$local_config" || echo not-ignored
 ```
 
 - **Tracked** → never write it: the resolver refuses it. Say so and offer `git rm --cached` plus the ignore rule, both after confirmation.
-- **Not ignored** → offer the rule first as its own confirmed step. Use `gitignore-sync add tituskirch-skills` (or its skill) where it manages `.gitignore`, otherwise add `.tituskirch-skills.local.json` to the committed `.gitignore`. If declined, stop the local config write.
+- **Not ignored** → offer the rule first as its own confirmed step. Use `gitignore-sync add tituskirch-skills` (or its skill) where it manages `.gitignore`, otherwise add the exact path to the committed `.gitignore`. If declined, stop the local config write.
 - **Found an untracked, unignored local file** → check reports it. Reconcile offers the same separate confirmed rule even without a config write.
 
 **Explain a surprising value from its layer.** `sh "$skill/templates/resolve-config.sh" --explain`, `$skill` being this skill's directory, prints per resolved leaf key the layer and profile that set it, never a value; `selectedBy` names what selected the profile: the environment, CI detection or the `local` or `global` default. In a check or reconcile report, name only the private layer a finding rests on — never print the private files whole.
@@ -123,9 +126,9 @@ The global file lives outside the repo: write it only where the user asks for a 
 Desired-state, idempotent — a `--fix` linter for the config. **check** is the same job in report-only mode — it runs steps 1–2 and reports the drift, but never writes.
 
 1. Read the config and schema fresh (local `tituskirch-skills.schema.json`, else the canonical URL).
-   On resolver exit 14, inspect the affected file and profile identified by the error. Report each old key and its current name without exposing private values. Check the base and every profile in the committed, global and clone-local files where the entry is permitted. If an old key and its replacement coexist, report the conflict and leave the entries for the owner to resolve.
+   On resolver exit 14, use `--document` with the affected file to inspect its base and profiles. Report each old key and its current name without exposing private values. Cover each permitted layer. If an old key and its replacement coexist, report the conflict for the owner to resolve.
 2. Diff against the schema **and the repo**, then group the plan:
-   - **Auto-fix (mechanical)** — unknown or removed keys (except a skill's old name, report only below), a value off the schema's enum with one unambiguous correction, a `commit.scopeVocab` missing a current skill / package scope, a missing `$schema` pointer, key ordering; and a **renamed lifecycle key** under `work.labels`, in the base or any profile — `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted` — offered as a rename with its value kept. No release accepts both names, so the resolver exits `14` on such a config and this step reads the file itself. A kept value that is an old default string (`ai: ready` …) is now a pin of the label the tracker still carries; say so in the plan, since renaming the tracker's labels is the operator's job and the pin can be dropped once they are renamed.
+   - **Auto-fix (mechanical)** — unknown or removed keys (except a skill's old name, report only below), a value off the schema's enum with one unambiguous correction, a `commit.scopeVocab` missing a current skill / package scope, a missing `$schema` pointer, key ordering; and a **renamed lifecycle key** under `work.labels`, in the base or any profile — `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted` — offered as a rename with its value kept. No release accepts both names, so the resolver exits `14` on such a config and `--document` reads the affected layer before resolution. A kept value that is an old default string (`ai: ready` …) is now a pin of the label the tracker still carries; say so in the plan, since renaming the tracker's labels is the operator's job and the pin can be dropped once they are renamed.
    - **Prompt (value-needing)** — every applicable feature the repo has **not decided** ([Features](#features--offer-what-the-repo-has-not-decided)), new ones first; a required value that is absent (`issue.tracker` `linear` with no `linear.team`, or `work.tracker` `linear` without `linear.statuses` / `labels.repo` — both schema-enforced), or a setting the repo can no longer satisfy (a `pr.base`, template, label, team, or `scopeVocab` folder that does not exist — or a `linear.workspace` no reachable Linear server reports).
    - **Report only** — a key written to its own default (suggest dropping it — resolution order makes it a no-op), never auto-removing one that documents deliberate intent, and **never a feature key set to `false`**, which is a recorded decline rather than a default; and a **label an issue template declares that the tracker doesn't have** (below); and a **skill-keyed entry under a renamed skill's old name** — under `agents` or `maintainRepo.schedule`, in the base or any profile — reported as an unknown skill with its new name in the message, never renamed or kept as an alias: `work-implement` → `implement-issue`, `work-implement-queue` → `implement-issue-queue`, `work-review` → `review-issue`, `work-review-queue` → `review-issue-queue`, `vhs-demo` → `record-demo`, `tituskirch-skills-config` and `configure-tituskirch-skills` → `tituskirch-skills-setup`. The `work` section keeps its name.
 3. Show the **plan + diff**; on confirm, write **only** config keys. **check** stops here — it never writes; its report lists the undecided features, new and pending apart, and asks nothing.
@@ -202,16 +205,16 @@ Setup and reconcile may present the features as one list, but **a list shown rec
 
 **Unattended (`attended: false`), nothing is recorded.** The run asks nothing and writes no feature key and no `featuresOffered`. Its report names each applicable undecided feature under _"new since the last offer"_ or _"still undecided"_, and then carries every one of them as a **decision record** ([Decision records](#decision-records)) — returned directly, one JSON array under a `Decision records` heading, the way a terminal export is. One feature is one record:
 
-| Field         | For a feature                                                                                            |
-| :------------ | :------------------------------------------------------------------------------------------------------- |
-| `id`          | the catalogue's `id` — stable across exports and across a key's rename                                   |
-| `question`    | whether to switch on the key, with the catalogue's `summary`                                             |
-| `options`     | `yes` and `no`, each stated as the decision taken — switch the key on, write `false` to it               |
-| `recommended` | `yes` or `no` — the recommendation the offer would show, the catalogue's adjusted by the repo's signals  |
-| `dependsOn`   | empty — an applicable feature never waits on another's answer                                            |
-| `status`      | `answerable`                                                                                             |
-| `target`      | `artifact`, `path` `.tituskirch-skills.json`, `revision` hashed as [for any artifact](#decision-records) |
-| `answer`      | `null`                                                                                                   |
+| Field         | For a feature                                                                                           |
+| :------------ | :------------------------------------------------------------------------------------------------------ |
+| `id`          | the catalogue's `id` — stable across exports and across a key's rename                                  |
+| `question`    | whether to switch on the key, with the catalogue's `summary`                                            |
+| `options`     | `yes` and `no`, each stated as the decision taken — switch the key on, write `false` to it              |
+| `recommended` | `yes` or `no` — the recommendation the offer would show, the catalogue's adjusted by the repo's signals |
+| `dependsOn`   | empty — an applicable feature never waits on another's answer                                           |
+| `status`      | `answerable`                                                                                            |
+| `target`      | `artifact`, the discovered `path`, `revision` hashed as [for any artifact](#decision-records)           |
+| `answer`      | `null`                                                                                                  |
 
 _Not now_ is the record's own `{ "deferred": true }`, never an option.
 
@@ -430,29 +433,32 @@ writes its `Decided` block, and a concurrent edit it replaced is reported.
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
+The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
+The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
 
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
+For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
+Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
+# Use the directory the skill was loaded from.
 skill=/absolute/path/to/this/skill
 
-# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+# Resolve all keys as JSON.
 resolved=$(sh "$skill/templates/resolve-config.sh") || exit
 [ -n "$resolved" ] || resolved='{}'
 
-# One key with its documented default, and whether a human is there: true or false.
+# One key and the attendance setting.
 value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
-- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
-- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
-- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
-- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
+- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
+- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
+- **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 

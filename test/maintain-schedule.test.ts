@@ -136,6 +136,19 @@ describe('schedule: true is the default schedule', () => {
       .map((line) => line.split('\t'))
       .map(([step, , , every]) => `${step} ${every}`);
 
+  it('schedules upkeep from YAML committed at HEAD', () => {
+    const dir = repo(null);
+    commit(
+      dir,
+      '.tituskirch-skills.yml',
+      'pr:\n  base: dev\nmaintainRepo:\n  schedule: true\n'
+    );
+    assert.ok(steps(dir).includes('tituskirch-skills-setup every 30 d'));
+    assert.equal(run(dir, ['check']).status, DUE);
+    commit(dir, '.tituskirch-skills.json', '{}');
+    assert.equal(run(dir, ['check']).status, UNKNOWN);
+  });
+
   it('weekly for the dependencies, every 30 days for what the repo has', () => {
     const dir = repo(on);
     assert.deepEqual(steps(dir), [

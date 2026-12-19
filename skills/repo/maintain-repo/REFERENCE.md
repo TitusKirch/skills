@@ -4,18 +4,20 @@ Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step need
 
 ## Step catalogue
 
-| Skill                      | Signal                         | Missing                                 |
-| :------------------------- | :----------------------------- | :-------------------------------------- |
-| `merge-deps`               | Reachable forge remote         | An empty bot queue is nothing to do     |
-| `update-deps`              | Known manifest or lockfile     | Report unreadable ecosystems            |
-| `tituskirch-skills-setup`  | Root `.tituskirch-skills.json` | Guided config setup                     |
-| `sync-manifest-links`      | Repo-owned package manifest    | Report no manifest to reconcile         |
-| `write-agent-instructions` | Client instruction file        | Scaffold with the same skill            |
-| `write-contributing`       | `CONTRIBUTING.md`              | Scaffold with the same skill            |
-| `compact-readme`           | `README.md`                    | Scaffold with `write-readme` on request |
-| `write-docs`               | `docs/`                        | Scaffold with the same skill            |
+| Skill                      | Signal                      | Missing                                 |
+| :------------------------- | :-------------------------- | :-------------------------------------- |
+| `merge-deps`               | Reachable forge remote      | An empty bot queue is nothing to do     |
+| `update-deps`              | Known manifest or lockfile  | Report unreadable ecosystems            |
+| `tituskirch-skills-setup`  | Root skills config          | Guided config setup                     |
+| `sync-manifest-links`      | Repo-owned package manifest | Report no manifest to reconcile         |
+| `write-agent-instructions` | Client instruction file     | Scaffold with the same skill            |
+| `write-contributing`       | `CONTRIBUTING.md`           | Scaffold with the same skill            |
+| `compact-readme`           | `README.md`                 | Scaffold with `write-readme` on request |
+| `write-docs`               | `docs/`                     | Scaffold with the same skill            |
 
 A participating skill decides whether any change is needed. A missing file is scaffolding only on request, except migration from a lone client file such as `CLAUDE.md` to `AGENTS.md`. Name the migration and its file effects in the plan. A pass never compacts a newly scaffolded README.
+
+Scaffold a requested README with **Optional** `write-readme`. If unavailable, report the missing skill and skip scaffolding.
 
 Give `merge-deps` the pass's branch. Requests targeting other branches stay open and are reported with their targets. If the local base is ahead, skip merges and explain that pushing first would clear the divergence risk.
 
@@ -117,18 +119,18 @@ sh "$skill/templates/schedule.sh" record <step> <outcome> [--note "<what was hel
 
 ### The steps and what makes them due
 
-**Only the schedule committed at `HEAD`**, under this run's profile and for its base, makes a step due. An uncommitted edit can drop a step or lengthen its interval; what it adds, `status` shows as not committed. Such a step is due **on first use** (no completed run on this base in this clone), when **its interval has elapsed** since its reference run, or when a **committed change to one of its relevant paths** landed on the maintenance base since that run — read from the local base branch and from `origin/<base>` as this clone last saw it. The paths are taken from the repository's root, so a check started anywhere inside the repo sees the same work. **Nothing is fetched, and no forge or registry is asked.** Steps driven by outside events have no paths and are due by interval only. The paths are fixed here; the script carries the same list (its `steps`), and the repo's tests hold the two together.
+**The schedule at `HEAD`** must match the run's active profile and base. Working-tree changes can drop a step or lengthen its interval. `status` identifies additions as uncommitted. A step is due on its first run in the clone, after its interval or after a relevant path changes since its reference run. The script reads the local and last-fetched origin base, using paths from the repository root. Steps without paths use only the interval.
 
-| Step                       | Relevant paths                                                                                                             |
-| :------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
-| `merge-deps`               | none — bot requests are outside events; by interval only                                                                   |
-| `update-deps`              | none — registry releases are outside events; by interval only                                                              |
-| `tituskirch-skills-setup`  | `.tituskirch-skills.json`                                                                                                  |
-| `sync-manifest-links`      | `.tituskirch-skills.json` and the manifest patterns below                                                                  |
-| `write-agent-instructions` | `AGENTS.md` `CLAUDE.md` `GEMINI.md` `.cursorrules` `.cursor/rules` `.github/copilot-instructions.md` `package.json`        |
-| `write-contributing`       | `CONTRIBUTING.md` `.tituskirch-skills.json` `package.json` `commitlint.config.*` `.commitlintrc*` `.github/ISSUE_TEMPLATE` |
-| `compact-readme`           | `README.md`                                                                                                                |
-| `write-docs`               | `docs`                                                                                                                     |
+| Step                       | Relevant paths                                                                                                                                                                |
+| :------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `merge-deps`               | none — bot requests are outside events; by interval only                                                                                                                      |
+| `update-deps`              | none — registry releases are outside events; by interval only                                                                                                                 |
+| `tituskirch-skills-setup`  | `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml`                                                                                                  |
+| `sync-manifest-links`      | `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml` and the manifest patterns below                                                                  |
+| `write-agent-instructions` | `AGENTS.md` `CLAUDE.md` `GEMINI.md` `.cursorrules` `.cursor/rules` `.github/copilot-instructions.md` `package.json`                                                           |
+| `write-contributing`       | `CONTRIBUTING.md` `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml` `package.json` `commitlint.config.*` `.commitlintrc*` `.github/ISSUE_TEMPLATE` |
+| `compact-readme`           | `README.md`                                                                                                                                                                   |
+| `write-docs`               | `docs`                                                                                                                                                                        |
 
 Manifest patterns at the repository root or below it:
 
@@ -199,7 +201,7 @@ Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run ta
 | `escalate`, steps 1 and 2 | the first worker, and the second where the first hands on — [escalation](#escalation)                                                     |
 | `escalate`, steps 3–8     | this session — the plan and the report say the entry **has no effect** there, because only steps whose risky decisions are rules escalate |
 
-**The launcher, the launch table and the checks are the work loops'.** A worker is `client:model@effort`, started from the launch table and checked as **Launching a worker** in `implement-issue`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `implement-issue` is not installed there is no table to start from, and every step whose entry starts a worker is **skipped — worker unavailable**. An `escalate` entry on steps 3–8 starts none, so nothing about a launcher can skip its step.
+Start and check `client:model@effort` workers using **Launching a worker** in **Optional** `implement-issue`'s REFERENCE. If unavailable, mark worker-backed steps **skipped — worker unavailable**. An `escalate` entry on steps 3–8 runs its step without a worker.
 
 ### Before the plan is confirmed
 
@@ -294,7 +296,7 @@ the held major below.
 
 ## Config
 
-`.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill owns one section, `maintainRepo`, and reads six root keys, each a fact about the repo or the run; every step's skill reads its own section itself. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
+This skill owns `maintainRepo` and reads six root keys from the [resolved config](#reading-the-config). Each step reads its own settings.
 
 | Key                     | Effect                                                                                                                            |
 | :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
@@ -326,29 +328,32 @@ This skill keeps **no cache**. The ordinary pass keeps no state between runs: wh
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
+The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
+The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
 
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
+For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
+Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
+# Use the directory the skill was loaded from.
 skill=/absolute/path/to/this/skill
 
-# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+# Resolve all keys as JSON.
 resolved=$(sh "$skill/templates/resolve-config.sh") || exit
 [ -n "$resolved" ] || resolved='{}'
 
-# One key with its documented default, and whether a human is there: true or false.
+# One key and the attendance setting.
 value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
-- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
-- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
-- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
-- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
+- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
+- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
+- **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 

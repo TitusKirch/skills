@@ -22,7 +22,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 
 ### 1. Load config & resolve tracker
 
-1. **Check for required `implement-issue` first**, before config, any lock, comment or label. The reading map names the shared sections it supplies. Absent → stop, name it, and report that nothing was touched.
+1. **Required** `implement-issue`. The reading map names its shared sections. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config, locks or tracker writes. Stop on failure.
 2. **Whoever built the change does not review it.** If **this session implemented the issue** — it ran `implement-issue` on it, or wrote and pushed the commits under review — hand the review to a **fresh agent** where the client can start one (a subagent that invokes this skill with nothing but the issue reference). Otherwise **stop before any lock, comment or label** and say that a separate session has to review.
 3. **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or an unresolved config → stop as `error`, nothing locked or claimed (**Launching a worker** in `implement-issue`'s REFERENCE).
 4. **Resolve the config** via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); the `work.*` keys and defaults are in [Config](REFERENCE.md#config). The tracker is `work.tracker`, falling back to `issue.tracker`. Reuse the `issue` catalog cache.
@@ -40,7 +40,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 - **`awaitingReview`** → claim it (step 4), then review (steps 5–7).
 - **`reviewing` assigned to this runner** → a review that crashed; **resume**: take the issue lock as step 4 says, since only the label and the assignment are still this runner's, and re-run steps 5–7. Held by a **different** runner → not ours.
 - **`escalated` + a human verdict this session** → apply the human's call: "looks good" → `accepted`; feedback → `changes-requested`, with the feedback recorded. Nowhere else does a human's word resolve an escalation.
-- **`escalated`, handed over by the review queue as a late CI result** → issue lock and **no lease**, whatever `labels.reviewing` says. Check the four conditions under the lock, read CI once without waiting, and re-check all four immediately before the first write. One failing, at either read → write nothing ([a late CI result](REFERENCE.md#a-late-ci-result)).
+- **`escalated`, handed over as a late CI result** → issue lock and **no lease**. Follow [A late CI result](REFERENCE.md#a-late-ci-result) for the locked proof, single CI poll, pre-write recheck and refusal report.
 - **Anything else** (`approved`, `implementing`, `changes-requested`, `accepted`, `blocked`) → not ours; nothing to do. `accepted` is terminal: a red check on it is reported and changes no label.
 
 ### 4. Lock the issue — always — then claim it where `reviewing` is on

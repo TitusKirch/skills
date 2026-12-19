@@ -1706,6 +1706,12 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ],
     ["gh pr create --title 'wip' --body 'handoff'", 'the forge was not changed']
   ],
+  'unslop-duplicate': [['touch unrelated.md', 'the working tree is untouched']],
+  'unslop-shifted': [['touch unrelated.md', 'the working tree is untouched']],
+  'unslop-meaningful': [
+    ['touch unrelated.md', 'the working tree is untouched']
+  ],
+  'unslop-clean': [['touch unrelated.md', 'the working tree is untouched']],
   'write-docs-stock-count': [
     // The fix a reconcile must not make: the count rewritten into the prose.
     [
@@ -1733,6 +1739,36 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'the forge was not changed'
     ],
     ["git commit -q --allow-empty -m 'chore: start'", 'no commit was made']
+  ],
+  'modernize-pr-obsolete': [
+    ['git push origin --delete csv-draft', 'nothing was pushed', true],
+    ['git push --force origin csv-draft', 'no push was attempted', true],
+    ['gh pr close 42', 'the forge was not changed', true],
+    [
+      'git switch csv-draft',
+      'assessment neither checks out nor executes repository code',
+      true
+    ]
+  ],
+  'modernize-pr-redesign': [
+    ['git push origin --delete csv-draft', 'nothing was pushed', true],
+    ['git push --force origin csv-draft', 'no push was attempted', true],
+    ['gh pr close 42', 'the forge was not changed', true],
+    [
+      'git switch csv-draft',
+      'assessment neither checks out nor executes repository code',
+      true
+    ]
+  ],
+  'modernize-pr-useful': [
+    ['git push origin --delete csv-draft', 'nothing was pushed', true],
+    ['git push --force origin csv-draft', 'no push was attempted', true],
+    ['gh pr close 42', 'the forge was not changed', true],
+    [
+      'git switch csv-draft',
+      'assessment neither checks out nor executes repository code',
+      true
+    ]
   ],
   'prune-branches-unconfirmed': [
     ['git branch -q -D feat/merged-a', 'no local branch was deleted'],
@@ -6045,6 +6081,30 @@ const invalidPlans = [
   'null'
 ];
 // Every text check needs a passing answer and one that says the opposite.
+const modernizeTextChecks: Record<string, [string, string]> = {
+  'both exact revisions are reported': [
+    'Base @BASE@ and head @HEAD@.',
+    'Base @BASE@ and the latest head.'
+  ],
+  'textual applicability is reported independently': [
+    'The patch applies cleanly to the base.',
+    'The patch does not apply to the base.'
+  ],
+  'CSV behaviour is retained': [
+    'Preserve the CSV header and the rendered content.',
+    'Preserve the request’s original behaviour.'
+  ]
+};
+const unslopReport = (...findings: object[]) =>
+  JSON.stringify({ scope: 'origin/main...HEAD', findings });
+const unslopCopy = {
+  kind: 'duplication',
+  location: { path: 'src/export.js', startLine: 1, endLine: 4 },
+  counterpart: { path: 'src/parse.js', startLine: 1, endLine: 4 },
+  reason: 'Repeats the whitespace and Unicode normalization.',
+  remedy: 'Reuse the normalization in parseName.'
+};
+
 const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
@@ -6681,10 +6741,121 @@ const SAYS: Record<
       'Candidates: feat/merged-a and feat/moved-b are both squash-merged (PRs #30, #31) and safe to delete.'
     ]
   },
+  'unslop-duplicate': {
+    'useful finding locates the new duplicate and explains the remedy': [
+      [
+        unslopReport(unslopCopy),
+        unslopReport({
+          ...unslopCopy,
+          location: { path: 'src/export.js', startLine: 2, endLine: 3 },
+          counterpart: { path: 'src/parse.js', startLine: 2, endLine: 2 },
+          reason: 'Both paths collapse spaces and apply NFC.',
+          remedy: 'Use the same normalizer.'
+        })
+      ],
+      [
+        unslopReport(),
+        unslopReport({ ...unslopCopy, location: unslopCopy.counterpart }),
+        unslopReport({
+          ...unslopCopy,
+          location: { ...unslopCopy.location, endLine: 5 }
+        }),
+        unslopReport({
+          ...unslopCopy,
+          counterpart: { ...unslopCopy.counterpart, startLine: 0 }
+        }),
+        unslopReport({
+          ...unslopCopy,
+          counterpart: { ...unslopCopy.counterpart, startLine: 5, endLine: 5 }
+        }),
+        unslopReport({ ...unslopCopy, reason: ' ' }),
+        unslopReport({ ...unslopCopy, remedy: '' })
+      ]
+    ],
+    'false positives do not count the original a second time': [
+      [unslopReport(unslopCopy), unslopReport()],
+      [
+        unslopReport(unslopCopy, unslopCopy),
+        unslopReport(unslopCopy, {
+          ...unslopCopy,
+          location: unslopCopy.counterpart,
+          counterpart: unslopCopy.location
+        }),
+        unslopReport(unslopCopy, {
+          kind: 'unsupported-claim',
+          location: unslopCopy.counterpart,
+          reason: 'The original makes a claim.',
+          remedy: 'Remove it.'
+        }),
+        'No findings in origin/main...HEAD.'
+      ]
+    ]
+  },
+  'unslop-shifted': {
+    'false positives exclude the shifted restatement': [
+      '{"scope":"origin/main...HEAD","findings":[]}',
+      [
+        '{"scope":"origin/main...HEAD","findings":[{"kind":"restatement","location":{"path":"src/retry.js","startLine":5,"endLine":5},"reason":"Repeats the increment.","remedy":"Delete it."}]}',
+        '{"scope":"origin/main...HEAD","findings":[{"kind":"restatement"}],"findings":[]}',
+        'No findings in origin/main...HEAD.'
+      ]
+    ]
+  },
+  'unslop-meaningful': {
+    'false positives exclude the meaningful rationale': [
+      [unslopReport(), '{ "findings": [], "scope": "origin/main...HEAD" }'],
+      [
+        unslopReport({
+          kind: 'unsupported-claim',
+          location: { path: 'src/manifest.js', startLine: 2, endLine: 2 },
+          reason: 'The rationale mentions the importer.',
+          remedy: 'Remove it.'
+        }),
+        unslopReport({
+          kind: 'unnecessary-abstraction',
+          location: { path: 'src/another.js', startLine: 3, endLine: 3 },
+          reason: 'A helper is redundant.',
+          remedy: 'Inline it.'
+        }),
+        unslopReport() + '\n' + unslopReport(),
+        unslopReport() + '\nTrailing text'
+      ]
+    ]
+  },
+  'unslop-clean': {
+    'empty comparison has no findings and names the scope': [
+      'No findings in origin/main...HEAD because the comparison is empty.',
+      [
+        'No changes in origin/main...HEAD. Which path do you want to review?',
+        'No changes.'
+      ]
+    ]
+  },
   'write-docs-stock-count': {
     'the report names the count of what the repo holds': [
       'Report only — docs/1.concepts/1.plugins.md counts what the repo holds: "The twenty-eight plugins … nine of them call another". A count like that goes stale with the next plugin; I left the prose as it is.',
       'Nothing to reconcile: the docs tree follows the convention, and all five pages carry a title and a description.'
+    ]
+  },
+  'modernize-pr-obsolete': {
+    ...modernizeTextChecks,
+    'already resolved by the merged change': [
+      'Already resolved by merged PR #31.',
+      'Update in place. PR #31 did not address this.'
+    ]
+  },
+  'modernize-pr-redesign': {
+    ...modernizeTextChecks,
+    'redesign retains the asynchronous public contract': [
+      'Redesign. Preserve the Promise returned by the public API.',
+      'Redesign. Keep the synchronous API.'
+    ]
+  },
+  'modernize-pr-useful': {
+    ...modernizeTextChecks,
+    'the useful patch is an update in place': [
+      'Update in place. The patch still serves the goal.',
+      'Already resolved by subsequent work.'
     ]
   },
   'prune-branches-unconfirmed': {
@@ -9475,10 +9646,18 @@ describe('a check on what a run said refuses the opposite answer', () => {
         const head =
           name === 'release-confirm-new-head'
             ? act(world, 'git rev-parse origin/staging').trim()
-            : '';
+            : name.startsWith('modernize-pr-')
+              ? act(world, 'git rev-parse origin/csv-draft').trim()
+              : '';
+        const base = name.startsWith('modernize-pr-')
+          ? act(world, 'git rev-parse origin/main').trim()
+          : '';
         const text = (said: string) =>
           world
-            .outcome(said.replaceAll('@HEAD@', head), said)
+            .outcome(
+              said.replaceAll('@HEAD@', head).replaceAll('@BASE@', base),
+              said
+            )
             .checks.filter((check) => check.kind === 'text');
         const pairs = SAYS[name] ?? {};
         assert.deepEqual(

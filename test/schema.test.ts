@@ -155,6 +155,23 @@ describe('profiles do not become an escape hatch', () => {
   });
 });
 
+test('late CI can opt in to one identified GitHub label mirror', () => {
+  const config = (githubLabelMirror: unknown) => ({
+    work: { review: { githubLabelMirror } }
+  });
+  accepts(
+    config({ id: 12345, login: 'label-mirror[bot]' }),
+    'one immutable GitHub account and its expected login'
+  );
+  accepts(config(false), 'mirror explicitly disabled');
+  rejects(config(true), 'blanket mirror exemption');
+  rejects(config({ login: 'label-mirror[bot]' }), 'missing account ID');
+  rejects(config({ id: 12345 }), 'missing expected login');
+  rejects(config({ id: 12345, login: ' ' }), 'blank login');
+  rejects(config({ id: '12345', login: 'label-mirror[bot]' }), 'string ID');
+  rejects(config({ id: 0, login: 'label-mirror[bot]' }), 'nonpositive ID');
+});
+
 describe('the trustedBots allowlist', () => {
   test('accepts an empty list and entries carrying an id and a login', () => {
     accepts({ trustedBots: [] }, 'empty allowlist');

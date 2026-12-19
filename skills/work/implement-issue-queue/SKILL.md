@@ -29,7 +29,7 @@ Drain approved and changes-requested issues through fresh `implement-issue` work
 
 ### 1. Load config & lock
 
-- **`implement-issue` is required, and checked first** — before resolving anything or taking the lock. Absent: stop, name it, and report that no issue was touched, having leased nothing and held nothing.
+- **Required** `implement-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
 - Resolve the config with this skill's own [`templates/resolve-config.sh`](templates/resolve-config.sh) and read it by the rules `implement-issue`'s REFERENCE states under **Reading the config**; the tracker is `work.tracker`, falling back to `issue.tracker`. Where that tracker is a forge (`github`, `gitlab`), the **host** it talks to is resolved per repo rather than assumed — **The forge and its host** there.
 - **Under `tracker: local`, check the shared branch next, in a preview too**: `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → stop and report the settings it names, nothing locked or written (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
 - **An undecided feature gets one line, nothing more.** Where `work.parallel` is **unset** in the resolved config, print one line per run: _"`work.parallel` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report.
@@ -74,7 +74,7 @@ For each issue, up to `work.cap`, start a **fresh worker** that runs `implement-
 
 **Pick each issue's worker right before starting it.** With an `agents.implement-issue` entry, give the approved text, its read checked, to `sh "$skill/templates/work-loop.sh" worker` on stdin: `run` by default, `hard` where it carries one agent-decided `Implement: hard` entry. Asking for a `hard` none configures, or carrying the entry twice, **holds** the issue — nothing written, out of this run's queue, named in the report; nothing falls back to `run`. **Which worker an issue gets** in `implement-issue`'s REFERENCE.
 
-**A worker's model and reasoning effort are the operator's or the caller's, never this skill's choice.** With an `agents.implement-issue` entry the drain passes the model and effort it names, built from the launch table; without one, under `builtin`, the host's fresh-worker spawn owns them. Implementing wants effort **higher than reviewing does**. **Worker effort** and **Launching a worker** in `implement-issue`'s REFERENCE.
+Use the configured model and effort, or the host's defaults under `builtin`. See **Worker effort** and **Launching a worker** in `implement-issue`'s REFERENCE. Record every dispatch, failed starts included, by **Worker usage records** there.
 
 **Confirm the worker's unit result against the tracker**, including `approved` or `changesRequested` without a `head` for `brief changed`. Under `hc`, use `worker-result` as **Launching a worker** in `implement-issue`'s REFERENCE specifies. Reconcile indeterminate results in step 2. Never relaunch on that alone. A witnessed exit with no result allows reaping by worker run id and reconciling a verified claim without waiting. `gateUnavailable` and `error` stop the drain even without tracker confirmation. The worker checks the drain's profile before claiming.
 

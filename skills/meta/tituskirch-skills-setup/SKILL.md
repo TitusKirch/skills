@@ -2,7 +2,7 @@
 name: tituskirch-skills-setup
 metadata:
   summary: Sets up the TitusKirch skills, reconciles shared config, and guides upgrades and recovery.
-description: Sets up TitusKirch skills and creates, reconciles, or drift-checks the shared repo config .tituskirch-skills.json. Guides onboarding, migrations, updates, and recovery from missing prerequisites or a partial upgrade, including without a shared core. Shows proposed changes before asking for confirmation. Use for configuring the skills, setting up the config, onboarding a repo, checking config, finding what's new, keeping config in sync, or requests like "skills config einrichten" or "config reparieren". Also checks for drift after a skill, scope, branch, template, or label changes.
+description: Sets up TitusKirch skills and creates, reconciles or checks shared config in .tituskirch-skills.json, .tituskirch-skills.yaml or .tituskirch-skills.yml. Guides onboarding, migration, updates and recovery from partial upgrades, including without a shared core. Previews and confirms config edits and preserves the existing format and comments. Use for onboarding a repo, checking or fixing config, finding what's new, or requests like "skills config einrichten" or "config reparieren". Also checks for drift after a skill, scope, branch, template or label changes.
 allowed-tools:
   - Read
   - Write
@@ -22,7 +22,8 @@ allowed-tools:
 
 # tituskirch-skills-setup
 
-Own interactive onboarding, configuration, migration, update guidance and diagnosis. The optional committed `.tituskirch-skills.json` shares project settings. Other skills resolve them directly. This skill can run on its own with its bundled resolver.
+The optional committed config shares project settings. Use the bundled resolver with [one JSON or YAML file per layer](REFERENCE.md#layers--committed-global-repo-local).
+Run the [config preflight](REFERENCE.md#reading-the-config) before resolving or writing config. On failure, use [Recovery](#recovery).
 
 ## Jobs
 
@@ -52,7 +53,7 @@ Resolution is **config → native → built-in default**. Omit defaults from pro
 
 ## Recovery
 
-Start here before relying on the resolver or the core. Use installation facts supplied by the user or a verified read-only check, plus the repo and config facts the selected job already reads. If the suite provides read-only installation or local discovery checks, use their documented interface and explain their findings. Otherwise say what cannot be checked, including installed versions, the selected core, or compatibility. A missing check provides no evidence of a complete install.
+Start here even if preflight or config resolution fails. Use installation facts supplied by the user or a verified read-only check, plus the repo and config facts the selected job already reads. If the suite provides read-only installation or local discovery checks, use their documented interface and explain their findings. Otherwise say what cannot be checked, including installed versions, the selected core, or compatibility. A missing check provides no evidence of a complete install.
 
 If a shared variant reports a missing, ambiguous or incompatible core, relay the unmet capability or binding and scope without private values. Explain how to repair the matching installation in that scope or return to the standalone version of the affected skill. Install the entire standalone setup folder, with its templates, if setup itself is absent. If the bundled resolver stops, report its reason and use the read-only reconcile or check instructions to locate drift where possible, including renamed keys on exit 14. Explain any missing prerequisite, such as `jq` for config reads. Do not substitute defaults for failed resolution, assert compatibility without evidence, or install, link, repair or remove anything.
 
@@ -77,13 +78,13 @@ For an obsolete copy still present, inspect its installer, folder or link target
 ## Confirm and apply
 
 1. Show the plan and diff before any change, including the target, scope and consequence. Distinguish committed project config, clone-local config, global defaults and user-wide installation. Label private findings by file, profile or key without exposing values. Preview ignore rules or untracking private config as separate changes.
-2. Validate proposed config against the schema and layer permissions before writing. Require confirmation for each applicable change and follow the existing unattended rules. Dry-run and check stop at the report. Explain each optional external skill recommendation. Write a config key naming one only after an explicit answer in the confirmed plan. Installation takes separate explicit consent and is done outside this skill.
+2. Validate proposed config against the schema and layer permissions, preserving its format and comments. Require confirmation for each applicable change and follow the existing unattended rules. Dry-run and check stop at the report. Explain each optional external skill recommendation. Write a config key naming one only after an explicit answer in the confirmed plan. Installation takes separate explicit consent and is done outside this skill.
 3. Re-read affected config, layer state and installation facts before applying. If any relevant state changed, discard the affected preview and get fresh confirmation. Keep the revision checks on returned decision records.
 4. A failed prerequisite, invalid config, conflicting migration or declined confirmation stops the affected change. On a later failure, stop dependent operations and report what succeeded, failed or remains pending, with a safe next step. Read actual state again before retrying. Keep earlier confirmed changes in place and leave any installer recovery to its own procedure.
 
 Only confirmed config changes and separately confirmed private-file housekeeping are in scope. Repo-local config must be ignored and untracked before writing. Leave opt-outs, deferred choices and the scaffold record intact unless the user explicitly changes a setting this skill owns. Keep private values out of committed config and reports. The preview itself records nothing.
 
-After writing project changes, use `atomic-commit` or the repo's Conventional Commits style if it is absent. Under `maintain-repo`, report the change and let the caller check and commit it.
+After writing project changes, use **Optional** `atomic-commit` or commit in the repo's style if unavailable. Under `maintain-repo`, report the change and let the caller check and commit it.
 
 <skills-plan>
 
@@ -102,3 +103,5 @@ findings report — is read **once, in a terminal**, so **every part of it rende
   a pull request or a docs page renders in a browser and is fine there.
 
 </skills-plan>
+
+Open [REFERENCE.md](REFERENCE.md) when routing into setup, checking an existing file or deciding which layer to write.

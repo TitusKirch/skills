@@ -40,35 +40,27 @@ tracker=$(printf '%s' "$resolved" | jq -er '.work.tracker? // .issue.tracker') |
 
 ### Posting approval
 
-**The approval is the committed key, not the file on disk.** The resolver reads the working tree, and a working-tree edit is nobody's commitment: an unstaged `"comment": true` would read exactly like a committed one. So `$post` comes from the config **as committed at `HEAD`**, resolved by the same resolver under the same profile — the profile the resolver actually selects for each, compared, since a default profile the committed file does not define falls back to its base — and it has to name the **same target** the run is about to post to — tracker, host, Linear workspace, team and repo label, the local store's directory. `--repo` gives the committed copy the clone's private layers, so a profile the repo-local or global file selects applies to it as well. The working tree's resolved config can only take the approval away: an uncommitted opt-out, or an uncommitted change of target, leaves `false`.
+**The approval is the committed key, not the file on disk.** The resolver reads the working tree, and a working-tree edit is nobody's commitment: an unstaged `"comment": true` would read exactly like a committed one. So `$post` comes from the config **as committed at `HEAD`**, resolved by the same resolver under the same profile — the profile the resolver actually selects for each, compared, since a default profile the committed file does not define falls back to its base — and it has to name the **same target** the run is about to post to — tracker, host, Linear workspace, team and repo label, the local store's directory. `--revision HEAD` gives the committed config the clone's private layers, so a profile the repo-local or global file selects applies to it as well. The working tree's resolved config can only take the approval away: an uncommitted opt-out, or an uncommitted change of target, leaves `false`.
 
 ```sh
 # post-approval:begin
 # Prints `true` only where the committed config at HEAD enables posting for the target this run
-# uses. $1 is this skill's directory, $2 the resolved working-tree config. Anything else — no
-# committed file, a profile it does not define, a different target — prints `false`.
+# uses. $1 is the skill directory, $2 the resolved working-tree config.
 post_approval() {
-  tmp=$(mktemp) || { echo false; return 0; }
   verdict=
-  top=$(git rev-parse --show-toplevel)
-  # A default profile the committed file lacks falls back to its base, so a selection that
-  # differs would compare the base's approval against the profile's target.
-  if git show HEAD:.tituskirch-skills.json > "$tmp" 2>/dev/null &&
-    committed=$(sh "$1/templates/resolve-config.sh" --repo "$top" "$tmp" 2>/dev/null) &&
-    [ -n "$committed" ] &&
-    selected=$(sh "$1/templates/resolve-config.sh" --explain --repo "$top" "$tmp" 2>/dev/null) &&
-    wanted=$(sh "$1/templates/resolve-config.sh" --explain 2>/dev/null) &&
-    [ "$(printf '%s' "$selected" | jq -c .profile)" = "$(printf '%s' "$wanted" | jq -c .profile)" ]; then
-    verdict=$(printf '%s' "$committed" | jq -r --argjson w "$2" '
+  resolver=$1/templates/resolve-config.sh
+  if evidence=$(sh "$resolver" --revision HEAD --with-provenance 2>/dev/null) &&
+    [ -n "$evidence" ] && wanted=$(sh "$resolver" --explain 2>/dev/null); then
+    verdict=$(printf '%s\n%s\n%s\n' "$evidence" "$wanted" "$2" | jq -rs '
       def posts: (.triageInbox // {}) | type == "object" and .comment == true;
       def target: (.work.tracker? // .issue.tracker? // null) as $t | {
         tracker: $t, host: (.forgeHost? // null),
         workspace: (if $t == "linear" then .work.linear.workspace? // .issue.linear.workspace? else null end),
         team: (.work.linear.team? // .issue.linear.team? // null), repo: (.work.labels.repo? // null),
         dir: (.work.local.dir? // .issue.local.dir? // null) };
-      if posts and ($w | posts) and target == ($w | target) then "true" else "false" end' 2>/dev/null)
+      .[0] as $at | .[1] as $now | .[2] as $w
+      | $at.config | $at.profile == $now.profile and posts and ($w | posts) and target == ($w | target)' 2>/dev/null)
   fi
-  rm -f "$tmp"
   [ "$verdict" = true ] && echo true || echo false
 }
 # post-approval:end
@@ -82,29 +74,32 @@ post_approval() {
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
+The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
+The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
 
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
+For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
+Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
+# Use the directory the skill was loaded from.
 skill=/absolute/path/to/this/skill
 
-# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+# Resolve all keys as JSON.
 resolved=$(sh "$skill/templates/resolve-config.sh") || exit
 [ -n "$resolved" ] || resolved='{}'
 
-# One key with its documented default, and whether a human is there: true or false.
+# One key and the attendance setting.
 value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
-- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
-- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
-- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
-- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
+- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
+- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
+- **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 

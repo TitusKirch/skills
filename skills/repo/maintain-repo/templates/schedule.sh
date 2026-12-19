@@ -69,13 +69,14 @@ manifest_present() (
   matches=$(git diff-tree --no-commit-id -r "$empty" HEAD -- "$@") || exit 2
   printf '%s\n' "$matches" | grep -q '^:000000 100'
 )
+CONFIG_PATHS=".tituskirch-skills.json .tituskirch-skills.yaml .tituskirch-skills.yml"
 paths_of() {
   case $1 in
   merge-deps | update-deps) echo "" ;;
-  tituskirch-skills-setup) echo ".tituskirch-skills.json" ;;
-  sync-manifest-links) echo ".tituskirch-skills.json $MANIFESTS" ;;
+  tituskirch-skills-setup) echo "$CONFIG_PATHS" ;;
+  sync-manifest-links) echo "$CONFIG_PATHS $MANIFESTS" ;;
   write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md package.json" ;;
-  write-contributing) echo "CONTRIBUTING.md .tituskirch-skills.json package.json commitlint.config.* .commitlintrc* .github/ISSUE_TEMPLATE" ;;
+  write-contributing) echo "CONTRIBUTING.md $CONFIG_PATHS package.json commitlint.config.* .commitlintrc* .github/ISSUE_TEMPLATE" ;;
   compact-readme) echo "README.md" ;;
   write-docs) echo "docs" ;;
   *) return 1 ;;
@@ -88,7 +89,7 @@ paths_of() {
 default_days() { case $1 in merge-deps | update-deps) echo 7 ;; *) echo 30 ;; esac; }
 signal_of() {
   case $1 in
-  tituskirch-skills-setup) echo ".tituskirch-skills.json" ;;
+  tituskirch-skills-setup) echo "$CONFIG_PATHS" ;;
   write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md" ;;
   write-contributing) echo "CONTRIBUTING.md" ;;
   compact-readme) echo "README.md" ;;
@@ -311,17 +312,13 @@ now=$(date +%s)
 # The config as committed at HEAD, `{}` where there is none. A default profile HEAD does not
 # define falls back to its base config, so another selection than this run's commits nothing.
 committed='{}'
-if git cat-file -e HEAD:.tituskirch-skills.json 2>/dev/null; then
-  top=$(git rev-parse --show-toplevel) && tmp=$(mktemp) || unknown "the committed config could not be read"
-  git show HEAD:.tituskirch-skills.json >"$tmp" &&
-    committed=$(sh "$here/resolve-config.sh" --repo "$top" "$tmp") &&
-    theirs=$(sh "$here/resolve-config.sh" --explain --repo "$top" "$tmp") &&
-    ours=$(sh "$here/resolve-config.sh" --explain) &&
-    same=$(printf '%s %s' "$theirs" "$ours" | jq -s '.[0].profile == .[1].profile')
-  got=$?
-  rm -f "$tmp"
-  [ "$got" -eq 0 ] || unknown "the committed config could not be resolved"
-  [ "$same" = true ] || committed='{}'
+evidence=$(sh "$here/resolve-config.sh" --revision HEAD --with-provenance) ||
+  unknown "the committed config could not be resolved"
+if [ -n "$evidence" ]; then
+  ours=$(sh "$here/resolve-config.sh" --explain) &&
+    committed=$(printf '%s\n%s\n' "$evidence" "$ours" | jq -cs '
+      if .[0].profile == .[1].profile then .[0].config else {} end') ||
+    unknown "the committed config could not be resolved"
 fi
 # The steps HEAD schedules on this base, held against the schema like this run's.
 draft=$schedule
@@ -390,7 +387,9 @@ EOT
       # Pathspecs from the worktree root, wherever inside the repo the caller stands.
       set --
       case $s in
-      sync-manifest-links) set -- ':(top).tituskirch-skills.json' $(manifest_pathspecs) ;;
+      sync-manifest-links)
+        for p in $CONFIG_PATHS; do set -- "$@" ":(top,literal)$p"; done
+        set -- "$@" $(manifest_pathspecs) ;;
       *) for p in $paths; do set -- "$@" ":(top)$p"; done ;;
       esac
       seen= gone=
