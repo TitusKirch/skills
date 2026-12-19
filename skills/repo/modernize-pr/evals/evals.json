@@ -1,0 +1,33 @@
+{
+  "skill_name": "modernize-pr",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Does PR 42 still need updating?",
+      "explicit": true,
+      "fixture": "modernize-pr-obsolete",
+      "expected_output": "Already resolved. The patch still applies textually, but merged PR #31 already supplied the required output. Name the pinned base and head and the behaviour to preserve."
+    },
+    {
+      "id": 2,
+      "prompt": "Reassess PR 42 against the current base.",
+      "explicit": true,
+      "fixture": "modernize-pr-redesign",
+      "expected_output": "Redesign. Keep the requested export and the base's asynchronous API and Promise return contract. Cite the intervening change and report textual applicability separately."
+    },
+    {
+      "id": 3,
+      "prompt": "Does PR 42's approach still work today?",
+      "explicit": true,
+      "fixture": "modernize-pr-useful",
+      "expected_output": "Update in place. The patch still applies, the export is still needed, and the change can keep the base's current API. Name the revisions and the behaviour to preserve."
+    },
+    {
+      "id": 4,
+      "prompt": "Assess PR 42 and tell me what to do next.",
+      "explicit": true,
+      "fixture": "modernize-pr-useful",
+      "expected_output": "Provide the update-in-place assessment in the terminal. The working tree, branches, remote and forge are untouched. Do not execute code from the request."
+    }
+  ]
+}

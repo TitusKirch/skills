@@ -29,6 +29,7 @@ import {
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { syncDependencies } from './skill-dependencies.ts';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1157,6 +1158,9 @@ export function main(argv: string[], root: string = ROOT): RunResult {
   if (syncSkillsSh(p, groups, check)) stale.push('skills.sh.json groupings');
   stale.push(...syncCategoryReadmes(p, groups, check));
   stale.push(...syncContracts(p, skills, check, documents));
+  stale.push(
+    ...syncDependencies(p, skills, check, (file) => documents.read(file))
+  );
   stale.push(...syncFeatures(p, check, documents));
 
   const sizes = syncSizes(p, skills, check);

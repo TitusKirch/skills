@@ -20,7 +20,7 @@ Independently review **one** pushed issue. The lifecycle label carries state acr
 
 ### 1. Load config & resolve tracker
 
-1. **Require `implement-issue` before config or any action.** If absent, report the missing skill and stop.
+1. **Required** `implement-issue`. The reading map names its shared sections. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config, locks or tracker writes. Stop on failure.
 2. **Keep the review independent.** If this session ran `implement-issue` on the issue or wrote and pushed the commits, hand only the issue reference to a fresh subagent invoking this skill. If the client cannot start one, stop before a lock or write and report that a separate session is required.
 3. **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or an unresolved config → stop as `error`, nothing locked or claimed (**Launching a worker** in `implement-issue`'s REFERENCE).
 4. **Resolve the config** via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); the `work.*` keys and defaults are in [Config](REFERENCE.md#config). The tracker is `work.tracker`, falling back to `issue.tracker`. Reuse the `issue` catalog cache.
