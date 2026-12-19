@@ -1,0 +1,8 @@
+skill	review-issue-queue
+core	resolve-config	1	standalone	templates/resolve-config.sh
+file	templates/check-dependencies.sh
+file	templates/opencode-agent.md
+file	templates/work-loop.sh
+file	templates/worklock.sh
+required	implement-issue
+required	review-issue

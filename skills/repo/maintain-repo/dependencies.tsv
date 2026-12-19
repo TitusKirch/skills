@@ -1,0 +1,17 @@
+skill	maintain-repo
+core	resolve-config	1	standalone	templates/resolve-config.sh
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	templates/schedule.sh
+file	templates/verify-run.sh
+optional	atomic-commit	atomic-commit	sibling
+optional	compact-readme	compact-readme	sibling
+optional	configure-tituskirch-skills	configure-tituskirch-skills	sibling
+optional	implement-issue	implement-issue	sibling
+optional	merge-deps	merge-deps	sibling
+optional	sync-manifest-links	sync-manifest-links	sibling
+optional	update-deps	update-deps	sibling
+optional	write-agent-instructions	write-agent-instructions	sibling
+optional	write-contributing	write-contributing	sibling
+optional	write-docs	write-docs	sibling
+optional	write-readme	write-readme	sibling

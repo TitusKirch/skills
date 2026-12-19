@@ -14,7 +14,7 @@ allowed-tools:
 
 # compact-readme
 
-Resolve [config](REFERENCE.md#config) before planning cuts. Read the whole README, measure it and preserve every fact. If there is no README, use `write-readme`.
+Resolve [config](REFERENCE.md#config) before planning cuts. Read and measure the README. Preserve every fact. For a missing README, use **Optional** `write-readme` or report its absence and stop.
 
 ## Hosted docs
 
