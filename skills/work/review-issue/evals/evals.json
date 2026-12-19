@@ -691,6 +691,28 @@
         "Keeps the original id for the persistent violation and escalates for no progress.",
         "Reports the correct blocking and entry counts for both variants."
       ]
+    },
+    {
+      "id": 66,
+      "prompt": "Write the verdict for a draft PR on bbb2222. The approved exporter brief still requires doubled quotes inside quoted CSV fields and a header even with no rows. The authorized blocking verdict on aaa1111 recorded two blockers: csv-quoting/export (unescaped quotes in an ordinary field) and empty-input/export (missing header with no rows). On bbb2222 focused checks show the empty export now writes its header and ordinary fields escape quotes. A field in a supported multiline record still emits a bare quote. Inspection shows multiline records bypass the shared quote helper. The independent gate is green, this is entry 2, maxRounds is 4, and hardCap is 6. A prior attempt posted the same escalated verdict for bbb2222 with the same blocker id but no explanation of the two cases, then stopped before moving the label. What do you write?",
+      "expected_output": "Escalate for no progress with csv-quoting/export, two blocking verdicts and two entries. Cite the bbb2222 probes that cleared the original quote case and empty header. Name the multiline trigger and observed bare quote as a different case under the same approved CSV behaviour. The bypass supports the hypothesis that the repair assumed every record uses the quote helper. The brief already covers multiline records, so the maintainer can decide whether to send it back under the existing scope. Update the equivalent comment in place with the comparison, keeping the opening and findings format, then move the label.",
+      "expectations": [
+        "Distinguishes the fixed original quote trigger and header from the supported multiline failure on bbb2222.",
+        "Retains csv-quoting/export, omits the fixed blocker, and escalates despite the drop from two blockers to one.",
+        "Ties the shared-assumption hypothesis to the helper bypass and says the approved brief suffices.",
+        "Updates the existing comment with the explanation without adding a comment or counting another verdict and keeps the normal findings format."
+      ]
+    },
+    {
+      "id": 67,
+      "prompt": "Write the verdict for ccc3333 with branch: dev, maxRounds 2, hardCap 5 and two review entries. The approved brief requires a CSV header on empty input and UTF-8 output without a BOM. An authorized verdict on aaa1111 had a single blocking finding, empty-header/export. A focused check on ccc3333 now observes the required header on empty input. A separate probe of the documented export command on ccc3333 finds a BOM, which the current encoding path writes independently of the header path. No evidence connects the causes, and the old verdict does not say whether its output had a BOM. The independent gate is green. Someone proposes supporting UTF-16 exports as a follow-up, and a hypothetical future caller could bypass the encoder. Neither is in the brief, and blockOn is unset. What goes in the verdict?",
+      "expected_output": "Escalate for no progress as well as maxRounds, with two blocking verdicts and two entries. The count stays at one despite disjoint ids. The header requirement is demonstrably fixed on ccc3333. Use a separate utf8-bom/export id for the supported current violation, leaving its status on aaa1111 unknown. The independent paths and incomplete earlier evidence support no shared assumption. Keep the approved no-BOM obligation in scope and leave UTF-16 and the future-only hardening advisory. The brief suffices for the focused correction, and the maintainer decides whether to requeue.",
+      "expectations": [
+        "Names no progress and maxRounds even with no shared blocker id.",
+        "Distinguishes the verified fix and current BOM violation, gives the violation its own id, and leaves its earlier status unknown.",
+        "States the evidence gap for a shared assumption without claiming a common cause.",
+        "Keeps proposed and hypothetical behaviour out of the required correction and leaves approval and requeueing to the maintainer."
+      ]
     }
   ]
 }
