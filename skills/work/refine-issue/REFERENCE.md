@@ -186,7 +186,7 @@ sh "$skill/templates/work-loop.sh" candidates <github|gitlab>
 
 Check conventions, precedents, ADRs and prior issues for answers. Humans own durable architecture, scope, cost and risk trade-offs, unlanded or unfiled dependencies, and unverifiable success criteria. Implementers own naming, layout, helpers and test shape.
 
-Report stale readiness text that contradicts the current state so the human can reconcile it.
+Report readiness text that contradicts the current state.
 
 ### Frame the intended outcome
 
@@ -196,7 +196,7 @@ When parser or evaluator interpretation changes, bound support by authorized req
 
 State what each conclusion requires. Missing or unmatched required evidence leaves the result unknown. Preserve documented failure, fallback and precedence. Give a realistic positive case and close counterexample with outcomes. For example, a successful current workflow and matching required jobs support success in either order. Missing jobs or jobs from another run leave success unknown.
 
-Recap gaps in the report only. Reuse complete requirements. Record material settled gaps in `Decided`. Route product choices via the interview or `Open questions`. Keep stable IDs and original authority. Apply revision, lock and pending-write rules. Consensus workers frame independently in step 5 and follow agreement and dispute rules. No extra questions or confirmation.
+Recap the outcome only in the report. Omit it for complete briefs. Reuse complete requirements. Record material settled gaps in `Decided`. Route product choices via the interview or `Open questions`. Keep stable IDs and original authority. Apply revision, lock and pending-write rules. In consensus step 5, frame independently and follow agreement and dispute rules. No extra questions or confirmation.
 
 ### The four standard questions
 
