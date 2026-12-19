@@ -2,7 +2,7 @@
 name: prune-branches
 metadata:
   summary: Reports stale branches and worktrees with merge evidence, then cleans up confirmed entries.
-description: Reports stale branches by reason — merged (including squash and rebase), upstream gone, closed without merge, or stale by age — then deletes only the entries a human confirms. Local and remote entries are listed separately. Merged and upstream-gone branches form the default selection. Shows why branches are protected and offers a separate confirmation for stale, merged linked worktrees. Uses GitHub via gh or GitLab via glab on the repo's configured forge and resolved host. Invoke manually to list or clean up stale branches or worktrees, check whether branch work landed, or ask which branches are safe to delete.
+description: List or clean up stale branches and linked worktrees. Shows why branches are protected and groups local and remote entries by merge (including squash and rebase), upstream gone, closed without merge, or age. Defaults to merged and upstream-gone branches. Requires human confirmation and a separate opt-in for worktrees. Uses the configured GitHub (gh) or GitLab (glab) host. Invoke manually for "clean up the branches", "delete the merged branches", "Branches aufräumen", "alte Branches löschen", or to check which branch work landed and is safe to delete.
 allowed-tools:
   - Read
   - Grep

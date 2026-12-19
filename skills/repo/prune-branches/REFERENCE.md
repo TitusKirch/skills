@@ -349,14 +349,13 @@ List local request heads and other helper refs separately. A remote-tracking nam
 git branch --merged "refs/remotes/$remote/$base" --format='%(refname:short)'
 ```
 
-**Delete — local first, batch remote, then refresh.** Load the batch recipe once, then run the per-branch recipe for each confirmed name. Feed only the queued entries to the batch. Re-read protection and merge evidence before each action, including before a force retry and for each ref immediately before its batch. Stop writes if protection is unreadable.
+**Delete — local first, batch remote, then refresh.** Run the per-branch recipe for each confirmed name and batch only queued entries. Recheck protection and merge evidence before each action, force retry and batch entry. Stop writes if protection is unreadable.
 
 ```sh
 # remote-delete:begin
 # Arguments: unique, confirmed SHA:refs/heads/name pairs, in bounded chunks.
 remote_delete() (
   [ "$#" -gt 0 ] || exit 0
-  set -f
   if ! listed "$(git remote get-url --push --all "$remote")" ||
      ! listed "$(git remote get-url "$remote")" ||
      ! refs=$(git ls-remote --refs --heads "$remote"); then
@@ -364,8 +363,8 @@ remote_delete() (
     exit 0
   fi
   tip_of() { printf '%s\n' "$1" | awk -v ref="$2" '$2 == ref { print $1 }'; }
-  pending=
   for entry do
+    shift
     ref=${entry#*:}
     case "$ref" in
       refs/heads/*) ;;
@@ -373,19 +372,26 @@ remote_delete() (
     esac
     if git check-ref-format "$ref" && unoccupied "${ref#refs/heads/}" &&
        [ -n "${entry%%:*}" ] && [ "$(tip_of "$refs" "$ref")" = "${entry%%:*}" ]; then
-      pending="$pending $entry"
+      set -- "$@" "$entry"
     else
       printf '%s held\n' "$ref"
     fi
   done
-  [ -n "$pending" ] || exit 0
-  set --
-  for entry in $pending; do set -- "$@" "--force-with-lease=${entry#*:}:${entry%%:*}"; done
-  set -- "$@" -- "$remote"
-  for entry in $pending; do set -- "$@" ":${entry#*:}"; done
-  reply=$(git push --porcelain --no-atomic --no-follow-tags "$@") || :
+  [ "$#" -gt 0 ] || exit 0
+  push_batch() {
+    count=$#
+    for entry do set -- "$@" "--force-with-lease=${entry#*:}:${entry%%:*}"; done
+    set -- "$@" -- "$remote"
+    while [ "$count" -gt 0 ]; do
+      set -- "$@" ":${1#*:}"
+      shift
+      count=$((count - 1))
+    done
+    git push --porcelain --no-atomic --no-follow-tags "$@"
+  }
+  reply=$(push_batch "$@") || :
   after_read=
-  for entry in $pending; do
+  for entry do
     ref=${entry#*:}
     if printf '%s\n' "$reply" | awk -F '\t' -v ref=":$ref" '$1 == "-" && $2 == ref { found=1 } END { exit !found }'; then
       printf '%s deleted\n' "$ref"
@@ -416,20 +422,16 @@ For each name, run the following block after checking its current protection, ev
 
 ```sh
 # delete:begin
-# $remote and $base are restated in this call, never carried in from another block, and the
-# repository block above runs in it first.
+# Restate $remote and $base and run the repository block first.
 baseref="refs/remotes/$remote/$base"
-# Re-prove the base: an unresolvable $baseref only makes --is-ancestor error, which would
-# silently downgrade "contained" to the category's own licence instead of stopping.
+# Require a readable base before considering category licences.
 git rev-parse --verify --quiet "$baseref^{commit}" >/dev/null \
   || { echo "$baseref does not resolve — deleting nothing" >&2; exit 1; }
 listed "$(git remote get-url "$remote")" \
   || { echo "the forge evidence is not $remote's — deleting nothing" >&2; exit 1; }
 
-# Per name with a confirmed entry. $b is the SHORT name (feature/x), never the
-# qualified "$remote/$b". $ltip and $rtip are the full
-# tip SHAs the plan recorded for the local and for the remote entry, each EMPTY unless that
-# entry itself was confirmed. $category is the local entry's: 1, 2, 3 or 4.
+# $b is the short name (feature/x). $ltip and $rtip hold each side's recorded
+# full SHA only if confirmed. $category is the local entry's: 1, 2, 3 or 4.
 lstate=unconfirmed; rstate=unconfirmed; via=
 
 unoccupied() {
@@ -443,8 +445,7 @@ local_current() {
 
 # 1. Local half.
 if [ -n "$ltip" ]; then
-  # What may override a `git branch -d` refusal, printed beside the branch. It gates FORCING
-  # only; the confirmed entry is what licenses deleting.
+  # Print the force licence beside the confirmed branch.
   if git merge-base --is-ancestor "$ltip" "$baseref"; then
     licence="contained in $baseref"
   elif [ "$category" = 1 ]; then
@@ -458,7 +459,9 @@ if [ -n "$ltip" ]; then
     lstate=held; echo "held $b — missing licence, changed tip or worktree occupancy"
   elif refusal=$(LC_ALL=C git branch -d -- "$b" 2>&1); then
     lstate=deleted; via=-d
-  elif ! printf '%s\n' "$refusal" | grep -Fxiq -- "error: the branch '$b' is not fully merged" ||
+  elif ! printf '%s\n' "$refusal" | grep -Fxiq \
+       -e "error: the branch '$b' is not fully merged" \
+       -e "error: the branch '$b' is not fully merged." ||
        ! local_current; then
     lstate=held; printf '%s\n' "$refusal"
   else
@@ -470,8 +473,7 @@ if [ -n "$ltip" ]; then
   fi
 fi
 
-# 2. Remote half — skipped where a confirmed local half FAILED or was HELD. The tip is read from
-#    the remote itself: the tracking ref is as old as the last fetch.
+# 2. Remote half — the batch reads the tip from the remote.
 if [ -n "$rtip" ]; then
   case "$lstate" in
   failed | held) rstate=held; echo "$remote/$b held — the local half came back $lstate" ;;

@@ -163,8 +163,13 @@ function world() {
   return { root, source, clone, git: at(clone), at, write, branches };
 }
 
-const sh = (cwd: string, script: string, env: Record<string, string>) =>
-  spawnSync('sh', ['-c', script], {
+const sh = (
+  cwd: string,
+  script: string,
+  env: Record<string, string>,
+  shell = 'sh'
+) =>
+  spawnSync(shell, ['-c', script], {
     cwd,
     encoding: 'utf8',
     env: { ...process.env, remote: 'origin', base: 'dev', ...env }
@@ -343,7 +348,7 @@ ${cut('repository')}
 ${cut('delete')}
 ${cut('remote-delete')}
 if [ "$rstate" = queued ]; then
-  result=$(remote_delete "$rtip:refs/heads/$b")
+  result=$(remote_delete "\${rtip}:refs/heads/$b")
   rstate=$(printf '%s\\n' "$result" | cut -d ' ' -f 2)
 fi
 echo "state $lstate $rstate"`;
@@ -466,12 +471,19 @@ ${recipes}`,
     assert.equal(w.at(w.source)('rev-parse', 'feat'), later);
   });
 
-  it('one leased push deletes independent tips when a sibling tip moves', () => {
-    const w = split();
-    w.at(w.source)('branch', 'other', w.ltip);
-    const done = sh(
-      w.clone,
-      `git() {
+  for (const shell of ['sh', 'zsh']) {
+    const error = spawnSync(shell, ['-c', ':']).error;
+    const missing =
+      error !== undefined && 'code' in error && error.code === 'ENOENT';
+    it(
+      `one leased push under ${shell} deletes independent tips when a sibling tip moves`,
+      { skip: shell === 'zsh' && missing },
+      () => {
+        const w = split();
+        w.at(w.source)('branch', 'other', w.ltip);
+        const done = sh(
+          w.clone,
+          `git() {
   if [ "$1" = push ]; then
     echo push >> pushes
     command git -C "$repo" update-ref refs/heads/feat "$ltip" "$rtip" || return
@@ -482,16 +494,19 @@ gh() { printf '%s\\n' "$repo"; }
 ${cut('repository')}
 unoccupied() { return 0; }
 ${cut('remote-delete')}
-remote_delete "$rtip:refs/heads/feat" "$ltip:refs/heads/other"`,
-      { forge: 'github', repo: w.source, ltip: w.ltip, rtip: w.rtip }
+remote_delete "\${rtip}:refs/heads/feat" "\${ltip}:refs/heads/other"`,
+          { forge: 'github', repo: w.source, ltip: w.ltip, rtip: w.rtip },
+          shell
+        );
+        assert.equal(done.status, 0, done.stderr);
+        assert.match(done.stdout, /^refs\/heads\/feat held$/m, done.stderr);
+        assert.match(done.stdout, /^refs\/heads\/other deleted$/m, done.stderr);
+        assert.equal(readFileSync(join(w.clone, 'pushes'), 'utf8'), 'push\n');
+        assert.deepEqual(w.branches(w.source), ['dev', 'feat']);
+        assert.equal(w.at(w.source)('rev-parse', 'feat'), w.ltip);
+      }
     );
-    assert.equal(done.status, 0, done.stderr);
-    assert.match(done.stdout, /refs\/heads\/feat held/);
-    assert.match(done.stdout, /refs\/heads\/other deleted/);
-    assert.equal(readFileSync(join(w.clone, 'pushes'), 'utf8'), 'push\n');
-    assert.deepEqual(w.branches(w.source), ['dev', 'feat']);
-    assert.equal(w.at(w.source)('rev-parse', 'feat'), w.ltip);
-  });
+  }
 
   it('only a licensed force-permission hold lets a proven remote deletion proceed', () => {
     for (const [force_permission, remote_merge_proven] of [
@@ -533,6 +548,42 @@ remote_delete "$rtip:refs/heads/feat" "$ltip:refs/heads/other"`,
     assert.equal(state(held), 'held unconfirmed', held.stderr);
     const done = prune(w.clone, w.source, { ltip: w.rtip, category: '4' });
     assert.equal(state(done), 'deleted unconfirmed', done.stderr);
+  });
+
+  it('forces a licensed deletion after either Git wording of the merge refusal', () => {
+    for (const [message, expected] of [
+      ["error: the branch 'feat' is not fully merged.", 'deleted deleted'],
+      ["error: the branch 'feat' is not fully merged", 'deleted deleted'],
+      ["error: cannot lock ref 'refs/heads/feat'", 'held held']
+    ] as const) {
+      const w = split();
+      w.git('branch', '--no-track', '-f', 'feat', w.rtip);
+      const done = sh(
+        w.clone,
+        `git() {
+  if [ "$1" = branch ] && [ "$2" = -d ]; then
+    printf '%s\\n' "$message" >&2
+    return 1
+  fi
+  command git "$@"
+}
+${recipes}`,
+        {
+          forge: 'github',
+          repo: w.source,
+          b: 'feat',
+          ltip: w.rtip,
+          rtip: w.rtip,
+          category: '1',
+          message
+        }
+      );
+      assert.equal(state(done), expected, done.stdout);
+      const branches =
+        expected === 'deleted deleted' ? ['dev'] : ['dev', 'feat'];
+      assert.deepEqual(w.branches(w.clone), branches);
+      assert.deepEqual(w.branches(w.source), branches);
+    }
   });
 
   it('forge evidence from another repository deletes nothing on either side', () => {
