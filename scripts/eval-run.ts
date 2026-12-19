@@ -2404,14 +2404,16 @@ function instructionEvidence(
         !file.metadata.includes(line) &&
         bodyOf(file).includes(line)
     );
-  const whole = files.filter((file) => {
+  const isWhole = (file: SkillFile) => {
     const body = bodyOf(file);
     return (
       file.main &&
-      body.trim() &&
+      !!body.trim() &&
       blocks.some((value) => value.includes(block(body)))
     );
-  });
+  };
+  let whole: SkillFile[] | undefined;
+  const completeFiles = () => (whole ??= files.filter(isWhole));
 
   const confirms = (file: SkillFile, mixed: boolean, partial: boolean) => {
     const specific = (value: string) =>
@@ -2422,7 +2424,8 @@ function instructionEvidence(
       );
     const body = bodyOf(file).trim();
     if (
-      (whole.includes(file) || output.includes(textOf(file))) &&
+      ((whole?.includes(file) ?? isWhole(file)) ||
+        output.includes(textOf(file))) &&
       !command.includes(body) &&
       (!mixed || specific(body))
     )
@@ -2443,7 +2446,7 @@ function instructionEvidence(
       const contents = blocks[at]!;
       const padding = view.slice(0, view.length - view.trimStart().length);
       const leadingLines = padding.split('\n').length - 1;
-      for (const file of whole) {
+      for (const file of completeFiles()) {
         const body = block(bodyOf(file));
         const bodyLines = body.split('\n').length - 2;
         let start = contents.indexOf(body);
@@ -2463,7 +2466,8 @@ function instructionEvidence(
   };
   // Short excerpts and lines behind unknown prefixes can rule out absence.
   const possible = (file: SkillFile) => {
-    if (whole.includes(file) || output.includes(textOf(file))) return true;
+    if (completeFiles().includes(file) || output.includes(textOf(file)))
+      return true;
     const remainder = unexplainedLines();
     const instruction = (line: string) =>
       /\p{L}/u.test(line) && !file.metadata.includes(line);
@@ -2477,14 +2481,22 @@ function instructionEvidence(
     );
   };
   const identified = () =>
-    whole.some((file) =>
+    completeFiles().some((file) =>
       blocks.some((value) => block(textOf(file)).endsWith(value))
     ) ||
     (visible.length &&
       files.some((file) =>
         visible.every((line) => file.metadata.includes(line))
       ));
-  return { whole, visible, confirms, possible, identified };
+  return {
+    get whole() {
+      return completeFiles();
+    },
+    visible,
+    confirms,
+    possible,
+    identified
+  };
 }
 
 function directLoad(
