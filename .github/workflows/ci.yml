@@ -43,8 +43,3 @@ jobs:
       # This repo's gate is `verify`, which chains `check`, `skills:check`,
       # `typecheck` and `test` — the body expands it recursively.
       gate-script: verify
-      install: |
-        set -eu
-        pnpm install --frozen-lockfile
-        scratch=$(mktemp -d /dev/shm/skills-ci.XXXXXXXX)
-        printf 'TMPDIR=%s\n' "$scratch" >> "$GITHUB_ENV"
