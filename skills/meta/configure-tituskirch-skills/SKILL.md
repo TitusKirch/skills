@@ -2,7 +2,7 @@
 name: configure-tituskirch-skills
 metadata:
   summary: Sets up and checks the shared TitusKirch skills config.
-description: Creates, reconciles and drift-checks the TitusKirch skills config in JSON or YAML. Proposes repo defaults and offers undecided opt-in features. Writes only after confirmation, preserving the existing format and comments. Also checks for drift after a skill, scope, branch or label is renamed or removed in the session. Use to configure, onboard, fix or check the skills, when the user names `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`, or for requests like "configure the skills", "set up the config", "what's new in the skills", "skills config einrichten" or "config reparieren".
+description: Sets up, reconciles, checks and explicitly converts the TitusKirch skills config between JSON and YAML. Offers opt-in features and writes only after confirmation. Use to configure, onboard, fix or check the skills, when the user names `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`, or for requests like "configure the skills", "set up the config", "what's new in the skills", "skills config einrichten" or "config reparieren".
 allowed-tools:
   - Read
   - Write
@@ -26,6 +26,8 @@ The optional repo config overrides project detection and defaults per setting. F
 
 ## Jobs — pick by state + intent
 
+**Convert** only on an explicit request naming the layer and target format. Follow [Conversion](REFERENCE.md#conversion) before normal resolution. Unattended or preview-only runs stop after the plan.
+
 | State / intent                                                      | Job                      |
 | :------------------------------------------------------------------ | :----------------------- |
 | No repository config                                                | **setup**                |
@@ -36,7 +38,7 @@ The optional repo config overrides project detection and defaults per setting. F
 
 Verb shortcuts: `/configure-tituskirch-skills setup`, `/configure-tituskirch-skills reconcile`, `/configure-tituskirch-skills check`, `/configure-tituskirch-skills features`. Otherwise infer from state and the request. **Always: plan → confirm → write.**
 
-**Proactive drift check** — some keys point at repo reality (a branch, a template path, a label or team, the skill / package folders behind `commit.scopeVocab`) and go stale silently when the repo changes. When you add, rename, or remove a skill or package, retarget the integration branch, or change a template or lifecycle label in the same session, run **check** yourself and offer to reconcile — don't wait to be asked. Trigger on the structural change, not on ordinary edits.
+Run **check** after adding, removing or renaming a skill or package, changing the integration branch, or replacing a template or lifecycle label. Offer to reconcile any drift.
 
 ## Resolution order — keep the config minimal
 

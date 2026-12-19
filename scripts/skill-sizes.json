@@ -1,5 +1,5 @@
 {
-  "total": 2062552,
+  "total": 2061263,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/update-deps": 25361,
@@ -191,8 +191,8 @@
       "markdown": 29739
     },
     "meta/configure-tituskirch-skills": {
-      "skillMd": 11196,
-      "markdown": 52862
+      "skillMd": 10932,
+      "markdown": 51573
     },
     "meta/report-skill-friction": {
       "skillMd": 4652,
