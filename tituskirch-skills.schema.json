@@ -51,7 +51,7 @@
     "featuresOffered": {
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+$",
-      "description": "The version of the feature catalogue (configure-tituskirch-skills's templates/features.json) that the last attended feature offer showed — written by configure-tituskirch-skills alone, together with the answers of that offer, and by no other skill. It is what tells an update's new features from ones already offered: an undecided feature whose since is newer than this version was introduced after the last offer and is named as new; one at or below it was offered before and stays pending. It records no answer — a deferred feature stays unset and is offered again. Absent → no offer recorded yet, and every undecided feature is pending. Base config only, never in a profile: an overlay cannot have been shown an offer."
+      "description": "The version of the feature catalogue (tituskirch-skills-setup's templates/features.json) that the last attended feature offer showed — written by tituskirch-skills-setup alone, together with the answers of that offer, and by no other skill. It is what tells an update's new features from ones already offered: an undecided feature whose since is newer than this version was introduced after the last offer and is named as new; one at or below it was offered before and stays pending. It records no answer — a deferred feature stays unset and is offered again. Absent → no offer recorded yet, and every undecided feature is pending. Base config only, never in a profile: an overlay cannot have been shown an offer."
     },
     "attended": {
       "type": "boolean",
@@ -428,7 +428,7 @@
         "update-deps": {
           "$ref": "#/$defs/stepAgentEntry"
         },
-        "configure-tituskirch-skills": {
+        "tituskirch-skills-setup": {
           "$ref": "#/$defs/stepAgentEntry"
         },
         "sync-manifest-links": {
@@ -948,7 +948,7 @@
             "enum": [
               "merge-deps",
               "update-deps",
-              "configure-tituskirch-skills",
+              "tituskirch-skills-setup",
               "sync-manifest-links",
               "write-agent-instructions",
               "write-contributing",

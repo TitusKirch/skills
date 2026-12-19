@@ -3,9 +3,9 @@
 The **GitHub** branch of `refine-issue` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
 - **Available** — `gh repo view --json nameWithOwner`.
-- **Read** — `gh issue view <n> --json title,body,comments,labels,createdAt,url`; the comments are part of the brief, judged by **Author authority** in `REFERENCE.md`.
+- **Read** — `gh issue view <n> --json number,title,body,author,state,labels,createdAt,updatedAt,url`. Read all comment pages, keeping whole bodies, authors, app identity and timestamps for **Author authority**.
 - **Candidates** — the `candidates` command of **Finding the candidates** (`REFERENCE.md`). GitHub ignores a label's case; `gh label list --limit 1000` (via the cache) resolves what the configured strings actually are; a list as long as its limit is cut off, so raise it.
-- **Duplicates** — `gh search issues --repo <owner>/<repo> --state open`.
+- **Duplicates** — `gh search issues --repo <owner>/<repo> --state open --json number,title,state,url`; read a match's full brief if needed.
 - **Refinement states** — each write of **The refinement states** (`REFERENCE.md`) is one `gh issue edit <n>` with these labels only, each where that state is configured, never `--body-file` in the same call, read back with `gh issue view <n> --json labels`:
 
   | Write                              | Flags                                                                                                                                                    |

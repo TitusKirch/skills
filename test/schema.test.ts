@@ -2023,7 +2023,7 @@ describe('launcher and agents name how workers start and what they run', () => {
     for (const step of [
       'merge-deps',
       'update-deps',
-      'configure-tituskirch-skills',
+      'tituskirch-skills-setup',
       'sync-manifest-links',
       'write-agent-instructions',
       'write-contributing',
