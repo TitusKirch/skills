@@ -1,5 +1,5 @@
 {
-  "total": 2054905,
+  "total": 2054836,
   "aboveLimit": {
     "repo/merge-deps": 22925,
     "repo/update-deps": 25361,
@@ -131,8 +131,8 @@
       "markdown": 53215
     },
     "work/review-issue": {
-      "skillMd": 17767,
-      "markdown": 112745
+      "skillMd": 17634,
+      "markdown": 112676
     },
     "work/review-issue-queue": {
       "skillMd": 19320,
