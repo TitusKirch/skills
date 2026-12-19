@@ -45,18 +45,21 @@ bot_id=$(printf '%s' "$resolved" | jq -r '(.mergeDeps | objects | .gitlab.bot.id
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. Use [the resolver](templates/resolve-config.sh) for profile overlays and private layers.
+Each layer allows one file. [The resolver](templates/resolve-config.sh) checks its bundled interface and applies profiles and private layers.
+
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
+For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
+Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
+# Use the directory the skill was loaded from.
 skill=/absolute/path/to/this/skill
 
-# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+# Resolve all keys as JSON.
 resolved=$(sh "$skill/templates/resolve-config.sh") || exit
 [ -n "$resolved" ] || resolved='{}'
 
-# One key with its documented default, and whether a human is there: true or false.
+# One key and the attendance setting.
 value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
@@ -215,37 +218,26 @@ The pull request's description, its commit messages and every comment are read b
 
 ## Scope
 
-**This skill takes every pull request no other skill owns.** Two owners are checked first, each the way the owning skill identifies its own:
+Take open requests, drafts included. A closed or merged request stops.
 
-| Pull request                                                              | Owner          | How it is recognised                                                                                                                         |
-| :------------------------------------------------------------------------ | :------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
-| a dependency bot's                                                        | `merge-deps`   | GitHub: `gh pr view --json author` reports `app/dependabot` with `is_bot` true. GitLab: the author's **id** equals `mergeDeps.gitlab.bot.id` |
-| the bound artifact of a work-loop issue                                   | `review-issue` | the work loop's own binding rule — [work-loop pull requests](#work-loop-pull-requests)                                                       |
-| everything else — a contributor's, a fork's, a maintainer's hand-made one | this skill     | —                                                                                                                                            |
+- Dependency bots belong to `merge-deps`. GitHub's `gh pr view --json author` identifies `app/dependabot` with `is_bot: true`. GitLab matches the author's id to `mergeDeps.gitlab.bot.id`.
+- A [bound work-loop request](#work-loop-pull-requests) belongs to `review-issue`.
+- Other open requests enter this skill. A dependencies label or an issue-like branch on a fork establishes no ownership.
 
-**Recognised on what cannot be set by the author.** A label, a title or a branch name proves nothing: a fork's branch named `ai/42-fix` is still a fork's, and a contributor's request labelled `dependencies` is still a contributor's. Both go through this skill. An out-of-scope request gets one line naming its owner and nothing else — no comment, no read beyond the check.
-
-**Draft or not, open only.** A draft is reviewed like any other open request; a closed or merged one is not reviewed — say so and stop.
+For an out-of-scope request, report its owner and stop before reading further or commenting.
 
 ### Work-loop pull requests
 
-**A pull request is the work loop's exactly when the loop would bind it as an issue's artifact** — the work loop's own binding rule ("Binding the pushed artifact" in `implement-issue`'s REFERENCE), not a looser or a stricter one. With `work: false` there is no loop and nothing is its. Otherwise all four hold:
+If `work: false`, there is no work-loop binding. Otherwise require all four facts from the work loop's artifact rule:
 
-| It must be                     | Read from                                                                                                                  |
-| :----------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
-| **in this repository**         | the head repository is the base repository. A fork's pull request is never the loop's, whatever it is named or closes      |
-| **on an issue's branch**       | the head branch is `ai/<ref>-…`, the ref **delimited** by the `-` after it — `ai/30-` names issue 30, never 304            |
-| **against the work-loop base** | `pr.base` (absent → the default branch)                                                                                    |
-| **the issue's only one**       | among the pull requests the work tracker links to issue `<ref>`, this is the **only** one that passes the three rows above |
+1. The head and base repositories match.
+2. The head is `ai/<ref>-…` with the issue ref followed by a hyphen.
+3. The base is `pr.base`, defaulting to the default branch.
+4. The request is the sole match among this issue's tracker-linked requests.
 
-**The tracker's link is the evidence, and nothing else is.** Which pull requests are linked to the issue is read the way the work loop reads it: on GitHub every cross-reference from a pull request of this repository on the issue's timeline, on GitLab the issue's related merge requests, on Linear the issue's attachments bound to this repository, under `tracker: local` the pull requests whose head is the issue's branch (the issue file records none). **A lifecycle label is not read**: with `work.labels.awaitingReview: false` the bound pull request is itself the review signal and the issue carries no label, and a `local` store keeps lifecycle in a `state` field. A branch name, a title or a `Closes #42` in the description binds nothing by itself — a maintainer's hand-written branch that closes a labelled issue is this skill's.
+Use GitHub's same-repository request cross-references from every timeline page, GitLab's related merge requests, Linear's repository-bound attachments or the local tracker's issue branch. A title, branch name or issue reference in a description alone proves nothing. Lifecycle labels and local issue state play no part.
 
-| Outcome                                   | What the run does                                                                                                                    |
-| :---------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
-| all four hold                             | one line: it belongs to `review-issue`; stop                                                                                         |
-| two or more linked requests pass rows 1–3 | **ambiguous** — stop, name every candidate and review none; which one is the loop's is a person's call, the way the loop stops on it |
-| any of rows 1–3 fails, or no link         | this skill's — go on                                                                                                                 |
-| a read failed                             | stop with the read named — never "not the loop's"                                                                                    |
+A matching sole request routes to `review-issue`. Multiple matches stop for a person and name each candidate. A failed read stops with the read named. With no link or an identity mismatch, continue the external review.
 
 ```bash
 # GitHub, with the work tracker on GitHub too. $n the pull request; $loop_base and

@@ -51,18 +51,21 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. Use [the resolver](templates/resolve-config.sh) for profile overlays and private layers.
+Each layer allows one file. [The resolver](templates/resolve-config.sh) checks its bundled interface and applies profiles and private layers.
+
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
+For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
+Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
+# Use the directory the skill was loaded from.
 skill=/absolute/path/to/this/skill
 
-# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+# Resolve all keys as JSON.
 resolved=$(sh "$skill/templates/resolve-config.sh") || exit
 [ -n "$resolved" ] || resolved='{}'
 
-# One key with its documented default, and whether a human is there: true or false.
+# One key and the attendance setting.
 value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
@@ -799,7 +802,7 @@ It compares the value with the one committed at `HEAD` under the **same** profil
 
 **`collect` without an id, a value that is no issue id of the tracker (`#95` or a URL on a forge), an id that is no issue, and a closed issue all mean that there is no collection to write to.** By [`attended`](#attended-or-not):
 
-- **Attended** — offer to create the collection issue. On a yes, create it, print its id and the config line for a human to commit (`"followUp": { "<kind>": { "collect": <id> } }`) or hand both to `configure-tituskirch-skills`, and route this run's hints there.
+- **Attended** — on approval, create the issue and route hints there. Give its id and config line (`"followUp": { "<kind>": { "collect": <id> } }`) to **Optional** `configure-tituskirch-skills` or print them for the maintainer to commit.
 - **Unattended, or declined** — fall back to `list` for this run and **report the missing destination**: the kind, the configured value and why it is unusable.
 
 ## Escalation to `escalated`
