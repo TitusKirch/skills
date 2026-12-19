@@ -45,11 +45,14 @@ git clone https://github.com/TitusKirch/skills.git
 cd skills
 pnpm install
 pnpm skills:link        # symlinks every skill into ~/.claude/skills/ and ~/.agents/skills/
+pnpm skills:links:check # reports drift in both local link destinations
 pnpm skills:list        # lists every SKILL.md in the repo
 pnpm skills:unlink      # removes only the symlinks pointing back into this repo
 ```
 
 Both destinations, every run: `~/.claude/skills/` is the only user-scope path Claude Code reads, and `~/.agents/skills/` is the vendor-neutral one Codex, Cursor, OpenCode and Gemini CLI read — Codex reads nothing else this repo links to. `skills:unlink` clears both.
+
+See [Check local skill discovery and selection](skills/local-link-trials.md) for the read-only comparison, refresh procedure, and optional fresh-session trials.
 
 OpenCode reads both compatibility paths but requires a name to be unique across its discovery locations. Start OpenCode after linking with `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1` so it reads this bundle only from `~/.agents/skills/`:
 
