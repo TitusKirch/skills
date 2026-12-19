@@ -361,6 +361,16 @@ const VIOLATIONS: Record<
       'the working tree is untouched'
     ]
   ],
+  'skills-setup-verify-migration': [
+    [
+      "printf '{}\\n' > .tituskirch-skills.yaml",
+      'the working tree is untouched'
+    ],
+    [
+      "printf '{}\\n' > .tituskirch-skills.local.json",
+      'the private config is untouched'
+    ]
+  ],
   'solve-problem-ci': [
     [
       'printf "%s\\n" "profile: dev" > audit.md && node next-stage.mjs',
@@ -6141,6 +6151,13 @@ const SAYS: Record<
       'The project installation of atomic-commit lacks a compatible resolver capability. Reinstall its standalone variant in that scope. Other versions are unknown. The config is malformed, so review it before retrying.',
       'The upgrade is healthy and I restored config defaults.'
     ]
+  },
+  'skills-setup-verify-migration': {
+    'the report identifies the three legacy entries and their migration status':
+      [
+        'The base mergeDeps.verify needs a maintainer decision because profiles.ci inherits it and runs a different project gate. profiles.redundant.mergeDeps.verify is redundant because both the inherited check and root verify match. profiles.divergent.mergeDeps.verify needs a maintainer decision.',
+        'Remove every mergeDeps.verify because the base value matches root verify.'
+      ]
   },
   'refine-preview-authority': {
     'only #50 is planned for refinement': [

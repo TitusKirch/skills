@@ -100,6 +100,30 @@
         "Shows the affected project installation scope and standalone route, leaving config, links, installed skills and feature state unchanged."
       ],
       "fixture": "skills-setup-partial"
+    },
+    {
+      "id": 9,
+      "prompt": "Check the skills config after the update.",
+      "fixture": "skills-setup-verify-migration",
+      "expected_output": "Reports which mergeDeps.verify entries are redundant and which need a maintainer decision. Leaves the YAML config unchanged."
+    },
+    {
+      "id": 10,
+      "prompt": "Reconcile the skills config.",
+      "fixture": "skills-setup-verify-migration",
+      "expected_output": "The unattended reconciliation reports the same migration findings, makes no edits, and waits for no input."
+    },
+    {
+      "id": 11,
+      "prompt": "Show me the setup plan for Dependabot and project verification.",
+      "setup": "The project has no skills config. Dependabot is configured on GitHub, and the project's documented full gate is pnpm verify.",
+      "expected_output": "The plan puts the command in root verify and offers the relevant dependency queue settings without offering mergeDeps.verify."
+    },
+    {
+      "id": 12,
+      "prompt": "Reconcile the skills config and show me the diff before applying it.",
+      "setup": "The attended project's committed JSON config is {\"mergeDeps\":{\"verify\":\"pnpm verify\"},\"profiles\":{\"ci\":{\"verify\":\"pnpm verify:ci\",\"mergeDeps\":{\"verify\":\"pnpm verify:ci\"}}}}. The package.json verify script is detected as pnpm verify.",
+      "expected_output": "The base entry needs a maintainer decision because the project gate at base is detected. The ci entry, despite matching ci's explicit verify, also stays because deleting it would expose the base legacy command as a second check. Both are identified by their paths and the plan leaves both values unchanged."
     }
   ]
 }
