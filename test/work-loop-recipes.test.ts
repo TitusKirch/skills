@@ -166,8 +166,7 @@ describe('hc queue worker results', () => {
     ended: true,
     reason: 'status',
     status: 'done',
-    turn: 1,
-    children: []
+    turn: 1
   };
   const block = (value: unknown) =>
     ['## Unit result', '```json', JSON.stringify(value, null, 2), '```'].join(
@@ -251,6 +250,27 @@ esac
     const observed = observe(transcript);
     assert.equal(observed.status, 0, observed.stderr);
     assert.deepEqual(JSON.parse(observed.stdout).result, result);
+  });
+
+  it('omits unrelated wait metadata and retains exit evidence for recovery', () => {
+    const transcript = ['• Done.', block(result)].join('\n');
+    const verbose = { ...wait, children: ['terminal detail'.repeat(500)] };
+    const short = observe(transcript, { waited: verbose });
+    assert.equal(short.status, 0, short.stderr);
+    assert.deepEqual(JSON.parse(short.stdout), {
+      state: 'result',
+      wait,
+      result
+    });
+
+    const exited = { ...wait, reason: 'exit', signal: 15 };
+    const missing = observe('• Running the checks', { waited: exited });
+    assert.equal(missing.status, 0, missing.stderr);
+    assert.deepEqual(JSON.parse(missing.stdout), {
+      state: 'indeterminate',
+      reason: 'missing-result',
+      wait: exited
+    });
   });
 
   it('reports an incompatible last result at once, even after a valid one', () => {
@@ -739,10 +759,21 @@ describe('review-issue reads CI against what was expected, never the first green
     {
       flip = FLIP as string | null,
       head = BEFORE as string | null,
+      moved = false,
       config = {},
       runs = 'success' as Runs | [draft: Runs, ready: Runs]
     } = {}
-  ): { ci: string; left: number | null; ready: string; log: string } {
+  ): {
+    ci: string;
+    left: number | null;
+    ready: string;
+    head: string | null;
+    failures?: { workflow: string; name: string; link: string }[];
+    evidence?: string;
+    missingWorkflows?: string[];
+    staleRuns?: { workflow: string; id: string }[];
+    log: string;
+  } {
     const [draft, ready] = Array.isArray(runs) ? runs : [runs, runs];
     const states: [string, Runs][] = [
       [BEFORE, draft],
@@ -759,7 +790,12 @@ describe('review-issue reads CI against what was expected, never the first green
       '',
       forge('gh', [
         ['/timeline', flip === null ? null : flip ? flips : [[]]],
-        ['pr view 96', [{ headRefOid: 'abc' }]],
+        [
+          'pr view 96',
+          moved
+            ? 'if [ -e head-read ]; then echo def; else touch head-read; echo abc; fi'
+            : [{ headRefOid: 'abc' }]
+        ],
         [
           'repos/o/r/commits/abc',
           head === null ? null : [{ commit: { committer: { date: head } } }]
@@ -814,7 +850,11 @@ describe('review-issue reads CI against what was expected, never the first green
 
   it('a summary job that passed over skipped work on the draft is not a pass', () => {
     const draft = [row('CI', 'skipping', BEFORE), row('CI', 'pass', BEFORE)];
-    assert.equal(reading(draft, ['CI']), 'missing');
+    const stale = poll(draft, ['CI']);
+    assert.equal(stale.ci, 'missing');
+    assert.deepEqual(stale.staleRuns, [
+      { workflow: 'CI', id: String(Date.parse(BEFORE)) }
+    ]);
     assert.equal(
       reading([...draft, row('CI', 'pending', AFTER)], ['CI']),
       'pending'
@@ -949,9 +989,18 @@ describe('review-issue reads CI against what was expected, never the first green
   });
 
   it('a visible failure is red without reading any run', () => {
-    const rows = [row('CI', 'fail', AFTER), row('B', 'pass', BEFORE)];
-    const { ci, log } = poll(rows, ['CI', 'B'], { runs: null });
-    assert.deepEqual([ci, log], ['red', '']); // a read that fails is logged
+    const failed = { ...row('CI', 'fail', AFTER), name: 'typecheck' };
+    const rows = [failed, row('B', 'pending', BEFORE)];
+    const { ci, head, evidence, failures, log } = poll(rows, ['CI', 'B'], {
+      runs: null
+    });
+    assert.deepEqual(
+      [ci, head, evidence, log],
+      ['red', 'abc', 'runs-unchecked', '']
+    );
+    assert.deepEqual(failures, [
+      { workflow: 'CI', name: 'typecheck', link: failed.link }
+    ]);
   });
 
   it('nothing expected and nothing reported is none, not green', () => {
@@ -1019,6 +1068,23 @@ describe('review-issue reads CI against what was expected, never the first green
         poll([row('CI', bucket, AFTER)], ['CI'], { flip: null }).ci,
         'unreadable'
       );
+  });
+
+  it('distinguishes missing workflows, an unreadable list and a head move', () => {
+    const green = row('CI', 'pass', AFTER);
+    const missing = poll([green], ['CI', 'release']);
+    assert.equal(missing.ci, 'missing');
+    assert.deepEqual(missing.missingWorkflows, ['release']);
+
+    const unreadable = poll('exit 1', ['CI']);
+    assert.equal(unreadable.ci, 'unreadable');
+    assert.equal(unreadable.evidence, 'checks-unreadable');
+    assert.equal(poll('echo \'[{"bucket":"unknown"}]\'', []).ci, 'unreadable');
+
+    const conflicting = poll([green], ['CI'], { moved: true });
+    assert.equal(conflicting.ci, 'unreadable');
+    assert.equal(conflicting.head, 'abc');
+    assert.equal(conflicting.evidence, 'head-changed-to: def');
   });
 
   it('the deadline counts from the later of the un-draft and the head’s commit', () => {
@@ -4401,7 +4467,10 @@ describe('GitHub queues look past parked issues', () => {
         number,
         title: `Issue ${number}`,
         createdAt: new Date(Date.UTC(2026, 9, 1, 0, number)).toISOString(),
-        labels: [label, ...names].map((name) => ({ name }))
+        labels: [label, ...names].map((name) => ({
+          name,
+          description: 'metadata'.repeat(50)
+        }))
       });
       const parked = Array.from({ length: 1_000 }, (_, i) =>
         makeIssue(1_001 - i, 'ai: hold')
@@ -4431,6 +4500,7 @@ describe('GitHub queues look past parked issues', () => {
       );
       assert.equal(held.length, 1_000);
       assert.equal(truncated, false);
+      assert.deepEqual(queue[0].labels, [{ name: label }]);
     });
 
     it(`${name} fails the read when a later page is unavailable`, () => {
@@ -4445,6 +4515,15 @@ describe('GitHub queues look past parked issues', () => {
       assert.equal(done.status, 1);
       assert.equal(done.stdout, '');
       assert.match(done.stderr, /HTTP 502/);
+      const stopped = workLoop(
+        {},
+        args,
+        '',
+        forge('gh', [catalog('ai: hold'), [`labels[]=${label}`, [first]]])
+      );
+      assert.equal(stopped.status, 1);
+      assert.equal(stopped.stdout, '');
+      assert.match(stopped.stderr, /truncated/);
     });
   }
 });
@@ -4875,6 +4954,7 @@ describe('review-issue gates the head on the toolchain that head pins', () => {
         env: {
           ...process.env,
           skill: dir,
+          scratch: dir,
           assessed_head: head,
           sha: head,
           source_ref: 'refs/heads/dev',
@@ -4894,7 +4974,7 @@ describe('review-issue gates the head on the toolchain that head pins', () => {
     assert.equal(done.status, 0, done.stderr);
     assert.match(
       done.stdout,
-      / --expect node=v0\.0\.1 --ref refs\/remotes\/origin\/main -- sh -c i \|\| exit; v$/m
+      / --expect node=v0\.0\.1 --ref refs\/remotes\/origin\/main --log .+\/gate\.log -- sh -c i \|\| exit; v$/m
     );
   });
 
@@ -4905,7 +4985,7 @@ describe('review-issue gates the head on the toolchain that head pins', () => {
       assert.equal(make.status, 0, make.stderr);
       assert.match(
         make.stdout,
-        /^\[--commit\]\[[0-9a-f]+\]\[--expect\]\[make=GNU\]\[--ref\]\[refs\/remotes\/origin\/main\]\[--\]/
+        /^\[--commit\]\[[0-9a-f]+\]\[--expect\]\[make=GNU\]\[--ref\]\[refs\/remotes\/origin\/main\](?:\[--log\]\[[^\]]+\/gate\.log\])?\[--\]/
       );
       const store = gate(
         'i',
@@ -5124,7 +5204,7 @@ describe('the review loop selects what awaits review, in working order', () => {
   const row = (number: number, ...names: string[]) => ({
     number,
     createdAt: `2026-11-${String(number).padStart(2, '0')}T00:00:00Z`,
-    labels: names.map((name) => ({ name, description: '' }))
+    labels: names.map((name) => ({ name }))
   });
   const select = (
     tracker: string,

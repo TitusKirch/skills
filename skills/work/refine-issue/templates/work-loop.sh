@@ -22,7 +22,7 @@
 #       {"start":"run"|"hard","worker":…} or {"hold":…}.
 #   work-loop.sh worker-result <hc address> <station> <issue> <lock ref> [<observation JSON>]
 #       One bounded wait: {state, wait, result?, reason?, observation?}.
-#       state is working | result | indeterminate; wait is hc's report, including any exit.
+#       state is working | result | indeterminate; wait preserves the full witnessed exit.
 #   work-loop.sh issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
 #       The issue's own commits on origin/<branch>, oldest first. <since> may be empty.
 #   work-loop.sh keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
@@ -45,7 +45,7 @@
 #       Marks a draft ready. `ready`, or exit 1 with `closed` where the request was closed unmerged,
 #       `moved [<head>]` or `unreadable`. On GitLab, here and in `ci`, <pr> is the merge request's iid.
 #   work-loop.sh ci <pr> <host/owner/repo> [<expected workflow>…]
-#       One poll: {ci, left, ready}. ci is green | red | pending | missing | none | unreadable,
+#       One poll: {ci, left, ready, head, evidence?, failures?}. ci is green | red | pending | missing | none | unreadable,
 #       left the seconds until the deadline, null where none could be derived. On GitLab any
 #       expected name asks for the merge request's pipeline, and `created` says when it was created.
 #   work-loop.sh hint-route <hardening | style>
@@ -319,16 +319,21 @@ github_issue_pages() {
       repository(owner: $o, name: $r) {
         hasIssuesEnabled
         issues(states: [OPEN], labels: $labels, first: 100, after: $endCursor) {
-          nodes { number title createdAt labels(first: 100) { nodes { id name description color } } }
+          nodes { number title createdAt labels(first: 100) { totalCount nodes { name } } }
           pageInfo { hasNextPage endCursor }
         }
       }
     }') || return 1
   printf '%s\n' "$pages" | jq -sc '
-    if length == 0 then error("no issue pages") else .[] end
+    if length == 0 then error("no issue pages")
+    elif .[-1].data.repository.issues.pageInfo.hasNextPage then error("issue list truncated: more pages reported")
+    else .[] end
     | .data.repository
     | if .hasIssuesEnabled != true then error("repository issues are unavailable") else .issues.nodes end
-    | map(.labels |= (.nodes | map(.description //= "")))'
+    | map(with_entries(select(.key | IN("number", "title", "createdAt", "labels"))) | .labels |= (
+        if .totalCount != null and .totalCount != (.nodes | length)
+        then error("issue labels truncated: \(.nodes | length) of \(.totalCount)")
+        else .nodes | map({name}) end))'
 }
 
 # Issue lists on stdin, one array per page or per input label, into one queue. The tracker
@@ -345,6 +350,9 @@ partition() {
       // ["urgent", "high", "medium", "low"]) as $ladder
     | if length == 0 or any(type != "array") then error("no issue list on stdin") else add end
     | unique_by(.number // .iid)
+    | if $tracker == "gitlab" then
+        map(with_entries(select(.key | IN("iid", "number", "title", "created_at", "createdAt", "web_url", "labels"))))
+      else . end
     | map(select(has([$working, $blocked, $escalated]) | not))
     | map(select(has($theirs | split("\n")) | not))
     | sort_by([(. as $i | $ladder | map(. as $l | $i | has([$l])) | index(true) // length),
@@ -655,11 +663,13 @@ worker-result)
     then .[0] else error("invalid previous observation") end
   ') || exit 2
   waited=$(hc wait --json --timeout 15 "$address") || exit "$?"
-  reason=$(printf '%s\n' "$waited" | jq -ser --arg address "$address" '
+  waited=$(printf '%s\n' "$waited" | jq -sec --arg address "$address" '
     if length == 1 and (.[0] | .terminal == $address and (.reason | type) == "string"
       and (.ended | type) == "boolean" and (.turn | type) == "number"
       and (.reason != "exit" or .ended))
-    then .[0].reason else error("invalid hc wait response") end') || exit 1
+    then .[0] | if .reason == "exit" then . else {terminal, ended, reason, status, turn} end
+    else error("invalid hc wait response") end') || exit 1
+  reason=$(printf '%s\n' "$waited" | jq -r .reason) || exit 1
   status=$(printf '%s\n' "$waited" | jq -r .status) || exit 1
   case $reason:$status in
     message:*) observation=$previous report_worker working; exit ;;
@@ -1051,12 +1061,17 @@ rounds)
 
 notes)
   [ $# -eq 1 ] && [ -n "$1" ] || usage
-  gitlab_rows "projects/:id/issues/$1/notes?per_page=100" || { echo "work-loop: the notes could not be read to the last page" >&2; exit 1; }
+  notes=$(gitlab_rows "projects/:id/issues/$1/notes?per_page=100") ||
+    { echo "work-loop: the notes could not be read to the last page" >&2; exit 1; }
+  printf '%s\n' "$notes" | jq -c 'map({id, body, system, internal, created_at, updated_at,
+    author: (.author | if . == null then null else {id, username} end)})'
   ;;
 
 open-issues)
   [ $# -eq 0 ] || usage
-  gitlab_rows "projects/:id/issues?state=opened&per_page=100" || { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
+  issues=$(gitlab_rows "projects/:id/issues?state=opened&per_page=100") ||
+    { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
+  printf '%s\n' "$issues" | jq -c 'map({id, iid, title, description, web_url})'
   ;;
 
 limits)
@@ -1151,10 +1166,16 @@ ci)
   # with its push, which can come long after the commit. It bounds the wait and never decides
   # which rows count.
   pushed=
+  sha= evidence= failures=null details='{}'
   answer() {
     since=$(printf '%s\n' "$ready" "$head" "$pushed" | grep '^[0-9]' | sort | tail -n 1)
-    jq -nc --arg ci "${ci:-unreadable}" --arg since "$since" --arg ready "$ready" --argjson timeout "$timeout" '{ci: $ci,
-      left: (if $since == "" then null else [($since | fromdateiso8601) + $timeout - now | floor, 0] | max end), ready: $ready}'
+    jq -nc --arg ci "${ci:-unreadable}" --arg since "$since" --arg ready "$ready" \
+      --arg sha "$sha" --arg evidence "$evidence" --argjson failures "$failures" \
+      --argjson details "$details" --argjson timeout "$timeout" '
+      {ci: $ci, left: (if $since == "" then null else [($since | fromdateiso8601) + $timeout - now | floor, 0] | max end),
+       ready: $ready, head: (if $sha == "" then null else $sha end)}
+      + (if $evidence == "" then {} else {evidence: $evidence} end)
+      + (if $failures == null then {} else {failures: $failures} end) + $details'
   }
   forge=$(forge) || exit 1
   if [ "$forge" = gitlab ]; then
@@ -1186,7 +1207,19 @@ ci)
         else "unreadable" end') || ci=
     # Marking ready normally starts no new pipeline, so the draft's counts, and the caller is told its age.
     created=$(printf '%s' "$mr" | jq -r "$utc"'.head_pipeline | select(.source == "merge_request_event") | .created_at | utc') || ci=
-    [ "$(printf '%s' "$mr" | jq -r '.head_pipeline.sha')" != "$sha" ] || pushed=$created
+    pipeline_sha=$(printf '%s' "$mr" | jq -r '.head_pipeline.sha // empty') || pipeline_sha=
+    if [ -n "$pipeline_sha" ] && [ "$pipeline_sha" = "$sha" ]; then
+      pushed=$created
+    elif [ -n "$pipeline_sha" ] && [ -n "$created" ]; then
+      evidence="pipeline-head-mismatch: $pipeline_sha"
+    fi
+    if [ "$ready" = unreadable ]; then evidence=notes-unreadable
+    elif [ -z "$sha" ]; then evidence=head-unreadable
+    elif [ "${ci:-unreadable}" = unreadable ] && [ -z "$evidence" ]; then evidence=pipeline-unreadable
+    fi
+    if [ "$ci" = red ]; then
+      failures=$(printf '%s' "$mr" | jq -c '[.head_pipeline | {id, link: .web_url}]') || exit 1
+    fi
     row=$(answer) || exit 1
     printf '%s' "$row" | jq -c --arg created "$created" '. + {created: $created}'
     exit
@@ -1196,24 +1229,43 @@ ci)
   ready=$(gh api "repos/$repo/issues/$pr/timeline" --hostname "$host" --paginate \
     --jq '[.[] | select(.event == "ready_for_review") | .created_at] | max // empty') || ready=unreadable
   [ "$ready" = unreadable ] || ready=$(printf '%s\n' "$ready" | grep '^[0-9]' | sort | tail -n 1)
-  head=$(gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq .headRefOid) &&
-    head=$(gh api "repos/$repo/commits/$head" --hostname "$host" --jq '.commit.committer.date // empty') || head=
+  pr_head() { gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq .headRefOid; }
+  sha=$(pr_head) || sha=
+  head=
+  [ -z "$sha" ] || head=$(gh api "repos/$repo/commits/$sha" --hostname "$host" --jq '.commit.committer.date // empty') || head=
   # The status is routine: 8 while runs are pending, 1 on a failure or without any check, which
   # gh says on stderr only. Anything else that is no list is a failed read.
   log=$(mktemp) || exit 1
-  checks=$(gh pr checks "$pr" --repo "$pr_repo" --json workflow,event,bucket,link,startedAt 2>"$log") || :
-  [ -n "$checks" ] || ! grep -q '^no checks reported' "$log" || checks='[]'
+  check_status=0
+  checks=$(gh pr checks "$pr" --repo "$pr_repo" --json name,workflow,event,bucket,link,startedAt 2>"$log") || check_status=$?
+  if [ "$check_status" -eq 1 ] && [ -z "$checks" ] && grep -q '^no checks reported' "$log"; then checks='[]'; fi
+  case $check_status in 0 | 1 | 8) ;; *) checks= ;; esac
   rm -f "$log"
   # The rows that concern this pull request, each with its run id. A run for another event on the
   # same commit — a push run, a schedule — is another context and says nothing about it. A row
   # with no event is a status or an app check, which has no run. What is no list leaves `rows` empty.
-  rows=$(printf '%s' "$checks" | jq -c 'arrays | map(
+  rows=$(printf '%s' "$checks" | jq -sc '
+    if length != 1 or (.[0] | type) != "array" or any(.[0][];
+       type != "object" or (.bucket | IN("pass", "fail", "pending", "skipping", "cancel") | not))
+    then error("no complete checks list") else .[0] end | map(
     select((.event // "") == "" or ((.event // "") | startswith("pull_request")) or .event == "merge_group")
     | .id = if (.workflow // "") == "" then null else ((.link // "" | capture("/actions/runs/(?<id>[0-9]+)").id) // null) end)' 2>/dev/null) || rows=
-  [ "$ready" != unreadable ] || rows=
+  if [ "$ready" = unreadable ]; then evidence=timeline-unreadable
+  elif [ -z "$sha" ]; then evidence=head-unreadable
+  elif [ -z "$rows" ]; then evidence=checks-unreadable
+  else
+    after=$(pr_head) || after=
+    if [ -z "$after" ]; then evidence=head-unreadable
+    elif [ "$sha" != "$after" ]; then evidence="head-changed-to: $after"
+    fi
+  fi
+  [ -z "$evidence" ] || { answer; exit; }
   # Red is red, whenever it ran and whatever its run would say.
   ci=$(printf '%s' "$rows" | jq -r 'if any(.[]; .bucket == "fail") then "red" else empty end') || exit 1
-  if [ -z "$ci" ] && [ -n "$rows" ]; then
+  if [ "$ci" = red ]; then
+    evidence=runs-unchecked
+    failures=$(printf '%s' "$rows" | jq -c '[.[] | select(.bucket == "fail") | {workflow, name, link}]') || exit 1
+  else
     # {run id: {created_at, status, conclusion}}, a run that cannot be read left out. A job can
     # start long after its run, and a re-run keeps the draft state its run was created with, so
     # only the run's creation says which side of the un-draft a row is on. A job behind `needs`
@@ -1226,9 +1278,9 @@ ci)
     # A check without a run counts by its own start, which is Go's zero time before it has one.
     pushed=$(printf '%s' "$rows" | jq -r --argjson runs "$runs" '[$runs[].created_at, (.[] | select(.id == null).startedAt)
       | strings | select(. > "0002")] | max // empty') || exit 1
-    ci=$(
+    poll=$(
 # review-ci:begin
-printf '%s' "$rows" | jq -r --arg flip "$ready" --arg expected "$expected" --argjson runs "$runs" '
+printf '%s' "$rows" | jq -c --arg flip "$ready" --arg expected "$expected" --argjson runs "$runs" '
   ($expected | split("\n") | map(select(length > 0))) as $want
   # A workflow that skipped work may be gated on the draft state: whatever its run from before
   # the un-draft passed, it may have passed over that. Any skip tells, since gh shows only the
@@ -1244,14 +1296,23 @@ printf '%s' "$rows" | jq -r --arg flip "$ready" --arg expected "$expected" --arg
         or (.workflow as $w | all($skips[]; .workflow != $w)))     # ran for real on the draft
     ))) as $counted
   # Expected and not reported yet. What a job reports itself has its workflow’s name and no run.
-  | if any($want[]; . as $w | all($counted[]; .workflow != $w or .id == null)) then "missing"
+  | ($want | map(. as $w | select(all($counted[]; .workflow != $w or .id == null)))) as $missing
+  | if ($missing | length) > 0 then
+      {ci: "missing", missingWorkflows: $missing}
+      + ([$rows[] | .workflow as $w | select(($missing | index($w)) != null and .id != null
+           and .run.created_at != null and $flip != "" and .run.created_at < $flip)
+           | {workflow, id}] | unique_by(.id)
+         | if length > 0 then {staleRuns: .} else {} end)
     elif any($counted[]; .bucket == "pending" or .bucket == "cancel"
-      or (.id != null and .run != null and .run.conclusion != "success")) then "pending"
-    elif any($counted[]; .run == null) then "unreadable"
-    elif ($counted | length) == 0 then "none"
-    else "green" end'
+      or (.id != null and .run != null and .run.conclusion != "success")) then {ci: "pending"}
+    elif any($counted[]; .run == null) then {ci: "unreadable"}
+    elif ($counted | length) == 0 then {ci: "none"}
+    else {ci: "green"} end'
 # review-ci:end
     ) || exit 1
+    ci=$(printf '%s\n' "$poll" | jq -r .ci) || exit 1
+    details=$(printf '%s\n' "$poll" | jq -c 'del(.ci)') || exit 1
+    if [ "$ci" = unreadable ]; then evidence=runs-unreadable; fi
   fi
   answer
   ;;

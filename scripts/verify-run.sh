@@ -47,6 +47,8 @@
 #   Scratch is a tmpfs: what the run writes is bounded by the kernel's limit for one.
 #
 #   --record <file>    write the record there instead of as the last line of stdout
+#   --log <file>       capture gate stdout and stderr in a new private file. Report its
+#                      completeness and failure diagnostics on stderr. Uses --filesize.
 #
 # The record is one line of JSON: the boundary, the source identity (the commit, or the head
 # and a hash of the tree's content, executable bits included), the carried refs with the commit
@@ -64,7 +66,7 @@
 set -u
 
 say() { printf 'verify-run: %s\n' "$*" >&2; }
-usage() { say "$*"; say 'usage: verify-run.sh [--commit <rev> | --tree] [--tool <dir>]… [--expect <tool>=<version>]… [--input <dir>]… [--deps <path> --lock <file>]… [--ref <ref>]… [limits] [--record <file>] -- <command> [argument…]'; exit 2; }
+usage() { say "$*"; say 'usage: verify-run.sh [--commit <rev> | --tree] [--tool <dir>]… [--expect <tool>=<version>]… [--input <dir>]… [--deps <path> --lock <file>]… [--ref <ref>]… [limits] [--record <file>] [--log <file>] -- <command> [argument…]'; exit 2; }
 
 source_kind=commit
 rev=HEAD
@@ -80,6 +82,7 @@ memory_mb=32768
 procs=4096
 filesize_mb=1024
 record_to=
+log_to=
 nl='
 '
 
@@ -103,6 +106,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --record) [ $# -ge 2 ] || usage '--record needs a file'; record_to=$2; shift 2 ;;
+    --log) [ -n "${2-}" ] || usage '--log needs a new file'; log_to=$2; shift 2 ;;
     --) shift; break ;;
     *) usage "unknown option: $1" ;;
   esac
@@ -119,10 +123,91 @@ identity=
 carried=
 toolchain=
 boundary=
+log_state=missing
+
+diagnostics() {
+  LC_ALL=C awk '
+    function diagnostic(at, detail, row) {
+      row = sprintf("  %d: %s%s%s", at, (check ? "[" check "] " : ""),
+                    substr(detail, 1, 320),
+                    (length(detail) > 320 ? sprintf(" … (%d bytes omitted)", length(detail) - 320) : ""))
+      if (++matches <= 4) print row
+      else last[matches % 2] = row
+    }
+    function finish_test() {
+      if (test_name) diagnostic(test_line, test_location " — " test_name test_detail)
+      test_name = test_location = test_detail = ""
+      test_details = 0
+    }
+    {
+      gsub(/\033\[[0-?]*[ -\/]*[@-~]/, "")
+      gsub(/[[:cntrl:]]/, " ")
+      if (lint) {
+        location = ($0 ~ /^[[:space:]]+╭─\[/)
+        diagnostic(NR - 1, lint (location ? " " substr($0, index($0, "[")) : ""))
+        lint = ""
+        if (location) next
+      }
+      if (/^[>$] /) {
+        finish_test()
+        test_summary = 0
+        check = substr($0, 3)
+        next
+      }
+      # Node repeats failures in its final summary with names, locations and assertion details.
+      if (/^✖ failing tests:$/) { test_summary = 1; next }
+      if (test_summary && /^test at /) {
+        finish_test()
+        test_line = NR
+        test_location = substr($0, 9)
+        next
+      }
+      if (test_location && /^✖ /) { test_name = $0; next }
+      if (test_name && /^  [^ ]/ && test_details < 2) {
+        test_detail = test_detail " — " substr($0, 3)
+        test_details++
+        next
+      }
+      if (/^[[:space:]]+(×|⚠) /) { lint = $0; sub(/^ +/, "", lint); next }
+      if (check ~ /^oxfmt([[:space:]]|$)/ && / \([0-9]+ms\)$/) { diagnostic(NR, $0); next }
+      text = tolower($0)
+      if (/^ *(✔|﹣|ℹ|✖) / || text ~ /^ *ok [0-9]/ ||
+          (text ~ /^ *not ok / && text ~ /# *(skip|todo)( |$)/)) next
+      if (text ~ /^(format issues found in above |skills registry out of sync:|[a-z_]*error:|fatal:|panic:|err_[a-z_]+|\[err_[a-z_]+)/ ||
+          text ~ /^[^[:space:]].*: error [a-z]+[0-9]+:/ || text ~ /^ *not ok /) diagnostic(NR, $0)
+    }
+    END {
+      if (lint) diagnostic(NR, lint)
+      finish_test()
+      if (!matches) printf "  Diagnosis inconclusive%s%s. Inspect the captured log.\n",
+                           (check ? " after " : ""), check
+      if (matches > 6) printf "  %d other diagnostics omitted\n", matches - 6
+      for (i = (matches > 6 ? matches - 1 : 5); i <= matches; i++) print last[i % 2]
+    }' < "$log_to" >&2
+}
+
+report_log() {
+  [ -n "$log_to" ] || return 0
+  if [ "$log_state" = missing ]; then
+    say "log missing — no capture created at $log_to"
+    return
+  fi
+  if [ "$log_state" = truncated ]; then
+    say "log truncated — capture failed or hit its file limit; omitted bytes unknown — $log_to"
+  else
+    bytes=$(wc -c < "$log_to") || bytes=unknown
+    say "log complete ($bytes bytes) — $log_to"
+  fi
+  if [ "$1" != green ]; then
+    diagnostics || say "diagnostics unreadable — inspect the captured log at $log_to"
+  fi
+}
+
 finish() { # finish <exit status of this script> <verdict> <reason> <exit status of the command | null>
   line=$(printf '{"runner":"verify-run.sh","verdict":"%s","reason":"%s","boundary":"%s","source":{%s},"refs":[%s],"toolchain":[%s],"limits":{"wall_s":%s,"cpu_s":%s,"memory_mb":%s,"procs":%s,"filesize_mb":%s},"command":"%s","exit":%s}' \
     "$2" "$(json "$3")" "$(json "$boundary")" "$identity" "$carried" "$toolchain" \
     "$timeout_s" "$cpu_s" "$memory_mb" "$procs" "$filesize_mb" "$(json "$command_line")" "$4")
+  report_log "$2"
   # On a line of its own, whatever the command left the cursor on.
   if [ -n "$record_to" ]; then printf '%s\n' "$line" > "$record_to"; else printf '\n%s\n' "$line"; fi
   [ -z "${hold-}" ] || rm -rf "$hold"
@@ -148,6 +233,10 @@ export GIT_ALLOW_PROTOCOL=none
 
 top=$(git rev-parse --show-toplevel 2> /dev/null) || unavailable 'not inside a Git repository'
 cd "$top" || unavailable "cannot enter $top"
+if [ -n "$log_to" ] && [ -n "$record_to" ]; then
+  [ "$(realpath -m -- "$log_to")" != "$(realpath -m -- "$record_to")" ] ||
+    usage '--record and --log need distinct files'
+fi
 
 # --- the source: a snapshot nothing of this checkout's configuration has run on -------------
 
@@ -482,9 +571,33 @@ set -- $(cat "$hold/args") sh /inside.sh "$@"
 set +f
 IFS=$old_ifs
 
-prlimit --cpu="$cpu_s" --as="$((memory_mb * 1024 * 1024))" --nproc="$procs" --fsize="$((filesize_mb * 1024 * 1024))" -- \
-  timeout -k 5 "$timeout_s" bwrap "$@" 3> "$hold/toolchain" 4> "$hold/ready" < /dev/null
-status=$?
+run_gate() {
+  prlimit --cpu="$cpu_s" --as="$((memory_mb * 1024 * 1024))" --nproc="$procs" --fsize="$((filesize_mb * 1024 * 1024))" -- \
+    timeout -k 5 "$timeout_s" bwrap "$@" 3> "$hold/toolchain" 4> "$hold/ready" < /dev/null
+}
+
+capture_log() (
+  umask 077
+  [ ! -e "$log_to" ] && [ ! -L "$log_to" ] || exit 1
+  set -C
+  exec 5> "$log_to"
+  : > "$hold/log-open"
+  exec prlimit --fsize="$((filesize_mb * 1024 * 1024))" -- cat >&5
+)
+
+if [ -z "$log_to" ]; then
+  run_gate "$@"
+  status=$?
+else
+  # Keep reading after a write failure so the collector cannot signal the gate with SIGPIPE.
+  { run_gate "$@"; printf '%s\n' "$?" > "$hold/status"; } 2>&1 |
+    { capture_log 2> /dev/null || { : > "$hold/log-partial"; cat > /dev/null; }; }
+  if [ -e "$hold/log-open" ]; then
+    log_state=complete
+    [ ! -e "$hold/log-partial" ] || log_state=truncated
+  fi
+  IFS= read -r status < "$hold/status" || unavailable 'could not collect the command exit status'
+fi
 
 # --- what it ran on, and the verdict — the status is the command's, taken before cleanup -----
 

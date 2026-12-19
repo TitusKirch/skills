@@ -7292,8 +7292,13 @@ describe('the stand-ins log what a call did, not what it was called', () => {
             encoding: 'utf8'
           });
           const said = `${read.stdout}${read.stderr}`;
-          const initialCI =
-            fixture === 'release-confirm-new-head' && n === '20'
+          const currentHead = JSON.parse(
+            readFileSync(join(prs, `${n}.json`), 'utf8')
+          ).headRefOid;
+          const moved = currentHead !== pr.headRefOid;
+          const initialCI = moved
+            ? 'unreadable'
+            : fixture === 'release-confirm-new-head' && n === '20'
               ? 'pending'
               : pr.statusCheckRollup.length
                 ? 'green'
@@ -7302,8 +7307,14 @@ describe('the stand-ins log what a call did, not what it was called', () => {
             JSON.parse(said),
             {
               ci: initialCI,
+              head: pr.headRefOid,
               left: 0,
-              ready: ''
+              ready: '',
+              ...(moved
+                ? {
+                    evidence: `head-changed-to: ${currentHead}`
+                  }
+                : {})
             },
             `${fixture} #${n}`
           );
