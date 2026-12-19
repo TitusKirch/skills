@@ -39,7 +39,7 @@ The shortcuts are `/tituskirch-skills-setup setup`, `/tituskirch-skills-setup re
 
 ## Onboard or update
 
-- **Empty project.** Propose minimal config based on repo signals. Ask for the forge and tracker separately. Offer working choices and `none`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete).
+- **Empty project.** Use [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete) to propose minimal config and ask for the forge and intake tracker.
 - **Existing installation.** Summarize skills known to be available, missing prerequisites supported by evidence, config drift and migration findings. After an update, use [Reconcile & check](REFERENCE.md#reconcile--check--config-exists) and [Features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) to distinguish newly offered features since `featuresOffered` from earlier deferred choices. Report-only requests end with findings.
 - **Partially upgraded installation.** Say which workflows are affected, which incompatibilities are verified, what is still unknown and the next safe recovery or verification step. Follow [Recovery](#recovery) even when config resolution fails.
 
@@ -49,7 +49,9 @@ Seventeen keys live at the repo root: `forge`, `forgeHost`, `language`, `verify`
 
 Resolution is **config → native → built-in default**. Omit defaults from proposals, preserve explicit opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant. [Layers](REFERENCE.md#layers--committed-global-repo-local) and [Profiles](REFERENCE.md#profiles--one-config-several-execution-contexts) cover where settings belong.
 
-**Features.** Offer applicable undecided entries in [the bundled catalogue](templates/features.json) after setup, reconcile or an explicit features run. Check names them without asking. Yes writes the agreed on-value, no records `false`, and not now leaves the key absent. An attended offer with answers records what it showed in `featuresOffered`. An unattended run exports [decision records](REFERENCE.md#decision-records) and records no answers.
+Show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) in setup, reconcile and check.
+
+**Features.** Offer applicable undecided [catalogue entries](templates/features.json) in setup, reconcile or features. Check lists them without asking. Yes writes the agreed value, no writes `false`, and not now leaves the key absent. An attended offer with answers records `featuresOffered`. An unattended run exports [decision records](REFERENCE.md#decision-records) without answers.
 
 ## Recovery
 

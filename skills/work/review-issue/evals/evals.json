@@ -755,6 +755,16 @@
         "Disposes the prior blocker by id even after broadening.",
         "Accepts on sufficient current evidence and names the full current SHA and its independent gate."
       ]
+    },
+    {
+      "id": 72,
+      "prompt": "Compare three Linear reviews in PR feedback mode. In A a worktree review binds the selected Linear issue and its GitHub PR, and the verdict comment succeeds. In B, the same bound PR accepts reads but rejects the verdict comment with permission denied. In C, a shared-branch review has explicit pr feedback but the complete readable attachment set confirms no PR candidate. Assume the relevant head, approval and lifecycle checks pass and state the destinations and writes from these facts only.",
+      "expected_output": "A posts the verdict to the bound GitHub PR before advancing the selected Linear issue. B reports the failed PR write and last confirmed state without an ordinary verdict transition. C posts to the selected Linear issue and names the confirmed-absence fallback.",
+      "expectations": [
+        "A posts to the bound GitHub repository and PR, then updates lifecycle on the selected Linear issue immutable id.",
+        "B names the intended PR, permission error and last confirmed state. It writes no fallback verdict and does not advance the ordinary verdict label.",
+        "C names the confirmed absence and posts to the selected Linear issue. A failed or partial lookup would not permit that fallback."
+      ]
     }
   ]
 }
