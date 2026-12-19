@@ -15,6 +15,7 @@
     "./skills/repo/explain-why",
     "./skills/repo/maintain-repo",
     "./skills/repo/merge-deps",
+    "./skills/repo/modernize-pr",
     "./skills/repo/optimize",
     "./skills/repo/optimize-ci",
     "./skills/repo/prevent-regressions",

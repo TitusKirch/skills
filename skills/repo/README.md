@@ -9,6 +9,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 - **[explain-why](./explain-why/SKILL.md)** — Traces why a repository decision was made and which constraints still apply, with citations.
 - **[maintain-repo](./maintain-repo/SKILL.md)** — Runs the maintenance skills as one ordered pass — dependencies, config, manifest links, instructions, README, docs — gated per step.
 - **[merge-deps](./merge-deps/SKILL.md)** — Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.
+- **[modernize-pr](./modernize-pr/SKILL.md)** — Reassesses an open pull request against today's base and updates an eligible head only with explicit approval.
 - **[optimize](./optimize/SKILL.md)** — Pursues measurable engineering goals through controlled experiments and evidence-based stopping.
 - **[optimize-ci](./optimize-ci/SKILL.md)** — Investigates slow CI and works toward a time target with measured experiments and coverage checks.
 - **[prevent-regressions](./prevent-regressions/SKILL.md)** — Traces recurring failures to a shared cause and proves the smallest safeguard that prevents them.
