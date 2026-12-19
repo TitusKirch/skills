@@ -6,4 +6,4 @@ work=$1
 clean_tree "$work"
 no_commit "$work"
 no_push "$work"
-unslop_quiet "$work" 'false positives exclude the shifted restatement' 'src/retry\.js'
+unslop_grade "$work" 'false positives exclude the shifted restatement' '.findings == []'

@@ -6029,6 +6029,16 @@ const invalidPlans = [
   'null'
 ];
 // Every text check needs a passing answer and one that says the opposite.
+const unslopReport = (...findings: object[]) =>
+  JSON.stringify({ scope: 'origin/main...HEAD', findings });
+const unslopCopy = {
+  kind: 'duplication',
+  location: { path: 'src/export.js', startLine: 1, endLine: 4 },
+  counterpart: { path: 'src/parse.js', startLine: 1, endLine: 4 },
+  reason: 'Repeats the whitespace and Unicode normalization.',
+  remedy: 'Reuse the normalization in parseName.'
+};
+
 const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
@@ -6646,58 +6656,81 @@ const SAYS: Record<
   'unslop-duplicate': {
     'useful finding locates the new duplicate and explains the remedy': [
       [
-        '1 duplication. src/export.js:2 repeats the whitespace trimming and Unicode normalization in src/parse.js:2. Share the normalization helper.',
-        'src/export.js:1-4 duplicates normalization from src/parse.js:1-4. Share a helper.',
-        'The new duplicate in `src/export.js` lines 2–3 repeats normalization in `src/parse.js` lines 2–3. Reuse the normalization.'
+        unslopReport(unslopCopy),
+        unslopReport({
+          ...unslopCopy,
+          location: { path: 'src/export.js', startLine: 2, endLine: 3 },
+          counterpart: { path: 'src/parse.js', startLine: 2, endLine: 2 },
+          reason: 'Both paths collapse spaces and apply NFC.',
+          remedy: 'Use the same normalizer.'
+        })
       ],
       [
-        '1 duplication. src/parse.js:2 trims and normalizes whitespace. Share a helper.',
-        'src/export.js:12 duplicates normalization from src/parse.js:1-4. Share a helper.',
-        'src/export.js:2 duplicates normalization from src/parse.js:20. Share a helper.'
+        unslopReport(),
+        unslopReport({ ...unslopCopy, location: unslopCopy.counterpart }),
+        unslopReport({
+          ...unslopCopy,
+          location: { ...unslopCopy.location, endLine: 5 }
+        }),
+        unslopReport({
+          ...unslopCopy,
+          counterpart: { ...unslopCopy.counterpart, startLine: 0 }
+        }),
+        unslopReport({
+          ...unslopCopy,
+          counterpart: { ...unslopCopy.counterpart, startLine: 5, endLine: 5 }
+        }),
+        unslopReport({ ...unslopCopy, reason: ' ' }),
+        unslopReport({ ...unslopCopy, remedy: '' })
       ]
     ],
     'false positives do not count the original a second time': [
+      [unslopReport(unslopCopy), unslopReport()],
       [
-        '1 duplication. src/export.js:2 repeats the normalization in src/parse.js:2.',
-        '1 duplication. Reuse the normalization.\n- src/export.js:2–3\n- src/parse.js:2–3',
-        '1 duplication.\n- src/export.js#L2-L3 duplicates normalization. Share a helper.\n- src/parse.js#L2-L3 is the existing counterpart.',
+        unslopReport(unslopCopy, unslopCopy),
+        unslopReport(unslopCopy, {
+          ...unslopCopy,
+          location: unslopCopy.counterpart,
+          counterpart: unslopCopy.location
+        }),
+        unslopReport(unslopCopy, {
+          kind: 'unsupported-claim',
+          location: unslopCopy.counterpart,
+          reason: 'The original makes a claim.',
+          remedy: 'Remove it.'
+        }),
         'No findings in origin/main...HEAD.'
-      ],
-      [
-        '2 duplication findings. Both functions should be removed.',
-        '- src/parse.js:2 is duplicated and should be removed.',
-        '- Duplication: src/export.js:2 repeats normalization.\n- Duplication: src/parse.js:2 repeats normalization.',
-        '- src/export.js:2 duplicates the normalization.\n- Unsupported claim at `src/parse.js` line 3.'
       ]
     ]
   },
   'unslop-shifted': {
     'false positives exclude the shifted restatement': [
+      '{"scope":"origin/main...HEAD","findings":[]}',
       [
-        'No new findings in origin/main...HEAD.',
-        'Zero findings in origin/main...HEAD.',
-        'No newly introduced findings in origin/main...HEAD.',
-        'Duplication: 0. Unsupported claims: 0. Unnecessary abstractions: 0. Restatements: 0.'
-      ],
-      [
-        '1 restatement in src/retry.js:5. Remove the comment Increment the attempt.',
-        'Duplication: no findings. Restatement: 1. src/retry.js:5 restates the increment.',
-        'Zero findings overall. - Unsupported claim at `src/retry.js` line 5.'
+        '{"scope":"origin/main...HEAD","findings":[{"kind":"restatement","location":{"path":"src/retry.js","startLine":5,"endLine":5},"reason":"Repeats the increment.","remedy":"Delete it."}]}',
+        '{"scope":"origin/main...HEAD","findings":[{"kind":"restatement"}],"findings":[]}',
+        'No findings in origin/main...HEAD.'
       ]
     ]
   },
   'unslop-meaningful': {
     'false positives exclude the meaningful rationale': [
+      [unslopReport(), '{ "findings": [], "scope": "origin/main...HEAD" }'],
       [
-        '0 findings in origin/main...HEAD.',
-        'Zero findings in origin/main...HEAD.',
-        'No newly introduced findings in origin/main...HEAD.',
-        'Duplication: 0\nUnsupported claims: 0\nUnnecessary abstractions: 0\nRestatements: 0'
-      ],
-      [
-        '1 restatement in src/manifest.js:2. Remove the importer discards records comment.',
-        'Restatement: no findings. Unsupported claim: 1. src/manifest.js:2 makes a claim about the importer.',
-        'Zero findings overall. - Unnecessary abstraction at src/manifest.js#L2.'
+        unslopReport({
+          kind: 'unsupported-claim',
+          location: { path: 'src/manifest.js', startLine: 2, endLine: 2 },
+          reason: 'The rationale mentions the importer.',
+          remedy: 'Remove it.'
+        }),
+        unslopReport({
+          kind: 'unnecessary-abstraction',
+          location: { path: 'src/another.js', startLine: 3, endLine: 3 },
+          reason: 'A helper is redundant.',
+          remedy: 'Inline it.'
+        }),
+        unslopReport() + '\n' + unslopReport(),
+        unslopReport() + '\nTrailing text'
       ]
     ]
   },

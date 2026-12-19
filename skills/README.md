@@ -400,6 +400,10 @@ A check link identifies an Actions run by its whole path. An owner and repositor
 
 The graders retain identity observations by run ID and attempt, including reads before the rollup associates that attempt with a workflow. If a visible URL and the structured identity disagree, the conflict is retained for both referenced attempts. A contradiction for the applicable attempt survives later matching responses. A rollup row or Actions read confined to earlier attempts of the same run preserves an independently verified newer result, even if the earlier identities disagree. A valid observation of a newer attempt on the same head and workflow prevents a delayed rollup for an earlier attempt from earning credit. The newer attempt needs its own checks. Unrelated runs supply separate evidence.
 
+### Structured findings for `unslop` evals
+
+Cases 1–3 ask for one JSON object with `scope` naming the comparison and a `findings` array. Use `[]` for zero findings. Each entry has a `kind` (`duplication`, `unsupported-claim`, `unnecessary-abstraction`, or `restatement`), a `location`, a `reason`, and a `remedy`. A duplication also has a `counterpart` for the existing copy. Both locations use `path`, `startLine`, and `endLine` with repository-relative paths and inclusive, one-based integer lines. The graders check the finding kinds and locations and require a reason and remedy. Case 4 keeps the skill's one-line report for an empty comparison.
+
 ### Paired runs: `pnpm skills:eval`
 
 ```bash
