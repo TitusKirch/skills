@@ -137,14 +137,14 @@ working tree; do not execute output files or copy runner metadata back wholesale
 [bubblewrap](https://github.com/containers/bubblewrap). It runs one command on the named source:
 
 ```sh
-# $skill is this skill's own directory; $sha the commit under test; $resolved as above.
+# $skill is this skill's directory; $sha the tested commit; $scratch private; $resolved as above.
 refs=
 [ "$resolved" = '{}' ] || refs=$(printf '%s' "$resolved" |
   jq -r '.verifyRefs | if . == null then empty
     elif type == "array" and all(.[]; if type == "string" then length > 0 and (test("\\s") | not) else false end) then .[]
     else error end') ||
   { echo 'gate unavailable: verifyRefs is no readable list' >&2; exit 1; }
-set --                                                      # --ref <ref> for each declared one
+set --
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
 tool=$(dirname "$(dirname "$(command -v node)")")           # the toolchain this session uses
 # Fill in the Node version $sha pins, as `node --version` prints it: v22.14.0, or v22. for a major

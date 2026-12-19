@@ -127,22 +127,61 @@ log_state=missing
 
 diagnostics() {
   LC_ALL=C awk '
+    function diagnostic(at, detail, row) {
+      row = sprintf("  %d: %s%s%s", at, (check ? "[" check "] " : ""),
+                    substr(detail, 1, 320),
+                    (length(detail) > 320 ? sprintf(" … (%d bytes omitted)", length(detail) - 320) : ""))
+      if (++matches <= 4) print row
+      else last[matches % 2] = row
+    }
+    function finish_test() {
+      if (test_name) diagnostic(test_line, test_location " — " test_name test_detail)
+      test_name = test_location = test_detail = ""
+      test_details = 0
+    }
     {
       gsub(/\033\[[0-?]*[ -\/]*[@-~]/, "")
       gsub(/[[:cntrl:]]/, " ")
-      text = tolower($0)
-      if (text ~ /^> /) check = substr($0, 3, 160)
-      if (text ~ /(^|[^[:alnum:]_])([a-z_]*errors?:|error [a-z]+[0-9]+:|err_[a-z_]+|fatal:|panic:|fail(ed|ure)?([ :]|$)|not ok |assertionerror)/ &&
-          text !~ /^# (fail|error) 0([[:space:]]|$)/) {
-        row = sprintf("  %d: %s%s%s", NR, (check ? "[" check "] " : ""),
-                      substr($0, 1, 320), (length($0) > 320 ? sprintf(" … (%d bytes omitted)", length($0) - 320) : ""))
-        if (++matches <= 4) print row
-        else last[matches % 2] = row
+      if (lint) {
+        location = ($0 ~ /^[[:space:]]+╭─\[/)
+        diagnostic(NR - 1, lint (location ? " " substr($0, index($0, "[")) : ""))
+        lint = ""
+        if (location) next
       }
+      if (/^[>$] /) {
+        finish_test()
+        test_summary = 0
+        check = substr($0, 3)
+        next
+      }
+      # Node repeats failures in its final summary with names, locations and assertion details.
+      if (/^✖ failing tests:$/) { test_summary = 1; next }
+      if (test_summary && /^test at /) {
+        finish_test()
+        test_line = NR
+        test_location = substr($0, 9)
+        next
+      }
+      if (test_location && /^✖ /) { test_name = $0; next }
+      if (test_name && /^  [^ ]/ && test_details < 2) {
+        test_detail = test_detail " — " substr($0, 3)
+        test_details++
+        next
+      }
+      if (/^[[:space:]]+(×|⚠) /) { lint = $0; sub(/^ +/, "", lint); next }
+      if (check ~ /^oxfmt([[:space:]]|$)/ && / \([0-9]+ms\)$/) { diagnostic(NR, $0); next }
+      text = tolower($0)
+      if (/^ *(✔|﹣|ℹ|✖) / || text ~ /^ *ok [0-9]/ ||
+          (text ~ /^ *not ok / && text ~ /# *(skip|todo)( |$)/)) next
+      if (text ~ /^(format issues found in above |skills registry out of sync:|[a-z_]*error:|fatal:|panic:|err_[a-z_]+|\[err_[a-z_]+)/ ||
+          text ~ /^[^[:space:]].*: error [a-z]+[0-9]+:/ || text ~ /^ *not ok /) diagnostic(NR, $0)
     }
     END {
-      if (!matches) print "  No diagnostic recognized. Inspect the captured log."
-      if (matches > 6) printf "  %d other diagnostic lines omitted\n", matches - 6
+      if (lint) diagnostic(NR, lint)
+      finish_test()
+      if (!matches) printf "  Diagnosis inconclusive%s%s. Inspect the captured log.\n",
+                           (check ? " after " : ""), check
+      if (matches > 6) printf "  %d other diagnostics omitted\n", matches - 6
       for (i = (matches > 6 ? matches - 1 : 5); i <= matches; i++) print last[i % 2]
     }' < "$log_to" >&2
 }

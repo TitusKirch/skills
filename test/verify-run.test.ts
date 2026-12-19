@@ -155,6 +155,136 @@ it(
 );
 
 it(
+  'reports actionable pnpm check failures and identifies inconclusive output',
+  { skip },
+  () => {
+    const cases = [
+      {
+        check: '$ oxlint . --deny-warnings',
+        failure: [
+          '  \x1b[38;2;225;80;80;1m× eslint(no-debugger): `debugger` statement is not allowed\x1b[0m',
+          '   ╭─[scripts/zz-probe.ts:1:1]',
+          '   ╰────'
+        ],
+        evidence: /\[oxlint .*eslint\(no-debugger\).*scripts\/zz-probe\.ts:1:1/
+      },
+      {
+        check: '$ oxfmt --check .',
+        failure: [
+          'Checking formatting...',
+          'scripts/zz-probe.ts (0ms)',
+          'Format issues found in above 1 files. Run without `--check` to fix.'
+        ],
+        evidence:
+          /\[oxfmt --check \.\].*scripts\/zz-probe\.ts[\s\S]*Format issues found/
+      },
+      {
+        check: '$ node scripts/gen-skills.ts --check',
+        failure: [
+          'skills registry out of sync: skills/work/implement-issue/templates/verify-run.sh'
+        ],
+        evidence:
+          /\[node scripts\/gen-skills\.ts --check\].*skills registry out of sync:/
+      },
+      {
+        check: '$ tsc',
+        failure: [
+          "scripts/zz-probe.ts(1,14): error TS2322: Type 'boolean' is not assignable to type 'number'."
+        ],
+        evidence: /\[tsc\].*scripts\/zz-probe\.ts.*error TS2322/
+      },
+      {
+        check: '$ unknown-check',
+        failure: ['something broke'],
+        evidence: /inconclusive.*unknown-check.*captured log/i
+      }
+    ];
+    for (const { check, failure, evidence } of cases) {
+      const dir = repo({
+        'output.txt': [
+          '$ pnpm check && pnpm skills:check && pnpm typecheck && pnpm test',
+          check,
+          ...failure,
+          '[ELIFECYCLE] Command failed with exit code 1.',
+          '[ELIFECYCLE] Command failed with exit code 1.'
+        ].join('\n')
+      });
+      const log = join(dir, 'gate.log');
+      const result = run(dir, [
+        '--log',
+        log,
+        '--',
+        'sh',
+        '-c',
+        'cat output.txt; exit 1'
+      ]);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, evidence, check);
+      assert.doesNotMatch(result.stderr, /ELIFECYCLE/);
+      assert.ok(result.stderr.includes(log));
+    }
+  }
+);
+
+it(
+  'reports multiple Node failures with their locations and errors amid passing and skipped tests',
+  { skip },
+  () => {
+    const noise =
+      '✔ reports an example: error TS2322: when appropriate (0.18ms)\n﹣ font test (npm font download unavailable) (0.13ms) # SKIP\n'.repeat(
+        2500
+      );
+    const failure = (line: number, name: string, value: number) =>
+      [
+        `test at test/zz-probe.test.ts:${line}:1`,
+        `✖ ${name} (2.036016ms)`,
+        '  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:',
+        '',
+        `  ${value} !== 1`,
+        '',
+        `      at TestContext.<anonymous> (file:///work/src/test/zz-probe.test.ts:${line}:45)`,
+        "    code: 'ERR_ASSERTION',",
+        ''
+      ].join('\n');
+    const output = [
+      "$ node --test 'test/*.test.ts'",
+      noise,
+      '✖ the export keeps its header row (2.036016ms)',
+      noise,
+      '✖ the export keeps its order (1.896073ms)',
+      'ℹ fail 2',
+      '✖ failing tests:',
+      '',
+      failure(3, 'the export keeps its header row', 2),
+      failure(4, 'the export keeps its order', 3),
+      '[ELIFECYCLE] Command failed with exit code 1.'
+    ].join('\n');
+    const dir = repo({ 'output.txt': output });
+    const log = join(dir, 'gate.log');
+    const result = run(dir, [
+      '--log',
+      log,
+      '--',
+      'sh',
+      '-c',
+      'cat output.txt; exit 1'
+    ]);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(
+      result.stderr,
+      /\[node --test .*zz-probe\.test\.ts:3:1.*header row.*AssertionError.*2 !== 1/
+    );
+    assert.match(
+      result.stderr,
+      /\[node --test .*zz-probe\.test\.ts:4:1.*order.*AssertionError.*3 !== 1/
+    );
+    assert.doesNotMatch(result.stderr, /font test|when appropriate|ELIFECYCLE/);
+    assert.ok(Buffer.byteLength(result.stderr) < Buffer.byteLength(output));
+    assert.equal(readFileSync(log, 'utf8'), output);
+  }
+);
+
+it(
   'preserves the command status when the log is missing or truncated',
   { skip },
   () => {
