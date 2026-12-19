@@ -14,9 +14,7 @@ allowed-tools:
 
 # implement-issue
 
-Take **one** tracked issue, implement it, and push it for a **different** agent to review. State lives in the issue's **lifecycle label**, so a crashed run's work is **built on**.
-
-Leave `accepted` and `changes-requested` to the review loop. See [Unit result](REFERENCE.md#unit-result) for outcomes.
+Implement **one** issue and push it for independent review. Resume kept work by lifecycle label and leave verdicts to the review loop. Follow [Progress updates](REFERENCE.md#progress-updates).
 
 **Opted out?** Where the resolved config has `work: false`, stop before any action or indexing of `.work.*` and say the work skills are off. An _absent_ `work` block takes the defaults.
 

@@ -90,6 +90,8 @@ Announce the ordered queue — the deferred issues marked as such —, the withh
 
 ### 5. Drain
 
+Follow **Progress updates** in `refine-issue`'s REFERENCE as results arrive.
+
 For each issue, up to `work.cap`, start a **fresh worker** that runs `refine-issue` on exactly that issue — the stale claims of step 2 first. **Sequential** re-reads the next candidate each iteration; **parallel** (`work.parallel: true`) refines up to **`work.concurrency`** at a time — refinement edits no working tree, so there is no integration race. `cap` bounds the run, `concurrency` how many workers are alive at once; it defaults to `cap` and never raises it.
 
 **Worker hand-off.** Pass the issue, worker run id, profile (or none), and autonomous queue context, including that it prints no undecided-feature lines. For consensus, identify the coordinator as worker 1 and pass the launch check's absolute paths for `hc`, `env` and both clients as prompt data. Under lock the worker rechecks that the issue is open, still has any required untriaged marker, has no open sub-issue, and still matches the revision fingerprint judged at intake. Write authority comes from the worker's own grant check.
@@ -108,13 +110,13 @@ Each worker returns `recommendReady`, `awaitingAnswers`, `awaitingWrite`, `notWo
 
 ### 6. Report & release
 
-Release the lock — `sh "$skill/templates/worklock.sh" release refine <run>`. **Open with the lead**: how many issues were refined, how many now wait in the approval inbox, how many were withheld, how many are held behind, and the queue state below — then the detail. **Leading the report** binds that form.
+Release with `sh "$skill/templates/worklock.sh" release refine <run>`. Lead with counts refined, awaiting approval, withheld and held behind, plus queue state.
 
 Name each group:
 
 - **hc terminals** — each worker's address, name, issue and close disposition, including failures and the coordinator's phase entries.
 - **Awaiting approval** — each issue recorded in `awaitingApproval`. This is the drain's **actual ask**, and what it asks follows the worker's outcome:
-  - **`recommendReady`** — the revision it names and the approved command its worker printed. A human approves it in one edit — `approved` added, `awaitingApproval` and the marker removed — or sends it back — asking `refine-issue` for another pass directly, or removing `awaitingApproval` with the marker put back in the same edit where it is on and the record removed it.
+  - **`recommendReady`** — give the revision and the worker's approval command. A human adds `approved` and removes `awaitingApproval` and the marker in one edit. To send it back, request a direct refinement pass or remove `awaitingApproval`, restoring any enabled marker the record removed in the same edit.
   - **`awaitingAnswers`** — its open questions as the next action, each with its id, its options and the recommended one, taken from the worker's decision records. **No approved command**: the worker printed none, and approving a brief with its questions open hands the implementer the very decisions it may not make. The human answers them in the body — `decide` applies the records — and sets `approved` once the brief is settled.
 - **Awaiting the write** — name each verified pending file and hash from the worker's `pendingWrite`, after checking that file in the common Git directory. If saving or verification failed, report why and carry the full proposal without a path. Keep the candidate and ledger rules above.
   - **`awaitingWrite`** — the next drain refines it again, **deferred** behind every issue without a ledger entry (step 3). An appropriate write grant, issue edit or removal from intake can end the deferral.
