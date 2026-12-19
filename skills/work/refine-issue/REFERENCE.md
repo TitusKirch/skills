@@ -1,10 +1,10 @@
 # refine-issue — Reference
 
-Mechanics for [`refine-issue`](SKILL.md): one issue per run, one tracker chosen by config, with one recipe each under `trackers/`. Reuses the `issue` skill's config file and catalog cache. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo with `$skill` filled in ([how](#reading-the-config)); a **failed read exits non-zero and is never a verdict**.
+[`refine-issue`](SKILL.md) reuses the `issue` config and catalog cache. Run [`templates/work-loop.sh`](templates/work-loop.sh) from the repo with [`$skill` set](#reading-the-config). A failed read exits non-zero and gives no verdict.
 
 ## Reading this file
 
-**Read what this run needs, not the whole file.** Every pass reads **Config**, **Reading the config**, **Author authority**, **What counts as an open decision**, **The refinement states**, **The single-flight lock** and **Unit result**, plus its one tracker recipe under `trackers/`.
+Read **Config**, **Reading the config**, **Author authority**, **What counts as an open decision**, **The refinement states**, **The single-flight lock**, **Unit result** and the configured tracker recipe under `trackers/`.
 
 | The run is …                         | Add                                                                                                                                                                                                                                                                             |
 | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -17,11 +17,9 @@ Mechanics for [`refine-issue`](SKILL.md): one issue per run, one tracker chosen 
 | on an issue already in `refining`    | [A stale `refining` claim](#a-stale-refining-claim)                                                                                                                                                                                                                             |
 | printing records or applying answers | [Decision records](#decision-records)                                                                                                                                                                                                                                           |
 
-A section this table does not name is still binding when the run reaches what it governs.
-
 ## Principle
 
-> **The label is the human's, the questions are the skill's.** What an agent may not decide is found here and answered by a person; what an implementer is supposed to decide is left to the implementer. The run ends in a **report** and never grants the approval it prepares.
+The report prepares approval for the human. Surface decisions the human owns and leave implementation choices to the implementer.
 
 ## Config
 
@@ -74,9 +72,9 @@ Absent means `grilling`, a name selects that skill. With `null`, `false` or a mi
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
-
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
+The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
+Each layer allows one file. Use [the resolver](templates/resolve-config.sh) for profile overlays and private layers.
 
 ```sh
 # Fill in this skill's own directory — the path this file was loaded from, not the
@@ -92,11 +90,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
-- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
-- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
-- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
-- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
+- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
+- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
+- **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
+- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
 
 ### Attended or not
 
@@ -186,15 +184,19 @@ sh "$skill/templates/work-loop.sh" candidates <github|gitlab>
 
 ## What counts as an open decision
 
-Ask who has authority to answer. The human owns durable architecture choices, trade-offs such as scope, cost or risk, unlanded or unfiled dependencies, and success criteria the brief leaves unverifiable. The implementer owns naming, layout, helpers and test shape. Check current conventions, precedents, ADRs and prior issues for answers.
+Check conventions, precedents, ADRs and prior issues for answers. Humans own durable architecture, scope, cost and risk trade-offs, unlanded or unfiled dependencies, and unverifiable success criteria. Implementers own naming, layout, helpers and test shape.
 
-**A body line that contradicts the current state is stale text, not a decision.** "Not ready yet" describes the issue as it was filed. Name it in the report, so the human corrects whichever side is wrong.
+Report readiness text that contradicts the current state.
 
 ### Frame the intended outcome
 
-Use authorized evidence to restate the user's problem, observable outcome, constraints and evidence of success. Distinguish requirements, suggested mechanisms and provisional assumptions. A latency goal alone leaves caching optional. Honor explicit offline and cache requirements independently. An unset latency target stays open even when both workers guess the same value.
+Use authorized evidence to state the problem, observable outcome, constraints and proof of success. Distinguish requirements, suggested mechanisms and provisional assumptions. A latency goal leaves caching optional. Explicit offline and cache requirements each apply. An agreed guess leaves an unset target open.
 
-Use the existing interview or question list for material unknowns. On each pass, reuse pending IDs and carry forward settled choices with their original authority. Consensus workers frame the outcome independently in step 5 and use the existing agreement and dispute rules. Show the summary only in the refinement report, with no extra confirmation or standard question. Omit it for fully specified work.
+When parser or evaluator interpretation changes, bound support by authorized requirements, documented alternatives and demonstrated client behavior. Group equivalent inputs. Cover material differences in representation, identity, order and completeness. Stop when a case adds no distinct supported behavior or outcome.
+
+State what each conclusion requires. Missing or unmatched required evidence leaves the result unknown. Preserve documented failure, fallback and precedence. Give a realistic positive case and close counterexample with outcomes. For example, a successful current workflow and matching required jobs support success in either order. Missing jobs or jobs from another run leave success unknown.
+
+Recap the outcome only in the report. Omit it for complete briefs. Reuse complete requirements. Record material settled gaps in `Decided`. Route product choices via the interview or `Open questions`. Keep stable IDs and original authority. Apply revision, lock and pending-write rules. In consensus step 5, frame independently and follow agreement and dispute rules. No extra questions or confirmation.
 
 ### The four standard questions
 
@@ -436,7 +438,7 @@ The unit or reconcile ending `implementing` or `reviewing` clears the assignment
 
 <a id="a-worker-seen-to-end"></a>**A drain frees at once what a worker it saw end left behind.** Each worker takes its locks under the run id the drain minted with `id`.
 
-**Bind the claim when writing it.** Under the issue lock, read the lifecycle history before the claim and confirm the write. Record the event id from the write or from complete read-back history showing just the expected transitions by the writer since the before-read. On `local`, record the commit this write made. Where a label swap has multiple events, join the claim event id and the write's last lifecycle event id with `:`. Ambiguous attribution or missing history leaves no proof. Stamp confirmed proof with `heartbeat <loop>:<ref> <worker run> <ref> <proof>`; later heartbeats retain `claim=`.
+**Bind the claim under the issue lock.** Confirm the write by its event id, or complete before/after history showing only the expected transitions by the writer. On `local`, use the commit. Join the claim id and the write's last lifecycle event id with `:` for a multi-event swap. Ambiguous or missing history gives no proof. Stamp it with `heartbeat <loop>:<ref> <worker run> <ref> <proof>`; later heartbeats retain `claim=`. Implement and review workers include the confirmed start event id as optional `usageEvent` in the unit result.
 
 After witnessing that worker end without a unit result, the drain does this once per issue before it finishes:
 

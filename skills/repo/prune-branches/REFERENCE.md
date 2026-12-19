@@ -39,9 +39,9 @@ Also reads the shared root `language` (report wording).
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
-
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
+The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
+Each layer allows one file. Use [the resolver](templates/resolve-config.sh) for profile overlays and private layers.
 
 ```sh
 # Fill in this skill's own directory — the path this file was loaded from, not the
@@ -57,11 +57,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
-- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
-- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
-- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
-- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
+- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
+- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
+- **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
+- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
 
 ### Attended or not
 
@@ -164,7 +164,7 @@ fi
 ```sh
 remote=origin              # the run's single remote
 base=dev                   # the integration branch, short name — pr.base or the default branch
-baseref="$remote/$base"    # …as a remote-tracking ref: what every test below compares against
+baseref="refs/remotes/$remote/$base"
 branch=feature/x
 
 # landed:begin
@@ -198,13 +198,13 @@ fi
 
 ## Protection
 
-Six sources, all applied, every run. A branch matching any of them is removed from the run before classification — it is not a candidate to be dropped from the plan, it never enters it.
+Apply every protection source on both sides. Count each protected side and ref once in the total, and once under each matching source. For worktree-held branches, show each tip, path, status and merge evidence in the protected section. These rows are outside the branch confirmation tiers.
 
 | Source                  | GitHub                                                                                             | GitLab                                                             |
 | :---------------------- | :------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------- |
 | Forge default branch    | `gh repo view "$project" --json defaultBranchRef --jq .defaultBranchRef.name`                      | `glab repo view "$project" --output json \| jq -r .default_branch` |
 | Integration branch      | `pr.base`, else the default branch                                                                 | same                                                               |
-| Worktree checkouts      | `git worktree list --porcelain` — every `branch refs/heads/…`, current HEAD too                    | same                                                               |
+| Worktree checkouts      | `git worktree list --porcelain -z` — every `branch refs/heads/…`, current HEAD too                 | same                                                               |
 | Forge branch protection | `gh api "repos/$project/branches?protected=true" --paginate --jq '.[].name'`                       | `$protected`, read below                                           |
 | Open requests' heads    | `gh pr list --repo "$project" --state open --limit 1000 --json headRefName --jq '.[].headRefName'` | `$open`, read below                                                |
 | Name fallback           | `main`, `master`, `dev`, `develop`, `stage`, `staging`, `prod`, `production`, `next`               | same                                                               |
@@ -320,11 +320,11 @@ listed "$(git remote get-url --push --all "$remote")" || echo "remote side held 
 **Then prove the integration branch resolves, before classifying anything:**
 
 ```sh
-git rev-parse --verify --quiet "$remote/$base^{commit}" >/dev/null \
+git rev-parse --verify --quiet "refs/remotes/$remote/$base^{commit}" >/dev/null \
   || { echo "integration branch $remote/$base does not resolve — stopping" >&2; exit 1; }
 ```
 
-`$base` is the **short** name throughout (`dev`), and every comparison uses `"$remote/$base"`. Keeping the qualification in one place is what stops a block that already holds `origin/dev` from being handed to a block that adds the remote again.
+`$base` is the short name (`dev`). Resolve it as `refs/remotes/$remote/$base` for integration comparisons.
 
 **The local picture in one pass** — name, tip, age and upstream state together:
 
@@ -335,44 +335,117 @@ git for-each-ref refs/heads \
 
 `%(upstream:track)` prints `[gone]` for category 2 — **after** the pruning fetch, and only then.
 
-**The remote picture**, skipping the remote's symbolic HEAD:
+**The remote picture** comes from the selected remote itself. Require a successful read, and match the exact full ref and SHA against any tracking ref used for evidence. A moved or missing tracking tip needs a refresh and fresh evidence before it can enter the plan.
 
 ```sh
-git for-each-ref "refs/remotes/$remote" \
-  --format='%(refname:short)%09%(objectname)%09%(committerdate:unix)' \
-  | grep -v "^$remote/HEAD"
+git ls-remote --refs --heads "$remote"
 ```
+
+List local request heads and other helper refs separately. A remote-tracking name alone proves neither remote branch existence nor age. Keep symbolic refs and refs without a verified remote match outside the deletion tiers.
 
 **The cheap merge test**, for the ancestor case only — never the whole answer:
 
 ```sh
-git branch --merged "$remote/$base" --format='%(refname:short)'
+git branch --merged "refs/remotes/$remote/$base" --format='%(refname:short)'
 ```
 
-**Delete — local first, then remote, then re-prune.** Each side is deleted on its own confirmed entry and at the tip the plan showed for it, and `-D` is reached only through a `git branch -d` refusal that a recorded licence overrides — never by running the line below `-d`:
+**Delete — local first, batch remote, then refresh.** Run the per-branch recipe for each confirmed name and batch only queued entries. Recheck protection and merge evidence before each action, force retry and batch entry. Stop writes if protection is unreadable.
+
+```sh
+# remote-delete:begin
+# Arguments: unique, confirmed SHA:refs/heads/name pairs, in bounded chunks.
+remote_delete() (
+  [ "$#" -gt 0 ] || exit 0
+  if ! listed "$(git remote get-url --push --all "$remote")" ||
+     ! listed "$(git remote get-url "$remote")" ||
+     ! refs=$(git ls-remote --refs --heads "$remote"); then
+    for entry do printf '%s held\n' "${entry#*:}"; done
+    exit 0
+  fi
+  tip_of() { printf '%s\n' "$1" | awk -v ref="$2" '$2 == ref { print $1 }'; }
+  for entry do
+    shift
+    ref=${entry#*:}
+    case "$ref" in
+      refs/heads/*) ;;
+      *) printf '%s held\n' "$ref"; continue ;;
+    esac
+    if git check-ref-format "$ref" && unoccupied "${ref#refs/heads/}" &&
+       [ -n "${entry%%:*}" ] && [ "$(tip_of "$refs" "$ref")" = "${entry%%:*}" ]; then
+      set -- "$@" "$entry"
+    else
+      printf '%s held\n' "$ref"
+    fi
+  done
+  [ "$#" -gt 0 ] || exit 0
+  push_batch() {
+    count=$#
+    for entry do set -- "$@" "--force-with-lease=${entry#*:}:${entry%%:*}"; done
+    set -- "$@" -- "$remote"
+    while [ "$count" -gt 0 ]; do
+      set -- "$@" ":${1#*:}"
+      shift
+      count=$((count - 1))
+    done
+    git push --porcelain --no-atomic --no-follow-tags "$@"
+  }
+  reply=$(push_batch "$@") || :
+  after_read=
+  for entry do
+    ref=${entry#*:}
+    if printf '%s\n' "$reply" | awk -F '\t' -v ref=":$ref" '$1 == "-" && $2 == ref { found=1 } END { exit !found }'; then
+      printf '%s deleted\n' "$ref"
+    else
+      if [ -z "$after_read" ]; then
+        after_read=failed
+        if listed "$(git remote get-url "$remote")" &&
+           after=$(git ls-remote --refs --heads "$remote"); then after_read=ok; fi
+      fi
+      if [ "$after_read" = failed ]; then
+        result=uncertain
+      else
+        current=$(tip_of "$after" "$ref")
+        case "$current" in
+          "") result=absent ;;
+          "${entry%%:*}") result=failed ;;
+          *) result=held ;;
+        esac
+      fi
+      printf '%s %s\n' "$ref" "$result"
+    fi
+  done
+)
+# remote-delete:end
+```
+
+For each name, run the following block after checking its current protection, evidence and runner permissions. Set `force_permission` to `denied` only for an established execution restriction, and `remote_merge_proven=yes` only for freshly proven independent merge evidence at the confirmed remote tip.
 
 ```sh
 # delete:begin
-# $remote and $base are restated in this call, never carried in from another block, and the
-# repository block above runs in it first.
-baseref="$remote/$base"
-# Re-prove the base: an unresolvable $baseref only makes --is-ancestor error, which would
-# silently downgrade "contained" to the category's own licence instead of stopping.
+# Restate $remote and $base and run the repository block first.
+baseref="refs/remotes/$remote/$base"
+# Require a readable base before considering category licences.
 git rev-parse --verify --quiet "$baseref^{commit}" >/dev/null \
   || { echo "$baseref does not resolve — deleting nothing" >&2; exit 1; }
 listed "$(git remote get-url "$remote")" \
   || { echo "the forge evidence is not $remote's — deleting nothing" >&2; exit 1; }
 
-# Per name with a confirmed entry. $b is the SHORT name (feature/x), never the
-# qualified "$remote/$b". $ltip and $rtip are the full
-# tip SHAs the plan recorded for the local and for the remote entry, each EMPTY unless that
-# entry itself was confirmed. $category is the local entry's: 1, 2, 3 or 4.
+# $b is the short name (feature/x). $ltip and $rtip hold each side's recorded
+# full SHA only if confirmed. $category is the local entry's: 1, 2, 3 or 4.
 lstate=unconfirmed; rstate=unconfirmed; via=
+
+unoccupied() {
+  trees=$(git worktree list --porcelain) || return 1
+  printf '%s\n' "$trees" | grep -Fxq -- "branch refs/heads/$1"
+  [ "$?" -eq 1 ]
+}
+local_current() {
+  [ "$(git rev-parse --verify --quiet "refs/heads/$b")" = "$ltip" ] && unoccupied "$b"
+}
 
 # 1. Local half.
 if [ -n "$ltip" ]; then
-  # What may override a `git branch -d` refusal, printed beside the branch. It gates FORCING
-  # only; the confirmed entry is what licenses deleting.
+  # Print the force licence beside the confirmed branch.
   if git merge-base --is-ancestor "$ltip" "$baseref"; then
     licence="contained in $baseref"
   elif [ "$category" = 1 ]; then
@@ -382,43 +455,82 @@ if [ -n "$ltip" ]; then
   else
     licence=                     # not one of the four — hold
   fi
-  if [ "$(git rev-parse --verify --quiet "refs/heads/$b")" != "$ltip" ]; then
-    lstate=held; echo "held $b — no longer at $ltip"
-  elif git branch -d "$b"; then
+  if [ -z "$licence" ] || ! local_current; then
+    lstate=held; echo "held $b — missing licence, changed tip or worktree occupancy"
+  elif refusal=$(LC_ALL=C git branch -d -- "$b" 2>&1); then
     lstate=deleted; via=-d
-  elif [ -n "$licence" ]; then
-    # Read the refusal before overriding it: -d compares the branch against its upstream, or
-    # against HEAD once that upstream is [gone] — never against the integration branch.
-    if git branch -D "$b"; then lstate=deleted; via="-D, $licence"; else lstate=failed; fi
+  elif ! printf '%s\n' "$refusal" | grep -Fxiq \
+       -e "error: the branch '$b' is not fully merged" \
+       -e "error: the branch '$b' is not fully merged." ||
+       ! local_current; then
+    lstate=held; printf '%s\n' "$refusal"
   else
-    lstate=held; echo "held $b — git refused -d and nothing licenses -D"
+    case ${force_permission:-allowed} in
+      denied) lstate=force-held ;;
+      allowed) if git branch -D -- "$b"; then lstate=deleted; via="-D, $licence"; else lstate=failed; fi ;;
+      *) lstate=held ;;
+    esac
   fi
 fi
 
-# 2. Remote half — skipped where a confirmed local half FAILED or was HELD. The tip is read from
-#    the remote itself: the tracking ref is as old as the last fetch.
+# 2. Remote half — the batch reads the tip from the remote.
 if [ -n "$rtip" ]; then
   case "$lstate" in
   failed | held) rstate=held; echo "$remote/$b held — the local half came back $lstate" ;;
-  *) if ! listed "$(git remote get-url --push --all "$remote")"; then
-       rstate=held; echo "$remote/$b held — $remote pushes elsewhere"
-     elif [ "$(git ls-remote "$remote" "refs/heads/$b" | cut -f1)" != "$rtip" ]; then
-       rstate=held; echo "$remote/$b held — no longer at $rtip"
-     elif git push --no-follow-tags "$remote" --delete "refs/heads/$b"; then
-       rstate=deleted
-     else
-       rstate=failed
-     fi ;;
+  force-held)
+    if local_current && [ "${remote_merge_proven:-no}" = yes ]; then rstate=queued
+    else rstate=held; echo "$remote/$b held — no current force-permission exception"; fi ;;
+  *) rstate=queued ;;
   esac
 fi
 # delete:end
 ```
 
-Then the refresh from above again, once, after the whole batch.
+Capture every porcelain result and the push error. An absent ref after an ambiguous push is reported as absent on read-back, without attributing removal. A still-present unchanged ref failed, a moved ref is held, and an unreadable result stays uncertain. Leave uncertain refs alone until reconciled. Preserve successes when a sibling fails. After all actions, refresh with the branch-only fetch and report any failure.
 
-**Each side reports its own outcome** — `deleted`, `failed`, `held` or `unconfirmed` — and the report carries both. Only a confirmed local half that **failed** or was **held** stops the remote deletion: that is the plan having been wrong. A branch nobody checked out here has no local entry, and its remote ref is deleted on the plan's evidence alone — which is why a remote deletion prints its SHA and its restore line just as loudly.
+## Worktrees
 
-`-d` refuses two shapes: an upstream that is `[gone]`, and no upstream at all. Both fall back to `HEAD`, and both are deletable only through the licence, which fails closed on anything outside categories 1–4.
+Use NUL-separated records from `git worktree list --porcelain -z`. Record the main checkout, invoking checkout and each linked tree's canonical path, Git directory under the same common directory, HEAD, full branch ref or detached state, and locked or prunable status. Missing registrations, unreadable paths and ambiguous identity hold the entry. Report occupancy even for a tree that cannot be offered.
+
+Offer an inactive linked tree only where its full HEAD is an ancestor of the resolved integration commit or exactly equals the head of a same-repo request merged into that integration branch. This proof applies equally to detached checkouts. Exclude the main and invoking checkouts, locked trees and prunable entries. Verify inactivity with current evidence, such as the operator's use of the checkout and relevant job or work-loop locks, Git operation state and processes. A quiet timestamp supplies no proof. Hold if use cannot be ruled out.
+
+### Worktree contents
+
+Read both the index and filesystem. Use the status of each command, and parse paths as NUL-delimited data.
+
+```sh
+git --no-optional-locks -C "$path" -c core.fsmonitor=false -c core.untrackedCache=false \
+  status --porcelain=v1 -z --untracked-files=all --ignored=matching --ignore-submodules=none
+git -C "$path" ls-files -v -z
+```
+
+Include staged, unstaged, untracked and submodule changes. Count distinct changed paths, including both paths of a rename. Read submodule status and inventory recursively if present. Inspect for nested repositories, unmerged index entries, sparse or skip-worktree paths, assume-unchanged flags, or unreadable files. Hold if changes may be hidden or if Git would require force. Inventory ignored contents separately, including inside ignored directories. Show paths and the loss their removal would cause, without showing file contents.
+
+For dirty trees, compare the affected index and working-tree entries separately with the integration tree at those paths, including bytes, deletions, modes, symlinks and recorded submodule commits where applicable. Use the exact tree of a later merged request if claiming it superseded the draft. Report **matches landed**, **differs**, or **inconclusive** when filters, missing objects, unsupported file types or unreadable data prevent a comparison. A match never licenses dirty removal.
+
+### Confirmation and removal
+
+In the worktree tier show each path, attachment, recorded HEAD, merge proof, contents status and recreation command. Each conditional remote counterpart needs its own full remote ref, SHA and independent strong merge evidence in the plan. Offer one worktree confirmation only in an attended run when local actions are in scope. Require explicit acknowledgement of the exact ignored contents that would be discarded. Preview and unattended runs leave drafts and worktrees untouched.
+
+Immediately before removal re-read registration, common directory, path, Git directory, attachment, HEAD, merge proof, lock, activity and inventory. Hold any change or uncertainty, including changes to acknowledged ignored contents. From the retained checkout, use:
+
+```sh
+git worktree remove -- "$path"
+```
+
+Check exit status and read registration back. Record failure per tree, keep the branch, and preserve earlier successes. Queue a confirmed remote counterpart only after a successful attached removal, after rechecking the counterpart's tip, evidence and all protections, including other worktrees. A detached tree carries no counterpart. A separate local branch confirmation remains necessary for local deletion.
+
+Record `git worktree add --detach "$path" "$head"` for recreation at the recorded HEAD. To reattach, use `git worktree add "$path" "$branch"` only while the branch still resolves to that HEAD and is free. Shell-quote the concrete values in the report.
+
+### Draft recovery
+
+Save drafts only with explicit consent in an attended run, in a private location outside the worktree. Record the original HEAD and attachment. For ordinary files save staged and unstaged patches separately with `git diff --cached --binary --full-index HEAD` and `git diff --binary --full-index`. Include untracked and at-risk ignored data in an accompanying archive that preserves paths, binary content, modes and symlinks. Cover submodules and nested repositories independently, including any index, objects or metadata outside the tree needed for recovery. Never publish or print draft contents.
+
+Verify recovery in a disposable copy at the recorded HEAD. Apply the staged patch to the index and files, then the unstaged patch to the files, restore the archive and compare the recovered index, file inventory, modes and bytes with the original. Include nested state in the comparison. Recheck that the original still matches the saved state. If capture or recovery is incomplete, stale or unverifiable, keep the worktree and withhold the command. Otherwise report the private artifact path, original HEAD, the verified restore steps and a shell-quoted, human-only `git worktree remove --force` command for that path. Tell the operator to recheck identity, inactivity and the saved state immediately before use. The skill never runs that command.
+
+## Advisory evaluation
+
+On request, evaluate closed-unmerged, age-stale and live tips. Use exact current base tree content, validated merge evidence or a named later same-repo request merged into the base. Compare the changes at the recorded tip against the base and candidate superseding request, checking content and modes across all touched paths. Report already on base, superseded by the named request, unique remaining work where demonstrated, or inconclusive. An age, a similar title or a diff against an unrelated tip proves none of these. Include the draft comparison for dirty worktrees where readable. Keep each advisory verdict out of automatic selection.
 
 ## Presentation
 
@@ -461,7 +573,10 @@ remote (delete)
 - **And its _refusal_ is not the veto it looks like.** Once the upstream is `[gone]` there is no ref left to compare against, so `-d` falls back to `HEAD` and refuses — which is **every category-2 branch**, the category whose entire point is that the remote half is already deleted. A branch that was never pushed at all refuses for the same reason. Read as a verdict, that refusal makes the default deletion set unreachable. It is a signal about which verb to use, not about whether to act.
 - **Two questions, and they must not be collapsed.** _May this branch be deleted?_ — answered by the category the user confirmed, with the tip SHA recorded and printed. _May the deletion be forced past git's refusal?_ — answered by `git merge-base --is-ancestor "$b" "$remote/$base"`, by category 1's own evidence, or by the confirmed category with its SHA on record. Making containment the gate on the **first** question makes categories 2, 3 and 4 undeletable: a branch reaches them by failing that very test.
 - **`-D` is reached only through a `-d` refusal**, never as the line below it, and only on a licence the report names. The one case that deletes nothing at all is a name that resolves on **neither** side: no SHA is no restore argument, and no branch to delete.
-- **A remote deletion is one push of one refspec.** `git push --no-follow-tags <remote> --delete refs/heads/<branch>` — the full ref, since a tag can have the same name, and no tag published along (`push.followTags`); never `--force`, never a wildcard refspec, never a second remote.
+- **Predict a refusal in the plan.** For each local entry resolve its configured upstream to a commit or use resolved `HEAD` if there is no resolving upstream. Test whether that commit contains the recorded tip. A false result predicts the not-fully-merged refusal. An unreadable comparison holds the prediction. Show the comparator and the applicable licence from the recipe.
+- **Operator handoff for a force restriction.** In the plan render one shell-quoted command for the eligible local entries, with the frozen confirmed tips and licences. Build it from the per-branch recipe with fresh protection and merge checks, fresh occupancy and tip checks before both branch verbs, and the exact expected refusal test. Remove the remote portion. Only the operator's explicit confirmation activates the command. If the runner's only hold is established force permission, it may queue a separately confirmed remote entry only with fresh independent strong merge proof at that remote tip. A moved tip, new protection, failed worktree removal, missing licence, unrelated error or uncertainty holds the counterpart.
+- **Remote batch** uses full deletion refspecs and explicit expected-SHA leases. Keep `--no-follow-tags` and omit atomic mode so a rejected lease can leave other confirmed refs eligible. Never retry an ambiguous result before reading the remote.
+
 - **Recovery, per side:**
 
   ```sh
@@ -470,24 +585,3 @@ remote (delete)
   ```
 
   Locally the tip also survives in `git reflog` and, failing that, `git fsck --lost-found`, until gc collects it (90 days for reachable-from-reflog objects by default). On GitHub a deleted branch can be restored from its PR page for as long as the PR exists. **Neither is a reason to skip printing the SHA** — both are recovery paths a person has to know to look for.
-
-## Common mistakes
-
-- ❌ Trusting `git branch --merged` and reporting every squash-merged branch as unmerged (or worse, not reporting it at all).
-- ❌ Reading `git cherry`'s output without its exit status, so a fatal on stderr and an empty stdout read as "merged".
-- ❌ Classifying against a `pr.base` that was never checked to resolve, so one bad ref mis-classifies the entire branch list.
-- ❌ Classifying before fetching, so `[gone]` reflects last week's remote.
-- ❌ Reading `gh pr list` at its default `--limit 30` and calling the missing rows "no PR".
-- ❌ Folding the local and remote lists into one, so one yes deletes two things.
-- ❌ Letting "stale by age" ride along on the merged tier's confirmation.
-- ❌ Treating a failed protected-branch read as "no protected branches", and deleting on a protection set nobody could read.
-- ❌ Deleting the head branch of an open PR because its last commit is old.
-- ❌ Reaching for `-D` without reading the refusal first, or writing it as the line below `-d` where it can be run on its own.
-- ❌ Reading a merged request as covering whatever now sits under its branch name — it covers the head it merged; a commit pushed afterwards is in no base.
-- ❌ Reading `git branch -d`'s success as "the work landed" — with an upstream set it compares against the remote counterpart, not the integration branch.
-- ❌ Reading `git branch -d`'s refusal as a verdict, so every category-2 branch becomes undeletable.
-- ❌ Gating the deletion itself on containment, so categories 2, 3 and 4 can never be deleted.
-- ❌ Reaching the remote deletion only through a successful local one, so a branch that lives only on the remote — never checked out here — survives a both-sides run.
-- ❌ Handing `git branch -d` or `git push --delete` the qualified `origin/feature/x`; that is classification's name for the remote side, not the delete verbs'.
-- ❌ Deleting a branch on a fork or a second remote because the name matched.
-- ❌ Reporting a count instead of the branches, their evidence and their SHAs.
