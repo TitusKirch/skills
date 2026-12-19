@@ -1,12 +1,12 @@
 # Worked examples
 
-## Recovering an offline installer
+## Offline installer
 
-A Linux packaging workflow fell from 14 to 7 minutes after dropping an offline installer. The target was 8 minutes with a smoke-tested offline install. Restoring packaging took 11 minutes. Timings showed two identical builds. Reusing the tested binary brought it to 7:40. Check the installer contents, run an install with networking disabled and report cache conditions and runner cost.
+A 14-minute build took 7 minutes without the installer, 11 with it. Reusing the tested binary hit the 8-minute target at 7:40. Check contents, smoke-test offline and report cache conditions and runner cost.
 
-## Keeping older readers working
+## Older readers
 
-An in-place rewrite and an atomic sidecar pass new-reader tests. Interrupt after the first write. The rewrite breaks the old reader. With a sidecar the old file stays readable and the new reader derives its view until publication. Retry and check that both return the source values. Keep trials separate and remove only the losing trial's scratch.
+An in-place rewrite and atomic sidecar pass new-reader checks. Interrupt after the first write. The rewrite breaks the old reader. The sidecar keeps the old file and derives the new view until publication. Retry, check both readers' source values and remove only losing trial scratch.
 
 ## Config
 
@@ -16,7 +16,7 @@ An in-place rewrite and an atomic sidecar pass new-reader tests. Interrupt after
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. [The resolver](templates/resolve-config.sh) checks its bundled interface and applies profiles and private layers.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
@@ -39,7 +39,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
 - **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
 - **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
-- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 
