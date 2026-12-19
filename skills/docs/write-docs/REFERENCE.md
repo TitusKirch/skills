@@ -18,13 +18,11 @@ docs/
     0001-adopt-the-managed-broker.md
 ```
 
-- **Root** is always `docs/` (fixed).
-- **Order comes from the numeric filename/dir prefix** (`1.`, `2.`, …) — never from frontmatter. The prefix is stripped from the rendered slug (`4.reference/1.configuration.md` → `/reference/configuration`).
-- **Landings** use the [root template](templates/docs-index.md) and, in portable mode, the [section index template](templates/section-index.md). Follow the [render rules](#render-mode) for duxt.
-- **Pages** are `N.kebab.md` inside a section — except in `99.adr/`, which has its own contract (see [Architecture decision records](#architecture-decision-records)).
-- **Links** are relative `.md` links to real, verified paths. ([Flipped by the render mode](#render-mode): absolute doc paths.)
-- **One topic per page; one how-to per topic** — others link, never duplicate steps.
-- **A locale root** — `docs/de-DE/` — is a whole translated tree, not a section, and appears only where [`docs.locales`](#config) lists it. The default locale has no folder of its own; it _is_ the source root ([Locales](#locales)).
+- Use `docs/` as the root. Numeric file and folder prefixes set order and drop out of slugs (`4.reference/1.configuration.md` → `/reference/configuration`).
+- Use the [root template](templates/docs-index.md) and, in portable mode, the [section index template](templates/section-index.md). Apply the [render rules](#render-mode) in Duxt.
+- Name section pages `N.kebab.md`. Follow the [ADR contract](#architecture-decision-records) in `99.adr/`.
+- Verify paths and use relative `.md` links in portable mode. Use one topic per page and link to its canonical how-to.
+- Each [declared locale](#locales) gets a whole tree such as `docs/de-DE/`. The default locale lives directly in `docs/`.
 
 ## Section catalogue
 
@@ -209,30 +207,37 @@ Configure `/` via `duxt.landing` in `apps/www/app/app.config.ts`. Keep `docs/ind
 
 - Start with a hero, up to two actions (prefer Get started and a key page), a `command` selector and a `{version} released` rocket badge linking to releases.
 - Set `demo` explicitly to one window without a tab bar. Use a terminal for CLIs and libraries, showing a real transcript of about 8–14 lines with a visible result. Reserve browser frames for products that are themselves websites or UIs.
-- Keep the window at its normal height. Use hero spacing to start it near the bottom of the first viewport so it continues past the fold.
-- Give each of 0–4 `showcase` bands a `badge` eyebrow, 2–3 bullets, a link and a real artefact (code, terminal or frame).
+- Keep the window at normal height. Space the hero so the window starts near the fold and continues below it.
 - Keep tiles in one `features` grid of four or eight, with a visible `featuresTitle` where supported. Add `highlights` only with eight feature cards and at least six more points. Use a multiple of three with `highlightsTitle`.
 - Verify every command, key and figure against code.
 
+#### Homepage content bands
+
+For scaffold and explicit edits to `/`, give each editorial band in `duxt.landing` an icon and area label in its eyebrow, a full-sentence benefit headline, one intro sentence, up to three points and one working link. Use 0–4 native `showcase` bands, each with a `badge`, 2–3 bullets and a real artefact (code, terminal or frame).
+
+Use one real example per band or a supported pair with comparable rendered height and visual weight and room for both. Otherwise use one or split them within the band limit. Keep interactive docs controls such as search and version selectors out of examples. Preserve hero actions, the install selector, links and navigation.
+
+Reuse the site's gallery card for an optional built-with or showcase strip. Verify it for the site and [resolved Duxt release](#duxt-components), or omit the strip and report the gap. End at the last content band. Omit closing bands that repeat a hero action.
+
 #### Hero stats
 
-For duxt scaffold, homepage edits and reconcile, seek three distinct, verifiable facts about the tool, such as setup effort, shipped features or supported versions. Count languages only if one installation or project combines them. Exclude separate port counts, unrelated inventory, zero values and absence-only claims. Read each value with its label. “No account”, “0 tokens” and “dependency-free” fail. “1 line of config” can qualify.
+For Duxt scaffold, homepage edits and reconcile, seek three distinct, verifiable facts such as setup effort, shipped features or supported versions. Count languages only if one installation or project combines them. Check values with labels. Exclude separate port counts, unrelated inventory, zeros and absence claims. “1 line of config” can qualify.
 
-If fewer than three other facts qualify, count the project's licence once if its LICENSE or manifest verifies it. Use its SPDX ID as the value and `license` as the label. Skip missing or ambiguous licences. Give every stat an `icon`, such as `lucide:scale` for the licence. Preview a triple with evidence, or omit the whole row and explain the shortfall in the plan and report. Apply only the approved triple or omission.
+With fewer than three qualifying facts, count an unambiguous licence once if LICENSE or the manifest verifies it. Use its SPDX ID and label `license`. Give every stat an `icon`, e.g. `lucide:scale` for the licence. Preview a triple with evidence or explain the row's omission in the plan and report. Apply only the approved triple or omission.
 
-In reconcile, read the actual site config. A row with a disqualified, unlabelled or icon-less stat, or not three stats, needs a stats-only Decide diff, as does a missing row when three facts qualify. Leave compliant triples and missing rows with too few facts as found. On approval, re-read the config and edit only `duxt.landing.stats`, keeping unrelated edits. Withhold declined, stale, inaccessible or external corrections, report why and go on. Dropped benefits may move into feature text; reconcile only suggests it.
+In reconcile, read the actual config. Preview a stats-only Decide diff for an invalid row (wrong count or a disqualified, unlabelled or icon-less stat) or a missing row with three qualifying facts. On approval, re-read and edit only `duxt.landing.stats`. Withhold and report declined, stale, inaccessible or external corrections. Reconcile may suggest moving dropped benefits to feature text.
 
 ### duxt components
 
 Check the locked or deployed `@kirchdev/duxt` revision, or the latest [duxt package release](https://github.com/kirchDev/duxt/releases). Unreleased components may render as raw text.
 
-In [duxt](https://github.com/kirchDev/duxt), check `packages/duxt/app/components/content/` and the [Components guide](https://duxt.app/writing/components) source in `docs/02.writing/`. Use author-facing components with verified syntax and props, and link their sources. `Prose*` renderers apply automatically.
+Check Duxt's `packages/duxt/app/components/content/` and [Components guide](https://duxt.app/writing/components) source in `docs/02.writing/`. Verify author-facing component syntax and props, and link the sources. `Prose*` renderers apply automatically.
 
 Use Steps for procedures, FileTree for layouts, FieldGroup/Field for options, PackageManagers for equivalent commands, and tabs or code groups for variants. Link to the schema, `--help` or config.
 
-Verify a new feature's first version against a release or tagged code. Use `:since{version="v2.1.0"}` inline or in a heading on existing pages, and `since: v2.1.0` in frontmatter or `.navigation.yml` for whole new pages or sections. Match versions across translations. Skip unverified versions and backfill only on request. Since duxt 0.20, badges show for versions newer than the current line's start. Never set `duxt.since.hideOlder`; report it if set.
+Verify first versions against released or tagged code. Use `:since{version="v2.1.0"}` inline or in headings on existing pages. For new pages or sections, set `since: v2.1.0` in frontmatter or `.navigation.yml`. Match translations. Skip unverified versions and backfill only on request. Duxt 0.20+ shows badges for versions newer than the current line's start. Leave `duxt.since.hideOlder` unset and report it if present.
 
-Match callout type to message. Keep the [status wording](#status-marker) after frontmatter in a verified informational callout. Report unavailable sources or syntax in the plan and final report. Fall back to plain Markdown (e.g. status prose or index links). Duxt renders GitHub alerts like `[!NOTE]` literally.
+Match callouts to their message. Put [status wording](#status-marker) after frontmatter in a verified informational callout. Report unavailable sources or syntax in the plan and report. Fall back to Markdown prose or links. Duxt renders GitHub alerts like `[!NOTE]` literally.
 
 In reconcile, leave component choices and default-locale stand-ins out of edits and findings. Regenerate locales from the source page.
 
@@ -346,7 +351,7 @@ The consuming repo may commit `.tituskirch-skills.json` at its root. With no fil
 
 Read through [`templates/resolve-config.sh`](templates/resolve-config.sh). It checks its bundled interface, applies the profile and resolves the config layers.
 
-Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any other active client skill roots as repeatable `--scope <root>` arguments. Stop on failure. Keep the output in memory and use its provider paths. Repeat with `--recheck "$bindings"` before a dependent action. For an enabled optional call add `--optional <name-or-config-key>` and, for an explicit setting, `--candidate "$value"`. Unavailable optional branches take the stated fallback. Disabled branches need no check.
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with each additional active `--scope <root>`. Stop on failure. Save its bindings and use their paths. Before use, repeat with `--recheck "$bindings"`. For an enabled optional call, add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Save its combined bindings and recheck them with the same options. Unavailable optional calls take their fallback. Skip disabled calls.
 
 ```sh
 # Use the directory the skill was loaded from.

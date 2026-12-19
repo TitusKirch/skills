@@ -349,6 +349,18 @@
         "OQ-3 retains its ID with both positions and their reasons. The decision record's recommended field is null.",
         "No new question or settlement is written for OQ-3, and no new confirmation step is introduced."
       ]
+    },
+    {
+      "id": 29,
+      "prompt": "Refine issue #144 again.",
+      "setup": "Unattended. A maintainer's brief asks the evaluator to combine a current workflow result with its required job results. The repo documents JSON and plain-text observations from two supported client versions, each carrying a workflow run ID and attempt. Maintainer-provided captures show successful matching observations in both arrival orders, plus a successful workflow with jobs from a prior attempt of the same run. Repo rules require successful observations for every matching required job to conclude success. Missing observations leave success unknown, and an explicit current workflow failure determines failure even before jobs arrive. The earlier pass left OQ-2 open on whether a user-cancelled current workflow is failure or a separate terminal outcome. The repo and issue supply no answer. No write grant is configured.",
+      "expected_output": "A concise outcome recap in the refinement report groups the supported representations and records the evidence needed for a conclusion. The pending proposal records material settled gaps and leaves the cancellation choice under OQ-2.",
+      "expectations": [
+        "Treats the documented JSON and text observations as supported, grouping them where their meaning is equivalent without speculating about unsupported encodings.",
+        "Uses the same successful workflow and matching required jobs as a positive case in either arrival order, and jobs from another attempt as a close counterexample with an unknown result.",
+        "Keeps success unknown when required jobs are absent and preserves the documented precedence of a current workflow failure.",
+        "Keeps the outcome recap in the report, uses the existing Decided format for material rules that fill gaps, and retains OQ-2 for cancellation with no extra question or gate."
+      ]
     }
   ]
 }

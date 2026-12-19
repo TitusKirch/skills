@@ -57,11 +57,20 @@ entry_name() {
   ' "$1/SKILL.md" 2>/dev/null
 }
 
-regular_file() (
+provider_file() (
   file=$1/$2
-  [ -f "$file" ] && [ -r "$file" ] && [ ! -L "$file" ] || exit 1
+  [ -f "$file" ] && [ -r "$file" ] || exit 1
   parent=$(cd -P "${file%/*}" 2>/dev/null && pwd -P) || exit 1
-  case $parent in "$1" | "$1/"*) ;; *) exit 1 ;; esac
+  if [ "$parent/${file##*/}" = "$file" ] && [ ! -L "$file" ]; then
+    printf '%s\n' "$file"
+    exit 0
+  fi
+  # Entry-linked installs carry the same relative paths as their source.
+  anchor=${3:-SKILL.md}
+  source=$(command -p readlink -f "$1/$anchor") || exit 1
+  target=$(command -p readlink -f "$file") || exit 1
+  [ "$target" = "${source%/*}/$2" ] || exit 1
+  printf '%s\n' "$target"
 )
 
 record() {
@@ -98,11 +107,12 @@ capability() (
   version=$3
   binding=$4
   entry=$5
+  index=
   chain="$6 -> $capability"
   wanted="requires $capability interface $version"
   if [ "$binding" = shared ]; then
     directory=$(provider "$entry" "$chain ($wanted)") || exit "$?"
-    regular_file "$directory" capabilities.tsv ||
+    index=$(provider_file "$directory" capabilities.tsv capabilities.tsv) ||
       fail "$chain" "$wanted, capability index is missing"
     entry=$(awk -F '\t' -v name="$capability" '
       $1 == name {
@@ -112,11 +122,12 @@ capability() (
         print $2
       }
       END { if (count != 1) exit 1 }
-    ' "$directory/capabilities.tsv") ||
+    ' "$index") ||
       fail "$chain" "$wanted, capability index is missing, malformed or ambiguous"
-    record file "$capability" "$directory/capabilities.tsv" "$chain" || exit "$?"
+    record file "$capability" "$index" "$chain" || exit "$?"
   fi
-  regular_file "$directory" "$entry" || fail "$chain" "$wanted, capability entry is missing"
+  file=$(provider_file "$directory" "$entry" "${index:+capabilities.tsv}") ||
+    fail "$chain" "$wanted, capability entry is missing"
   versions=$(awk -v name="$capability" '
     $1 == "#" && $2 == "skill-capability:" && $3 == name {
       count++
@@ -127,13 +138,25 @@ capability() (
       }
     }
     END { if (count != 1) exit 1 }
-  ' "$directory/$entry" 2>/dev/null) ||
+  ' "$file" 2>/dev/null) ||
     fail "$chain" "$wanted, version evidence is missing or malformed"
   case " $versions " in
     *" $version "*) ;;
     *) fail "$chain" "$wanted, observed $versions" ;;
   esac
-  record "$binding" "$capability" "$directory/$entry" "$chain" "$version"
+  record "$binding" "$capability" "$file" "$chain" "$version"
+)
+
+same_entries() (
+  for file in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+    [ -e "$file" ] || [ -L "$file" ] || continue
+    entry=${file##*/}
+    [ "$entry" != evals ] || continue
+    [ -e "$2/$entry" ] || exit 1
+    source=$(command -p readlink -f "$file") || exit 1
+    target=$(command -p readlink -f "$2/$entry") || exit 1
+    [ "$source" = "$target" ] || exit 1
+  done
 )
 
 provider() (
@@ -145,8 +168,11 @@ provider() (
     [ -e "$candidate" ] || [ -L "$candidate" ] || continue
     directory=$(cd -P "$candidate" 2>/dev/null && pwd -P) ||
       fail "$chain" 'incomplete installation'
-    if [ -n "$found" ] && [ "$found" != "$directory" ]; then
-      fail "$chain" 'ambiguous installation'
+    if [ -n "$found" ]; then
+      [ "$found" = "$directory" ] ||
+        { same_entries "$found" "$directory" && same_entries "$directory" "$found"; } ||
+        fail "$chain" 'ambiguous installation'
+      continue
     fi
     found=$directory
   done << EOF
@@ -163,14 +189,14 @@ visit() (
   active=$4
   case $active in *"|$expected|"*) fail "$chain" 'required cycle' ;; esac
   active=$active$expected'|'
-  regular_file "$directory" SKILL.md && [ "$(entry_name "$directory")" = "$expected" ] ||
+  skill_file=$(provider_file "$directory" SKILL.md) && [ "$(entry_name "$directory")" = "$expected" ] ||
     fail "$chain" 'SKILL.md is missing, malformed or names a different skill'
-  regular_file "$directory" dependencies.tsv ||
+  declaration=$(provider_file "$directory" dependencies.tsv) ||
     fail "$chain" 'dependency declaration is missing'
   rows=$(manifest "$directory" "$expected") ||
     fail "$chain" 'dependency declaration is missing or malformed'
-  record skill "$expected" "$directory/SKILL.md" "$chain" || exit "$?"
-  record file "$expected" "$directory/dependencies.tsv" "$chain" || exit "$?"
+  record skill "$expected" "$skill_file" "$chain" || exit "$?"
+  record file "$expected" "$declaration" "$chain" || exit "$?"
   while IFS="$tab" read -r kind key version binding entry; do
     case $kind in
       core)
@@ -183,9 +209,9 @@ visit() (
         ;;
       file)
         [ -z "$core_only" ] || continue
-        regular_file "$directory" "$key" ||
+        file=$(provider_file "$directory" "$key") ||
           fail "$chain" "incomplete installation, $key is missing"
-        record file "$expected" "$directory/$key" "$chain" || exit "$?"
+        record file "$expected" "$file" "$chain" || exit "$?"
         ;;
       required)
         [ -z "$core_only" ] || continue
@@ -221,7 +247,7 @@ optional_branch() (
   case $candidate in *'
 '*) fail "$chain" 'optional skill selection is malformed' ;; esac
   directory=$(provider "$candidate" "$chain") || exit "$?"
-  regular_file "$directory" SKILL.md && [ "$(entry_name "$directory")" = "$candidate" ] ||
+  skill_file=$(provider_file "$directory" SKILL.md) && [ "$(entry_name "$directory")" = "$candidate" ] ||
     fail "$chain" 'SKILL.md is missing, malformed or names a different skill'
   if awk 'NR > 1 && /^---$/ { exit } /^disable-model-invocation:[[:space:]]*true/ { found=1 } END { exit !found }' "$directory/SKILL.md"; then
     fail "$chain" 'skill disables model invocation'
@@ -231,7 +257,7 @@ optional_branch() (
      printf '%s\n' "$declaration" | grep -Fxq "candidate$tab$candidate"; then
     visit "$directory" "$candidate" "$chain" '|'
   else
-    record skill "$candidate" "$directory/SKILL.md" "$chain"
+    record skill "$candidate" "$skill_file" "$chain"
   fi
 )
 
@@ -245,7 +271,8 @@ if [ -n "$optional" ]; then
     fail "$name" 'optional binding is malformed'
   optional_plan=$(optional_branch) || exit "$?"
 fi
-plan=$(printf '%s\n%s\n' "$required_plan" "$optional_plan" | awk -F '\t' '
+normalize_plan() {
+  awk -F '\t' '
   $1 == "shared" {
     if ($2 in provider && provider[$2] != $3) {
       printf "%s and %s: conflicting bindings for %s interfaces %s and %s\n", chain[$2], $5, $2, version[$2], $6
@@ -256,7 +283,12 @@ plan=$(printf '%s\n%s\n' "$required_plan" "$optional_plan" | awk -F '\t' '
     version[$2]=$6
   }
   NF && !seen[$1 FS $2 FS $3 FS $4 FS $6]++ { print }
-') || fail "$(printf '%s\n' "$plan" | tail -n 1)" 'more than one shared provider was selected'
-[ -z "$previous" ] || [ "$previous" = "$plan" ] ||
-  fail "$name" 'a validated provider changed during the run'
+  '
+}
+plan=$(printf '%s\n%s\n' "$required_plan" "$optional_plan" | normalize_plan) ||
+  fail "$(printf '%s\n' "$plan" | tail -n 1)" 'more than one shared provider was selected'
+if [ -n "$previous" ] && [ "$previous" != "$plan" ]; then
+  [ -n "$optional" ] && [ "$previous" = "$(printf '%s\n' "$required_plan" | normalize_plan)" ] ||
+    fail "$name" 'a validated provider changed during the run'
+fi
 printf '%s\n' "$plan"

@@ -4,18 +4,20 @@ Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step need
 
 ## Step catalogue
 
-| Skill                         | Signal                         | Missing                                 |
-| :---------------------------- | :----------------------------- | :-------------------------------------- |
-| `merge-deps`                  | Reachable forge remote         | An empty bot queue is nothing to do     |
-| `update-deps`                 | Known manifest or lockfile     | Report unreadable ecosystems            |
-| `configure-tituskirch-skills` | Root `.tituskirch-skills.json` | Guided config setup                     |
-| `sync-manifest-links`         | Repo-owned package manifest    | Report no manifest to reconcile         |
-| `write-agent-instructions`    | Client instruction file        | Scaffold with the same skill            |
-| `write-contributing`          | `CONTRIBUTING.md`              | Scaffold with the same skill            |
-| `compact-readme`              | `README.md`                    | Scaffold with `write-readme` on request |
-| `write-docs`                  | `docs/`                        | Scaffold with the same skill            |
+| Skill                         | Signal                         | Missing                             |
+| :---------------------------- | :----------------------------- | :---------------------------------- |
+| `merge-deps`                  | Reachable forge remote         | An empty bot queue is nothing to do |
+| `update-deps`                 | Known manifest or lockfile     | Report unreadable ecosystems        |
+| `configure-tituskirch-skills` | Root `.tituskirch-skills.json` | Guided config setup                 |
+| `sync-manifest-links`         | Repo-owned package manifest    | Report no manifest to reconcile     |
+| `write-agent-instructions`    | Client instruction file        | Scaffold with the same skill        |
+| `write-contributing`          | `CONTRIBUTING.md`              | Scaffold with the same skill        |
+| `compact-readme`              | `README.md`                    | Scaffold on request                 |
+| `write-docs`                  | `docs/`                        | Scaffold with the same skill        |
 
 A participating skill decides whether any change is needed. A missing file is scaffolding only on request, except migration from a lone client file such as `CLAUDE.md` to `AGENTS.md`. Name the migration and its file effects in the plan. A pass never compacts a newly scaffolded README.
+
+Scaffold a requested README with **Optional** `write-readme`. If unavailable, report the missing skill and skip scaffolding.
 
 Give `merge-deps` the pass's branch. Requests targeting other branches stay open and are reported with their targets. If the local base is ahead, skip merges and explain that pushing first would clear the divergence risk.
 
@@ -199,7 +201,7 @@ Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run ta
 | `escalate`, steps 1 and 2 | the first worker, and the second where the first hands on — [escalation](#escalation)                                                     |
 | `escalate`, steps 3–8     | this session — the plan and the report say the entry **has no effect** there, because only steps whose risky decisions are rules escalate |
 
-**The launcher, the launch table and the checks are the work loops'.** A worker is `client:model@effort`, started from the launch table and checked as **Launching a worker** in `implement-issue`'s REFERENCE states — no other table, no command in the config, no permission flag. Where `implement-issue` is not installed there is no table to start from, and every step whose entry starts a worker is **skipped — worker unavailable**. An `escalate` entry on steps 3–8 starts none, so nothing about a launcher can skip its step.
+Start and check `client:model@effort` workers using **Launching a worker** in **Optional** `implement-issue`'s REFERENCE. If unavailable, mark worker-backed steps **skipped — worker unavailable**. An `escalate` entry on steps 3–8 runs its step without a worker.
 
 ### Before the plan is confirmed
 
@@ -330,7 +332,7 @@ The consuming repo may commit `.tituskirch-skills.json` at its root. With no fil
 
 Read through [`templates/resolve-config.sh`](templates/resolve-config.sh). It checks its bundled interface, applies the profile and resolves the config layers.
 
-Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any other active client skill roots as repeatable `--scope <root>` arguments. Stop on failure. Keep the output in memory and use its provider paths. Repeat with `--recheck "$bindings"` before a dependent action. For an enabled optional call add `--optional <name-or-config-key>` and, for an explicit setting, `--candidate "$value"`. Unavailable optional branches take the stated fallback. Disabled branches need no check.
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with each additional active `--scope <root>`. Stop on failure. Save its bindings and use their paths. Before use, repeat with `--recheck "$bindings"`. For an enabled optional call, add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Save its combined bindings and recheck them with the same options. Unavailable optional calls take their fallback. Skip disabled calls.
 
 ```sh
 # Use the directory the skill was loaded from.

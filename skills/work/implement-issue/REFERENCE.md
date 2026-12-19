@@ -179,7 +179,7 @@ The consuming repo may commit `.tituskirch-skills.json` at its root. With no fil
 
 Read through [`templates/resolve-config.sh`](templates/resolve-config.sh). It checks its bundled interface, applies the profile and resolves the config layers.
 
-Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any other active client skill roots as repeatable `--scope <root>` arguments. Stop on failure. Keep the output in memory and use its provider paths. Repeat with `--recheck "$bindings"` before a dependent action. For an enabled optional call add `--optional <name-or-config-key>` and, for an explicit setting, `--candidate "$value"`. Unavailable optional branches take the stated fallback. Disabled branches need no check.
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with each additional active `--scope <root>`. Stop on failure. Save its bindings and use their paths. Before use, repeat with `--recheck "$bindings"`. For an enabled optional call, add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Save its combined bindings and recheck them with the same options. Unavailable optional calls take their fallback. Skip disabled calls.
 
 ```sh
 # Use the directory the skill was loaded from.

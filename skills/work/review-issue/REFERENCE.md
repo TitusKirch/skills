@@ -52,7 +52,7 @@ The consuming repo may commit `.tituskirch-skills.json` at its root. With no fil
 
 Read through [`templates/resolve-config.sh`](templates/resolve-config.sh). It checks its bundled interface, applies the profile and resolves the config layers.
 
-Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any other active client skill roots as repeatable `--scope <root>` arguments. Stop on failure. Keep the output in memory and use its provider paths. Repeat with `--recheck "$bindings"` before a dependent action. For an enabled optional call add `--optional <name-or-config-key>` and, for an explicit setting, `--candidate "$value"`. Unavailable optional branches take the stated fallback. Disabled branches need no check.
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with each additional active `--scope <root>`. Stop on failure. Save its bindings and use their paths. Before use, repeat with `--recheck "$bindings"`. For an enabled optional call, add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Save its combined bindings and recheck them with the same options. Unavailable optional calls take their fallback. Skip disabled calls.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -797,7 +797,7 @@ It compares the value with the one committed at `HEAD` under the **same** profil
 
 **`collect` without an id, a value that is no issue id of the tracker (`#95` or a URL on a forge), an id that is no issue, and a closed issue all mean that there is no collection to write to.** By [`attended`](#attended-or-not):
 
-- **Attended** — offer to create the collection issue. On a yes, create it, print its id and the config line for a human to commit (`"followUp": { "<kind>": { "collect": <id> } }`) or hand both to `configure-tituskirch-skills`, and route this run's hints there.
+- **Attended** — on approval, create the issue and route hints there. Give its id and config line (`"followUp": { "<kind>": { "collect": <id> } }`) to **Optional** `configure-tituskirch-skills` or print them for the maintainer to commit.
 - **Unattended, or declined** — fall back to `list` for this run and **report the missing destination**: the kind, the configured value and why it is unusable.
 
 ## Escalation to `escalated`

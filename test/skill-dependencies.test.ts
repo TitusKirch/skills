@@ -28,6 +28,15 @@ function copy(install: string, category: string, name: string) {
   return path;
 }
 
+function linkEntries(install: string, name: string, source: string) {
+  const path = join(install, name);
+  mkdirSync(path);
+  for (const entry of readdirSync(source)) {
+    if (entry !== 'evals') symlinkSync(join(source, entry), join(path, entry));
+  }
+  return path;
+}
+
 function preflight(skill: string, ...args: string[]) {
   return spawnSync(
     'sh',
@@ -77,6 +86,21 @@ test('the bundled config capability checks its version before trying to read con
   );
 });
 
+test('config preflight accepts linked entries and detects a missing one', (t) => {
+  const source = copy(installation(t), 'repo', 'atomic-commit');
+  const consumer = linkEntries(installation(t), 'atomic-commit', source);
+  const ready = preflight(consumer);
+  assert.equal(ready.status, 0, ready.stderr);
+
+  rmSync(join(source, 'REFERENCE.md'));
+  const missing = preflight(consumer);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(
+    missing.stderr,
+    /incomplete installation, REFERENCE\.md is missing/
+  );
+});
+
 test('diagnosis uses its default when enabled, offers the fallback when missing, and stays quiet when off', (t) => {
   const install = installation(t);
   const consumer = copy(install, 'work', 'implement-issue');
@@ -99,6 +123,31 @@ test('diagnosis uses its default when enabled, offers the fallback when missing,
   const available = preflight(consumer, ...optional);
   assert.equal(available.status, 0, available.stderr);
   assert.match(available.stdout, /skill\tdiagnosing-bugs\t/);
+});
+
+test('an optional call extends required bindings and rechecks its own provider', (t) => {
+  const install = installation(t);
+  const consumer = copy(install, 'work', 'implement-issue');
+  const helper = copy(install, 'repo', 'atomic-commit');
+  const required = preflight(consumer);
+  assert.equal(required.status, 0, required.stderr);
+  const optional = ['--optional', 'atomic-commit'];
+  const extended = preflight(
+    consumer,
+    ...optional,
+    '--recheck',
+    required.stdout.trimEnd()
+  );
+  assert.equal(extended.status, 0, extended.stderr);
+  assert.match(extended.stdout, /skill\tatomic-commit\t/);
+  const again = [...optional, '--recheck', extended.stdout.trimEnd()];
+  assert.equal(preflight(consumer, ...again).status, 0);
+
+  const reference = join(helper, 'REFERENCE.md');
+  writeFileSync(reference, readFileSync(reference, 'utf8') + '\nChanged.\n');
+  const changed = preflight(consumer, ...again);
+  assert.equal(changed.status, 1, changed.stderr);
+  assert.match(changed.stderr, /validated provider changed/);
 });
 
 test('one linked provider can appear in two scopes; a competing copy cannot replace it', (t) => {
@@ -137,6 +186,38 @@ test('one linked provider can appear in two scopes; a competing copy cannot repl
   const incomplete = preflight(queue, ...scoped);
   assert.equal(incomplete.status, 1, incomplete.stderr);
   assert.match(incomplete.stderr, /implement-issue.*incomplete.*REFERENCE.md/);
+});
+
+test('two entry-linked roots bind to the same worker regardless of scope order', (t) => {
+  const queue = copy(installation(t), 'work', 'implement-issue-queue');
+  const source = copy(installation(t), 'work', 'implement-issue');
+  const project = installation(t);
+  const user = installation(t);
+  linkEntries(project, 'implement-issue', source);
+  const worker = linkEntries(user, 'implement-issue', source);
+  const ready = preflight(queue, '--scope', project, '--scope', user);
+  assert.equal(ready.status, 0, ready.stderr);
+  const reversed = preflight(
+    queue,
+    '--scope',
+    user,
+    '--scope',
+    project,
+    '--recheck',
+    ready.stdout.trimEnd()
+  );
+  assert.equal(reversed.status, 0, reversed.stderr);
+  assert.equal(reversed.stdout, ready.stdout);
+
+  const reference = join(worker, 'REFERENCE.md');
+  rmSync(reference);
+  cpSync(join(source, 'REFERENCE.md'), reference);
+  const competing = preflight(queue, '--scope', project, '--scope', user);
+  assert.equal(competing.status, 1, competing.stderr);
+  assert.match(
+    competing.stderr,
+    /implement-issue-queue -> implement-issue.*ambiguous/
+  );
 });
 
 test('required cycles carry their full chain and unrelated declarations are ignored', (t) => {
@@ -273,4 +354,16 @@ test('a skill with no dependencies is still an independent installation', (t) =>
     existsSync(join(skill, 'templates/check-dependencies.sh')),
     false
   );
+});
+
+test('maintenance preflight resolves its worker and README scaffolding as optional calls', (t) => {
+  const install = installation(t);
+  const consumer = copy(install, 'repo', 'maintain-repo');
+  copy(install, 'work', 'implement-issue');
+  copy(install, 'docs', 'write-readme');
+  for (const name of ['implement-issue', 'write-readme']) {
+    const result = preflight(consumer, '--optional', name);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes(`skill\t${name}\t`));
+  }
 });
