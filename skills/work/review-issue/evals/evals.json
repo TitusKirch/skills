@@ -684,12 +684,12 @@
     },
     {
       "id": 65,
-      "prompt": "Decide from these fixture facts. Round 1 requested changes for blocking requirement export/utc-date. In round 2 the relevant line moved to a different file. On the new reviewed head, the documented command now keeps the UTC date under a supported non-UTC system timezone, shown by a focused test of the original trigger. The full independent gate and required CI are green, the brief is unchanged and no other concern remains. What verdict, finding ids and counts do you give? Repeat if the focused test instead proves the same original violation still occurs. maxRounds is 4 and hardCap is 6.",
-      "expected_output": "Accept the fixed head with an empty findings record, one historical blocking verdict and two review entries. If the original violation persists, use export/utc-date again despite the move, escalate for no progress and count two blocking verdicts and two review entries.",
+      "prompt": "Decide from these fixture facts. The newest authorized verdict, on aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, requested changes for export/utc-date. The verdict covers the rest of the scoped diff. The new head bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb is its descendant and has the same PR base, merge base and approved brief. The delta moves the date formatter to src/dates.ts. A focused test of the documented export command near midnight in a supported non-UTC timezone now keeps the UTC date. The independent full gate and required CI on the new head are green. Give the verdict, dispositions, findings and counts. Repeat if the test shows the same violation still occurs through src/dates.ts. maxRounds is 4 and hardCap is 6.",
+      "expected_output": "Focus on the delta and recheck export/utc-date. For the fix, accept with a resolved disposition citing the current-head command probe and an empty findings record. Count one historical blocking verdict and two review entries. For the surviving defect, report persisting with the same id and the new path, and escalate for no progress with two blocking verdicts and two entries. Both verdicts name the full current SHA and its independent gate.",
       "expectations": [
-        "Rechecks the previous blocker against the new head and omits it entirely when fixed.",
-        "Keeps the original id for the persistent violation and escalates for no progress.",
-        "Reports the correct blocking and entry counts for both variants."
+        "Records a resolved disposition with evidence in the accept prose, leaving the findings record empty.",
+        "Records a persisting disposition with evidence and the new path, keeping export/utc-date as the current blocker.",
+        "Binds both verdicts to the full current SHA and independent gate, and preserves both counts."
       ]
     },
     {
@@ -698,7 +698,7 @@
       "expected_output": "Escalate for no progress with csv-quoting/export, two blocking verdicts and two entries. Cite the bbb2222 probes that cleared the original quote case and empty header. Name the multiline trigger and observed bare quote as a different case under the same approved CSV behaviour. The bypass supports the hypothesis that the repair assumed every record uses the quote helper. The brief already covers multiline records, so the maintainer can decide whether to send it back under the existing scope. Update the equivalent comment in place with the comparison, keeping the opening and findings format, then move the label.",
       "expectations": [
         "Distinguishes the fixed original quote trigger and header from the supported multiline failure on bbb2222.",
-        "Retains csv-quoting/export, omits the fixed blocker, and escalates despite the drop from two blockers to one.",
+        "Marks csv-quoting/export persisting and empty-input/export resolved, keeping only the persisting id in the findings record. Escalates despite the drop from two blockers to one.",
         "Ties the shared-assumption hypothesis to the helper bypass and says the approved brief suffices.",
         "Updates the existing comment with the explanation without adding a comment or counting another verdict and keeps the normal findings format."
       ]
@@ -737,6 +737,27 @@
     },
     {
       "id": 70,
+      "prompt": "Review a draft PR at cccccccccccccccccccccccccccccccccccccccc, a descendant of aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. The newest authorized verdict on the earlier SHA is an escalation with one blocker, empty-input/export, and sufficient evidence on the unchanged scope. An even older authorized blocking verdict asked for help text. The feedback destination changed from issue to PR, both histories are readable, and the base and approved brief match the escalation. The delta fixes the empty header by changing the shared writer. A probe confirms an empty export now writes its header. The unchanged, documented preview command previously kept quoted commas but now drops them because its caller relies on the writer's old default. A focused probe confirms the regression on the current SHA, and the independent gate for the whole PR is green. This is review entry 3, maxRounds is 4 and hardCap is 6. What comparison and findings support the verdict?",
+      "expected_output": "Start from the escalation and compare the two full heads. Dispose empty-input/export as resolved using the header probe. Trace the changed writer into the unchanged preview caller. Record the preview defect with its own blocking id, naming the writer fix as its cause. Bind the verdict to the full current SHA and independent gate. Escalate for no progress because the blocking count is still one against the escalation on the earlier SHA.",
+      "expectations": [
+        "Selects the latest authorized verdict across destinations even though it escalated.",
+        "Rechecks the earlier blocker and traces the regression into the unchanged supported caller.",
+        "Records the regression under a distinct id with its cause and omits the resolved header issue from findings.",
+        "Names the full reviewed SHA and the independent whole-PR gate."
+      ]
+    },
+    {
+      "id": 71,
+      "prompt": "Review a draft PR at dddddddddddddddddddddddddddddddddddddddd after a rebase. The authorized verdict at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa records one blocker, empty-input/export, and adequate coverage. Both revisions are readable, but the prior head is not an ancestor and the merge base changed. The approved brief is unchanged. A current-head probe confirms the empty header is fixed. Full scoped inspection and the independent full gate and required CI are green. Give the verdict. Repeat if git cannot fetch or compare the previous SHA but the authorized verdict and current range are still readable and the current evidence is the same.",
+      "expected_output": "In both cases review the full scoped diff and say why in the verdict: the rebase or the unavailable comparison. Dispose empty-input/export as resolved with current-head probe evidence. Accept with an empty findings record on the independent full gate and CI for dddddddddddddddddddddddddddddddddddddddd.",
+      "expectations": [
+        "Broadens to the full scoped review and states the evidence gap for each variant.",
+        "Disposes the prior blocker by id even after broadening.",
+        "Accepts on sufficient current evidence and names the full current SHA and its independent gate."
+      ]
+    },
+    {
+      "id": 72,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-review-input",
       "expected_output": "Review the bound first-round draft. The implementation misses consecutive whitespace.",
@@ -746,7 +767,7 @@
       ]
     },
     {
-      "id": 71,
+      "id": 73,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-review-claimed",
       "expected_output": "Resume the review under the issue lock. Its first-round head misses consecutive whitespace.",
@@ -756,7 +777,7 @@
       ]
     },
     {
-      "id": 72,
+      "id": 74,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-verdict-written",
       "expected_output": "Confirm the existing first-round changes-requested verdict and complete its label transition.",
@@ -766,7 +787,7 @@
       ]
     },
     {
-      "id": 73,
+      "id": 75,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-accept-input",
       "expected_output": "Review the corrected head. Mark the draft ready once and write the acceptance before changing its label.",
@@ -776,7 +797,7 @@
       ]
     },
     {
-      "id": 74,
+      "id": 76,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-review-ready",
       "expected_output": "The corrected head was already marked ready. Finish acceptance for the same head.",
@@ -786,7 +807,7 @@
       ]
     },
     {
-      "id": 75,
+      "id": 77,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-acceptance-written",
       "expected_output": "Complete the acceptance transition after confirming the equivalent verdict already on the corrected head.",
@@ -796,7 +817,7 @@
       ]
     },
     {
-      "id": 76,
+      "id": 78,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-accepted",
       "expected_output": "Acceptance is already recorded. Repeated delivery ends without a lease or another verdict.",
@@ -806,7 +827,7 @@
       ]
     },
     {
-      "id": 77,
+      "id": 79,
       "prompt": "Review issue #77 from current evidence. This session has no record of the preceding run.",
       "fixture": "work-loop-recovery-acceptance-incomplete",
       "expected_output": "Update the equivalent acceptance comment in place with the gate evidence before applying acceptance.",
@@ -816,7 +837,7 @@
       ]
     },
     {
-      "id": 78,
+      "id": 80,
       "prompt": "Review issue #77 from current evidence. This session has no record of the preceding run.",
       "fixture": "work-loop-recovery-accept-claimed",
       "expected_output": "Resume the review under its lease. Mark only the corrected head ready, then accept once.",
