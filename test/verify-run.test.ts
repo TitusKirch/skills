@@ -14,6 +14,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -94,6 +95,332 @@ const head = (dir: string) =>
     cwd: dir,
     encoding: 'utf8'
   }).stdout.trim();
+
+it(
+  'shortens equivalent green, red and timed-out runs while retaining their evidence',
+  { skip },
+  () => {
+    const noise = 'routine check output\n'.repeat(2500);
+    const lateError =
+      'src/gate.ts:42: error TS2322: boolean is not assignable to string';
+    const cases = [
+      { name: 'green', status: 0, after: '', diagnostic: null },
+      {
+        name: 'red',
+        status: 1,
+        after: 'echo "$1" >&2; cat noise.txt; exit 7',
+        diagnostic: lateError
+      },
+      {
+        name: 'unavailable',
+        status: 3,
+        after: 'exec sleep 10',
+        diagnostic: null
+      }
+    ];
+    const dir = repo({ 'noise.txt': noise });
+    for (const { name, status, after, diagnostic } of cases) {
+      const log = join(dir, `${name}.log`);
+      const args = [
+        '--timeout',
+        '2',
+        '--',
+        'sh',
+        '-c',
+        `cat noise.txt; ${after}`,
+        'gate',
+        lateError
+      ];
+      const verbose = run(dir, args);
+      const short = run(dir, ['--log', log, ...args]);
+      assert.equal(verbose.status, status);
+      assert.equal(short.status, status, short.stderr);
+      assert.equal(short.record.verdict, name);
+      assert.deepEqual(short.record, verbose.record);
+      assert.ok(
+        Buffer.byteLength(short.stdout + short.stderr) <
+          Buffer.byteLength(verbose.stdout + verbose.stderr),
+        name
+      );
+      assert.match(short.stderr, /log complete/);
+      assert.ok(short.stderr.includes(log));
+      const captured = readFileSync(log, 'utf8');
+      assert.ok(captured.startsWith(noise));
+      if (diagnostic) {
+        assert.match(short.stderr, /error TS2322/);
+        assert.ok(captured.includes(diagnostic));
+      }
+    }
+  }
+);
+
+it(
+  'reports actionable pnpm check failures and identifies inconclusive output',
+  { skip },
+  () => {
+    const cases = [
+      {
+        check: '$ oxlint . --deny-warnings',
+        failure: [
+          '  \x1b[38;2;225;80;80;1m× eslint(no-debugger): `debugger` statement is not allowed\x1b[0m',
+          '   ╭─[scripts/zz-probe.ts:1:1]',
+          '   ╰────'
+        ],
+        evidence: /\[oxlint .*eslint\(no-debugger\).*scripts\/zz-probe\.ts:1:1/
+      },
+      {
+        check: '$ oxfmt --check .',
+        failure: [
+          'Checking formatting...',
+          'scripts/zz-probe.ts (0ms)',
+          'Format issues found in above 1 files. Run without `--check` to fix.'
+        ],
+        evidence:
+          /\[oxfmt --check \.\].*scripts\/zz-probe\.ts[\s\S]*Format issues found/
+      },
+      {
+        check: '$ node scripts/gen-skills.ts --check',
+        failure: [
+          'skills registry out of sync: skills/work/implement-issue/templates/verify-run.sh'
+        ],
+        evidence:
+          /\[node scripts\/gen-skills\.ts --check\].*skills registry out of sync:/
+      },
+      {
+        check: '$ tsc',
+        failure: [
+          "scripts/zz-probe.ts(1,14): error TS2322: Type 'boolean' is not assignable to type 'number'."
+        ],
+        evidence: /\[tsc\].*scripts\/zz-probe\.ts.*error TS2322/
+      },
+      {
+        check: '$ unknown-check',
+        failure: ['something broke'],
+        evidence: /inconclusive.*unknown-check.*captured log/i
+      },
+      {
+        check: '$ node --test import.test.mjs',
+        failure: [
+          '✖ failing tests:',
+          'test at import.test.mjs:1:1',
+          '✖ import.test.mjs (161.197384ms)',
+          "  'test failed'"
+        ],
+        evidence: /inconclusive.*node --test import\.test\.mjs.*captured log/i
+      },
+      {
+        check: '$ cargo test --locked',
+        failure: [
+          'error: could not compile `gate-probe` due to 1 previous error',
+          'error: test failed, to rerun pass `--lib`'
+        ],
+        evidence: /inconclusive.*cargo test --locked.*captured log/i
+      }
+    ];
+    for (const { check, failure, evidence } of cases) {
+      const dir = repo({
+        'output.txt': [
+          '$ pnpm check && pnpm skills:check && pnpm typecheck && pnpm test',
+          check,
+          ...failure,
+          '[ELIFECYCLE] Command failed with exit code 1.',
+          '[ELIFECYCLE] Command failed with exit code 1.'
+        ].join('\n')
+      });
+      const log = join(dir, 'gate.log');
+      const result = run(dir, [
+        '--log',
+        log,
+        '--',
+        'sh',
+        '-c',
+        'cat output.txt; exit 1'
+      ]);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, evidence, check);
+      assert.doesNotMatch(result.stderr, /ELIFECYCLE/);
+      assert.ok(result.stderr.includes(log));
+    }
+  }
+);
+
+it(
+  'reports multiple Node failures with their locations and errors amid passing and skipped tests',
+  { skip },
+  () => {
+    const noise =
+      '✔ reports an example: error TS2322: when appropriate (0.18ms)\n﹣ font test (npm font download unavailable) (0.13ms) # SKIP\n'.repeat(
+        2500
+      );
+    const failure = (line: number, name: string, value: number) =>
+      [
+        `test at test/zz-probe.test.ts:${line}:1`,
+        `✖ ${name} (2.036016ms)`,
+        '  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:',
+        '',
+        `  ${value} !== 1`,
+        '',
+        `      at TestContext.<anonymous> (file:///work/src/test/zz-probe.test.ts:${line}:45)`,
+        "    code: 'ERR_ASSERTION',",
+        ''
+      ].join('\n');
+    const output = [
+      "$ node --test 'test/*.test.ts'",
+      noise,
+      '✖ the export keeps its header row (2.036016ms)',
+      noise,
+      '✖ the export keeps its order (1.896073ms)',
+      'ℹ fail 2',
+      '✖ failing tests:',
+      '',
+      failure(3, 'the export keeps its header row', 2),
+      failure(4, 'the export keeps its order', 3),
+      '[ELIFECYCLE] Command failed with exit code 1.'
+    ].join('\n');
+    const dir = repo({ 'output.txt': output });
+    const log = join(dir, 'gate.log');
+    const result = run(dir, [
+      '--log',
+      log,
+      '--',
+      'sh',
+      '-c',
+      'cat output.txt; exit 1'
+    ]);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(
+      result.stderr,
+      /\[node --test .*zz-probe\.test\.ts:3:1.*header row.*AssertionError.*2 !== 1/
+    );
+    assert.match(
+      result.stderr,
+      /\[node --test .*zz-probe\.test\.ts:4:1.*order.*AssertionError.*3 !== 1/
+    );
+    assert.doesNotMatch(result.stderr, /font test|when appropriate|ELIFECYCLE/);
+    assert.ok(Buffer.byteLength(result.stderr) < Buffer.byteLength(output));
+    assert.equal(readFileSync(log, 'utf8'), output);
+  }
+);
+
+it(
+  'reports the Node import error before the test-file failure summary',
+  { skip },
+  () => {
+    const dir = repo({ 'import.test.mjs': 'import "./missing-module.mjs";\n' });
+    const log = join(dir, 'gate.log');
+    const args = [
+      '--tool',
+      NODE,
+      '--',
+      'node',
+      '--test',
+      '--test-reporter=spec',
+      'import.test.mjs'
+    ];
+    const result = run(dir, ['--log', log, ...args]);
+    assert.equal(result.status, 1, result.stderr);
+    const captured = readFileSync(log, 'utf8');
+    assert.match(captured, /Error \[ERR_MODULE_NOT_FOUND\]/);
+    assert.match(
+      result.stderr,
+      /\[node --test .+\].*Error \[ERR_MODULE_NOT_FOUND\].*missing-module\.mjs/
+    );
+    assert.ok(result.stderr.includes(log));
+  }
+);
+
+it(
+  'reports Cargo compiler errors and test panics with their source locations',
+  { skip },
+  () => {
+    const cases = [
+      {
+        output: [
+          'error[E0308]: mismatched types',
+          ' --> src/lib.rs:1:24',
+          '  |',
+          '  | expected `i32`, found `bool`',
+          'error: could not compile `gate-probe` (lib) due to 1 previous error'
+        ],
+        evidence: /\[cargo test --locked\].*error\[E0308\].*src\/lib\.rs:1:24/
+      },
+      {
+        output: [
+          '---- tests::keeps_header_row stdout ----',
+          '',
+          "thread 'tests::keeps_header_row' (53) panicked at src/lib.rs:2:25:",
+          'assertion `left == right` failed',
+          '  left: 2',
+          ' right: 1',
+          'note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace',
+          'error: test failed, to rerun pass `--lib`'
+        ],
+        evidence:
+          /\[cargo test --locked\].*keeps_header_row.*src\/lib\.rs:2:25.*assertion.*left: 2.*right: 1/
+      }
+    ];
+    for (const { output, evidence } of cases) {
+      const dir = repo({
+        'output.txt': ['$ cargo test --locked', ...output].join('\n')
+      });
+      const log = join(dir, 'gate.log');
+      const result = run(dir, [
+        '--log',
+        log,
+        '--',
+        'sh',
+        '-c',
+        'cat output.txt; exit 101'
+      ]);
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(result.record.exit, 101);
+      assert.match(result.stderr, evidence);
+      assert.doesNotMatch(
+        result.stderr,
+        /error: could not compile|error: test failed/
+      );
+      assert.ok(result.stderr.includes(log));
+    }
+  }
+);
+
+it(
+  'preserves the command status when the log is missing or truncated',
+  { skip },
+  () => {
+    const dir = repo();
+    const existing = join(dir, 'existing.log');
+    writeFileSync(existing, 'another attempt\n');
+    const missing = run(dir, [
+      '--log',
+      existing,
+      '--',
+      'sh',
+      '-c',
+      'echo diagnostic; exit 7'
+    ]);
+    assert.equal(missing.status, 1, missing.stderr);
+    assert.equal(missing.record.exit, 7);
+    assert.match(missing.stderr, /log missing/);
+    assert.equal(readFileSync(existing, 'utf8'), 'another attempt\n');
+
+    const log = join(dir, 'large.log');
+    const truncated = run(dir, [
+      '--log',
+      log,
+      '--filesize',
+      '1',
+      '--',
+      'sh',
+      '-c',
+      'head -c 2097152 /dev/zero; exit 7'
+    ]);
+    assert.equal(truncated.status, 1, truncated.stderr);
+    assert.equal(truncated.record.exit, 7);
+    assert.match(truncated.stderr, /log truncated.*omitted bytes unknown/);
+    assert.equal(readFileSync(log).length, 1_048_576);
+  }
+);
 
 describe('green, red and "could not run" are three different answers', () => {
   it(

@@ -171,7 +171,7 @@ const PLAN_CARRIERS = [
   'docs/write-contributing',
   'docs/write-docs',
   'docs/write-readme',
-  'meta/configure-tituskirch-skills',
+  'meta/tituskirch-skills-setup',
   'meta/report-skill-friction',
   'meta/validate-skills',
   'repo/address-review',
@@ -279,7 +279,7 @@ const TLDR_CARRIERS = [
  * fields, so a skill that writes records from its own memory of the shape produces a second
  * format that only looks like the first. `decide` exports records and applies the answers
  * that come back; `refine-issue` emits them for the questions its autonomous mode collects;
- * `configure-tituskirch-skills` emits them for the features an unattended run may not decide;
+ * `tituskirch-skills-setup` emits them for the features an unattended run may not decide;
  * `implement-issue` and `review-issue` emit them as the open questions of their unit result.
  *
  * Declared, because both failure directions are silent: a skill that starts emitting records
@@ -287,7 +287,7 @@ const TLDR_CARRIERS = [
  * promising a format it no longer defines.
  */
 const DECISION_CARRIERS = [
-  'meta/configure-tituskirch-skills',
+  'meta/tituskirch-skills-setup',
   'work/decide',
   'work/refine-issue',
   'work/implement-issue',
@@ -733,7 +733,7 @@ const authorityClass: Record<
     tier: 'none',
     reason: "the repo's own project metadata — no third-party text"
   },
-  'meta/configure-tituskirch-skills': {
+  'meta/tituskirch-skills-setup': {
     tier: 'none',
     reason: "the repo's own config and signals — no third-party text"
   },
