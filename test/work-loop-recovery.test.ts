@@ -184,7 +184,11 @@ const replays: Record<string, Replay> = {
 function command(world: World, script: string, status = 0): string {
   const result = spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
     cwd: world.repo,
-    env: { ...world.env, TMPDIR: world.work },
+    env: {
+      ...world.env,
+      TMPDIR: world.work,
+      XDG_CONFIG_HOME: join(world.work, 'config')
+    },
     encoding: 'utf8'
   });
   assert.equal(result.status, status, `${script}\n${result.stderr}`);
