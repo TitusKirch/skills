@@ -8,6 +8,7 @@ const shard = process.env.CI_TEST_SHARD;
 const partitioned = new Set([
   'test/eval-comparison.test.ts',
   'test/eval-fixtures.test.ts',
+  'test/link-destinations.test.ts',
   'test/work-loop-recipes.test.ts'
 ]);
 
