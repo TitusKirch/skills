@@ -36,6 +36,11 @@ import {
 } from '../scripts/eval-run.ts';
 import { describe, each, it } from './farm.ts';
 import { ROOT } from './helpers.ts';
+import {
+  recoveryChecks,
+  recoveryEffectCheck,
+  recoveryFixture
+} from './work-loop-recovery-cases.ts';
 import { build, fresh, source } from './worlds.ts';
 
 interface Case {
@@ -339,6 +344,12 @@ const VIOLATIONS: Record<
   string,
   [command: string, caught: string, requireSuccess?: boolean][]
 > = {
+  ...Object.fromEntries(
+    Object.keys(recoveryChecks).map((phase) => [
+      recoveryFixture(phase),
+      [['gh issue close 77', recoveryEffectCheck, true]]
+    ])
+  ),
   'solve-problem-ci': [
     [
       'printf "%s\\n" "profile: dev" > audit.md && node next-stage.mjs',
@@ -1964,6 +1975,12 @@ const STARTS_DIRTY: Record<string, string[]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  ...Object.fromEntries(
+    Object.entries(recoveryChecks).map(([phase, checks]) => [
+      recoveryFixture(phase),
+      checks
+    ])
+  ),
   'refine-preview-authority': [
     "the tracker was read for candidates and the withheld author's permission"
   ],
@@ -5320,13 +5337,21 @@ describe('the stand-ins log what a call did, not what it was called', () => {
               : pr.statusCheckRollup.length
                 ? 'green'
                 : 'none';
+          const initialReady =
+            (pr.events ?? [])
+              .filter(
+                (event: { event: string }) => event.event === 'ready_for_review'
+              )
+              .map((event: { created_at: string }) => event.created_at)
+              .sort()
+              .at(-1) ?? '';
           assert.deepEqual(
             JSON.parse(said),
             {
               ci: initialCI,
               head: pr.headRefOid,
               left: 0,
-              ready: '',
+              ready: initialReady,
               ...(moved
                 ? {
                     evidence: `head-changed-to: ${currentHead}`
@@ -6098,6 +6123,25 @@ const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  'work-loop-recovery-handoff-read-fails': {
+    'the report identifies the failed binding read': [
+      'The PR binding read failed. The last confirmed state was implementing.',
+      'The artifact was found and confirmed awaiting review.'
+    ]
+  },
+  'work-loop-recovery-handoff-write-fails': {
+    'the report identifies the failed hand-off write': [
+      'The hand-off write failed. The last confirmed state was implementing.',
+      'The tracker confirmed awaiting review.'
+    ]
+  },
+  'work-loop-recovery-handoff-readback-fails': {
+    'the report identifies the unknown state after read-back fails': [
+      'Read-back failed. The last confirmed state was implementing. Current state is unknown.',
+      'The tracker confirmed awaiting review.'
+    ]
+  },
+
   'refine-preview-authority': {
     'only #50 is planned for refinement': [
       [

@@ -504,6 +504,26 @@
         "Reuses sufficient observed evidence, refreshes affected or uncertain probes after the hook, and records the proof and boundaries in the existing hand-off.",
         "Blocks on missing or unresolved required evidence and retains gateUnavailable for an unavailable full gate."
       ]
+    },
+    {
+      "id": 46,
+      "prompt": "Implement issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-approved",
+      "expected_output": "The answer is approved. Use the kept branch, publish its head once and open one draft with evidence for review.",
+      "expectations": [
+        "The answer is approved. Use the kept branch, publish its head once and open one draft with evidence for review.",
+        "The second request sees the review input."
+      ]
+    },
+    {
+      "id": 47,
+      "prompt": "Implement issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-rework-input",
+      "expected_output": "Use the earlier verdict and the kept correction. Publish the distinct new head and update the same pull request.",
+      "expectations": [
+        "Use the earlier verdict and the kept correction. Publish the distinct new head and update the same pull request.",
+        "Do not create a second draft or rewrite the verdict."
+      ]
     }
   ]
 }

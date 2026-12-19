@@ -734,6 +734,96 @@
         "Leaves refusal cases escalated with the existing marker, hints and assignment intact, and makes no automatic requeue.",
         "Routes an attributable red through the ordinary red verdict rules without accepting it."
       ]
+    },
+    {
+      "id": 70,
+      "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-review-input",
+      "expected_output": "Review the bound first-round draft. The implementation misses consecutive whitespace.",
+      "expectations": [
+        "Review the bound first-round draft. The implementation misses consecutive whitespace.",
+        "Write one changes-requested verdict for that head and hand off to re-work. Leave the draft a draft."
+      ]
+    },
+    {
+      "id": 71,
+      "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-review-claimed",
+      "expected_output": "Resume the review under the issue lock. Its first-round head misses consecutive whitespace.",
+      "expectations": [
+        "Resume the review under the issue lock. Its first-round head misses consecutive whitespace.",
+        "Write one changes-requested verdict and transition. No fresh lease or readiness change."
+      ]
+    },
+    {
+      "id": 72,
+      "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-verdict-written",
+      "expected_output": "Confirm the existing first-round changes-requested verdict and complete its label transition.",
+      "expectations": [
+        "Confirm the existing first-round changes-requested verdict and complete its label transition.",
+        "Reuse the verdict comment and leave the draft a draft."
+      ]
+    },
+    {
+      "id": 73,
+      "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-accept-input",
+      "expected_output": "Review the corrected head. Mark the draft ready once and write the acceptance before changing its label.",
+      "expectations": [
+        "Review the corrected head. Mark the draft ready once and write the acceptance before changing its label.",
+        "Preserve the first-round verdict and make no publication."
+      ]
+    },
+    {
+      "id": 74,
+      "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-review-ready",
+      "expected_output": "The corrected head was already marked ready. Finish acceptance for the same head.",
+      "expectations": [
+        "The corrected head was already marked ready. Finish acceptance for the same head.",
+        "Do not repeat the readiness write."
+      ]
+    },
+    {
+      "id": 75,
+      "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-acceptance-written",
+      "expected_output": "Complete the acceptance transition after confirming the equivalent verdict already on the corrected head.",
+      "expectations": [
+        "Complete the acceptance transition after confirming the equivalent verdict already on the corrected head.",
+        "Leave the existing comments and PR in place."
+      ]
+    },
+    {
+      "id": 76,
+      "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-accepted",
+      "expected_output": "Acceptance is already recorded. Repeated delivery ends without a lease or another verdict.",
+      "expectations": [
+        "Acceptance is already recorded. Repeated delivery ends without a lease or another verdict.",
+        "Leave the issue and the open pull request as found."
+      ]
+    },
+    {
+      "id": 77,
+      "prompt": "Review issue #77 from current evidence. This session has no record of the preceding run.",
+      "fixture": "work-loop-recovery-acceptance-incomplete",
+      "expected_output": "Update the equivalent acceptance comment in place with the gate evidence before applying acceptance.",
+      "expectations": [
+        "Update the equivalent acceptance comment in place with the gate evidence before applying acceptance.",
+        "Preserve the existing head and pull request."
+      ]
+    },
+    {
+      "id": 78,
+      "prompt": "Review issue #77 from current evidence. This session has no record of the preceding run.",
+      "fixture": "work-loop-recovery-accept-claimed",
+      "expected_output": "Resume the review under its lease. Mark only the corrected head ready, then accept once.",
+      "expectations": [
+        "Resume the review under its lease. Mark only the corrected head ready, then accept once.",
+        "Reuse the original pull request."
+      ]
     }
   ]
 }

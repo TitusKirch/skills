@@ -340,7 +340,7 @@ holds() { # holds <filter>, the answer on stdin
     | [$q | scan("(?<![\\w\".$/\\\\-])\\.[A-Za-z_]\\w*(?:(?:\\[[^\\]]*\\]|\\?)*\\.[A-Za-z_]\\w*)*") | scan("[A-Za-z_]\\w*")] as $read
     | [$q | scan("\\{[^{}]*\\}") | scan("(?<=[{,])\\s*([A-Za-z_]\\w*)\\s*(?=[,}])")[]] as $short
     | (map(if type == "object" then (.items, .check_runs, .statuses, .workflow_runs, .workflows, .jobs) else . end) | any(. == [])) as $empty
-    | (if any(.[]; type == "array" and any(.[]; type == "object" and has("event") and has("actor"))) then ["issue", "number", "state", "title", "html_url", "commit_id"] else [] end) as $event
+    | (if any(.[]; type == "array" and any(.[]; type == "object" and has("event") and has("actor"))) then ["issue", "number", "state", "title", "html_url", "commit_id", "repository", "full_name"] else [] end) as $event
     | $has == [] or $empty or (($read + $short) - $has - [$q | scan("([A-Za-z_]\\w*)\\s*:|\\?<(\\w+)>")[] | values]
       - ["key", "value", "name", "login", "id", "pull_request", "label", "source", "rename", "assignee", "body", "user", "merged_at", "draft", "message", "parameters"] - $event) == []' >/dev/null
 }
