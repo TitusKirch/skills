@@ -25,11 +25,11 @@ function fixture() {
   }
   git('init', '-q');
   const scope = join(dir, '.git/tituskirch-skills/work');
-  function preview(cwd = dir) {
+  function preview(cwd = dir, env = process.env) {
     return spawnSync(
       'sh',
       [join(ROOT, 'scripts/work-loop.sh'), 'scratch-preview'],
-      { cwd, encoding: 'utf8' }
+      { cwd, encoding: 'utf8', env }
     );
   }
   return {
@@ -82,7 +82,7 @@ test('scratch preview counts only a corroborated, reproducible copy from a compl
     );
     const commit = git('rev-parse', 'HEAD');
     const run = '1797657804-2835838-f22203ba';
-    const name = `impl-${run}`;
+    const name = `review-scratch-${run}`;
     const scratch = join(scope, name);
     const runner = join(scratch, 'verify-run.aBc123');
     const source = join(runner, 'src');
@@ -94,46 +94,45 @@ test('scratch preview counts only a corroborated, reproducible copy from a compl
       env: { ...process.env, GIT_INDEX_FILE: join(runner, 'index') }
     });
     assert.equal(index.status, 0);
-    const lock = join(scope, 'implement/570.lock');
-    const stamp = `path=${lock}\nhost=local\nrun=${run}\nissue=570\nrefreshed=1797657810\nclaim=11:11\n`;
-    writeFileSync(
-      join(scratch, 'claim-lock.txt'),
-      `held\n${stamp}age=0\nwindow=14400\n`
-    );
-    const labels = ['ai: implementing', 'ai: awaiting review'];
-    writeFileSync(
-      join(scratch, 'events-final.json'),
-      JSON.stringify(
-        [
-          [11, 'labeled', 0],
-          [12, 'unlabeled', 0],
-          [13, 'labeled', 1]
-        ].map(([id, event, label]) => ({
-          id,
-          event,
-          label: { name: labels[Number(label)] },
-          actor: { id: 8 }
-        }))
-      )
-    );
-    writeFileSync(
-      join(scratch, 'issue-final.json'),
-      JSON.stringify({
-        number: 570,
-        state: 'open',
-        labels: [{ name: labels[1] }]
-      })
-    );
-    writeFileSync(
-      join(scratch, 'verify-record.json'),
-      JSON.stringify({
-        runner: 'verify-run.sh',
-        verdict: 'green',
-        exit: 0,
-        source: { commit }
-      })
-    );
+    const record = (name: string, value: unknown) =>
+      writeFileSync(join(scratch, name), JSON.stringify(value));
+    const api = 'https://api.github.com/repos/example/project';
+    const issue = `${api}/issues/570`;
+    const verdict = {
+      id: 17,
+      issue_url: `${api}/issues/630`,
+      created_at: '2026-12-19T13:00:00Z',
+      body: `AI review — accepted (head ${commit}): checks passed.`
+    };
+    const outcome = {
+      number: 570,
+      url: issue,
+      state: 'open',
+      updated_at: '2026-12-19T13:01:00Z',
+      labels: [{ name: 'ai: accepted' }]
+    };
+    record('saved-response', verdict);
+    record('outcome-final.json', outcome);
+    record('issue-before-verdict.json', {
+      ...outcome,
+      updated_at: '2026-12-19T12:59:00Z',
+      labels: [{ name: 'ai: reviewing' }]
+    });
+    record('pr-before-verdict.json', {
+      number: 630,
+      issue_url: verdict.issue_url,
+      head: { sha: commit },
+      body: 'Summary\n\nCloses #570'
+    });
+    record('supplemental.record', {
+      runner: 'verify-run.sh',
+      verdict: 'green',
+      exit: 0,
+      command: `sh check ${scratch}/inputs`,
+      source: { kind: 'commit', commit }
+    });
     writeFileSync(join(scratch, 'gate.log'), 'PRIVATE-GATE-EVIDENCE');
+    linkSync(join(scratch, 'gate.log'), join(scratch, 'journal.log'));
     mkdirSync(join(scope, 'refine-proposals'));
     git('worktree', 'add', '-q', '--detach', join(scope, 'linked'));
     const snapshot = preview(join(scope, 'linked'));
@@ -143,6 +142,13 @@ test('scratch preview counts only a corroborated, reproducible copy from a compl
     const group = (p: string) =>
       result.groups.find((entry: { path: string }) => entry.path === p);
     assert.equal(result.coverage, 'complete');
+    const disk = spawnSync('du', ['-s', '-B1', scratch], { encoding: 'utf8' });
+    assert.equal(disk.status, 0, disk.stderr);
+    assert.equal(
+      group(name).allocatedBytes,
+      Number(disk.stdout.split(/\s/)[0])
+    );
+    assert.deepEqual(group(name).unmeasuredGroups, []);
     assert.equal(group(path).activity, 'no live claim');
     assert.equal(group(path).completion, 'completed');
     assert.equal(group(path).storageClass, 'disposable source copy');
@@ -157,6 +163,77 @@ test('scratch preview counts only a corroborated, reproducible copy from a compl
     assert.equal(group('refine-proposals').storageClass, 'pending proposals');
     assert.equal(group('linked').storageClass, 'registered worktree');
     assert.doesNotMatch(snapshot.stdout, /PRIVATE-GATE-EVIDENCE/);
+
+    const lock = join(scope, 'implement/999.lock');
+    const bin = join(dir, 'bin');
+    mkdirSync(lock, { recursive: true });
+    mkdirSync(bin);
+    const owner = join(lock, 'owner');
+    const unrelated = '1797657900-2835838-f22203bc';
+    const stamp = (id: string, time: number) =>
+      `host=local\nrun=${id}\nissue=999\nrefreshed=${time}\n`;
+    const now = Math.floor(Date.now() / 1000);
+    writeFileSync(owner, stamp(unrelated, now - 60));
+    const realGit = spawnSync('sh', ['-c', 'command -v git'], {
+      encoding: 'utf8'
+    }).stdout.trim();
+    const seen = join(dir, 'first-worktree-list');
+    writeFileSync(
+      join(bin, 'git'),
+      `#!/bin/sh
+if [ "$2" = core.fsmonitor=false ] && [ "$3" = worktree ] && [ "$4" = list ]; then
+  if [ -e "$PREVIEW_SEEN" ]; then
+    printf '%s' "$PREVIEW_STAMP" > "$PREVIEW_OWNER"
+  else
+    touch "$PREVIEW_SEEN"
+  fi
+fi
+exec "$PREVIEW_GIT" "$@"
+`,
+      { mode: 0o700 }
+    );
+    const env = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      PREVIEW_GIT: realGit,
+      PREVIEW_SEEN: seen,
+      PREVIEW_OWNER: owner
+    };
+    const heartbeat = JSON.parse(
+      preview(dir, {
+        ...env,
+        PREVIEW_STAMP: stamp(unrelated, now)
+      }).stdout
+    );
+    assert.equal(readFileSync(owner, 'utf8'), stamp(unrelated, now));
+    assert.equal(
+      heartbeat.estimatedReclaimableBytes,
+      result.estimatedReclaimableBytes
+    );
+    rmSync(seen);
+    const replacement = JSON.parse(
+      preview(dir, {
+        ...env,
+        PREVIEW_STAMP: stamp(run, now)
+      }).stdout
+    );
+    assert.equal(replacement.estimatedReclaimableBytes, 0);
+    assert.equal(
+      replacement.groups.find((entry: { path: string }) => entry.path === path)
+        .activity,
+      'uncertain activity'
+    );
+    rmSync(lock, { recursive: true });
+
+    record('other-verdict.json', {
+      ...verdict,
+      id: 18,
+      body: `AI review — changes requested (commit ${commit}): checks failed.`
+    });
+    const conflicting = JSON.parse(preview().stdout);
+    assert.equal(conflicting.estimatedReclaimableBytes, 0);
+    assert.equal(conflicting.coverage, 'incomplete');
+    rmSync(join(scratch, 'other-verdict.json'));
 
     linkSync(copied, join(dir, 'external-link'));
     const shared = JSON.parse(preview().stdout);
@@ -176,6 +253,24 @@ test('scratch preview counts only a corroborated, reproducible copy from a compl
         .reason,
       /snapshot/
     );
+    rmSync(join(source, 'extra'));
+    writeFileSync(
+      join(dir, '.tituskirch-skills.json'),
+      JSON.stringify({
+        work: {
+          labels: { reviewing: 'under review', accepted: 'review passed' }
+        }
+      })
+    );
+    record('outcome-final.json', {
+      ...outcome,
+      labels: [{ name: 'review passed' }]
+    });
+    const configured = JSON.parse(preview().stdout);
+    assert.equal(
+      configured.estimatedReclaimableBytes,
+      result.estimatedReclaimableBytes
+    );
   } finally {
     close();
   }
@@ -191,7 +286,7 @@ test('scratch preview keeps active, interrupted, unbound and unmeasurable groups
     const runs = [active, interrupted, unknown];
     const stamps = runs.map(
       (run, i) =>
-        `host=local\nrun=${run}\nissue=${571 + i}\nrefreshed=${Math.floor(Date.now() / 1000)}\n`
+        `host=local\nrun=${run}\nissue=${571 + i}\nrefreshed=${Math.floor(Date.now() / 1000) - 5 * 3600}\n`
     );
     for (const [i, run] of runs.entries()) {
       const path = join(scope, `review-scratch-${run}`);
@@ -216,6 +311,12 @@ test('scratch preview keeps active, interrupted, unbound and unmeasurable groups
     const activeStamp = stamps[0];
     assert.ok(activeStamp);
     writeFileSync(owner, activeStamp);
+    writeFileSync(
+      join(dir, '.tituskirch-skills.json'),
+      JSON.stringify({
+        work: { lock: { staleAfter: 28800 } }
+      })
+    );
     const unavailable = 'impl-1797657820-2835838-f22203bd';
     symlinkSync(dir, join(scope, unavailable));
     const list = preview();
@@ -245,6 +346,12 @@ test('scratch preview keeps active, interrupted, unbound and unmeasurable groups
       'no live claim'
     );
     assert.equal(rows.get(unavailable)?.allocatedBytes, null);
+    assert.deepEqual(
+      result.groups.find(
+        (group: { path: string }) => group.path === unavailable
+      ).unmeasuredGroups,
+      [unavailable]
+    );
     assert.equal(result.coverage, 'incomplete');
     assert.equal(result.estimatedReclaimableBytes, 0);
 

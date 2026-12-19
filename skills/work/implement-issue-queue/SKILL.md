@@ -2,7 +2,7 @@
 name: implement-issue-queue
 metadata:
   summary: Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.
-description: Drains a repo's queue of implementable issues across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — selects every issue that is approved or has changes requested, defers any whose prerequisite has not landed, orders the rest by priority (and, on a shared branch, by dependency), then implements each one to a pushed, reviewable state by delegating to implement-issue. It hands each issue to the review loop; the separate review-issue-queue reviews them. Starts by reclaiming issues an earlier run crashed mid-implementation. Honours a per-run cap, runs sequentially or in parallel per config, single-flight-locked. Use when the user wants to batch-process, drain, or auto-implement the approved issues, run the implement loop, says things like "work the issues", "arbeite die Issues ab", "drain the queue", or starts a repeating implement driver. Also previews reclaimable scratch on explicit request.
+description: Drains a repo's queue of implementable issues across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — selects every issue that is approved or has changes requested, defers any whose prerequisite has not landed, orders the rest by priority (and, on a shared branch, by dependency), then implements each one to a pushed, reviewable state by delegating to implement-issue. It hands each issue to the review loop; the separate review-issue-queue reviews them. Starts by reclaiming issues an earlier run crashed mid-implementation. Honours a per-run cap, runs sequentially or in parallel per config, single-flight-locked. Use to drain the implement queue, work the approved issues, run a repeating implement loop, or explicitly preview reclaimable scratch. Not on a request that names no loop or a mere remark that issues are waiting.
 allowed-tools:
   - Bash
   - Read
@@ -17,7 +17,7 @@ disallowed-tools:
 
 Drain approved and changes-requested issues through fresh `implement-issue` workers and hand them to `review-issue-queue` in `awaitingReview`. Use a repeating driver for continuous operation.
 
-**Scratch preview.** On an explicit request to preview reclaimable scratch, first run `sh "$skill/templates/work-loop.sh" scratch-preview` from any worktree. Present its advisory inventory, exclusions and coverage, then stop. This branch needs Python 3 and uses only local reads before any queue setup, tracker access, lock or worker. The estimate requires readable mount identity, a run-bound claim with matching final lifecycle evidence, and a private runner snapshot that matches a locally reachable commit.
+**Scratch preview.** On an explicit request to preview reclaimable scratch, first run `sh "$skill/templates/work-loop.sh" scratch-preview` from any worktree. Summarize its advisory total, per-run sizes, exclusions and coverage, then stop. This uses Python 3 and local reads before queue setup, tracker access, locks or workers. The estimate needs readable mount identity, run-bound completion evidence and a private runner snapshot matching a locally reachable commit.
 
 **Opted out?** If the repo config sets `work` to `false`, all work-loop skills are **disabled** for the repo — stop immediately and say they are turned off. An _absent_ `work` block is **not** disabled. Check `.work == false` on the resolved config before acquiring the lock or building the queue (step 1, right after the required-worker check).
 
