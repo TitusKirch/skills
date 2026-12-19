@@ -20,16 +20,16 @@ allowed-tools:
 
 Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config.sh) ([rules](REFERENCE.md#reading-the-config)). Resolution failure or `superviseRepo: false` stops the run before any action. Report why. An absent block takes defaults. Give each omitted part one line with its reason.
 
-| Part        | Skill                   | Does not run where                                                                                                                           |
-| :---------- | :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 review    | `review-issue-queue`    | `superviseRepo.review` is `false`, or `work` is                                                                                              |
-| 2 implement | `implement-issue-queue` | `superviseRepo.implement` is `false`, or `work` is                                                                                           |
-| 3 refine    | `refine-issue-queue`    | `superviseRepo.refine` is `false`, or `work` is; or `work.labels.awaitingApproval` is off: `false`, or the tracker lacks the label           |
-| 4 upkeep    | `maintain-repo`         | `superviseRepo.maintain` is `false`, or `maintainRepo` is; or the repo has not set it up: no `maintainRepo.schedule`, so nothing is ever due |
+| Part        | Skill                                | Does not run where                                                                                                                           |
+| :---------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 review    | **Optional** `review-issue-queue`    | `superviseRepo.review` is `false`, or `work` is                                                                                              |
+| 2 implement | **Optional** `implement-issue-queue` | `superviseRepo.implement` is `false`, or `work` is                                                                                           |
+| 3 refine    | **Optional** `refine-issue-queue`    | `superviseRepo.refine` is `false`, or `work` is; or `work.labels.awaitingApproval` is off: `false`, or the tracker lacks the label           |
+| 4 upkeep    | **Optional** `maintain-repo`         | `superviseRepo.maintain` is `false`, or `maintainRepo` is; or the repo has not set it up: no `maintainRepo.schedule`, so nothing is ever due |
 
 **Every call is optional.** A skill that is not installed makes its part **skipped — not installed**; its work is never done by hand instead. With no part left, say so and stop.
 
-**An undecided feature gets one line, nothing more.** Where `superviseRepo.closeAccepted` is **unset** in the resolved config, print once per run: _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The called skills print their own lines.
+**An undecided feature gets one line, nothing more.** Where `superviseRepo.closeAccepted` is **unset** in the resolved config, print once per run: _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The called skills print their own lines.
 
 ### 2. Announce, then start
 

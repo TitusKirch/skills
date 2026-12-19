@@ -96,9 +96,9 @@ A tree that has turned dirty since step 4 → take the way back. Then per `work.
 
 **Block on [design without express human approval or an open, externally visible or durable product decision](REFERENCE.md#review-fixes-and-open-decisions).** Decide private names, file layout, helpers and test shape yourself.
 
-**For code, drive installed `tdd` in full** with seams from brief requirements and acceptance criteria. **Code without seams → `blocked`**. Prose or absent `tdd` needs no cycle ([test discipline](REFERENCE.md#test-discipline-tdd)).
+For code, drive **Optional** `tdd` in full using seams from the brief. **Code without seams → `blocked`**. Skip the cycle for prose or absent `tdd` ([test discipline](REFERENCE.md#test-discipline-tdd)).
 
-**For a bug**, drive `work.diagnoseWith` (default `diagnosing-bugs`), getting red before any hypothesis. If absent or off, proceed directly ([diagnosis](REFERENCE.md#diagnosis-discipline)).
+For a bug, use **Optional** `diagnosing-bugs` via `work.diagnoseWith` and get red before hypothesising. If unavailable or off, follow [the fallback](REFERENCE.md#diagnosis-discipline).
 
 **Keep code comments short.** Explain why, an invariant or a workaround. **Check new or rewritten explanations of internal constraints and workarounds for a direct in-scope fix.** Apply the [comment self-check](REFERENCE.md#comments-in-the-change) before verification.
 
@@ -117,8 +117,8 @@ Run the **full gate** (`verify`, else detected) through [`templates/verify-run.s
 
 Until the **push** succeeds the issue stays `implementing`.
 
-1. **Commit** via `atomic-commit`, else use the repo's Conventional Commits style. [Bind each commit](REFERENCE.md#binding-the-pushed-artifact) with its own footer line in the last paragraph: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
-2. **Under `branch:<name>` rebase onto the fetched tip.** On conflict, stop retrying and drive `work.resolveConflictsWith` (default `resolving-merge-conflicts`) with both intents and the sibling issue, then rerun the gate. Incompatible intents, red gate, skill absent or off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
+1. **Commit** via **Optional** `atomic-commit`, else use the repo's Conventional Commits style. [Bind each commit](REFERENCE.md#binding-the-pushed-artifact) with its own footer line in the last paragraph: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
+2. **Under `branch:<name>` rebase onto the fetched tip.** On conflict, stop retrying and drive **Optional** `resolving-merge-conflicts` via `work.resolveConflictsWith` with both intents and the sibling issue, then rerun the gate. Incompatible intents, red gate, skill absent or off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
 
    **Both branch modes**: if the gate's tree changed, run it again. Before any push or same-head confirmation, refresh affected or uncertain [outcome evidence](REFERENCE.md#outcome-evidence) on the final candidate, including on retries. Apply step 7's exits.
 
@@ -127,7 +127,7 @@ Until the **push** succeeds the issue stays `implementing`.
 5. **Under `branch:<name>` publish only this issue's commits and `local` store commits.** Otherwise take the way back without pushing ([commit guard](REFERENCE.md#kept-work-on-a-shared-branch)).
 6. **PUSH.**
    - **`branch:<name>`** — push. Rejected → fetch: `HEAD` lacks the tip → back to 2, else keep the work as for `brief changed`, take the way back and end as `error` with the remote's reason. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
-   - **`worktree`** — open or update the PR via `pull-request` (not installed: the forge CLI). The base is `pr.base`. Report the base you **set**; never correct it. **Open it as a _draft_ and never mark one ready**: that flip is `review-issue`'s. A re-work leaves the draft state as it found it ([the draft gate](REFERENCE.md#the-draft-gate)).
+   - **`worktree`** — open or update the PR via **Optional** `pull-request` (unavailable: the forge CLI). The base is `pr.base`. Report the base you **set**; never correct it. **Open it as a _draft_ and never mark one ready**: that flip is `review-issue`'s. A re-work leaves the draft state as it found it ([the draft gate](REFERENCE.md#the-draft-gate)).
 7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`), with the [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue).
 8. **Hand off** to `awaitingReview` with [lease cleanup](REFERENCE.md#lease-assignee). [Clean up](REFERENCE.md#cleaning-up-worktrees) this worker's new tree, release the locks and report the issue and PR URL.
 

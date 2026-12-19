@@ -6,7 +6,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   ROOT,
   sandbox,
@@ -679,13 +679,7 @@ describe('a renamed work.labels key', () => {
 describe('a skill keyed under its old name', () => {
   const keyed: [at: string[], old: string, now: string][] = [
     [['agents'], 'work-implement', 'implement-issue'],
-    [['agents'], 'work-review', 'review-issue'],
-    [['agents'], 'tituskirch-skills-config', 'configure-tituskirch-skills'],
-    [
-      ['maintainRepo', 'schedule'],
-      'tituskirch-skills-config',
-      'configure-tituskirch-skills'
-    ]
+    [['agents'], 'work-review', 'review-issue']
   ];
   const nest = (at: string[], leaf: unknown): unknown =>
     at.reduceRight<unknown>((v, k) => ({ [k]: v }), leaf);
@@ -721,12 +715,68 @@ describe('a skill keyed under its old name', () => {
     );
   });
 
+  for (const old of [
+    'tituskirch-skills-config',
+    'configure-tituskirch-skills'
+  ]) {
+    const newName = 'tituskirch-skills-setup';
+    for (const [layer, at] of [
+      ['repo', ['agents']],
+      ['repo', ['maintainRepo', 'schedule']],
+      ['global', ['agents']],
+      ['local', ['agents']]
+    ] as const) {
+      for (const profile of [[], ['profiles', 'ci']]) {
+        const path = [...profile, ...at];
+        test(`${layer} ${[...path, old].join('.')} names ${newName} directly`, () => {
+          const box = open(null);
+          const global = join(box.xdg, 'tituskirch-skills');
+          mkdirSync(global, { recursive: true });
+          const file = {
+            repo: join(box.repo, '.tituskirch-skills.json'),
+            global: join(global, 'config.json'),
+            local: join(box.repo, '.tituskirch-skills.local.json')
+          }[layer];
+          const entry =
+            at[0] === 'agents' ? { run: 'private-value' } : { days: 7 };
+          writeFileSync(file, JSON.stringify(nest(path, { [old]: entry })));
+          const run = resolve(box);
+          assert.equal(run.status, 14, run.stderr);
+          assert.equal(run.stdout, '');
+          assert.ok(
+            run.stderr.includes(`${file}: ${[...path, old].join('.')}`)
+          );
+          assert.match(
+            run.stderr,
+            /unknown skill .* was renamed to tituskirch-skills-setup\b/
+          );
+          assert.doesNotMatch(run.stderr, /private-value/);
+        });
+      }
+    }
+
+    test(`a private YAML profile names the replacement for ${old} without leaking values`, () => {
+      const box = open(null);
+      const file = join(box.repo, '.tituskirch-skills.local.yaml');
+      writeFileSync(
+        file,
+        `profiles:\n  later:\n    agents:\n      ${old}:\n        run: private-value\n`
+      );
+      const run = resolve(box);
+      assert.equal(run.status, 14, run.stderr);
+      assert.equal(run.stdout, '');
+      assert.ok(run.stderr.includes(`${file}: profiles.later.agents.${old}`));
+      assert.match(run.stderr, /was renamed to tituskirch-skills-setup\b/);
+      assert.doesNotMatch(run.stderr, /private-value/);
+    });
+  }
+
   test('the new names, and maintainRepo: false, resolve as before', () => {
     const box = open(null);
     const config = {
       agents: { 'implement-issue': { run: 'x' }, 'review-issue': { run: 'y' } },
       maintainRepo: {
-        schedule: { 'configure-tituskirch-skills': { days: 7 } }
+        schedule: { 'tituskirch-skills-setup': { days: 7 } }
       },
       profiles: { off: { maintainRepo: false } }
     };
@@ -863,7 +913,7 @@ describe('installed in isolation', () => {
       'work/review-issue-queue',
       'repo/merge-deps',
       'docs/write-docs',
-      'meta/configure-tituskirch-skills'
+      'meta/tituskirch-skills-setup'
     ];
     const results = paths.map(
       (p) => resolve(open('with-profiles.json', p), { CI: 'true' }).stdout
@@ -971,6 +1021,7 @@ describe('the gate recipe reads verifyRefs', () => {
     );
     const script = [
       'skill=$1',
+      'scratch=$2',
       fenced('verify-block.md', '--with-provenance'),
       'sha=HEAD',
       fenced('verify-block.md', '--commit "$sha"').replace(
@@ -979,15 +1030,19 @@ describe('the gate recipe reads verifyRefs', () => {
       ),
       'status=$?; [ "$refs_layer" != local ] || echo repo-local; exit "$status"'
     ].join('\n');
-    return spawnSync('/bin/sh', ['-c', script, 'sh', box.skill], {
-      cwd: box.repo,
-      encoding: 'utf8',
-      env: {
-        PATH: jq ? (process.env.PATH ?? '') : pathWithoutJq(box),
-        HOME: process.env.HOME ?? '',
-        XDG_CONFIG_HOME: box.xdg
+    return spawnSync(
+      '/bin/sh',
+      ['-c', script, 'sh', box.skill, dirname(box.repo)],
+      {
+        cwd: box.repo,
+        encoding: 'utf8',
+        env: {
+          PATH: jq ? (process.env.PATH ?? '') : pathWithoutJq(box),
+          HOME: process.env.HOME ?? '',
+          XDG_CONFIG_HOME: box.xdg
+        }
       }
-    });
+    );
   };
 
   for (const value of [

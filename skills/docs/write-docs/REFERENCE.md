@@ -101,7 +101,7 @@ Include media when it explains something the page needs. **Prefer text-based dia
 
 Keep docs media and sources in `docs/_assets/`. Keep README media and shared capture tools such as `vhs.Dockerfile` in `.github/assets/`. Reuse shared artifacts. Use descriptive names and matching stems for source/output pairs. Keep project-specific sources and outputs in the consumer repo.
 
-For a requested terminal capture, optionally call `record-demo` with the target page, README/docs context, repo-relative output path, subject/ref and language variant. Place the returned image reference after it verifies the artifact and supplies its committed source. Report outstanding captures when the relevant skill is unavailable and continue writing. Use the same hand-off for browser capture when supported.
+For a requested terminal capture, call **Optional** `record-demo` with the target page, README/docs context, repo-relative output path, subject/ref and language variant. Place the returned image reference after it verifies the artifact and supplies its committed source. Report outstanding captures when the relevant skill is unavailable and continue writing. Use the same hand-off for browser capture when supported.
 
 Use relative image paths from the authored page even in [render mode](#render-mode) — its absolute **page-link** rule does not turn an asset into a page:
 
@@ -355,18 +355,21 @@ This skill keeps no cache.
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. Use [the resolver](templates/resolve-config.sh) for profile overlays and private layers.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
+
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
+For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
+Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
+# Use the directory the skill was loaded from.
 skill=/absolute/path/to/this/skill
 
-# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+# Resolve all keys as JSON.
 resolved=$(sh "$skill/templates/resolve-config.sh") || exit
 [ -n "$resolved" ] || resolved='{}'
 
-# One key with its documented default, and whether a human is there: true or false.
+# One key and the attendance setting.
 value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
@@ -375,7 +378,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
 - **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
 - **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
-- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 

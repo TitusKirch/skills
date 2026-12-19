@@ -9,6 +9,7 @@
         "explain-why",
         "maintain-repo",
         "merge-deps",
+        "modernize-pr",
         "optimize",
         "optimize-ci",
         "prevent-regressions",
@@ -65,8 +66,8 @@
       "title": "Meta",
       "description": "Configure the skills themselves, per repo.",
       "skills": [
-        "configure-tituskirch-skills",
         "report-skill-friction",
+        "tituskirch-skills-setup",
         "validate-skills"
       ]
     }

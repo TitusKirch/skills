@@ -21,16 +21,16 @@ Run an ordered upkeep pass on explicit request. Each skill owns its edits. This 
 
 ## The pass
 
-| Step               | Skill                         | Request                                                    |
-| :----------------- | :---------------------------- | :--------------------------------------------------------- |
-| Bot requests       | `merge-deps`                  | Assess and merge dependency bot requests                   |
-| Dependencies       | `update-deps`                 | Update in the default range and report holds               |
-| Skills config      | `configure-tituskirch-skills` | Reconcile drift and offer undecided features               |
-| Manifest links     | `sync-manifest-links`         | Reconcile package links from config and local Git metadata |
-| Agent instructions | `write-agent-instructions`    | Reconcile, migrate or compact                              |
-| Contributor guide  | `write-contributing`          | Reconcile                                                  |
-| README             | `compact-readme`              | Compact a grown README                                     |
-| Docs               | `write-docs`                  | Reconcile                                                  |
+| Step               | Skill                                   | Request                                                    |
+| :----------------- | :-------------------------------------- | :--------------------------------------------------------- |
+| Bot requests       | **Optional** `merge-deps`               | Assess and merge dependency bot requests                   |
+| Dependencies       | **Optional** `update-deps`              | Update in the default range and report holds               |
+| Skills config      | **Optional** `tituskirch-skills-setup`  | Reconcile drift and offer undecided features               |
+| Manifest links     | **Optional** `sync-manifest-links`      | Reconcile package links from config and local Git metadata |
+| Agent instructions | **Optional** `write-agent-instructions` | Reconcile, migrate or compact                              |
+| Contributor guide  | **Optional** `write-contributing`       | Reconcile                                                  |
+| README             | **Optional** `compact-readme`           | Compact a grown README                                     |
+| Docs               | **Optional** `write-docs`               | Reconcile                                                  |
 
 Dependencies can change the tools later steps run. Config feeds the links and writing steps. Instructions and guide precede the README and docs that link to them.
 
@@ -63,12 +63,12 @@ The root `agents` and `launcher` keys can assign workers. See [worker preflight,
 ### 1. Preflight — read-only
 
 - **Resolve the config** and the branch the pass runs on: `pr.base`, else **ask**, naming the remote's branches. Never the branch the session happens to be on ([REFERENCE.md](REFERENCE.md#preflight)).
-- **An undecided feature gets one line, nothing more.** Where `maintainRepo.schedule` is **unset** in the resolved config, print once per run: _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The steps' own skills print their own lines.
+- **An undecided feature gets one line, nothing more.** Where `maintainRepo.schedule` is **unset** in the resolved config, print once per run: _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The steps' own skills print their own lines.
 - **The tree is clean — untracked files included, asked for by name.** Anything modified or untracked → **stop** and name the files. A repo that sets `status.showUntrackedFiles=no` shows none unless the read asks for them, and a file nobody saw ends up in a step's commit. Never stash them, never commit them along: the pass tells a step's changes from the tree's by starting clean.
 - **The base is level with its remote — the base, not the branch the session is on.** Measured on the local base against the remote's ([recipe](REFERENCE.md#preflight)). Behind → pulling is the plan's first action. Ahead → step 1 is skipped, because a merge on the forge would diverge the branch. Diverged → stop. **Could not be measured** — no local base, no upstream, a fetch that failed — is **unknown**, said as that: step 1 does not run on a base nobody could place.
 - **The gate is known, and it can run here** — the repo's own check command ([contract](REFERENCE.md#running-the-repos-checks)), and a runner to run it in. None declared is a finding the plan states, never a pass. **No runner can be made** → the plan says **gate unavailable**, with the missing capability, before anything is confirmed: no step that changes the tree could be committed.
 - **Which steps can run, and as what** — installed, and with something to reconcile ([step catalogue](REFERENCE.md#step-catalogue)). Name the instructions step as a migration where it must create `AGENTS.md` from another client’s file.
-- **Who commits** — whether `atomic-commit` is installed. Without it the pass ends after its first changing step.
+- **Optional** `atomic-commit` owns commits. If unavailable, end after the first changing step.
 - **Who runs each step** — this session, or the worker its `agents` entry names. An `escalate` entry on a step other than 1 and 2 is set aside first, noted as having no effect, and leaves the step to this session; every other entry's worker is then checked the way the queues check theirs ([before the plan is confirmed](REFERENCE.md#before-the-plan-is-confirmed)).
 
 ### 2. Plan the pass

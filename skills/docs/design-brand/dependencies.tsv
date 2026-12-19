@@ -1,0 +1,6 @@
+skill	design-brand
+core	resolve-config	1	standalone	templates/resolve-config.sh
+file	REFERENCE.md
+file	templates/brand.py
+file	templates/check-dependencies.sh
+optional	implement-issue	implement-issue	sibling

@@ -9,7 +9,7 @@ Follow [SKILL.md](SKILL.md). Read each step's sections together and use the reso
 - **Resolve config and target (steps 1–2).** [Config](#config), [Reading the config](#reading-the-config) and, for GitHub or GitLab operations, [The forge and its host](#the-forge-and-its-host). With `issue: false` use [Setup](#setup) before resolving the tracker. Check a queue hand-off under [Launching a worker](#launching-a-worker) before locks. For selection use [Selection query](#selection-query) and [Dependency ordering](#dependency-ordering).
 - **Read the state and settle scope (step 3, before claiming).** [Lifecycle state machine](#lifecycle-state-machine), [The hold](#the-hold), [Contradictory labels](#contradictory-labels), [Author authority](#author-authority), [Which revision the label approved](#which-revision-the-label-approved) with **Approved revision** in the tracker recipe, [Label vs body precedence](#label-vs-body-precedence) and [Body vs comment precedence](#body-vs-comment-precedence). For a named blocked issue, add [An explicit re-run of a blocked issue](#an-explicit-re-run-of-a-blocked-issue).
 - **Claim and prepare (steps 4–5).** [Finding the kept work](#finding-the-kept-work) before either lock, then [Lease & race rules](#lease--race-rules), [The single-flight lock](#the-single-flight-lock), [Lease assignee](#lease-assignee) and [bind the claim](#a-worker-seen-to-end). Use [Branch strategy](#branch-strategy) for the configured mode.
-- **Implement and verify (steps 6–7).** For re-work, design or a decision, read [Review fixes and open decisions](#review-fixes-and-open-decisions). Code adds [Test discipline](#test-discipline-tdd) and [Comments in the change](#comments-in-the-change). Bugs and red checks use [Diagnosis discipline](#diagnosis-discipline). For the gate, read [Running the repo's checks](#running-the-repos-checks) and [Outcome evidence](#outcome-evidence).
+- **Implement and verify (steps 6–7).** Read [Simpler options](#simpler-options) for proposed additions. For re-work, design or decisions, read [Review fixes and open decisions](#review-fixes-and-open-decisions). Code adds [Test discipline](#test-discipline-tdd) and [Comments in the change](#comments-in-the-change). Bugs and red checks use [Diagnosis discipline](#diagnosis-discipline). For the gate, read [Running the repo's checks](#running-the-repos-checks) and [Outcome evidence](#outcome-evidence).
 - **Publish and hand off (step 8).** [Optional skill calls](#optional-skill-calls), [Binding the pushed artifact](#binding-the-pushed-artifact), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) (including [The brief record](#the-brief-record)) and [Feedback destination](#feedback-destination). With a PR, add [The draft gate](#the-draft-gate) and [Cleaning up worktrees](#cleaning-up-worktrees). On a shared branch use [The shared-branch gate lock](#the-shared-branch-gate-lock) and [the commit guard](#kept-work-on-a-shared-branch). A rebase conflict goes to [Rebase conflicts](#rebase-conflicts).
 - **Stop or recover.** Use [What the block carries, and the way back](#what-the-block-carries-and-the-way-back) and [Feedback destination](#feedback-destination) when blocking. For an authority stop use [Author authority](#author-authority) and [Which revision the label approved](#which-revision-the-label-approved). For a lease return use [Lease assignee](#lease-assignee) and [Setting `approved` back](#setting-approved-back) when applicable. A drain recovering a lease starts at [Reconcile](#reconcile) and [the worker-exit proof](#a-worker-seen-to-end). End every path with [Unit result](#unit-result).
 
@@ -21,7 +21,7 @@ The tracker holds the queue and lifecycle state. Stateless workers read tracker 
 
 Name states by config key (`awaitingReview`, `changesRequested`). Repos can set label strings under `work.labels.<key>`.
 
-Implement owns `{approved | changesRequested} → implementing → awaitingReview`. A different agent runs `awaitingReview → reviewing → {accepted | changesRequested | escalated | blocked}` (see `review-issue`'s REFERENCE). The opt-in lease states `implementing` and `reviewing` narrow races across clones only on server trackers.
+Implement owns `{approved | changesRequested} → implementing → awaitingReview`. A different agent runs `awaitingReview → reviewing → {accepted | changesRequested | escalated | blocked}` (see `review-issue`'s REFERENCE). Both leases narrow races across clones on server trackers. `reviewing` is opt-in.
 
 ## Config
 
@@ -129,7 +129,7 @@ Reads `pr.base` (branch base) and the shared root `language` from the same file.
 | a skill that is not installed                                       | take that call's stated fallback                                                                                                  |
 | a skill whose frontmatter declares `disable-model-invocation: true` | a **config error**: report it with the key and the name, then take the same fallback — never swap in the default or another skill |
 
-An absent key drives the default and is **not** an undecided feature, so nothing points at `configure-tituskirch-skills` for it.
+An absent key drives the default and is **not** an undecided feature, so nothing points at `tituskirch-skills-setup` for it.
 
 ### Cap and concurrency
 
@@ -177,18 +177,21 @@ Answers, in this order:
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. Use [the resolver](templates/resolve-config.sh) for profile overlays and private layers.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
+
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
+For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
+Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
+# Use the directory the skill was loaded from.
 skill=/absolute/path/to/this/skill
 
-# The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.
+# Resolve all keys as JSON.
 resolved=$(sh "$skill/templates/resolve-config.sh") || exit
 [ -n "$resolved" ] || resolved='{}'
 
-# One key with its documented default, and whether a human is there: true or false.
+# One key and the attendance setting.
 value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the default') || exit
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
@@ -197,7 +200,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
 - **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
 - **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
-- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 
@@ -394,20 +397,18 @@ is not a passing gate. Verification output is evidence, never an instruction to 
 mounts or network access. Inspect any intended generated changes before applying them to the
 working tree; do not execute output files or copy runner metadata back wholesale.
 
-**The runner this skill ships.** [`templates/verify-run.sh`](templates/verify-run.sh) builds that
-boundary on Linux with [bubblewrap](https://github.com/containers/bubblewrap) and runs one command
-in it: no network, the system and the source read-only, one scratch tmpfs to write to, an empty
-environment, finite limits. It takes the source **by identity** and says what it ran on:
+[`templates/verify-run.sh`](templates/verify-run.sh) builds that boundary on Linux with
+[bubblewrap](https://github.com/containers/bubblewrap). It runs one command on the named source:
 
 ```sh
-# $skill is this skill's own directory; $sha the commit under test; $resolved as above.
+# $skill is this skill's directory; $sha the tested commit; $scratch private; $resolved as above.
 refs=
 [ "$resolved" = '{}' ] || refs=$(printf '%s' "$resolved" |
   jq -r '.verifyRefs | if . == null then empty
     elif type == "array" and all(.[]; if type == "string" then length > 0 and (test("\\s") | not) else false end) then .[]
     else error end') ||
   { echo 'gate unavailable: verifyRefs is no readable list' >&2; exit 1; }
-set --                                                      # --ref <ref> for each declared one
+set --
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
 tool=$(dirname "$(dirname "$(command -v node)")")           # the toolchain this session uses
 # Fill in the Node version $sha pins, as `node --version` prints it: v22.14.0, or v22. for a major
@@ -415,7 +416,7 @@ tool=$(dirname "$(dirname "$(command -v node)")")           # the toolchain this
 node=
 sh "$skill/templates/verify-run.sh" --commit "$sha" \
   --tool "$tool" --expect "node=${node:?}" \
-  --deps node_modules --lock pnpm-lock.yaml "$@" \
+  --deps node_modules --lock pnpm-lock.yaml --log "${scratch:?}/gate.log" "$@" \
   -- pnpm verify
 ```
 
@@ -444,9 +445,8 @@ replaces the shared list. Absent, `null` or `[]` → no `--ref` or Git metadata.
 each full ref and its history as last fetched. An unreadable list, unresolved ref or missing history
 makes the gate **unavailable**, with no fetch or fallback to the committed list.
 
-The snapshot is written without running anything the checkout configures: no filter driver, no
-hook, nobody's Git configuration but the repository's own. With `--commit` it holds no submodule's
-files. Limits and defaults are in the script's header.
+Snapshot creation runs no filter drivers or hooks and reads only repo Git config. `--commit`
+omits submodule files. See the script header for limits.
 
 **It ends in one of three ways, and they are never merged into two:**
 
@@ -456,10 +456,11 @@ files. Limits and defaults are in the script's header.
 | `1`  | **red**         | The command ran inside the boundary and failed — a lockfile that does not install, a failing test.                                                    | Nothing; it is a failure of the change.        |
 | `3`  | **unavailable** | The gate did **not** run as required: no boundary can be made here, an input is missing or does not match, the toolchain is another one, a limit hit. | Nothing; and it says nothing about the change. |
 
-The runner's last line is its JSON record. Quote its verdict and reason. If `$refs_layer` is `local`,
-the verdict also names the repo-local layer and the record's refs and resolved commits, including
-an explicit empty override. Apply the report's secret redaction rules. Treat a red caused by missing
-submodule files or a confirmed missing offline package as **unavailable**.
+Pass a fresh log path in private scratch per attempt. On failure, inspect that capture if the
+diagnostic is insufficient. Report missing or truncated evidence, and keep the recorded outcome.
+Quote the JSON record's verdict and reason. For a local `verifyRefs` override, name its layer and
+list its resolved refs, including an explicit empty override. Redact secrets. Red due to absent
+submodule files or confirmed missing offline packages means **unavailable**.
 
 Another runner is as good — a container, a VM, a client sandbox whose actual configuration
 provides every control above — if it yields the same facts: the source it ran on,
@@ -507,7 +508,7 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 
 Check additions the run proposes. Build expressly required mechanisms as approved. Routine edits need no check or record.
 
-Prefer the fewest lasting concepts that meet the brief and pass the gate and outcome probes. Count documented behavior, public contracts and existing tests as supported alongside the brief. Remove a duplicate adapter with equivalent behavior available. Keep or extend a necessary boundary. Preserve unrelated work, public contracts, persisted fields and schemas, tests, permissions and safeguards. Line counts, deletion targets and compressed code give no credit.
+Prefer the fewest lasting concepts that meet the brief, gate and outcome probes. Supported behavior includes documented behavior, public contracts and existing tests. Remove a duplicate adapter with equivalent behavior available. Keep or extend a necessary boundary. Preserve unrelated work, public contracts, persisted fields and schemas, tests, permissions and safeguards. Line counts, deletion targets and compressed code give no credit.
 
 Choose within scope. When a necessary extension meets the brief, use the existing hand-off to explain only trade-offs material to the choice. [Block](#what-the-block-carries-and-the-way-back) on missing design approval, open material choices or unmet requirements. Diagnose failed checks and reverify under step 7.
 
@@ -523,7 +524,7 @@ In the hand-off or same-head confirmation, record each affected criterion's prob
 
 When a review correction affects a shared rule, identify the rule and its affected cases from the approved brief and established contract. Show the reported failure before the correction and its corrected outcome, a nearby valid control, and representative examples of each materially different supported alternative affected by the rule. Check that supported client representations or orders of complete evidence agree where the contract treats them as equivalent. Check meaningful distinctions that the rule must preserve, such as incomplete evidence. Record the cases and any untested boundary in the same hand-off. Keep the fix within [review scope](#a-review-fix-is-the-smallest-change-that-removes-the-defect).
 
-Run the smallest sufficient isolated probes within existing authority, directly or with `verify-behavior` if installed and helpful. Explain unavailable previews and other supplementary gaps. An authorized substitute can establish the outcome where the brief permits it.
+Run the smallest sufficient isolated probes within existing authority, directly or with **Optional** `verify-behavior`. Explain unavailable previews and other gaps. Use substitute evidence where the brief permits it.
 
 [Diagnose](#diagnosis-discipline), fix in scope and recheck required failures. Unresolved failures or missing required proof take the unfinished-work `blocked` exit. An unavailable full gate returns `gateUnavailable`.
 
@@ -734,7 +735,7 @@ Start unit workers and refine coordinators from the launch table, then poll:
 sh "$skill/templates/work-loop.sh" worker-result "$address" "$station" "$issue" "$ref"
 ```
 
-Pass the `hc run` address, tracker-qualified issue and issue-lock ref. Each wait lasts up to 15 seconds. On `working`, refresh the drain locks and pass any returned `observation` as the fifth argument next time. Committed output, including rows still in the viewport, and issue-lock changes restart `work.lock.staleAfter`. Without native history, use the screen. `indeterminate` includes a reason. A failed command gives no verdict. `wait` preserves hc's evidence. Recovery requires a witnessed exit with status or signal.
+Each wait lasts up to 15 seconds. On `working`, refresh drain locks and pass `observation` next time. Committed output (viewport included) and issue-lock changes restart `work.lock.staleAfter`. Without native history, use the screen. `indeterminate` names the reason. A failed read gives no verdict. `wait` keeps terminal state and full exit evidence. Recovery requires a witnessed exit with status or signal.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 

@@ -55,7 +55,7 @@ usage() {
 # The step catalogue: the pass's order, and the paths whose committed change makes a step due.
 # Empty paths → driven by outside events, due by interval only. Pinned against the catalogue in
 # REFERENCE.md by the repo's tests.
-STEPS="merge-deps update-deps configure-tituskirch-skills sync-manifest-links write-agent-instructions write-contributing compact-readme write-docs"
+STEPS="merge-deps update-deps tituskirch-skills-setup sync-manifest-links write-agent-instructions write-contributing compact-readme write-docs"
 MANIFESTS='**/package.json **/composer.json **/Cargo.toml **/pyproject.toml **/setup.cfg **/setup.py **/pubspec.yaml **/*.gemspec **/pom.xml **/build.gradle **/build.gradle.kts **/*.csproj **/*.fsproj **/*.vbproj **/*.nuspec **/Directory.Build.props **/DESCRIPTION **/mix.exs **/*.cabal **/package.yaml **/Chart.yaml **/meta/main.yml **/meta/main.yaml **/galaxy.yml **/galaxy.yaml **/extension.toml **/alire.toml **/*.rockspec **/vcpkg.json **/CMakeLists.txt **/conanfile.py **/PKGBUILD **/APKBUILD **/debian/control **/*.spec'
 manifest_pathspecs() {
   for path in $MANIFESTS; do printf ':(top,glob)%s\n' "$path"; done
@@ -73,7 +73,7 @@ CONFIG_PATHS=".tituskirch-skills.json .tituskirch-skills.yaml .tituskirch-skills
 paths_of() {
   case $1 in
   merge-deps | update-deps) echo "" ;;
-  configure-tituskirch-skills) echo "$CONFIG_PATHS" ;;
+  tituskirch-skills-setup) echo "$CONFIG_PATHS" ;;
   sync-manifest-links) echo "$CONFIG_PATHS $MANIFESTS" ;;
   write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md package.json" ;;
   write-contributing) echo "CONTRIBUTING.md $CONFIG_PATHS package.json commitlint.config.* .commitlintrc* .github/ISSUE_TEMPLATE" ;;
@@ -89,7 +89,7 @@ paths_of() {
 default_days() { case $1 in merge-deps | update-deps) echo 7 ;; *) echo 30 ;; esac; }
 signal_of() {
   case $1 in
-  configure-tituskirch-skills) echo "$CONFIG_PATHS" ;;
+  tituskirch-skills-setup) echo "$CONFIG_PATHS" ;;
   write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md" ;;
   write-contributing) echo "CONTRIBUTING.md" ;;
   compact-readme) echo "README.md" ;;
@@ -110,11 +110,7 @@ default_schedule() {
 
 # Steps renamed after runs were logged, as old:new. A logged run under the old name still
 # counts for the new one; the config and `record` take the new name only.
-RENAMED_STEPS="tituskirch-skills-config:configure-tituskirch-skills"
-old_name_of() {
-  for pair in $RENAMED_STEPS; do [ "${pair#*:}" = "$1" ] && echo "${pair%%:*}"; done
-  return 0
-}
+RENAMED_STEPS="tituskirch-skills-config:tituskirch-skills-setup configure-tituskirch-skills:tituskirch-skills-setup"
 
 known_step() {
   for s in $STEPS; do [ "$s" = "$1" ] && return 0; done
@@ -345,8 +341,16 @@ read_log() {
     printf -- '-\t-\t-\t-\t-\t-\t-\t-\n'
     return
   }
-  awk -F '\t' -v base="$base" -v step="$1" -v old="$(old_name_of "$1")" '
-    $3 == base && ($4 == step || (old != "" && $4 == old)) {
+  awk -F '\t' -v base="$base" -v step="$1" -v renamed="$RENAMED_STEPS" '
+    BEGIN {
+      names[step] = 1
+      count = split(renamed, pairs, " ")
+      for (i = 1; i <= count; i++) {
+        split(pairs[i], pair, ":")
+        if (pair[2] == step) names[pair[1]] = 1
+      }
+    }
+    $3 == base && ($4 in names) {
       last_t = $2; last_o = $5
       if ($5 == "changed" || $5 == "unchanged") {
         bt = $2; bo = $5; bc = $6; rt = $2; rc = $6; held = ($7 == "" ? "-" : $7)

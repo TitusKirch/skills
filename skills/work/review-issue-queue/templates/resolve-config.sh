@@ -1,4 +1,5 @@
 #!/bin/sh
+# skill-capability: resolve-config 1
 # Resolve the TitusKirch skills config: up to three layers deep-merged in order —
 # the user's global file, the committed .tituskirch-skills and the clone's
 # uncommitted .tituskirch-skills.local — with the selected profile overlaid
@@ -66,6 +67,7 @@
 #      maintainRepo.schedule entry by a renamed skill, in its base or in any
 #      profile; or a private layer keys an agents entry so; the message names
 #      the new name
+#  15  installed resolver capability is missing or incompatible
 #
 # 10 rather than a low number because a shell reports its own failures there:
 # `sh missing-file.sh` exits 2, so a mistyped path would otherwise be
@@ -83,7 +85,7 @@ LOCAL_KEYS='[["verifyRefs"]]'
 # The work.labels keys renamed with the lifecycle labels, old name to new.
 RENAMED_LABEL_KEYS='{"ready":"approved","working":"implementing","reviewRequested":"awaitingReview","needsHuman":"escalated","done":"accepted"}'
 # The skills renamed with no release accepting both names, old name to new.
-RENAMED_SKILLS='{"work-implement":"implement-issue","work-implement-queue":"implement-issue-queue","work-review":"review-issue","work-review-queue":"review-issue-queue","vhs-demo":"record-demo","tituskirch-skills-config":"configure-tituskirch-skills"}'
+RENAMED_SKILLS='{"work-implement":"implement-issue","work-implement-queue":"implement-issue-queue","work-review":"review-issue","work-review-queue":"review-issue-queue","vhs-demo":"record-demo","tituskirch-skills-config":"tituskirch-skills-setup","configure-tituskirch-skills":"tituskirch-skills-setup"}'
 LOCAL_STEM=.tituskirch-skills.local
 REPO_STEM=.tituskirch-skills
 
@@ -98,6 +100,20 @@ stop() {
   echo "resolve-config: exit $1 — $2 Stop and report this; never continue on defaults." >&2
   exit "$1"
 }
+
+case $0 in
+  */*) resolver_dir=${0%/*} ;;
+  *) resolver_dir=. ;;
+esac
+case ${resolver_dir##*/} in
+  templates)
+    if [ ! -r "$resolver_dir/check-dependencies.sh" ]; then
+      stop 15 "the installed resolve-config capability is incomplete. Restore the standalone skill."
+    fi
+    sh "$resolver_dir/check-dependencies.sh" "$resolver_dir/.." --core-only ||
+      stop 15 "the installed resolve-config capability could not be validated."
+    ;;
+esac
 
 mode=config key= default= defaulted= repo= format= revision=
 only() {

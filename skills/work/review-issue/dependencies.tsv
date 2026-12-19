@@ -1,0 +1,13 @@
+skill	review-issue
+core	resolve-config	1	standalone	templates/resolve-config.sh
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	templates/verify-run.sh
+file	templates/work-loop.sh
+file	templates/worklock.sh
+file	trackers/github.md
+file	trackers/gitlab.md
+file	trackers/linear.md
+file	trackers/local.md
+required	implement-issue
+optional	tituskirch-skills-setup	tituskirch-skills-setup	sibling

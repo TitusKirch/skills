@@ -30,7 +30,7 @@ Resolve config through [the resolver](REFERENCE.md#reading-the-config) before ac
 - **Forge** — only `github`. For another forge, stop and explain the settled [release-tool boundary](REFERENCE.md#github-only-and-why-the-release-tool-binds-it). Confirm reachability with `gh repo view --json nameWithOwner,defaultBranchRef` and stop on failure.
 - **Branches** — resolve `release.stages` (integration first, release last), else `[head, base]`. For `head` use `release.head`, then `pr.base`, then the default branch. For `base` use `release.base`, then the default branch. Fetch using the [refspec](REFERENCE.md#gh-recipes), validate explicit stages as non-empty, distinct real refs and show the full chain.
 - **Release tool** — check committed config and workflows on the release branch for [release-please, release-me and bumpthis](REFERENCE.md#release-tools). Stop on no detection or multiple detections and report the evidence. A bumpthis config also requires [validation and a verified managed PR workflow](REFERENCE.md#bumpthis) before promotion.
-- **Undecided promotion** — with an edge and an unset `release.promote`, print once: _"`release.promote` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ In an unattended run, put it in the report. Continue with the default. Any explicit value stays quiet.
+- **Undecided promotion** — with an edge and an unset `release.promote`, print once: _"`release.promote` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ In an unattended run, put it in the report. Continue with the default. Any explicit value stays quiet.
 
 ### 2. Promote along the chain (config-gated)
 
