@@ -90,13 +90,13 @@ An open decision is a question an agent **may not** answer for itself ([taxonomy
 - a **dependency** on another issue, filed and unlanded or not filed at all
 - a **requirement too loose to verify against** ("faster", "cleaner", "better")
 
-**Check the four standard questions on every issue**, whether or not the body raises them: **error and rollback semantics**, the **required level of concurrency safety**, **unpublished or intermediate state**, and the **definition of the central domain terms**. Each ends as exactly one of **answered by the issue**, **answered by a named repo rule or convention**, **not applicable** with a one-line reason, or **open**. Only an open one joins the decisions above; the report names all four ([outcomes](REFERENCE.md#the-four-standard-questions)).
+Check [all four standard questions](REFERENCE.md#the-four-standard-questions): **errors and rollback**, **concurrency safety**, **unpublished or intermediate state** and [**central domain terms**](REFERENCE.md#central-domain-terms). Report one outcome for each. Only open questions join the decisions.
 
 Leave naming, layout, helpers and test shape to the implementer. Cite answers the repo already gives.
 
 For a material choice of approach, [compare alternatives](REFERENCE.md#comparing-approaches) before recommending one. Routine work needs no extra options.
 
-**None open is a real result.** Attended, say so and go to step 8. The [autonomous mode](#autonomous-mode) still sorts and, under a standing approval, appends: the gaps it settles and the rules it cites are entries even with no question left.
+**None open.** Report it. Give settled domain distinctions the step 7 write path for this mode, even when no interview is needed. Otherwise, attended goes to step 8 and autonomous still records its settled gaps and cited rules under the existing grant.
 
 ### 6. Close them — drive the interview engine
 
