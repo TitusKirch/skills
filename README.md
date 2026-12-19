@@ -105,6 +105,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 | [`explain-why`](skills/repo/explain-why/SKILL.md)                 | Traces why a repository decision was made and which constraints still apply, with citations.                                                                     |
 | [`maintain-repo`](skills/repo/maintain-repo/SKILL.md)             | Runs the maintenance skills as one ordered pass — dependencies, config, manifest links, instructions, README, docs — gated per step.                             |
 | [`merge-deps`](skills/repo/merge-deps/SKILL.md)                   | Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.                                                                  |
+| [`modernize-pr`](skills/repo/modernize-pr/SKILL.md)               | Reassesses an open pull request against today's base and updates an eligible head only with explicit approval.                                                   |
 | [`optimize`](skills/repo/optimize/SKILL.md)                       | Pursues measurable engineering goals through controlled experiments and evidence-based stopping.                                                                 |
 | [`optimize-ci`](skills/repo/optimize-ci/SKILL.md)                 | Investigates slow CI and works toward a time target with measured experiments and coverage checks.                                                               |
 | [`prevent-regressions`](skills/repo/prevent-regressions/SKILL.md) | Traces recurring failures to a shared cause and proves the smallest safeguard that prevents them.                                                                |
@@ -162,11 +163,11 @@ Generate and maintain project documentation, READMEs, agent instructions and ter
 
 Configure the skills themselves, per repo.
 
-| Skill                                                                             | Description                                                                                                                              |
-| :-------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
-| [`configure-tituskirch-skills`](skills/meta/configure-tituskirch-skills/SKILL.md) | Sets up and checks the shared TitusKirch skills config.                                                                                  |
-| [`report-skill-friction`](skills/meta/report-skill-friction/SKILL.md)             | Turns the friction skills caused in a session into anonymised improvement proposals, routed by each skill's origin.                      |
-| [`validate-skills`](skills/meta/validate-skills/SKILL.md)                         | Validates skills against the Agent Skills spec via skills-ref, separating spec violations, client extensions and house-style deviations. |
+| Skill                                                                     | Description                                                                                                                              |
+| :------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| [`report-skill-friction`](skills/meta/report-skill-friction/SKILL.md)     | Turns the friction skills caused in a session into anonymised improvement proposals, routed by each skill's origin.                      |
+| [`tituskirch-skills-setup`](skills/meta/tituskirch-skills-setup/SKILL.md) | Sets up the TitusKirch skills, reconciles shared config, and guides upgrades and recovery.                                               |
+| [`validate-skills`](skills/meta/validate-skills/SKILL.md)                 | Validates skills against the Agent Skills spec via skills-ref, separating spec violations, client extensions and house-style deviations. |
 
 <!-- skills:end -->
 
@@ -210,7 +211,7 @@ Most skills read an optional, committed `.tituskirch-skills.json` at the **consu
 }
 ```
 
-Resolution per setting is **config → detected → built-in default**, so a repo without the file keeps today's behaviour. Run `/configure-tituskirch-skills` to have [that skill](skills/meta/configure-tituskirch-skills/SKILL.md) write and reconcile the file rather than hand-rolling it. Every key and its allowed values live in [`tituskirch-skills.schema.json`](tituskirch-skills.schema.json) — point `$schema` at the raw URL and your editor completes them; which skill reads which key is listed in [`skills/README.md`](skills/README.md#shared-config).
+Resolution per setting is **config → detected → built-in default**. Use [`tituskirch-skills-setup`](skills/meta/tituskirch-skills-setup/SKILL.md) for onboarding, config changes, and recovery after an upgrade. [`tituskirch-skills.schema.json`](tituskirch-skills.schema.json) defines the supported settings. Point `$schema` at the raw URL for editor completion. [Shared config](skills/README.md#shared-config) lists which skills read each setting.
 
 ## 🔁 The AI work loop
 

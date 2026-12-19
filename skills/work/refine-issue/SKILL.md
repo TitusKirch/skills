@@ -43,7 +43,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 - **Handed a profile by a queue or a consensus run, check it first**: before any lock, `sh "$skill/templates/resolve-config.sh" --explain` must report the profile the starter named, or none where it named none. Any other, or a config that does not resolve → end as `error`, nothing locked or written.
 - **Started as a consensus worker** — the prompt says so; a run that coordinates the pass is none — this run is **no pass**. After the profile check it follows [its own rules](REFERENCE.md#as-a-consensus-worker): it writes nothing, takes no lock, checks no pair, starts nothing, and ends with a `Consensus result`. The rest of this file is the pass's.
 - **Check `agents.refine-issue` first.** An entry has `run` or `consensus` (`rounds` only with consensus). Check both direct starts, or worker 2 using the queue's paths. Failure ends `error` before reading or claiming. Consensus requires both configured workers' results ([starting the pair](REFERENCE.md#starting-the-pair)).
-- **An undecided feature gets one line, nothing more.** Where, in the [autonomous mode](#autonomous-mode), `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
+- **An undecided feature gets one line, nothing more.** Where, in the [autonomous mode](#autonomous-mode), `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
 - **The approval gate may be off.** With `work.labels.approved: false` everything below still applies, and the report ends with the decisions that were closed instead of a label to apply.
 
 ### 2. Resolve the target issue
@@ -100,7 +100,7 @@ For a material choice of approach, [compare alternatives](REFERENCE.md#comparing
 
 ### 6. Close them — drive the interview engine
 
-Attended, drive the interview skill the root `grillWith` names, seeded with the decisions of step 5: one question at a time, dependent ones in order, a recommended answer with each.
+Attended, drive **Optional** `grilling` via `grillWith`, seeded with the decisions of step 5: one question at a time, dependent ones in order, a recommended answer with each.
 
 - **`grillWith` has three states**: absent means `grilling`, a name means that skill, `null` or `false` means **never grill** ([the read](REFERENCE.md#reading-grillwith--three-states-not-two)).
 - **Switched off or not installed → report the open decisions as a list and stop.** That never fails the run, and the run never answers them for the human.

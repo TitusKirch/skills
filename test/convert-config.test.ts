@@ -1,14 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync
+} from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, sandbox, resolve } from './helpers.ts';
 
 const schema = join(ROOT, 'tituskirch-skills.schema.json');
 
 function fixture(t: { after: (fn: () => void) => void }) {
-  const box = sandbox(null, 'meta/configure-tituskirch-skills');
+  const box = sandbox(null, 'meta/tituskirch-skills-setup');
   t.after(box.cleanup);
   const script = join(box.skill, 'templates/convert-config.sh');
   const env: NodeJS.ProcessEnv = {
@@ -253,6 +259,34 @@ for (const boundary of ['journal', 'published', 'retired', 'cleanup']) {
   });
 }
 
+test('interrupted local staging cannot add private bytes to the Git index', (t) => {
+  const box = fixture(t);
+  const source = join(box.repo, '.tituskirch-skills.local.json');
+  const destination = join(box.repo, '.tituskirch-skills.local.yaml');
+  writeFileSync(
+    join(box.repo, '.gitignore'),
+    '.tituskirch-skills.local.json\n.tituskirch-skills.local.yaml\n'
+  );
+  writeFileSync(source, '{"verifyRefs":["private-ref"]}');
+  const consent = token(box.checked('plan', 'local', 'yaml'));
+  box.hook(
+    'link',
+    `"$real" "$@" || exit $?
+    case "$2" in */candidate) kill -KILL "$PPID";; esac`
+  );
+  assert.equal(box.run('apply', 'local', 'yaml', consent).signal, 'SIGKILL');
+  box.unhook();
+  assert.equal(existsSync(destination), false);
+  execFileSync('git', ['add', '-A'], { cwd: box.repo });
+  assert.equal(
+    execFileSync('git', ['ls-files'], { cwd: box.repo, encoding: 'utf8' }),
+    '.gitignore\n'
+  );
+  const recovery = token(box.checked('status', 'local'));
+  box.checked('restore', 'local', recovery);
+  assert.equal(readFileSync(source, 'utf8'), '{"verifyRefs":["private-ref"]}');
+});
+
 test('a concurrent apply keeps the first conversion and refuses a different extension', async (t) => {
   const box = fixture(t);
   const source = join(box.repo, '.tituskirch-skills.json');
@@ -344,6 +378,48 @@ test('a failed source retirement rolls back the published file', (t) => {
   assert.match(box.checked('status', 'repo'), /No recorded conversion/);
 });
 
+for (const edit of ['edit', 'replace']) {
+  test(`status explains how to preserve a source ${edit} and clear an interrupted conversion`, (t) => {
+    const box = fixture(t);
+    const source = join(box.repo, '.tituskirch-skills.json');
+    const destination = join(box.repo, '.tituskirch-skills.yaml');
+    const original = '{"work":false}';
+    const changed = edit === 'edit' ? '{"verifyRefs":null}' : original;
+    writeFileSync(source, original);
+    const consent = token(box.checked('plan', 'repo', 'yaml'));
+    box.hook(
+      'link',
+      `"$real" "$@" || exit $?
+      case "$2" in */pending) kill -KILL "$PPID";; esac`
+    );
+    assert.equal(box.run('apply', 'repo', 'yaml', consent).signal, 'SIGKILL');
+    box.unhook();
+    const recovery = token(box.checked('status', 'repo'));
+    if (edit === 'replace') {
+      writeFileSync(source + '.save', changed);
+      renameSync(source + '.save', source);
+    } else writeFileSync(source, changed);
+    const result = box.run('status', 'repo');
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /intervening (edit|replacement)/);
+    assert.ok(result.stderr.includes(source));
+    assert.ok(result.stderr.includes(destination));
+    assert.match(result.stderr, /verify ordinary resolution/i);
+    assert.doesNotMatch(result.stdout + result.stderr, /Confirm:/);
+    const backup = /^Retained original: (.+)\/bytes$/m.exec(result.stderr)?.[1];
+    const pending = /^Pending record: (.+)$/m.exec(result.stderr)?.[1];
+    assert.ok(backup, result.stderr);
+    assert.ok(pending, result.stderr);
+    assert.equal(readFileSync(join(backup, 'bytes'), 'utf8'), original);
+    assert.notEqual(box.run('restore', 'repo', recovery).status, 0);
+    assert.equal(readFileSync(source, 'utf8'), changed);
+    assert.equal(resolve(box).status, 0);
+    renameSync(pending, join(backup, 'manual-recovery'));
+    assert.match(box.checked('plan', 'repo', 'yaml'), /Confirm:/);
+    assert.equal(existsSync(destination), false);
+  });
+}
+
 test('resolution stops when a recorded switch has no recognized file', (t) => {
   const box = fixture(t);
   const source = join(box.repo, '.tituskirch-skills.json');
@@ -363,6 +439,6 @@ test('resolution stops when a recorded switch has no recognized file', (t) => {
   assert.match(result.stderr, /config at .* is being switched/);
   assert.match(
     box.run('status', 'repo').stderr,
-    /neither .* is active; original at/
+    /neither .* is active[\s\S]*Retained original:/
   );
 });

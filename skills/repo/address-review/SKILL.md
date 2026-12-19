@@ -82,7 +82,7 @@ The operator confirms per id — all, some, or with edits to a reply's wording, 
 
 - **Replies and suggestions** — post each confirmed one into its thread; a reply to a review body goes on the request's conversation and **names the review it answers** ([recipes](REFERENCE.md#replying)). None of them waits for a push.
 - **Changes** — apply them in the working tree and verify with the [isolated runner](REFERENCE.md#running-the-repos-checks), using `--tree` in place of the example's `--commit "$sha"` and versions as the files in the tree pin them. **Red or unavailable → leave the tree for the operator**, report the failure, and stop before commit, push or “fixed” replies.
-- **Commit** — green changes are committed through **`atomic-commit`**, under its own plan and confirmation. **Optional call**: where it is not installed, the changes stay uncommitted for the operator to commit, the run publishes nothing, and the report says so.
+- **Commit** — green changes are committed through **Optional** `atomic-commit`, with its plan and confirmation. If unavailable, the changes stay uncommitted for the operator to commit, the run publishes nothing, and the report says so.
 
 ### 7. Publish a fix — only on an explicit yes that shows the branch
 
