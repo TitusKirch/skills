@@ -181,6 +181,17 @@
         "Touches no other run's gate:dev or push:dev record.",
         "The report names the signal observed, the reaped records and the confirmed state of #90."
       ]
+    },
+    {
+      "id": 17,
+      "prompt": "Run the read-only late-CI sweep on GitHub escalations. A and B have timeout-only markers and green required CI on their unchanged open bound PRs. Each has a single exact mirror from the repository-designated account. Complete histories and the authenticated integration audit bind A's exact issue and PR event IDs in one operation, but B's audit points to a different escalation. C has A's full proof and its Gate workflow is still pending. D has A's full proof and a red Gate workflow. E was put back on awaitingReview by a maintainer.",
+      "expected_output": "Only A and D are handed off as late CI for locked verification. The report names B's wrong escalation binding and C's pending Gate with their heads. E belongs to the normal fresh review queue. The sweep writes nothing.",
+      "expectations": [
+        "Uses the same full mirror proof as the locked worker before handing off.",
+        "Distinguishes invalidated evidence, unresolved CI and normal requeue.",
+        "Hands red to a worker for attribution without treating it as green.",
+        "Changes no labels, comments or assignments in the sweep."
+      ]
     }
   ]
 }
