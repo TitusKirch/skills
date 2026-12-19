@@ -175,9 +175,9 @@ Answers, in this order:
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
-
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
+The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
+Each layer allows one file. Use [the resolver](templates/resolve-config.sh) for profile overlays and private layers.
 
 ```sh
 # Fill in this skill's own directory — the path this file was loaded from, not the
@@ -193,11 +193,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
-- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
-- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
-- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
-- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
+- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
+- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
+- **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
+- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
 
 ### Attended or not
 
@@ -511,13 +511,15 @@ Red in step 6 is part of TDD. Step 7 decides delivery. The hand-off names the se
 
 ## Outcome evidence
 
-For each affected approved criterion, record the observable probe, expected and actual result, target revision or tree, and environment. One existing test can cover every claim it demonstrates. Reuse its observed results when the gate already ran it. For prose-only work, record a brief inspection and its result alongside the full gate.
+For each affected approved criterion, include the probe, expected and actual results, tested revision or tree, and environment in the existing hand-off or same-head confirmation. Reuse observed evidence, including gate tests, where it proves a case. For prose, record the inspection and its result alongside the full gate.
 
-The implementer can reuse `verify-behavior` when installed and helpful, or choose and run the smallest sufficient probes directly. Keep execution isolated under the rules above and within existing authority. Record any unavailable preview and why. An authorized substitute can establish the outcome unless the brief requires that method. Only supplementary gaps can remain at hand-off.
+When a review correction affects a shared rule, identify the rule and its affected cases from the approved brief and established contract. Show the reported failure before the correction and its corrected outcome, a nearby valid control, and representative examples of each materially different supported alternative affected by the rule. Check that supported client representations or orders of complete evidence agree where the contract treats them as equivalent. Check meaningful distinctions that the rule must preserve, such as incomplete evidence. Record the cases and any untested boundary in the same hand-off. Keep the fix within [review scope](#a-review-fix-is-the-smallest-change-that-removes-the-defect).
 
-Use the [diagnosis discipline](#diagnosis-discipline) for a failed required probe. Fix within scope and recheck. An unresolved failure or missing required evidence follows the unfinished-work `blocked` exit. An unavailable full gate still returns `gateUnavailable`.
+Run the smallest sufficient isolated probes within existing authority, directly or with `verify-behavior` if installed and helpful. Explain unavailable previews and other supplementary gaps. An authorized substitute can establish the outcome where the brief permits it.
 
-After edits, hooks, rebases, conflict resolution or retries, repeat affected probes and any whose validity is uncertain on the final candidate. Keep unaffected evidence with its original target and why it still applies. Keep the existing gate reruns, locks and tracker checks. Put the evidence in the existing hand-off or same-head confirmation.
+[Diagnose](#diagnosis-discipline), fix in scope and recheck required failures. Unresolved failures or missing required proof take the unfinished-work `blocked` exit. An unavailable full gate returns `gateUnavailable`.
+
+Repeat affected or uncertain probes on the final candidate after edits, hooks, rebases, conflict resolution or retries. For reused earlier evidence, name its original target and why it still applies. Keep the full gate, its reruns, locks and tracker checks.
 
 ## Diagnosis discipline
 
@@ -529,15 +531,15 @@ Diagnose an issue that is itself a bug (step 6) or a failed gate or required pro
 
 ## Review fixes and open decisions
 
-This section bounds what the implementer **builds** and **decides**. Every rule is read against the **approved brief**: the approved revision of the body ([author authority](#author-authority)) and the `Decided` entries an authorized human wrote.
+Apply these rules to the [approved brief](#author-authority) and authorized human `Decided` entries.
 
 ### A review fix is the smallest change that removes the defect
 
-- **Every demonstrated instance.** The fix covers each place the same defect is shown to occur — those the finding names, and any other the run demonstrates. "Local" is not a file count.
-- **The smallest behaviour change.** No lock, retry, switch, exception type, recovery path or test category the defect did not need. A broader fix is the next round's finding (**What the verdict does with them** in `review-issue`'s REFERENCE).
-- **Test first, where a test can reach it**: one focused regression test, red on the defect before the fix. Not a concurrency or architecture test per finding.
+- **Every demonstrated instance.** Cover the defect wherever the finding or this run demonstrates it.
+- **The smallest behaviour change.** Limit changes to locks, retries, switches, exceptions, recovery and tests to what the defect requires. Review flags broader fixes.
+- **Test first where reachable.** Write one focused regression test that fails before the fix.
 
-A **hint** is required work only under `work.review.hints.duringRound: required`, optional by default and left alone under `ignore`. One addressed gets the smallest change that removes it; one left never blocks. One that names the previous round's change as too broad is answered by narrowing that change.
+A **hint** follows `work.review.hints.duringRound` (`optional` by default, `required` or `ignore`). Address it with the smallest fix, narrowing the previous change if it was too broad. An unaddressed hint never blocks.
 
 ### A design needs text that approves the design
 
@@ -746,6 +748,21 @@ Reconcile indeterminate results and failed reads. Never restart on a missing rep
 - **The report**, in prose, names each terminal the run started — address, name, issue or phase — and whether it was closed, kept, already gone, unverified or failed. The drain copies the coordinator's entries for worker 2's terminals before closing it.
 
 **Recovery stays with the reconcile**, which gives a crashed worker's issue to a fresh one; `handoff` does not resume it.
+
+### Worker usage records
+
+The implement and review queues run these commands from the coordinating clone:
+
+```sh
+sh "$skill/templates/work-loop.sh" usage-start "$worker_run" "$station" "$issue"
+sh "$skill/templates/work-loop.sh" usage-end "$worker_run" "$boundary" "$event" "$client" "$log"
+```
+
+Record each dispatch before launch. Put `Worker run id: <id>` on its own line in the first prompt. Use `complete` at a witnessed final turn, exit or launch failure, before closing the terminal. Use `partial` for an indeterminate result.
+
+Use the start event id from the confirmed result or the part before `:` in a joined lock proof. With the review lease off, use the bound authorized verdict's id. Pass `none` for proven absence or `-` for unknown. Pass a native JSONL file or the log directory (`projects` or `sessions`). The first prompt must bind one unambiguous worker stream. Omit client and log without evidence.
+
+Save only aggregates in the common Git directory. Report collection failures as uncovered. Keep transcripts private.
 
 ### What a worker needs
 
@@ -1170,7 +1187,7 @@ The unit or reconcile ending `implementing` or `reviewing` clears the assignment
 
 <a id="a-worker-seen-to-end"></a>**A drain frees at once what a worker it saw end left behind.** Each worker takes its locks under the run id the drain minted with `id`.
 
-**Bind the claim when writing it.** Under the issue lock, read the lifecycle history before the claim and confirm the write. Record the event id from the write or from complete read-back history showing just the expected transitions by the writer since the before-read. On `local`, record the commit this write made. Where a label swap has multiple events, join the claim event id and the write's last lifecycle event id with `:`. Ambiguous attribution or missing history leaves no proof. Stamp confirmed proof with `heartbeat <loop>:<ref> <worker run> <ref> <proof>`; later heartbeats retain `claim=`.
+**Bind the claim under the issue lock.** Confirm the write by its event id, or complete before/after history showing only the expected transitions by the writer. On `local`, use the commit. Join the claim id and the write's last lifecycle event id with `:` for a multi-event swap. Ambiguous or missing history gives no proof. Stamp it with `heartbeat <loop>:<ref> <worker run> <ref> <proof>`; later heartbeats retain `claim=`. Implement and review workers include the confirmed start event id as optional `usageEvent` in the unit result.
 
 After witnessing that worker end without a unit result, the drain does this once per issue before it finishes:
 
