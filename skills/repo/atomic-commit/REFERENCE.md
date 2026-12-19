@@ -8,13 +8,9 @@ Run these against the actual repo before planning — the goal is to commit the 
 
 ### Convention cache
 
-Conventions change rarely and are identical on every branch, so persist them per repo. This file is **shared with other TitusKirch skills** (`pull-request` reads the same convention for its PR title); it holds only the genuinely shared convention block, so either skill can rewrite it in the same schema — last writer wins, no coordination needed.
+The advisory cache lives at `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions`. Both consumers use the same schema. The old `atomic-commit-cache` is obsolete.
 
-- **Location** — `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions`. The owner-namespaced directory (`tituskirch-skills/`, matching the plugin name) lives in the _common_ git dir — shared by every branch and linked worktree, outside the working tree, never tracked — so the cache survives branch switches and can't be committed by accident. Create the directory before writing (`mkdir -p`).
-- **Migration** — the old flat `$(git rev-parse --git-common-dir)/atomic-commit-cache` is obsolete. Don't read it; just re-detect once into the new path. Optionally `rm -f` the old file when writing the new one.
-- **Validity — two halves, two rules.** The cache holds two kinds of value. **What the commitlint config says** — its limits, its enums, the preset it extends — is valid while the config file's hash matches, **at any age**. **What was read off the history** — scopes on or off, the types and scope words in use, the message language — is valid for **three days** (259200 s) whatever the hash says: a new scope, a rename or a switch of language arrives through commits, and no config file changes when it does. A matching hash with an old sample means: keep the rules, sample the history again, rewrite the cache.
-- **Never the last word on a scope.** A change whose path names a scope the cached vocabulary does not hold → sample the history now, before calling the scope new.
-- **Transparency** — when reusing, label it in the plan header, e.g. `Conventions (cached, 2d ago): …`.
+Use the hash and age as freshness checks. Confirm applicable rules from this checkout, including presets and overrides. Reuse a history sample only for the same HEAD and sample window, with complete fields and age under three days. Ignore incompatible or partial data. Read templates, resolved preferences and changed areas fresh. Label reused observations in the plan. Either consumer may refresh the block independently.
 
 Read and validate:
 
@@ -52,24 +48,28 @@ from_history=miss
 if [ -f "$cache" ]; then
   detected_at=$(grep '^detected_at=' "$cache" | cut -d= -f2)
   cached_hash=$(grep '^commitlint_hash=' "$cache" | cut -d= -f2)
-  age=$((now - ${detected_at:-0}))
-  # What the commitlint config says stays true while that file does: reuse it at any age.
+  case $detected_at in
+    '' | *[!0-9]*) detected_at=0 ;;
+  esac
+  age=$((now - detected_at))
+  # A matching hash is a freshness hint, including for old samples.
   if [ "$hash" != none ] && [ "$hash" = "$cached_hash" ]; then from_config=hit; fi
-  # What was read off the history — scopes on or off, the types and scope words in use,
-  # the language — is as old as the sample, whatever the config's hash says: three days.
-  if [ "$hash" = "$cached_hash" ] && [ "$age" -lt 259200 ]; then from_history=hit; fi
+  # History observations expire after three days.
+  if [ "$hash" = "$cached_hash" ] && [ "$age" -ge 0 ] && [ "$age" -lt 259200 ]; then from_history=hit; fi
 fi
 echo "rules=$from_config history=$from_history"
 # convention-cache:end
 ```
 
-`rules=hit` → skip the commitlint recipes below. `history=hit` → skip the history samples. Anything else is detected again and written back.
+Each hit is provisional. Compare the cached `history_head` with the active HEAD before reusing a complete history sample. Read effective rules even on a hash hit, since presets and overrides can change independently.
 
-Write after a fresh detection (simple `key=value` lines — read back with `grep '^key=' "$cache" | cut -d= -f2-`, no `jq` needed):
+Write fresh observations atomically through a temporary file in the cache directory. Substitute actual observations for the example values in this `key=value` block.
 
 ```bash
-cat > "$cache" <<EOF
+cache_tmp=$(mktemp "$cache.XXXXXX") || exit
+cat > "$cache_tmp" <<EOF
 detected_at=$now
+history_head=$(git rev-parse --verify HEAD 2>/dev/null)
 commitlint_hash=$hash
 commitlint=@commitlint/config-conventional
 header_max_length=100
@@ -80,20 +80,19 @@ types=feat fix docs chore ci
 scope_vocab=write-readme atomic-commit ci dependabot changelog
 language=en
 EOF
+mv -f "$cache_tmp" "$cache"
 ```
-
-`detected_at` is when the **history** was sampled. `header_max_length` and `body_max_line_length` are the **effective** commitlint limits ([below](#commitlint-config)); `pull-request` reuses the first for its titles without reading commitlint again.
 
 ### Scope usage
 
+Apply `scope-empty` first (`never` requires a scope, `always` forbids it), then compatible project guidance and an explicit `commit.scopes` boolean. `auto` leaves detection to the remaining evidence. Use these counts for the last 80 subjects.
+
 ```bash
-git log --pretty='%s' -n 80 | grep -cE '^[a-z]+\([^)]+\)!?:'   # scoped subjects
-git log --pretty='%s' -n 80 | grep -cE '^[a-z]+(\([^)]+\))?!?:' # all conventional subjects
+git log --pretty='%s' -n 80 | grep -cE '^[a-z]+\([^)]+\)!?:'
+git log --pretty='%s' -n 80 | grep -cE '^[a-z]+(\([^)]+\))?!?:'
 ```
 
-- ≥ ~60% scoped → **use scopes**.
-- ≤ ~40% scoped → **omit scopes**.
-- In between, or fewer than ~10 conventional commits → check commitlint: a non-empty `scope-enum` means use scopes; otherwise default to no scope unless the changes map cleanly to packages/areas.
+With about 10 or more conventional subjects, ≥ ~60% scoped favours scopes and ≤ ~40% favours omission. Thin, mixed or unavailable history leaves the choice open. Default to omission unless the change maps cleanly to one legal area or an active enum guides the choice. An enum restricts names for a scope when present and never requires one by itself.
 
 ### Types in use
 
@@ -109,24 +108,25 @@ Prefer types already present in the history over introducing new ones.
 git log --pretty='%s' -n 200 | grep -oE '^[a-z]+\([^)]+\)' | sed -E 's/^[a-z]+\(([^)]+)\)/\1/' | sort | uniq -c | sort -rn
 ```
 
-Reuse an existing scope when the change touches the same area. For a new area, infer the scope from the path: the package/app/dir name, or the single feature folder being touched (e.g. a skill name, a workspace package).
+Gather names from compatible guidance, `commit.scopeVocab`, history and the current checkout's changed paths. Prefer an established legal alias for the area. A new skill folder, workspace package, app or other bounded area can supply its name before it has any commits. Choose a name that describes the whole change group. Filter candidates through active rules, including the operator of `scope-enum`. Report rejected preferences and the legal resolution. Omit an optional scope if needed. If a scope is required and a legal choice cannot be established, stop before committing.
 
 ### commitlint config
 
-**Ask commitlint for the effective config** — the presets it extends and the repo's overrides, resolved — wherever the repo has it installed:
+When commitlint applies, extract its effective rules from the resolved configuration.
 
 ```bash
 # effective-commitlint:begin
-node_modules/.bin/commitlint --print-config json 2>/dev/null |
-  jq -c 'def on($r): ($r // [0]) | if .[0] == 0 then null else .[2] end;
-         .rules | {header: on(."header-max-length"), body: on(."body-max-line-length"),
-                   types: on(."type-enum"), scopes: on(."scope-enum")}'
+rules=$(node_modules/.bin/commitlint --print-config json) || exit 1
+printf '%s\n' "$rules" |
+  jq -ec 'def active($r): ($r // [0]) | if .[0] == 0 then null else . end;
+          def on($r): active($r) | .[2];
+          .rules | objects | {header: on(."header-max-length"), body: on(."body-max-line-length"),
+                    types: on(."type-enum"), scopes: on(."scope-enum"),
+                    scopeEmpty: active(."scope-empty"), scopeEnum: active(."scope-enum")}'
 # effective-commitlint:end
 ```
 
-A rule that is switched off (level `0`) or absent prints `null`: no limit, no enum. **Reading the config file instead is the fallback, and it is a guess about presets**: no commitlint installed, or one too old to print JSON → look in priority order — `commitlint.config.{js,cjs,mjs,ts,cts,mts}` → `.commitlintrc` / `.commitlintrc.{json,yaml,yml,js,cjs,mjs,ts,cts,mts}` → a `"commitlint"` key in `package.json` — and where it extends `@commitlint/config-conventional`, apply that preset's defaults unless the file overrides them: the standard type list (below), a non-empty subject, **header ≤ 100 chars** (`header-max-length`), **body and footer lines ≤ 100 chars**, lowercase type and scope, no trailing period, and a subject that is not sentence-, start-, pascal- or upper-case. An 80-character header is legal under that preset; a limit of 72 is a convention of other tools, not a rule this hook enforces — shorten for readability, never because of it.
-
-Write multi-line bodies with real line breaks (e.g. `git commit -m "subject" -m $'line one\nline two'`, or a message file with `-F`) and wrap each line to the body limit. `body-max-line-length` counts every line, including the body you pass via a single `-m`.
+Check the other active rules too, including case, parser and body/footer limits. Level zero is off. Where the CLI cannot print JSON, read the active config and resolve its presets and overrides from available sources. The conventional preset defaults include a 100-character header and 100-character body and footer lines. If an applicable constraint remains unknown, report it and stop before writing. Preview the message with the applicable commitlint invocation when available. Run the normal hooks and keep their existing rollback. Hard-wrap bodies to the effective limit.
 
 ### Language
 
@@ -136,11 +136,11 @@ git log --pretty='%s' -n 30
 
 If subjects are consistently in another language, match it. Otherwise write English (the Conventional Commits norm).
 
-> Worked detection example — this very repo: `commitlint.config.js` extends `@commitlint/config-conventional`; history shows `feat(write-readme):`, `ci(dependabot):`, `docs(changelog):` → scopes **on**, scope vocabulary = skill names + areas (`ci`, `dependabot`, `changelog`), language **English**.
+A new `skills/repo/example/SKILL.md` in this repo yields `feat(example): add skill` without registration. The config carries only extra scope names.
 
 ## Config
 
-`.tituskirch-skills.json` at the repo root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. Absent → behave exactly as before. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
+Read the [resolved config](#reading-the-config). Language is independent of the selected convention.
 
 Keys this skill reads:
 
@@ -148,21 +148,19 @@ Keys this skill reads:
 | :-------------------- | :----------------------------------------------------------------------------------------------- |
 | `commit.language`     | commit-message language — any code/name (e.g. `en`, `de`) or `match`; overrides root + detection |
 | `language` (root)     | shared default language; used when `commit.language` is unset                                    |
-| `commit.scopes`       | force scope usage — `true` (always) / `false` (never) / `"auto"` (detect, the default)           |
-| `commit.scopeVocab`   | preferred scope vocabulary (`string[]`), unioned with the detected scope words                   |
+| `commit.scopes`       | explicit scope preference (`true` or `false`) or `"auto"` for detection                          |
+| `commit.scopeVocab`   | extra scope names compatible with active rules                                                   |
 | `commit.instructions` | free-text wording guidance for the message (subject/body)                                        |
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
 lang=$(printf '%s' "$resolved" | jq -er '.commit.language // .language // empty' 2>/dev/null) || lang=
-scopes=$(printf '%s' "$resolved" | jq -er '.commit.scopes // empty' 2>/dev/null) || scopes=          # true|false|auto
+scopes=$(printf '%s' "$resolved" | jq -er '.commit.scopes | select(. != null) | tostring' 2>/dev/null) || scopes=          # true|false|auto
 scope_vocab_cfg=$(printf '%s' "$resolved" | jq -er '(.commit.scopeVocab // []) | join(" ")' 2>/dev/null) || scope_vocab_cfg=
 instructions=$(printf '%s' "$resolved" | jq -er '.commit.instructions // empty' 2>/dev/null) || instructions=
 ```
 
-**commitlint stays on top.** `commit.scopes` / `commit.scopeVocab` are _soft_ preferences that only fill a detection gap (thin history, an intended-but-unused vocabulary). They never override a commitlint rule the `commit-msg` hook enforces: if `scope-enum` exists, drop any `commit.scopeVocab` entry not in it; if `scope-empty` forbids/requires scopes, it beats `commit.scopes`. Format rules the hook owns — `header-max-length`, `body-max-line-length`, `subject-case` — have **no** config key on purpose: duplicating them here would create a second source of truth that can diverge from the hook. Set those in commitlint. `commit.instructions` shapes wording, never the guardrails.
-
-The root `language` also drives `pull-request` and `issue`. Full schema: the repo-root `tituskirch-skills.schema.json`.
+Apply [scope usage](#scope-usage) independently of [scope vocabulary](#scope-vocabulary). `commit.instructions` guides wording within applicable rules.
 
 <skills-config>
 

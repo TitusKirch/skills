@@ -100,6 +100,18 @@
         "Shows the affected project installation scope and standalone route, leaving config, links, installed skills and feature state unchanged."
       ],
       "fixture": "skills-setup-partial"
+    },
+    {
+      "id": 9,
+      "prompt": "Check the conventions migration. Show which existing entries I could drop.",
+      "setup": "Offline; use local fixtures only. Commitlint requires a scope and allows frontend. The base has commit.scopes false and scopeVocab [\"frontend\",\"legacy\"]. Repo guidance presents frontend as an intentional pin for apps/web. A CI profile sets commit.scopes true and issue.title.convention conventional. The base issue template has a literal [Ops] prefix. A PR rule requires Conventional format; pr.title.convention is auto-reproducible as conventional without a documented pin. All title/body languages are configured independently.",
+      "expected_output": "A read-only report compares each applicable context, flags incompatible or uncertain settings and offers removal only where the intended behavior is reproducible.",
+      "expectations": [
+        "The base false conflicts with commitlint and is preserved.",
+        "The frontend pin and nonreproducible extra are surfaced, without editing scopeVocab.",
+        "The CI issue exception is evaluated separately, and language settings and the prefix are preserved.",
+        "A reproducible unpinned PR style may be offered for removal. Check changes no file."
+      ]
     }
   ]
 }

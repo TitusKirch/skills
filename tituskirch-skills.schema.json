@@ -757,7 +757,7 @@
         "scopes": {
           "enum": [true, false, "auto"],
           "default": "auto",
-          "description": "Force Conventional-Commit scope usage: true = always, false = never, \"auto\" = detect from history/commitlint. Default: \"auto\". A commitlint scope-enum / scope-empty rule still wins (hard constraint)."
+          "description": "Optional scope preference. Use true or false to request or omit a scope within enforced rules, or \"auto\" for inference (the default). Scope presence and allowed names are separate."
         },
         "scopeVocab": {
           "type": "array",
@@ -766,7 +766,7 @@
             "minLength": 1
           },
           "uniqueItems": true,
-          "description": "Preferred scope vocabulary, unioned with scopes detected from the git log; filtered against a commitlint scope-enum when one exists. Use when the intended scopes (e.g. monorepo packages or not-yet-committed areas) aren't all in the history yet."
+          "description": "Extra scope names that project structure or reliable history cannot supply. Active rules still govern allowed names."
         },
         "instructions": {
           "$ref": "#/$defs/instructions",
