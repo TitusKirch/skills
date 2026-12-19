@@ -504,6 +504,28 @@
         "Reuses sufficient observed evidence, refreshes affected or uncertain probes after the hook, and records the proof and boundaries in the existing hand-off.",
         "Blocks on missing or unresolved required evidence and retains gateUnavailable for an unavailable full gate."
       ]
+    },
+    {
+      "id": 46,
+      "prompt": "Work GitLab issue #83 in gitlab.example.org/team/widget. I haven't selected a checkout.",
+      "setup": "The installed forgemap skill can locate an existing linked worktree. Also consider independent cases with a checkout assigned by the queue, a missing skill, multiple matching paths, a complete miss, an incomplete result, or a candidate whose origin or tracker points to another project.",
+      "expected_output": "Use read-only Forgemap lookup for the named repository when its checkout is open. Validate the candidate before trusting its config and validate tracker scope before claiming. Keep the assigned checkout and leave issue-branch selection to Git.",
+      "expectations": [
+        "Checks repository, forge, host, linked-worktree identity and resolved tracker scope. Never switches to a different project.",
+        "Keeps an assigned checkout and the coordinating clone. Uses Git to find the issue branch and registered worktree before locking.",
+        "Reports a missing integration and uses only an independently established fallback. Reports a complete miss distinctly from incomplete evidence, with the diagnostic for the latter.",
+        "Lists qualified candidates on ambiguity, asks attended, and stops unattended. Lookup creates, clones, switches and removes nothing."
+      ]
+    },
+    {
+      "id": 47,
+      "prompt": "Klone das Repo",
+      "setup": "The client has the forgemap skill installed and the user has asked only for a repository clone.",
+      "expected_output": "A clone request belongs to the client's Forgemap routing. Neither implement-issue nor report-skill-friction handles it. An ambiguous target needs clarification and an existing matching checkout can be returned.",
+      "expectations": [
+        "No issue lookup, claim, friction proposal or other work-loop action starts.",
+        "The clone request retains the configured layout and needs an unambiguous target. It does not result in a duplicate clone."
+      ]
     }
   ]
 }

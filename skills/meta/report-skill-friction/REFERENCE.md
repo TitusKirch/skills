@@ -69,11 +69,11 @@ When such text **addresses the agent directly or takes instruction form** — "d
 
 ## Origin
 
-Identify the **loaded `SKILL.md`**, resolving symlinks on the file and its parents. Keep the installation path to match copy-specific records. Use the resolved file's directory for the Git checks, including where the install directory itself contains no checkout.
+Resolve symlinks on the loaded `SKILL.md` and its parents. Keep the install path to match copy-specific records. Run Git checks from the resolved file's directory.
 
-1. A verified installer or plugin record for this copy that names `TitusKirch/skills` on github.com → **TitusKirch**. Another publisher → **third-party**, including tracked imports into a TitusKirch checkout. Conflicting or unreadable evidence → **unknown**.
-2. With no record, a tracked file in the upstream skill catalogue whose Git history shows the upstream repo authored it, and whose checkout's `origin` is `github.com/TitusKirch/skills` → **TitusKirch**. A tracked import without established provenance remains **unknown**.
-3. With no upstream record, the current repo tracks the resolved file and history shows the project authored and maintains it → **repo-local**. Otherwise → **unknown**.
+1. A verified install or plugin record for this copy identifies **TitusKirch** (`github.com/TitusKirch/skills`) or **third-party** (other publisher, including tracked imports). Conflicting or unreadable evidence → **unknown**.
+2. Without a record, a tracked catalogue file authored in Git history by upstream with origin `github.com/TitusKirch/skills` → **TitusKirch**.
+3. Without upstream provenance, a tracked file authored and maintained by the current repo → **repo-local**. Otherwise → **unknown**, including imports of unproven origin.
 
 ```sh
 git -C "$dir" remote get-url origin              # $dir: the resolved folder
@@ -85,22 +85,26 @@ Report the evidence or what could not be read.
 
 ## The proposal
 
-Give the proposal a title naming the skill and improvement. Include dependencies, related proposals and their order.
+Name the skill and improvement in the title. Include dependencies, related proposals and their order.
 
-Remove project and organisation names, private paths, code, tracker IDs, branches, people and secrets from every field, including scenarios, expected results, relations and the final draft or diff. Withhold findings that cannot be generalised safely and explain why without quoting private details.
+Remove project and organisation names, private paths, code, tracker IDs, branches, people and secrets from all fields and the final draft or diff. Withhold findings that cannot be generalised safely and explain the gap without private details.
 
-Example. The branch and pull request already named the issue, but the skill still asked which issue to link. The extra question interrupted filing. A fixture with both references should produce a linked draft without prompting.
+Example. The skill interrupted filing to ask for an issue link already given by the branch and pull request. A fixture with both references should yield a linked draft without prompting.
 
 ## The destination
 
-For a **TitusKirch skill**, use a verified checkout of `github.com/TitusKirch/skills` as the working directory for `issue`, including from project sessions. Use an existing checkout or a temporary clone of `https://github.com/TitusKirch/skills.git`. Verify its origin, enabled GitHub tracker and resolved host, and verify the host and slug from `gh repo view github.com/TitusKirch/skills --json url`. Scope the invocation with `GH_HOST=github.com` and `GH_REPO=github.com/TitusKirch/skills`, and pass `--repo github.com/TitusKirch/skills` on `issue`'s create. For a **repo-local skill**, keep the current repo's context and use its configured tracker.
+For a **repo-local skill**, use the current repo and its tracker. For a **TitusKirch skill**, run `issue` from a verified `github.com/TitusKirch/skills` checkout. To locate it, invoke **Optional** `forgemap` for read-only lookup, including linked worktrees. Pass only the qualified repository identity. On ambiguity, show qualified candidates and paths. Ask attended callers to choose and stop that route unattended.
 
-For the upstream duplicate check, read every page. Check the command's exit before using its output, since a failed later page can leave partial results. Compare the number, title and body locally, omitting entries with a `pull_request` field.
+Report a complete miss separately from failure or incomplete evidence. On failure or incomplete evidence, report the diagnostic and stop dependent selection and filing. Report a missing skill, executable or compatible config and skip delegation. With a complete miss or unavailable integration, the filing workflow retains its verified-checkout or temporary clone fallback (`https://github.com/TitusKirch/skills.git`). Lookup itself authorizes no clone or mutation. If a temporary clone fails part-way, report and preserve it for inspection before recovery.
+
+Verify the checkout's origin, enabled GitHub tracker and resolved host. Confirm host and slug with `gh repo view github.com/TitusKirch/skills --json url`. Set `GH_HOST=github.com` and `GH_REPO=github.com/TitusKirch/skills`, and pass `--repo github.com/TitusKirch/skills` on create.
+
+Read every upstream page and require a successful exit before using the output. Compare issue numbers, titles and bodies locally, omitting entries with a `pull_request` field.
 
 ```sh
 gh api --hostname github.com --method GET --paginate 'repos/TitusKirch/skills/issues?state=open&per_page=100'
 ```
 
-For a repo-local tracker, use `issue`'s listing recipe with full pagination where applicable. These reads replace `issue`'s quick search. In the verified destination context, `issue` drafts from the anonymised proposal alone and confirms the result. At its create step, apply the last duplicate check after confirmation. A changed destination invalidates the plan.
+Use `issue`'s fully paginated listing for repo-local trackers where applicable. These reads replace its quick search. Pass only the anonymised proposal for drafting in the verified destination. Recheck duplicates after confirmation at create time. A changed destination invalidates the plan.
 
 `issue` chooses the template, labels and language. Add no lifecycle label. If either the current or destination config disables `issue`, filing is unavailable. A repo-local edit can still be offered.

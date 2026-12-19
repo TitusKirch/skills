@@ -14,17 +14,17 @@ allowed-tools:
 
 # implement-issue
 
-Take **one** tracked issue, implement it, and push it for a **different** agent to review. State lives in the issue's **lifecycle label**, so a crashed run's work is **built on**.
+Implement **one** tracked issue and push it for a different agent to review. The lifecycle label records state so later runs can reuse kept work. See [Unit result](REFERENCE.md#unit-result).
 
-Leave `accepted` and `changes-requested` to the review loop. See [Unit result](REFERENCE.md#unit-result) for outcomes.
-
-**Opted out?** Where the resolved config has `work: false`, stop before any action or indexing of `.work.*` and say the work skills are off. An _absent_ `work` block takes the defaults.
+**Opted out?** If resolved config has `work: false`, report that work skills are off and stop before acting or indexing `.work.*`. Absent `work` uses defaults.
 
 ## Workflow
 
 ### 1. Load config & resolve tracker
 
-Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); each setting is **config → default**. Determine the tracker (`work.tracker`, falling back to `issue.tracker`) and confirm it is available and authenticated.
+If the request names a repository and leaves its checkout open, follow [Checkout discovery](REFERENCE.md#checkout-discovery) first. Use any assigned or already established checkout directly.
+
+Resolve config via [`templates/resolve-config.sh`](templates/resolve-config.sh) ([how](REFERENCE.md#reading-the-config)). Use config before defaults. Confirm the tracker (`work.tracker`, then `issue.tracker`) is available and authenticated.
 
 - **Use the [reading map](REFERENCE.md#reading-this-file)** to retrieve sections by workflow step. Open the selected tracker recipe for [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md).
 - **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or a config that does not resolve → stop as `error`, nothing locked or claimed ([launching a worker](REFERENCE.md#launching-a-worker)).

@@ -606,19 +606,20 @@ Also read existing comments directly above or trailing a line the run rewrote. D
 
 The delete test edits prose only. Apply it directly, without calling `prune-comments`, which requires confirmation and protects ticket references. Step 7 checks the final tree. Repeat it after any later edit.
 
+## Checkout discovery
+
+For a named repository whose checkout the request leaves open, invoke **Optional** `forgemap` for read-only repository and linked-worktree lookup. Assigned checkouts, queue hand-offs and the coordinating clone bypass discovery. Verify the candidate's Git origin and checkout identity against the requested forge, host and namespace/repository before reading its config. Then confirm its resolved forge, host and tracker scope match the request before selecting or claiming the issue. Git still finds the issue branch and registered worktree in step 4.
+
+Distinguish a complete no-match from failure or incomplete evidence. Report failures with their diagnostic and stop dependent selection and writes. Show qualified candidates, including checkout paths, on ambiguity. Ask attended callers to choose and stop unattended. Report a complete miss or missing skill, executable or compatible config. Use an independently established checkout where available. Otherwise ask for an explicit checkout when attended or report and stop unattended. Lookup and implementation authorize no clone or checkout mutation.
+
 ## Optional skill calls
 
-Every skill installs on its own, so a sibling is never a given. **Invoke it when it is installed; when it is absent, take the stated fallback, carry on, and name the fallback in the report.**
+Invoke installed, model-invocable skills. Report the fallback when unavailable or when a decision requires a human in an unattended run. The caller retains authority over outcomes.
 
-| Call site                                                          | Skill                                                           | Fallback when absent                                                                                   |
-| :----------------------------------------------------------------- | :-------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| Commit (step 8)                                                    | `atomic-commit`                                                 | commit directly, in the repo's own Conventional Commits conventions, carrying the same issue reference |
-| Open / update the PR (step 8, `worktree` only)                     | `pull-request`                                                  | open the PR with the forge CLI, same base and head                                                     |
-| Rebase conflict under `branch:<name>` ([below](#rebase-conflicts)) | `work.resolveConflictsWith`, absent `resolving-merge-conflicts` | `blocked` — the work stays unpushed, deliberately                                                      |
-| A bug (steps 6 and 7)                                              | `work.diagnoseWith`, absent `diagnosing-bugs`                   | implement or block without a loop ([diagnosis](#diagnosis-discipline))                                 |
-
-- **The caller keeps its own authority.** A called skill's rules govern its **method**, never this loop's outcomes: "always resolve, never `--abort`" does not override [`blocked`](#rebase-conflicts).
-- **Where a called skill expects a human, that part does not run unattended.** Take the fallback for what it would have decided, and **record the deviation**.
+- Commit directly in the repo's Conventional Commits style with the issue footer if `atomic-commit` is unavailable.
+- Use the forge CLI with the same base and head if `pull-request` is unavailable.
+- On a [rebase conflict](#rebase-conflicts) without the resolver, block with work unpushed.
+- Without the configured [diagnosis skill](#diagnosis-discipline), implement or block without a loop.
 
 ## Worker effort
 
