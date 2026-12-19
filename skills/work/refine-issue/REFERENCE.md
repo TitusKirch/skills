@@ -438,7 +438,7 @@ The unit or reconcile ending `implementing` or `reviewing` clears the assignment
 
 <a id="a-worker-seen-to-end"></a>**A drain frees at once what a worker it saw end left behind.** Each worker takes its locks under the run id the drain minted with `id`.
 
-**Bind the claim when writing it.** Under the issue lock, read the lifecycle history before the claim and confirm the write. Record the event id from the write or from complete read-back history showing just the expected transitions by the writer since the before-read. On `local`, record the commit this write made. Where a label swap has multiple events, join the claim event id and the write's last lifecycle event id with `:`. Ambiguous attribution or missing history leaves no proof. Stamp confirmed proof with `heartbeat <loop>:<ref> <worker run> <ref> <proof>`; later heartbeats retain `claim=`.
+**Bind the claim under the issue lock.** Confirm the write by its event id, or complete before/after history showing only the expected transitions by the writer. On `local`, use the commit. Join the claim id and the write's last lifecycle event id with `:` for a multi-event swap. Ambiguous or missing history gives no proof. Stamp it with `heartbeat <loop>:<ref> <worker run> <ref> <proof>`; later heartbeats retain `claim=`. Implement and review workers include the confirmed start event id as optional `usageEvent` in the unit result.
 
 After witnessing that worker end without a unit result, the drain does this once per issue before it finishes:
 
