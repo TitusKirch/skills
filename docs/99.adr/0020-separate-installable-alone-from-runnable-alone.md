@@ -11,6 +11,8 @@ Partly supersedes [ADR-0003](/adr/0003-mirror-shared-content-into-each-skill): m
 
 > **Partly superseded by** [ADR-0040](/adr/0040-lock-the-issue-and-the-tree-not-the-loop): the declared, checked sibling dependency stands; the single-flight lock being the queue's mechanic alone does not — every implement worker now takes its own issue and tree locks, a review worker the issue lock alone.
 
+> **Partly superseded by** [ADR-0061](/adr/0061-pilot-a-shared-core-for-standalone-skills). Extend the installable-alone and runnable-alone distinction to the pilot’s runtime dependency. The rules for declared, checked sibling calls still apply.
+
 ## Context
 
 [ADR-0003](/adr/0003-mirror-shared-content-into-each-skill) mirrors shared content into every skill because a skill is installable alone — `npx skills add` copies one folder, `pnpm skills:link` symlinks one folder — so a link out of that folder resolves to nothing on the installed copy. It closes with a second rejection:
