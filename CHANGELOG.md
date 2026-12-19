@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.44.0](https://github.com/TitusKirch/skills/compare/v0.43.0...v0.44.0) (2026-12-19)
+
+
+### Features
+
+* **explain-why:** add decision history skill ([#551](https://github.com/TitusKirch/skills/issues/551)) ([ce40558](https://github.com/TitusKirch/skills/commit/ce405581ef656a2cad720d52f3becd25c04776b7))
+* **implement-issue:** adapt execution to verification evidence ([#540](https://github.com/TitusKirch/skills/issues/540)) ([5c7793b](https://github.com/TitusKirch/skills/commit/5c7793b7611c6cf0964f1ef4ea8af54cad78e3c4))
+* **implement-issue:** bind verification evidence to the final tree ([#552](https://github.com/TitusKirch/skills/issues/552)) ([05c67fa](https://github.com/TitusKirch/skills/commit/05c67fa7e8170e6d0c92da2cfbe4724b17c1fc58))
+* **implement-issue:** check workarounds for in-scope fixes ([#545](https://github.com/TitusKirch/skills/issues/545)) ([71206d5](https://github.com/TitusKirch/skills/commit/71206d556e1fa7c4e5142bf605f9275ec593ac10))
+* **optimize-ci:** add measured CI optimization skill ([#544](https://github.com/TitusKirch/skills/issues/544)) ([bf7e836](https://github.com/TitusKirch/skills/commit/bf7e83661d87de0089353e78c3cfbeff3ff20fbf))
+* **optimize:** add evidence-driven optimization skill ([#539](https://github.com/TitusKirch/skills/issues/539)) ([9d5ce18](https://github.com/TitusKirch/skills/commit/9d5ce187bc0082ce34a00967db02274caa2ae11a))
+* **prevent-regressions:** add recurring mistake safeguards skill ([#548](https://github.com/TitusKirch/skills/issues/548)) ([41ae6a5](https://github.com/TitusKirch/skills/commit/41ae6a5326ff5d7802d134b5eefc99afa22a3f6f))
+* **prune-comments:** audit internal constraints in comments ([#542](https://github.com/TitusKirch/skills/issues/542)) ([857dd3c](https://github.com/TitusKirch/skills/commit/857dd3c7a9b4ec9d4cd067c198ed78b6ae967fba))
+* **refine-issue:** clarify intended outcomes before decisions ([#549](https://github.com/TitusKirch/skills/issues/549)) ([80d738f](https://github.com/TitusKirch/skills/commit/80d738fa65ce564e5cbf6ba04422a68186630080))
+* **refine-issue:** compare consequential planning alternatives ([#538](https://github.com/TitusKirch/skills/issues/538)) ([4526f24](https://github.com/TitusKirch/skills/commit/4526f2438f986dd659eef6e837696a248c53faef))
+* **report-loop:** quantify review rework ([#555](https://github.com/TitusKirch/skills/issues/555)) ([a44d23e](https://github.com/TitusKirch/skills/commit/a44d23e248cf1c84b614c0b76bc2be99de71fa3e))
+* **report-skill-friction:** recommend concrete prevention ([#553](https://github.com/TitusKirch/skills/issues/553)) ([af098d9](https://github.com/TitusKirch/skills/commit/af098d95b6bc2c047d7782b2e20d8ea1be35f5e7))
+* **review-issue:** verify suspected regressions against supported use ([#554](https://github.com/TitusKirch/skills/issues/554)) ([ad3ce3a](https://github.com/TitusKirch/skills/commit/ad3ce3ae2cfca6f7a08299ff280fbfbb5c8c78ed))
+* **skills:** compare instruction variants with blinded grading ([#557](https://github.com/TitusKirch/skills/issues/557)) ([bb738e8](https://github.com/TitusKirch/skills/commit/bb738e84bfc6b49533e36e96f5b421cdb2a6f50c))
+* **solve-problem:** add skill ([#543](https://github.com/TitusKirch/skills/issues/543)) ([991f401](https://github.com/TitusKirch/skills/commit/991f401e36cc6c4c29f54f9b93b70b9597b17a6f))
+* **supervise-repo:** report confirmed queue outcomes ([#556](https://github.com/TitusKirch/skills/issues/556)) ([43998b6](https://github.com/TitusKirch/skills/commit/43998b6d8c4b858b4a19ef1765a0095c369992ff))
+* **verify-behavior:** add skill ([#547](https://github.com/TitusKirch/skills/issues/547)) ([69a8f75](https://github.com/TitusKirch/skills/commit/69a8f75281a61097c518d452e3d80430d79ea436))
+* **write-agent-instructions:** assess enforcement before cutting rules ([#550](https://github.com/TitusKirch/skills/issues/550)) ([7deb733](https://github.com/TitusKirch/skills/commit/7deb7337f5a1ae1e8da03b45f46eb395ba7d8ef7))
+* **write-agent-instructions:** derive comment policy from repo evidence ([#546](https://github.com/TitusKirch/skills/issues/546)) ([939b92c](https://github.com/TitusKirch/skills/commit/939b92cf82bdd185228c529d65ef6626091641db))
+
+
+### Bug Fixes
+
+* **skills:** keep worklock acquisition exclusive with uutils mkdir ([003802b](https://github.com/TitusKirch/skills/commit/003802b5018fcda7db2509d4e5074313569c3d71))
+
 ## [0.43.0](https://github.com/TitusKirch/skills/compare/v0.42.1...v0.43.0) (2026-12-17)
 
 
