@@ -196,6 +196,39 @@ describe('one run holds a lock, and only that run gives it back', () => {
     }
   });
 
+  it('a silent uutils mkdir success leaves the lock with the run that created it', () => {
+    repo((dir) => {
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'mkdir'),
+        `#!/bin/sh
+case "$1" in
+--version) echo 'mkdir (uutils coreutils) 0.10.0'; exit 0 ;;
+-v) shift ;;
+esac
+PATH=\${PATH#*:}
+case "$1" in
+*/implement.lock)
+  # The other run creates the lock after this mkdir's existence check.
+  sh "$WORKLOCK_TEST_SCRIPT" acquire implement run-a >/dev/null || exit 1
+  # uutils returns success without printing a creation message.
+  exit 0
+  ;;
+esac
+exec mkdir "$@"
+`,
+        { mode: 0o755 }
+      );
+      const other = lock(dir, ['acquire', 'implement', 'run-b'], {
+        PATH: `${bin}:${process.env.PATH}`,
+        WORKLOCK_TEST_SCRIPT: SCRIPT
+      });
+      assert.deepEqual([other.status, other.verdict], [10, 'held']);
+      assert.match(other.out, /\nrun=run-a\n/);
+    });
+  });
+
   it('a heartbeat on the tree lock can name the issue the drain is on', () => {
     repo((dir) => {
       lock(dir, ['acquire', 'tree', 'run-a']);
@@ -457,7 +490,7 @@ describe('a lock it cannot write is an error, never a holder or a release', () =
       writeFileSync(
         join(bin, 'mkdir'),
         `#!/bin/sh
-case "$1" in
+case "$*" in
 */implement.lock) [ -e "${bin}/raced" ] || { : > "${bin}/raced"; exit 1; } ;;
 esac
 PATH=\${PATH#*:} exec mkdir "$@"
