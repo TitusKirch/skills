@@ -4,22 +4,9 @@ Mechanics for the [`prune-comments`](SKILL.md) skill: what counts as redundant, 
 
 ## Config
 
-**This skill owns no config section.** Every knob it could have — which languages, how wide the scope, how aggressive to be — is a per-run decision, and there is no unattended act to disable: the skill plans first, writes after confirmation, and never commits or pushes, so **not invoking it** is the off switch. That covers the knobs; it does not cover the **facts**. It therefore reads three keys other sections already own, each a standing fact about the **repo** rather than about this run:
+This skill owns no config section. Scope, language coverage and removals are per-run choices. The report uses root `language`, the clean-tree comparison uses `pr.base`, and the runner uses root `verify` and `verifyRefs`.
 
-| Key                   | Use                                                                                                                                       |
-| :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
-| `verify` _(root)_     | the repo's own check command, run after the removals — how to read and detect it: [Running the repo's checks](#running-the-repos-checks). |
-| `verifyRefs` _(root)_ | the Git refs that command reads, carried into the runner — [Running the repo's checks](#running-the-repos-checks). Absent → none.         |
-| `pr.base` _(shared)_  | the integration branch the clean-tree scope diffs against. Absent → the remote's `HEAD`, then `main`.                                     |
-| `language`            | report wording (shared root key).                                                                                                         |
-
-**Why a skill this per-run reads anything at all.** The check command is not a decision the run gets to make: the repo already declared what "still passes" means, and detecting `pnpm check` when the repo says `pnpm verify` runs the wrong gate on a tree this skill just edited. `update-deps` reads the same root `verify` while owning no section of its own — same reasoning, same key.
-
-**And why the check command will ask before it runs.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright: `jq` and `printf` for the config, the four **read-only** git calls the scoping below uses (`git diff`, `git ls-files`, `git rev-parse`, `git symbolic-ref --short`), and `head` / `grep` for reading a file's first lines. `git symbolic-ref` is granted at `--short` rather than at the bare subcommand, because the two-argument form of it repoints a ref and this skill only ever prints one. The repo's `verify` is deliberately absent, because it is _whatever the repo declares_ — no fixed pattern can pre-approve an arbitrary command without pre-approving every command. So it prompts once, which costs nothing here: this skill [confirms with a human before it removes anything](SKILL.md#guardrails), so a person is already present, and the field is pre-approval rather than restriction — an unlisted command still runs, it just asks first.
-
-**`sh` and `sed` are absent for a second reason.** A permission rule is a **command-prefix match**, so `Bash(sh:*)` would pre-approve `sh -c '<anything>'` — including the very `git commit`, `git push` and `git checkout` the four read-only calls are chosen to leave out — and `Bash(sed:*)` would pre-approve `sed -i`, an in-place file write from a skill that edits comments and nothing else. Either one is a blanket `Bash` spelled narrowly. The cost is that running [`resolve-config.sh`](templates/resolve-config.sh) asks once, the same as `verify`; the trade is that the scoped list stops describing a boundary it does not hold.
-
-**What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction, so nothing here _prevents_ a commit or a push — an unlisted command still runs once a person says yes. That match between the list and the guardrail _never commit, push, open a PR or merge_ is the point: what the skill promises in prose and what it takes without asking now say the same thing.
+`allowed-tools` pre-approves the read-only commands used for config, scoping and file inspection. The resolver and the configured check can require approval. Keep the scope of `git symbolic-ref --short` to printing a ref. Broad shell and `sed` grants could execute commands or edit files. The grant list does not enforce the skill's guardrails.
 
 <skills-config>
 
@@ -256,58 +243,11 @@ The third one is the reason this skill is not a linter. A stale comment is the m
 
 ## Redundant — the catalogue
 
-**Restatement** — prose that re-reads the line beneath it:
-
-```ts
-// increment the counter
-counter += 1;
-
-// loop over the users
-for (const user of users) {
-```
-
-**Name echo** — the identifier, re-spelled, with nothing added:
-
-```ts
-/** Gets the user id. */
-function getUserId(): string {}
-
-// user service
-const userService = new UserService();
-```
-
-**Section banner** — structure the syntax already carries:
-
-```ts
-// ---------- imports ----------
-// === helpers ===
-} // end if
-// getters
-```
-
-**Ceremonial header** — a label for a construct the reader can see:
-
-```php
-// Constructor
-public function __construct() {}
-
-// Class properties
-private string $name;
-```
-
-**Signature echo** — a doc tag repeating the name and the type the signature declares:
-
-```ts
-/**
- * @param id The id.
- * @param options The options.
- * @returns The result.
- */
-```
-
-A doc block earns its place the moment one tag says something the signature cannot — the unit of a number, what happens on failure, which values are legal, an ownership or lifetime rule. **One informative tag protects the whole block**; never strip individual tags out of a doc comment.
-
-**Type echo in a typed language** — `// string` on a `string` field. In an untyped one the same comment may be the only type information there is; language matters.
+- **Restatement** such as `// increment the counter` above `counter += 1`.
+- **Name echo** such as `/** Gets the user id. */` above `getUserId()`.
+- **Section banner or ceremonial header** such as `// imports`, `// end if` or `// Constructor` beside visible syntax.
+- **Signature echo** such as `@param id The id.` or `@returns The result.`. Keep the whole block if a tag adds a unit, failure mode, valid range, ownership rule or lifetime.
+- **Type echo** such as `// string` on a typed string field. In untyped code the comment may supply the type.
 
 ## Protected — never a candidate
 
@@ -322,7 +262,7 @@ Never candidates for removal. An explicit [internal constraint audit](SKILL.md#i
 | **Markers**                    | `TODO`, `FIXME`, `HACK`, `XXX`, `NOTE`, `@deprecated`, `@since`, `@internal`                |
 | **Legal**                      | license, copyright, `SPDX-License-Identifier`, attribution headers                          |
 | **Generated banners**          | `@generated`, `Code generated by … DO NOT EDIT`, `This file is auto-generated`              |
-| **Tool directives**            | everything in the next table                                                                |
+| **Tool directives**            | see the list below                                                                          |
 | **Prose in another language**  | German (or any non-English) comments in a repo that writes them                             |
 | **Test-case narration**        | Given/When/Then and spec references inside tests — they document intent, not mechanics      |
 
@@ -337,18 +277,14 @@ When two readings are available and one of them is "this is the only place that 
 
 Comment syntax is the delivery mechanism for a great deal of **behaviour**. Removing one of these changes the build, the lint result, the type-check, the coverage report or the runtime. None is ever a candidate — including the ones that appear to state the obvious.
 
-| Ecosystem               | Directives                                                                                                                                         |
-| :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **JS/TS lint & format** | `// eslint-disable`, `eslint-disable-next-line`, `eslint-enable`, `// oxlint-disable…`, `// biome-ignore …`, `// prettier-ignore`, `// @ts-…`      |
-| **TypeScript**          | `// @ts-expect-error`, `// @ts-ignore`, `// @ts-nocheck`, `/// <reference types="…" />`, `/** @type {…} */`, `/** @satisfies … */`                 |
-| **Bundlers & runtimes** | `/* @__PURE__ */`, `/* webpackChunkName: "x" */`, `/* @vite-ignore */`, `// #region` / `// #endregion`, `/** @jsx h */`                            |
-| **Coverage & test**     | `/* c8 ignore next */`, `/* istanbul ignore … */`, `/* eslint-env node */`, `// @vitest-environment jsdom`                                         |
-| **Python**              | `# noqa`, `# type: ignore`, `# pylint: disable=…`, `# fmt: off` / `# fmt: on`, `# -*- coding: utf-8 -*-`                                           |
-| **Shell**               | `#!/usr/bin/env …`, `# shellcheck disable=SCxxxx`, `# shellcheck shell=sh`                                                                         |
-| **PHP**                 | `// @phpstan-ignore-next-line`, `// @psalm-suppress …`, `// phpcs:disable`, `/** @var Foo $bar */`                                                 |
-| **Go / Rust**           | `//go:build`, `//go:generate`, `//nolint:…`; Rust puts its directives in attributes, but `///` and `//!` are **compiled** — a doctest lives in one |
-| **Vue / HTML / CSS**    | `<!-- eslint-disable -->`, `<!-- prettier-ignore -->`, `/* stylelint-disable */`, conditional comments                                             |
-| **CI / config formats** | `# renovate: …`, `# yaml-language-server: $schema=…`, `# hadolint ignore=DL3008`, `# editorconfig-checker-disable`                                 |
+- JS/TS: `eslint-disable`, `eslint-enable`, `oxlint-disable`, `biome-ignore`, `prettier-ignore`, `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`, `/// <reference types="…" />`, `@type`, `@satisfies`.
+- Build, editors and tests: `@__PURE__`, `webpackChunkName`, `@vite-ignore`, `#region` / `#endregion`, `@jsx`, `c8 ignore`, `istanbul ignore`, `eslint-env`, `@vitest-environment`.
+- Python: `noqa`, `type: ignore`, `pylint: disable`, `fmt: off` / `fmt: on`, encoding declarations.
+- Shell: shebangs and `shellcheck disable` or `shellcheck shell`.
+- PHP: `@phpstan-ignore-next-line`, `@psalm-suppress`, `phpcs:disable`, `@var`.
+- Go: `//go:build`, `//go:generate`, `//nolint:`. Rust compiles `///` and `//!` doc comments and can run their doctests.
+- HTML/CSS: lint or format directives and conditional comments.
+- CI/config: `renovate:`, `yaml-language-server: $schema=`, `hadolint ignore`, `editorconfig-checker-disable`.
 
 The list is illustrative, not exhaustive. **The rule is the safety net**: a comment whose first token is a tool name, a `@`-prefixed tag, a `!`/`:` pragma or a shebang is a directive until proven otherwise, and proving otherwise is not this run's job.
 
@@ -356,19 +292,15 @@ The list is illustrative, not exhaustive. **The rule is the safety net**: a comm
 
 Recognising the doc form matters more than recognising the line form — the doc form is what the never-preselected tier is built on.
 
-| Language            | Line        | Block        | Doc form                          |
-| :------------------ | :---------- | :----------- | :-------------------------------- |
-| TypeScript / JS     | `//`        | `/* … */`    | `/** … */` (JSDoc/TSDoc)          |
-| PHP                 | `//`, `#`   | `/* … */`    | `/** … */` (PHPDoc)               |
-| Vue / HTML          | —           | `<!-- … -->` | — (JSDoc inside `<script>`)       |
-| CSS / SCSS          | `//` (SCSS) | `/* … */`    | `/** … */` by convention          |
-| Rust                | `//`        | `/* … */`    | `///`, `//!`                      |
-| Go                  | `//`        | `/* … */`    | `//` immediately above the symbol |
-| Python              | `#`         | —            | `"""…"""` docstring               |
-| Shell / YAML / TOML | `#`         | —            | —                                 |
-| SQL                 | `--`        | `/* … */`    | —                                 |
+- JS, TypeScript and PHP use `//`, `/* … */` and `/** … */` docs. PHP also has `#`.
+- CSS uses `/* … */`, and SCSS adds `//`. Treat `/** … */` as docs by convention.
+- Vue/HTML use `<!-- … -->`. Vue script blocks use their script language's forms.
+- Rust uses `//` and `/* … */`, with `///` and `//!` docs.
+- Go uses `//` and `/* … */`. A `//` comment directly above an exported symbol is its doc comment.
+- Python, shell, YAML and TOML use `#`. Python has triple-quoted docstrings.
+- SQL uses `--` and `/* … */`.
 
-**Anything not in this table is judged by the same delete test.** If the language's doc convention cannot be confirmed from the file itself, the run cannot tell a doc comment from a plain one — so every candidate in that language goes to the **never-preselected tier** rather than being guessed at in either direction. In Go especially, the doc comment has no distinct syntax: a plain `//` line directly above an exported symbol **is** the doc comment, so it belongs to the never-preselected tier.
+Use the same delete test for other languages. If the file leaves the doc convention uncertain, put all candidates in the never-preselected tier.
 
 ## Scope recipes
 

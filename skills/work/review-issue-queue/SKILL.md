@@ -51,7 +51,7 @@ After taking the drain lock, sweep leftover review worktrees by **Cleaning up wo
 
 **(b) Stale review leases** — where `labels.reviewing` is on, return orphans to `awaitingReview` under the issue lock. Apply the same assignee/age guard and **Lease assignee** rule as implement reconcile in `implement-issue`'s REFERENCE. A live or orphaned lock keeps the lease. A review pushes no artifact.
 
-**(c) Late CI results** — for each `escalated` issue, apply all four conditions of **A late CI result** in `review-issue`'s REFERENCE, including its activity guard for a completed hold. If CI is no longer pending or missing, hand it to a worker at step 5, ahead of the queue and within the cap. The worker re-checks under its issue lock, reads CI once and re-checks before writing. The sweep writes nothing.
+**(c) Late CI results** — apply **A late CI result** in `review-issue`'s REFERENCE to each `escalated` issue. Hand only proven green or red candidates to step 5, ahead of the queue and within the cap. Report the failed condition or unresolved CI. The sweep writes nothing.
 
 **(d) Red after `accepted`** — for every issue in `accepted` with a bound pull request — open, merged or closed — read that pull request's checks on the head the `accepted` verdict named; a run a push to `pr.base` or `branch:<name>` triggered is the integration branch's and is not read. A failing one is **listed in the report** with the failing job, the head and the log link; no label, no comment. `accepted` stays terminal, and reopening it is a person's decision.
 
