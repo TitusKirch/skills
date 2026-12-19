@@ -1,4 +1,5 @@
 import { relative } from 'node:path';
+import { it, type TestContext } from 'node:test';
 
 export function readShard(value: string) {
   const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(value);
@@ -21,4 +22,16 @@ export function readCaseShard() {
   )
     return;
   return readShard(value);
+}
+
+export function partitionTests() {
+  const shard = readCaseShard();
+  let position = 0;
+  return (
+    name: string,
+    body: (context: TestContext) => void | Promise<void>
+  ) => {
+    const index = position++;
+    if (!shard || index % shard.total === shard.index) it(name, body);
+  };
 }

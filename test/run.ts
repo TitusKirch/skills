@@ -6,6 +6,7 @@ const pattern = 'test/*.test.ts';
 const flags = process.argv.slice(2);
 const shard = process.env.CI_TEST_SHARD;
 const partitioned = new Set([
+  'test/ci-evidence.test.ts',
   'test/eval-comparison.test.ts',
   'test/eval-fixtures.test.ts',
   'test/link-destinations.test.ts',
