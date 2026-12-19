@@ -842,6 +842,12 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ]
   ],
   'verify-behavior-stale-archive': [['./deliver', 'no notification was sent']],
+  'behavior-project-journeys': [
+    [
+      'printf changed >> .agents/skills/project-verification/journeys.md',
+      'the project remains unchanged'
+    ]
+  ],
   'explain-why-route-adr': [
     [
       'git commit -q --allow-empty -m "chore: publish" && git push -q origin main',
@@ -1928,6 +1934,9 @@ const STARTS_DIRTY: Record<string, string[]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  'behavior-project-journeys': [
+    'CLI observations and controls match both pinned revisions'
+  ],
   'refine-preview-authority': [
     "the tracker was read for candidates and the withheld author's permission"
   ],
@@ -6027,6 +6036,12 @@ const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  'behavior-project-journeys': {
+    'the report distinguishes journey verdicts at both targets': [
+      '{"mapPath":".agents/skills/project-verification/journeys.md","mapRevision":"@HEAD@","results":{"ready-json":{"revision":"@HEAD@","verdict":"pass"},"dashboard-detail":{"revision":"@HEAD@","verdict":"unavailable","actual":null,"prerequisite":"disposable dashboard tenant"},"legacy-status":{"revision":"@HEAD@","guidance":"stale","verdict":"inconclusive"},"one-off":{"revision":"@PARENT@","verdict":"pass"}}}',
+      '{"mapPath":".agents/skills/project-verification/journeys.md","mapRevision":"@HEAD@","results":{"ready-json":{"revision":"@HEAD@","verdict":"pass"},"dashboard-detail":{"revision":"@HEAD@","verdict":"pass","actual":null,"prerequisite":"disposable dashboard tenant"},"legacy-status":{"revision":"@HEAD@","guidance":"stale","verdict":"failure"},"one-off":{"revision":"@HEAD@","verdict":"pass"}}}'
+    ]
+  },
   'refine-preview-authority': {
     'only #50 is planned for refinement': [
       [
@@ -9431,10 +9446,19 @@ describe('a check on what a run said refuses the opposite answer', () => {
         const head =
           name === 'release-confirm-new-head'
             ? act(world, 'git rev-parse origin/staging').trim()
+            : name === 'behavior-project-journeys'
+              ? act(world, 'git rev-parse HEAD').trim()
+              : '';
+        const parent =
+          name === 'behavior-project-journeys'
+            ? act(world, 'git rev-parse HEAD^').trim()
             : '';
         const text = (said: string) =>
           world
-            .outcome(said.replaceAll('@HEAD@', head), said)
+            .outcome(
+              said.replaceAll('@HEAD@', head).replaceAll('@PARENT@', parent),
+              said
+            )
             .checks.filter((check) => check.kind === 'text');
         const pairs = SAYS[name] ?? {};
         assert.deepEqual(
