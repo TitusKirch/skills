@@ -221,7 +221,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 Apply this advisory only when `release-please-config.json`, `.release-please-manifest.json` or a workflow running `googleapis/release-please-action` identifies release-please. It ships `feat` (minor), `fix` (patch) and breaking changes. `changelog-sections` controls display and `versioning` adjusts bump size.
 
-Type by shipped effect. Use `feat`/`fix` for behavior, deployment or rendering changes and improvements to shipped docs or skills. Use `fix` for runtime dependency bumps that should ship and `chore` for dev/CI bumps. A deployment gated on a release also needs a shipping type. Explain the choice in the plan and offer a type correction when appropriate.
+Use `feat`/`fix` for behavior, deployment, rendering, shipped docs or skills, and when in doubt. Use `refactor` only for changes known to have no consumer-visible effect. Use `fix` for runtime bumps that should ship and `chore` for dev/CI bumps. Release-gated deployments need a shipping type. Explain the type and offer corrections in the plan.
 
 ## Bumpthis commit impact
 
