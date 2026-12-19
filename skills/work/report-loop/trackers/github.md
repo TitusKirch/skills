@@ -31,7 +31,7 @@ The **GitHub** branch of `report-loop` — reached when `work.tracker` (falling 
   [ -n "$tl" ] && printf '%s' "$tl" | jq -se --argjson lc "$lc" '
     if length > 0 and all(type == "array") then [.[][]
       | select(.event == "labeled" or .event == "unlabeled" or .event == "closed" or .event == "commented")
-      | {event, at: .created_at, actor: (.actor.id // .user.id),
+      | {event, id: (.id | tostring), at: .created_at, actor: (.actor.id // .user.id),
          key: (.label.name as $l | if $l then ($lc | to_entries | map(select("\($l)\n\(.value)"
            | test("\\A(.*)\n\\1\\z"; "i"))) | .[0].key) else null end), # GitHub ignores case
          reason: .state_reason, body: (if .event == "commented" then .body else null end)}]
@@ -43,5 +43,4 @@ The **GitHub** branch of `report-loop` — reached when `work.tracker` (falling 
   - **the bound pull request** — in this repository (`head.repo.full_name` equal to `base.repo.full_name`), its head `ai/<n>-…` with the number delimited (`ai/30-` is not `ai/304-`), and its `base.ref` `pr.base`. List the pull requests once per run with `gh api "repos/{owner}/{repo}/pulls?state=all&per_page=100" --paginate`, captured and slurped the same way, and match locally from that one list — the base before the count, so a request into another base never makes a bound one ambiguous. Then `gh api "repos/{owner}/{repo}/issues/<pr>/comments" --paginate` and `gh api "repos/{owner}/{repo}/pulls/<pr>/reviews" --paginate`. **Two or more bound pull requests are ambiguous**: that issue's verdicts are unreadable, never picked from one of them. None → the issue's comments alone.
   - Use comment `created_at`, review `submitted_at` and recorded review `commit_id` where it binds the reviewed head. Merge copies across both threads as in **Where verdicts are read** before filtering the period.
 - **Authority** — a verdict's author is authorized with a repo permission of `admin`, `maintain` or `write` from `gh api "repos/{owner}/{repo}/collaborators/<login>/permission"`, or a `trustedBots` id matched on `user.id`. Read each login's permission once per run. A permission that cannot be read is not authority: the verdict is left out and counted as such.
-- **Run records** — whatever record the loop writes for a run, read where it writes it and counted only where an authorized author wrote it. No record is the common case, and the runtime and cost section says so.
 - **Drill-down** — `gh issue view <n> --json number,url,state,stateReason,closedAt` names each issue, and only when the drill-down was asked for.

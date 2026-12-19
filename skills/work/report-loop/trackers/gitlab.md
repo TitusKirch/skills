@@ -11,5 +11,5 @@ The same three rules as every read in this skill: capture before filtering, filt
   - **the bound merge request** — in this project (`source_project_id == target_project_id`), its source branch `ai/<iid>-…` with the number delimited, its `target_branch` `pr.base` — checked before the count, found by `glab api "projects/:id/merge_requests?state=all&per_page=100" --paginate` and matched locally, then `glab api "projects/:id/merge_requests/<mr-iid>/notes?per_page=100" --paginate` — the merge request's **project-scoped** iid, never its global id. Two or more bound merge requests are ambiguous: that issue's verdicts are unreadable. None → the issue's notes alone.
   - System notes (`system: true`) are never verdicts.
 - **Authority** — an access level of at least Developer (30) from `glab api "projects/:id/members/all/<user-id>"`, or a `trustedBots` id; read once per author per run. An unreadable level is not authority.
-- **Run records** — as on every tracker: counted only where the loop wrote one and an authorized author wrote it.
+- **Run events** — use the resource label event's `id`, or the authorized verdict's note id when it stands for a review start.
 - **Drill-down** — `glab issue view <iid> --output json` names each issue, and only when the drill-down was asked for.
