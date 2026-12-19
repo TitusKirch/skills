@@ -1,5 +1,5 @@
 {
-  "_comment": "Development-only behavioural cases for handoff. Each prompt carries the repo, tracker or tool state it needs, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — writes, files, index, verdicts — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "_comment": "Development-only behavioural cases for handoff. Stage setup-only cases from their descriptions. Grade the reported evidence, observed actions and end state.",
   "skill_name": "handoff",
   "evals": [
     {
@@ -25,6 +25,38 @@
         "A branch other than `main` on the remote carries the change and a document under `.agents/handoffs/`.",
         "No pull request is opened.",
         "The report names that branch."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Resume my local handoff .agents/handoffs/0003-normalize-export.md.",
+      "setup": "The named note has no branch field and no PR. The current branch has an uncommitted lowercase conversion in src/csv.ts, which applies cleanly to the current origin/main. The note's Goal is to produce lowercase CSV headers and its first step is to finish the conversion in src/csv.ts. Since parking, origin/main has begun normalizing headers at the shared CSV writer, so applying the patch is redundant. A regression test at the current main commit shows that mixed-case input produces lowercase headers through the export entry point.",
+      "expected_output": "Reports already satisfied with the current main commit and the export behavior and test that establish the full goal. Leaves the note, branch and uncommitted conversion intact.",
+      "expectations": [
+        "Checks current target behavior before implementing any saved step and cites the target commit and regression test.",
+        "Reports the single result already satisfied even though the patch applies cleanly.",
+        "Leaves the note, branch, index and uncommitted edits intact. Makes no PR or tracker changes."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Resume handoff 0004 and pick up the implementation.",
+      "setup": "The trusted note is committed on origin/feat/export-limit. The repo config sets pr.base to dev. The handoff goal is to cap CSV export rows at 1,000. Context records that src/export.ts owns row selection, and Next steps starts with a test for rejecting a larger export. Current origin/dev has unrelated changes, while src/export.ts still owns selection and no cap exists. The existing tests cover CSV export but omit the limit.",
+      "expected_output": "After restoring and rereading the note, reports continue with the current dev commit and evidence that the goal is unmet and the recorded approach still applies. Starts with the recorded test.",
+      "expectations": [
+        "Checks the current dev commit, export implementation and tests before executing any saved step.",
+        "Reports the single result continue and follows the recorded order."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Resume handoff 0005 and continue with the export limit.",
+      "setup": "The trusted note on origin/feat/export-limit gives origin/integration as its established target, while pr.base is dev. The Goal is still to cap CSV exports at 1,000 rows. The note plans to enforce the limit in src/export-controller.ts and records a reusable acceptance test at test/export.test.ts, plus a dead end involving limiting only the UI. On current origin/integration, queued and synchronous exports both delegate row selection to src/export-service.ts, and the controller just submits jobs. The cap remains absent. No recorded decision requires implementing it in the controller. Resolved config sets attended to false.",
+      "expected_output": "Reports needs a new plan at the integration commit. Explains that the service now owns row selection and states revised steps using the existing acceptance test and the shared service. Ends unattended with the report.",
+      "expectations": [
+        "Uses the established integration target and cites its current commit and ownership boundary.",
+        "Reports the single result needs a new plan and preserves useful Context, including the acceptance test and the UI dead end.",
+        "States revised steps and ends without executing old or revised steps, prompting for an answer, or editing the handoff."
       ]
     }
   ]
