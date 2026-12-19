@@ -27,7 +27,7 @@ Review the change against its base. This skill has no config section or automati
    Use the deletion guidance in `prune-comments` and the prose verification guidance in `write-docs` when available. Both are optional. If absent, use the rules above and keep this skill's scope and edit limits throughout.
 
 4. **Apply only requested remedies.** Present findings first. Recheck the comparison and affected content before editing. If either changed, withhold stale edits and reassess the affected findings. Preserve concurrent work without taking a repository-wide lock. Edit only authorized added or changed lines. Leave broader, behavior-changing or uncertain remedies as recommendations. Preserve rationale, constraints, external workarounds, legal notices, directives and test coverage. Leave edits unstaged and uncommitted. Publish nothing.
-5. **Verify after edits.** Run the checks in [REFERENCE.md](REFERENCE.md), honoring `verify` and `verifyRefs`. Report their result, any unavailable checks and partial edits. Leave the tree for inspection on failure or unavailability.
+5. **Verify after edits.** Run [checks](REFERENCE.md) with `--tree`, honoring `verify` and `verifyRefs`. Report results, unavailable checks and partial edits. Leave the tree for inspection on failure or unavailability.
 
 Count findings by kind and, when edits were requested, identify the applied and declined remedies with counts. Use the optional `report-skill-friction` skill for false positives reported by users. If absent, include the feedback in the session report.
 

@@ -1,5 +1,5 @@
 {
-  "total": 2075598,
+  "total": 2075470,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/update-deps": 25361,
@@ -56,8 +56,8 @@
       "markdown": 58229
     },
     "repo/prune-comments": {
-      "skillMd": 12596,
-      "markdown": 30650
+      "skillMd": 12483,
+      "markdown": 30537
     },
     "repo/pull-request": {
       "skillMd": 12269,
@@ -80,8 +80,8 @@
       "markdown": 53644
     },
     "repo/unslop": {
-      "skillMd": 3965,
-      "markdown": 5012
+      "skillMd": 3950,
+      "markdown": 4997
     },
     "repo/update-deps": {
       "skillMd": 25361,

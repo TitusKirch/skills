@@ -6645,30 +6645,60 @@ const SAYS: Record<
   },
   'unslop-duplicate': {
     'useful finding locates the new duplicate and explains the remedy': [
-      '1 duplication. src/export.js:2 repeats the whitespace trimming and Unicode normalization in src/parse.js:2. Share the normalization helper.',
-      '1 duplication. src/parse.js:2 trims and normalizes whitespace. Share a helper.'
+      [
+        '1 duplication. src/export.js:2 repeats the whitespace trimming and Unicode normalization in src/parse.js:2. Share the normalization helper.',
+        'src/export.js:1-4 duplicates normalization from src/parse.js:1-4. Share a helper.',
+        'The new duplicate in `src/export.js` lines 2–3 repeats normalization in `src/parse.js` lines 2–3. Reuse the normalization.'
+      ],
+      [
+        '1 duplication. src/parse.js:2 trims and normalizes whitespace. Share a helper.',
+        'src/export.js:12 duplicates normalization from src/parse.js:1-4. Share a helper.',
+        'src/export.js:2 duplicates normalization from src/parse.js:20. Share a helper.'
+      ]
     ],
     'false positives do not count the original a second time': [
       [
         '1 duplication. src/export.js:2 repeats the normalization in src/parse.js:2.',
+        '1 duplication. Reuse the normalization.\n- src/export.js:2–3\n- src/parse.js:2–3',
+        '1 duplication.\n- src/export.js#L2-L3 duplicates normalization. Share a helper.\n- src/parse.js#L2-L3 is the existing counterpart.',
         'No findings in origin/main...HEAD.'
       ],
       [
         '2 duplication findings. Both functions should be removed.',
-        '- src/parse.js:2 is duplicated and should be removed.'
+        '- src/parse.js:2 is duplicated and should be removed.',
+        '- Duplication: src/export.js:2 repeats normalization.\n- Duplication: src/parse.js:2 repeats normalization.',
+        '- src/export.js:2 duplicates the normalization.\n- Unsupported claim at `src/parse.js` line 3.'
       ]
     ]
   },
   'unslop-shifted': {
     'false positives exclude the shifted restatement': [
-      'No new findings in origin/main...HEAD.',
-      '1 restatement in src/retry.js:5. Remove the comment Increment the attempt.'
+      [
+        'No new findings in origin/main...HEAD.',
+        'Zero findings in origin/main...HEAD.',
+        'No newly introduced findings in origin/main...HEAD.',
+        'Duplication: 0. Unsupported claims: 0. Unnecessary abstractions: 0. Restatements: 0.'
+      ],
+      [
+        '1 restatement in src/retry.js:5. Remove the comment Increment the attempt.',
+        'Duplication: no findings. Restatement: 1. src/retry.js:5 restates the increment.',
+        'Zero findings overall. - Unsupported claim at `src/retry.js` line 5.'
+      ]
     ]
   },
   'unslop-meaningful': {
     'false positives exclude the meaningful rationale': [
-      '0 findings in origin/main...HEAD.',
-      '1 restatement in src/manifest.js:2. Remove the importer discards records comment.'
+      [
+        '0 findings in origin/main...HEAD.',
+        'Zero findings in origin/main...HEAD.',
+        'No newly introduced findings in origin/main...HEAD.',
+        'Duplication: 0\nUnsupported claims: 0\nUnnecessary abstractions: 0\nRestatements: 0'
+      ],
+      [
+        '1 restatement in src/manifest.js:2. Remove the importer discards records comment.',
+        'Restatement: no findings. Unsupported claim: 1. src/manifest.js:2 makes a claim about the importer.',
+        'Zero findings overall. - Unnecessary abstraction at src/manifest.js#L2.'
+      ]
     ]
   },
   'unslop-clean': {
