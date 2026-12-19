@@ -13,6 +13,8 @@
 #   work-loop.sh select
 #       GitHub: {truncated, withheld, held, queue}, each list in working order. Exit 3: the config
 #       leaves the loop no input label.
+#   work-loop.sh scratch-preview
+#       Read-only local inventory; JSON on stdout. Exit 3 if unavailable.
 #   work-loop.sh select review <github | gitlab>
 #       {truncated, queue}, plus held on GitHub. Exit 3: the label is off.
 #   work-loop.sh partition
@@ -643,6 +645,668 @@ observe_working_worker() {
 verb=${1-}
 [ $# -eq 0 ] || shift
 case $verb in
+scratch-preview)
+  [ "$#" -eq 0 ] || usage
+  command -v python3 >/dev/null 2>&1 || { echo 'scratch preview unavailable: Python 3 is required' >&2; exit 3; }
+  exec python3 - <<'PY'
+import collections
+import contextlib
+import datetime
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+
+
+def git(*args, extra_env=None, pass_fds=()):
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0",
+               GIT_NO_REPLACE_OBJECTS="1", GIT_TERMINAL_PROMPT="0")
+    return subprocess.check_output(["git", "-c", "core.fsmonitor=false", *args],
+                                   env=dict(env, **(extra_env or {})), pass_fds=pass_fds,
+                                   stderr=subprocess.DEVNULL)
+
+
+observed = datetime.datetime.now(datetime.timezone.utc)
+report = {
+    "scope": None, "observedAt": observed.isoformat(), "advisory": True,
+    "coverage": "complete", "observedAllocatedBytes": 0,
+    "estimatedReclaimableBytes": 0,
+    "limits": ("Group sizes can overlap. Totals deduplicate device and inode. Allocations can "
+               "include copy-on-write sharing and do not predict freed space. Other mounts are excluded."),
+    "groups": [],
+}
+if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+    report.update(coverage="unavailable", observedAllocatedBytes=None, estimatedReclaimableBytes=None)
+    report["limits"] += " This platform cannot open directories without following symlinks."
+    print(json.dumps(report, indent=2))
+    sys.exit(3)
+
+directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def open_scope():
+    common = os.fsdecode(git("rev-parse", "--path-format=absolute", "--git-common-dir")[:-1])
+    report["scope"] = os.path.join(common, "tituskirch-skills", "work")
+    try:
+        with_fd = os.open(common, directory)
+    except FileNotFoundError as error:
+        raise ValueError("unreadable Git common directory") from error
+    try:
+        for name in ("tituskirch-skills", "work"):
+            child = os.open(name, directory, dir_fd=with_fd)
+            os.close(with_fd)
+            with_fd = child
+        os.listdir(with_fd)
+    except BaseException:
+        os.close(with_fd)
+        raise
+    return with_fd
+
+
+RUN = r"[0-9]{10}-[0-9]+-[0-9a-f]{8}"
+RUN_DIRECTORY = re.compile(rf"(?:(impl|implement|review-scratch|refine-scratch)-)?({RUN})")
+RUNNER_DIRECTORY = re.compile(r"verify-run\.[A-Za-z0-9]{6}")
+LOCK_BUCKETS = {"implement", "review", "refine", "gate", "push"}
+LEASES = {"implement": "ai: implementing", "review": "ai: reviewing"}
+EXITS = {
+    "implement": {"ai: awaiting review", "ai: blocked", "ai: escalated"},
+    "review": {"ai: accepted", "ai: changes requested", "ai: blocked", "ai: escalated"},
+}
+CLAIM_LOGS = {"claim-lock.txt", "issue-lock-claimed.txt", "lock-after-claim.txt", "lock-reap.txt",
+              "issue-lock-reap.txt"}
+FINAL_EVENTS = {"events-final.json", "timeline-final.json", "issue-events-final.json"}
+FINAL_ISSUE = {"issue-final.json", "final-issue.json", "issue-after-release.json",
+               "transition-readback.json", "verdict-issue-readback.json"}
+VERIFIER_RECORDS = {"verify-record.json", "verify.json", "gate.record", "gate.json",
+                    "verify-final-record.json"}
+
+
+def mount(fd):
+    # st_dev alone cannot detect a bind mount of the same filesystem.
+    try:
+        with open(f"/proc/self/fdinfo/{fd}", encoding="ascii") as info:
+            return next(line for line in info if line.startswith("mnt_id:")).strip()
+    except (OSError, StopIteration):
+        return None
+
+
+def identity(st):
+    return (st.st_dev, st.st_ino, st.st_mode, st.st_uid, st.st_nlink, st.st_size,
+            st.st_blocks, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def fields(data):
+    result = {}
+    for line in data.splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            if key in result:
+                raise ValueError("duplicate field")
+            result[key] = value
+    return result
+
+
+def read_file(parent, name, device, mount_id, limit):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    with os.fdopen(fd, "rb") as stream:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_dev != device or mount(fd) != mount_id
+                or st.st_size > limit):
+            raise ValueError("unreadable record")
+        data = stream.read(limit + 1)
+        if len(data) > limit or identity(st) != identity(os.fstat(fd)):
+            raise ValueError("changing record")
+        return data
+
+
+class Inventory:
+    def __init__(self, root, common, trees):
+        self.root = root
+        self.common = common
+        self.device = os.fstat(root).st_dev
+        self.mount = mount(root)
+        self.trees = trees
+        self.groups = {}
+        self.locks = {}
+        self.unknown_lock = False
+        self.scope_before = identity(os.fstat(root))
+
+    def error(self, group, reason):
+        group["errors"].add(reason)
+
+    def opened(self, parent, name, expected):
+        fd = os.open(name, directory, dir_fd=parent)
+        if identity(os.fstat(fd)) != identity(expected) or mount(fd) != self.mount:
+            os.close(fd)
+            raise ValueError("changed directory or mounted filesystem")
+        return fd
+
+    def group(self, parent, name, path, kind, run=None, skip=()):
+        group = {"kind": kind, "run": run, "files": {}, "errors": set()}
+        self.groups[path] = group
+        self.walk(parent, name, path, group, skip)
+        return group
+
+    def walk(self, parent, name, path, group, skip=()):
+        if path in self.trees and group["kind"] != "registered worktree":
+            self.group(parent, name, path, "registered worktree")
+            return
+        try:
+            st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if st.st_dev != self.device:
+                self.error(group, "other filesystem")
+                return
+            if stat.S_ISDIR(st.st_mode):
+                fd = self.opened(parent, name, st)
+                try:
+                    if name.endswith(".lock") and group["kind"] == "lock records":
+                        self.lock_owner(fd, path)
+                    for child in sorted(os.listdir(fd)):
+                        if child not in skip:
+                            self.walk(fd, child, f"{path}/{child}", group)
+                    if identity(st) != identity(os.fstat(fd)):
+                        self.error(group, "directory changed during observation")
+                finally:
+                    os.close(fd)
+            elif group["kind"] == "lock records" and name.endswith(".lock"):
+                self.unknown_lock = True
+                self.locks[path] = ("", "uncertain activity", identity(st))
+            elif stat.S_ISREG(st.st_mode) and self.mount is not None:
+                # A file itself can also be a mount point.
+                fd = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent)
+                try:
+                    if mount(fd) != self.mount or identity(st) != identity(os.fstat(fd)):
+                        self.error(group, "changed file or mounted filesystem")
+                        return
+                finally:
+                    os.close(fd)
+            group["files"][path] = identity(st)
+        except (OSError, ValueError, RecursionError):
+            self.error(group, "unreadable, changed or mounted path")
+
+    def lock_owner(self, fd, path):
+        data = b""
+        run = ""
+        try:
+            lst = os.fstat(fd)
+            data = read_file(fd, "owner", lst.st_dev, mount(fd), 16384)
+            owner = fields(data.decode("utf-8"))
+            run = owner.get("run", "")
+            if not re.fullmatch(RUN, run) or not owner.get("host") or not owner["refreshed"].isdigit():
+                raise ValueError("malformed owner")
+            refreshed = int(owner["refreshed"])
+            age = int(observed.timestamp()) - refreshed
+            activity = "probably orphaned" if age > stale_after else "held"
+        except (OSError, ValueError, KeyError):
+            activity = "uncertain activity"
+            self.unknown_lock = True
+        self.locks[path] = (run, activity, identity(os.fstat(fd)), data)
+
+    def tree_locks(self):
+        for where in (self.common, *self.admin_dirs()):
+            fd = os.open(where, directory)
+            try:
+                for name in ("tituskirch-skills", "work", "tree.lock"):
+                    nxt = os.open(name, directory, dir_fd=fd)
+                    os.close(fd)
+                    fd = nxt
+                self.lock_owner(fd, os.path.join(where, "tituskirch-skills/work/tree.lock"))
+            except FileNotFoundError:
+                pass
+            finally:
+                os.close(fd)
+
+    def admin_dirs(self):
+        path = os.path.join(self.common, "worktrees")
+        try:
+            fd = os.open(path, directory)
+        except FileNotFoundError:
+            return []
+        try:
+            return [os.path.join(path, name) for name in sorted(os.listdir(fd))]
+        finally:
+            os.close(fd)
+
+    def scan(self):
+        for name in sorted(os.listdir(self.root)):
+            match = RUN_DIRECTORY.fullmatch(name)
+            if name in self.trees:
+                self.group(self.root, name, name, "registered worktree")
+            elif name == "refine-proposals":
+                self.group(self.root, name, name, "pending proposals")
+            elif name in LOCK_BUCKETS or name.endswith(".lock"):
+                group = self.group(self.root, name, name, "lock records")
+                if group["errors"]:
+                    self.unknown_lock = True
+            elif match:
+                self.scan_run(name, match)
+            else:
+                self.group(self.root, name, name, storage_class(name))
+        try:
+            self.tree_locks()
+        except (OSError, ValueError):
+            self.unknown_lock = True
+        return self
+
+    def scan_run(self, name, match):
+        run = {"name": name, "id": match[2], "completion": "unknown completion",
+               "age": max(0, int(observed.timestamp()) - int(match[2].split("-")[0])),
+               "problem": None, "revision": None}
+        try:
+            st = os.stat(name, dir_fd=self.root, follow_symlinks=False)
+            if st.st_dev != self.device:
+                raise ValueError("other filesystem")
+            fd = self.opened(self.root, name, st)
+        except (OSError, ValueError):
+            self.group(self.root, name, name, "unknown scratch", run)
+            self.error(self.groups[name], "unreadable run directory")
+            return
+        try:
+            children = sorted(os.listdir(fd))
+            run["identity"] = identity(st)
+            self.group(self.root, name, name, "run directory", run, children)
+            for child in children:
+                path = f"{name}/{child}"
+                if RUNNER_DIRECTORY.fullmatch(child) and path not in self.trees:
+                    self.scan_runner(fd, child, path, run)
+                else:
+                    self.group(fd, child, path, storage_class(child), run)
+            evidence_names = CLAIM_LOGS | FINAL_EVENTS | FINAL_ISSUE | VERIFIER_RECORDS
+            run["evidenceIdentity"] = {
+                child: self.groups[f"{name}/{child}"]["files"].get(f"{name}/{child}")
+                for child in children if child in evidence_names
+            }
+            try:
+                self.run_evidence(fd, set(children), run, match[1])
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                run["problem"] = "malformed or conflicting run evidence"
+            if identity(os.fstat(fd)) != identity(st):
+                run["problem"] = "run changed during observation"
+        except OSError:
+            self.error(self.groups.setdefault(name, {"kind": "unknown scratch", "run": run,
+                                                     "files": {}, "errors": set()}),
+                       "unreadable run directory")
+        finally:
+            os.close(fd)
+
+    def scan_runner(self, parent, name, path, run):
+        try:
+            st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if st.st_dev != self.device:
+                raise ValueError("other filesystem")
+            fd = self.opened(parent, name, st)
+        except (OSError, ValueError):
+            self.group(parent, name, path, "unknown scratch", run)
+            return
+        try:
+            evidence = self.group(parent, name, path, "verification evidence", run, ("src",))
+            if "src" in os.listdir(fd):
+                candidate = self.group(fd, "src", f"{path}/src", "source snapshot", run)
+                candidate["privateRunner"] = stat.S_IMODE(st.st_mode) == 0o700
+                candidate["indexIdentity"] = evidence["files"].get(f"{path}/index")
+        except OSError:
+            self.error(self.groups[path], "unreadable runner")
+        finally:
+            os.close(fd)
+
+    def run_evidence(self, fd, children, run, prefix):
+        def read(name):
+            return read_file(fd, name, self.device, self.mount, 8 * 1024 * 1024).decode("utf-8")
+
+        claims = set()
+        interrupted = False
+        for name in sorted(children & CLAIM_LOGS):
+            data = read(name)
+            headline = data.splitlines()[0] if data else ""
+            if headline == "free" or headline == "released":
+                continue
+            stamp = fields(data)
+            if stamp.get("run") != run["id"] or headline not in {"held", "orphaned", "reaped"}:
+                raise ValueError("unbound claim")
+            match = re.fullmatch(r"([0-9]+)(?::([0-9]+))?", stamp.get("claim", ""))
+            issue = stamp.get("issue", "")
+            station = {"impl": "implement", "implement": "implement",
+                       "review-scratch": "review"}.get(prefix)
+            if station is None:
+                continue
+            if (not re.fullmatch(r"[1-9][0-9]*", issue) or not stamp.get("host")
+                    or not stamp.get("refreshed", "").isdigit()
+                    or stamp.get("path") != os.path.join(report["scope"], station, f"{issue}.lock")):
+                raise ValueError("unbound issue")
+            if headline == "reaped":
+                interrupted = True
+            if match:
+                claims.add((int(issue), station, int(match[1]), int(match[2] or match[1])))
+        if len(claims) > 1:
+            raise ValueError("conflicting claims")
+        if claims:
+            issue, station, claim, last = next(iter(claims))
+            outcomes = set()
+            event_names = children & FINAL_EVENTS
+            issue_names = children & FINAL_ISSUE
+            for name in sorted(event_names):
+                outcomes.add(final_event(json.loads(read(name)), station, claim, last))
+            for name in sorted(issue_names):
+                snapshot = json.loads(read(name))
+                if snapshot["number"] != issue or snapshot["state"] != "open":
+                    raise ValueError("conflicting final issue")
+                labels = {label["name"].lower() for label in snapshot["labels"]}
+                lifecycle = labels & (set(LEASES.values()) | set.union(*EXITS.values()) |
+                                      {"ai: approved", "ai: refining", "ai: awaiting approval"})
+                if len(lifecycle) != 1:
+                    raise ValueError("conflicting labels")
+                outcomes.add(next(iter(lifecycle)))
+            if len(outcomes) > 1 or (interrupted and outcomes & EXITS[station]):
+                raise ValueError("conflicting completion evidence")
+            if event_names and issue_names and outcomes <= EXITS[station]:
+                run["completion"] = "completed"
+        if interrupted:
+            run["completion"] = "interrupted"
+        revisions = set()
+        for name in sorted(children & VERIFIER_RECORDS):
+            record = json.loads(read(name))
+            if record["runner"] != "verify-run.sh":
+                raise ValueError("unexpected verifier record")
+            commit = record["source"].get("commit")
+            if commit is not None:
+                if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit):
+                    raise ValueError("invalid source revision")
+                revisions.add(commit)
+        if len(revisions) > 1:
+            raise ValueError("conflicting source revisions")
+        if revisions:
+            run["revision"] = next(iter(revisions))
+
+
+def final_event(history, station, claim, last):
+    if not isinstance(history, list):
+        raise ValueError("invalid lifecycle history")
+    if history and all(isinstance(page, list) for page in history):
+        history = [event for page in history for event in page]
+    lifecycle = set(LEASES.values()) | set.union(*EXITS.values()) | {
+        "ai: approved", "ai: refining", "ai: awaiting approval", "ai: hold"}
+    events = [event for event in history if event.get("event") in {"labeled", "unlabeled"}
+              and event["label"]["name"].lower() in lifecycle]
+    original = [event for event in events if event["id"] == claim]
+    if (len(original) != 1 or original[0]["event"] != "labeled"
+            or original[0]["label"]["name"].lower() != LEASES[station]
+            or last < claim or last not in {event["id"] for event in events}):
+        raise ValueError("missing claim")
+    actor = original[0]["actor"]["id"]
+    subsequent = [event for event in events if event["id"] > last]
+    if not subsequent:
+        return LEASES[station]
+    if len(subsequent) != 2 or any(event["actor"]["id"] != actor for event in subsequent):
+        raise ValueError("ambiguous transition")
+    removal = {event["label"]["name"].lower() for event in subsequent if event["event"] == "unlabeled"}
+    addition = {event["label"]["name"].lower() for event in subsequent if event["event"] == "labeled"}
+    if removal != {LEASES[station]} or len(addition) != 1:
+        raise ValueError("ambiguous transition")
+    return next(iter(addition))
+
+
+def storage_class(name):
+    if re.search(r"(^|[-_.])(journal|transcript)([-_.]|$)", name):
+        return "journal"
+    if re.search(r"(^|[-_.])(store|cache|caches|node_modules)([-_.]|$)", name):
+        return "cache or install"
+    if re.search(r"(^|[-_.])(verify|gate|probe|verdict|claim|transition|events)([-_.]|$)", name):
+        return "verification evidence"
+    return "unknown scratch"
+
+
+def registered_trees(scope):
+    prefix = os.fsencode(scope + "/")
+    output = git("worktree", "list", "--porcelain", "-z")
+    return {os.fsdecode(row[9 + len(prefix):]) for row in output.split(b"\0")
+            if row.startswith(b"worktree " + prefix)}
+
+
+def external_links(files):
+    counts = collections.Counter(info[:2] for info in files.values() if not stat.S_ISDIR(info[2]))
+    return any(counts[info[:2]] != info[4] for info in files.values() if not stat.S_ISDIR(info[2]))
+
+
+def locally_reachable(revision):
+    return bool(git("for-each-ref", "--count=1", "--format=%(refname)", f"--contains={revision}"))
+
+
+def source_matches(inv, path, group):
+    # The runner's private staging directory and index corroborate the verifier's commit.
+    # Check the whole snapshot against that Git tree before counting any of its allocation.
+    revision = group["run"]["revision"]
+    if not revision or not group.get("privateRunner") or inv.mount is None:
+        return False
+    if not locally_reachable(revision):
+        return False
+    expected = {}
+    for row in git("ls-tree", "-r", "-z", revision).split(b"\0")[:-1]:
+        info, name = row.split(b"\t", 1)
+        mode, kind, oid = info.split()
+        if kind != b"blob":
+            return False
+        expected[os.fsdecode(name)] = (mode, oid)
+    run_name, runner_name, _ = path.split("/")
+    with contextlib.ExitStack() as stack:
+        def opened(parent, name, path_name):
+            info = inv.groups[path_name]["files"][path_name]
+            st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if info != identity(st):
+                raise ValueError("source group changed")
+            fd = inv.opened(parent, name, st)
+            stack.callback(os.close, fd)
+            return fd
+        run = opened(inv.root, run_name, run_name)
+        runner_path = f"{run_name}/{runner_name}"
+        runner = opened(run, runner_name, runner_path)
+        source = opened(runner, "src", path)
+        index_identity = group["indexIdentity"]
+        if index_identity is None:
+            return False
+        index = os.open("index", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=runner)
+        stack.callback(os.close, index)
+        index_st = os.fstat(index)
+        if (not stat.S_ISREG(index_st.st_mode) or identity(index_st) != index_identity
+                or mount(index) != inv.mount
+                or index_st.st_nlink != 1):
+            return False
+        recorded = {}
+        for row in git("ls-files", "--stage", "-z", pass_fds=(index,),
+                       extra_env={"GIT_INDEX_FILE": f"/proc/self/fd/{index}"}).split(b"\0")[:-1]:
+            info, name = row.split(b"\t", 1)
+            mode, oid, stage = info.split()
+            if stage != b"0":
+                return False
+            recorded[os.fsdecode(name)] = (mode, oid)
+        if expected != recorded:
+            return False
+        files = group["files"]
+        file_paths = {name[len(path) + 1:] for name, info in files.items() if not stat.S_ISDIR(info[2])}
+        dirs = {os.path.dirname(name) for name in expected}
+        for parent in tuple(dirs):
+            while parent:
+                parent = os.path.dirname(parent)
+                dirs.add(parent)
+        tree_paths = {name[len(path) + 1:] for name, info in files.items() if stat.S_ISDIR(info[2])}
+        if file_paths != expected.keys() or tree_paths - dirs:
+            return False
+        return match_snapshot(inv, source, path, files, expected, len(revision))
+
+
+def match_snapshot(inv, fd, path, files, expected, width, relative=""):
+    for name in os.listdir(fd):
+        rel = os.path.join(relative, name)
+        st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if files.get(f"{path}/{rel}") != identity(st):
+            return False
+        if stat.S_ISDIR(st.st_mode):
+            child = inv.opened(fd, name, st)
+            try:
+                if not match_snapshot(inv, child, path, files, expected, width, rel):
+                    return False
+            finally:
+                os.close(child)
+            continue
+        mode, oid = expected[rel]
+        digest = hashlib.new("sha1" if width == 40 else "sha256", usedforsecurity=False)
+        digest.update(f"blob {st.st_size}\0".encode())
+        if stat.S_ISLNK(st.st_mode) and mode == b"120000":
+            digest.update(os.readlink(os.fsencode(name), dir_fd=fd))
+        elif stat.S_ISREG(st.st_mode) and mode == (b"100755" if st.st_mode & stat.S_IXUSR else b"100644"):
+            child = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            with os.fdopen(child, "rb") as stream:
+                if mount(child) != inv.mount or identity(st) != identity(os.fstat(child)):
+                    return False
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+                if identity(st) != identity(os.fstat(child)):
+                    return False
+        else:
+            return False
+        if digest.hexdigest().encode() != oid:
+            return False
+    return True
+
+
+def describe_groups(first, second, stable_activity, verified_sources, source_errors):
+    observed_inodes = {}
+    estimated_inodes = {}
+    for path in sorted(first.groups.keys() | second.groups.keys()):
+        group = first.groups.get(path) or second.groups[path]
+        run = group["run"]
+        kind = group["kind"]
+        files = group["files"]
+        errors = set(group["errors"])
+        if first.groups.get(path) != second.groups.get(path):
+            errors.add("group changed between observations")
+        measurable = not errors
+        activity = "unknown"
+        completion = "unknown completion"
+        if kind == "lock records":
+            statuses = sorted({row[1] for lock, row in first.locks.items()
+                               if lock == path or lock.startswith(path + "/")})
+            activity = ", ".join(statuses) or "no live claim"
+            if "uncertain activity" in statuses:
+                errors.add("malformed or unreadable lock record")
+        if run:
+            statuses = sorted({row[1] for row in first.locks.values() if row[0] == run["id"]})
+            activity = ", ".join(statuses) or "no live claim"
+            if not stable_activity:
+                activity = "uncertain activity"
+            completion = run["completion"]
+            if run["problem"]:
+                errors.add(run["problem"])
+                completion = "unknown completion"
+        if path in source_errors:
+            errors.add("snapshot provenance could not be read")
+        root_stat = files.get(path)
+        age = None if root_stat is None else max(0, int(observed.timestamp()) - root_stat[7] // 10**9)
+        inodes = {info[:2]: info[6] * 512 for info in files.values()}
+        reason = {
+            "registered worktree": "registered with Git; worktree cleanup owns this path",
+            "pending proposals": "retained for later refinement passes",
+            "lock records": "coordination records are protected",
+            "verification evidence": "retained evidence or runner records",
+            "journal": "retained run history",
+            "cache or install": "shared or disposable purpose unproven",
+            "run directory": "contains retained or separately classified groups",
+            "unknown scratch": "disposable purpose unproven",
+            "source snapshot": "snapshot provenance or content could not be established",
+        }[kind]
+        if errors:
+            reason = "; ".join(sorted(errors))
+            report["coverage"] = "incomplete"
+        elif kind == "source snapshot":
+            if activity != "no live claim":
+                reason = "activity protects the snapshot"
+            elif completion != "completed":
+                reason = completion
+            elif external_links(files):
+                reason = "hard link outside the snapshot"
+            elif path in verified_sources:
+                kind, reason = "disposable source copy", None
+                estimated_inodes.update(inodes)
+        if measurable:
+            observed_inodes.update(inodes)
+        report["groups"].append({
+            "path": path, "run": run["id"] if run else None,
+            "ownership": "attributed by name" if run else "unattributed",
+            "ageSeconds": run["age"] if run else age,
+            "ageSource": "run name timestamp" if run else ("mtime" if age is not None else "unknown"),
+            "activity": activity, "completion": completion, "storageClass": kind,
+            "allocatedBytes": sum(inodes.values()) if measurable else None, "reason": reason,
+        })
+    report["observedAllocatedBytes"] = sum(observed_inodes.values())
+    report["estimatedReclaimableBytes"] = sum(estimated_inodes.values())
+
+
+def main():
+    verified_sources = set()
+    source_errors = set()
+    try:
+        root = open_scope()
+    except FileNotFoundError:
+        return 0
+    except (OSError, ValueError, subprocess.SubprocessError):
+        report.update(coverage="unavailable", observedAllocatedBytes=None,
+                      estimatedReclaimableBytes=None)
+        return 3
+    with contextlib.ExitStack() as stack:
+        stack.callback(os.close, root)
+        common = os.path.dirname(os.path.dirname(report["scope"]))
+        try:
+            first = Inventory(root, common, registered_trees(report["scope"])).scan()
+        except (OSError, subprocess.SubprocessError):
+            report.update(coverage="unavailable", observedAllocatedBytes=None,
+                          estimatedReclaimableBytes=None)
+            return 3
+        for path, group in first.groups.items():
+            run = group["run"]
+            if (group["kind"] != "source snapshot" or group["errors"] or run["problem"]
+                    or run["completion"] != "completed" or first.unknown_lock
+                    or external_links(group["files"])
+                    or any(row[0] == run["id"] for row in first.locks.values())):
+                continue
+            try:
+                if source_matches(first, path, group):
+                    verified_sources.add(path)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                source_errors.add(path)
+        stable_activity = False
+        try:
+            final_root = open_scope()
+            stack.callback(os.close, final_root)
+            second = Inventory(final_root, common, registered_trees(report["scope"])).scan()
+            stable_activity = (not first.unknown_lock and not second.unknown_lock
+                               and first.locks == second.locks and first.trees == second.trees
+                               and first.scope_before == second.scope_before
+                               and identity(os.fstat(root)) == identity(os.fstat(final_root)))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            second = Inventory(root, common, first.trees)
+        if not stable_activity:
+            report["coverage"] = "incomplete"
+            report["limits"] += " Activity or inventory changed, or a lock could not be read."
+        for path in tuple(verified_sources):
+            try:
+                still_reachable = locally_reachable(first.groups[path]["run"]["revision"])
+            except subprocess.SubprocessError:
+                still_reachable = False
+            if not still_reachable:
+                verified_sources.remove(path)
+                source_errors.add(path)
+        describe_groups(first, second, stable_activity, verified_sources, source_errors)
+    return 0
+
+
+stale_after = 14400
+status = main()
+print(json.dumps(report, indent=2))
+sys.exit(status)
+PY
+  ;;
 worker-result)
   [ "$#" -ge 4 ] && [ "$#" -le 5 ] || usage
   address=$1 station=$2 issue=$3 lock_ref=$4
