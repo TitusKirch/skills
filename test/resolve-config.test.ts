@@ -6,7 +6,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   ROOT,
   sandbox,
@@ -971,6 +971,7 @@ describe('the gate recipe reads verifyRefs', () => {
     );
     const script = [
       'skill=$1',
+      'scratch=$2',
       fenced('verify-block.md', '--with-provenance'),
       'sha=HEAD',
       fenced('verify-block.md', '--commit "$sha"').replace(
@@ -979,15 +980,19 @@ describe('the gate recipe reads verifyRefs', () => {
       ),
       'status=$?; [ "$refs_layer" != local ] || echo repo-local; exit "$status"'
     ].join('\n');
-    return spawnSync('/bin/sh', ['-c', script, 'sh', box.skill], {
-      cwd: box.repo,
-      encoding: 'utf8',
-      env: {
-        PATH: jq ? (process.env.PATH ?? '') : pathWithoutJq(box),
-        HOME: process.env.HOME ?? '',
-        XDG_CONFIG_HOME: box.xdg
+    return spawnSync(
+      '/bin/sh',
+      ['-c', script, 'sh', box.skill, dirname(box.repo)],
+      {
+        cwd: box.repo,
+        encoding: 'utf8',
+        env: {
+          PATH: jq ? (process.env.PATH ?? '') : pathWithoutJq(box),
+          HOME: process.env.HOME ?? '',
+          XDG_CONFIG_HOME: box.xdg
+        }
       }
-    });
+    );
   };
 
   for (const value of [

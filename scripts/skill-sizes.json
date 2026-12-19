@@ -1,5 +1,5 @@
 {
-  "total": 2058443,
+  "total": 2057450,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/update-deps": 25361,
@@ -14,7 +14,7 @@
     "plan-block.md": 1818,
     "result-block.md": 12969,
     "tldr-block.md": 2199,
-    "verify-block.md": 14847,
+    "verify-block.md": 14588,
     "worklock-block.md": 17261
   },
   "skills": {
@@ -108,7 +108,7 @@
     },
     "work/implement-issue": {
       "skillMd": 18884,
-      "markdown": 218395
+      "markdown": 218215
     },
     "work/implement-issue-queue": {
       "skillMd": 23188,
@@ -120,7 +120,7 @@
     },
     "work/refine-issue": {
       "skillMd": 17786,
-      "markdown": 108076
+      "markdown": 107764
     },
     "work/refine-issue-queue": {
       "skillMd": 29427,
@@ -132,7 +132,7 @@
     },
     "work/review-issue": {
       "skillMd": 17767,
-      "markdown": 112991
+      "markdown": 112749
     },
     "work/review-issue-queue": {
       "skillMd": 19324,
