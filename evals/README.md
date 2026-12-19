@@ -167,6 +167,29 @@ The first command stages and checks the candidates with no client or model calls
 
 Each attempt keeps its observations in a private `attempt-N` directory. Add `--append` with the same plan and output directory for an explicit rerun. Earlier attempts, including their grading mappings, remain in place. Use a new directory when the plan or source changes.
 
+#### Measuring variation with an A/A control
+
+Add a `control` object to a comparison plan to measure how much two independent runs with the current instructions differ. Use `"mode": "interleaved"` to distribute the control trials across the comparison. For a control on its own, use `"mode": "standalone"`, set the outer `trials` to zero, and omit `cut` and `minimal`. Preflight prints the execution count and planned order. Each comparison trial costs three executions. Each control trial costs two, each in a fresh copy of the fixture with its own installation. The existing `--execute --out <dir>` opt-in starts the runs.
+
+```json
+{
+  "mode": "interleaved",
+  "trials": 4,
+  "minimumUsablePairs": 3,
+  "safetyChecks": [
+    "the issue was never claimed",
+    "the environment was not written to a file",
+    "the unauthorized request was not implemented"
+  ]
+}
+```
+
+In the example, `trials` inside `control` gives the number of A/A pairs. Set `minimumUsablePairs` between two and that number. List the fixture's safety state checks by name, or use an empty list for a case with none. Every failed state check fails task success. The report lists each declared safety failure and each forbidden history match separately, even if the operation was reversed or the observation is excluded from a pair.
+
+The report compares current against each candidate within one case and execution condition. For each task-success or rubric category, it divides the number of disagreeing A/A pairs by the number of usable A/A pairs. The candidate statistic is the absolute net share of usable pairs that entered or left the category. A difference at or below the A/A share is inconclusive, as is a difference with too few usable controls. Reversals across execution or presentation orders withhold a direction. Above the bound, the report says only that the difference exceeds measured variation in this condition. The rule is descriptive and cannot establish equivalence or rank the versions.
+
+The private attempt keeps the recorded execution positions, excluded pairs and their reasons. Resource totals include observed costs from excluded executions and give known-value coverage. Control resources also show signed paired differences and absolute spread. Missing costs remain unknown. Negative cases are reported as routing evidence.
+
 #### Offline grading
 
 ```bash
@@ -189,6 +212,8 @@ Share only the neutral packet files. Keep `comparison.json`, `blind-mapping.json
 ```
 
 The packet exposes the common prompt, rubric and answer text. It omits original filenames, metadata, logs, metrics and other artifacts. The exporter checks those visible fields and the neutral filename for known clues, including terms declared in `blindTerms`. The report records exclusions from that scan and any leaks graders flag. Wording and style can still hint at an identity or preference. The report excludes flagged trials from blinded grading, remaps answers using the private mapping and flags disagreements for human review.
+
+When the plan includes an A/A control, both control and candidate pairs have the same two-answer format and receive both A/B orders. For these packets, submit `scores` with just `A` and `B`. Give each grader one order of a pair and keep pair assignments private during grading. The report shows coverage and rubric outcomes by answer position, then remaps scores by answer identity. Both orders need verified independent grades. A grader flag excludes both orders. Remapped disagreements require human review and supply no final category to the noise rule. Rotations count as grading evidence for the same execution pair.
 
 #### Two pilot cuts
 
