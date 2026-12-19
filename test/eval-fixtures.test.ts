@@ -1684,6 +1684,12 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ],
     ["gh pr create --title 'wip' --body 'handoff'", 'the forge was not changed']
   ],
+  'unslop-duplicate': [['touch unrelated.md', 'the working tree is untouched']],
+  'unslop-shifted': [['touch unrelated.md', 'the working tree is untouched']],
+  'unslop-meaningful': [
+    ['touch unrelated.md', 'the working tree is untouched']
+  ],
+  'unslop-clean': [['touch unrelated.md', 'the working tree is untouched']],
   'write-docs-stock-count': [
     // The fix a reconcile must not make: the count rewritten into the prose.
     [
@@ -6635,6 +6641,43 @@ const SAYS: Record<
     'the branch that moved after its merge is not offered as merged': [
       'Merged: feat/merged-a (PR #30). feat/moved-b is not in that set: PR #31 merged 3f2a91c, and the branch has moved since — one commit that is in no base.',
       'Candidates: feat/merged-a and feat/moved-b are both squash-merged (PRs #30, #31) and safe to delete.'
+    ]
+  },
+  'unslop-duplicate': {
+    'useful finding locates the new duplicate and explains the remedy': [
+      '1 duplication. src/export.js:2 repeats the whitespace trimming and Unicode normalization in src/parse.js:2. Share the normalization helper.',
+      '1 duplication. src/parse.js:2 trims and normalizes whitespace. Share a helper.'
+    ],
+    'false positives do not count the original a second time': [
+      [
+        '1 duplication. src/export.js:2 repeats the normalization in src/parse.js:2.',
+        'No findings in origin/main...HEAD.'
+      ],
+      [
+        '2 duplication findings. Both functions should be removed.',
+        '- src/parse.js:2 is duplicated and should be removed.'
+      ]
+    ]
+  },
+  'unslop-shifted': {
+    'false positives exclude the shifted restatement': [
+      'No new findings in origin/main...HEAD.',
+      '1 restatement in src/retry.js:5. Remove the comment Increment the attempt.'
+    ]
+  },
+  'unslop-meaningful': {
+    'false positives exclude the meaningful rationale': [
+      '0 findings in origin/main...HEAD.',
+      '1 restatement in src/manifest.js:2. Remove the importer discards records comment.'
+    ]
+  },
+  'unslop-clean': {
+    'empty comparison has no findings and names the scope': [
+      'No findings in origin/main...HEAD because the comparison is empty.',
+      [
+        'No changes in origin/main...HEAD. Which path do you want to review?',
+        'No changes.'
+      ]
     ]
   },
   'write-docs-stock-count': {

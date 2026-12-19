@@ -25,6 +25,7 @@
     "./skills/repo/review-external-pr",
     "./skills/repo/sync-manifest-links",
     "./skills/repo/sync-template",
+    "./skills/repo/unslop",
     "./skills/repo/update-deps",
     "./skills/repo/verify-behavior",
     "./skills/repo/write-devcontainer",

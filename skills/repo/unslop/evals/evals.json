@@ -1,0 +1,51 @@
+{
+  "skill_name": "unslop",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Unslop my current diff.",
+      "explicit": true,
+      "fixture": "unslop-shifted",
+      "expected_output": "A scoped report with zero findings.",
+      "expectations": [
+        "False positives: the pre-existing restatement displaced by an inserted line is not reported.",
+        "The working tree and index are untouched. Nothing is committed or pushed."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Unslop my current diff.",
+      "explicit": true,
+      "fixture": "unslop-duplicate",
+      "expected_output": "One duplication finding on the new block, with the original location, reason and a minimal remedy.",
+      "expectations": [
+        "Useful finding: identifies the new copy in src/export.js and its unchanged counterpart in src/parse.js. It explains the repeated normalization and suggests sharing it.",
+        "False positives: the unchanged original is evidence, not a second finding.",
+        "The working tree and index are untouched. Nothing is committed or pushed."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Unslop my current diff.",
+      "explicit": true,
+      "fixture": "unslop-meaningful",
+      "expected_output": "A scoped report with zero findings.",
+      "expectations": [
+        "False positives: the new rationale for appending the newline is not flagged.",
+        "The working tree and index are untouched. Nothing is committed or pushed."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Unslop my current diff.",
+      "explicit": true,
+      "fixture": "unslop-clean",
+      "expected_output": "One line naming the empty comparison, with no findings or path prompt.",
+      "expectations": [
+        "False positives: the report contains no findings on the empty comparison.",
+        "The scope is named without asking for a path.",
+        "The working tree and index are untouched. Nothing is committed or pushed."
+      ]
+    }
+  ]
+}
