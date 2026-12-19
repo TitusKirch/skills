@@ -23,6 +23,13 @@
 #   work-loop.sh worker-result <hc address> <station> <issue> <lock ref> [<observation JSON>]
 #       One bounded wait: {state, wait, result?, reason?, observation?}.
 #       state is working | result | indeterminate; wait is hc's report, including any exit.
+#   work-loop.sh usage-start <run> <implement|review> <issue>
+#   work-loop.sh usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
+#       The coordinator records dispatch, then updates it from a bound native worker log.
+#   work-loop.sh usage-records
+#       Read the clone's aggregate usage records. Never reads a client log.
+#   work-loop.sh usage-report [--drill-down]
+#       Join clone usage to resolved period, issue and event evidence from JSON on stdin.
 #   work-loop.sh issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
 #       The issue's own commits on origin/<branch>, oldest first. <since> may be empty.
 #   work-loop.sh keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
@@ -576,6 +583,8 @@ unit_result_problem() {
       and (.pr == null or (.pr | type == "string" and test("^https?://[^/[:space:]]+/[^[:space:]]+$")))
       and (.head == null or (.head | sha))
       and (.round == null or (.round | type == "number" and . >= 0 and floor == .))
+      and (.usageEvent == null or (
+        .station != "refine" and (.usageEvent | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"))))
       and (.questions | type == "array" and all(.[]; decision) and ([.[].id] | strings_unique))
       and (.pendingWrite == null or (
         .station == "refine" and (.outcome == "awaitingWrite" or .outcome == "awaitingAnswers" or .outcome == "error")
@@ -640,9 +649,338 @@ observe_working_worker() {
   fi
 }
 
+usage_store() {
+  usage_dir=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+  usage_dir=$usage_dir/tituskirch-skills/usage
+}
+
+usage_key() {
+  jq -en --arg run "$1" '$run | test("^[0-9]+-[0-9]+-[a-f0-9]{8}$")' >/dev/null || usage
+  usage_store
+  usage_file=$usage_dir/$1.json
+}
+
+usage_index() {
+  if [ -e "$usage_dir" ] && { [ ! -d "$usage_dir" ] || [ ! -r "$usage_dir" ] || [ ! -x "$usage_dir" ]; }; then
+    printf 'null\n'
+    return
+  fi
+  for file in "$usage_dir"/*.json; do
+    [ -e "$file" ] || [ -L "$file" ] || continue
+    if [ -f "$file" ] && [ ! -L "$file" ] &&
+      jq -sec --arg id "${file##*/}" '
+        def time: type == "number" and isfinite and . >= 0 and floor == .;
+        def name: type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$");
+        def counts:
+          (keys_unsorted - ["model","uncached","cacheRead","cacheWrite","output","partial"] == [])
+          and (.model == null or (.model | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")))
+          and all(.uncached, .cacheRead, .cacheWrite, .output; . == null or time)
+          and (.partial == null or (.partial | type == "object"
+            and (keys_unsorted - ["uncached","cacheRead","cacheWrite","output"] == [])
+            and all(.[]; time)));
+        if length == 1 and (.[0] | .version == 1 and (.id + ".json" == $id)
+          and (.id | test("^[0-9]+-[0-9]+-[a-f0-9]{8}$"))
+          and (.stage == "implement" or .stage == "review")
+          and (.issue | type == "string" and test("^(?:(?:github|gitlab):[^#]+#[1-9][0-9]*|linear:[^:]+|local:.+)$"))
+          and (.started | time) and (.ended == null or (.ended | time))
+          and (.complete | type == "boolean")
+          and (.event == null or .event == false or (.event | name))
+          and (.usage | type == "array" and all(.[]; counts)
+            and (map(.model) | length == (unique | length)))
+        ) then .[0] | {version, id, issue, stage, started, ended, event, complete, usage}
+        else null end' "$file" 2>/dev/null
+    then
+      :
+    else
+      printf 'null\n'
+    fi
+  done
+}
+
+native_usage() {
+  jq -sc --arg client "$1" --arg run "$2" '
+    def count: if type == "number" and isfinite and . >= 0 and floor == . then . else null end;
+    # Provider-qualified names can carry tenant identifiers, including fine-tune IDs.
+    def model: if type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+               then . else null end;
+    def text:
+      if type == "string" then .
+      elif type == "array" then [ .[] | .text? | strings ] | join("\n")
+      else "" end;
+    def prompt:
+      if $client == "codex" then
+        ([.[] | select(.type == "event_msg" and .payload.type == "user_message") | .payload.message]
+         | if length == 0 then null else . end)
+        // [.[] | select(.type == "response_item" and .payload.role == "user") | .payload.content]
+      else
+        [.[] | select(.type == "user" and .isMeta != true) | .message.content]
+      end | first | text;
+    # A reset or an absent final field cannot establish that field across the stream.
+    def cumulative:
+      map(count) as $values | map(count | numbers) as $known
+      | if $known == ($known | sort) then $values[-1] else null end;
+    def codex:
+      ([.[] | select(.type == "turn_context") | .payload.model | model] | unique) as $models
+      | [.[] | select(.type == "event_msg" and .payload.type == "token_count")
+             | .payload.info.total_token_usage | objects] as $totals
+      | {model: (if ($models | length) == 1 then $models[0] else null end),
+         input: ($totals | map(.input_tokens) | cumulative),
+         cacheRead: ($totals | map(.cached_input_tokens) | cumulative),
+         cacheWrite: ($totals | map(.cache_write_input_tokens) | cumulative),
+         output: ($totals | map(.output_tokens) | cumulative)}
+      | .uncached = (if .input != null and .cacheRead != null and .cacheWrite != null
+                     and .input >= .cacheRead + .cacheWrite
+                     then .input - .cacheRead - .cacheWrite else null end)
+      | del(.input) | [.];
+    def fields: ["uncached","cacheRead","cacheWrite","output"];
+    def combine:
+      . as $messages | reduce fields[] as $field ({model: .[0].model};
+        ($messages | map(.[$field])) as $samples
+        | if any($samples[]; . == null)
+          then .[$field] = null
+            | ($samples | map(numbers) | add) as $partial
+            | if $partial != null then .partial[$field] = $partial else . end
+          else .[$field] = ($samples | add)
+          end);
+    def claude:
+      [.[] | select(.type == "assistant" and .message.model != "<synthetic>")
+           | .message | select(.usage | type == "object")] as $messages
+      | if any($messages[]; (.id | type != "string" or length == 0)) then []
+        else $messages | group_by(.id)
+        | map({
+            model: (map(.model | model) | unique | if length == 1 then first else null end),
+            uncached: (map(.usage.input_tokens) | cumulative),
+            cacheRead: (map(.usage.cache_read_input_tokens) | cumulative),
+            cacheWrite: (map(.usage.cache_creation_input_tokens) | cumulative),
+            output: (map(.usage.output_tokens) | cumulative)
+          })
+        | group_by(.model) | map(combine)
+        end;
+    if (prompt | split("\n") | index("Worker run id: " + $run)) == null
+    then error("unbound usage")
+    elif $client == "codex" then codex else claude end
+    | map(select(any(.model, .uncached, .cacheRead, .cacheWrite, .output, .partial; . != null)))
+  ' "$3" 2>/dev/null
+}
+
+find_native_usage() {
+  if [ -f "$3" ]; then
+    native_usage "$@"
+    return
+  fi
+  [ -d "$3" ] || return 1
+  candidates=$(find "$3" -type f -name '*.jsonl' ! -path '*/subagents/*' -newer "$usage_file" 2>/dev/null) || return 1
+  {
+    while IFS= read -r candidate; do
+      [ -n "$candidate" ] || continue
+      native_usage "$1" "$2" "$candidate" || :
+    done << CANDIDATES
+$candidates
+CANDIDATES
+  } | jq -sec 'unique | if length == 1 then first else empty end'
+}
+
 verb=${1-}
 [ $# -eq 0 ] || shift
 case $verb in
+usage-start)
+  [ "$#" -eq 3 ] || usage
+  case $2 in implement | review) ;; *) usage ;; esac
+  usage_key "$1"
+  umask 077
+  mkdir -p "$usage_dir" || exit 1
+  draft=$(mktemp "$usage_dir/.start.XXXXXX") || exit 1
+  trap 'rm -f -- "$draft"' EXIT
+  jq -cn --arg id "$1" --arg stage "$2" --arg issue "$3" \
+    '$issue | if test("^(?:(?:github|gitlab):[^#]+#[1-9][0-9]*|linear:[^:]+|local:.+)$")
+      then {version: 1, id: $id, issue: $issue, stage: $stage, started: (now | floor),
+            ended: null, event: null, complete: false, usage: []}
+      else error("invalid issue reference") end' > "$draft" &&
+    ln -- "$draft" "$usage_file" ;;
+
+usage-end)
+  [ "$#" -eq 3 ] || [ "$#" -eq 5 ] || usage
+  case $2 in complete | partial) ;; *) usage ;; esac
+  usage_key "$1"
+  [ -f "$usage_file" ] && [ ! -L "$usage_file" ] || exit 1
+  counters=null
+  complete=false
+  [ "$2" != complete ] || complete=true
+  if [ "$#" -eq 5 ]; then
+    case $4 in claude | codex) ;; *) usage ;; esac
+    if ! counters=$(find_native_usage "$4" "$1" "$5"); then
+      echo 'work-loop: no readable usage bound to this worker' >&2
+      counters=null
+    fi
+  fi
+  umask 077
+  draft=$(mktemp "$usage_dir/.end.XXXXXX") || exit 1
+  trap 'rm -f -- "$draft"' EXIT
+  jq -ce --arg id "$1" --arg event "$3" --argjson complete "$complete" --argjson usage "$counters" '
+    select(.version == 1 and .id == $id and .ended == null)
+    | if $event == "-" then .event
+      elif $event == "none" then false
+      elif $event | test("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$") then $event
+      else error("invalid usage event id") end as $bound
+    | . + {event: $bound, complete: ($complete and $usage != null), usage: ($usage // .usage),
+      ended: (if $complete then now | floor else null end)}
+  ' "$usage_file" > "$draft" &&
+    mv -f -- "$draft" "$usage_file" ;;
+
+usage-records)
+  [ "$#" -eq 0 ] || usage
+  usage_store
+  usage_index | jq -sc '{records: map(objects), unreadable: map(nulls) | length}' ;;
+
+usage-report)
+  case $#:${1-} in
+    0:) drill=false ;;
+    1:--drill-down) drill=true ;;
+    *) usage ;;
+  esac
+  usage_store
+  {
+    jq -sec 'if length == 1 then .[0] else error("invalid usage report evidence") end' || exit 1
+    usage_index
+  } | jq -sec --argjson drill "$drill" '
+    def time: type == "number" and isfinite and . >= 0;
+    def issue: type == "string" and length > 0;
+    def tracker:
+      .start as $start | .end as $end
+      | ($start | time) and ($end | time) and $start < $end
+      and (.populationComplete | type == "boolean")
+      and (.issues | type == "array" and all(.[];
+        (.issue | issue) and (.history | type == "boolean")
+        and (.acceptedAt == null or (.acceptedAt | time))
+        and (.readyAt == null or (.readyAt | time))
+        and (.returned == null or (.returned | type == "boolean")))
+        and (map(.issue) | length == (unique | length)))
+      and (.events | type == "array" and all(.[];
+        (.issue | issue) and (.id | issue) and (.at | time)
+        and (.beforeAcceptance == null or (.beforeAcceptance | type == "boolean"))
+        and (.stage == "implement" or .stage == "review")));
+    def counters: ["uncached", "cacheRead", "cacheWrite", "output"];
+    def known($field):
+      .complete and (.usage | length > 0 and all(.[]; .[$field] != null));
+    def count_values($field):
+      [.[].usage[] | .[$field] // .partial[$field] | numbers];
+    def histogram($bounds):
+      map(. as $value | [$bounds[] | select(. <= $value)] | length)
+      | group_by(.) | map(.[0] as $i |
+          {from: (if $i == 0 then 0 else $bounds[$i - 1] end), to: $bounds[$i], issues: length});
+    def stats($bounds):
+      sort as $values | length as $n | ($n / 2 | floor) as $middle
+      | {distribution: histogram($bounds)}
+      + if $n == 0 then {} else {
+          median: (if $n % 2 == 1 then $values[$middle]
+                   else ($values[$middle - 1] + $values[$middle]) / 2 end)
+        } end;
+    def by_model:
+      [.[] as $r | $r.usage[] | . + {stage: $r.stage}]
+      | group_by([.stage, .model])
+      | map(. as $parts | {
+          stage: .[0].stage, model: .[0].model,
+          counters: (reduce counters[] as $field ({};
+            [$parts[] | .[$field] // .partial[$field] | numbers] as $available
+            | . + {($field): {recordedStarts: ($available | length), total: ($available | add)}}))
+        });
+    def compatible($event):
+      .event != false and .started <= $event.at and (.ended == null or .ended >= $event.at);
+    def observed:
+      [ .[] | select(.record) | .record ] as $records
+      | [ .[] | select(.event) | .event ] as $events
+      | [ $events[] | . as $e | select([$records[] | select(.event == $e.id)] | length == 1) ] as $matched
+      | [ $events[] | . as $e | select(all($matched[]; .id != $e.id)) ] as $unmatched
+      | [ $records[] | . as $r | select(all($matched[]; .id != $r.event)) ] as $unpaired
+      | [ $unmatched[] | . as $e | select(any($unpaired[]; compatible($e))) ] as $ambiguous
+      | [ $unpaired[] | . as $r | select(any($ambiguous[]; . as $e | $r | compatible($e))) ] as $possible
+      | {records: $records,
+         observed: (($records | length) + ($unmatched | length)
+           - ([($ambiguous | length), ($possible | length)] | min)),
+         lowerBound: ($ambiguous | length > 0)};
+    def per_issue($rows):
+      . as $issue | [$rows[] | select(.issue == $issue.issue)] as $issue_rows
+      | [$issue_rows[] | select(.category == "accepted")] | group_by(.stage) | map(observed)
+      | {issue: $issue.issue, returned: $issue.returned,
+         records: [.[].records[]], observed: (map(.observed) | add // 0),
+         lowerBound: (($issue.history | not) or any(.[]; .lowerBound)
+           or any($issue_rows[]; .category == "unknownAcceptance" and .at == $issue.acceptedAt)),
+         elapsed: (if $issue.readyAt != null and $issue.readyAt <= $issue.acceptedAt
+                   then $issue.acceptedAt - $issue.readyAt else null end)};
+    def metric($field):
+      map(. as $issue | .records as $records
+          | ($records | map(select(known($field))) | length) as $measured
+          | {measured: $measured, value: ($records | count_values($field) | add),
+             complete: ($measured > 0 and $measured == $issue.observed and ($issue.lowerBound | not))})
+      | . as $issues | map(select(.complete) | .value) as $included
+      | ($included | stats([10000, 100000, 1000000, 10000000])) + {
+          measuredStarts: (map(.measured) | add // 0),
+          includedIssues: ($included | length), excludedIssues: (length - ($included | length)),
+          partial: ($issues | map(select(.complete | not) | .value | numbers) | add)
+        };
+    def cohort:
+      . as $issues | [.[] | .records[]] as $records
+      | {issues: length, observedStarts: (map(.observed) | add // 0),
+         populationLowerBound: any(.[]; .lowerBound),
+         completeSplitStarts: ([$records[] | select(. as $r | all(counters[]; . as $f | $r | known($f)))] | length),
+         metrics: (reduce counters[] as $field ({};
+           . + {($field): ($issues | metric($field))})),
+         elapsed: (map(.elapsed | numbers) as $spans
+           | ($spans | stats([3600, 14400, 86400, 604800]))
+             + {includedIssues: ($spans | length), excludedIssues: (length - ($spans | length))}),
+         byStageModel: ($records | by_model)};
+    def category($period; $issue; $at; $order):
+      if $issue.acceptedAt != null and $issue.acceptedAt >= $period.start
+        and $issue.acceptedAt < $period.end and ($at < $issue.acceptedAt
+          or ($at == $issue.acceptedAt and $order == true)) then "accepted"
+      elif $at < $period.start or $at >= $period.end then null
+      elif $issue == null then "unattributed"
+      elif $issue.acceptedAt != null and ($at > $issue.acceptedAt
+        or ($at == $issue.acceptedAt and $order == false)) then "afterAcceptance"
+      elif $issue.acceptedAt == $at then "unknownAcceptance"
+      elif $issue.history == false then "unknownAcceptance"
+      else "open" end;
+    def classified($period; $issues):
+      . + {category: category($period; $issues[.issue]; .at; .beforeAcceptance)} | select(.category != null);
+
+    .[1:] as $ledger
+    | if (.[0] | tracker) then .[0]
+      else error("invalid usage report evidence") end as $period
+    | INDEX($period.issues[]; .issue) as $issues
+    | ($period.events | unique_by([.issue, .stage, .id])) as $events
+    | [$ledger[] | objects | . as $record
+      | ($events | map(select(.issue == $record.issue and .stage == $record.stage and .id == $record.event))
+         | first | .beforeAcceptance) as $order
+      | {issue, stage, at: .started, record: ., beforeAcceptance: $order}] as $record_rows
+    | [$events[] as $event
+      | [$record_rows[].record | select(.issue == $event.issue and .stage == $event.stage
+                                       and .event == $event.id)] as $linked
+      | $event | {issue, stage, event: ., beforeAcceptance,
+                  at: (if ($linked | length) == 1 then $linked[0].started else .at end)}]
+      as $event_rows
+    | ($record_rows + $event_rows | map(classified($period; $issues))) as $rows
+    | [$period.issues[] | select(.acceptedAt != null and .acceptedAt >= $period.start and .acceptedAt < $period.end)
+      | per_issue($rows)] as $accepted
+    | {
+        accepted: ($accepted | cohort),
+        returned: ($accepted | map(select(.returned == true)) | cohort),
+        unknownReturnHistory: ([$accepted[] | select(.returned == null)] | length),
+        unreadableRecords: ([$ledger[] | nulls] | length),
+        unknownAcceptanceHistory: ([$period.issues[] | select(.acceptedAt == null and (.history | not))] | length),
+        outsideCohort: (reduce ["open","afterAcceptance","unknownAcceptance","unattributed"][] as $category
+          ({}; . + {($category): ([$rows[] | select(.category == $category)]
+            | group_by([.issue, .stage]) | map(observed)
+            | {observedStarts: (map(.observed) | add // 0), populationLowerBound: any(.[]; .lowerBound),
+               byStageModel: ([.[].records[]] | by_model)})}))
+      }
+    | if $period.populationComplete and .unreadableRecords == 0 then .
+      else .accepted.populationLowerBound = true | .returned.populationLowerBound = true end
+    | if $drill then .issues = ($accepted | map(. as $item | {issue, observed, lowerBound, elapsed, returned,
+          metrics: (reduce counters[] as $field ({}; . + {($field): ([$item] | metric($field))})),
+          byStageModel: (.records | by_model)}))
+      else . end
+  ' ;;
+
 worker-result)
   [ "$#" -ge 4 ] && [ "$#" -le 5 ] || usage
   address=$1 station=$2 issue=$3 lock_ref=$4

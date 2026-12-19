@@ -754,6 +754,21 @@ Reconcile indeterminate results and failed reads. Never restart on a missing rep
 
 **Recovery stays with the reconcile**, which gives a crashed worker's issue to a fresh one; `handoff` does not resume it.
 
+### Worker usage records
+
+The implement and review queues run these commands from the coordinating clone:
+
+```sh
+sh "$skill/templates/work-loop.sh" usage-start "$worker_run" "$station" "$issue"
+sh "$skill/templates/work-loop.sh" usage-end "$worker_run" "$boundary" "$event" "$client" "$log"
+```
+
+Record each dispatch before launch or spawn, using the worker id and tracker-qualified issue. In the first prompt put `Worker run id: <id>` on its own line. Use `complete` at a witnessed final turn, exit or launch failure, before closing the terminal. Use `partial` for an indeterminate result.
+
+Use the start event id from the worker's lock or confirmed unit result. With the review lease off, use the bound authorized verdict's id. Pass `none` for a proven absent event, or `-` when unknown. Pass a Claude or Codex JSONL file or the client's log directory (`projects` or `sessions`). The helper checks the first prompt and accepts one unambiguous stream. Omit client and log without evidence. Keep transcripts out of output.
+
+The helper saves only aggregates in the common Git directory. Report collection failures as uncovered.
+
 ### What a worker needs
 
 **Permissions stay in each client's own configuration**: Claude Code's settings, Codex's profiles in `config.toml`, OpenCode's agent definitions. Grant each worker what its station needs, and no more:
@@ -1177,7 +1192,7 @@ The unit or reconcile ending `implementing` or `reviewing` clears the assignment
 
 <a id="a-worker-seen-to-end"></a>**A drain frees at once what a worker it saw end left behind.** Each worker takes its locks under the run id the drain minted with `id`.
 
-**Bind the claim when writing it.** Under the issue lock, read the lifecycle history before the claim and confirm the write. Record the event id from the write or from complete read-back history showing just the expected transitions by the writer since the before-read. On `local`, record the commit this write made. Where a label swap has multiple events, join the claim event id and the write's last lifecycle event id with `:`. Ambiguous attribution or missing history leaves no proof. Stamp confirmed proof with `heartbeat <loop>:<ref> <worker run> <ref> <proof>`; later heartbeats retain `claim=`.
+**Bind the claim under the issue lock.** Confirm the write by its event id, or complete before/after history showing only the expected transitions by the writer. On `local`, use the commit. Join the claim id and the write's last lifecycle event id with `:` for a multi-event swap. Ambiguous or missing history gives no proof. Stamp it with `heartbeat <loop>:<ref> <worker run> <ref> <proof>`; later heartbeats retain `claim=`. Implement and review workers include the confirmed start event id as optional `usageEvent` in the unit result.
 
 After witnessing that worker end without a unit result, the drain does this once per issue before it finishes:
 
