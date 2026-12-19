@@ -364,7 +364,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      40,
+      41,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
