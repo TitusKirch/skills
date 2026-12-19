@@ -3364,6 +3364,14 @@ describe('the local recipes hold on their own', () => {
       writeFileSync(join(main, '.gitignore'), '*.local.json\n');
       assert.deepEqual(at(linked, find), [0, main, '']);
       assert.deepEqual(at(linked, `${ignore}\npwd`), [0, `${main}\n`, '']);
+      const yamlIgnore = `local_config=.tituskirch-skills.local.yaml\n${ignore}\npwd`;
+      assert.deepEqual(at(linked, yamlIgnore), [
+        0,
+        `not-ignored\n${main}\n`,
+        ''
+      ]);
+      writeFileSync(join(main, '.gitignore'), '*.local.json\n*.local.yaml\n');
+      assert.deepEqual(at(linked, yamlIgnore), [0, `${main}\n`, '']);
       const clone = join(main, 'clone.git');
       git('clone', '-q', '--bare', main, clone);
       git('-C', clone, 'worktree', 'add', '-q', join(main, 'of-bare'), 'dev');
@@ -4582,7 +4590,9 @@ describe('a printed helper command runs from the repository being worked on', ()
   /** What a run has set before it, beside `$skill`. */
   const VARS =
     "run=r1 worker=w1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1 " +
-    "address=t7 station=implement issue='github:o/r#7' ref=7";
+    "address=t7 station=implement issue='github:o/r#7' ref=7 " +
+    'worker_run=1700000000-1-abcd1234 boundary=complete event=none client=codex log=unrecorded.jsonl ' +
+    'evidence=\'{"start":1,"end":2,"populationComplete":true,"issues":[],"events":[]}\'';
   const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
   /** What a run puts into each blank; an optional argument stays out. */
   const blanks: Record<string, string> = {
@@ -5406,12 +5416,14 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
 
   it('a change to the config file, no tiers, an empty diff or a shared branch is the full gate', () => {
     const all = { ...prose, paths: ['**'] };
-    assert.equal(
-      tier(touch('docs/a/b.md', '.tituskirch-skills.json'), {
-        verifyTiers: [all]
-      }),
-      ''
-    );
+    for (const ext of ['json', 'yaml', 'yml']) {
+      assert.equal(
+        tier(touch('docs/a/b.md', `.tituskirch-skills.${ext}`), {
+          verifyTiers: [all]
+        }),
+        ''
+      );
+    }
     assert.equal(tier(touch('docs/a/b.md'), {}), '');
     assert.equal(tier(touch('docs/a/b.md'), { verifyTiers: null }), '');
     assert.equal(

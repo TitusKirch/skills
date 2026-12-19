@@ -1,21 +1,21 @@
 {
-  "total": 2070481,
+  "total": 2062536,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/update-deps": 25361,
-    "work/implement-issue-queue": 23375,
+    "work/implement-issue-queue": 23188,
     "work/refine-issue-queue": 29427
   },
   "blocks": {
     "authority-block.md": 10386,
-    "config-block.md": 5774,
+    "config-block.md": 5062,
     "decision-block.md": 15651,
     "forge-block.md": 5649,
     "plan-block.md": 1818,
     "result-block.md": 12969,
     "tldr-block.md": 2199,
     "verify-block.md": 14847,
-    "worklock-block.md": 17326
+    "worklock-block.md": 17261
   },
   "skills": {
     "repo/address-review": {
@@ -23,8 +23,8 @@
       "markdown": 39585
     },
     "repo/atomic-commit": {
-      "skillMd": 12964,
-      "markdown": 35105
+      "skillMd": 12412,
+      "markdown": 34553
     },
     "repo/explain-why": {
       "skillMd": 3469,
@@ -32,7 +32,7 @@
     },
     "repo/maintain-repo": {
       "skillMd": 15011,
-      "markdown": 47060
+      "markdown": 46857
     },
     "repo/merge-deps": {
       "skillMd": 23798,
@@ -75,8 +75,8 @@
       "markdown": 6259
     },
     "repo/sync-template": {
-      "skillMd": 13634,
-      "markdown": 53644
+      "skillMd": 13564,
+      "markdown": 52343
     },
     "repo/update-deps": {
       "skillMd": 25361,
@@ -100,11 +100,11 @@
     },
     "work/implement-issue": {
       "skillMd": 18884,
-      "markdown": 217359
+      "markdown": 218395
     },
     "work/implement-issue-queue": {
-      "skillMd": 23375,
-      "markdown": 23952
+      "skillMd": 23188,
+      "markdown": 23765
     },
     "work/issue": {
       "skillMd": 12400,
@@ -119,16 +119,16 @@
       "markdown": 29868
     },
     "work/report-loop": {
-      "skillMd": 5460,
-      "markdown": 54118
+      "skillMd": 4996,
+      "markdown": 53215
     },
     "work/review-issue": {
       "skillMd": 17917,
       "markdown": 113070
     },
     "work/review-issue-queue": {
-      "skillMd": 19799,
-      "markdown": 20204
+      "skillMd": 19459,
+      "markdown": 19864
     },
     "work/solve-problem": {
       "skillMd": 3138,
@@ -136,7 +136,7 @@
     },
     "work/supervise-repo": {
       "skillMd": 6884,
-      "markdown": 28268
+      "markdown": 27889
     },
     "work/tldr": {
       "skillMd": 6603,
@@ -144,7 +144,7 @@
     },
     "work/triage-inbox": {
       "skillMd": 10436,
-      "markdown": 69940
+      "markdown": 69383
     },
     "docs/build-brand": {
       "skillMd": 1190,
@@ -179,16 +179,16 @@
       "markdown": 33268
     },
     "docs/write-docs": {
-      "skillMd": 8349,
-      "markdown": 49023
+      "skillMd": 8260,
+      "markdown": 48950
     },
     "docs/write-readme": {
       "skillMd": 7954,
       "markdown": 29739
     },
     "meta/configure-tituskirch-skills": {
-      "skillMd": 12539,
-      "markdown": 56270
+      "skillMd": 10895,
+      "markdown": 52561
     },
     "meta/report-skill-friction": {
       "skillMd": 4665,
