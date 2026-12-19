@@ -48,9 +48,9 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
-
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
+The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
+Each layer allows one file. Use [the resolver](templates/resolve-config.sh) for profile overlays and private layers.
 
 ```sh
 # Fill in this skill's own directory — the path this file was loaded from, not the
@@ -66,11 +66,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **A non-zero exit stops the run.** Report the script's message: what is wrong and what fixes it. Carrying on with `{}` would pass the defaults off as the repo's settings.
-- **`--get` tells "off" from "absent".** It prints `false` for a key set to `false`, and the default only for an absent or `null` one; where a skill gives `null` a meaning of its own, use the recipe it brings. An array prints one entry per line.
-- **Resolve into a variable, then use it.** Never let a substitution reach a command flag directly: some tools ignore an empty value instead of matching nothing.
-- **Name the private layers a plan relies on.** `--explain` prints which layer and profile set each key, and in `selectedBy` what selected the profile, never a value. Where a value or the profile a plan acts on came from the `global` or `local` file, the plan says so. Never dump the private files.
-- **Snippets are POSIX `sh`**: no `[[ ]]`, no arrays, no `<<<`, nothing that differs between GNU and BSD coreutils.
+- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
+- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
+- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
+- **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
+- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
 
 ### Attended or not
 
@@ -269,7 +269,7 @@ The unit or reconcile ending `implementing` or `reviewing` clears the assignment
 
 <a id="a-worker-seen-to-end"></a>**A drain frees at once what a worker it saw end left behind.** Each worker takes its locks under the run id the drain minted with `id`.
 
-**Bind the claim when writing it.** Under the issue lock, read the lifecycle history before the claim and confirm the write. Record the event id from the write or from complete read-back history showing just the expected transitions by the writer since the before-read. On `local`, record the commit this write made. Where a label swap has multiple events, join the claim event id and the write's last lifecycle event id with `:`. Ambiguous attribution or missing history leaves no proof. Stamp confirmed proof with `heartbeat <loop>:<ref> <worker run> <ref> <proof>`; later heartbeats retain `claim=`.
+**Bind the claim under the issue lock.** Confirm the write by its event id, or complete before/after history showing only the expected transitions by the writer. On `local`, use the commit. Join the claim id and the write's last lifecycle event id with `:` for a multi-event swap. Ambiguous or missing history gives no proof. Stamp it with `heartbeat <loop>:<ref> <worker run> <ref> <proof>`; later heartbeats retain `claim=`. Implement and review workers include the confirmed start event id as optional `usageEvent` in the unit result.
 
 After witnessing that worker end without a unit result, the drain does this once per issue before it finishes:
 
@@ -560,39 +560,43 @@ Two limits, each with its own count, and neither a stored counter:
 | `maxRounds` | the issue's **blocking verdicts** — those with at least one blocking finding, this one included       | 3                               |
 | `hardCap`   | every **entry into review**: the [round count](#round-count), its over-count after a reclaim included | the larger of 5 and `maxRounds` |
 
-**A limit stops unresolved work, never a pass.** A verdict with a blocking finding escalates instead of `changes-requested` when any of these holds, and names the limit:
+**Escalate with blockers at any limit.** Name each limit reached and summarize unresolved feedback.
 
 1. the blocking verdicts, this one counted, reach `maxRounds`;
-2. the round makes [no progress](#no-progress) — the verdict also names the blockers that persisted;
+2. the round makes [no progress](#no-progress);
 3. the round count reaches `hardCap`;
 4. `hardCap` was [rejected](#the-hard-cap).
 
-An escalation at a limit also sums up the feedback still unresolved.
-
 ### Reading the blocking verdicts
 
-**The record is the verdicts themselves**, read wherever they were ever written: the issue's comments **and** the bound pull request's thread, since a missing pull request or a changed `work.feedback` put earlier ones on the other side. Under `local` they are the `## AI review — round N` sections of the issue file.
+**Read verdicts from both the issue and the bound request**, regardless of current `work.feedback`. Under `local`, read the issue's `## AI review — round N` sections.
 
-- **A verdict is one only where its author passes [author authority](#author-authority).** A comment that only looks like one is context.
-- **It is blocking where it lists at least one finding marked `blocking`**, each with its [blocker id](#the-blocker-id). A verdict of hints alone counts zero, and so does one whose only reason is a [`Decided` block after the push](#a-decided-block-after-the-push).
-- **A duplicate report counts once**: the same reviewed head and the same blocker ids, on two destinations or posted again by a re-run.
-- **Missing history is never an empty set.** A destination, or one page of it, that cannot be read makes the history unreadable.
+- **Count only [authorized](#author-authority) verdicts.**
+- **A blocking verdict has a finding marked `blocking`** with its [blocker id](#the-blocker-id). Hints and [post-push `Decided` blocks](#a-decided-block-after-the-push) alone count zero.
+- **Count identical heads and blocker ids once**, across destinations and retries.
+- **An unreadable destination or page makes the history unreadable.**
 
 ### The blocker id
 
 **Use one stable `<requirement>/<behaviour>` id per blocker.** Both slugs are short kebab-case. For `gate` and `severe`, use the defect for the first slug.
 
-- Read earlier verdicts and recheck blockers on the new head. Omit resolved findings. Reuse the id across rounds and retries for the same violation of the same behaviour, regardless of wording, line or paths.
+- Recheck earlier blockers on the new head. Omit resolved findings. Reuse ids across rounds and retries for the same violation of the same behaviour despite changes in wording, lines or paths.
 - Give separate violations separate ids. A violation in multiple places uses one id and names every location.
 
 ### No progress
 
-Compare this round's blocker ids with those of the **previous blocking verdict**: the newest one naming a head **other** than the one this round reviews (under `branch:<name>` the issue head). A verdict naming this round's head is this round's own report, left by an attempt that stopped before its label move, even where it is the newest on record. The round made no progress when either holds:
+Compare blocker ids with the **previous blocking verdict**, the newest authorized one on a different reviewed head (the issue head under `branch:<name>`). A verdict on this head is this round's own report. The round made no progress if either holds:
 
 - **a blocker of the previous round persists or returns**, even where the total fell;
 - **the total does not drop**.
 
-**Sets are compared only for the same approved scope.** The first blocking verdict sets the baseline and is compared with nothing. Where an authorized `Decided` entry or an authorized edit of the requirements changed the brief since the previous blocking verdict, this one sets a new baseline.
+**Compare only within the same approved scope.** The first blocking verdict sets the baseline. An authorized `Decided` entry or requirements edit that changes the brief starts a new baseline.
+
+**Explain every no-progress escalation in the verdict prose**, including disjoint id sets and overlapping limits. Recheck earlier triggers and expected behaviour on the reviewed SHA. Say what is demonstrably fixed, what still reproduces and which different supported cases fail. Distinguish variants under one id and separate violations with their own ids.
+
+Give the strongest shared assumption as a hypothesis tied to current-head evidence and authorized history. If none is supported, name the evidence gap. Leave unverified outcomes unknown and apply the existing escalation rules for unreadable history and material uncertainty.
+
+Name the smallest decision needed to continue. Say whether the brief suffices, narrowing would resolve ambiguity, or independent obligations merit a split. Apply [What blocks](#what-blocks) to separate supported failures and approved requirements from proposed requirements and advisory hardening. The maintainer owns approval, scope changes, splitting and requeueing.
 
 ### The hard cap
 
@@ -979,7 +983,7 @@ The first row that applies decides:
 | `branch:<name>`, or no bound pull/merge request                                       | the full gate        |
 | no `verifyTiers` (absent or `null`)                                                   | the full gate        |
 | a diff it cannot read, or one that changes no path                                    | the full gate        |
-| a changed path that is the config file itself (`.tituskirch-skills.json`)             | the full gate        |
+| a changed root config path, in any supported format                                   | the full gate        |
 | a tier whose patterns cover **every** changed path — the first such tier in the order | that tier's `verify` |
 | changed paths no single tier covers                                                   | the full gate        |
 
@@ -1128,7 +1132,7 @@ Append the section **and** rewrite the `state` field in the **same** command, by
 **De-dupe on re-review.** Before posting, look for an equivalent comment of a crashed run: the same reviewed head, the same verdict and the same blocker ids. It is this round's own report and counts once.
 
 - **It still records everything this verdict has to say** → post nothing, and complete the label move it called for.
-- **It lacks something** — a `Decided` entry added since, under `branch:<name>` the tip the retry's gate ran on, a findings record an earlier copy did not write → update that comment in place, its record with it, then make the label move. Never a second comment beside it.
+- **It lacks something** — for example a `Decided` entry, the gated tip, the findings record or a required no-progress explanation. Update it in place with its record, then move the label.
 
 ## What the review writes
 

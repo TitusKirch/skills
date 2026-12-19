@@ -132,7 +132,7 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 | [`issue`](skills/work/issue/SKILL.md)                                 | Creates/updates/searches issues across GitHub (gh), GitLab (glab), Linear (MCP) or local files, tracker chosen by config.                                 |
 | [`refine-issue`](skills/work/refine-issue/SKILL.md)                   | Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.                                     |
 | [`refine-issue-queue`](skills/work/refine-issue-queue/SKILL.md)       | Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.                                      |
-| [`report-loop`](skills/work/report-loop/SKILL.md)                     | Summarises the AI work loop over a stated period — rounds, verdicts, escalations, finding kinds, recurring hints, elapsed time — as shareable aggregates. |
+| [`report-loop`](skills/work/report-loop/SKILL.md)                     | Reports AI work-loop issues, rounds, verdicts, escalations, recurring findings, elapsed time, and token usage per accepted issue as shareable aggregates. |
 | [`review-issue`](skills/work/review-issue/SKILL.md)                   | Reviews one issue's pushed work as an independent agent — verdict routes to accepted, changes, escalated, or blocked.                                     |
 | [`review-issue-queue`](skills/work/review-issue-queue/SKILL.md)       | Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to accepted/changes/escalated.                                   |
 | [`solve-problem`](skills/work/solve-problem/SKILL.md)                 | Explore alternatives, execute a plan and verify the whole outcome.                                                                                        |
@@ -163,7 +163,7 @@ Configure the skills themselves, per repo.
 
 | Skill                                                                             | Description                                                                                                                              |
 | :-------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
-| [`configure-tituskirch-skills`](skills/meta/configure-tituskirch-skills/SKILL.md) | Sets up, reconciles, and drift-checks .tituskirch-skills.json, the shared config the other TitusKirch skills read.                       |
+| [`configure-tituskirch-skills`](skills/meta/configure-tituskirch-skills/SKILL.md) | Sets up and checks the shared TitusKirch skills config.                                                                                  |
 | [`report-skill-friction`](skills/meta/report-skill-friction/SKILL.md)             | Turns the friction skills caused in a session into anonymised improvement proposals, routed by each skill's origin.                      |
 | [`validate-skills`](skills/meta/validate-skills/SKILL.md)                         | Validates skills against the Agent Skills spec via skills-ref, separating spec violations, client extensions and house-style deviations. |
 
