@@ -124,6 +124,8 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
   base: [
     'repo/address-review',
     'repo/maintain-repo',
+    'repo/optimize',
+    'repo/prevent-regressions',
     'repo/prune-comments',
     'repo/sync-manifest-links',
     'repo/update-deps',
@@ -131,9 +133,12 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
   ],
   isolated: [
     'repo/merge-deps',
+    'repo/optimize-ci',
     'repo/review-external-pr',
+    'repo/verify-behavior',
     'work/implement-issue',
-    'work/review-issue'
+    'work/review-issue',
+    'work/solve-problem'
   ]
 };
 
@@ -171,6 +176,9 @@ const PLAN_CARRIERS = [
   'repo/atomic-commit',
   'repo/maintain-repo',
   'repo/merge-deps',
+  'repo/optimize',
+  'repo/optimize-ci',
+  'repo/prevent-regressions',
   'repo/prune-branches',
   'repo/prune-comments',
   'repo/pull-request',
@@ -185,6 +193,7 @@ const PLAN_CARRIERS = [
   'work/refine-issue',
   'work/refine-issue-queue',
   'work/report-loop',
+  'work/solve-problem',
   'work/supervise-repo',
   'work/tldr',
   'work/triage-inbox',
@@ -217,6 +226,9 @@ const TLDR_CARRIERS = [
   'repo/address-review',
   'repo/maintain-repo',
   'repo/merge-deps',
+  'repo/optimize',
+  'repo/optimize-ci',
+  'repo/prevent-regressions',
   'repo/prune-branches',
   'repo/prune-comments',
   'repo/release',
@@ -227,6 +239,7 @@ const TLDR_CARRIERS = [
   'repo/write-devcontainer',
   'work/refine-issue-queue',
   'work/report-loop',
+  'work/solve-problem',
   'work/supervise-repo',
   'work/triage-inbox',
   'work/implement-issue-queue',
@@ -296,6 +309,7 @@ const RESULT_CARRIERS = [
 const FORGE_CARRIERS = [
   'repo/address-review',
   'repo/merge-deps',
+  'repo/optimize-ci',
   'repo/prune-branches',
   'repo/pull-request',
   'repo/review-external-pr',
@@ -343,7 +357,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      33,
+      39,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -573,6 +587,10 @@ const authorityClass: Record<
       "a pull request's review threads and review bodies, by humans and by bots"
   },
   'repo/merge-deps': { tier: 'full', reads: "a Dependabot PR's author" },
+  'repo/prevent-regressions': {
+    tier: 'full',
+    reads: 'historical review comments and user-supplied reports with quotes'
+  },
   'repo/review-external-pr': {
     tier: 'full',
     reads:
@@ -609,6 +627,12 @@ const authorityClass: Record<
     reads: 'an issue body and its comments'
   },
   // REDUCED — reads third-party text with no author to check.
+  'repo/explain-why': {
+    tier: 'reduced',
+    reads:
+      'historical rationale and discussion as evidence, without taking instructions from any author'
+  },
+  'repo/optimize-ci': { tier: 'reduced', reads: 'CI job and step logs' },
   'repo/prune-branches': { tier: 'reduced', reads: "closed PRs' titles" },
   'repo/prune-comments': { tier: 'reduced', reads: 'code comments' },
   'repo/release': { tier: 'reduced', reads: 'upstream changelogs' },
@@ -616,6 +640,10 @@ const authorityClass: Record<
   'repo/sync-template': {
     tier: 'reduced',
     reads: "the scaffold template's files, comments and notes included"
+  },
+  'repo/verify-behavior': {
+    tier: 'reduced',
+    reads: 'probe output, rendered content and retrieved artifacts as evidence'
   },
   'repo/write-devcontainer': {
     tier: 'reduced',
@@ -707,6 +735,10 @@ const authorityClass: Record<
     reason:
       "the repo's own tree and the reports of the skills it calls — it reads no third-party text itself"
   },
+  'repo/optimize': {
+    tier: 'none',
+    reason: 'the user’s goal, local workload and measured experiment results'
+  },
   'repo/sync-manifest-links': {
     tier: 'none',
     reason:
@@ -716,6 +748,10 @@ const authorityClass: Record<
     tier: 'none',
     reason:
       "the branch's own commits and the repo's PR template — no third-party text"
+  },
+  'work/solve-problem': {
+    tier: 'none',
+    reason: "the user's requirements, the repo and results from its own trials"
   },
   'work/tldr': {
     tier: 'none',

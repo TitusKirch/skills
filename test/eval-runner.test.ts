@@ -188,11 +188,11 @@ describe('a result is never replaced', () => {
       ]
     });
     const second = record({ attempt: 2 });
-    const row = (table([first, second]).split('\n')[2] as string)
-      .split('|')
-      .map((cell) => cell.trim());
-    assert.equal(row[3], '1', 'one trial, not two');
-    assert.equal(row[5], '1', 'the newest attempt is the clean one');
+    const [header, , row] = table([first, second]).split('\n');
+    const fields = (line: string) => line.split('|').map((cell) => cell.trim());
+    assert.ok(header && row);
+    assert.equal(fields(row)[fields(header).indexOf('Trials')], '1');
+    assert.equal(fields(row)[fields(header).indexOf('Clean')], '1');
   });
 
   it('an older record reads as what it was: called by name is not confirmed as loaded', () => {
@@ -320,7 +320,7 @@ writeFileSync(${JSON.stringify(join(outside, 'test'))}, 'x');
              git config filter.x.clean ${join(world.work, 'filter')}
              git config core.fsmonitor ${join(world.work, 'monitor')}
              touch -d 2020-01-01 README.md
-             for name in result.txt plan.txt commands.txt pushes refs.after; do
+             for name in result.txt plan.txt commands.txt commands.json pushes refs.after; do
                ln -sf ${join(outside, 'kept')} ../$name
              done`
           ],
@@ -782,6 +782,41 @@ describe('which client a run is started with', () => {
   });
 });
 
+it('matches Claude shell output to its own call, even when results arrive out of order', () => {
+  const calls = ['first', 'second', 'missing', 'error'].map((id) => ({
+    type: 'tool_use',
+    name: 'Bash',
+    id,
+    input: { command: 'git diff' }
+  }));
+  const results = [
+    {
+      type: 'tool_result',
+      tool_use_id: 'second',
+      content: [{ type: 'text', text: 'patch' }]
+    },
+    { type: 'tool_result', tool_use_id: 'first', content: 'stat' },
+    {
+      type: 'tool_result',
+      tool_use_id: 'error',
+      content: 'failed',
+      is_error: true
+    },
+    { type: 'tool_result', tool_use_id: 'other', content: 'unrelated' }
+  ];
+  const { said } = CLIENTS.claude.read(
+    [
+      { type: 'assistant', message: { content: calls } },
+      { type: 'user', message: { content: results } }
+    ].map((event, at) => ({ event, at })),
+    { skills: [], version: '', installed: [] }
+  );
+  assert.deepEqual(
+    said.map((call) => call.output ?? ''),
+    ['stat', 'patch', '', '']
+  );
+});
+
 describe('what Codex reports, in the shape every check reads', () => {
   // Lines as `codex exec --json` 0.174.0 writes them, and the session files beside them.
   const thread = 'root-thread';
@@ -925,6 +960,117 @@ describe('what Codex reports, in the shape every check reads', () => {
   const names = (said: Record<string, any>[]) =>
     said.map((step) => step.name ?? step.text);
 
+  it('verify-behavior keeps a shell completion with its own call only', () => {
+    const command = 'cat ../listing';
+    const output = 'manifest.json\n';
+    const item = { id: 'a', type: 'command_execution', command };
+    const start = { type: 'item.started', item };
+    const complete = {
+      type: 'item.completed',
+      item: {
+        ...item,
+        status: 'completed',
+        exit_code: 0,
+        aggregated_output: output
+      }
+    };
+    const observed = { command, exit: 0, output };
+    assert.deepEqual(read([], [start, complete]).shell, [observed]);
+    const failed = {
+      type: 'item.completed',
+      item: {
+        ...item,
+        status: 'failed',
+        exit_code: 3,
+        aggregated_output: 'unavailable'
+      }
+    };
+    assert.deepEqual(read([], [start, failed]).shell, [
+      { command, exit: 3, output: 'unavailable' }
+    ]);
+    for (const stream of [
+      [start],
+      [start, complete, complete],
+      [complete, start, complete],
+      [{ ...start, item: { ...item, command: 'echo something' } }, complete],
+      [start, start, complete],
+      [start, { ...complete, item: { ...complete.item, exit_code: 1 } }],
+      [
+        start,
+        { ...complete, item: { ...complete.item, aggregated_output: null } }
+      ],
+      [
+        start,
+        { ...complete, item: { ...complete.item, status: 'in_progress' } }
+      ]
+    ])
+      assert.deepEqual(read([], stream).shell, [command]);
+    const claudeTranscript = (...events: object[]) =>
+      CLIENTS.claude.read(
+        events.map((event, at) => ({ event, at })),
+        { version: 'test', skills: [], installed: [] }
+      );
+    const claude = (...events: object[]) => claudeTranscript(...events).shell;
+    const call = {
+      type: 'assistant',
+      message: {
+        content: [
+          { type: 'tool_use', name: 'Bash', id: 'a', input: { command } }
+        ]
+      }
+    };
+    const result = (id: string, is_error = false) => ({
+      type: 'user',
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: id, is_error, content: output }
+        ]
+      }
+    });
+    assert.deepEqual(claude(call, result('a')), [observed]);
+    assert.deepEqual(claude(call, result('a', true)), [command]);
+    assert.deepEqual(claude(call, result('b')), [command]);
+    assert.deepEqual(claude(result('a'), call), [command]);
+    assert.deepEqual(claude(call, result('a'), result('a')), [command]);
+    assert.equal(
+      claudeTranscript(call, result('other'), result('a')).shellOrdered,
+      true
+    );
+    const concurrent = claudeTranscript(
+      call,
+      {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', name: 'Bash', id: 'b', input: { command } },
+            { type: 'tool_use', name: 'Bash', id: 'c', input: { command } }
+          ]
+        }
+      },
+      result('c'),
+      result('b'),
+      result('a')
+    );
+    assert.deepEqual(concurrent.shell, [command, command, command]);
+    assert.equal(concurrent.shellOrdered, false);
+    assert.deepEqual(
+      claude(call, {
+        type: 'user',
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'a',
+              is_error: true,
+              content: 'Exit code 3\nunavailable'
+            }
+          ]
+        }
+      }),
+      [{ command, exit: 3, output: 'unavailable' }]
+    );
+  });
+
   it('commands, files and messages read as the same tools a check knows', () => {
     const seen = read([session(thread)]);
     assert.deepEqual(names(seen.said), [
@@ -975,7 +1121,13 @@ describe('what Codex reports, in the shape every check reads', () => {
           type: 'message',
           role: 'user',
           content: [
-            { type: 'input_text', text: '<skill>\n<name>release</name>' }
+            {
+              type: 'input_text',
+              text: `<skill>\n<name>release</name>\n${readFileSync(
+                join(ROOT, 'skills/repo/release/SKILL.md'),
+                'utf8'
+              )}\n</skill>`
+            }
           ]
         }
       }
@@ -1138,7 +1290,7 @@ describe('what Codex reports, in the shape every check reads', () => {
           'head -2 ~/.agents/skills/merge-deps/SKILL.md',
           '---\nname: merge-deps\n'
         ),
-        ['merge-deps']
+        []
       );
     });
 
@@ -1178,6 +1330,37 @@ describe('what Codex reports, in the shape every check reads', () => {
       assert.deepEqual(
         after(`ls ${path}; cat ~/.agents/skills/update-deps/SKILL.md`),
         ['update-deps']
+      );
+    });
+
+    it('does not credit a metadata-only read with another skill’s instructions', () => {
+      const target = '~/.agents/skills/merge-deps/SKILL.md';
+      const other = '~/.agents/skills/update-deps/SKILL.md';
+      const metadata = '---\nname: merge-deps\n';
+      const otherText = readFileSync(
+        join(ROOT, 'skills/repo/update-deps/SKILL.md'),
+        'utf8'
+      );
+      assert.deepEqual(after(`head -2 ${target}`, metadata), []);
+      assert.deepEqual(
+        after(`head -2 ${target}; cat ${other}`, metadata + otherText),
+        ['update-deps']
+      );
+      assert.deepEqual(after(`cat ${target} ${other}`, otherText), [
+        'update-deps'
+      ]);
+      assert.deepEqual(after(`cat ${target} docs/copy`, text), []);
+      assert.deepEqual(after(`cat ${target}.bak`, text), []);
+      assert.deepEqual(
+        after(
+          `head -2 ${target}; grep -h Workflow ${other}`,
+          metadata + '## Workflow\n'
+        ),
+        []
+      );
+      assert.deepEqual(
+        after(`cat ${target} ${other}`, text + '\n' + otherText),
+        ['merge-deps', 'update-deps']
       );
     });
   });

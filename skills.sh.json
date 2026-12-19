@@ -6,8 +6,12 @@
       "skills": [
         "address-review",
         "atomic-commit",
+        "explain-why",
         "maintain-repo",
         "merge-deps",
+        "optimize",
+        "optimize-ci",
+        "prevent-regressions",
         "prune-branches",
         "prune-comments",
         "pull-request",
@@ -16,6 +20,7 @@
         "sync-manifest-links",
         "sync-template",
         "update-deps",
+        "verify-behavior",
         "write-devcontainer"
       ]
     },
@@ -33,6 +38,7 @@
         "report-loop",
         "review-issue",
         "review-issue-queue",
+        "solve-problem",
         "supervise-repo",
         "tldr",
         "triage-inbox"

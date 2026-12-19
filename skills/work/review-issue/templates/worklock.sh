@@ -407,9 +407,19 @@ acquire)
   implement) rm -f "$common/implement.lock" 2>/dev/null ;;
   review) rm -f "$common/tituskirch-work-review-queue.lock" 2>/dev/null ;;
   esac
+  mkdir_version=$(LC_ALL=C mkdir --version 2>/dev/null)
+  make_lock() {
+    case $mkdir_version in
+    'mkdir (uutils coreutils)'*)
+      # uutils can return success on a racing mkdir, but -v only reports creation.
+      created=$(mkdir -v "$lock") && [ -n "$created" ]
+      ;;
+    *) mkdir "$lock" ;;
+    esac
+  }
   # A failed mkdir is contention only while the lock is there. Where it is not, the second try
   # tells a lock released in between from a directory this run cannot write.
-  if mkdir "$lock" 2>/dev/null || { [ ! -d "$lock" ] && why=$(mkdir "$lock" 2>&1); }; then
+  if make_lock 2>/dev/null || { [ ! -d "$lock" ] && why=$(make_lock 2>&1); }; then
     terminal_record=$(record_terminal)
     stamp || exit 2
     echo acquired

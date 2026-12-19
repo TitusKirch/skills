@@ -196,6 +196,39 @@ describe('one run holds a lock, and only that run gives it back', () => {
     }
   });
 
+  it('a silent uutils mkdir success leaves the lock with the run that created it', () => {
+    repo((dir) => {
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'mkdir'),
+        `#!/bin/sh
+case "$1" in
+--version) echo 'mkdir (uutils coreutils) 0.10.0'; exit 0 ;;
+-v) shift ;;
+esac
+PATH=\${PATH#*:}
+case "$1" in
+*/implement.lock)
+  # The other run creates the lock after this mkdir's existence check.
+  sh "$WORKLOCK_TEST_SCRIPT" acquire implement run-a >/dev/null || exit 1
+  # uutils returns success without printing a creation message.
+  exit 0
+  ;;
+esac
+exec mkdir "$@"
+`,
+        { mode: 0o755 }
+      );
+      const other = lock(dir, ['acquire', 'implement', 'run-b'], {
+        PATH: `${bin}:${process.env.PATH}`,
+        WORKLOCK_TEST_SCRIPT: SCRIPT
+      });
+      assert.deepEqual([other.status, other.verdict], [10, 'held']);
+      assert.match(other.out, /\nrun=run-a\n/);
+    });
+  });
+
   it('a heartbeat on the tree lock can name the issue the drain is on', () => {
     repo((dir) => {
       lock(dir, ['acquire', 'tree', 'run-a']);
@@ -457,7 +490,7 @@ describe('a lock it cannot write is an error, never a holder or a release', () =
       writeFileSync(
         join(bin, 'mkdir'),
         `#!/bin/sh
-case "$1" in
+case "$*" in
 */implement.lock) [ -e "${bin}/raced" ] || { : > "${bin}/raced"; exit 1; } ;;
 esac
 PATH=\${PATH#*:} exec mkdir "$@"
@@ -915,6 +948,65 @@ describe('a drain reaps the lock of a worker it saw end', () => {
         lock(dir, ['heartbeat', 'implement:42', 'direct-run']).verdict,
         'refreshed'
       );
+    });
+  });
+
+  it('replays a witnessed exit after the successor records its claim in a linked worktree', () => {
+    repo((dir) => {
+      const name = 'implement:42';
+      const successor = join(dir, 'successor');
+      execFileSync('git', ['worktree', 'add', '-q', '--detach', successor], {
+        cwd: dir,
+        stdio: 'pipe'
+      });
+
+      assert.equal(
+        lock(dir, ['acquire', name, 'worker-a']).verdict,
+        'acquired'
+      );
+      assert.equal(
+        lock(dir, ['heartbeat', name, 'worker-a', '42', '701:702']).verdict,
+        'refreshed'
+      );
+      const path = lockDir(dir, 'implement', '42.lock');
+      const owner = join(path, 'owner');
+      writeFileSync(
+        owner,
+        readFileSync(owner, 'utf8').replace(/^refreshed=\d+$/m, 'refreshed=1')
+      );
+      assert.equal(lock(dir, ['judge', name]).status, 11);
+      rmSync(path, { recursive: true }); // The human clearance in the model trace.
+      assert.equal(
+        lock(dir, ['acquire', name, 'ordinary-drain']).verdict,
+        'acquired'
+      );
+      assert.equal(
+        lock(dir, ['release', name, 'ordinary-drain']).verdict,
+        'released'
+      );
+
+      assert.equal(
+        lock(successor, ['acquire', name, 'worker-b']).verdict,
+        'acquired'
+      );
+      assert.equal(
+        lock(successor, ['heartbeat', name, 'worker-b', '42', '801:802'])
+          .verdict,
+        'refreshed'
+      );
+      const reap = lock(dir, ['reap', name, 'worker-a']);
+      assert.deepEqual([reap.status, reap.verdict], [12, 'foreign']);
+      assert.equal(lock(dir, ['heartbeat', name, 'worker-a']).status, 12);
+      assert.equal(lock(dir, ['release', name, 'worker-a']).status, 12);
+      assert.equal(
+        lock(successor, ['heartbeat', name, 'worker-b']).verdict,
+        'refreshed'
+      );
+
+      const current = lock(dir, ['judge', name]);
+      assert.equal(current.status, 10);
+      assert.match(current.out, /^run=worker-b$/m);
+      assert.match(current.out, /^claim=801:802$/m);
     });
   });
 

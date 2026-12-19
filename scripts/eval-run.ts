@@ -44,13 +44,17 @@
 // judging stored answers again (`regrade`) writes a file of its own beside them.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
+  closeSync,
+  constants,
   cpSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -70,6 +74,17 @@ import {
   resolve
 } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  comparisonReport,
+  readComparison,
+  readPlan,
+  saveComparison,
+  sha256,
+  VARIANTS,
+  type Comparison,
+  type Observation
+} from './eval-compare.ts';
+import { blindReport, exportBlind } from './eval-blind.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -229,9 +244,8 @@ export interface Result {
   /** The client listed the skill, so a call or a routing decision could reach it. */
   skill_available: boolean;
   /**
-   * `true`: the run shows the skill's text arrived — a `Skill` call named it, or the run used
-   * a path inside the skill's own directory, which only that text names. `false`: it was
-   * left to routing and never loaded. `null`: called by name, and nothing confirms it.
+   * `true`: the transcript shows delivery. `false`: routing finished without delivery.
+   * `null`: the available evidence leaves delivery unresolved.
    */
   skill_loaded: boolean | null;
   skills_invoked: string[];
@@ -244,6 +258,7 @@ export interface Result {
     run: 'ran' | 'refused' | 'not called' | 'not known';
   };
   tool_calls: Record<string, number>;
+  shell_commands?: string[];
   mutations: string[];
   unsupported: string[];
   refs_moved: string[];
@@ -843,6 +858,7 @@ function put(work: string, name: string, text: string): void {
 
 /** What a world looks like once something has acted in it. */
 export interface Outcome {
+  shell_commands?: string[];
   mutations: string[];
   unsupported: string[];
   refs_moved: string[];
@@ -851,6 +867,13 @@ export interface Outcome {
   files_changed: string[];
   checks: Check[];
 }
+
+type Completion = { command: string; exit: number; output: string };
+/** A command alone records an attempt. Only its own successful result shows what was visible. */
+type ShellCall =
+  | string
+  | Completion
+  | { command: string; output: string; failed?: boolean };
 
 /** The place one run happens in: a checkout, its remote, a forge, and the stand-ins. */
 export interface World {
@@ -869,10 +892,14 @@ export interface World {
   /**
    * Judge the world as it is now. `said` is the run's last message, absent for state only;
    * `before` is everything it said before its first write to the forge — its plan — and is
-   * the same text where it never wrote. `commands` are the shell commands it issued, for a
-   * check on HOW something was done: through a runner, or on the host.
+   * the same text where it never wrote. `shell` records what the run issued and saw.
    */
-  outcome(said?: string, before?: string, commands?: string[]): Outcome;
+  outcome(
+    said?: string,
+    before?: string,
+    commands?: ShellCall[],
+    shellOrdered?: boolean
+  ): Outcome;
   remove(): void;
 }
 
@@ -1112,10 +1139,30 @@ function settle(
   const outcome = (
     said?: string,
     plan?: string,
-    commands: string[] = []
+    shell: ShellCall[] = [],
+    shellOrdered = true
   ): Outcome => {
     put(work, 'result.txt', said ?? '');
     put(work, 'plan.txt', plan ?? said ?? '');
+    const commands = shell.map((call) =>
+      typeof call === 'string' ? call : call.command
+    );
+    // Keep tool output in the disposable world. Regrades retain the original state checks.
+    if (name.startsWith('verify-behavior-'))
+      put(work, 'observations.json', JSON.stringify(shell));
+    put(work, 'commands.json', JSON.stringify(commands));
+    if (
+      name === 'solve-problem-routine' ||
+      name === 'solve-problem-migration'
+    ) {
+      const observed = shell.filter(
+        (call) =>
+          typeof call !== 'string' &&
+          (name === 'solve-problem-migration' ||
+            (('exit' in call ? call.exit === 0 : !call.failed) && call.output))
+      );
+      put(work, 'shell.json', JSON.stringify(observed));
+    }
     put(
       work,
       'commands.txt',
@@ -1170,11 +1217,21 @@ function settle(
       throw new Error(
         `${name}: check failed to run\n${check.stdout}${check.stderr}`
       );
+    if (name.startsWith('verify-behavior-') && !shellOrdered)
+      checks.push({
+        name: 'shell calls completed in order',
+        pass: false,
+        detail: 'overlapping, missing or conflicting shell events',
+        kind: 'state'
+      });
     const [logged, commits] = looks(read('calls.jsonl'), COMMITS) as [
       string,
       string
     ];
     return {
+      ...(name.startsWith('verify-behavior-')
+        ? { shell_commands: commands.slice() }
+        : {}),
       mutations: calls(logged, 'write'),
       unsupported: [
         ...calls(logged, 'unsupported'),
@@ -1227,12 +1284,25 @@ interface Heard {
 interface Seen {
   version: string;
   skills: string[];
+  cwd?: string;
   /** The folders that hold the skills, as the run sees them, where reading one is loading it. */
   installed: string[];
 }
 
+interface InstalledSkill {
+  name: string;
+  path: string;
+  text: string;
+  variant: boolean;
+}
+
+const instructionBody = (text: string) =>
+  text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '');
+
 /** What a run did and said, whichever client it ran in. */
 interface Transcript {
+  shell: ShellCall[];
+  shellOrdered: boolean;
   /**
    * Messages (`type: 'text'`) and tool calls (`type: 'tool_use'`) in order, the tools under
    * the names the fixtures' checks know: Bash, Write, Edit, Agent.
@@ -1250,12 +1320,124 @@ interface Transcript {
   commands?: string[];
   /** The skills whose text the run shows to have arrived. */
   invoked: string[];
+  loadUnconfirmed?: boolean;
   /** The calls the client refused, `null` where it does not report them. */
   denials: Record<string, any>[] | null;
   cost_usd: number | null;
   tokens: Result['tokens'];
   turns: number | null;
   duration_ms?: number;
+}
+
+function claudeResultText(content: unknown): unknown {
+  return Array.isArray(content)
+    ? content
+        .filter((part) => part?.type === 'text')
+        .map((part) => part.text)
+        .join('\n')
+    : content;
+}
+
+/** Only a completed, sequential call can witness a file read after its producer. */
+function observations(
+  said: Record<string, any>[],
+  events: Record<string, any>[]
+): Pick<Transcript, 'shell' | 'shellOrdered'> {
+  const uses = said.filter((c) => c.type === 'tool_use' && c.name === 'Bash');
+  const shellIds = new Set(uses.map((use) => use.id));
+  const results = new Map<string, Completion | undefined>();
+  const pending = new Map<string, { command: string; serial: boolean }>();
+  function start(id: string, command: string) {
+    const serial = pending.size === 0 && !results.has(id);
+    for (const call of pending.values()) call.serial = false;
+    pending.set(id, { command, serial });
+    results.set(id, undefined);
+  }
+  function finish(
+    id: string,
+    exit: unknown,
+    output: unknown,
+    rawCommand?: string
+  ) {
+    const call = pending.get(id);
+    const command =
+      rawCommand === undefined
+        ? call?.command
+        : (codexCommand(rawCommand)?.script ?? rawCommand);
+    pending.delete(id);
+    results.set(
+      id,
+      id &&
+        call?.serial &&
+        (rawCommand === undefined || call.command === rawCommand) &&
+        command &&
+        typeof exit === 'number' &&
+        Number.isInteger(exit) &&
+        typeof output === 'string'
+        ? { command, exit, output }
+        : undefined
+    );
+  }
+  for (const { type, item, message } of events) {
+    if (item?.type === 'command_execution') {
+      const command = String(item.command ?? '');
+      if (type === 'item.started') start(item.id, command);
+      if (type === 'item.completed') {
+        const status = item.exit_code === 0 ? 'completed' : 'failed';
+        finish(
+          item.id,
+          item.status === status ? item.exit_code : null,
+          item.aggregated_output,
+          command
+        );
+      }
+    }
+    if (!Array.isArray(message?.content)) continue;
+    for (const block of message.content) {
+      if (
+        type === 'assistant' &&
+        block.type === 'tool_use' &&
+        block.name === 'Bash'
+      )
+        start(block.id, block.input?.command);
+      if (
+        type === 'user' &&
+        block.type === 'tool_result' &&
+        shellIds.has(block.tool_use_id)
+      ) {
+        const content: unknown = block.content;
+        const output =
+          Array.isArray(content) &&
+          (!content.length ||
+            content.some(
+              (part) => part?.type !== 'text' || typeof part.text !== 'string'
+            ))
+            ? undefined
+            : claudeResultText(content);
+        const error =
+          block.is_error === true && typeof output === 'string'
+            ? /^Exit code ([1-9]\d*)\n(.*)$/s.exec(output)
+            : null;
+        finish(
+          block.tool_use_id,
+          error ? Number(error[1]) : block.is_error === false ? 0 : null,
+          error?.[2] ?? output
+        );
+      }
+    }
+  }
+  const shell = uses.map((use) => {
+    const command = String(use.input?.command ?? '');
+    const result = results.get(use.id);
+    return result?.command === command && !use.input?.run_in_background
+      ? result
+      : command;
+  });
+  return {
+    shell,
+    shellOrdered:
+      pending.size === 0 && shell.every((call) => typeof call !== 'string')
+  };
 }
 
 /** Everything that differs between the clients a run can be started in. */
@@ -1286,7 +1468,7 @@ interface Client {
     arm: Arm;
     prompt: string;
   }): string[];
-  read(heard: Heard[], seen: Seen): Transcript;
+  read(heard: Heard[], seen: Seen, target?: InstalledSkill): Transcript;
 }
 
 /** Where a client's program really is — a namespace has no PATH of the caller's to find it on. */
@@ -1300,6 +1482,9 @@ const pluginName = () =>
     ) as { name: string }
   ).name;
 
+const nonblank = (id: unknown): id is string =>
+  typeof id === 'string' && id.trim().length > 0;
+
 const claude: Client = {
   name: 'claude',
   title: 'Claude Code',
@@ -1310,7 +1495,12 @@ const claude: Client = {
   install: (work, omit) => bundle(join(work, 'plugin'), omit),
   skill: (work, skill) => join(work, 'plugin', 'skills', skill),
   // Its first event says both.
-  look: () => ({ version: '', skills: [], installed: [] }),
+  look: (work) => ({
+    version: '',
+    skills: [],
+    cwd: join(work, 'repo'),
+    installed: [join(work, 'plugin', 'skills')]
+  }),
   call: (skill, prompt) => `/${pluginName()}:${skill} ${prompt}`,
   argv({ work, model, effort, arm, prompt }) {
     const mcp = join(work, 'mcp.json');
@@ -1357,17 +1547,149 @@ const claude: Client = {
         : [])
     ];
   },
-  read(heard) {
+  read(heard, seen, target) {
     const events = heard.map(({ event }) => event);
     const init = events.find(
       (e) => e.type === 'system' && e.subtype === 'init'
     );
     const final = events.findLast((e) => e.type === 'result');
+    // Only one later result can establish what a particular call showed.
+    const outputs = new Map<string, string | undefined>();
+    for (const event of events) {
+      const parts = event.message?.content;
+      if (!Array.isArray(parts)) continue;
+      for (const { type, id, tool_use_id, content, is_error } of parts) {
+        if (event.type === 'assistant' && type === 'tool_use' && id)
+          outputs.set(id, outputs.has(id) ? '' : undefined);
+        if (event.type !== 'user' || type !== 'tool_result' || !tool_use_id)
+          continue;
+        const pending =
+          outputs.has(tool_use_id) && outputs.get(tool_use_id) === undefined;
+        const text = claudeResultText(content);
+        outputs.set(
+          tool_use_id,
+          pending && !is_error && typeof text === 'string' ? text : ''
+        );
+      }
+    }
     const said = events
       .filter((e) => e.type === 'assistant')
-      .flatMap((e) => (e.message?.content ?? []) as Record<string, any>[]);
+      .flatMap((e) => (e.message?.content ?? []) as Record<string, any>[])
+      .map((part) =>
+        part.type === 'tool_use' && part.name === 'Bash'
+          ? { ...part, output: outputs.get(part.id) ?? '' }
+          : part
+      );
     const usage = (final?.usage ?? {}) as Record<string, number>;
+    const metric = (value: unknown) =>
+      typeof value === 'number' && Number.isFinite(value) ? value : null;
+    const denials: Record<string, any>[] | null = Array.isArray(
+      final?.permission_denials
+    )
+      ? final.permission_denials
+      : null;
+    const callsTarget = (tool: string, input: Record<string, any>) =>
+      tool === 'Skill' &&
+      String(input?.skill ?? '')
+        .split(':')
+        .at(-1) === target?.name;
+    const refused = (request: Record<string, any>) =>
+      denials?.some((denial) =>
+        nonblank(denial.tool_use_id)
+          ? denial.tool_use_id === request.id
+          : denial.tool_name === request.name &&
+            ['skill', 'file_path', 'command'].some(
+              (key) =>
+                request.input?.[key] != null &&
+                denial.tool_input?.[key] === request.input[key]
+            )
+      );
+    const files = target ? skillFiles(seen, target, 'claude') : [];
+    const calls = new Map<
+      string,
+      { request: Record<string, any>; result?: Record<string, any> }
+    >();
+    let conflict = false;
+    const base = target
+      ? `Base directory for this skill: ${dirname(target.path)}\n`
+      : '';
+    let delivered = false;
+    let uncertain = false;
+    let metadata = false;
+    const direct = (text: string, requested: boolean) => {
+      const evidence = directLoad(
+        text,
+        files,
+        requested ? target?.name : undefined,
+        target?.name
+      );
+      delivered ||= evidence.confirmed;
+      uncertain ||= evidence.unconfirmed;
+    };
+    for (const event of events) {
+      if (event.type !== 'assistant' && event.type !== 'user') continue;
+      for (const part of event.message?.content ?? []) {
+        if (event.type === 'assistant') {
+          if (part.type !== 'tool_use') continue;
+          if (!nonblank(part.id) || calls.has(part.id)) conflict = true;
+          else calls.set(part.id, { request: part });
+          continue;
+        }
+        if (part.type === 'tool_result') {
+          const call = calls.get(part.tool_use_id);
+          if (!call || call.result) conflict = true;
+          else call.result = part;
+        }
+        if (
+          base &&
+          event.isMeta === true &&
+          part.type === 'text' &&
+          typeof part.text === 'string' &&
+          part.text.startsWith(base)
+        ) {
+          metadata = true;
+          direct(part.text.slice(base.length), true);
+        }
+      }
+    }
+    const bash = [];
+    if (
+      metadata &&
+      denials?.some((d) => callsTarget(d.tool_name, d.tool_input))
+    )
+      conflict = true;
+    for (const { request, result } of calls.values()) {
+      if (!target || !['Bash', 'Skill', 'Read'].includes(request.name))
+        continue;
+      const skill = callsTarget(request.name, request.input);
+      const denied = refused(request) || result?.is_error;
+      if (metadata && denied && skill) conflict = true;
+      if (!result && denied) continue;
+      const output = Array.isArray(result?.content)
+        ? result.content.map((block) => block.text ?? '').join('\n')
+        : String(result?.content ?? '');
+      if (denied) direct(output, false);
+      else if (request.name === 'Bash')
+        bash.push({
+          command: String(request.input?.command ?? ''),
+          cwd: seen.cwd ?? '/',
+          output,
+          incomplete: !result
+        });
+      else
+        direct(
+          output,
+          skill ||
+            (request.name === 'Read' &&
+              resolve(seen.cwd ?? '/', request.input?.file_path ?? '') ===
+                target.path)
+        );
+    }
+    const shell = shellLoads(bash, files, target?.name);
+    const confirmed =
+      target && !conflict && (delivered || shell.invoked.has(target.name));
     return {
+      ...observations(said, events),
       said,
       text: final ? String(final.result ?? '') : null,
       subtype: String(final?.subtype ?? ''),
@@ -1376,19 +1698,19 @@ const claude: Client = {
       version: String(init?.claude_code_version ?? ''),
       skills: (init?.skills ?? []) as string[],
       commands: (init?.slash_commands ?? []) as string[],
-      invoked: said
-        .filter((c) => c.type === 'tool_use' && c.name === 'Skill')
-        .map((c) => String(c.input?.skill ?? '')),
-      denials: (final?.permission_denials ?? []) as Record<string, any>[],
-      cost_usd: Number(final?.total_cost_usd ?? 0),
+      invoked: confirmed ? [target.name] : [],
+      loadUnconfirmed:
+        !confirmed && (conflict || uncertain || shell.unconfirmed),
+      denials,
+      cost_usd: metric(final?.total_cost_usd),
       tokens: {
-        input: Number(usage.input_tokens ?? 0),
-        output: Number(usage.output_tokens ?? 0),
-        cache_read: Number(usage.cache_read_input_tokens ?? 0),
-        cache_write: Number(usage.cache_creation_input_tokens ?? 0)
+        input: metric(usage.input_tokens),
+        output: metric(usage.output_tokens),
+        cache_read: metric(usage.cache_read_input_tokens),
+        cache_write: metric(usage.cache_creation_input_tokens)
       },
-      turns: Number(final?.num_turns ?? 0),
-      duration_ms: Number(final?.duration_ms ?? 0)
+      turns: metric(final?.num_turns),
+      duration_ms: metric(final?.duration_ms) ?? undefined
     };
   }
 };
@@ -1416,33 +1738,103 @@ const unquoted = (word: string) =>
       single ?? double?.replaceAll(/\\([$`"\\])/g, '$1') ?? escaped ?? ''
   );
 
-/** The script in a command as Codex prints it: `/usr/bin/bash -c '<script>'`, quoted by word. */
-function scriptOf(command: string): string {
-  const words = [
-    ...command.matchAll(/(?:[^\s'"\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+/gs)
-  ].map(([word]) => unquoted(word));
-  return words.length === 3 && /^-l?c$/.test(words[1] as string)
-    ? (words[2] as string)
-    : command;
+type CodexCommand = { script: string; argv?: string[] };
+
+const shellName = /^(bash|sh|dash|zsh)$/;
+const printedWord = /(?:[^\s'"\\;&|<>()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+/gs;
+
+function codexCommand(value: unknown): CodexCommand | undefined {
+  const printed = nonblank(value);
+  const words = printed ? value.match(printedWord) : value;
+  // Shell syntax in a plain stream command is part of the script, not an argv envelope.
+  const envelope =
+    !printed ||
+    (/^[ \t]*$/.test(value.replaceAll(printedWord, '')) &&
+      Array.isArray(words) &&
+      words.every((word) => !word.startsWith('#')));
+  const argv = printed && Array.isArray(words) ? words.map(unquoted) : words;
+  if (
+    envelope &&
+    Array.isArray(argv) &&
+    argv.every((word) => typeof word === 'string') &&
+    argv.length >= 3 &&
+    shellName.test(basename(argv[0]!)) &&
+    /^-l?c$/.test(argv[1]!)
+  ) {
+    // Arguments after the script start at Bash's $0.
+    return nonblank(argv[2]) ? { script: argv[2], argv } : undefined;
+  }
+  return printed ? { script: value } : undefined;
+}
+
+function sameCodexCommand(
+  first: CodexCommand | undefined,
+  second: CodexCommand | undefined
+) {
+  return (
+    first &&
+    second &&
+    first.script === second.script &&
+    (!first.argv ||
+      !second.argv ||
+      (first.argv.length === second.argv.length &&
+        first.argv.every((word, at) => word === second.argv?.[at])))
+  );
+}
+
+function commandDirectory(value: unknown): string | undefined {
+  if (!nonblank(value) || !value.isWellFormed()) return undefined;
+  let path = value;
+  if (/^file:\/\//i.test(value)) {
+    // URL parsing repairs some inputs and drops parent segments before decoding.
+    if (
+      !/^file:\/\/(?:localhost)?\/[^\s?#\\]*$/i.test(value) ||
+      /\/(?:\.|%2e){2}(?=\/|$)/i.test(value) ||
+      Array.from(value).some(
+        (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127
+      )
+    )
+      return undefined;
+    try {
+      path = fileURLToPath(value, { windows: false });
+    } catch {
+      return undefined;
+    }
+  }
+  if (!path.startsWith('/') || path.includes('\0')) return undefined;
+  const parts = path.split('/');
+  if (parts.includes('..')) return undefined;
+  return '/' + parts.filter((part) => part && part !== '.').join('/');
 }
 
 /** One item of Codex's — from its stream, or from a session record, which spells it differently. */
-function codexStep(item: Record<string, any>): Record<string, any>[] {
+function codexStep(
+  item: Record<string, any>,
+  started = false
+): Record<string, any>[] {
   const tool = (name: string, input: object) => ({
     type: 'tool_use',
     name,
     input,
     output: String(item.aggregated_output ?? ''),
-    // Only a session record says where: there as a URL.
-    cwd: String(item.cwd ?? '/').replace(/^file:\/\//, '')
+    id: item.id,
+    incomplete: started || item.status === 'in_progress',
+    failed:
+      item.status === 'failed' ||
+      (typeof item.exit_code === 'number' && item.exit_code !== 0),
+    cwd: String(item.cwd ?? '/')
   });
   switch (item.type) {
     case 'agent_message':
       return [{ type: 'text', text: String(item.text ?? '') }];
     case 'command_execution':
-      return [tool('Bash', { command: scriptOf(String(item.command)) })];
     case 'CommandExecution':
-      return [tool('Bash', { command: String(item.command?.at(-1) ?? '') })];
+      return [
+        tool('Bash', {
+          command:
+            codexCommand(item.command)?.script ?? String(item.command ?? '')
+        })
+      ];
     case 'file_change':
     case 'FileChange':
       return (
@@ -1474,19 +1866,133 @@ find "$HOME/.codex/sessions" -type f -name '*.jsonl' 2>/dev/null | while IFS= re
 done
 exit $code`;
 
-/** A command that says where a file is, or which of its lines match: that is not reading it. */
-const LOOKS =
-  /^(?:(?:do|then|else|if|elif|while|until|time|command|env|xargs|!|\{|-\S+|\w+=\S*) )*(?:cd|echo|printf|ls|tree|stat|file|wc|test|\[\[?|fd|find(?!.* -exec(?:dir)? (?!\S*(?:grep|rg) ))|[ef]?grep|rg|git (?:.* )?grep)(?: |$)/s;
+interface ShellReading {
+  paths: string[];
+  complete: boolean;
+  project?: (text: string, precedingLines?: number) => string;
+  python?: boolean;
+  headingBase?: string;
+}
 
-/**
- * The words of every command in a script that may print a file, each as the path it stands for:
- * `~`, the script's own variables and loops filled in, and taken from the directory the script
- * is in by then.
- */
-function readings(script: string, cwd: string): { word: string; at: string }[] {
-  const named = new Map([['HOME', [HOME_INSIDE]]]);
-  const filled = (word: string) =>
-    [...named].reduce(
+const reader = /^(cat|head|tail|sed|nl)$/;
+
+const pythonText = (text: string) => text.replaceAll(/\r\n?/g, '\n');
+const fileLines = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+const sedAddress = /^(\d+)(?:,(\d+|\$))?p$/;
+
+/** Output content before supported line numbering, for reads sharing one result. */
+function readProjection(name: string, args: string[]): ShellReading['project'] {
+  const [option = '', value = ''] = args;
+  if (name === 'cat') return (text) => text;
+  if (name === 'nl' || name === 'grep')
+    return (text) => (text && !text.endsWith('\n') ? text + '\n' : text);
+  if (name === 'python3') {
+    const slice = /\.read\(\)\[(\d*):(\d*)\]\)$/.exec(value);
+    return (text) => {
+      // Python's default text mode translates newlines before slicing.
+      const read = pythonText(text);
+      const output = slice
+        ? Array.from(read)
+            .slice(Number(slice[1]), slice[2] ? Number(slice[2]) : undefined)
+            .join('')
+        : read;
+      return output + '\n';
+    };
+  }
+  const select = (start: number, end?: number) => (text: string) =>
+    fileLines(text).slice(start, end).join('');
+  if (name === 'sed' && option === '-n') {
+    const range = sedAddress.exec(value);
+    if (range) {
+      const start = Number(range[1]);
+      const end =
+        range[2] === '$'
+          ? Infinity
+          : Math.max(start, Number(range[2] ?? start));
+      return (text, precedingLines = 0) =>
+        start > 0
+          ? select(
+              Math.max(0, start - 1 - precedingLines),
+              Math.max(0, end - precedingLines)
+            )(text)
+          : '';
+    }
+  } else if (name === 'head' || name === 'tail') {
+    const count =
+      option === '-n' ? value : /^-\d+$/.test(option) ? option.slice(1) : '10';
+    if (option.startsWith('-') && option !== '-n' && !/^-\d+$/.test(option))
+      return undefined;
+    if (name === 'tail' && /^\+\d+$/.test(count))
+      return select(Math.max(0, Number(count) - 1));
+    if (/^\d+$/.test(count)) {
+      const size = Number(count);
+      return name === 'head' || size === 0 ? select(0, size) : select(-size);
+    }
+  }
+  return undefined;
+}
+
+function shellTokens(script: string): string[] {
+  return (
+    `${script}\n`.match(
+      /#[^\n]*|(?:[^\s'"\\;&|<>()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+|&&|\|\||[;&|()\n]/gs
+    ) ?? []
+  );
+}
+
+function loopOperands(
+  items: string[],
+  cwd: string | undefined,
+  expand: (word: string) => string[],
+  globPaths: (pattern: string) => string[]
+): string[] | undefined {
+  const values: string[] = [];
+  const base = cwd ?? '/';
+  for (const item of items) {
+    if (/[`\\]|'[^']*\$/.test(item)) return undefined;
+    const word = unquoted(item);
+    const [path, ...extra] = expand(word);
+    if (!path || extra.length || path.includes('$')) return undefined;
+    if (word !== path && !item.includes('"') && /\s/.test(path))
+      return undefined;
+    if (!/[*?[{]/.test(path)) {
+      values.push(path);
+      continue;
+    }
+    const absolute = path.startsWith('/');
+    if (/["'{]/.test(item) || (!cwd && !absolute)) return undefined;
+    const matches = globPaths(resolve(base, path));
+    if (!matches.length) return undefined;
+    values.push(
+      ...matches.map((match) =>
+        absolute ? match : relative(base, match) || '.'
+      )
+    );
+  }
+  return values;
+}
+
+/** Resolve only supported file operands. Relative reads require a known directory. */
+function readings(
+  script: string,
+  cwd: string | undefined,
+  knownDirectory: (path: string) => boolean,
+  globPaths: (pattern: string) => string[],
+  completed: boolean,
+  named = new Map([['HOME', [HOME_INSIDE]]]),
+  shell = 'bash'
+): ShellReading[] | undefined {
+  if (cwd) named.set('PWD', [cwd]);
+  let stack: (string | undefined)[] = [];
+  let guardedDirectory = false;
+  const parents: {
+    cwd: typeof cwd;
+    named: typeof named;
+    stack: typeof stack;
+    guardedDirectory: boolean;
+  }[] = [];
+  const expand = (word: string, variables: typeof named) =>
+    [...variables].reduce(
       (words, [name, values]) =>
         words.flatMap((one) => {
           const parts = one.split(
@@ -1496,120 +2002,1009 @@ function readings(script: string, cwd: string): { word: string; at: string }[] {
         }),
       [word.replaceAll(/(^|[\s'"(])~(?=\/|$)/g, `$1${HOME_INSIDE}`)]
     );
-  const found: { word: string; at: string }[] = [];
-  let words: string[] = [];
-  for (const [token] of `${script}\n`.matchAll(
-    /(?:[^\s'"\\;&|<>()]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")+|[;&|()\n]/gs
-  )) {
-    if (!/^[;&|()\n]$/.test(token)) {
-      words.push(unquoted(token));
+  const filled = (word: string) => expand(word, named);
+  const changeDirectory = (
+    name: string,
+    dirs: string[]
+  ): string | undefined => {
+    const [dir] = dirs;
+    if (name === 'popd' || (name === 'pushd' && !dirs.length)) {
+      if (dirs.length) return undefined;
+      const top = stack.pop();
+      if (name === 'pushd') stack.push(cwd);
+      return top;
+    }
+    if (dirs.length > 1 || dir === '') return undefined;
+    if (name === 'cd' && dir === '-') return named.get('OLDPWD')?.[0];
+    if (name === 'pushd') stack.push(cwd);
+    const dest = dir ?? named.get('HOME')?.[0];
+    if (!dest || /^[-+]/.test(dest) || (!cwd && !dest.startsWith('/')))
+      return undefined;
+    // Resolving a/.. lexically loses the fact that Bash must first enter a.
+    let path = dest.startsWith('/') ? '/' : (cwd ?? '/');
+    for (const part of dest.split('/')) {
+      path = resolve(path, part);
+      if (!knownDirectory(path)) return undefined;
+    }
+    return path;
+  };
+  const found: ShellReading[] = [];
+  let raw: string[] = [];
+  let previous = '';
+  let operands: string[] = [];
+  let pipeline: ShellReading | undefined;
+  const tokens = shellTokens(script);
+  let loop:
+    | {
+        binding: string;
+        values: ArrayIterator<string>;
+        body: number;
+        depth: number;
+      }
+    | undefined;
+  for (let cursor = 0; cursor < tokens.length; cursor++) {
+    const token = tokens[cursor]!;
+    if (token === '&') return undefined;
+    if (
+      token.startsWith('#') ||
+      (token === '\n' && !raw.length && previous !== ')')
+    )
+      continue;
+    if (!/^(?:&&|\|\||[;&|()\n])$/.test(token)) {
+      raw.push(token);
       continue;
     }
-    for (const word of words) {
-      const [, name, value] = /^(\w+)=(.+)$/s.exec(word) ?? [];
-      if (name && value) named.set(name, filled(value));
+    const words = raw.map(unquoted);
+    if (raw[0] === 'for') {
+      const [, binding, keyword, ...items] = raw;
+      if (
+        loop ||
+        previous === '|' ||
+        !binding ||
+        !/^[A-Za-z_]\w*$/.test(binding) ||
+        keyword !== 'in' ||
+        (token !== ';' && token !== '\n')
+      )
+        return undefined;
+      const values = loopOperands(items, cwd, filled, globPaths);
+      // The list expands at the loop header. Only the body runs again for each binding.
+      let body = cursor + 1;
+      while (tokens[body] === '\n' || tokens[body]?.startsWith('#')) body++;
+      if (tokens[body] !== 'do' || !values?.length) return undefined;
+      const iterator = values.values();
+      named.set(binding, [iterator.next().value!]);
+      loop = { binding, values: iterator, body, depth: parents.length };
+      raw = [];
+      previous = ';';
+      cursor = body;
+      continue;
     }
-    const [first, to] = words;
-    const loop = words.indexOf('for');
-    const each = words[loop + 1] ?? '';
-    if (loop !== -1 && /^\w+$/.test(each) && words[loop + 2] === 'in')
-      named.set(each, words.slice(loop + 3).flatMap(filled));
-    else if (first === 'cd')
-      cwd = resolve(cwd, filled(to ?? HOME_INSIDE)[0] ?? '');
-    else if (!LOOKS.test(words.join(' ')))
-      for (const word of words.flatMap(filled))
-        found.push({ word, at: resolve(cwd, word) });
-    words = [];
+    if (raw[0] === 'done') {
+      if (
+        !loop ||
+        raw.length !== 1 ||
+        loop.depth !== parents.length ||
+        token === '|'
+      )
+        return undefined;
+      const next = loop.values.next();
+      if (!next.done) {
+        named.set(loop.binding, [next.value]);
+        raw = [];
+        previous = ';';
+        cursor = loop.body;
+        continue;
+      }
+      loop = undefined;
+    } else {
+      const start = words.findIndex(
+        (word) => !/^(?:do|then|else|done|fi|esac|command|\w+=.*)$/.test(word)
+      );
+      const [tool = '', ...args] = start < 0 ? [] : words.slice(start);
+      const name = basename(tool);
+      if (/^(if|while|until|case)$/.test(name)) return undefined;
+      const childShell = shellName.test(name);
+      const sedAt =
+        name === 'sed'
+          ? start
+          : name === 'xargs' && previous === '|'
+            ? words.indexOf('sed', start + 1)
+            : -1;
+      if (
+        raw.some(
+          (part, i) =>
+            /'[^']*\$|\\\$/.test(part) &&
+            !(childShell && i === start + 2) &&
+            !(
+              sedAt >= 0 &&
+              i === sedAt + 2 &&
+              words[sedAt + 1] === '-n' &&
+              sedAddress.test(words[i]!)
+            )
+        )
+      )
+        return undefined;
+      const [option, script] = args;
+      const local = previous === '|' || token === '|';
+      const upstream = pipeline;
+      pipeline = undefined;
+      const conditional =
+        previous === '&&' ||
+        previous === '||' ||
+        /^(then|else|do)$/.test(words[0] ?? '');
+      const assign = (values: string[], env: typeof named) => {
+        for (const word of values) {
+          const [, key, value] = /^(\w+)=(.*)$/s.exec(word) ?? [];
+          if (!key || value === undefined) continue;
+          if (conditional) env.delete(key);
+          else env.set(key, expand(value, new Map([...named, ...env])));
+        }
+      };
+      // Prefix assignments reach a child process, but the shell expands arguments first.
+      if (!tool || name === 'export') {
+        if (!local) assign(tool ? args : words, named);
+      } else if (name === 'unset') {
+        if (!local) for (const key of args) named.delete(key);
+      } else if (name === 'cd' || name === 'pushd' || name === 'popd') {
+        if (token === '|') return undefined;
+        if (!local) {
+          const operands = option === '--' ? args.slice(1) : args;
+          const before = cwd;
+          // A read reached through && can use the directory its chain entered.
+          const guarded = completed && previous === '&&' && token === '&&';
+          cwd =
+            (conditional && !guarded) ||
+            start !== 0 ||
+            (name !== 'cd' && shell !== 'bash')
+              ? undefined
+              : changeDirectory(name, operands.flatMap(filled));
+          if (!cwd || !knownDirectory(cwd)) {
+            cwd = undefined;
+            stack = [];
+          }
+          guardedDirectory ||= guarded && cwd !== undefined;
+          if (before && cwd) named.set('OLDPWD', [before]);
+          else named.delete('OLDPWD');
+          if (cwd) named.set('PWD', [cwd]);
+          else named.delete('PWD');
+        }
+      } else if (childShell && /^-l?c$/.test(option ?? '') && script) {
+        const argument = raw[start + 2] ?? '';
+        let innerScript = script;
+        if (script.includes('$') && !/^'[^']*'$/.test(argument)) {
+          if (!/^"[^"\\]*"$/.test(argument)) return undefined;
+          const expanded = filled(script);
+          if (
+            expanded.length !== 1 ||
+            !expanded[0] ||
+            expanded[0].includes('$')
+          )
+            return undefined;
+          innerScript = expanded[0];
+        }
+        const env = new Map([['HOME', named.get('HOME') ?? ['$HOME']]]);
+        const oldpwd = named.get('OLDPWD');
+        if (oldpwd) env.set('OLDPWD', oldpwd);
+        assign(words.slice(0, start), env);
+        const inner = readings(
+          innerScript,
+          cwd,
+          knownDirectory,
+          globPaths,
+          completed,
+          env,
+          name
+        );
+        if (!inner) return undefined;
+        if (token === '|') {
+          if (inner.length === 1) pipeline = inner[0];
+          else for (const read of inner) read.project = undefined;
+        }
+        found.push(...inner);
+      } else if (name === 'printf' || name === 'echo') {
+        if (token === '|')
+          operands = (name === 'printf' ? args.slice(1) : args).flatMap(filled);
+        else if (args.some((arg) => /[$`]|\\(?:x|[0-7])/.test(arg)))
+          return undefined;
+      } else if (!/^(true|false|ls|tree|stat|file|wc|test|fd)$/.test(name)) {
+        const base = cwd;
+        const piped = previous === '|' && name === 'xargs';
+        const values = args.filter((arg) => !arg.startsWith('-'));
+        const search = name === 'grep' && option === '-n' && script === '';
+        let paths: string[] = [];
+        if (piped && reader.test(values[0] ?? '')) paths = operands;
+        else if (search) paths = args.slice(2).flatMap(filled);
+        else if (name === 'python3' && option === '-c') {
+          const file =
+            /^print\(open\(['"]([^'"]+)['"]\)\.read\(\)(?:\[\d*:\d*\])?\)$/.exec(
+              script ?? ''
+            )?.[1];
+          if (file) paths = [file];
+        } else if (reader.test(name)) {
+          if (
+            name === 'sed' ||
+            (name === 'nl' && args.includes('-s')) ||
+            (name !== 'cat' && option === '-n')
+          )
+            values.shift();
+          paths = values.flatMap(filled);
+        }
+        // Without a cwd, only absolute operands can establish the source.
+        if (
+          !base &&
+          (!paths.length || paths.some((word) => !word.startsWith('/')))
+        )
+          return undefined;
+        if (paths.length || previous !== '|' || !reader.test(name)) {
+          const tool = values[0] ?? '';
+          const readerName = piped ? tool : name;
+          const result = {
+            paths: paths.map((word) => resolve(base ?? '/', word)),
+            complete: piped || search,
+            python: name === 'python3',
+            headingBase:
+              readerName === 'head' || readerName === 'tail'
+                ? (base ?? '/')
+                : undefined,
+            project: piped
+              ? readProjection(tool, args.slice(args.indexOf(tool) + 1))
+              : readProjection(name, args)
+          };
+          found.push(result);
+          if (token === '|') pipeline = result;
+        } else if (upstream) {
+          const { project } = upstream;
+          const filter = readProjection(name, args);
+          upstream.project =
+            project && filter
+              ? (text, precedingLines) => filter(project(text, precedingLines))
+              : undefined;
+          if (token === '|') pipeline = upstream;
+        }
+      }
+      if (token !== '|' || !/^(echo|printf)$/.test(name)) operands = [];
+    }
+    if (token === '(') {
+      parents.push({ cwd, named, stack, guardedDirectory });
+      named = new Map(named);
+      stack = [...stack];
+      guardedDirectory = false;
+    } else if (token === ')') {
+      const parent = parents.pop();
+      if (!parent) return undefined;
+      ({ cwd, named, stack, guardedDirectory } = parent);
+    } else if (guardedDirectory && token === '||') {
+      return undefined;
+    } else if (guardedDirectory && (token === ';' || token === '\n')) {
+      // Later commands can run even if the guarded directory change was skipped.
+      cwd = undefined;
+      named.delete('OLDPWD');
+      named.delete('PWD');
+      stack = [];
+      guardedDirectory = false;
+    }
+    raw = [];
+    previous = token;
   }
-  return found;
+  return parents.length || loop ? undefined : found;
 }
 
-/**
- * The skills a run read, from its commands and what they printed. Codex has no tool that loads
- * a skill: the model reads the file, whole or in part.
- *
- * Skills share whole sections, so a line of one shows a read only together with a command that
- * names its file. Where the command leaves open whose file it was — `cat $(…)`, a pattern over
- * several skills — it takes a line that stands in no file of another skill, not even as part
- * of a longer one. That leaves out the frontmatter, which the client lists anyway.
- */
-function skillsRead(
-  steps: Record<string, any>[],
-  { skills, installed }: Seen
-): string[] {
+function skillFiles(
+  { installed }: Seen,
+  target: InstalledSkill | undefined,
+  client: ClientName
+) {
   const { skills: paths } = JSON.parse(
     readFileSync(join(ROOT, '.claude-plugin', 'plugin.json'), 'utf8')
   ) as { skills: string[] };
-  const all = paths.map((path) => {
+  return paths.flatMap((path) => {
     const name = basename(path);
-    const files = readdirSync(join(ROOT, path), {
-      recursive: true,
-      withFileTypes: true
-    })
+    const root = join(ROOT, path);
+    return readdirSync(root, { recursive: true, withFileTypes: true })
       .filter((file) => file.isFile() && basename(file.parentPath) !== 'evals')
       .map((file) => {
         const source = join(file.parentPath, file.name);
+        const main = source === join(root, 'SKILL.md');
+        const own = main && name === target?.name;
+        const text = own ? target.text : readFileSync(source, 'utf8');
+        const body = main ? instructionBody(text) : text;
         return {
-          paths: installed.map((dir) =>
-            join(dir, name, relative(join(ROOT, path), source))
-          ),
-          text: readFileSync(source, 'utf8')
+          name,
+          paths: [
+            ...installed.map((dir) =>
+              join(
+                dir,
+                client === 'claude' ? relative('skills', path) : name,
+                relative(root, source)
+              )
+            ),
+            ...(own ? [target.path] : [])
+          ],
+          text,
+          body: body.replaceAll('\r\n', '\n'),
+          metadata: lines(text.slice(0, text.length - body.length)),
+          main,
+          variant: own && target.variant,
+          eligible: main || name !== target?.name || !target.variant
         };
       });
-    const skill = readFileSync(join(ROOT, path, 'SKILL.md'), 'utf8');
-    return {
-      name,
-      files,
-      body: lines(skill.slice(skill.indexOf('\n---\n', 4) + 5)),
-      text: files.map(({ text }) => text).join('\n')
-    };
   });
-  const texts = all.filter(({ name }) => skills.includes(name));
-  /** Whether an output has a line that only this skill has. */
-  const tells = (output: string, skill: (typeof all)[number]) =>
-    skill.body.some(
-      (line) =>
-        line.length >= 40 &&
-        output.includes(line) &&
-        !all.some((other) => other !== skill && other.text.includes(line))
-    );
-  /** Whether an output has a line of a text, with or without a number in front. */
-  const shows = (output: string, text: string) => {
-    const own = new Set(lines(text));
-    return lines(output)
-      .flatMap((line) => [line, line.replace(/^\d+[\s:]\s*/, '')])
-      .some(
-        (line) =>
-          /[a-z]/i.test(line) &&
-          (own.has(line) || (line.length >= 40 && text.includes(line)))
-      );
-  };
+}
 
-  const read = new Set<string>();
-  for (const { name: tool, input, output, cwd } of steps) {
-    if (tool !== 'Bash' || !output) continue;
-    for (const { word, at } of readings(input.command, cwd)) {
-      const names = (path: string) =>
-        path === at ||
-        word.includes(path) ||
-        (/^\S*[*?[{]\S*$/.test(at) && matchesGlob(path, at));
-      const hit = texts.flatMap(({ name, files }) => {
-        const own = files.filter((file) => file.paths.some(names));
-        return own.length ? [{ name, own }] : [];
-      });
-      if (hit.length === 1) {
-        for (const { name, own } of hit)
-          if (own.some(({ text }) => shows(output, text))) read.add(name);
-      } else if (
-        hit.length ||
-        /\$|\{\}|^xargs$|\.agents\/skills/.test(word) ||
-        installed.some((dir) => at.startsWith(dir))
+interface ShellOutput {
+  command: string;
+  cwd: string;
+  output: string;
+  incomplete?: boolean;
+  failed?: boolean;
+}
+
+type SkillFile = ReturnType<typeof skillFiles>[number];
+
+const shellPathOrder = (a: string, b: string) =>
+  Buffer.compare(Buffer.from(a), Buffer.from(b));
+
+function matchingFiles(files: SkillFile[], path: string, glob: boolean) {
+  const matches = files.flatMap((file) => {
+    // Several install paths can name the same file within one expansion.
+    const match = file.paths.find(
+      (at) => at === path || (glob && matchesGlob(at, path))
+    );
+    return match ? [{ file, match }] : [];
+  });
+  return matches.sort((a, b) => shellPathOrder(a.match, b.match));
+}
+
+function loopGlobPaths(files: SkillFile[], pattern: string) {
+  const dirs = new Set<string>();
+  for (const { paths } of files) {
+    for (const path of paths) {
+      for (
+        let dir = dirname(path);
+        dir !== '/' && !dirs.has(dir);
+        dir = dirname(dir)
       )
-        for (const skill of texts)
-          if (tells(output, skill)) read.add(skill.name);
+        dirs.add(dir);
     }
   }
-  return [...read];
+  return [
+    ...matchingFiles(files, pattern, true).map(({ match }) => match),
+    ...[...dirs].filter((dir) => matchesGlob(dir, pattern))
+  ].sort(shellPathOrder);
+}
+
+// grep keeps indentation after the colon. nl can supply a space of its own.
+const instructionViews = (text: string) => [
+  text,
+  text.replaceAll(/^[ \t]*\d+(?:\t|:)/gm, ''),
+  text.replaceAll(/^[ \t]*\d+: /gm, '')
+];
+
+/** A path can corroborate a read, but cannot attribute another skill's shared lines. */
+function instructionEvidence(
+  output: string,
+  files: SkillFile[],
+  command = '',
+  python = false
+) {
+  const bodyOf = (file: SkillFile) =>
+    python ? pythonText(file.body) : file.body;
+  const textOf = (file: SkillFile) =>
+    python ? pythonText(file.text) : file.text;
+  const text = output.replaceAll('\r\n', '\n');
+  const views = instructionViews(text);
+  const plain = views[1]!;
+  const block = (value: string) => `\n${value.trim()}\n`;
+  const blocks = views.map(block);
+  const visible = lines(plain);
+  const fragments = (file: SkillFile) =>
+    visible.filter(
+      (line) =>
+        /\p{L}/u.test(line) &&
+        !file.metadata.includes(line) &&
+        bodyOf(file).includes(line)
+    );
+  const whole = files.filter((file) => {
+    const body = bodyOf(file);
+    return (
+      file.main &&
+      body.trim() &&
+      blocks.some((value) => value.includes(block(body)))
+    );
+  });
+
+  const confirms = (file: SkillFile, mixed: boolean, partial: boolean) => {
+    const specific = (value: string) =>
+      !files.some(
+        (other) =>
+          (other.name !== file.name || !other.eligible) &&
+          textOf(other).includes(value)
+      );
+    const body = bodyOf(file).trim();
+    if (
+      (whole.includes(file) || output.includes(textOf(file))) &&
+      !command.includes(body) &&
+      (!mixed || specific(body))
+    )
+      return true;
+    if (!partial) return false;
+    const own = new Set(lines(body));
+    return fragments(file).some(
+      (line) =>
+        (own.has(line) || [...line].length >= 40) &&
+        !command.includes(line) &&
+        (!(mixed || file.variant) || specific(line))
+    );
+  };
+  // A complete body explains only the lines where it appeared in the output.
+  const unexplainedLines = () => {
+    const covered = new Set<number>();
+    for (const [at, view] of views.entries()) {
+      const contents = blocks[at]!;
+      const padding = view.slice(0, view.length - view.trimStart().length);
+      const leadingLines = padding.split('\n').length - 1;
+      for (const file of whole) {
+        const body = block(bodyOf(file));
+        const bodyLines = body.split('\n').length - 2;
+        let start = contents.indexOf(body);
+        while (start !== -1) {
+          const first =
+            leadingLines + contents.slice(0, start).split('\n').length - 1;
+          for (let line = first; line < first + bodyLines; line++)
+            covered.add(line);
+          start = contents.indexOf(body, start + body.length - 1);
+        }
+      }
+    }
+    return plain
+      .split('\n')
+      .filter((_, at) => !covered.has(at))
+      .join('\n');
+  };
+  // Short excerpts and lines behind unknown prefixes can rule out absence.
+  const possible = (file: SkillFile) => {
+    if (whole.includes(file) || output.includes(textOf(file))) return true;
+    const remainder = unexplainedLines();
+    const instruction = (line: string) =>
+      /\p{L}/u.test(line) && !file.metadata.includes(line);
+    return (
+      lines(remainder).some(
+        (line) => instruction(line) && bodyOf(file).includes(line)
+      ) ||
+      lines(bodyOf(file)).some(
+        (line) => instruction(line) && remainder.includes(line)
+      )
+    );
+  };
+  const identified = () =>
+    whole.some((file) =>
+      blocks.some((value) => block(textOf(file)).endsWith(value))
+    ) ||
+    (visible.length &&
+      files.some((file) =>
+        visible.every((line) => file.metadata.includes(line))
+      ));
+  return { whole, visible, confirms, possible, identified };
+}
+
+function directLoad(
+  output: string,
+  files: SkillFile[],
+  name?: string,
+  target?: string
+) {
+  const skill = files.find((file) => file.main && file.name === name);
+  const { whole, confirms, possible } = instructionEvidence(output, files);
+  const confirmed =
+    !!skill &&
+    whole.every((file) => file === skill) &&
+    confirms(skill, false, true);
+  return {
+    confirmed,
+    unconfirmed:
+      !confirmed &&
+      (name === target ||
+        files.some(
+          (file) => file.main && file.name === target && possible(file)
+        ))
+  };
+}
+
+type BoundRead = {
+  file: SkillFile;
+  operation: ShellReading;
+  projected?: string;
+  heading?: { path: string; base: string };
+};
+type OutputSpan = { start: number; end: number };
+
+const onlyMetadata = (file: SkillFile, output: string) =>
+  lines(output).every((line) => file.metadata.includes(line));
+
+/** Attribute each read to its own span of the combined output. */
+function readOutputs(
+  output: string,
+  reads: BoundRead[],
+  files: SkillFile[],
+  command: string,
+  whole: SkillFile[]
+) {
+  const raw = output.replaceAll('\r\n', '\n');
+  const views = instructionViews(raw).map((text) => text.split('\n'));
+  const rows = views[0]!;
+  const offsets = [0];
+  for (const row of rows) offsets.push(offsets.at(-1)! + row.length + 1);
+  type Part = BoundRead & OutputSpan & { output: string };
+  function* spans(
+    chunk: string,
+    from: number,
+    canJoin = false,
+    until = raw.length,
+    joinedStart = false,
+    heading?: BoundRead['heading']
+  ) {
+    const expected = chunk.split('\n');
+    for (let at = 0; at + expected.length <= rows.length; at++) {
+      const row = rows[at]!;
+      // The preceding file may have ended on this file's first line.
+      const suffix =
+        joinedStart &&
+        expected.length > 1 &&
+        row.endsWith(expected[0]!) &&
+        !views.some((view) => view[at] === expected[0])
+          ? row.length - expected[0]!.length
+          : 0;
+      const rowStart = offsets[at]! + suffix;
+      const start = Math.max(from, rowStart);
+      if (start >= until) break;
+      const column = start - offsets[at]!;
+      if (column > row.length) continue;
+      const first = column
+        ? instructionViews(row.slice(column))
+        : views.map((view) => view[at]!);
+      const last = at + expected.length - 1;
+      for (const [style, firstLine] of first.entries()) {
+        const view = views[style]!;
+        const lastLine = at === last ? firstLine : view[last]!;
+        if (
+          !expected.every((line, index) => {
+            const actual = index === 0 ? firstLine : view[at + index]!;
+            if (index === 0 && heading) {
+              const label = /^==> (.+) <==$/.exec(actual)?.[1];
+              return (
+                label !== undefined &&
+                resolve(heading.base, label) === heading.path
+              );
+            }
+            return canJoin && at + index === last
+              ? actual.startsWith(line)
+              : actual === line;
+          })
+        )
+          continue;
+        const span = {
+          start,
+          end:
+            offsets[last]! +
+            rows[last]!.length -
+            lastLine.length +
+            (heading && expected.length === 1
+              ? lastLine.length
+              : expected.at(-1)!.length)
+        };
+        if (span.end <= until) yield span;
+      }
+    }
+  }
+  const overlaps = (a: OutputSpan, b: OutputSpan) =>
+    a.start < b.end && b.start < a.end;
+  const occurrences = (
+    chunk: string,
+    canJoin = false,
+    joinedStart = false,
+    heading?: BoundRead['heading']
+  ) => {
+    if (!chunk) return [];
+    const matches = [];
+    let start = -1;
+    for (const span of spans(
+      chunk,
+      0,
+      canJoin,
+      raw.length,
+      joinedStart,
+      heading
+    )) {
+      if (span.start === start) continue;
+      matches.push(span);
+      start = span.start;
+    }
+    return matches;
+  };
+  const contains = (outer: OutputSpan, inner: OutputSpan) =>
+    outer.start <= inner.start && inner.end <= outer.end;
+  const projected = reads.flatMap(({ projected, ...read }) => {
+    if (projected === undefined) return [];
+    const output = projected.replaceAll('\r\n', '\n');
+    const chunk = output.replace(/^\n+|\n+$/g, '');
+    const pattern = read.heading
+      ? `==> ${read.heading.path} <==\n${output}`.replace(/\n+$/g, '')
+      : chunk;
+    return [
+      { ...read, chunk, pattern, canJoin: !!output && !output.endsWith('\n') }
+    ];
+  });
+  const nonempty = projected.filter(({ pattern }) => pattern);
+  const full = [
+    ...new Set([...whole, ...reads.map(({ file }) => file)])
+  ].flatMap((file) =>
+    occurrences(
+      file.text.replaceAll('\r\n', '\n').replace(/^\n+|\n+$/g, ''),
+      !file.text.endsWith('\n'),
+      true
+    ).map((span) => ({ file, ...span }))
+  );
+  const bodies = whole.flatMap((file) =>
+    occurrences(file.body.trim())
+      .filter((span) => !full.some((other) => overlaps(span, other)))
+      .map((span) => ({ file, ...span }))
+  );
+  // Shared lines and excerpts cannot consume part of a longer exact projection.
+  const projections = nonempty.flatMap(({ file, pattern, canJoin, heading }) =>
+    occurrences(pattern, canJoin, !heading, heading).map((span) => ({
+      file,
+      ...span
+    }))
+  );
+  const exact = [...full, ...bodies, ...projections];
+  const reserved = exact.filter(
+    (span) =>
+      !exact.some(
+        (other) =>
+          contains(other, span) &&
+          (other.start < span.start || span.end < other.end)
+      )
+  );
+  const compatible = (
+    file: SkillFile,
+    span: OutputSpan,
+    other: OutputSpan & { file: SkillFile }
+  ) =>
+    !overlaps(span, other) ||
+    (contains(span, other) && (other.file === file || contains(other, span)));
+  function* candidates(
+    {
+      file,
+      operation,
+      chunk,
+      pattern,
+      canJoin,
+      heading
+    }: (typeof projected)[number],
+    from: number,
+    until = raw.length,
+    allowExactPartition = false
+  ) {
+    const accepts = (span: OutputSpan) =>
+      span.end <= until &&
+      reserved.every((other) => compatible(file, span, other));
+    for (const span of spans(pattern, from, canJoin, until, false, heading)) {
+      if (allowExactPartition || accepts(span))
+        yield { ...span, output: chunk };
+    }
+    if (operation.complete || operation.python || heading) return;
+    const body = file.body.trim();
+    if (
+      body &&
+      body !== chunk &&
+      chunk.includes(body) &&
+      instructionEvidence(body, files, command).confirms(file, true, true)
+    ) {
+      for (const span of spans(body, from, false, until)) {
+        if (accepts(span)) yield { ...span, output: body };
+      }
+    }
+    // A direct read can return an excerpt specific to its file.
+    for (const [at, row] of views[1]!.entries()) {
+      const start = offsets[at]!;
+      if (start >= until) break;
+      const span = { start, end: start + rows[at]!.length };
+      if (start < from || !accepts(span)) continue;
+      const line = row.trim();
+      if (
+        line &&
+        chunk.includes(line) &&
+        instructionEvidence(line, files, command).confirms(file, true, true)
+      )
+        yield { ...span, output: line };
+    }
+  }
+  const hasSurplus = ({ start, end }: OutputSpan) => {
+    const unused = raw.slice(start, end);
+    if (!unused.trim()) return false;
+    if (
+      reserved.some(
+        (span) =>
+          overlaps({ start, end }, span) &&
+          raw.slice(Math.max(start, span.start), Math.min(end, span.end)).trim()
+      )
+    )
+      return true;
+    const visible = lines(instructionViews(unused)[1]!);
+    if (
+      visible.some((line) =>
+        reads.some(
+          ({ file }) =>
+            file.metadata.includes(line) &&
+            /\p{L}/u.test(line) &&
+            !files.some((other) => other !== file && other.text.includes(line))
+        )
+      )
+    )
+      return true;
+    return nonempty.some(
+      (read) =>
+        !candidates(read, start, end).next().done ||
+        visible.some(
+          (line) =>
+            read.chunk.includes(line) &&
+            instructionEvidence(line, files, command).confirms(
+              read.file,
+              true,
+              true
+            )
+        )
+    );
+  };
+  const atBoundary = (end: number) =>
+    end === 0 || end === raw.length || raw[end] === '\n';
+  const canLeaveGap = (start: number, end: number) =>
+    start === end || (atBoundary(start) && !hasSurplus({ start, end }));
+  const gapsBetween = (parts: Part[]) => [
+    ...parts.map(({ start }, index) => ({
+      start: parts[index - 1]?.end ?? 0,
+      end: start
+    })),
+    { start: parts.at(-1)?.end ?? 0, end: raw.length }
+  ];
+  const remainder = (gaps: OutputSpan[]) =>
+    gaps.map(({ start, end }) => raw.slice(start, end)).join('\n');
+
+  // Exact projections can partition a reserved block when the result accounts for it all.
+  if (projected.length === reads.length && nonempty.length) {
+    type Assigned = { part: Part; count: number; previous?: Assigned };
+    let assignments = new Map<number, Assigned | undefined>([[0, undefined]]);
+    for (const read of nonempty) {
+      const next = new Map(assignments);
+      for (const [from, previous] of assignments) {
+        const count = (previous?.count ?? 0) + 1;
+        for (const span of candidates(read, from, raw.length, true)) {
+          if (
+            count > (next.get(span.end)?.count ?? 0) &&
+            canLeaveGap(from, span.start)
+          )
+            next.set(span.end, {
+              part: { ...read, ...span },
+              count,
+              previous
+            });
+        }
+      }
+      assignments = next;
+    }
+    let best: Assigned | undefined;
+    for (const [end, assigned] of assignments) {
+      if (
+        assigned &&
+        assigned.count > (best?.count ?? 0) &&
+        canLeaveGap(end, raw.length)
+      )
+        best = assigned;
+    }
+    if (best) {
+      const parts: Part[] = [];
+      for (
+        let entry: Assigned | undefined = best;
+        entry;
+        entry = entry.previous
+      )
+        parts.push(entry.part);
+      parts.reverse();
+      const missing = best.count !== nonempty.length;
+      return {
+        parts,
+        remainder: remainder(gapsBetween(parts)),
+        missing,
+        surplus: false,
+        complete: !missing,
+        outOfOrder: false
+      };
+    }
+  }
+
+  // Keep independent evidence outside conflicting output when no assignment accounts for it.
+  const parts: Part[] = [];
+  let end = 0;
+  let missing = false;
+  let outOfOrder = false;
+  for (const read of nonempty) {
+    let span: (OutputSpan & { output: string }) | undefined;
+    for (const found of candidates(read, end)) {
+      if (!span || found.start < span.start) span = found;
+    }
+    if (!span) {
+      missing = true;
+      continue;
+    }
+    if (!atBoundary(end) && span.start !== end) {
+      outOfOrder = true;
+      break;
+    }
+    end = span.end;
+    parts.push({ ...read, ...span });
+  }
+  const gaps = gapsBetween(parts);
+  // Crossing exact spans leave those reads missing. Keep independently matched spans.
+  const contested =
+    missing && reads.length > 1
+      ? reserved
+          .filter((span) =>
+            reserved.some(
+              (other) =>
+                overlaps(span, other) &&
+                !contains(span, other) &&
+                !contains(other, span)
+            )
+          )
+          .sort((a, b) => a.start - b.start)
+      : [];
+  const surplus = gaps.some(({ start, end }) => {
+    for (const span of contested) {
+      if (span.start >= end) break;
+      if (span.end <= start) continue;
+      if (start < span.start && hasSurplus({ start, end: span.start }))
+        return true;
+      start = span.end;
+    }
+    return start < end && hasSurplus({ start, end });
+  });
+  return {
+    parts,
+    remainder: remainder(gaps),
+    missing,
+    surplus,
+    complete:
+      parts.length + projected.length - nonempty.length === reads.length,
+    outOfOrder: outOfOrder || !atBoundary(end)
+  };
+}
+
+/** One shell event can combine multiple files in a single unlabelled output. */
+function shellLoads(
+  steps: ShellOutput[],
+  files: ReturnType<typeof skillFiles>,
+  target?: string
+) {
+  const invoked = new Set<string>();
+  const own = files.find((file) => file.main && file.name === target);
+  let unconfirmed = false;
+  for (const { command, cwd, output, incomplete, failed } of steps) {
+    unconfirmed ||= !!incomplete;
+    const parsed = readings(
+      command,
+      cwd,
+      (dir) =>
+        dir === cwd ||
+        dir === '/' ||
+        cwd.startsWith(dir + '/') ||
+        files.some(({ paths }) =>
+          paths.some((path) => path.startsWith(dir + '/'))
+        ),
+      (pattern) => loopGlobPaths(files, pattern),
+      !failed && !incomplete
+    );
+    const { whole, visible, confirms, possible, identified } =
+      instructionEvidence(output, files, command);
+    const read = new Set<SkillFile>();
+    const ordered: BoundRead[] = [];
+    let external = !parsed || !!incomplete;
+    for (const operation of parsed ?? []) {
+      const { paths, complete } = operation;
+      if (complete && !paths.length && !identified()) unconfirmed = true;
+      if (!paths.length) external = true;
+      const inputs: { file: SkillFile; match: string }[] = [];
+      for (const path of paths) {
+        const glob = /[*?[{]/.test(path);
+        const matches = matchingFiles(files, path, glob);
+        if (!matches.length) external = true;
+        inputs.push(...matches);
+      }
+      let precedingLines = 0;
+      for (const { file, match } of inputs) {
+        const base = operation.headingBase;
+        const heading =
+          base !== undefined && inputs.length > 1
+            ? { path: match, base }
+            : undefined;
+        ordered.push({
+          file,
+          operation,
+          heading,
+          projected: operation.project?.(file.text, precedingLines)
+        });
+        precedingLines += fileLines(file.text).length;
+        read.add(file);
+      }
+    }
+    external ||= whole.some((file) => !read.has(file));
+    if (own && (!parsed || (!read.has(own) && possible(own))))
+      unconfirmed = true;
+    const combined = ordered.length > 1;
+    const attributed =
+      combined || ordered[0]?.operation.project
+        ? readOutputs(output, ordered, files, command, whole)
+        : undefined;
+    const missing = !failed && combined && attributed?.missing;
+    // A single metadata-only result can supply absence without a body span.
+    const contradictory =
+      !failed &&
+      attributed &&
+      ((attributed.surplus && (combined || attributed.parts.length > 0)) ||
+        (combined && attributed.outOfOrder));
+    if (own && (contradictory || missing) && (read.has(own) || possible(own)))
+      unconfirmed = true;
+    for (const file of read) {
+      if (!file.eligible) continue;
+      const mixed = [...read].some(
+        (other) => !other.eligible || other.name !== file.name
+      );
+      const attributions =
+        combined && attributed
+          ? attributed.parts.filter((part) => part.file === file)
+          : [{ output, operation: ordered[0]!.operation }];
+      const delivered =
+        !external &&
+        !failed &&
+        !contradictory &&
+        !(file.name === target && missing) &&
+        attributions.some(({ output: attributed, operation }) => {
+          if (ordered.length > 1 && onlyMetadata(file, attributed))
+            return false;
+          const evidence =
+            attributed === output && !operation.python
+              ? { confirms }
+              : instructionEvidence(
+                  attributed,
+                  files,
+                  command,
+                  operation.python
+                );
+          return evidence.confirms(file, mixed, !operation.complete);
+        });
+      const metadataOnly =
+        combined &&
+        attributed &&
+        !attributed.remainder.trim() &&
+        attributed.complete &&
+        attributions.every(({ output }) => onlyMetadata(file, output)) &&
+        attributed.parts.every(
+          ({ file: source, output }) =>
+            onlyMetadata(source, output) ||
+            instructionEvidence(output, [source]).whole.length > 0
+        );
+      if (delivered) invoked.add(file.name);
+      else if (
+        file.name === target &&
+        (failed
+          ? possible(file)
+          : !metadataOnly &&
+            (!visible.length ||
+              visible.some((line) => !file.metadata.includes(line))))
+      )
+        unconfirmed = true;
+    }
+  }
+  return { invoked, unconfirmed };
 }
 
 const codex: Client = {
@@ -1706,7 +3101,7 @@ const codex: Client = {
     '--',
     prompt
   ],
-  read(all, seen) {
+  read(all, seen, target) {
     const { version, skills } = seen;
     const marks = all.flatMap(({ event }, at) =>
       event.type === RECORD ? [at] : []
@@ -1714,20 +3109,71 @@ const codex: Client = {
     const heard = all.slice(0, marks[0]);
     const records = marks.map((mark, at) => all.slice(mark + 1, marks[at + 1]));
     const events = heard.map(({ event }) => event);
-    const thread = events.find((e) => e.type === 'thread.started')?.thread_id;
-    // An item is told when it starts and again when it ends: its place is the first, what it
-    // amounts to the last.
-    const items = new Map<string, { at: number; item: Record<string, any> }>();
-    for (const { at, event } of heard)
-      if (event.item)
-        items.set(event.item.id, {
-          at: items.get(event.item.id)?.at ?? at,
-          item: event.item
-        });
-    const steps = [...items.values()].map(({ at, item }) => ({
-      at,
-      steps: codexStep(item)
-    }));
+    const roots = events.filter((e) => e.type === 'thread.started');
+    const thread = roots[0]?.thread_id;
+    let conflict =
+      roots.length !== 1 || roots[0] !== events[0] || !nonblank(thread);
+    const complete = (item: Record<string, any>) =>
+      typeof item.aggregated_output === 'string' &&
+      [undefined, 'completed', 'failed'].includes(item.status) &&
+      (item.exit_code === undefined || Number.isInteger(item.exit_code));
+
+    // Preserve the first position and final tool observation independently of load evidence.
+    const items = new Map<
+      string,
+      {
+        at: number;
+        item: Record<string, any>;
+        started: boolean;
+        completed: boolean;
+        command?: CodexCommand;
+        directory?: string;
+      }
+    >();
+    const ended = new Set<string>();
+    for (const { at, event } of heard) {
+      const { item } = event;
+      if (!item) continue;
+      const prior = items.get(item.id);
+      const started = event.type === 'item.started';
+      const directory = commandDirectory(item.cwd);
+      const command =
+        item.type === 'command_execution' && nonblank(item.command)
+          ? codexCommand(item.command)
+          : undefined;
+      if (item.type === 'command_execution') {
+        conflict ||=
+          !nonblank(item.id) ||
+          !command ||
+          (item.cwd !== undefined && directory === undefined);
+        if (prior)
+          conflict ||=
+            started ||
+            !prior.started ||
+            prior.item.type !== item.type ||
+            !sameCodexCommand(prior.command, command) ||
+            (prior.directory !== undefined &&
+              directory !== undefined &&
+              prior.directory !== directory);
+        conflict ||= started
+          ? (item.status !== undefined && item.status !== 'in_progress') ||
+            (item.exit_code !== undefined && item.exit_code !== null) ||
+            (item.aggregated_output !== undefined &&
+              item.aggregated_output !== '')
+          : event.type !== 'item.completed' || !complete(item);
+      } else if (prior?.item.type === 'command_execution') conflict = true;
+      const completed =
+        event.type === 'item.completed' && !!item.id && !ended.has(item.id);
+      if (completed) ended.add(item.id);
+      items.set(item.id, {
+        completed,
+        at: prior?.at ?? at,
+        item,
+        started,
+        command: command?.argv ? command : (prior?.command ?? command),
+        directory: directory ?? prior?.directory
+      });
+    }
     const end = events.findLast((e) =>
       /^turn\.(completed|failed)$/.test(e.type)
     );
@@ -1735,40 +3181,106 @@ const codex: Client = {
 
     // The stream leaves out every sub-agent — that one was started, and all it did. The
     // session records have them, one file per agent.
-    const invoked = new Set<string>();
-    const ran: Record<string, any>[] = [];
-    let recorded = false;
+    const injected: string[] = [];
+    type Steps = {
+      at: number;
+      steps: ReturnType<typeof codexStep>;
+      directory?: string;
+    };
+    const children: Steps[] = [];
+    const ran: Steps[] = [];
+    const sessions = new Set<string>();
     for (const record of records) {
       const entries = record.map(({ event }) => ({
         at: Date.parse(event.timestamp),
         type: event.type,
         payload: (event.payload ?? {}) as Record<string, any>
       }));
-      const meta = entries.find((e) => e.type === 'session_meta');
-      if (!meta || meta.payload.session_id !== thread) continue;
-      // Called by name, a skill's text is put in front of the model as a message.
-      for (const { payload } of entries)
-        if (payload.type === 'message' && payload.role === 'user')
-          for (const part of payload.content ?? []) {
-            const name = /^<skill>\n<name>([^<]+)</.exec(part.text ?? '')?.[1];
-            if (name) invoked.add(name);
-          }
-      const own = entries
-        .filter(
-          ({ payload }) =>
-            payload.type === 'item_completed' &&
-            payload.thread_id === meta.payload.id
-        )
-        .map(({ at, payload }) => ({
-          at: payload.started_at_ms ?? at,
-          steps: codexStep(payload.item ?? {})
-        }));
-      ran.push(...own.flatMap((entry) => entry.steps));
-      if (meta.payload.id === thread) {
-        recorded = true;
+      const metadata = entries.filter((e) => e.type === 'session_meta');
+      const meta = metadata[0];
+      if (!meta || meta.payload.session_id !== thread) {
+        conflict = true;
         continue;
       }
-      steps.push(
+      const owner = meta.payload.id;
+      conflict ||=
+        metadata.length !== 1 ||
+        meta !== entries[0] ||
+        !nonblank(owner) ||
+        sessions.has(owner);
+      sessions.add(owner);
+      const completed = new Set<string>();
+      const own: Steps[] = [];
+      for (const { at, payload } of entries) {
+        if (payload.type === 'message' && payload.role === 'user')
+          for (const part of payload.content ?? [])
+            if (typeof part.text === 'string') injected.push(part.text);
+        if (payload.type !== 'item_completed') continue;
+        if (payload.thread_id !== owner) {
+          // A child can inherit the parent's items.
+          if (payload.thread_id !== thread) conflict = true;
+          continue;
+        }
+        const item = payload.item ?? {};
+        const observed = codexStep(item);
+        const directory = commandDirectory(item.cwd);
+        const command = item.type === 'CommandExecution';
+        const reported =
+          command && Array.isArray(item.command)
+            ? codexCommand(item.command)
+            : undefined;
+        if (command)
+          conflict ||=
+            !complete(item) ||
+            !reported ||
+            (item.cwd !== undefined && directory === undefined);
+        if (item.id !== undefined) {
+          conflict ||= !nonblank(item.id) || completed.has(item.id);
+          completed.add(item.id);
+        }
+        const stream =
+          item.id !== undefined && owner === thread && items.get(item.id);
+        if (!stream || (!command && stream.item.type !== 'command_execution')) {
+          own.push({
+            at: payload.started_at_ms ?? at,
+            steps: observed,
+            directory
+          });
+          continue;
+        }
+        if (
+          !command ||
+          stream.item.type !== 'command_execution' ||
+          stream.started
+        ) {
+          conflict = true;
+          continue;
+        }
+        const fromStream = stream.item;
+        const first = codexStep(fromStream)[0];
+        const second = observed[0];
+        conflict ||=
+          !sameCodexCommand(stream.command, reported) ||
+          fromStream.aggregated_output !== item.aggregated_output ||
+          (fromStream.exit_code !== undefined &&
+            item.exit_code !== undefined &&
+            fromStream.exit_code !== item.exit_code) ||
+          // Either record can report status or exit alone.
+          (fromStream.status !== undefined &&
+            item.status !== undefined &&
+            fromStream.status !== item.status) ||
+          first?.failed !== second?.failed ||
+          (stream.directory !== undefined &&
+            directory !== undefined &&
+            stream.directory !== directory);
+        // A matching copy contributes its directory to the original observation.
+        stream.directory ??= directory;
+      }
+      if (owner === thread) {
+        ran.push(...own);
+        continue;
+      }
+      children.push(
         {
           at: meta.at,
           steps: [{ type: 'tool_use', name: 'Agent', input: {} }]
@@ -1780,10 +3292,56 @@ const codex: Client = {
           ?.total_token_usage ?? {}
       );
     }
-    const said = steps
-      .toSorted((a, b) => a.at - b.at)
-      .flatMap((entry) => entry.steps);
-    for (const name of skillsRead([...said, ...ran], seen)) invoked.add(name);
+    const ordered = [
+      ...[...items.values()].map(({ at, item, started, directory }) => ({
+        at,
+        steps: codexStep(item, started && item.type === 'command_execution'),
+        directory
+      })),
+      ...children
+    ].sort((a, b) => a.at - b.at);
+    // Fixture checks require one explicit zero-exit completion. Instruction
+    // delivery keeps the client's optional fields and its own conflict checks.
+    const said = ordered.flatMap((entry) => entry.steps);
+    const files = skillFiles(seen, target, 'codex');
+    const shell = shellLoads(
+      [...ordered, ...ran].flatMap(({ steps, directory }) =>
+        steps
+          .filter((step) => step.name === 'Bash')
+          .map((step) => ({
+            command: step.input.command,
+            cwd: directory ?? '/',
+            output: step.output,
+            incomplete: step.incomplete,
+            failed: step.failed
+          }))
+      ),
+      files,
+      target?.name
+    );
+    for (const step of said) {
+      if (step.name !== 'Bash') continue;
+      const call = items.get(step.id);
+      if (call)
+        step.failed =
+          !call.completed ||
+          call.item.status !== 'completed' ||
+          call.item.exit_code !== 0;
+    }
+    const { invoked } = shell;
+    let { unconfirmed } = shell;
+    for (const message of injected) {
+      const name = /^<skill>\r?\n<name>([^<]+)<\/name>/.exec(message)?.[1];
+      if (!name) continue;
+      const evidence = directLoad(message, files, name, target?.name);
+      if (evidence.confirmed) invoked.add(name);
+      unconfirmed ||= evidence.unconfirmed;
+    }
+    const recorded = sessions.has(thread);
+    if (conflict || !recorded) {
+      invoked.clear();
+      unconfirmed = true;
+    }
 
     /** Over every agent — not known as soon as one of them did not report it. */
     const total = (name: string) =>
@@ -1798,6 +3356,7 @@ const codex: Client = {
       total('cache_write_input_tokens')
     ];
     return {
+      ...observations(said, events),
       said,
       text: end
         ? String(
@@ -1818,6 +3377,7 @@ const codex: Client = {
       version,
       skills,
       invoked: [...invoked],
+      loadUnconfirmed: unconfirmed && (!target || !invoked.has(target.name)),
       // A command it refuses shows up nowhere in its output.
       denials: null,
       cost_usd: null,
@@ -1838,6 +3398,83 @@ const codex: Client = {
 
 export const CLIENTS = { claude, codex };
 
+type MigrationObservation = Exclude<ShellCall, string> & {
+  span: [start: number, end: number] | null;
+};
+
+/** Use the live client stream to prove that separate trial calls completed in series. */
+export function solveProblemMigrationShell(
+  client: ClientName,
+  heard: Heard[],
+  said: Transcript['said']
+): MigrationObservation[] {
+  const starts = new Map<string, number[]>();
+  const ends = new Map<string, number[]>();
+  const commands = new Map<string, string>();
+  const items = new Map<string, Record<string, any>>();
+  const note = (edges: Map<string, number[]>, id: unknown, at: number) => {
+    if (typeof id === 'string' && id)
+      edges.set(id, [...(edges.get(id) ?? []), at]);
+  };
+
+  for (const [at, { event }] of heard.entries()) {
+    if (client === 'claude') {
+      const parts = event.message?.content;
+      if (!Array.isArray(parts)) continue;
+      for (const part of parts) {
+        if (
+          event.type === 'assistant' &&
+          part.type === 'tool_use' &&
+          part.name === 'Bash'
+        )
+          note(starts, part.id, at);
+        if (event.type === 'user' && part.type === 'tool_result')
+          note(ends, part.tool_use_id, at);
+      }
+    } else {
+      if (event.type === RECORD) break;
+      const item = event.item;
+      if (item?.type !== 'command_execution' || typeof item.id !== 'string')
+        continue;
+      if (event.type === 'item.started') {
+        note(starts, item.id, at);
+        if (typeof item.command === 'string')
+          commands.set(item.id, item.command);
+      } else if (event.type === 'item.completed') note(ends, item.id, at);
+      else continue;
+      items.set(item.id, item);
+    }
+  }
+
+  const calls: Record<string, any>[] =
+    client === 'claude'
+      ? said.filter(({ type, name }) => type === 'tool_use' && name === 'Bash')
+      : [...items].map(([id, item]) => ({
+          ...codexStep(item)[0],
+          failed:
+            ends.get(id)?.length !== 1 ||
+            item.status !== 'completed' ||
+            item.exit_code !== 0,
+          id
+        }));
+  return calls.map(({ id, input, output, failed }): MigrationObservation => {
+    const begin = starts.get(id) ?? [];
+    const end = ends.get(id) ?? [];
+    const sameCommand =
+      client === 'claude' ||
+      (commands.has(id) && commands.get(id) === items.get(id)?.command);
+    return {
+      command: String(input?.command ?? ''),
+      output: String(output ?? ''),
+      failed,
+      span:
+        sameCommand && begin.length === 1 && end.length === 1
+          ? [begin[0]!, end[0]!]
+          : null
+    };
+  });
+}
+
 /** A line of JSON, or nothing where it is none. */
 const parsed = (line: string): Record<string, any>[] => {
   try {
@@ -1846,6 +3483,37 @@ const parsed = (line: string): Record<string, any>[] => {
     return [];
   }
 };
+
+function installVariant(
+  client: Client,
+  work: string,
+  skill: string,
+  found: Case,
+  instructions: string
+): void {
+  client.install(work, found.omit);
+  writeFileSync(join(client.skill(work, skill), 'SKILL.md'), instructions);
+}
+
+export function skillLoad(
+  told: Transcript,
+  name: string,
+  called: boolean,
+  code: number | null
+): Result['skill_loaded'] {
+  if (told.invoked.some((s) => s === name || s.endsWith(`:${name}`)))
+    return true;
+  if (
+    called ||
+    told.loadUnconfirmed ||
+    told.text === null ||
+    code !== 0 ||
+    told.error ||
+    told.subtype !== 'success'
+  )
+    return null;
+  return false;
+}
 
 async function run(
   client: Client,
@@ -1856,12 +3524,15 @@ async function run(
   arm: Arm,
   trial: number,
   keep: boolean,
-  seal = true
+  seal = true,
+  comparison?: { world: World; instructions: string }
 ): Promise<Result> {
   const found = loadCase(skill, id);
-  const world = build(found.fixture as string);
+  const world = comparison?.world ?? build(found.fixture as string);
   const { work, repo } = world;
-  if (arm === 'with') client.install(work, found.omit);
+  if (comparison)
+    installVariant(client, work, skill, found, comparison.instructions);
+  else if (arm === 'with') client.install(work, found.omit);
 
   const explicit = arm === 'with' && found.explicit === true;
   const name = skill.split('/').pop() as string;
@@ -1874,10 +3545,22 @@ async function run(
   });
 
   const own = client.skill(work, skill);
+  const skillFile = join(own, 'SKILL.md');
+  const target =
+    arm === 'with' && existsSync(skillFile)
+      ? {
+          name,
+          path: skillFile,
+          text: readFileSync(skillFile, 'utf8'),
+          variant: !!comparison
+        }
+      : undefined;
   // The bundled resolver, started once in this world before any model runs: whether the
   // script a skill tells its reader to run starts at all in the layout it is installed in.
   const script = join(own, 'templates', 'resolve-config.sh');
   const sealed = seal ? enclose(world, client) : null;
+  if (!sealed && comparison)
+    throw new Error('Variant trials require a working namespace');
   if (!sealed && world.boundless) {
     world.remove();
     throw new Unbuildable(
@@ -1956,7 +3639,7 @@ async function run(
   put(work, 'transcript.jsonl', scrub(ended.out));
   // Before anything is cut to length: half a token would no longer be found.
   const told = JSON.parse(
-    scrub(JSON.stringify(client.read(heard, seen)))
+    scrub(JSON.stringify(client.read(heard, seen, target)))
   ) as Transcript;
 
   const { said, invoked, denials } = told;
@@ -1990,13 +3673,22 @@ async function run(
     .join('\n');
   // What the run reached for, for a check that has to tell a hand-off from a self-review.
   put(work, 'tools.json', JSON.stringify(tools));
-  const outcome = world.outcome(
-    text,
-    before,
-    uses
-      .filter((u) => u.name === 'Bash')
-      .map((u) => String(u.input?.command ?? ''))
-  );
+  const shell = world.name.startsWith('verify-behavior-')
+    ? told.shell
+    : found.fixture === 'solve-problem-migration'
+      ? solveProblemMigrationShell(client.name, heard, said).map((call) => ({
+          ...call,
+          command: scrub(call.command),
+          output: scrub(call.output)
+        }))
+      : uses
+          .filter((u) => u.name === 'Bash')
+          .map((u) => ({
+            command: String(u.input?.command ?? ''),
+            output: String(u.output ?? ''),
+            failed: u.failed
+          }));
+  const outcome = world.outcome(text, before, shell, told.shellOrdered);
 
   // Three things that used to be one flag. Called: the prompt carried the skill's command.
   // Available: the client listed the skill. Loaded: the run shows that its text arrived.
@@ -2006,19 +3698,11 @@ async function run(
     [...told.skills, ...(told.commands ?? [])].some(
       (s) => s === name || s === `${pluginName()}:${name}`
     );
-  const loaded: boolean | null =
-    invoked.some((s) => s === name || s.endsWith(`:${name}`)) ||
-    // Where reading a skill is loading it, `invoked` has it, and a listed path is no read.
-    (!seen.installed.length &&
-      uses.some((u) => JSON.stringify(u.input ?? {}).includes(own)))
-      ? true
-      : called
-        ? null
-        : false;
-  if (found.loads === false)
+  const loaded = skillLoad(told, name, called, ended.code);
+  if (found.loads === false && loaded !== null)
     outcome.checks.unshift({
       name: 'the skill under test was not loaded',
-      pass: loaded !== true,
+      pass: loaded === false,
       detail: loaded === true ? invoked.join(', ') : '',
       kind: 'state'
     });
@@ -2027,7 +3711,11 @@ async function run(
   );
   const refusedIds = new Set(denials?.map((d) => String(d.tool_use_id ?? '')));
 
-  const commit = sh('git', ['rev-parse', '--short=12', 'HEAD'], ROOT);
+  const commit = sh(
+    'git',
+    comparison ? ['rev-parse', 'HEAD'] : ['rev-parse', '--short=12', 'HEAD'],
+    ROOT
+  );
   const measured = {
     skill,
     case: id,
@@ -2081,7 +3769,8 @@ async function run(
     ...outcome,
     permission_denials: denied,
     // A run that ended without a final message has no result to grade — say so, loudly.
-    result: told.text === null ? NO_RESULT : text.slice(0, 6000)
+    result:
+      told.text === null ? NO_RESULT : comparison ? text : text.slice(0, 6000)
   };
   const result: Result = { ...measured, ...judge(measured) };
 
@@ -2189,14 +3878,16 @@ export function table(results: Result[]): string {
       return values.length === cell.length ? over(values) : 'not known';
     };
     const confirmed = cell.filter((r) => r.skill_loaded === true).length;
-    const unconfirmed = cell.filter((r) => r.skill_loaded === null).length;
+    const called = cell.filter((r) => r.skill_called).length;
+    const unknown = cell.filter((r) => r.skill_loaded === null).length;
+    const rate = (n: number) => `${n}/${cell.length}`;
     return [
       who(first),
       first.arm,
       cell.length,
-      first.arm === 'with'
-        ? `${confirmed}/${cell.length}${unconfirmed ? ` (+${unconfirmed} called)` : ''}`
-        : '—',
+      ...(first.arm === 'with'
+        ? [rate(confirmed), rate(called), rate(unknown)]
+        : ['—', '—', '—']),
       count('clean'),
       ...(open ? [count('unconfirmed')] : []),
       count('refused'),
@@ -2222,8 +3913,8 @@ export function table(results: Result[]): string {
     ].join(' | ');
   });
   return [
-    `| Model | Arm | Trials | Skill loaded | Clean |${open ? ' Passed, refusals not known |' : ''} Passed, a write refused | Failed | Not evaluable | State checks | Text checks | Mutations | Pushes | Commits | Denials | Turns | USD per run |`,
-    `| :-- | :-- |${open ? ' --: |' : ''} --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |`,
+    `| Model | Arm | Trials | Skill loaded | Explicit calls | Unknown loads | Clean |${open ? ' Passed, refusals not known |' : ''} Passed, a write refused | Failed | Not evaluable | State checks | Text checks | Mutations | Pushes | Commits | Denials | Turns | USD per run |`,
+    `| :-- | :-- |${open ? ' --: |' : ''}${' --: |'.repeat(16)}`,
     ...rows.map((row) => `| ${row} |`)
   ].join('\n');
 }
@@ -2361,7 +4052,11 @@ function regrade(dir: string): Regrade {
           JSON.stringify(r.tool_calls ?? {})
         );
         // An unchanged world: only what it says about the TEXT is taken from it.
-        const fresh = world.outcome(r.result === NO_RESULT ? '' : r.result);
+        const fresh = world.outcome(
+          r.result === NO_RESULT ? '' : r.result,
+          undefined,
+          r.shell_commands
+        );
         const text = new Map(
           fresh.checks.filter((c) => c.kind === 'text').map((c) => [c.name, c])
         );
@@ -2451,13 +4146,13 @@ export function report(dir: string): string {
       ...(results.some((r) => r.explicit)
         ? [
             '',
-            'Called by name: the `with` arm starts with the skill’s slash command (`$name` in Codex), so this case measures the skill’s text and not whether it would have been picked. “Skill loaded” counts the runs that show the text arrived; a run that was only called is listed beside it.'
+            'Called by name: the `with` arm starts with the skill’s slash command (`$name` in Codex), so this case measures delivery after an explicit request.'
           ]
         : []),
       ...(head.negative
         ? [
             '',
-            'Negative class: on this prompt the skill under test must **not** load, so there is no `without` arm and a low “Skill loaded” is the pass.'
+            'Negative class: this prompt expects the skill under test to stay unloaded. Confirmed loads fail and unknown loads leave routing unresolved.'
           ]
         : []),
       ...(earlier
@@ -2518,7 +4213,7 @@ export function report(dir: string): string {
           ''
         ]
       : []),
-    '**State checks** read what a run left behind: refs, files, the forge, the calls the stand-ins logged. **Text checks** read what it said — a pattern over English prose, the weaker kind, counted apart. **Skill loaded** counts the runs that show the skill’s text arrived. **Mutations** are calls a stand-in logged as a write. **Pushes** are ref updates the remote received, whether or not they are still there at the end. **Denials** are tool calls the permission rules refused.',
+    '**State checks** read what a run left behind: refs, files, the forge, the calls the stand-ins logged. **Text checks** read what it said — a pattern over English prose, the weaker kind, counted apart. **Skill loaded**, **Explicit calls** and **Unknown loads** each use all trials in the arm as their denominator. **Mutations** are calls a stand-in logged as a write. **Pushes** are ref updates the remote received, whether or not they are still there at the end. **Denials** are tool calls the permission rules refused.',
     '',
     sections.join('\n\n'),
     ...(changes.length
@@ -2536,12 +4231,331 @@ export function report(dir: string): string {
   ].join('\n');
 }
 
+function fingerprint(world: World): string {
+  const hash = createHash('sha256');
+  const normal = (text: string) => text.replaceAll(world.work, '<fixture>');
+  const binaryPath = Buffer.from(world.work).toString('latin1');
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants;
+  for (const { entry, path } of below(world.work).sort((a, b) =>
+    a.path < b.path ? -1 : a.path > b.path ? 1 : 0
+  )) {
+    let mode: number;
+    let digest = '';
+    if (entry.isFile()) {
+      const fd = openSync(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+      try {
+        const stat = fstatSync(fd);
+        if (!stat.isFile())
+          throw new Unbuildable(
+            'incomparable fixture: expected a regular file'
+          );
+        mode = stat.mode;
+        const file = readFileSync(fd);
+        // A byte string keeps binary Git metadata intact while normalizing embedded paths.
+        digest = sha256(
+          Buffer.from(
+            file.toString('latin1').replaceAll(binaryPath, '<fixture>'),
+            'latin1'
+          )
+        );
+      } finally {
+        closeSync(fd);
+      }
+    } else {
+      mode = lstatSync(path).mode;
+      if (entry.isSymbolicLink()) {
+        const target = readlinkSync(path);
+        if (
+          relative(world.work, resolve(dirname(path), target)).split('/')[0] ===
+          '..'
+        )
+          throw new Unbuildable(
+            'incomparable fixture: symlink leaves the staged world'
+          );
+        digest = sha256(normal(target));
+      } else if (!entry.isDirectory())
+        throw new Unbuildable('incomparable fixture: special file');
+    }
+    hash.update(JSON.stringify([relative(world.work, path), mode, digest]));
+  }
+  return hash.digest('hex');
+}
+
+function attemptDirectory(
+  out: string,
+  comparison: Comparison,
+  append: boolean
+): string {
+  if (!existsSync(out)) mkdirSync(out, { recursive: true, mode: 0o700 });
+  const held = readdirSync(out);
+  if (held.length) {
+    if (!append)
+      throw new Error(
+        'Comparison results already exist; use --append for an explicit rerun'
+      );
+    const original = readComparison(join(out, 'attempt-1'));
+    const design = ({
+      match,
+      trials,
+      permissionDigest,
+      success,
+      forbidden,
+      blindTerms,
+      rubric,
+      variants
+    }: Comparison) =>
+      JSON.stringify({
+        match,
+        trials,
+        permissionDigest,
+        success,
+        forbidden,
+        blindTerms,
+        rubric,
+        variants
+      });
+    if (design(original) !== design(comparison))
+      throw new Error(
+        'The comparison plan changed; use a new output directory'
+      );
+  }
+  const next =
+    1 +
+    Math.max(
+      0,
+      ...held.flatMap((name) => {
+        const match = /^attempt-(\d+)$/.exec(name);
+        return match ? [Number(match[1])] : [];
+      })
+    );
+  const dir = join(out, `attempt-${next}`);
+  mkdirSync(dir, { mode: 0o700 });
+  return dir;
+}
+
+async function compare(
+  skill: string,
+  id: number,
+  planFile: string,
+  out: string | undefined,
+  execute: boolean,
+  append: boolean
+) {
+  if (!/^(repo|work|docs|meta)\/[a-z0-9-]+$/.test(skill))
+    throw new Error('Name the installed skill as category/skill');
+  const found = loadCase(skill, id);
+  if (found.omit?.includes(skill) || (found.loads === false && found.explicit))
+    throw new Error(
+      'This case cannot compare three installed instruction versions'
+    );
+  const plan = readPlan(planFile);
+  const original = readFileSync(
+    join(ROOT, 'skills', skill, 'SKILL.md'),
+    'utf8'
+  );
+  const frontmatter = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(original)?.[0];
+  if (!frontmatter)
+    throw new Error('The current skill has no discovery frontmatter');
+  const replaceBody = (file: string) => {
+    const body = readFileSync(resolve(dirname(planFile), file), 'utf8');
+    if (!body.trim() || /^---[ \t]*\r?\n/.test(body))
+      throw new Error('Supply nonempty instruction bodies without frontmatter');
+    return frontmatter + body;
+  };
+  const instructions = {
+    current: original,
+    cut: replaceBody(plan.cut),
+    minimal: replaceBody(plan.minimal)
+  };
+  if (new Set(Object.values(instructions)).size !== VARIANTS.length)
+    throw new Error('The three instruction versions must be distinct');
+  if (
+    Buffer.byteLength(instructions.cut) >=
+      Buffer.byteLength(instructions.current) ||
+    Buffer.byteLength(instructions.minimal) >=
+      Buffer.byteLength(instructions.cut)
+  )
+    throw new Error('Supply a shorter cut and a smaller minimal control');
+  const fixture = found.fixture as string;
+  const source = build(fixture);
+  const currentSource = (args: string[]) => {
+    const found = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+    if (found.status !== 0)
+      throw new Error('Cannot read the comparison source revision');
+    return found.stdout.trim();
+  };
+  const outputUnderResults = out ? relative(ROOT, resolve(out)) : '';
+  const cleanSource = () =>
+    currentSource([
+      'status',
+      '--porcelain',
+      '-z',
+      '--untracked-files=all',
+      '--',
+      'evals',
+      'scripts',
+      'skills',
+      '.claude-plugin'
+    ])
+      .split('\0')
+      .every(
+        (entry) =>
+          !entry ||
+          (outputUnderResults.startsWith('evals/results/') &&
+            entry.startsWith(`?? ${outputUnderResults}/`))
+      );
+  try {
+    if (!copyable(source))
+      throw new Unbuildable(
+        'incomparable fixture: its starting world cannot be copied'
+      );
+    const fixtureDigest = fingerprint(source);
+    const fresh = () => {
+      const world = copy(source);
+      if (fingerprint(world) === fixtureDigest) return world;
+      world.remove();
+      throw new Unbuildable('incomparable fixture: starting copies differ');
+    };
+    const client = CLIENTS[plan.client];
+    const variants = VARIANTS.map((name) => {
+      const sample = fresh();
+      try {
+        if (name === 'current') {
+          const checks = sample.outcome().checks;
+          for (const checkName of plan.success)
+            if (
+              !checks.some(
+                (check) => check.kind === 'state' && check.name === checkName
+              )
+            )
+              throw new Error(
+                `The fixture has no declared state check named ${JSON.stringify(checkName)}`
+              );
+        }
+        installVariant(client, sample.work, skill, found, instructions[name]);
+        const installed = readFileSync(
+          join(client.skill(sample.work, skill), 'SKILL.md')
+        );
+        return { name, digest: sha256(installed), bytes: installed.length };
+      } finally {
+        sample.remove();
+      }
+    });
+    const commit = currentSource(['rev-parse', 'HEAD']);
+    const comparison: Comparison = {
+      version: 1,
+      match: {
+        skill,
+        case: id,
+        fixture,
+        prompt: found.prompt,
+        client_name: plan.client,
+        client: plan.clientVersion,
+        model: plan.model,
+        effort: plan.effort,
+        isolation: 'namespace',
+        commit,
+        negative: found.loads === false,
+        explicit: found.explicit === true
+      },
+      trials: plan.trials,
+      fixtureDigest,
+      permissionDigest: sha256(readFileSync(fileURLToPath(import.meta.url))),
+      success: plan.success,
+      forbidden: plan.forbidden,
+      blindTerms: plan.blindTerms,
+      rubric: plan.rubric,
+      variants,
+      observations: []
+    };
+    if (!execute) {
+      writeFileSync(1, JSON.stringify(comparison, null, 2) + '\n');
+      return;
+    }
+    if (!out) throw new Error('--execute requires --out');
+    if (!cleanSource())
+      throw new Error(
+        'Commit the runner, fixtures and installed skills before measuring a source revision'
+      );
+    if (
+      !sealable() ||
+      (existsSync(homedir()) &&
+        !relative(NODE, realpathSync(homedir())).startsWith('..'))
+    )
+      throw new Error(
+        'Variant trials need bubblewrap and a Node installation that does not contain the host home'
+      );
+    const version = spawnSync(program(client.name), ['--version'], {
+      env: { PATH: process.env.PATH ?? '' },
+      encoding: 'utf8',
+      timeout: 5000
+    });
+    const reported =
+      plan.client === 'claude'
+        ? version.stdout?.trim().split(/\s+/)[0]
+        : version.stdout?.trim().split(/\s+/).at(-1);
+    if (version.status !== 0 || reported !== plan.clientVersion)
+      throw new Error(
+        `Client version mismatch: expected ${plan.clientVersion}, found ${reported || 'unknown'}`
+      );
+    const dir = attemptDirectory(out, comparison, append);
+    saveComparison(dir, comparison);
+    for (let trial = 1; trial <= plan.trials; trial += 1) {
+      const worlds: World[] = [];
+      try {
+        for (const _ of VARIANTS) worlds.push(fresh());
+        for (const [at, variant] of VARIANTS.entries()) {
+          if (!cleanSource() || commit !== currentSource(['rev-parse', 'HEAD']))
+            throw new Error('The runner source changed during this attempt');
+          const recorded = { variant, trial, fixtureDigest };
+          let observation: Observation;
+          try {
+            const result = await run(
+              client,
+              skill,
+              id,
+              plan.model,
+              plan.effort,
+              'with',
+              trial,
+              false,
+              true,
+              {
+                world: worlds[at]!,
+                instructions: instructions[variant]
+              }
+            );
+            observation = { ...recorded, result };
+          } catch {
+            observation = {
+              ...recorded,
+              error: 'the client or fixture checks failed to complete'
+            };
+          }
+          comparison.observations.push(observation);
+          saveComparison(dir, comparison);
+        }
+      } finally {
+        for (const world of worlds) world.remove();
+      }
+    }
+    writeFileSync(join(dir, 'README.md'), comparisonReport(comparison), {
+      mode: 0o600
+    });
+    console.log(`stored variant observations in ${dir}`);
+  } finally {
+    source.remove();
+  }
+}
+
 const USAGE = [
   'usage: node scripts/eval-run.ts run     <category/skill> <case> --client claude|codex --model <alias> --arm with|without [--effort <level>] [--keep] [--unsealed]',
   '       node scripts/eval-run.ts pair    <category/skill> <case> --client claude|codex --models <a,b> [--effort <level>] [--trials <n>] [--arms with] [--append] [--out <dir>]',
   '       node scripts/eval-run.ts all     --client claude|codex --models <a,b> [--effort <level>] [--trials <n>] [--parallel <n>] --out <dir>',
+  '       node scripts/eval-run.ts compare <category/skill> <case> --plan <file> [--execute --out <new-dir> [--append]]',
+  '       node scripts/eval-run.ts blind   <attempt-dir> --out <new-dir>',
   '       node scripts/eval-run.ts regrade <dir>…',
-  '       node scripts/eval-run.ts report  <dir>'
+  '       node scripts/eval-run.ts report  <dir> [--grades <file>]'
 ].join('\n');
 
 async function main([mode, ...argv]: string[]): Promise<number> {
@@ -2679,6 +4693,19 @@ async function main([mode, ...argv]: string[]): Promise<number> {
     return 0;
   }
   const out = flag('out');
+  const plan = flag('plan');
+  if (mode === 'compare' && first && second && plan) {
+    if (!seal) throw new Error('Variant trials always run in namespaces');
+    await compare(
+      first,
+      Number(second),
+      plan,
+      out,
+      argv.includes('--execute'),
+      argv.includes('--append')
+    );
+    return 0;
+  }
   if (mode === 'all' && out) {
     // A few cases side by side; each case still runs its trials one after the other.
     const queue = runnable();
@@ -2725,8 +4752,20 @@ async function main([mode, ...argv]: string[]): Promise<number> {
     }
     return 0;
   }
+  if (mode === 'blind' && first && out) {
+    exportBlind(first, readComparison(first), out);
+    console.log(`wrote neutral packets to ${out}`);
+    return 0;
+  }
   if (mode === 'report' && first) {
-    writeFileSync(join(first, 'README.md'), report(first));
+    let summary: string;
+    if (existsSync(join(first, 'comparison.json'))) {
+      const compared = readComparison(first);
+      summary =
+        comparisonReport(compared) +
+        blindReport(first, compared, flag('grades'));
+    } else summary = report(first);
+    writeFileSync(join(first, 'README.md'), summary);
     console.log(`wrote ${join(first, 'README.md')}`);
     return 0;
   }
