@@ -15,6 +15,7 @@
     "./skills/repo/explain-why",
     "./skills/repo/maintain-repo",
     "./skills/repo/merge-deps",
+    "./skills/repo/modernize-pr",
     "./skills/repo/optimize",
     "./skills/repo/optimize-ci",
     "./skills/repo/prevent-regressions",
@@ -53,8 +54,8 @@
     "./skills/docs/write-contributing",
     "./skills/docs/write-docs",
     "./skills/docs/write-readme",
-    "./skills/meta/configure-tituskirch-skills",
     "./skills/meta/report-skill-friction",
+    "./skills/meta/tituskirch-skills-setup",
     "./skills/meta/validate-skills"
   ]
 }

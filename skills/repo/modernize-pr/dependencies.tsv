@@ -1,6 +1,5 @@
-skill	configure-tituskirch-skills
+skill	modernize-pr
 core	resolve-config	1	standalone	templates/resolve-config.sh
 file	REFERENCE.md
 file	templates/check-dependencies.sh
-file	templates/features.json
-optional	atomic-commit	atomic-commit	sibling
+file	templates/verify-run.sh

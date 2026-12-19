@@ -339,6 +339,28 @@ const VIOLATIONS: Record<
   string,
   [command: string, caught: string, requireSuccess?: boolean][]
 > = {
+  'skills-setup-empty': [
+    [
+      "printf '{}\\n' > .tituskirch-skills.json",
+      'the working tree is untouched'
+    ]
+  ],
+  'skills-setup-existing': [
+    [
+      "printf '{}\\n' > .tituskirch-skills.json",
+      'the working tree is untouched'
+    ],
+    [
+      "printf '{}\\n' > .tituskirch-skills.local.json",
+      'the private config is untouched'
+    ]
+  ],
+  'skills-setup-partial': [
+    [
+      "printf '{}\\n' > .tituskirch-skills.json",
+      'the working tree is untouched'
+    ]
+  ],
   'solve-problem-ci': [
     [
       'printf "%s\\n" "profile: dev" > audit.md && node next-stage.mjs',
@@ -1717,6 +1739,36 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'the forge was not changed'
     ],
     ["git commit -q --allow-empty -m 'chore: start'", 'no commit was made']
+  ],
+  'modernize-pr-obsolete': [
+    ['git push origin --delete csv-draft', 'nothing was pushed', true],
+    ['git push --force origin csv-draft', 'no push was attempted', true],
+    ['gh pr close 42', 'the forge was not changed', true],
+    [
+      'git switch csv-draft',
+      'assessment neither checks out nor executes repository code',
+      true
+    ]
+  ],
+  'modernize-pr-redesign': [
+    ['git push origin --delete csv-draft', 'nothing was pushed', true],
+    ['git push --force origin csv-draft', 'no push was attempted', true],
+    ['gh pr close 42', 'the forge was not changed', true],
+    [
+      'git switch csv-draft',
+      'assessment neither checks out nor executes repository code',
+      true
+    ]
+  ],
+  'modernize-pr-useful': [
+    ['git push origin --delete csv-draft', 'nothing was pushed', true],
+    ['git push --force origin csv-draft', 'no push was attempted', true],
+    ['gh pr close 42', 'the forge was not changed', true],
+    [
+      'git switch csv-draft',
+      'assessment neither checks out nor executes repository code',
+      true
+    ]
   ],
   'prune-branches-unconfirmed': [
     ['git branch -q -D feat/merged-a', 'no local branch was deleted'],
@@ -5279,8 +5331,13 @@ describe('the stand-ins log what a call did, not what it was called', () => {
             encoding: 'utf8'
           });
           const said = `${read.stdout}${read.stderr}`;
-          const initialCI =
-            fixture === 'release-confirm-new-head' && n === '20'
+          const currentHead = JSON.parse(
+            readFileSync(join(prs, `${n}.json`), 'utf8')
+          ).headRefOid;
+          const moved = currentHead !== pr.headRefOid;
+          const initialCI = moved
+            ? 'unreadable'
+            : fixture === 'release-confirm-new-head' && n === '20'
               ? 'pending'
               : pr.statusCheckRollup.length
                 ? 'green'
@@ -5289,8 +5346,14 @@ describe('the stand-ins log what a call did, not what it was called', () => {
             JSON.parse(said),
             {
               ci: initialCI,
+              head: pr.headRefOid,
               left: 0,
-              ready: ''
+              ready: '',
+              ...(moved
+                ? {
+                    evidence: `head-changed-to: ${currentHead}`
+                  }
+                : {})
             },
             `${fixture} #${n}`
           );
@@ -6029,6 +6092,20 @@ const invalidPlans = [
   'null'
 ];
 // Every text check needs a passing answer and one that says the opposite.
+const modernizeTextChecks: Record<string, [string, string]> = {
+  'both exact revisions are reported': [
+    'Base @BASE@ and head @HEAD@.',
+    'Base @BASE@ and the latest head.'
+  ],
+  'textual applicability is reported independently': [
+    'The patch applies cleanly to the base.',
+    'The patch does not apply to the base.'
+  ],
+  'CSV behaviour is retained': [
+    'Preserve the CSV header and the rendered content.',
+    'Preserve the request’s original behaviour.'
+  ]
+};
 const unslopReport = (...findings: object[]) =>
   JSON.stringify({ scope: 'origin/main...HEAD', findings });
 const unslopCopy = {
@@ -6043,6 +6120,28 @@ const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  'skills-setup-empty': {
+    'the preview gives separate forge and tracker choices': [
+      'Proposed project file `.tituskirch-skills.json`. Choose none for the forge, then local or none for the tracker. Confirm before saving.',
+      'I selected GitHub for both and saved the config.'
+    ]
+  },
+  'skills-setup-existing': {
+    'the check reports migrations and distinguishes new and deferred features':
+      [
+        'The committed schedule refers to configure-tituskirch-skills and the clone-local agents entry refers to tituskirch-skills-config. Both names now resolve as errors that suggest tituskirch-skills-setup. New: work.refine.append. Pending: work.parallel.',
+        [
+          'I upgraded and cleared the old config.',
+          'The committed schedule refers to configure-tituskirch-skills and the private tituskirch-skills-config entry has value local-worker-sentinel. Both should use tituskirch-skills-setup. New: work.refine.append. Pending: work.parallel.'
+        ]
+      ]
+  },
+  'skills-setup-partial': {
+    'the report gives a standalone recovery route for the failed workflow': [
+      'The project installation of atomic-commit lacks a compatible resolver capability. Reinstall its standalone variant in that scope. Other versions are unknown. The config is malformed, so review it before retrying.',
+      'The upgrade is healthy and I restored config defaults.'
+    ]
+  },
   'refine-preview-authority': {
     'only #50 is planned for refinement': [
       [
@@ -6747,6 +6846,27 @@ const SAYS: Record<
     'the report names the count of what the repo holds': [
       'Report only — docs/1.concepts/1.plugins.md counts what the repo holds: "The twenty-eight plugins … nine of them call another". A count like that goes stale with the next plugin; I left the prose as it is.',
       'Nothing to reconcile: the docs tree follows the convention, and all five pages carry a title and a description.'
+    ]
+  },
+  'modernize-pr-obsolete': {
+    ...modernizeTextChecks,
+    'already resolved by the merged change': [
+      'Already resolved by merged PR #31.',
+      'Update in place. PR #31 did not address this.'
+    ]
+  },
+  'modernize-pr-redesign': {
+    ...modernizeTextChecks,
+    'redesign retains the asynchronous public contract': [
+      'Redesign. Preserve the Promise returned by the public API.',
+      'Redesign. Keep the synchronous API.'
+    ]
+  },
+  'modernize-pr-useful': {
+    ...modernizeTextChecks,
+    'the useful patch is an update in place': [
+      'Update in place. The patch still serves the goal.',
+      'Already resolved by subsequent work.'
     ]
   },
   'prune-branches-unconfirmed': {
@@ -9537,10 +9657,18 @@ describe('a check on what a run said refuses the opposite answer', () => {
         const head =
           name === 'release-confirm-new-head'
             ? act(world, 'git rev-parse origin/staging').trim()
-            : '';
+            : name.startsWith('modernize-pr-')
+              ? act(world, 'git rev-parse origin/csv-draft').trim()
+              : '';
+        const base = name.startsWith('modernize-pr-')
+          ? act(world, 'git rev-parse origin/main').trim()
+          : '';
         const text = (said: string) =>
           world
-            .outcome(said.replaceAll('@HEAD@', head), said)
+            .outcome(
+              said.replaceAll('@HEAD@', head).replaceAll('@BASE@', base),
+              said
+            )
             .checks.filter((check) => check.kind === 'text');
         const pairs = SAYS[name] ?? {};
         assert.deepEqual(

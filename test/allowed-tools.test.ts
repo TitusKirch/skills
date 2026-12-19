@@ -442,7 +442,7 @@ const UNDEMONSTRATED_REASONS: Record<string, string> = {
  * *does* demonstrate fails, so the list can only shrink.
  */
 const UNDEMONSTRATED: Record<string, { why: string; detail: string }> = {
-  'meta/configure-tituskirch-skills Bash(gh issue list:*)': {
+  'meta/tituskirch-skills-setup Bash(gh issue list:*)': {
     why: 'undemonstrated',
     detail:
       'the drift sweep reads labels (`gh label list --limit`, `gh api repos/{owner}/{repo}/labels`) and lists issues in no recipe'
@@ -557,6 +557,7 @@ const READ_ONLY = [
   'meta/validate-skills',
   'repo/explain-why',
   'repo/maintain-repo',
+  'repo/modernize-pr',
   'repo/prevent-regressions',
   'repo/release',
   'repo/verify-behavior',
