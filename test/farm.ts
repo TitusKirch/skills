@@ -24,6 +24,7 @@ import {
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as runner from 'node:test';
+import { readShard } from './shard.ts';
 
 type Body = (part?: number) => unknown;
 
@@ -60,6 +61,14 @@ function restoreError(failure: Failure): Error {
 
 const WORKER = 'TEST_FARM_WORKER';
 const working = process.env[WORKER] !== undefined;
+const shard =
+  process.env.CI_TEST_FARM_SHARD === undefined
+    ? undefined
+    : readShard(process.env.CI_TEST_FARM_SHARD);
+
+function belongsToShard(id: number): boolean {
+  return !shard || id % shard.total === shard.index;
+}
 
 /** How many tests run at once: one for each core, whichever files they are in. */
 export const WIDTH = availableParallelism();
@@ -345,7 +354,7 @@ let staying = false;
  * tests one after another, and the pool never learns of it.
  */
 export function serial(name: string, define: () => void): void {
-  if (working) return;
+  if (working || (shard && shard.index !== 0)) return;
   runner.describe(name, () => {
     staying = true;
     try {
@@ -377,7 +386,7 @@ export function it(
   }
   const id = names.push(name) - 1;
   bodies.push(() => (body as () => unknown)());
-  if (!working)
+  if (!working && belongsToShard(id))
     runner.it(
       name,
       options,
@@ -403,7 +412,7 @@ export function each<Part>(
   }
   const id = names.push(name) - 1;
   bodies.push((part) => body(parts[part as number] as Part));
-  if (working) return;
+  if (working || !belongsToShard(id)) return;
   runner.it(name, dispatched(parts.map((_, part) => ({ id, name, part }))));
 }
 
