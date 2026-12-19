@@ -31,7 +31,7 @@ Resolve config through [the resolver](REFERENCE.md#reading-the-config) before ac
 - **Explicit migration request** — follow the [migration handoff](REFERENCE.md#migration-requests) and end the release workflow.
 - **Branches** — resolve `release.stages` (integration first, release last), else `[head, base]`. Head falls back from `release.head` to `pr.base` to the default branch. Base uses `release.base` or the default branch. [Fetch](REFERENCE.md#gh-recipes), validate explicit stages as non-empty, distinct real refs and show the chain.
 - **Release tool** — check the release branch’s committed config and workflows for [release-please, release-me and bumpthis](REFERENCE.md#release-tools). On zero or multiple detections, report the evidence and stop. For Bumpthis, [verify the managed workflow and config](REFERENCE.md#bumpthis).
-- **Undecided promotion** — with an edge and an unset `release.promote`, print once: _"`release.promote` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ In an unattended run, put it in the report. Continue with the default. Any explicit value stays quiet.
+- **Undecided promotion** — with an edge and an unset `release.promote`, print once: _"`release.promote` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ In an unattended run, put it in the report. Continue with the default. Any explicit value stays quiet.
 
 ### 2. Promote along the chain (config-gated)
 
@@ -51,7 +51,7 @@ Promote **one edge per invocation**, the topmost pending edge (nearest the relea
 
 ### 3. Wait for the release PR
 
-Poll the [detected tool’s PR](REFERENCE.md#gh-recipes) every 20 seconds within `release.timeout` (default 600s). After promotion, refresh the PR and require a Bumpthis managed head covering the promoted target.
+Poll the [detected tool’s PR](REFERENCE.md#gh-recipes) every 20 seconds within `release.timeout` (default 600s). Re-read the PR after promotion. For Bumpthis, wait for a managed head that covers the promoted target.
 
 ### 4. Validate (gather facts — the human decides)
 

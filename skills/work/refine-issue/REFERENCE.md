@@ -74,7 +74,7 @@ Absent means `grilling`, a name selects that skill. With `null`, `false` or a mi
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. [The resolver](templates/resolve-config.sh) checks its bundled interface and applies profiles and private layers.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
@@ -97,7 +97,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
 - **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
 - **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
-- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 
@@ -203,25 +203,31 @@ Recap the outcome only in the report. Omit it for complete briefs. Reuse complet
 
 ### The four standard questions
 
-**Every issue is checked against all four**, whether or not its body raises them:
+Check all four on every issue:
 
-| Question                              | What it asks of the issue                                                                                                                    |
-| :------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Error and rollback**                | What happens when a step fails part-way — abort, skip and continue, retry, roll back what was done — and what the caller sees                |
-| **Concurrency safety**                | Whether two runs, requests or writers can meet on the same thing, and how much safety the change owes them                                   |
-| **Unpublished or intermediate state** | How state that exists before it is final — a draft, a half-written file, an unpushed commit, a pending record — is held, shown or cleaned up |
-| **Central domain terms**              | What the words the requirements turn on mean, where two readings would build two different things                                            |
+- **Error and rollback.** On a partial failure, does it abort, skip and continue, retry or roll back? What does the caller see?
+- **Concurrency safety.** Where can runs, requests or writers meet, and what safety is required?
+- **Unpublished or intermediate state.** How are drafts, partial files, unpushed commits and pending records held, shown or cleaned up?
+- **Central domain terms.** Which meanings change the requirements or acceptance?
 
-Each ends as **exactly one** of four outcomes, and the report names which, in every mode:
+Report exactly one outcome per question in every mode:
 
-| Outcome                                   | When                                                                                                                                                                             | Asked?  |
-| :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
-| **answered by the issue**                 | the body or an authorized comment states the behaviour                                                                                                                           | no      |
-| **answered by a repo rule or convention** | a rule settles it — a section of a REFERENCE, an ADR, a documented convention, a sibling's precedent. **Name it**: a rule the run cannot point at leaves the question open       | no      |
-| **not applicable**                        | the change cannot meet the question at all; **one line saying why**                                                                                                              | no      |
-| **open**                                  | **two plausible behaviours that would change what is built**, and nothing above settles which. Answers that would leave the same code behind are implementation detail, not open | **yes** |
+- **Answered by the issue.** The body or an authorized comment settles it.
+- **Answered by a named repo rule or convention.** Cite the rule or precedent that settles it.
+- **Not applicable.** Give one line explaining why the change cannot meet the question.
+- **Open.** Plausible readings change the result and the evidence leaves the choice unresolved. Route it with the other step 5 decisions.
 
-An **open** one joins the other decisions of step 5, in the same interview or list.
+#### Central domain terms
+
+Investigate a term only if two plausible readings change what gets built or what counts as accepted. Check the applicable glossary, recorded decisions (ADRs or decision log), tests and usage. Follow [author authority](#author-authority) and the repo's domain boundaries across the code, docs and tests the change touches or its acceptance names.
+
+An authorized brief or comment, or identifiable applicable repo evidence, settles the term when no other applicable evidence contradicts it. Disregard superseded definitions. Report unreadable sources in the standard-question line. Missing or unreadable evidence contributes no answer and leaves a conclusion from the remaining evidence intact.
+
+Preserve distinct meanings across domains and state each relevant one when the brief spans them. Conflicting definitions that both apply, including a repo-wide rule that covers the affected domain, need applicable authority to settle them. Give neither source automatic precedence.
+
+For a settled gap, state the meaning, its observable distinction and the source in the existing `Decided` block. In an ordinary attended pass, preview and confirm this entry even when no question is open. If declined, report the distinction. Autonomous and consensus passes use their existing agent-decided rules. A brief that already states the distinction needs no entry. Preserve existing answers and question IDs.
+
+For an open term, name the readings and any conflicting sources. Put one concrete case that passes one reading and fails the other in the question itself, such as a review accepted while its change is still unmerged for a brief that says “done.” Use the existing interview or list, autonomous `Open questions` options, or consensus dispute path. Report the term, outcome and source on the existing standard-question line. A glossary is optional. Keep repo evidence read-only, with no glossary, ADR or docs creation, edits, proposals or skill calls to make them.
 
 ### Comparing approaches
 

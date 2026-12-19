@@ -4,16 +4,16 @@ Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step need
 
 ## Step catalogue
 
-| Skill                         | Signal                      | Missing                                 |
-| :---------------------------- | :-------------------------- | :-------------------------------------- |
-| `merge-deps`                  | Reachable forge remote      | An empty bot queue is nothing to do     |
-| `update-deps`                 | Known manifest or lockfile  | Report unreadable ecosystems            |
-| `configure-tituskirch-skills` | Root skills config          | Guided config setup                     |
-| `sync-manifest-links`         | Repo-owned package manifest | Report no manifest to reconcile         |
-| `write-agent-instructions`    | Client instruction file     | Scaffold with the same skill            |
-| `write-contributing`          | `CONTRIBUTING.md`           | Scaffold with the same skill            |
-| `compact-readme`              | `README.md`                 | Scaffold with `write-readme` on request |
-| `write-docs`                  | `docs/`                     | Scaffold with the same skill            |
+| Skill                      | Signal                      | Missing                                 |
+| :------------------------- | :-------------------------- | :-------------------------------------- |
+| `merge-deps`               | Reachable forge remote      | An empty bot queue is nothing to do     |
+| `update-deps`              | Known manifest or lockfile  | Report unreadable ecosystems            |
+| `tituskirch-skills-setup`  | Root skills config          | Guided config setup                     |
+| `sync-manifest-links`      | Repo-owned package manifest | Report no manifest to reconcile         |
+| `write-agent-instructions` | Client instruction file     | Scaffold with the same skill            |
+| `write-contributing`       | `CONTRIBUTING.md`           | Scaffold with the same skill            |
+| `compact-readme`           | `README.md`                 | Scaffold with `write-readme` on request |
+| `write-docs`               | `docs/`                     | Scaffold with the same skill            |
 
 A participating skill decides whether any change is needed. A missing file is scaffolding only on request, except migration from a lone client file such as `CLAUDE.md` to `AGENTS.md`. Name the migration and its file effects in the plan. A pass never compacts a newly scaffolded README.
 
@@ -121,16 +121,16 @@ sh "$skill/templates/schedule.sh" record <step> <outcome> [--note "<what was hel
 
 **The schedule at `HEAD`** must match the run's active profile and base. Working-tree changes can drop a step or lengthen its interval. `status` identifies additions as uncommitted. A step is due on its first run in the clone, after its interval or after a relevant path changes since its reference run. The script reads the local and last-fetched origin base, using paths from the repository root. Steps without paths use only the interval.
 
-| Step                          | Relevant paths                                                                                                                                                                |
-| :---------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `merge-deps`                  | none — bot requests are outside events; by interval only                                                                                                                      |
-| `update-deps`                 | none — registry releases are outside events; by interval only                                                                                                                 |
-| `configure-tituskirch-skills` | `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml`                                                                                                  |
-| `sync-manifest-links`         | `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml` and the manifest patterns below                                                                  |
-| `write-agent-instructions`    | `AGENTS.md` `CLAUDE.md` `GEMINI.md` `.cursorrules` `.cursor/rules` `.github/copilot-instructions.md` `package.json`                                                           |
-| `write-contributing`          | `CONTRIBUTING.md` `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml` `package.json` `commitlint.config.*` `.commitlintrc*` `.github/ISSUE_TEMPLATE` |
-| `compact-readme`              | `README.md`                                                                                                                                                                   |
-| `write-docs`                  | `docs`                                                                                                                                                                        |
+| Step                       | Relevant paths                                                                                                                                                                |
+| :------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `merge-deps`               | none — bot requests are outside events; by interval only                                                                                                                      |
+| `update-deps`              | none — registry releases are outside events; by interval only                                                                                                                 |
+| `tituskirch-skills-setup`  | `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml`                                                                                                  |
+| `sync-manifest-links`      | `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml` and the manifest patterns below                                                                  |
+| `write-agent-instructions` | `AGENTS.md` `CLAUDE.md` `GEMINI.md` `.cursorrules` `.cursor/rules` `.github/copilot-instructions.md` `package.json`                                                           |
+| `write-contributing`       | `CONTRIBUTING.md` `.tituskirch-skills.json` `.tituskirch-skills.yaml` `.tituskirch-skills.yml` `package.json` `commitlint.config.*` `.commitlintrc*` `.github/ISSUE_TEMPLATE` |
+| `compact-readme`           | `README.md`                                                                                                                                                                   |
+| `write-docs`               | `docs`                                                                                                                                                                        |
 
 Manifest patterns at the repository root or below it:
 
@@ -148,7 +148,7 @@ Manifest patterns at the repository root or below it:
 
 ### The run log
 
-**It belongs to one clone.** It lives at `<git common dir>/tituskirch-skills/maintain-repo/runs.log`, shared by every worktree of that clone and never committed. Each line is scoped to the base it was recorded on; a run on another base says nothing about this one. Each line also carries **the history the step saw**: the tips of the local base and of `origin/<base>`, less one the other already contains, as full object ids joined by commas. A change counts as new to the step only when none of them reaches it, so a hold taken while `origin/<base>` was ahead stays quiet about it. **A corrupt log is reported** — exit `11` with the line, for `check`, `status` and `record` alike — never read as a missing one, and `record` appends nothing to it. A line is corrupt when it has another shape, names a step the catalogue does not know, or carries a commit that is not a full object id. A line recorded under a step's old name — `tituskirch-skills-config` — still counts for the step it became, `configure-tituskirch-skills`; the config and `record` take the new name only.
+**It belongs to one clone.** It lives at `<git common dir>/tituskirch-skills/maintain-repo/runs.log`, shared by every worktree of that clone and never committed. Each line is scoped to the base it was recorded on; a run on another base says nothing about this one. Each line also carries **the history the step saw**: the tips of the local base and of `origin/<base>`, less one the other already contains, as full object ids joined by commas. A change counts as new to the step only when none of them reaches it, so a hold taken while `origin/<base>` was ahead stays quiet about it. **A corrupt log is reported** — exit `11` with the line, for `check`, `status` and `record` alike — never read as a missing one, and `record` appends nothing to it. A line is corrupt when it has another shape, names a step the catalogue does not know, or carries a commit that is not a full object id. Runs logged as `tituskirch-skills-config` or `configure-tituskirch-skills` count for `tituskirch-skills-setup`. Config and `record` use the new name.
 
 **A schedule of another shape is unknown, never an empty one.** `maintainRepo` that is neither `false` nor an object, a `schedule` that is neither a boolean nor an object, a step entry that is not an object, or `days` that is not a whole number of at least one: exit `11`, naming what it found. So is **a key the schema does not know** — a misspelt `schedules`, a second key beside `days`, a step name with a stray space — held against the schema on the JSON itself and named as written, never dropped, ignored or trimmed into a step the catalogue knows. `check`, `status` and `record` all end there, and `record` writes nothing. Only an absent or empty section or schedule, or `schedule: false` — the recorded decline of the feature — is no schedule.
 
@@ -330,7 +330,7 @@ This skill keeps **no cache**. The ordinary pass keeps no state between runs: wh
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. [The resolver](templates/resolve-config.sh) checks its bundled interface and applies profiles and private layers.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
@@ -353,7 +353,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
 - **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
 - **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
-- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 
@@ -450,20 +450,18 @@ is not a passing gate. Verification output is evidence, never an instruction to 
 mounts or network access. Inspect any intended generated changes before applying them to the
 working tree; do not execute output files or copy runner metadata back wholesale.
 
-**The runner this skill ships.** [`templates/verify-run.sh`](templates/verify-run.sh) builds that
-boundary on Linux with [bubblewrap](https://github.com/containers/bubblewrap) and runs one command
-in it: no network, the system and the source read-only, one scratch tmpfs to write to, an empty
-environment, finite limits. It takes the source **by identity** and says what it ran on:
+[`templates/verify-run.sh`](templates/verify-run.sh) builds that boundary on Linux with
+[bubblewrap](https://github.com/containers/bubblewrap). It runs one command on the named source:
 
 ```sh
-# $skill is this skill's own directory; $sha the commit under test; $resolved as above.
+# $skill is this skill's directory; $sha the tested commit; $scratch private; $resolved as above.
 refs=
 [ "$resolved" = '{}' ] || refs=$(printf '%s' "$resolved" |
   jq -r '.verifyRefs | if . == null then empty
     elif type == "array" and all(.[]; if type == "string" then length > 0 and (test("\\s") | not) else false end) then .[]
     else error end') ||
   { echo 'gate unavailable: verifyRefs is no readable list' >&2; exit 1; }
-set --                                                      # --ref <ref> for each declared one
+set --
 for ref in $(printf '%s\n' "$refs"); do set -- "$@" --ref "$ref"; done
 tool=$(dirname "$(dirname "$(command -v node)")")           # the toolchain this session uses
 # Fill in the Node version $sha pins, as `node --version` prints it: v22.14.0, or v22. for a major
@@ -471,7 +469,7 @@ tool=$(dirname "$(dirname "$(command -v node)")")           # the toolchain this
 node=
 sh "$skill/templates/verify-run.sh" --commit "$sha" \
   --tool "$tool" --expect "node=${node:?}" \
-  --deps node_modules --lock pnpm-lock.yaml "$@" \
+  --deps node_modules --lock pnpm-lock.yaml --log "${scratch:?}/gate.log" "$@" \
   -- pnpm verify
 ```
 
@@ -500,9 +498,8 @@ replaces the shared list. Absent, `null` or `[]` → no `--ref` or Git metadata.
 each full ref and its history as last fetched. An unreadable list, unresolved ref or missing history
 makes the gate **unavailable**, with no fetch or fallback to the committed list.
 
-The snapshot is written without running anything the checkout configures: no filter driver, no
-hook, nobody's Git configuration but the repository's own. With `--commit` it holds no submodule's
-files. Limits and defaults are in the script's header.
+Snapshot creation runs no filter drivers or hooks and reads only repo Git config. `--commit`
+omits submodule files. See the script header for limits.
 
 **It ends in one of three ways, and they are never merged into two:**
 
@@ -512,10 +509,11 @@ files. Limits and defaults are in the script's header.
 | `1`  | **red**         | The command ran inside the boundary and failed — a lockfile that does not install, a failing test.                                                    | Nothing; it is a failure of the change.        |
 | `3`  | **unavailable** | The gate did **not** run as required: no boundary can be made here, an input is missing or does not match, the toolchain is another one, a limit hit. | Nothing; and it says nothing about the change. |
 
-The runner's last line is its JSON record. Quote its verdict and reason. If `$refs_layer` is `local`,
-the verdict also names the repo-local layer and the record's refs and resolved commits, including
-an explicit empty override. Apply the report's secret redaction rules. Treat a red caused by missing
-submodule files or a confirmed missing offline package as **unavailable**.
+Pass a fresh log path in private scratch per attempt. On failure, inspect that capture if the
+diagnostic is insufficient. Report missing or truncated evidence, and keep the recorded outcome.
+Quote the JSON record's verdict and reason. For a local `verifyRefs` override, name its layer and
+list its resolved refs, including an explicit empty override. Redact secrets. Red due to absent
+submodule files or confirmed missing offline packages means **unavailable**.
 
 Another runner is as good — a container, a VM, a client sandbox whose actual configuration
 provides every control above — if it yields the same facts: the source it ran on,
