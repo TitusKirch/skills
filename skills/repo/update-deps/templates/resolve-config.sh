@@ -80,7 +80,7 @@ LOCAL_KEYS='[["verifyRefs"]]'
 # The work.labels keys renamed with the lifecycle labels, old name to new.
 RENAMED_LABEL_KEYS='{"ready":"approved","working":"implementing","reviewRequested":"awaitingReview","needsHuman":"escalated","done":"accepted"}'
 # The skills renamed with no release accepting both names, old name to new.
-RENAMED_SKILLS='{"work-implement":"implement-issue","work-implement-queue":"implement-issue-queue","work-review":"review-issue","work-review-queue":"review-issue-queue","vhs-demo":"record-demo","tituskirch-skills-config":"configure-tituskirch-skills"}'
+RENAMED_SKILLS='{"work-implement":"implement-issue","work-implement-queue":"implement-issue-queue","work-review":"review-issue","work-review-queue":"review-issue-queue","vhs-demo":"record-demo","tituskirch-skills-config":"tituskirch-skills-setup","configure-tituskirch-skills":"tituskirch-skills-setup"}'
 LOCAL_NAME=.tituskirch-skills.local.json
 
 usage() {

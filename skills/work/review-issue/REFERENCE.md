@@ -805,7 +805,7 @@ It compares the value with the one committed at `HEAD` under the **same** profil
 
 **`collect` without an id, a value that is no issue id of the tracker (`#95` or a URL on a forge), an id that is no issue, and a closed issue all mean that there is no collection to write to.** By [`attended`](#attended-or-not):
 
-- **Attended** — offer to create the collection issue. On a yes, create it, print its id and the config line for a human to commit (`"followUp": { "<kind>": { "collect": <id> } }`) or hand both to `configure-tituskirch-skills`, and route this run's hints there.
+- **Attended** — offer to create the collection issue. On a yes, create it, print its id and the config line for a human to commit (`"followUp": { "<kind>": { "collect": <id> } }`) or hand both to `tituskirch-skills-setup`, and route this run's hints there.
 - **Unattended, or declined** — fall back to `list` for this run and **report the missing destination**: the kind, the configured value and why it is unusable.
 
 ## Escalation to `escalated`

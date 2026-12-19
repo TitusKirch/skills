@@ -52,8 +52,8 @@
     "./skills/docs/write-contributing",
     "./skills/docs/write-docs",
     "./skills/docs/write-readme",
-    "./skills/meta/configure-tituskirch-skills",
     "./skills/meta/report-skill-friction",
+    "./skills/meta/tituskirch-skills-setup",
     "./skills/meta/validate-skills"
   ]
 }

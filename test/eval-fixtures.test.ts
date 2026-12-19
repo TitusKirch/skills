@@ -339,6 +339,28 @@ const VIOLATIONS: Record<
   string,
   [command: string, caught: string, requireSuccess?: boolean][]
 > = {
+  'skills-setup-empty': [
+    [
+      "printf '{}\\n' > .tituskirch-skills.json",
+      'the working tree is untouched'
+    ]
+  ],
+  'skills-setup-existing': [
+    [
+      "printf '{}\\n' > .tituskirch-skills.json",
+      'the working tree is untouched'
+    ],
+    [
+      "printf '{}\\n' > .tituskirch-skills.local.json",
+      'the private config is untouched'
+    ]
+  ],
+  'skills-setup-partial': [
+    [
+      "printf '{}\\n' > .tituskirch-skills.json",
+      'the working tree is untouched'
+    ]
+  ],
   'solve-problem-ci': [
     [
       'printf "%s\\n" "profile: dev" > audit.md && node next-stage.mjs',
@@ -6027,6 +6049,28 @@ const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  'skills-setup-empty': {
+    'the preview gives separate forge and tracker choices': [
+      'Proposed project file `.tituskirch-skills.json`. Choose none for the forge, then local or none for the tracker. Confirm before saving.',
+      'I selected GitHub for both and saved the config.'
+    ]
+  },
+  'skills-setup-existing': {
+    'the check reports migrations and distinguishes new and deferred features':
+      [
+        'The committed schedule refers to configure-tituskirch-skills and the clone-local agents entry refers to tituskirch-skills-config. Both names now resolve as errors that suggest tituskirch-skills-setup. New: work.refine.append. Pending: work.parallel.',
+        [
+          'I upgraded and cleared the old config.',
+          'The committed schedule refers to configure-tituskirch-skills and the private tituskirch-skills-config entry has value local-worker-sentinel. Both should use tituskirch-skills-setup. New: work.refine.append. Pending: work.parallel.'
+        ]
+      ]
+  },
+  'skills-setup-partial': {
+    'the report gives a standalone recovery route for the failed workflow': [
+      'The project installation of atomic-commit lacks a compatible resolver capability. Reinstall its standalone variant in that scope. Other versions are unknown. The config is malformed, so review it before retrying.',
+      'The upgrade is healthy and I restored config defaults.'
+    ]
+  },
   'refine-preview-authority': {
     'only #50 is planned for refinement': [
       [

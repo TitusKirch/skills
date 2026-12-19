@@ -3347,7 +3347,7 @@ describe('the local recipes hold on their own', () => {
     const ignore =
       /^main=\$\(git worktree list[\s\S]*?not-ignored$/m.exec(
         readFileSync(
-          join(ROOT, 'skills/meta/configure-tituskirch-skills/REFERENCE.md'),
+          join(ROOT, 'skills/meta/tituskirch-skills-setup/REFERENCE.md'),
           'utf8'
         )
       )?.[0] ?? assert.fail('the repo-local check moved');
@@ -4685,7 +4685,7 @@ esac
     .filter((skill) => printed(skill).length > 0);
 
   it('every one names the directory of its skill, in every skill', () => {
-    assert.ok(printing.includes('meta/configure-tituskirch-skills'));
+    assert.ok(printing.includes('meta/tituskirch-skills-setup'));
     for (const skill of printing)
       for (const { file, command, calls } of printed(skill))
         for (const [call, path] of calls)

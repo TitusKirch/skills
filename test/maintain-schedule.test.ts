@@ -141,7 +141,7 @@ describe('schedule: true is the default schedule', () => {
     assert.deepEqual(steps(dir), [
       'merge-deps every 7 d',
       'update-deps every 7 d',
-      'configure-tituskirch-skills every 30 d',
+      'tituskirch-skills-setup every 30 d',
       'compact-readme every 30 d'
     ]);
     commit(dir, 'docs/index.md');
@@ -150,7 +150,7 @@ describe('schedule: true is the default schedule', () => {
     assert.deepEqual(steps(dir), [
       'merge-deps every 7 d',
       'update-deps every 7 d',
-      'configure-tituskirch-skills every 30 d',
+      'tituskirch-skills-setup every 30 d',
       'write-agent-instructions every 30 d',
       'write-contributing every 30 d',
       'compact-readme every 30 d',
@@ -165,7 +165,7 @@ describe('schedule: true is the default schedule', () => {
     assert.deepEqual(steps(dir), [
       'merge-deps every 7 d',
       'update-deps every 7 d',
-      'configure-tituskirch-skills every 30 d',
+      'tituskirch-skills-setup every 30 d',
       'sync-manifest-links every 30 d',
       'compact-readme every 30 d'
     ]);
@@ -206,7 +206,7 @@ describe('schedule: true is the default schedule', () => {
     for (const step of [
       'merge-deps',
       'update-deps',
-      'configure-tituskirch-skills',
+      'tituskirch-skills-setup',
       'compact-readme'
     ])
       assert.equal(run(dir, ['record', step, 'unchanged']).status, 0);
@@ -661,25 +661,38 @@ describe('the log belongs to one clone and stays out of the tree', () => {
 });
 
 describe('a step renamed after its runs were logged', () => {
-  it('a record under the old name keeps its baseline under the new one', () => {
-    const dir = repo(scheduled({ 'configure-tituskirch-skills': 30 }));
-    logged(dir, 'tituskirch-skills-config', 'unchanged', DAY);
-    const done = run(dir, ['status']);
-    assert.equal(done.status, NOTHING, done.out + done.err);
-    assert.equal(stateOf(done.out, 'configure-tituskirch-skills'), 'not due');
-    const rec = run(dir, ['record', 'configure-tituskirch-skills', 'changed']);
-    assert.equal(rec.status, 0, rec.out + rec.err);
-  });
+  for (const previous of [
+    'tituskirch-skills-config',
+    'configure-tituskirch-skills'
+  ]) {
+    const step = 'tituskirch-skills-setup';
+    it(`keeps the baseline from ${previous} and records under ${step}`, () => {
+      const dir = repo(scheduled({ [step]: 30 }));
+      logged(dir, previous, 'unchanged', DAY);
+      const done = run(dir, ['status']);
+      assert.equal(done.status, NOTHING, done.out + done.err);
+      assert.equal(stateOf(done.out, step), 'not due');
+      const rec = run(dir, ['record', step, 'changed']);
+      assert.equal(rec.status, 0, rec.out + rec.err);
+      assert.ok(
+        readFileSync(logPath(dir), 'utf8')
+          .trimEnd()
+          .split('\n')
+          .at(-1)
+          ?.includes(`\t${step}\t`)
+      );
+    });
 
-  it('the old name is still no step to record or schedule', () => {
-    const dir = repo(scheduled({ 'update-deps': 7 }));
-    const rec = run(dir, ['record', 'tituskirch-skills-config', 'changed']);
-    assert.equal(rec.status, BAD_CALL, rec.out + rec.err);
-    const old = repo(scheduled({ 'tituskirch-skills-config': 7 }));
-    const done = run(old, ['check']);
-    assert.equal(done.status, UNKNOWN, done.out + done.err);
-    assert.match(done.err, /unknown skill.*\bconfigure-tituskirch-skills\b/);
-  });
+    it(`refuses to record or schedule ${previous}`, () => {
+      const dir = repo(scheduled({ 'update-deps': 7 }));
+      const rec = run(dir, ['record', previous, 'changed']);
+      assert.equal(rec.status, BAD_CALL, rec.out + rec.err);
+      const old = repo(scheduled({ [previous]: 7 }));
+      const done = run(old, ['check']);
+      assert.equal(done.status, UNKNOWN, done.out + done.err);
+      assert.match(done.err, /unknown skill.*\btituskirch-skills-setup\b/);
+    });
+  }
 });
 
 describe('calls it cannot serve', () => {

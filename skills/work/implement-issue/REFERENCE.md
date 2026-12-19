@@ -136,7 +136,7 @@ Reads `pr.base` (branch base) and the shared root `language` from the same file.
 | a skill that is not installed                                       | take that call's stated fallback                                                                                                  |
 | a skill whose frontmatter declares `disable-model-invocation: true` | a **config error**: report it with the key and the name, then take the same fallback — never swap in the default or another skill |
 
-An absent key drives the default and is **not** an undecided feature, so nothing points at `configure-tituskirch-skills` for it.
+An absent key drives the default and is **not** an undecided feature, so nothing points at `tituskirch-skills-setup` for it.
 
 ### Cap and concurrency
 
