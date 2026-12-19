@@ -4,23 +4,16 @@ Shared mechanics for [`implement-issue`](SKILL.md) (the unit) and `implement-iss
 
 ## Reading this file
 
-**Read what this run needs, not the whole file.** Every run reads **Config**, **Reading the config**, **Lifecycle state machine**, **Lease & race rules** and **The single-flight lock**, plus its one tracker recipe under `trackers/`.
+Follow [SKILL.md](SKILL.md). Read each step's sections together and use the resolved tracker's recipe from step 1.
 
-| The run is …                                    | Add                                                                                                                                                                                            |
-| :---------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| on a forge (`github`, `gitlab`)                 | [The forge and its host](#the-forge-and-its-host)                                                                                                                                              |
-| `worktree` mode                                 | [Branch strategy](#branch-strategy), [The draft gate](#the-draft-gate), [Feedback destination](#feedback-destination)                                                                          |
-| `branch:<name>` mode                            | [Branch strategy](#branch-strategy), [The shared-branch gate lock](#the-shared-branch-gate-lock), [Dependency ordering](#dependency-ordering)                                                  |
-| verifying a change                              | [Running the repo's checks](#running-the-repos-checks), [Outcome evidence](#outcome-evidence)                                                                                                  |
-| changing code                                   | [Test discipline (tdd)](#test-discipline-tdd), [Comments in the change](#comments-in-the-change)                                                                                               |
-| reading issue text, comments or a PR            | [Author authority](#author-authority), [Label vs body precedence](#label-vs-body-precedence), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) |
-| a drain, not a single issue                     | [Selection query](#selection-query), [Reconcile](#reconcile), [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency), [Launching a worker](#launching-a-worker)              |
-| a parallel drain                                | [Parallel-batch mutex](#parallel-batch-mutex)                                                                                                                                                  |
-| a bug fix or regression                         | [Diagnosis discipline](#diagnosis-discipline)                                                                                                                                                  |
-| a re-work, an open choice or a `blocked` re-run | [Review fixes and open decisions](#review-fixes-and-open-decisions)                                                                                                                            |
-| stuck on a rebase                               | [Rebase conflicts](#rebase-conflicts)                                                                                                                                                          |
+- **Resolve config and target (steps 1–2).** [Config](#config), [Reading the config](#reading-the-config) and, for GitHub or GitLab operations, [The forge and its host](#the-forge-and-its-host). With `issue: false` use [Setup](#setup) before resolving the tracker. Check a queue hand-off under [Launching a worker](#launching-a-worker) before locks. For selection use [Selection query](#selection-query) and [Dependency ordering](#dependency-ordering).
+- **Read the state and settle scope (step 3, before claiming).** [Lifecycle state machine](#lifecycle-state-machine), [The hold](#the-hold), [Contradictory labels](#contradictory-labels), [Author authority](#author-authority), [Which revision the label approved](#which-revision-the-label-approved) with **Approved revision** in the tracker recipe, [Label vs body precedence](#label-vs-body-precedence) and [Body vs comment precedence](#body-vs-comment-precedence). For a named blocked issue, add [An explicit re-run of a blocked issue](#an-explicit-re-run-of-a-blocked-issue).
+- **Claim and prepare (steps 4–5).** [Finding the kept work](#finding-the-kept-work) before either lock, then [Lease & race rules](#lease--race-rules), [The single-flight lock](#the-single-flight-lock), [Lease assignee](#lease-assignee) and [bind the claim](#a-worker-seen-to-end). Use [Branch strategy](#branch-strategy) for the configured mode.
+- **Implement and verify (steps 6–7).** For re-work, design or a decision, read [Review fixes and open decisions](#review-fixes-and-open-decisions). Code adds [Test discipline](#test-discipline-tdd) and [Comments in the change](#comments-in-the-change). Bugs and red checks use [Diagnosis discipline](#diagnosis-discipline). For the gate, read [Running the repo's checks](#running-the-repos-checks) and [Outcome evidence](#outcome-evidence).
+- **Publish and hand off (step 8).** [Optional skill calls](#optional-skill-calls), [Binding the pushed artifact](#binding-the-pushed-artifact), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) (including [The brief record](#the-brief-record)) and [Feedback destination](#feedback-destination). With a PR, add [The draft gate](#the-draft-gate) and [Cleaning up worktrees](#cleaning-up-worktrees). On a shared branch use [The shared-branch gate lock](#the-shared-branch-gate-lock) and [the commit guard](#kept-work-on-a-shared-branch). A rebase conflict goes to [Rebase conflicts](#rebase-conflicts).
+- **Stop or recover.** Use [What the block carries, and the way back](#what-the-block-carries-and-the-way-back) and [Feedback destination](#feedback-destination) when blocking. For an authority stop use [Author authority](#author-authority) and [Which revision the label approved](#which-revision-the-label-approved). For a lease return use [Lease assignee](#lease-assignee) and [Setting `approved` back](#setting-approved-back) when applicable. A drain recovering a lease starts at [Reconcile](#reconcile) and [the worker-exit proof](#a-worker-seen-to-end). End every path with [Unit result](#unit-result).
 
-A section this table does not name is still binding when the run reaches what it governs.
+Drains also use [Queue state](#queue-state), [Cap and concurrency](#cap-and-concurrency), [Launching a worker](#launching-a-worker) and, for a parallel batch, [Parallel-batch mutex](#parallel-batch-mutex). Every section still applies when the run reaches what it governs.
 
 ## Principle
 
@@ -518,13 +511,15 @@ Red in step 6 is part of TDD. Step 7 decides delivery. The hand-off names the se
 
 ## Outcome evidence
 
-For each affected approved criterion, record the observable probe, expected and actual result, target revision or tree, and environment. One existing test can cover every claim it demonstrates. Reuse its observed results when the gate already ran it. For prose-only work, record a brief inspection and its result alongside the full gate.
+For each affected approved criterion, include the probe, expected and actual results, tested revision or tree, and environment in the existing hand-off or same-head confirmation. Reuse observed evidence, including gate tests, where it proves a case. For prose, record the inspection and its result alongside the full gate.
 
-The implementer can reuse `verify-behavior` when installed and helpful, or choose and run the smallest sufficient probes directly. Keep execution isolated under the rules above and within existing authority. Record any unavailable preview and why. An authorized substitute can establish the outcome unless the brief requires that method. Only supplementary gaps can remain at hand-off.
+When a review correction affects a shared rule, identify the rule and its affected cases from the approved brief and established contract. Show the reported failure before the correction and its corrected outcome, a nearby valid control, and representative examples of each materially different supported alternative affected by the rule. Check that supported client representations or orders of complete evidence agree where the contract treats them as equivalent. Check meaningful distinctions that the rule must preserve, such as incomplete evidence. Record the cases and any untested boundary in the same hand-off. Keep the fix within [review scope](#a-review-fix-is-the-smallest-change-that-removes-the-defect).
 
-Use the [diagnosis discipline](#diagnosis-discipline) for a failed required probe. Fix within scope and recheck. An unresolved failure or missing required evidence follows the unfinished-work `blocked` exit. An unavailable full gate still returns `gateUnavailable`.
+Run the smallest sufficient isolated probes within existing authority, directly or with `verify-behavior` if installed and helpful. Explain unavailable previews and other supplementary gaps. An authorized substitute can establish the outcome where the brief permits it.
 
-After edits, hooks, rebases, conflict resolution or retries, repeat affected probes and any whose validity is uncertain on the final candidate. Keep unaffected evidence with its original target and why it still applies. Keep the existing gate reruns, locks and tracker checks. Put the evidence in the existing hand-off or same-head confirmation.
+[Diagnose](#diagnosis-discipline), fix in scope and recheck required failures. Unresolved failures or missing required proof take the unfinished-work `blocked` exit. An unavailable full gate returns `gateUnavailable`.
+
+Repeat affected or uncertain probes on the final candidate after edits, hooks, rebases, conflict resolution or retries. For reused earlier evidence, name its original target and why it still applies. Keep the full gate, its reruns, locks and tracker checks.
 
 ## Diagnosis discipline
 
@@ -536,15 +531,15 @@ Diagnose an issue that is itself a bug (step 6) or a failed gate or required pro
 
 ## Review fixes and open decisions
 
-This section bounds what the implementer **builds** and **decides**. Every rule is read against the **approved brief**: the approved revision of the body ([author authority](#author-authority)) and the `Decided` entries an authorized human wrote.
+Apply these rules to the [approved brief](#author-authority) and authorized human `Decided` entries.
 
 ### A review fix is the smallest change that removes the defect
 
-- **Every demonstrated instance.** The fix covers each place the same defect is shown to occur — those the finding names, and any other the run demonstrates. "Local" is not a file count.
-- **The smallest behaviour change.** No lock, retry, switch, exception type, recovery path or test category the defect did not need. A broader fix is the next round's finding (**What the verdict does with them** in `review-issue`'s REFERENCE).
-- **Test first, where a test can reach it**: one focused regression test, red on the defect before the fix. Not a concurrency or architecture test per finding.
+- **Every demonstrated instance.** Cover the defect wherever the finding or this run demonstrates it.
+- **The smallest behaviour change.** Limit changes to locks, retries, switches, exceptions, recovery and tests to what the defect requires. Review flags broader fixes.
+- **Test first where reachable.** Write one focused regression test that fails before the fix.
 
-A **hint** is required work only under `work.review.hints.duringRound: required`, optional by default and left alone under `ignore`. One addressed gets the smallest change that removes it; one left never blocks. One that names the previous round's change as too broad is answered by narrowing that change.
+A **hint** follows `work.review.hints.duringRound` (`optional` by default, `required` or `ignore`). Address it with the smallest fix, narrowing the previous change if it was too broad. An unaddressed hint never blocks.
 
 ### A design needs text that approves the design
 
