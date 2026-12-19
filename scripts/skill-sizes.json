@@ -1,5 +1,5 @@
 {
-  "total": 2062225,
+  "total": 2060602,
   "aboveLimit": {
     "repo/merge-deps": 23798,
     "repo/update-deps": 25361,
@@ -59,8 +59,8 @@
       "markdown": 54817
     },
     "repo/prune-comments": {
-      "skillMd": 12596,
-      "markdown": 36870
+      "skillMd": 12483,
+      "markdown": 30537
     },
     "repo/pull-request": {
       "skillMd": 12269,
@@ -81,6 +81,10 @@
     "repo/sync-template": {
       "skillMd": 13564,
       "markdown": 52343
+    },
+    "repo/unslop": {
+      "skillMd": 3950,
+      "markdown": 4997
     },
     "repo/update-deps": {
       "skillMd": 25361,
@@ -127,12 +131,12 @@
       "markdown": 53215
     },
     "work/review-issue": {
-      "skillMd": 17935,
-      "markdown": 113112
+      "skillMd": 17785,
+      "markdown": 113033
     },
     "work/review-issue-queue": {
-      "skillMd": 19864,
-      "markdown": 20269
+      "skillMd": 19729,
+      "markdown": 20134
     },
     "work/solve-problem": {
       "skillMd": 3138,
@@ -183,8 +187,8 @@
       "markdown": 33268
     },
     "docs/write-docs": {
-      "skillMd": 8366,
-      "markdown": 49038
+      "skillMd": 8277,
+      "markdown": 48965
     },
     "docs/write-readme": {
       "skillMd": 7954,

@@ -34,6 +34,7 @@
       "prevent-regressions",
       "prune-branches",
       "prune-comments",
+      "unslop",
       "pull-request",
       "refine-issue",
       "refine-issue-queue",

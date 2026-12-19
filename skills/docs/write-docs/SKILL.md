@@ -22,9 +22,9 @@ Resolve config through [the bundled resolver](REFERENCE.md#reading-the-config) b
 
 - **Scaffold** when the `docs/` tree is missing. **Add or edit** when asked to document a topic. **Reconcile** when asked to align the tree with the format.
 - Offer add or edit after a feature reaches final approval, with the same plan → confirm → apply workflow. Honor previews and dry runs.
-- Read the live tree and resolve [docs config](REFERENCE.md#config). Check for [released agent skills](REFERENCE.md#agent-installation) when scaffolding, updating setup or reconciling.
+- Read the live tree. Check for [released agent skills](REFERENCE.md#agent-installation) when scaffolding, updating setup or reconciling.
 - Before a scaffold or reconcile, find the repo's [enforced docs rules](REFERENCE.md#enforced-docs-rules) and plan within them.
-- With `docs.render: duxt`, follow the [resolved release](REFERENCE.md#duxt-components) for components and badges. See [site config](REFERENCE.md#duxt-site-config) for scaffold, homepage edits and reconcile.
+- In duxt, use [released components](REFERENCE.md#duxt-components) and follow [site config rules](REFERENCE.md#duxt-site-config), including the published link check.
 
 ## Route a topic
 
