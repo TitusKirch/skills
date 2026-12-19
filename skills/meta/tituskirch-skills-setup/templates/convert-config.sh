@@ -80,7 +80,7 @@ scan() {
 same() { jq -ne --slurpfile first "$1" --slurpfile second "$2" '$first == $second' >/dev/null 2>&1; }
 decode() {
   sh "$resolver" --document --format "$2" "$1" >"$3" 2>"$scratch/error" ||
-    die "$1 is refused by the resolver"
+    die "$4 is refused by the resolver"
 }
 effective() {
   if [ "$#" -eq 1 ]; then
@@ -129,10 +129,10 @@ render() {
 
 prepare() {
   original=$1
-  decode "$original" "${source##*.}" "$scratch/source.json"
+  decode "$original" "${source##*.}" "$scratch/source.json" "$source"
   validate "$scratch/source.json" "$source"
   render >"$scratch/render"
-  decode "$scratch/render" "$format" "$scratch/destination.json"
+  decode "$scratch/render" "$format" "$scratch/destination.json" "$destination"
   validate "$scratch/destination.json" "$destination"
   same "$scratch/source.json" "$scratch/destination.json" || die "format changes typed settings between $source and $destination"
   effective "$scratch/baseline" "$original" "${source##*.}" ||
