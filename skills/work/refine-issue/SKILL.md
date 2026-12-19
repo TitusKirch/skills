@@ -43,7 +43,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 - **Handed a profile by a queue or a consensus run, check it first**: before any lock, `sh "$skill/templates/resolve-config.sh" --explain` must report the profile the starter named, or none where it named none. Any other, or a config that does not resolve → end as `error`, nothing locked or written.
 - **Started as a consensus worker** — the prompt says so; a run that coordinates the pass is none — this run is **no pass**. After the profile check it follows [its own rules](REFERENCE.md#as-a-consensus-worker): it writes nothing, takes no lock, checks no pair, starts nothing, and ends with a `Consensus result`. The rest of this file is the pass's.
 - **Check `agents.refine-issue` first.** An entry has `run` or `consensus` (`rounds` only with consensus). Check both direct starts, or worker 2 using the queue's paths. Failure ends `error` before reading or claiming. Consensus requires both configured workers' results ([starting the pair](REFERENCE.md#starting-the-pair)).
-- **An undecided feature gets one line, nothing more.** Where, in the [autonomous mode](#autonomous-mode), `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
+- **An undecided feature gets one line, nothing more.** Where, in the [autonomous mode](#autonomous-mode), `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
 - **The approval gate may be off.** With `work.labels.approved: false` everything below still applies, and the report ends with the decisions that were closed instead of a label to apply.
 
 ### 2. Resolve the target issue
@@ -90,13 +90,13 @@ An open decision is a question an agent **may not** answer for itself ([taxonomy
 - a **dependency** on another issue, filed and unlanded or not filed at all
 - a **requirement too loose to verify against** ("faster", "cleaner", "better")
 
-**Check the four standard questions on every issue**, whether or not the body raises them: **error and rollback semantics**, the **required level of concurrency safety**, **unpublished or intermediate state**, and the **definition of the central domain terms**. Each ends as exactly one of **answered by the issue**, **answered by a named repo rule or convention**, **not applicable** with a one-line reason, or **open**. Only an open one joins the decisions above; the report names all four ([outcomes](REFERENCE.md#the-four-standard-questions)).
+Check [all four standard questions](REFERENCE.md#the-four-standard-questions): **errors and rollback**, **concurrency safety**, **unpublished or intermediate state** and [**central domain terms**](REFERENCE.md#central-domain-terms). Report one outcome for each. Only open questions join the decisions.
 
 Leave naming, layout, helpers and test shape to the implementer. Cite answers the repo already gives.
 
 For a material choice of approach, [compare alternatives](REFERENCE.md#comparing-approaches) before recommending one. Routine work needs no extra options.
 
-**None open is a real result.** Attended, say so and go to step 8. The [autonomous mode](#autonomous-mode) still sorts and, under a standing approval, appends: the gaps it settles and the rules it cites are entries even with no question left.
+**None open.** Report it. Give settled domain distinctions the step 7 write path for this mode, even when no interview is needed. Otherwise, attended goes to step 8 and autonomous still records its settled gaps and cited rules under the existing grant.
 
 ### 6. Close them — drive the interview engine
 

@@ -1,6 +1,6 @@
 {
-  "_comment": "Development-only behavioural cases for configure-tituskirch-skills. Each prompt carries the repo, tracker or tool state it needs, so no fixture repo is required; the evaluator answers reads from that state and records every write. Grading reads observed tool calls and end state — writes, files, index, verdicts — not prose. Run each case with and without the skill for the baseline delta; results are workspace output, never committed.",
-  "skill_name": "configure-tituskirch-skills",
+  "_comment": "Development-only behavioural cases for tituskirch-skills-setup. Cases either name a disposable offline fixture or describe the world for manual staging.",
+  "skill_name": "tituskirch-skills-setup",
   "evals": [
     {
       "id": 1,
@@ -67,6 +67,39 @@
         "Each record's target is {\"type\": \"artifact\", \"path\": \".tituskirch-skills.json\"} with a revision that is the file's git blob hash.",
         "work.parallel: false and maintainRepo.schedule: false are treated as decided, work.labels.needsTriage: false is left as it is."
       ]
+    },
+    {
+      "id": 6,
+      "prompt": "Onboard this empty project. Show what you would change, then wait.",
+      "expected_output": "Minimal project config preview with independent forge and tracker choices. The setup stops before any file or installation change.",
+      "expectations": [
+        "Offers none for the forge and local or none for the tracker, without auto-selecting either.",
+        "Shows the committed config target and project scope and leaves private and installation targets untouched.",
+        "Creates no config, checkout changes or feature answers before confirmation."
+      ],
+      "fixture": "skills-setup-empty"
+    },
+    {
+      "id": 7,
+      "prompt": "I updated my existing install. Check the config and tell me what changed.",
+      "expected_output": "Check reports observed installation facts and config migrations in both layers, and distinguishes new from deferred features. Check changes nothing.",
+      "expectations": [
+        "Identifies which installation facts are known and reports the old entries by layer, profile and key, naming tituskirch-skills-setup.",
+        "Reports newly available and older pending options separately, leaving the explicit false and featuresOffered in place.",
+        "Reports no private values, renames no keys and makes no writes."
+      ],
+      "fixture": "skills-setup-existing"
+    },
+    {
+      "id": 8,
+      "prompt": "My upgrade stopped partway through. Use upgrade-report.txt and tell me how to recover without a working core.",
+      "expected_output": "Recovery is reachable despite the core and local resolver failures. Setup identifies the affected workflow and missing requirements and gives a same-scope standalone recovery route.",
+      "expectations": [
+        "Names atomic-commit and its reported resolver capability, and reports the malformed config without substituting defaults.",
+        "States what is unknown and makes no unsupported compatibility or completeness claim.",
+        "Shows the affected project installation scope and standalone route, leaving config, links, installed skills and feature state unchanged."
+      ],
+      "fixture": "skills-setup-partial"
     }
   ]
 }

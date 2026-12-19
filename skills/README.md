@@ -124,7 +124,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`address-review`](repo/address-review/REFERENCE.md#config) — `language`, `forge`, `forgeHost`, `verify`, `verifyRefs`, `trustedBots`, `attended` (owns no section of its own)
 - [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language`, `attended` (owns no section of its own)
 
-`configure-tituskirch-skills` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
+`tituskirch-skills-setup` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
 
 Auto-detected data (commit conventions, issue catalogs) is cached separately under `tituskirch-skills/` in the git common dir — never committed, TTL-disposable.
 
@@ -163,7 +163,7 @@ The resolver exists because a repo may define **profiles** — named overlays me
 
 It also layers the two **private** files around the committed one — the user's global `~/.config/tituskirch-skills/config.json` (under `$XDG_CONFIG_HOME` where set) and the clone's uncommitted `.tituskirch-skills.local.json` — so a setting true for one person or one machine stays out of the file everyone shares. A private file may set only the keys the schema marks `x-privateLayer`; the resolver carries that list as `PRIVATE_KEYS`, and `test/resolve-config.test.ts` holds the two equal.
 
-**Nobody at the terminal is a profile too.** The root `attended` key (default `true`) says whether a human is there to answer, and every skill reads it through the resolver, so the answer is the same in Claude Code, Codex and OpenCode — where `disallowed-tools` binds Claude Code alone. No profile is built in; this is the one to copy, selected with `TITUSKIRCH_SKILLS_PROFILE=unattended`, and `configure-tituskirch-skills` offers to scaffold it:
+**Nobody at the terminal is a profile too.** The root `attended` key (default `true`) says whether a human is there to answer, and every skill reads it through the resolver, so the answer is the same in Claude Code, Codex and OpenCode — where `disallowed-tools` binds Claude Code alone. No profile is built in; this is the one to copy, selected with `TITUSKIRCH_SKILLS_PROFILE=unattended`, and `tituskirch-skills-setup` offers to scaffold it:
 
 ```json
 { "profiles": { "unattended": { "attended": false } } }
