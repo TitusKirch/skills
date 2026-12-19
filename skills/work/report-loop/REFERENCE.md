@@ -353,7 +353,7 @@ Given as a median and as counts per bucket — under 1 h, 1–4 h, 4–24 h, 1�
 
 ### Runtime and cost per model
 
-**Only from run records** — a record the loop wrote that attributes a runtime, a model, tokens or a cost to one run, such as a field of a unit's machine-readable result where the loop writes one. Counted per model as recorded. Where no run carries one the section is a single line saying so. **Nothing is estimated**: not from elapsed time, not from a model's price list, not from the length of a diff.
+Use recorded runtime, model and cost per run. Give separate coverage per field. If none are recorded, say so in one line.
 
 **The runs lacking a record are counted against the runs observed, never against rounds.** One implement run and one review run make one hand-off but two runs, and an implement run that blocks before its hand-off makes none. So the run population is the **distinct runs observed** in the period:
 
@@ -361,7 +361,23 @@ Given as a median and as counts per bucket — under 1 h, 1–4 h, 4–24 h, 1�
 - a **review run** — each `reviewing` addition where that label is on, otherwise each verdict the review loop wrote;
 - a run record that matches none of these adds its own run.
 
-**Each run is counted once.** A run record is matched to the run whose event it names, an authority stop included, so the stop and its record are one run, never two. Runtime, model and cost are each counted separately: the runs whose record carries that field, out of the runs observed. A run that left no event — one that stopped before its claim without an authority stop — is not observed, and the report says the population counts observed runs only. **Where the population cannot be established** — the tracker records no claim (Linear), `labels.implementing` is off, or a history is unreadable for it — the report says so beside the count and gives the runs lacking a record as a lower bound, never as the total.
+Match records by their proven start event, including authority stops. Starts with neither an event nor a record are unobserved. Missing claim history (including Linear or a disabled claim label), unreadable histories or ambiguous matches make the population a lower bound.
+
+### Token usage per accepted issue
+
+From the coordinating clone, pipe normalized tracker evidence into the read-only reporter:
+
+```sh
+printf '%s\n' "$evidence" | sh "$skill/templates/work-loop.sh" usage-report
+```
+
+Give it one JSON object with `start`, `end` (UTC epoch seconds), `populationComplete`, `issues` and `events`. Each issue has `issue` (tracker-qualified), `acceptedAt` (first acceptance in the period if any, otherwise known historical acceptance), `readyAt` for the ready-to-accepted span, `returned` and `history`. Unknown times and return histories are null. Set `history` false for unreadable acceptance or start histories. Set `returned` true only for an authorized changes-requested verdict through acceptance, including earlier periods, under [Rework](#rework).
+
+Give `events` the full observed run population, including earlier periods. Fields are `issue`, `stage` (`implement` or `review`), `at` (UTC epoch seconds), and `id` (start event id or store commit). For a timestamp tied with acceptance, give `beforeAcceptance` only with proven ordering. Set `populationComplete: false` for gaps. The helper adds local dispatch records, joins proven identities and marks ambiguous overlaps as a lower bound. Open issues, later starts, unknown acceptance and unattributed usage stay outside the cohort.
+
+Show all accepted issues and the subset returned at least once. State the scope: implementation and review worker logs through acceptance, including retries and repeat reviews. Separate child threads are outside coverage. Give observed starts, coverage for uncached input, cache-read input, cache writes, output and the complete split, and stage/model totals with unknowns. Give per-metric issue counts included and excluded, medians, distributions as counts, and partial issue sums as lower bounds. Give independent ready-to-accepted elapsed coverage and median. Omit unsupported medians or rates. Report one period with rework evidence. Keep money in the runtime and cost section.
+
+Read aggregate records. Use `--drill-down` only on request. Never print worker, native session, account, organisation or machine ids, prompts, transcripts or credentials.
 
 ## Coverage
 
@@ -375,50 +391,9 @@ An issue whose history could not be read — a failed request, a page that was n
 
 ## Report output
 
-Terminal text in the root `language`, in this order, every section that has content and none that has not:
+Write terminal text in the root `language`. Omit empty sections. Order: TL;DR, Issues, Rounds, Verdicts and escalations, Rework, Findings by kind, Recurring hints and category overlap, Elapsed time, Runtime and cost per model, Token usage per accepted issue, Coverage.
 
-```markdown
-## TL;DR
-
-Period [2026-11-23T00:00Z, 2026-11-30T00:00Z) on github. 14 issues touched, 9 accepted, shipped unrecorded (pr.base is not the default branch). 23 rounds; 2 escalations. Finding kinds recorded for 15 of 23 verdicts, 4 findings unclassified, 2 verdicts unknown — the counts by kind are a lower bound. 31 runs observed, none with a record — runtime and cost not reported. No decision needed.
-
-## Issues
-
-| touched | accepted | shipped    |
-| ------: | -------: | :--------- |
-|      14 |        9 | unrecorded |
-
-## Rounds
-
-Round = one addition of the awaiting-review label. 23 rounds in the period.
-Rounds to acceptance (9 accepted, history before the period included): 1 round 4 · 2 rounds 3 · 3 rounds 1 · 5 rounds 1. maxRounds 6.
-
-## Verdicts and escalations
-
-…
-
-## Rework
-
-5 of 11 issues with readable review verdicts returned for changes (45%). Later rounds after the first return: 0 rounds (2 issues), 1 (2), 2 (1). Two were unfinished at cutoff. One issue had a same-head repeat and two had persistence across revisions. Comparison coverage: 8 pairs read, 2 unknown, 1 boundary-limited.
-
-## Findings by kind
-
-…coverage: of 23 verdicts, 12 recorded, 3 partly recorded, 1 unclassified (4 unclassified findings in all), 5 with no finding, 2 unknown — so the counts by kind are a lower bound. 14 counted from their findings record, 9 from their Markdown (best effort), 1 of them because its record was unusable.
-
-## Recurring hints and category overlap
-
-3 hint ids recurred (hardening 2, style 1), on 7 issues in total. Requirement findings appeared on 5 issues. Ask for the drill-down to list recurring hint ids.
-
-## Elapsed time
-
-…labelled elapsed: includes waiting, not work time.
-
-## Coverage
-
-…per metric, and every unreadable history.
-```
-
-- **The lead holds the period, the three issue counts, the round and escalation totals, the return and persistence counts, the coverage that is short, and what was not recorded at all.** A reader who stops there must not leave with a picture the rest would correct.
+- **Lead** with the period, three issue counts, round and escalation totals, return and persistence counts, coverage gaps and unrecorded metrics. Include token and elapsed coverage limitations.
 - **A section of recurring themes from verdict prose** may follow the counted sections, headed as a reading of prose: no number, no quotation, and never mixed into a count.
 - **Nothing found** — no lifecycle event in the period — is one line naming the period and the tracker.
 

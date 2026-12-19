@@ -1,8 +1,8 @@
 ---
 name: report-loop
 metadata:
-  summary: Summarises the AI work loop over a stated period — rounds, verdicts, escalations, finding kinds, recurring hints, elapsed time — as shareable aggregates.
-description: Reports how the AI work loop ran over a stated period on GitHub, GitLab, Linear or local issue files — issues touched, accepted and shipped kept apart, rounds per issue, verdicts, escalations, findings by recorded kind, hint ids that recur across issues as candidates for a lint or AGENTS.md rule, elapsed time between tracker events, and runtime and cost per model where a run record carries them. Counts only what the tracker and git recorded, estimates nothing, and shows where a history could not be read. Output is anonymised aggregates by default, so it can be shared; one row per issue only in a drill-down asked for explicitly. Read-only — it writes nothing. To summarise one session, use tldr. Use when the user asks how the work loop is doing, wants loop statistics, a report or retrospective over a week or month, or says things like "report the loop", "how did the loop run last week", "loop report", "Auswertung des Loops", "wie lief der Loop".
+  summary: Reports AI work-loop issues, rounds, verdicts, escalations, recurring findings, elapsed time, and token usage per accepted issue as shareable aggregates.
+description: Reports the AI work loop over a period on GitHub, GitLab, Linear or local issues. Shows issues touched, accepted and shipped, rounds, verdicts, escalations, findings by kind, recurring hints, elapsed time, runtime and cost per model, and recorded token usage per accepted issue. Read-only, with gaps shown and anonymised aggregates by default. Per-issue detail requires an explicit drill-down. Use for loop statistics and retrospectives such as "report the loop", "how did the loop run last week", "loop report", "Auswertung des Loops" or "wie lief der Loop". Use tldr for one session.
 allowed-tools:
   - Read
   - Grep
@@ -14,9 +14,9 @@ allowed-tools:
 
 # report-loop
 
-Report a **period** of the work loop from tracker and Git records. `tldr` covers one session. Output is terminal text only.
+Report work-loop activity over a **period**. Use `tldr` for one session.
 
-Check `.work == false` before reading `.work.*`. If off, say so and stop. An absent block takes defaults.
+If `.work == false`, say it is off and stop before reading `.work.*`. An absent block uses defaults.
 
 ## Workflow
 
@@ -36,7 +36,7 @@ Include issues with an in-period lifecycle event (label addition or removal, ver
 
 - Lifecycle label changes, with times and actors.
 - Verdicts and findings from the issue **and** its bound request, whatever `work.feedback` says today ([Where verdicts are read](REFERENCE.md#where-verdicts-are-read)).
-- Closes that record shipping and run records that attribute runtime, model or cost.
+- Shipping closes and run records carrying runtime, model, cost or token usage.
 
 Apply [Coverage](REFERENCE.md#coverage) and [Author authority](REFERENCE.md#author-authority) to each source.
 
@@ -50,11 +50,11 @@ Use [Counting](REFERENCE.md#counting) for:
 - **Rework** ([rules](REFERENCE.md#rework)), including returns, later rounds, same-head repeats and changed-head persistence.
 - **Findings by kind** from complete records or [Markdown fallback](REFERENCE.md#findings-by-kind), with coverage and prose-only findings unclassified.
 - **Recurring hints and category overlap** across **two or more issues**.
-- **Elapsed time** between tracker events and **runtime and cost per model** from run records, with coverage of observed runs.
+- **Elapsed time**, **runtime and cost per model**, and [token usage per accepted issue](REFERENCE.md#token-usage-per-accepted-issue).
 
 ### 5. Report
 
-Use the configured `language` and [report format](REFERENCE.md#report-output). Give shareable aggregates with coverage. Put qualitative observations from prose outside totals. Include the [drill-down](REFERENCE.md#drill-down) only on explicit request and mark it unshareable by default.
+Use the configured `language` and [report format](REFERENCE.md#report-output). Give aggregates with coverage. Keep qualitative observations outside totals. Include the [drill-down](REFERENCE.md#drill-down) only on explicit request and mark it unshareable.
 
 <skills-plan>
 

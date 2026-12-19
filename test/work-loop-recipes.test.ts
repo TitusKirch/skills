@@ -185,6 +185,7 @@ describe('hc queue worker results', () => {
       waitFails = false,
       heartbeat = false,
       history,
+      complete = true,
       rows = 3
     }: {
       waited?: typeof wait;
@@ -195,6 +196,7 @@ describe('hc queue worker results', () => {
       waitFails?: boolean;
       heartbeat?: boolean;
       history?: string;
+      complete?: boolean;
       rows?: number;
     } = {}
   ) {
@@ -205,7 +207,7 @@ describe('hc queue worker results', () => {
         ? { text: transcript, complete: false, how: 'screen' }
         : {
             text: history ? `${history}\n${transcript}` : transcript,
-            complete: true,
+            complete,
             how: 'history'
           };
     return workLoop({ work: { lock: { staleAfter: 60 } } }, args, '', {
@@ -227,7 +229,7 @@ ${JSON.stringify(historyRead)}
 READ
     ;;
   'read --json --lines 0 t7')
-    ${readFails ? 'exit 8' : ':'}
+    ${waited.ended ? 'exit 99' : readFails ? 'exit 8' : ':'}
     cat <<'READ'
 ${JSON.stringify({ text: transcript, complete: true, how: 'screen' })}
 READ
@@ -253,23 +255,58 @@ esac
     assert.deepEqual(JSON.parse(observed.stdout).result, result);
   });
 
+  it('accepts a complete final result from an incomplete terminal read', () => {
+    const observed = observe(['• Done.', block(result)].join('\n'), {
+      complete: false
+    });
+    assert.equal(observed.status, 0, observed.stderr);
+    assert.deepEqual(JSON.parse(observed.stdout), {
+      state: 'result',
+      wait,
+      result
+    });
+  });
+
+  it('reports an incomplete read when the final result is missing or cut off', () => {
+    for (const [transcript, reason] of [
+      ['• Done.', 'missing-result'],
+      [
+        ['• Done.', block(result), '## Unit result\n```json\n{'].join('\n'),
+        'malformed-result'
+      ]
+    ] as const) {
+      for (const complete of [true, false]) {
+        const observed = observe(transcript, { complete });
+        assert.equal(observed.status, 0, observed.stderr);
+        assert.deepEqual(JSON.parse(observed.stdout), {
+          state: 'indeterminate',
+          wait,
+          reason: complete ? reason : 'incomplete-read'
+        });
+      }
+    }
+  });
+
   it('reports an incompatible last result at once, even after a valid one', () => {
     for (const [last, reason] of [
       [block({ ...result, version: 1 }), 'unsupported-version'],
       [block({ ...result, version: undefined }), 'unsupported-version'],
       [block({ ...result, issue: 'github:octo/app#99' }), 'conflicting-result'],
       [block({ ...result, station: 'implement' }), 'conflicting-result'],
-      ['## Unit result\n```json\n{', 'malformed-result']
+      ['## Unit result\n```json\n{\n```', 'malformed-result']
     ]) {
-      const observed = observe(
-        ['❯ Check the change', '⏺ Done.', block(result), last].join('\n')
-      );
-      assert.equal(observed.status, 0, observed.stderr);
-      assert.deepEqual(JSON.parse(observed.stdout), {
-        state: 'indeterminate',
-        wait,
-        reason
-      });
+      for (const complete of [true, false]) {
+        const observed = observe(
+          ['❯ Check the change', '⏺ Done.', block(result), last].join('\n'),
+          { complete }
+        );
+        assert.equal(observed.status, 0, observed.stderr);
+        assert.deepEqual(JSON.parse(observed.stdout), {
+          state: 'indeterminate',
+          wait,
+          reason
+        });
+      }
     }
   });
 
@@ -4553,7 +4590,9 @@ describe('a printed helper command runs from the repository being worked on', ()
   /** What a run has set before it, beside `$skill`. */
   const VARS =
     "run=r1 worker=w1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1 " +
-    "address=t7 station=implement issue='github:o/r#7' ref=7";
+    "address=t7 station=implement issue='github:o/r#7' ref=7 " +
+    'worker_run=1700000000-1-abcd1234 boundary=complete event=none client=codex log=unrecorded.jsonl ' +
+    'evidence=\'{"start":1,"end":2,"populationComplete":true,"issues":[],"events":[]}\'';
   const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
   /** What a run puts into each blank; an optional argument stays out. */
   const blanks: Record<string, string> = {

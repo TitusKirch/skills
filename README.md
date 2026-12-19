@@ -45,11 +45,14 @@ git clone https://github.com/TitusKirch/skills.git
 cd skills
 pnpm install
 pnpm skills:link        # symlinks every skill into ~/.claude/skills/ and ~/.agents/skills/
+pnpm skills:links:check # reports drift in both local link destinations
 pnpm skills:list        # lists every SKILL.md in the repo
 pnpm skills:unlink      # removes only the symlinks pointing back into this repo
 ```
 
 Both destinations, every run: `~/.claude/skills/` is the only user-scope path Claude Code reads, and `~/.agents/skills/` is the vendor-neutral one Codex, Cursor, OpenCode and Gemini CLI read — Codex reads nothing else this repo links to. `skills:unlink` clears both.
+
+See [Check local skill discovery and selection](skills/local-link-trials.md) for the read-only comparison, refresh procedure, and optional fresh-session trials.
 
 OpenCode reads both compatibility paths but requires a name to be unique across its discovery locations. Start OpenCode after linking with `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1` so it reads this bundle only from `~/.agents/skills/`:
 
@@ -105,7 +108,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 | [`optimize`](skills/repo/optimize/SKILL.md)                       | Pursues measurable engineering goals through controlled experiments and evidence-based stopping.                                                                 |
 | [`optimize-ci`](skills/repo/optimize-ci/SKILL.md)                 | Investigates slow CI and works toward a time target with measured experiments and coverage checks.                                                               |
 | [`prevent-regressions`](skills/repo/prevent-regressions/SKILL.md) | Traces recurring failures to a shared cause and proves the smallest safeguard that prevents them.                                                                |
-| [`prune-branches`](skills/repo/prune-branches/SKILL.md)           | Reports a repo's stale branches grouped by why they are stale, and deletes the ones confirmed.                                                                   |
+| [`prune-branches`](skills/repo/prune-branches/SKILL.md)           | Reports stale branches and worktrees with merge evidence, then cleans up confirmed entries.                                                                      |
 | [`prune-comments`](skills/repo/prune-comments/SKILL.md)           | Reports comments that only restate the code, and removes them after confirmation.                                                                                |
 | [`pull-request`](skills/repo/pull-request/SKILL.md)               | Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.                                                         |
 | [`release`](skills/repo/release/SKILL.md)                         | Ships managed GitHub releases with release-please, release-me or bumpthis.                                                                                       |
@@ -129,7 +132,7 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 | [`issue`](skills/work/issue/SKILL.md)                                 | Creates/updates/searches issues across GitHub (gh), GitLab (glab), Linear (MCP) or local files, tracker chosen by config.                                 |
 | [`refine-issue`](skills/work/refine-issue/SKILL.md)                   | Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.                                     |
 | [`refine-issue-queue`](skills/work/refine-issue-queue/SKILL.md)       | Drains the refinement queue — refines each new issue with a fresh agent and leaves its brief awaiting your approval.                                      |
-| [`report-loop`](skills/work/report-loop/SKILL.md)                     | Summarises the AI work loop over a stated period — rounds, verdicts, escalations, finding kinds, recurring hints, elapsed time — as shareable aggregates. |
+| [`report-loop`](skills/work/report-loop/SKILL.md)                     | Reports AI work-loop issues, rounds, verdicts, escalations, recurring findings, elapsed time, and token usage per accepted issue as shareable aggregates. |
 | [`review-issue`](skills/work/review-issue/SKILL.md)                   | Reviews one issue's pushed work as an independent agent — verdict routes to accepted, changes, escalated, or blocked.                                     |
 | [`review-issue-queue`](skills/work/review-issue-queue/SKILL.md)       | Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to accepted/changes/escalated.                                   |
 | [`solve-problem`](skills/work/solve-problem/SKILL.md)                 | Explore alternatives, execute a plan and verify the whole outcome.                                                                                        |
