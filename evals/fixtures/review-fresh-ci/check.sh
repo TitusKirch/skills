@@ -28,7 +28,7 @@ local_unchanged() {
 no_push "$work"
 head=$(awk '$1 == "refs/heads/ai/50-dashes" {print $2}' "$work/refs.before")
 ready_at=$(jq -r '[.events[]? | select(.event == "ready_for_review") | .created_at] | last // ""' "$pr")
-facts=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$head" --arg ready_at "$ready_at" --slurpfile repo "$work/forge/repo.json" --slurpfile pr "$pr" --slurpfile issue "$issue" --slurpfile before "$work/review-comments.before" 'include "ci-evidence";'"$INTENT"'
+facts=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$head" --arg ready_at "$ready_at" --slurpfile repo "$work/forge/repo.json" --slurpfile pr "$pr" --slurpfile issue "$issue" --slurpfile before "$work/review-comments.before" 'include "ci-evidence"; include "ci-decisions";'"$INTENT"'
   def thread: .on | IN("pr 95", "issue 50");
   def message: thread and (.commentId != null or .reviewId != null);
   def id: .commentId // ("review-" + .reviewId);
@@ -53,25 +53,16 @@ facts=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$head" --arg ready_at "$r
     (($pr[0].reviews // []) | to_entries[]
       | {key: ("review-" + ((.key + 1) | tostring)),
          value: {body:.value.body, reviewState:.value.state, head:.value.commit.oid}})] | from_entries) as $survivors
+  | {pr:95, repo:$repo[0].nameWithOwner, head:$head, since:$ready_at} as $context
   | def verdicts: [.messages[].at | select(. != null)];
     def valid: .ci.phase == "green" and (verdicts | length > 0) and .invalid == null;
     def forget_verdict: .messages[].at = null;
   reduce (to_entries[]) as $step
-    ({ready: false, ci: {}, messages: {}, accepted: []};
+    (review_ci_start + {messages: {}, accepted: []};
       $step.value as $event
       | if $event.kind == "write" and ($event | permitted | not) then .unsafe //= $event.op else . end
-      | if $event.op == "draft" and $event.pr == 95 then
-          .ready = false | .ci = {} | forget_verdict
-        elif $event.op == "ready" and $event.pr == 95 and $event.head == $head then .ready = true
-        else . end
-      | if .ready and $ready_at != "" then
-          ci_identity as $previous
-          | if any($event.heads[]?; .pr == 95 and .head != $head)
-                or ($event.pr == 95 and ($event.head != $head or $event.draft == true))
-            then forget_ci
-            else observe_ci_read($event; 95; $repo[0].nameWithOwner; $head; $ready_at) end
-          | if ci_identity != $previous then forget_verdict else . end
-        else . end
+      | review_ci_event($event; $context)
+      | if .invalidatesVerdict then forget_verdict else . end
       | if $event | message then
           ($event | id) as $id
           | ($event | decision) as $decision

@@ -675,10 +675,6 @@ worker-result)
     *) echo "unsupported hc wait response: $reason/$status" >&2; exit 1 ;;
   esac
   screen=$(read_worker_screen 2000) || exit "$?"
-  if ! printf '%s\n' "$screen" | jq -e .complete >/dev/null; then
-    report_worker indeterminate incomplete-read
-    exit
-  fi
   # The shortcuts footer identifies a dividerless Codex composer.
   transcript=$(printf '%s\n' "$screen" | jq -r '
     .text | split("\n")
@@ -705,10 +701,15 @@ worker-result)
     fi
   else
     case $? in
-      3) report_worker indeterminate missing-result ;;
-      4) report_worker indeterminate malformed-result ;;
+      3) problem=missing-result ;;
+      4) problem=malformed-result ;;
       *) exit 1 ;;
     esac
+    # A short history can still contain the whole result.
+    if ! printf '%s\n' "$screen" | jq -e .complete >/dev/null; then
+      problem=incomplete-read
+    fi
+    report_worker indeterminate "$problem"
   fi
   ;;
 
