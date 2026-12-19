@@ -561,39 +561,43 @@ Two limits, each with its own count, and neither a stored counter:
 | `maxRounds` | the issue's **blocking verdicts** — those with at least one blocking finding, this one included       | 3                               |
 | `hardCap`   | every **entry into review**: the [round count](#round-count), its over-count after a reclaim included | the larger of 5 and `maxRounds` |
 
-**A limit stops unresolved work, never a pass.** A verdict with a blocking finding escalates instead of `changes-requested` when any of these holds, and names the limit:
+**Escalate with blockers at any limit.** Name each limit reached and summarize unresolved feedback.
 
 1. the blocking verdicts, this one counted, reach `maxRounds`;
-2. the round makes [no progress](#no-progress) — the verdict also names the blockers that persisted;
+2. the round makes [no progress](#no-progress);
 3. the round count reaches `hardCap`;
 4. `hardCap` was [rejected](#the-hard-cap).
 
-An escalation at a limit also sums up the feedback still unresolved.
-
 ### Reading the blocking verdicts
 
-**The record is the verdicts themselves**, read wherever they were ever written: the issue's comments **and** the bound pull request's thread, since a missing pull request or a changed `work.feedback` put earlier ones on the other side. Under `local` they are the `## AI review — round N` sections of the issue file.
+**Read verdicts from both the issue and the bound request**, regardless of current `work.feedback`. Under `local`, read the issue's `## AI review — round N` sections.
 
-- **A verdict is one only where its author passes [author authority](#author-authority).** A comment that only looks like one is context.
-- **It is blocking where it lists at least one finding marked `blocking`**, each with its [blocker id](#the-blocker-id). A verdict of hints alone counts zero, and so does one whose only reason is a [`Decided` block after the push](#a-decided-block-after-the-push).
-- **A duplicate report counts once**: the same reviewed head and the same blocker ids, on two destinations or posted again by a re-run.
-- **Missing history is never an empty set.** A destination, or one page of it, that cannot be read makes the history unreadable.
+- **Count only [authorized](#author-authority) verdicts.**
+- **A blocking verdict has a finding marked `blocking`** with its [blocker id](#the-blocker-id). Hints and [post-push `Decided` blocks](#a-decided-block-after-the-push) alone count zero.
+- **Count identical heads and blocker ids once**, across destinations and retries.
+- **An unreadable destination or page makes the history unreadable.**
 
 ### The blocker id
 
 **Use one stable `<requirement>/<behaviour>` id per blocker.** Both slugs are short kebab-case. For `gate` and `severe`, use the defect for the first slug.
 
-- Read earlier verdicts and recheck blockers on the new head. Omit resolved findings. Reuse the id across rounds and retries for the same violation of the same behaviour, regardless of wording, line or paths.
+- Recheck earlier blockers on the new head. Omit resolved findings. Reuse ids across rounds and retries for the same violation of the same behaviour despite changes in wording, lines or paths.
 - Give separate violations separate ids. A violation in multiple places uses one id and names every location.
 
 ### No progress
 
-Compare this round's blocker ids with those of the **previous blocking verdict**: the newest one naming a head **other** than the one this round reviews (under `branch:<name>` the issue head). A verdict naming this round's head is this round's own report, left by an attempt that stopped before its label move, even where it is the newest on record. The round made no progress when either holds:
+Compare blocker ids with the **previous blocking verdict**, the newest authorized one on a different reviewed head (the issue head under `branch:<name>`). A verdict on this head is this round's own report. The round made no progress if either holds:
 
 - **a blocker of the previous round persists or returns**, even where the total fell;
 - **the total does not drop**.
 
-**Sets are compared only for the same approved scope.** The first blocking verdict sets the baseline and is compared with nothing. Where an authorized `Decided` entry or an authorized edit of the requirements changed the brief since the previous blocking verdict, this one sets a new baseline.
+**Compare only within the same approved scope.** The first blocking verdict sets the baseline. An authorized `Decided` entry or requirements edit that changes the brief starts a new baseline.
+
+**Explain every no-progress escalation in the verdict prose**, including disjoint id sets and overlapping limits. Recheck earlier triggers and expected behaviour on the reviewed SHA. Say what is demonstrably fixed, what still reproduces and which different supported cases fail. Distinguish variants under one id and separate violations with their own ids.
+
+Give the strongest shared assumption as a hypothesis tied to current-head evidence and authorized history. If none is supported, name the evidence gap. Leave unverified outcomes unknown and apply the existing escalation rules for unreadable history and material uncertainty.
+
+Name the smallest decision needed to continue. Say whether the brief suffices, narrowing would resolve ambiguity, or independent obligations merit a split. Apply [What blocks](#what-blocks) to separate supported failures and approved requirements from proposed requirements and advisory hardening. The maintainer owns approval, scope changes, splitting and requeueing.
 
 ### The hard cap
 
@@ -1129,7 +1133,7 @@ Append the section **and** rewrite the `state` field in the **same** command, by
 **De-dupe on re-review.** Before posting, look for an equivalent comment of a crashed run: the same reviewed head, the same verdict and the same blocker ids. It is this round's own report and counts once.
 
 - **It still records everything this verdict has to say** → post nothing, and complete the label move it called for.
-- **It lacks something** — a `Decided` entry added since, under `branch:<name>` the tip the retry's gate ran on, a findings record an earlier copy did not write → update that comment in place, its record with it, then make the label move. Never a second comment beside it.
+- **It lacks something** — for example a `Decided` entry, the gated tip, the findings record or a required no-progress explanation. Update it in place with its record, then move the label.
 
 ## What the review writes
 
