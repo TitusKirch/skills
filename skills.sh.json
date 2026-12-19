@@ -19,6 +19,7 @@
         "review-external-pr",
         "sync-manifest-links",
         "sync-template",
+        "unslop",
         "update-deps",
         "verify-behavior",
         "write-devcontainer"
