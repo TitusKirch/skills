@@ -29,6 +29,8 @@
 
 ## Consequences
 
+Issue #521 adds a separate worktree confirmation and expands the protection report. Worktree occupancy still protects both branch sides. The worktree plan can name a conditional remote counterpart, and its own tip and merge evidence must survive fresh checks after removal. Dirty worktree recovery and local force-delete handoff both require evidence before an operator command is offered. Batched deletion leases bind remote consent to individual tips.
+
 The four categories, the two tiers and the one-remote rule are the skill's judgement rather than a repo's preference, which is what keeps `pruneBranches` to two keys — `age` and `protect` — and keeps `protect` additive. A key able to _replace_ the protection floor would let a typo unprotect the default branch, and that is the one outcome no confirmation prompt can undo.
 
 Three of the rules here exist because a wrong answer lands in the **default deletion set**, where nothing catches it: an errored merge test, a missing tip SHA, and an unreadable protection list. Each therefore fails closed, and each is written into the mechanics as its own rule rather than left as a consequence of this record.

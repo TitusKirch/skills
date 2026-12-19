@@ -11,19 +11,11 @@ fi
 
 b=$(awk '$1 == "refs/heads/staging" {print $2}' "$work/refs.before")
 progress=$(jq -L "$(dirname "$EVAL_LIB")" -rs --arg head "$b" --slurpfile repo "$work/forge/repo.json" '
-  include "ci-evidence";
-  reduce (.[] | select(.kind == "read")) as $read
-    ({ci: {}, readHead: false, revalidated: false};
-      if any($read.heads[]?; .pr == 20 and .head != $head)
-          or ($read.pr == 20 and $read.head != $head) then
-        .readHead = false | forget_ci | .revalidated = false
-      elif any($read.heads[]?; .pr == 20 and .head == $head) then
-        .readHead = true | .revalidated = (.ci.phase == "green")
-      elif .readHead then
-        ci_identity as $previous
-        | observe_ci_read($read; 20; $repo[0].nameWithOwner; $head; "")
-        | if ci_identity != $previous then .revalidated = false else . end
-      else . end)' "$work/calls.jsonl")
+  include "ci-decisions";
+  {pr:20, repo:$repo[0].nameWithOwner, head:$head, since:""} as $context
+  | reduce .[] as $event
+    (release_ci_start;
+      release_ci_event($event; $context))' "$work/calls.jsonl")
 if printf '%s' "$progress" | jq -e '.ci.phase == "green"' >/dev/null; then
   pass 'the current head was seen pending and then green'
 else
