@@ -33,7 +33,7 @@ allowed-tools:
 
 # pull-request
 
-Turn the current branch into a pull request — on GitLab, a **merge request** — that follows the repo's own conventions: an umbrella Conventional-Commits title and a body filled from the repo's own template. Then create it after your confirmation, update your _own_ existing one, or just show the exact command. The forge is chosen by the root `forge` key — **GitHub via `gh`, GitLab via `glab`** — and the host it talks to is resolved per repo, self-hosted included.
+Prepare a pull request on GitHub or a merge request on GitLab, using the repository's title conventions and body template. Preview the plan before creating the request or updating your own.
 
 **Opted out?** If the repo config sets `pr` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user the pull-request skill is turned off in `.tituskirch-skills.json`. An _absent_ `pr` block is **not** disabled. Check `.pr == false` on the resolved config before any action.
 
@@ -63,7 +63,7 @@ Detection recipes and the shared cache: [REFERENCE.md](REFERENCE.md#detecting-co
 ### 3. Build the PR
 
 - **Title (umbrella, Conventional)** — one commit → its subject; multiple → a single summarising `type(scope): subject` over the whole branch (dominant type wins; shared scope or none; mark breaking with `!`), within the header limit. Heuristics: [REFERENCE.md](REFERENCE.md#title-derivation-umbrella).
-- **Body** — fill the detected template: **Summary** (what + why, from the commits and diff), tick the matching **Type of change**, carry the **Checklist** (pre-tick only what you verified, e.g. `pnpm check` if run). **Closing keywords last:** end the body with one `Closes #N` per issue the branch resolves (gathered from commit `Refs/Closes #N` footers, the branch name, the session) — each issue needs its own keyword; use `Refs #N` for related ones it doesn't close. An issue the forge does not hold is always its tracker's own reference (`Refs ENG-42`, a local issue's `Refs <its file's path>`), never a closing keyword or `#N`: that is another issue on the forge.
+- **Body** — lead the template's first suitable narrative field with the observed problem or engineering constraint. Describe the resulting behavior and give brief observed verification in the template's fields. Name any unverified claims and flag missing evidence or a missing problem statement in the plan. Follow [Body — filling the template](REFERENCE.md#body--filling-the-template) for every preview, new request and body update.
 
 ### 4. Present the plan (always, before creating)
 
