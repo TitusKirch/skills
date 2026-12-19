@@ -18,6 +18,13 @@ blob_hash() (
 )
 hash() { blob_hash --no-filters -- "$1"; }
 inode() { ls -di "$1" | awk 'NR == 1 { print $1 }'; }
+repository_mode() {
+  [ "$layer" = repo ] || return 0
+  LC_ALL=C ls -ld "$1" | awk '{
+    for (i = 2; i <= 8; i += 3)
+      printf "%d", (substr($1, i, 1) == "r") * 4 + (substr($1, i+1, 1) == "w") * 2 + (substr($1, i+2, 1) ~ /[xst]/)
+  }'
+}
 fingerprint() { printf '%s\n' "$@" | blob_hash --stdin; }
 
 action=${1:-} layer=${2:-} format= consent= schema=
@@ -127,12 +134,12 @@ prepare() {
   render >"$scratch/render"
   decode "$scratch/render" "$format" "$scratch/destination.json"
   validate "$scratch/destination.json" "$destination"
-  same "$scratch/source.json" "$scratch/destination.json" || die 'format changes typed settings'
+  same "$scratch/source.json" "$scratch/destination.json" || die "format changes typed settings between $source and $destination"
   effective "$scratch/baseline" "$original" "${source##*.}" ||
     die "$source or another layer is refused by the resolver"
   effective "$scratch/candidate" "$scratch/render" "$format" ||
     die "$destination or another layer is refused by the resolver"
-  same "$scratch/baseline" "$scratch/candidate" || die 'format changes effective settings or provenance'
+  same "$scratch/baseline" "$scratch/candidate" || die "format changes effective settings or provenance between $source and $destination"
 }
 
 plan() {
@@ -143,6 +150,7 @@ plan() {
   local_path "$destination"
   digest=$(hash "$source")
   source_inode=$(inode "$source")
+  mode=$(repository_mode "$source")
   cp "$source" "$scratch/original"
   [ "$(hash "$scratch/original")" = "$digest" ] || die "$source changed during preview"
   prepare "$scratch/original"
@@ -156,7 +164,7 @@ plan() {
     sequence=$((sequence + 1))
     backup=$backup_base.$sequence
   done
-  plan_token=$(fingerprint "$source" "$destination" "$digest" "$source_inode" "$backup" "$(hash "$schema")" "$candidate_hash")
+  plan_token=$(fingerprint "$source" "$destination" "$digest" "$source_inode" "$mode" "$backup" "$(hash "$schema")" "$candidate_hash")
 }
 
 show_plan() {
@@ -175,25 +183,45 @@ show_plan() {
       done
     fi
   fi
-  if [ "$layer" = repo ]; then cat "$scratch/render"
+  if [ "$layer" = repo ]; then
+    printf 'Repository file permissions: %s\n' "$mode"
+    cat "$scratch/render"
   else printf 'Inspect the private source locally at %s.\n' "$source"; fi
   printf 'Confirm: %s\n' "$plan_token"
+}
+
+writer_start() {
+  started=$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null) || return 1
+  [ -n "$started" ] || return 1
+  fingerprint "$started"
 }
 
 lock() {
   mkdir -p "$space"
   host=$(fingerprint "$(uname -n)")
-  contender=$space/writer.$host.$$
+  start=$(writer_start "$$") || start=unknown
+  contender=$space/writer.$host.$$.$start
   mkdir "$contender" || die "$space already has a writer"
   guard=$contender
   # Publish our presence before looking for peers. Simultaneous contenders may
-  # both stop, but they cannot both enter. A departed process leaves no live lease.
+  # both stop, but they cannot both enter. Distinguish a reused PID by its start time.
   for peer in "$space"/writer.*; do
     [ "$peer" != "$guard" ] || continue
     [ -d "$peer" ] || continue
     case $peer in
       "$space/writer.$host."*)
-        if kill -0 "${peer##*.}" 2>/dev/null; then die "$space has a live writer"; fi ;;
+        identity=${peer#"$space/writer.$host."}
+        pid=${identity%%.*}
+        case $pid in ''|0|*[!0-9]*) die "invalid writer record at $peer" ;; esac
+        if kill -0 "$pid" 2>/dev/null; then
+          recorded=${identity#*.}
+          if [ "$recorded" = "$identity" ] || [ "$recorded" = unknown ] ||
+            ! actual=$(writer_start "$pid") || [ "$recorded" = "$actual" ]; then
+            die "$space has a live writer"
+          fi
+        fi
+        rmdir "$peer" 2>/dev/null || [ ! -d "$peer" ] || die "could not clear stale writer $peer"
+        ;;
       *) die "$space has a writer on another host" ;;
     esac
   done
@@ -205,6 +233,8 @@ read_pending() {
   destination=$(printf '%s\n' "$record" | jq -er .destination)
   digest=$(printf '%s\n' "$record" | jq -er .originalHash)
   source_inode=$(printf '%s\n' "$record" | jq -er .sourceInode)
+  mode=$(printf '%s\n' "$record" | jq -r '.repositoryMode // ""')
+  case $mode in ''|[0-7][0-7][0-7]) ;; *) die "invalid record at $pending" ;; esac
   converted=$(printf '%s\n' "$record" | jq -er .candidateHash)
   backup=$(printf '%s\n' "$record" | jq -er .backup)
   case $source in "$stem.json"|"$stem.yaml"|"$stem.yml") ;; *) die "invalid record at $pending" ;; esac
@@ -249,6 +279,9 @@ inspect() {
         state=${state}d ;;
       *) recovery_error "competing file $path" ;;
     esac
+    if [ -n "$mode" ] && [ "$(repository_mode "$path")" != "$mode" ]; then
+      recovery_error "intervening permission change at $path"
+    fi
   done
   case $state in ds) state=sd ;; '') recovery_error "neither $source nor $destination is active" ;; esac
 }
@@ -258,12 +291,16 @@ stage_bytes() {
   [ ! -L "$stage" ] || die "unexpected staging directory $stage"
   if exists "$2"; then
     regular "$2" && cmp -s "$1" "$2" || recovery_error "intervening edit at $2"
+    if [ -n "$mode" ] && [ "$(repository_mode "$2")" != "$mode" ]; then
+      recovery_error "intervening permission change at $2"
+    fi
     return
   fi
   # Only a complete, verified write can acquire a candidate name.
   writing=$(mktemp "$stage/preparing.XXXXXXXX")
   cp "$1" "$writing"
   cmp -s "$1" "$writing" || die "incomplete candidate at $writing"
+  [ -z "$mode" ] || chmod "$mode" "$writing"
   link "$writing" "$2"
   rm "$writing"
 }
@@ -344,11 +381,12 @@ case $action in
     lock
     ! exists "$pending" || die "interrupted conversion at $pending; run status for recovery"
     [ "$(scan)" = "$source" ] && [ "$(inode "$source")" = "$source_inode" ] &&
-      cmp -s "$source" "$scratch/original" || die "changed paths or bytes since preview at $stem"
+      [ "$(repository_mode "$source")" = "$mode" ] && cmp -s "$source" "$scratch/original" || die "changed paths or bytes since preview at $stem"
     mkdir "$backup" || die "the recovery location changed; obtain fresh confirmation"
     cp "$scratch/original" "$backup/bytes"
     jq -n --arg source "$source" --arg destination "$destination" --arg backup "$backup" \
-      --arg originalHash "$digest" --arg sourceInode "$source_inode" --arg candidateHash "$candidate_hash" \
+      --arg originalHash "$digest" --arg sourceInode "$source_inode" \
+      --arg repositoryMode "$mode" --arg candidateHash "$candidate_hash" \
       '$ARGS.named' >"$backup/record"
     link "$backup/record" "$pending"
     read_pending

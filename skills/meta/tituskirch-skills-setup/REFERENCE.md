@@ -146,7 +146,9 @@ sh "$skill/templates/convert-config.sh" apply "$layer" "$format" "$token" "$sche
 
 Show the plan. Use its token only after the user confirms the shown paths, recovery location and losses. Private plans show comment line numbers without text or values. Preview or a declined plan ends there. A local destination must be ignored and untracked in the main worktree. Confirm any needed ignore rule separately, then preview again.
 
-If interrupted or resolution reports a conflict, run `sh "$skill/templates/convert-config.sh" status "$layer"` first. Show the paths and the offered actions. After fresh confirmation, run `complete "$layer" "$token" "$schema"` or `restore "$layer" "$token" "$schema"` with that helper. Preserve both files when ownership or bytes changed. Report the retained original's path and hash. To restore after success, confirm both active paths and copy the retained bytes to a protected candidate beside the original. Publish the original without replacement before removing the confirmed converted file. Verify exactly one config resolves, then let the user remove the backup when they no longer need it. Private recovery data stays outside Git. Commit a repository conversion's deletion and addition together under the usual commit guardrail.
+On interruption or a resolver conflict, run `sh "$skill/templates/convert-config.sh" status "$layer"` and show its paths and actions. With fresh confirmation, run `complete "$layer" "$token" "$schema"` or `restore "$layer" "$token" "$schema"`. If ownership or bytes changed, follow the report's manual recovery steps and preserve the intervening work.
+
+Report the retained original's path and hash. To restore after success, confirm both paths, stage the retained bytes privately beside the original, and publish without replacing a file before retiring the converted file. Verify exactly one config resolves. Only the user removes the retained original. Keep private recovery data outside Git. Commit a repository conversion's deletion and addition together.
 
 ## Features — offer what the repo has not decided
 
