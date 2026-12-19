@@ -18,11 +18,10 @@ docs/
     0001-adopt-the-managed-broker.md
 ```
 
-- Use `docs/` as the root. Numeric file and directory prefixes set order and drop out of URLs (`4.reference/1.configuration.md` → `/reference/configuration`).
-- Use the [root index](templates/docs-index.md) and [portable section index](templates/section-index.md). See the [render rules](#render-mode) for duxt.
-- Use `N.kebab.md` pages in sections and the [ADR contract](#architecture-decision-records) in `99.adr/`.
-- Verify relative `.md` links in portable mode and absolute doc paths in duxt.
-- Keep one topic per page and one how-to per topic. Link to existing steps.
+- Use `docs/` as the root. Numeric file and folder prefixes set order and drop out of slugs (`4.reference/1.configuration.md` → `/reference/configuration`).
+- Use the [root template](templates/docs-index.md) and, in portable mode, the [section index template](templates/section-index.md). Apply the [render rules](#render-mode) in Duxt.
+- Name section pages `N.kebab.md`. Follow the [ADR contract](#architecture-decision-records) in `99.adr/`.
+- Verify paths and use relative `.md` links in portable mode. Use one topic per page and link to its canonical how-to.
 
 ## Section catalogue
 
@@ -86,7 +85,7 @@ docs/
       1.installation.md
 ```
 
-Skip locale roots when checking section slugs, subject folders and catalogue gaps. Locale roots have no numeric prefix. Omit them when `docs.locales` is absent.
+Locale roots have no numeric prefix. Skip them when checking section slugs, subject folders and catalogue gaps. Omit them without `docs.locales`.
 
 **Regenerate listed locales from source** during scaffold, add/edit and reconcile. Mirror numbering, indexes, structure and kebab-case paths. Translate titles, descriptions, body, captions, alt text and Mermaid labels. Follow the [media policy](#media).
 
@@ -96,11 +95,11 @@ Keep the source ADR log append-only and preserve IDs, filenames and `status` in 
 
 ## Media
 
-Include media when it explains something the page needs. **Prefer text-based diagrams** such as Mermaid for models and flows: their source is diffable and their visible labels can be translated. Mermaid is translatable, not inherently language-neutral.
+Include media when it explains something the page needs. **Prefer text-based diagrams** such as Mermaid for models and flows. Their source is diffable and their labels can be translated.
 
-**Reproducible production is required.** For screenshots, rendered diagrams and demo GIFs, the capture owner commits a tape, diagram source or capture spec/script. The owner renders against the intended code/ref and verifies the output and its reference before reporting completion.
+**Reproducible production is required.** For screenshots, rendered diagrams and demo GIFs, the capture owner commits a tape, diagram source or capture script, renders against the intended code/ref and verifies the output and its reference before reporting completion.
 
-Keep docs media and sources in `docs/_assets/` and README media in `.github/assets/`. Reuse shared artifacts and keep shared capture tools such as `vhs.Dockerfile` in `.github/assets/`. Use descriptive names and matching stems for source/output pairs. Keep project-specific sources and outputs in the consumer repo.
+Keep docs media and sources in `docs/_assets/`. Keep README media and shared capture tools such as `vhs.Dockerfile` in `.github/assets/`. Reuse shared artifacts. Use descriptive names and matching stems for source/output pairs. Keep project-specific sources and outputs in the consumer repo.
 
 For a requested terminal capture, optionally call `record-demo` with the target page, README/docs context, repo-relative output path, subject/ref and language variant. Place the returned image reference after it verifies the artifact and supplies its committed source. Report outstanding captures when the relevant skill is unavailable and continue writing. Use the same hand-off for browser capture when supported.
 
@@ -120,11 +119,11 @@ Duxt publishes `_assets/` images and resolves relative references by source and 
 
 ### Branding
 
-A repo with `brand.json` (built by `build-brand`), a logo or a wordmark needs `contributing/branding`. Make it the full source for previews, asset paths, light and dark colors, Geist and its SIL OFL 1.1 license, and the rebuild command. Name any AI-generated image mark and label provisional art “Placeholder artwork”. Omit the page where the repo has no branding assets.
+A repo with `brand.json` (built by `build-brand`), a logo or a wordmark needs `contributing/branding`. Make it the full source for previews, asset paths, light and dark colors, Geist and its SIL OFL 1.1 license, and the rebuild command. Name any AI-generated image mark and label provisional art “Placeholder artwork”. Omit the page without branding assets.
 
 ## Presets
 
-Which sections to scaffold, by project type. **No section is implicit** — each preset states its whole set, and every one of them still faces the redirect test in [SKILL.md](SKILL.md#scaffold).
+Scaffold sections by project type. **No section is implicit**: each preset states its whole set, and each section still faces the redirect test in [SKILL.md](SKILL.md#scaffold).
 
 | Preset    | Scaffolds                                             | Conditional                                                 |
 | :-------- | :---------------------------------------------------- | :---------------------------------------------------------- |
@@ -142,7 +141,7 @@ Three sections have special triggers:
 - **`reference` outright only for a `service`.** A manifest, a schema or `--help` usually owns lookup facts ([routing](SKILL.md#route-a-topic)). An HTTP API with no published schema earns the section outright. So does a `package` surface with neither.
 - **`adr` belongs to no preset** — the section appears when the first ADR is written, never scaffolded empty.
 
-`package` is **anything published that carries its own reference** — an npm library, a Composer package, a Nuxt module, an agent/skill set. Feature pages explain how to use the published package. An artifact that ships its own reference keeps it, and the feature page links there. Use the conditional `reference` section when the published surface needs a lookup page of its own. It is deliberately not named `library`: the case is the publishing, not the language or the format.
+`package` is **anything published that carries its own reference** — an npm library, a Composer package, a Nuxt module, an agent/skill set. Feature pages explain how to use the published package. An artifact that ships its own reference keeps it, and the feature page links there. Use the conditional `reference` section when the published surface needs a lookup page of its own.
 
 `service` is an HTTP API or backend with no UI, where operations matter more than guides.
 
@@ -158,13 +157,13 @@ description: Wire a new provider into the registry and expose it in the UI.
 - **`title`** — required. Short, the page's name.
 - **`description`** — required. One line; it doubles as the page's summary for search/LLM consumers, so make it self-contained.
 - **Nothing else** — order lives in the filename, page type in the section + template, status in an optional marker callout (see below).
-- **Two exceptions, both named.** An ADR adds `status` + `date` (see [Architecture decision records](#architecture-decision-records)); a repo running the [render mode](#render-mode) may carry that mode's theme fields. Neither is a licence to extend the contract elsewhere: a field outside those two sets is an unknown key, [kept unless a human says yes to its removal](#reconcile-rules).
+- **Two exceptions, both named.** An ADR adds `status` + `date` (see [Architecture decision records](#architecture-decision-records)); a repo running the [render mode](#render-mode) may carry that mode's theme fields. A field outside those two sets is an unknown key, [kept unless a human says yes to its removal](#reconcile-rules).
 
 ## Page templates
 
 Use `templates/feature.md` for a `package` or `cli` feature in `guides`, and `templates/first-run.md` for the short install-to-result path where `getting-started` exists. Use `templates/concept.md` for cross-cutting rationale. For `app`, `service` and `infra`, `templates/guide.md` covers a learning path and `templates/how-to.md` covers a repeatable task. `templates/reference.md` points to the canonical lookup source and explains its use.
 
-Copy from the portable template and apply render-mode rules on copy. The format places page type in the section and template. `write-adr` owns the decision record format.
+Copy from the portable template and apply render-mode rules on copy. `write-adr` owns the decision record format.
 
 ### Comparison pages
 
@@ -207,37 +206,44 @@ Configure `/` via `duxt.landing` in `apps/www/app/app.config.ts`. Keep `docs/ind
 
 - Use a hero with up to two actions (prefer Get started and a key page), a `command` selector and a `{version} released` rocket badge linking to releases.
 - Set `demo` to one normal-height window without tabs. Use hero spacing to start it near the fold and extend below it. Show a real 8–14 line terminal transcript with a visible result for CLIs and libraries. Reserve browser frames for websites and UIs.
-- Give each of 0–4 `showcase` bands a `badge` eyebrow, 2–3 bullets, a link and a real code, terminal or frame artefact.
 - Use one `features` grid of four or eight tiles with `featuresTitle` where supported. With eight tiles and six or more extra points, use `highlightsTitle` and a multiple of three `highlights`.
 - Verify every command, key and figure against code.
 
+#### Homepage content bands
+
+For scaffold and explicit edits to `/`, give each editorial band in `duxt.landing` an icon and area label in its eyebrow, a full-sentence benefit headline, one intro sentence, up to three points and one working link. Use 0–4 native `showcase` bands, each with a `badge`, 2–3 bullets and a real artefact (code, terminal or frame).
+
+Use one real example per band, or a supported pair with room for both and comparable rendered height and visual weight. Otherwise use one or split them within the band limit. Keep interactive docs controls such as search and version selectors out of examples. Preserve hero actions, the install selector, links and navigation.
+
+Reuse the site's gallery card for an optional built-with or showcase strip. Verify it for the site and [resolved Duxt release](#duxt-components), or omit the strip and report the gap. End at the last content band. Omit closing bands that repeat a hero action.
+
 #### Published site links
 
-For release-backed sites, resolve the default ref from publication policy. Check every internal link in the resulting config, including existing landing, section, header, footer and showcase links. Compare effective published and checkout routes, including generated pages and redirects. Use a published-source build or equivalent route evidence.
+For release-backed sites, resolve the default ref from publication policy. Check every internal link in the resulting config, including existing header, footer, landing and section links. Compare effective published and checkout routes, including generated pages and redirects. Use a published build or equivalent evidence.
 
-Show a visible Decide item for each checkout-only link with its field, URL, release baseline and interim consequence. Offer accepting the impact, substituting a verified released URL, deferring or another resolution. List unverifiable destinations as separate Decide items and name the missing evidence. Require explicit approval for each affected edit and proceed with independently approved work.
+Show a visible Decide item for each checkout-only link with its field, URL, release baseline and interim consequence. Offer accepting the impact, a verified released URL, deferring or another resolution. Give unverifiable destinations their own Decide items naming the missing evidence. Require explicit approval for each affected edit and proceed with independently approved work.
 
-Before applying, re-read the config and publication evidence. Preserve unrelated edits and seek a fresh decision if the consequence materially changes. Report the verification used and each affected URL, its choice or hold, and the interim impact or remaining uncertainty.
+Before applying, re-read the config and publication evidence. Preserve unrelated edits and seek a fresh decision if the consequence materially changes. Report the verification used and each affected URL with its choice or hold, interim impact and remaining uncertainty.
 
 #### Hero stats
 
-For duxt scaffold, homepage edits and reconcile, seek three distinct, verifiable facts about the tool, such as setup effort, shipped features or supported versions. Count languages only if one installation or project combines them. Exclude separate port counts, unrelated inventory, zero values and absence-only claims. Read each value with its label. “No account”, “0 tokens” and “dependency-free” fail. “1 line of config” can qualify.
+For Duxt scaffold, homepage edits and reconcile, seek three distinct, verifiable facts such as setup effort, shipped features or supported versions. Count languages only if one installation or project combines them. Check values with labels. Exclude separate port counts, unrelated inventory, zeros and absence claims. “1 line of config” can qualify.
 
-If fewer than three other facts qualify, count the project's licence once if its LICENSE or manifest verifies it. Use its SPDX ID as the value and `license` as the label. Skip missing or ambiguous licences. Give every stat an `icon`, such as `lucide:scale` for the licence. Preview a triple with evidence, or omit the whole row and explain the shortfall in the plan and report. Apply only the approved triple or omission.
+With fewer than three qualifying facts, count an unambiguous licence once if LICENSE or the manifest verifies it. Use its SPDX ID and label `license`. Give every stat an `icon`, e.g. `lucide:scale` for the licence. Preview a triple with evidence or explain the row's omission in the plan and report. Apply only the approved triple or omission.
 
-In reconcile, read the actual site config. A row with a disqualified, unlabelled or icon-less stat, or not three stats, needs a stats-only Decide diff, as does a missing row when three facts qualify. Leave compliant triples and missing rows with too few facts as found. On approval, re-read the config and edit only `duxt.landing.stats`, keeping unrelated edits. Withhold declined, stale, inaccessible or external corrections, report why and go on. Dropped benefits may move into feature text; reconcile only suggests it.
+In reconcile, read the actual config. Preview a stats-only Decide diff for an invalid row (wrong count or a disqualified, unlabelled or icon-less stat) or a missing row with three qualifying facts. On approval, re-read and edit only `duxt.landing.stats`. Withhold and report declined, stale, inaccessible or external corrections. Reconcile may suggest moving dropped benefits to feature text.
 
 ### duxt components
 
 Check the locked or deployed `@kirchdev/duxt` revision, or the latest [duxt package release](https://github.com/kirchDev/duxt/releases). Unreleased components may render as raw text.
 
-In [duxt](https://github.com/kirchDev/duxt), check `packages/duxt/app/components/content/` and the [Components guide](https://duxt.app/writing/components) source in `docs/02.writing/`. Use author-facing components with verified syntax and props, and link their sources. `Prose*` renderers apply automatically.
+Check Duxt's `packages/duxt/app/components/content/` and [Components guide](https://duxt.app/writing/components) source in `docs/02.writing/`. Verify author-facing component syntax and props, and link the sources. `Prose*` renderers apply automatically.
 
 Use Steps for procedures, FileTree for layouts, FieldGroup/Field for options, PackageManagers for equivalent commands, and tabs or code groups for variants. Link to the schema, `--help` or config.
 
-Verify a new feature's first version against a release or tagged code. Use `:since{version="v2.1.0"}` inline or in a heading on existing pages, and `since: v2.1.0` in frontmatter or `.navigation.yml` for whole new pages or sections. Match versions across translations. Skip unverified versions and backfill only on request. Since duxt 0.20, badges show for versions newer than the current line's start. Never set `duxt.since.hideOlder`; report it if set.
+Verify first versions against released or tagged code. Use `:since{version="v2.1.0"}` inline or in headings on existing pages. For new pages or sections, set `since: v2.1.0` in frontmatter or `.navigation.yml`. Match translations. Skip unverified versions and backfill only on request. Duxt 0.20+ shows badges for versions newer than the current line's start. Leave `duxt.since.hideOlder` unset and report it if present.
 
-Match callout type to message. Keep the [status wording](#status-marker) after frontmatter in a verified informational callout. Report unavailable sources or syntax in the plan and final report. Fall back to plain Markdown (e.g. status prose or index links). Duxt renders GitHub alerts like `[!NOTE]` literally.
+Match callouts to their message. Put [status wording](#status-marker) after frontmatter in a verified informational callout. Report unavailable sources or syntax in the plan and report. Fall back to Markdown prose or links. Duxt renders GitHub alerts like `[!NOTE]` literally.
 
 In reconcile, leave component choices and default-locale stand-ins out of edits and findings. Regenerate locales from the source page.
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.schemastore.org/package.json",
   "name": "@tituskirch/skills",
-  "version": "0.43.0",
+  "version": "0.44.0",
   "description": "Agent skills by Titus Kirch — installable via skills.sh in Claude Code, Codex, Cursor, OpenCode and friends.",
   "keywords": [
     "agent-skills",
@@ -35,11 +35,13 @@
     "check:fix": "pnpm lint:fix && pnpm format:fix",
     "typecheck": "tsc",
     "test": "node --test 'test/*.test.ts'",
+    "test:ci-evidence": "node --test test/ci-evidence.test.ts",
     "verify": "pnpm check && pnpm skills:check && pnpm typecheck && pnpm test",
     "taze": "taze",
     "taze:w": "taze -w",
     "skills:list": "bash scripts/list-skills.sh",
     "skills:link": "bash scripts/link-skills.sh",
+    "skills:links:check": "bash scripts/check-skill-links.sh",
     "skills:unlink": "bash scripts/unlink-skills.sh",
     "skills:sync": "node scripts/gen-skills.ts",
     "skills:check": "node scripts/gen-skills.ts --check",

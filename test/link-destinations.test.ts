@@ -370,3 +370,132 @@ describe('skills:link proves whose an entry is', () => {
       assert.equal(readlinkSync(join(dest, skill.name)), other, dest);
   });
 });
+
+describe('skills:links:check', () => {
+  const check = (at: string) => run('check-skill-links.sh', at);
+
+  test('reports missing links and never creates either destination', () => {
+    const at = home();
+    const out = check(at);
+    assert.equal(out.code, 1, out.stderr);
+    for (const dest of destsUnder(at)) {
+      for (const name of linkNames())
+        assert.ok(out.stdout.includes(`${dest}: missing ${name}\n`));
+      assert.ok(!existsSync(dest), dest);
+    }
+  });
+
+  test('accepts a complete link install with unrelated foreign entries', () => {
+    const at = home();
+    assert.equal(run('link-skills.sh', at).code, 0);
+    for (const dest of destsUnder(at)) mkdirSync(join(dest, 'local-only'));
+    const out = check(at);
+    assert.equal(out.code, 0, out.stderr);
+    for (const dest of destsUnder(at)) {
+      for (const name of linkNames())
+        assert.ok(out.stdout.includes(`${dest}: correct ${name}\n`));
+      assert.ok(
+        out.stdout.includes(`${dest}: foreign local-only (unrelated)\n`)
+      );
+    }
+  });
+
+  test('reports stale link forms and preserves foreign conflicts and owned entries', () => {
+    const at = home();
+    const [first, second] = destsUnder(at) as [string, string];
+    const src = join(ROOT, 'skills/repo/explain-why');
+    const obsolete = join(ROOT, 'skills/repo/former-skill');
+    const tree = join(second, 'explain-why');
+    mkdirSync(first, { recursive: true });
+    mkdirSync(tree, { recursive: true });
+    symlinkSync(src, join(first, 'explain-why'));
+    symlinkSync(obsolete, join(first, 'former-skill'));
+    symlinkSync(
+      join(ROOT, 'skills/docs/explain-why'),
+      join(first, 'wrong-category')
+    );
+    mkdirSync(join(first, 'optimize'));
+    writeFileSync(join(first, 'optimize', 'SKILL.md'), 'local\n');
+    symlinkSync(
+      join(ROOT, 'skills/docs/optimize-ci'),
+      join(first, 'optimize-ci')
+    );
+    symlinkSync(
+      join(at, 'another-checkout/verify-behavior'),
+      join(first, 'verify-behavior')
+    );
+    mkdirSync(join(first, 'former-tree'));
+    symlinkSync(
+      join(ROOT, 'skills/repo/former-tree/SKILL.md'),
+      join(first, 'former-tree/SKILL.md')
+    );
+    const mixed = join(second, 'optimize');
+    mkdirSync(mixed);
+    symlinkSync(
+      join(ROOT, 'skills/repo/optimize/SKILL.md'),
+      join(mixed, 'SKILL.md')
+    );
+    writeFileSync(join(mixed, 'local.md'), 'local\n');
+    const surplus = join(second, 'verify-behavior');
+    const surplusSrc = join(ROOT, 'skills/repo/verify-behavior');
+    mkdirSync(surplus);
+    for (const entry of readdirSync(surplusSrc))
+      symlinkSync(join(surplusSrc, entry), join(surplus, entry));
+    symlinkSync(join(src, 'SKILL.md'), join(tree, 'SKILL.md'));
+    symlinkSync(join(src, 'evals'), join(tree, 'evals'));
+
+    const out = check(at);
+    assert.equal(out.code, 1, out.stderr);
+    assert.ok(
+      out.stdout.includes(
+        `${first}: stale explain-why (whole-folder link includes dev artifacts)`
+      )
+    );
+    assert.ok(
+      out.stdout.includes(
+        `${first}: stale former-skill (obsolete checkout link)`
+      )
+    );
+    assert.ok(
+      out.stdout.includes(`${first}: foreign wrong-category (unrelated)`)
+    );
+    assert.ok(out.stdout.includes(`${first}: foreign optimize (conflict:`));
+    assert.ok(out.stdout.includes(`${first}: stale optimize-ci (points to`));
+    assert.ok(
+      out.stdout.includes(`${first}: foreign verify-behavior (conflict:`)
+    );
+    assert.ok(
+      out.stdout.includes(
+        `${first}: stale former-tree (obsolete checkout link tree)`
+      )
+    );
+    assert.ok(
+      out.stdout.includes(`${second}: foreign optimize (conflict: local.md`)
+    );
+    assert.ok(
+      out.stdout.includes(`${second}: stale verify-behavior (surplus children)`)
+    );
+    assert.ok(
+      out.stdout.includes(`${second}: stale explain-why (missing child`)
+    );
+    assert.equal(readlinkSync(join(first, 'former-skill')), obsolete);
+    assert.deepEqual(readdirSync(tree).sort(), ['SKILL.md', 'evals']);
+  });
+
+  test('keeps reliable findings when the other destination points into this checkout', () => {
+    const at = home();
+    const [first, second] = destsUnder(at) as [string, string];
+    mkdirSync(dirname(second), { recursive: true });
+    symlinkSync(join(ROOT, 'skills'), second);
+    const out = check(at);
+    assert.equal(out.code, 2, out.stderr);
+    assert.ok(
+      out.stderr.includes(
+        `${second}: error destination resolves into this checkout`
+      )
+    );
+    assert.ok(out.stdout.includes(`${first}: missing explain-why`));
+    assert.ok(!out.stdout.includes(`${second}:`));
+    assert.ok(!existsSync(first));
+  });
+});
