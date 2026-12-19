@@ -1,0 +1,7 @@
+skill	sync-manifest-links
+core	resolve-config	1	standalone	templates/resolve-config.sh
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	templates/verify-run.sh
+file	templates/worklock.sh
+optional	atomic-commit	atomic-commit	sibling
