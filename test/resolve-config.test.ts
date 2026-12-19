@@ -135,6 +135,9 @@ list:
   - -1.5e+2
   - {}
 note: https://example.invalid/#value # comment
+key#hash: 1
+'key # literal: text': 2
+"key # literal": 3
 newline: "one\ntwo"
 ...`
   );
@@ -156,6 +159,9 @@ newline: "one\ntwo"
       {}
     ],
     note: 'https://example.invalid/#value',
+    'key#hash': 1,
+    'key # literal: text': 2,
+    'key # literal': 3,
     newline: 'one\ntwo'
   });
 });
@@ -166,6 +172,11 @@ test('invalid YAML refuses with a redacted diagnostic in every resolver mode', (
   const cases = [
     ['# empty', /empty document/],
     ['key: # comment', /implicit empty/],
+    ['key # secret-value: value', /:1:1: comment before mapping colon/],
+    [
+      'list:\n  - key\t# secret-value: value',
+      /:2:5: comment before mapping colon/
+    ],
     ['outer:\n  key: 1\n  "key": secret-value', /duplicate key/],
     ['true: value', /non-string key/],
     ['key:\n\tvalue: secret-value', /tab in indentation/],

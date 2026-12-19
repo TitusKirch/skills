@@ -382,7 +382,9 @@ read_yaml() {
             else
               ($line.text | entry) as $pair
               | if $pair == null then bad($line; "expected mapping entry; complex keys and multi-line scalars are unsupported") else . end
-              | if ($pair.key | uncomment) == "<<" then bad($line; "merge key") else . end
+              | if $pair.key | test("^[^\"\u0027].*[ \t]#") then
+                  bad($line; "comment before mapping colon")
+                elif ($pair.key | uncomment) == "<<" then bad($line; "merge key") else . end
               | ($pair.key | atom($line)) as $key
               | if ($key | type) != "string" then bad($line; "non-string key")
                 elif $value | has($key) then bad($line; "duplicate key")
