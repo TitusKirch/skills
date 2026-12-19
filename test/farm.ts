@@ -62,9 +62,9 @@ function restoreError(failure: Failure): Error {
 const WORKER = 'TEST_FARM_WORKER';
 const working = process.env[WORKER] !== undefined;
 const shard =
-  process.env.CI_TEST_FARM_SHARD === undefined
+  process.env.CI_TEST_CASE_SHARD === undefined
     ? undefined
-    : readShard(process.env.CI_TEST_FARM_SHARD);
+    : readShard(process.env.CI_TEST_CASE_SHARD);
 
 function belongsToShard(id: number): boolean {
   return !shard || id % shard.total === shard.index;
