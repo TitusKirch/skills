@@ -227,7 +227,7 @@ The one place a skill makes an assumption about its **install environment**. Eve
 
 A repo's own link lint (here `test/isolation.test.ts`) reads `](…)` targets, so it sees row 1 only — run it and fold its output into tier 2, but rows 2 and 3 are this pass's job, and the lint does not travel to a consuming repo at all.
 
-**Rule 2 — a reference that is a call declares its kind.** _Required_ → the skill states that the run **stops** when the sibling is absent, and why. _Optional_ → it states the **fallback** (degrade, skip that pass, carry on). A reference that only **mentions** another skill needs no declaration, and adding one to a mention is as much a false positive as missing an undeclared call.
+**Rule 2 — a call declares its kind.** Here `skills:sync` derives each folder’s `dependencies.tsv` from marked call sites and tracks its bundled config capability. `skills:check` rejects drift and required cycles. The installed preflight follows declared providers before mutation. _Required_ → the skill states that the run **stops** when the sibling is absent, and why. _Optional_ → it states the **fallback** (degrade, skip that pass, carry on). A reference that only **mentions** another skill needs no declaration, and adding one to a mention is as much a false positive as missing an undeclared call.
 
 **The call/mention test is the verb, not the noun** — does the run _hand work over_?
 
@@ -271,7 +271,7 @@ For the `TitusKirch/skills` repo the contract is `skills/README.md` — its fron
 - **Category placement** — the skill sits under the right `skills/<category>/` folder (`repo/`, `work/`, `docs/`, `meta/`).
 - **Generated artifacts in sync** — every artifact `pnpm skills:sync` derives is current — the tables, the manifests, the mirrored blocks and the mirrored scripts; the generator, not a count written here, says which (`pnpm skills:check` is the gate). Drift here is a repo-integrity finding, tier 2.
 - **`skills.sh.json` YAML-safety** — an unquoted `summary`/`description` must not contain `": "` (colon-space) or `" #"` (space-hash), or the repo's own parser drops the skill. `gen-skills.ts` lints exactly this; surface it as tier 2.
-- **[Cross-skill references](#cross-skill-references)** — a sibling is named, never pathed; a call to one declares required or optional with its behaviour on absence; and the kind is **optional** unless the skill is one of the two queue drains calling its own worker (`implement-issue-queue` → `implement-issue`, `review-issue-queue` → `review-issue`), which is the repo's only sanctioned **required** call. This repo is a multi-skill repo whose skills are installed individually, so all three halves bite; `test/isolation.test.ts` covers the link form, and the prose-path, declaration and kind halves come from the read.
+- **[Cross-skill references](#cross-skill-references)** — required calls are the three queue-to-worker pairs, both review skills to `implement-issue`, and `prune-adrs` to `write-adr`. Check the call-site kind, fallback or stop, and read-only preflight. The catalogue gate checks the generated declarations; unresolved optional providers take the stated fallback.
 
 Running `pnpm skills:check` and folding its output into tier 2 is the honest way to report this repo's house findings — the repo's own tool, the same way the spec tier uses the standard's own tool.
 

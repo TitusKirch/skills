@@ -92,6 +92,28 @@ describe('a run reports, writes, and then has nothing left to do', () => {
     assert.equal(readFileSync(join(root, 'README.md'), 'utf8'), before);
   });
 
+  test('changing a call site requires regenerating the installed declaration', () => {
+    const { root } = open();
+    assert.equal(main(['--write'], root).code, 0);
+    const entry = join(root, 'skills/repo/beta/SKILL.md');
+    const declaration = join(root, 'skills/repo/beta/dependencies.tsv');
+    const before = readFileSync(declaration, 'utf8');
+    writeFileSync(
+      entry,
+      readFileSync(entry, 'utf8') +
+        '\n**Optional** `alpha`. If unavailable, continue.\n'
+    );
+    const check = main(['--check'], root);
+    assert.equal(check.code, 1);
+    assert.match(check.stderr, /skills\/repo\/beta\/dependencies.tsv/);
+    assert.equal(readFileSync(declaration, 'utf8'), before);
+    main(['--write'], root);
+    assert.match(
+      readFileSync(declaration, 'utf8'),
+      /^optional\talpha\talpha\tsibling$/m
+    );
+  });
+
   test('--write fixes them and says which', () => {
     const { root } = open();
     const run = main(['--write'], root);
