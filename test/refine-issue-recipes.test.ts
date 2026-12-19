@@ -230,6 +230,24 @@ describe('the grant is read from the config that governs the destination', () =>
     assert.equal(r.granted(r.main), 'granted=true');
   });
 
+  it('reads the grant from YAML at HEAD and a different format upstream', () => {
+    const r = repo(local);
+    git(r.main, 'rm', '.tituskirch-skills.json');
+    const yaml =
+      'issue:\n  tracker: local\nwork:\n  refine:\n    append: true\n';
+    writeFileSync(join(r.main, '.tituskirch-skills.yaml'), yaml);
+    r.commit(r.main, 'chore: switch the config to YAML');
+    git(r.main, 'push', '-q', 'origin', 'HEAD:refs/heads/yaml');
+    assert.equal(r.granted(r.main), 'granted=true');
+
+    r.write(r.main, local);
+    r.commit(r.main, 'chore: add a conflicting config');
+    git(r.main, 'push', '-q', 'origin', 'HEAD:refs/heads/yaml');
+    git(r.main, 'rm', '.tituskirch-skills.json');
+    assert.equal(r.granted(r.main), 'granted=false');
+    assert.match(r.why(), /conflicting repo config files/);
+  });
+
   it('a worktree of a bare repository has no main tree, so local grants nothing', () => {
     const r = repo(local);
     const clone = join(r.base, 'bare.git');

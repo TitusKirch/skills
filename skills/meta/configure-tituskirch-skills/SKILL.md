@@ -1,8 +1,8 @@
 ---
 name: configure-tituskirch-skills
 metadata:
-  summary: Sets up, reconciles, and drift-checks .tituskirch-skills.json, the shared config the other TitusKirch skills read.
-description: Creates, reconciles, and drift-checks `.tituskirch-skills.json` — the committed, repo-root config the other TitusKirch skills read to pick forges, trackers, languages, and conventions per repo. Routes by state — guided setup when the config is missing or incomplete, desired-state reconcile against the schema, or a report-only drift check. Proposes defaults from repo signals and offers each opt-in feature the repo has not decided yet; writes only after a confirmed plan. Also fires proactively after a skill, scope, branch, or label is renamed or removed in the session, to catch the config drifting. Use when the user wants to set up, configure, onboard, fix, or drift-check the TitusKirch skills config, mentions `.tituskirch-skills.json`, or says things like "configure the skills", "set up the config", "onboard this repo", "check the config", "what's new in the skills", "keep the config in sync", "skills config einrichten", "config reparieren".
+  summary: Sets up and checks the shared TitusKirch skills config.
+description: Creates, reconciles and drift-checks the TitusKirch skills config in JSON or YAML. Proposes repo defaults and offers undecided opt-in features. Writes only after confirmation, preserving the existing format and comments. Also checks for drift after a skill, scope, branch or label is renamed or removed in the session. Use to configure, onboard, fix or check the skills, when the user names `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`, or for requests like "configure the skills", "set up the config", "what's new in the skills", "skills config einrichten" or "config reparieren".
 allowed-tools:
   - Read
   - Write
@@ -22,13 +22,13 @@ allowed-tools:
 
 # configure-tituskirch-skills
 
-`.tituskirch-skills.json` at the repo root is the optional, committed config the other TitusKirch skills read — each setting resolved per repo as **config → native → built-in default**. This skill owns the file's **lifecycle**: create it, grow it, reconcile it. It does **not** own the schema. Every key, type, enum, and default lives once in [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) — the **single source of truth**. Read it to validate and enumerate keys; never restate it here or copy defaults into a repo's config. **Fetch it raw** with exactly `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json` — WebFetch only summarizes and drops the exact enums, and that one command is the only `curl` pre-approved here, so any other URL or flag asks. **Staleness guard** — the `main` URL can be CDN-cached or predate the installed skill, so if the fetched schema lacks a section this skill documents (`commit` / `pr` / `issue` / `release` / `mergeDeps` / `pruneBranches` / `maintainRepo` / `docs` / `work`), your copy is stale; re-fetch cache-busted before telling the user a key or section is unsupported.
+The optional repo config overrides project detection and defaults per setting. Fetch the shared schema for exact enums and defaults with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. If a documented section is missing, re-fetch cache-busted before reporting it unsupported.
 
 ## Jobs — pick by state + intent
 
 | State / intent                                                      | Job                      |
 | :------------------------------------------------------------------ | :----------------------- |
-| No `.tituskirch-skills.json`                                        | **setup**                |
+| No repository config                                                | **setup**                |
 | Config exists, a section absent/incomplete + "add X"                | **setup** (that section) |
 | "validate / align / fix / reconcile the config"                     | **reconcile**            |
 | "does the config still match the repo?" — after a rename/add/remove | **check** (report-only)  |
@@ -53,7 +53,7 @@ Most repos reduce to one real decision. After detection, name only what is actua
 
 **Profiles** — named overlays, each a partial config deep-merged onto the base when selected, for a repo that wants different behaviour depending on who runs it. Never proposed during setup: a fresh repo has no evidence for one. Write one only when the user names the context and what differs in it. **One exception, offered and never defaulted:** the documented `unattended` profile, `{"attended": false}`, which tells every skill nobody is at the terminal. Offer to scaffold it when the repo runs a work loop or the user names an unattended runner, and no profile already sets `attended: false`. The four rules governing what may go in one, and how selection works: **Profiles** in REFERENCE.
 
-**Layers** — global, committed, then repo-local. Both private files accept `x-privateLayer` keys. Repo-local also accepts `x-repoLocalLayer` keys such as `verifyRefs`, whose committed value stays the shared default. Report an untracked, unignored `.tituskirch-skills.local.json` in check. In reconcile, offer the ignore rule as a separate confirmed step, as before any local config write. See **Layers** in REFERENCE for file checks and move offers.
+**Layers** — global, committed, then repo-local. See **Layers** in REFERENCE for JSON and YAML discovery, private settings and format-preserving edits. Report an untracked, unignored local config in check. Confirm the ignore rule separately before a local write.
 
 **Features** — the opt-ins a repo has to choose — are marked in the schema and listed in the catalogue this skill ships, [`templates/features.json`](templates/features.json), generated from those marks: each with a stable id, its key, one sentence on what it does, a recommendation and the release that introduced it. **Setup, reconcile and a `features` run end by offering the applicable features the repo has not decided** — **check** only names them — and the skill does this **by itself** after a skills update, naming first what the update introduced and then what was already pending. New against pending is measured against the last offer, never against the answers: the catalogue version an attended offer showed is written with its answers as the root key `featuresOffered`, so a deferred feature is pending on the next run, not new again. Each gets an explicit **yes, no or not now**: yes writes the key's on-value, no writes `false`, not now writes nothing and offers it again next run. Several may be shown as one list, but **showing a list records nothing** — only an answer per feature does. **Unattended runs record no answer**: their report carries each applicable undecided feature as a decision record — the canonical format, **Decision records** in REFERENCE — for an attended run to apply later. What counts as decided, applicable and new: **Features** in REFERENCE.
 
@@ -84,7 +84,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 - **Forge/tracker is never guessed or auto-selected** — always asked, with the offered options gated to what actually works here (see Setup).
 - **Minimal config** — resolution order means defaults need not be written; an opt-in feature's explicit `false` is the one default that is, because it records a decline.
 - **A feature is decided by an answer, never by a display.** Yes, no or not now per feature; a list shown without answers, an unattended run, or a hint from another skill writes nothing. `featuresOffered` records what an answered offer showed, never an answer.
-- **Valid before writing** — validate the JSON against the schema and the layer rules. Touch `.tituskirch-skills.json` or a private file named in the confirmed plan. A repo-local file must be ignored and untracked before writing it.
+- **Valid before writing** — validate the normalized document against the schema and layer rules. Edit only the file named in the confirmed plan, preserving its format and comments. A repo-local file must be ignored and untracked before writing it.
 - **Commit via `atomic-commit`**, not from here. **`atomic-commit` is optional** — not installed, commit the config change directly in the repo's own Conventional Commits conventions; a missing helper never leaves a written config uncommitted. **Under a caller that commits its own steps — `maintain-repo` — do neither**: write the config, report what changed, and leave the commit to the caller, which runs the repo's gate first. A config committed before that gate is a commit a red gate can no longer hold back.
 
 ## Reference
