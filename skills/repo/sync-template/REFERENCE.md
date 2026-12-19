@@ -21,7 +21,7 @@ Mechanics for the [`sync-template`](SKILL.md) skill: the record it keeps, the Gi
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. [The resolver](templates/resolve-config.sh) checks its bundled interface and applies profiles and private layers.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
@@ -44,7 +44,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
 - **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
 - **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
-- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 
@@ -323,7 +323,7 @@ esac || exit 1
 
 A merged result is written with `put "$run/merged/$new" "$new" "$new" "$(newmode "$new" "$mode")"`, where `$mode` is the result's mode by the rule above. For a rename, the source supplies the permissions and the mode: `put "$run/merged/$new" "$new" "$old" "$(newmode "$old" "$mode")"`, then `drop "$old"`. The permissions are read from the live `$old` at the write, never from the capture, so a restriction made while the plan was open survives the rename.
 
-**Hand over root config changes to `configure-tituskirch-skills`.** Treat `.tituskirch-skills.json`, `.tituskirch-skills.yaml` and `.tituskirch-skills.yml` as the same template item for this rule. Name the changed keys outside `syncTemplate` by comparing the unmerged documents at the two tags. Compare the target to the captured repo config for a raised `keep`, including at the same tag. A missing key differs from explicit null. A dropped config is also a handover. The repo file stays in place, and the tag may advance once the change has an outcome.
+**Hand over root config changes to `tituskirch-skills-setup`.** Treat `.tituskirch-skills.json`, `.tituskirch-skills.yaml` and `.tituskirch-skills.yml` as the same template item for this rule. Name the changed keys outside `syncTemplate` by comparing the unmerged documents at the two tags. Compare the target to the captured repo config for a raised `keep`, including at the same tag. A missing key differs from explicit null. A dropped config is also a handover. The repo file stays in place, and the tag may advance once the change has an outcome.
 
 Use only the captured repo file, and report a type conflict for a symlink or other non-file. Report all candidates when a side has more than one config path. On a type or format conflict, leave the keep in place pending a fresh plan or a confirmed keep.
 
