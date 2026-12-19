@@ -85,7 +85,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 - **Minimal config** — resolution order means defaults need not be written; an opt-in feature's explicit `false` is the one default that is, because it records a decline.
 - **A feature is decided by an answer, never by a display.** Yes, no or not now per feature; a list shown without answers, an unattended run, or a hint from another skill writes nothing. `featuresOffered` records what an answered offer showed, never an answer.
 - **Valid before writing** — validate the JSON against the schema and the layer rules. Touch `.tituskirch-skills.json` or a private file named in the confirmed plan. A repo-local file must be ignored and untracked before writing it.
-- **Commit via `atomic-commit`**, not from here. **`atomic-commit` is optional** — not installed, commit the config change directly in the repo's own Conventional Commits conventions; a missing helper never leaves a written config uncommitted. **Under a caller that commits its own steps — `maintain-repo` — do neither**: write the config, report what changed, and leave the commit to the caller, which runs the repo's gate first. A config committed before that gate is a commit a red gate can no longer hold back.
+- Commit via **Optional** `atomic-commit`. If unavailable, commit directly using the repo's conventions. **Under a caller that commits its own steps — `maintain-repo` — do neither**: write the config, report what changed, and leave the commit to the caller, which runs the repo's gate first. A config committed before that gate is a commit a red gate can no longer hold back.
 
 ## Reference
 

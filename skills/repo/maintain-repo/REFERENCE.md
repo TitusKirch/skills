@@ -326,13 +326,14 @@ This skill keeps **no cache**. The ordinary pass keeps no state between runs: wh
 
 ### Reading the config
 
-The config is `.tituskirch-skills.json` at the **consuming repo's** root — committed, optional, shared by every TitusKirch skill. Absent means detection and built-in defaults, no error, but a profile named explicitly must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines its keys, types and defaults.
+The consuming repo may commit `.tituskirch-skills.json` at its root. With no file, use detection and defaults. An explicitly named profile must exist. [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) defines the keys and defaults.
 
-**Read it through [`templates/resolve-config.sh`](templates/resolve-config.sh), never from the file**: the script applies the selected profile and the user's private config files, and checks them all.
+Read through [`templates/resolve-config.sh`](templates/resolve-config.sh). It checks its bundled interface, applies the profile and resolves the config layers.
+
+Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any other active client skill roots as repeatable `--scope <root>` arguments. Stop on failure. Keep the output in memory and use its provider paths. Repeat with `--recheck "$bindings"` before a dependent action. For an enabled optional call add `--optional <name-or-config-key>` and, for an explicit setting, `--candidate "$value"`. Unavailable optional branches take the stated fallback. Disabled branches need no check.
 
 ```sh
-# Fill in this skill's own directory — the path this file was loaded from, not the
-# repo being worked on. No variable holds it.
+# Use the directory the skill was loaded from.
 skill=/absolute/path/to/this/skill
 
 # The whole config as JSON, the `$resolved` other recipes read. Empty: no config file.

@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { ROOT } from './helpers.ts';
+
+function installation(t: TestContext) {
+  const install = mkdtempSync(join(tmpdir(), 'skill-dependencies-'));
+  t.after(() => rmSync(install, { recursive: true, force: true }));
+  return install;
+}
+
+function copy(install: string, category: string, name: string) {
+  const path = join(install, name);
+  cpSync(join(ROOT, 'skills', category, name), path, { recursive: true });
+  return path;
+}
+
+function preflight(skill: string, ...args: string[]) {
+  return spawnSync(
+    'sh',
+    [join(skill, 'templates/check-dependencies.sh'), skill, ...args],
+    {
+      cwd: skill,
+      encoding: 'utf8'
+    }
+  );
+}
+
+test('a copied queue stops before changing the installation when its worker is missing', (t) => {
+  const install = installation(t);
+  const queue = copy(install, 'work', 'implement-issue-queue');
+  const before = readdirSync(install, { recursive: true }).sort();
+  const result = preflight(queue);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(
+    result.stderr,
+    /implement-issue-queue -> implement-issue.*missing/
+  );
+  assert.deepEqual(readdirSync(install, { recursive: true }).sort(), before);
+});
+
+test('the bundled config capability checks its version before trying to read config', (t) => {
+  const install = installation(t);
+  const consumer = copy(install, 'repo', 'atomic-commit');
+  const resolver = join(consumer, 'templates/resolve-config.sh');
+  const document = readFileSync(resolver, 'utf8');
+  assert.equal(preflight(consumer).status, 0);
+  assert.match(document, /^# skill-capability: resolve-config 1$/m);
+  writeFileSync(
+    resolver,
+    document.replace(
+      '# skill-capability: resolve-config 1',
+      '# skill-capability: resolve-config 2 10'
+    )
+  );
+  const result = spawnSync('sh', [resolver], {
+    cwd: install,
+    encoding: 'utf8'
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(
+    result.stderr,
+    /atomic-commit -> resolve-config.*interface 1.*observed 2 10/
+  );
+});
+
+test('diagnosis uses its default when enabled, offers the fallback when missing, and stays quiet when off', (t) => {
+  const install = installation(t);
+  const consumer = copy(install, 'work', 'implement-issue');
+  const optional = ['--optional', 'work.diagnoseWith'];
+  const missing = preflight(consumer, ...optional);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(missing.stderr, /implement-issue -> work.diagnoseWith.*missing/);
+  for (const off of ['false', 'null']) {
+    const disabled = preflight(consumer, ...optional, '--candidate', off);
+    assert.equal(disabled.status, 0, disabled.stderr);
+    assert.equal(disabled.stderr, '');
+    assert.doesNotMatch(disabled.stdout, /diagnosing-bugs/);
+  }
+  const diagnosis = join(install, 'diagnosing-bugs');
+  mkdirSync(diagnosis);
+  writeFileSync(
+    join(diagnosis, 'SKILL.md'),
+    '---\nname: diagnosing-bugs\n---\n'
+  );
+  const available = preflight(consumer, ...optional);
+  assert.equal(available.status, 0, available.stderr);
+  assert.match(available.stdout, /skill\tdiagnosing-bugs\t/);
+});
+
+test('one linked provider can appear in two scopes; a competing copy cannot replace it', (t) => {
+  const project = installation(t);
+  const user = installation(t);
+  const source = installation(t);
+  const queue = copy(project, 'work', 'review-issue-queue');
+  const reviewer = copy(source, 'work', 'review-issue');
+  symlinkSync(reviewer, join(project, 'review-issue'), 'dir');
+  symlinkSync(reviewer, join(user, 'review-issue'), 'dir');
+  const worker = copy(user, 'work', 'implement-issue');
+
+  const scoped = ['--scope', user];
+  const ready = preflight(queue, ...scoped);
+  assert.equal(ready.status, 0, ready.stderr);
+  assert.match(ready.stdout, /skill\timplement-issue\t/);
+  const scopedAgain = [...scoped, '--recheck', ready.stdout.trimEnd()];
+  assert.equal(preflight(queue, ...scopedAgain).status, 0);
+
+  rmSync(join(user, 'review-issue'));
+  copy(user, 'work', 'review-issue');
+  const competing = preflight(queue, ...scoped);
+  assert.equal(competing.status, 1, competing.stderr);
+  assert.match(
+    competing.stderr,
+    /review-issue-queue -> review-issue.*ambiguous/
+  );
+
+  rmSync(join(user, 'review-issue'), { recursive: true });
+  const reference = join(worker, 'REFERENCE.md');
+  writeFileSync(reference, readFileSync(reference, 'utf8') + '\nChanged.\n');
+  const changed = preflight(queue, ...scopedAgain);
+  assert.equal(changed.status, 1, changed.stderr);
+  assert.match(changed.stderr, /validated provider changed/);
+  rmSync(reference);
+  const incomplete = preflight(queue, ...scoped);
+  assert.equal(incomplete.status, 1, incomplete.stderr);
+  assert.match(incomplete.stderr, /implement-issue.*incomplete.*REFERENCE.md/);
+});
+
+test('required cycles carry their full chain and unrelated declarations are ignored', (t) => {
+  const install = installation(t);
+  const queue = copy(install, 'work', 'implement-issue-queue');
+  const worker = copy(install, 'work', 'implement-issue');
+  mkdirSync(join(install, 'unrelated'));
+  writeFileSync(join(install, 'unrelated/dependencies.tsv'), 'invalid\n');
+  assert.equal(preflight(queue).status, 0);
+  const manifest = join(worker, 'dependencies.tsv');
+  const saved = readFileSync(manifest, 'utf8');
+  for (const [endsAt, chain] of [
+    [
+      'implement-issue',
+      'implement-issue-queue -> implement-issue -> implement-issue'
+    ],
+    [
+      'implement-issue-queue',
+      'implement-issue-queue -> implement-issue -> implement-issue-queue'
+    ]
+  ] as const) {
+    writeFileSync(manifest, saved + `required\t${endsAt}\n`);
+    const cycle = preflight(queue);
+    assert.equal(cycle.status, 1, cycle.stderr);
+    assert.ok(cycle.stderr.includes(chain), cycle.stderr);
+    assert.match(cycle.stderr, /required cycle/);
+  }
+});
+
+test('an optional provider with a required cycle takes the fallback; mutual optional calls are usable', (t) => {
+  const install = installation(t);
+  const consumer = copy(install, 'work', 'implement-issue');
+  const helper = join(install, 'diagnosing-bugs');
+  mkdirSync(helper);
+  writeFileSync(join(helper, 'SKILL.md'), '---\nname: diagnosing-bugs\n---\n');
+  const manifest = join(helper, 'dependencies.tsv');
+  writeFileSync(
+    manifest,
+    'skill\tdiagnosing-bugs\noptional\timplement-issue\timplement-issue\tsibling\n'
+  );
+  const optional = ['--optional', 'work.diagnoseWith'];
+  assert.equal(preflight(consumer, ...optional).status, 0);
+  writeFileSync(
+    manifest,
+    'skill\tdiagnosing-bugs\nrequired\tdiagnosing-bugs\n'
+  );
+  const result = preflight(consumer, ...optional);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /work.diagnoseWith -> diagnosing-bugs.*cycle/);
+});
+
+test('a shared capability binding checks exact versions and incomplete upgrades', (t) => {
+  const install = installation(t);
+  const consumer = copy(install, 'work', 'issue');
+  const declaration = join(consumer, 'dependencies.tsv');
+  writeFileSync(
+    declaration,
+    readFileSync(declaration, 'utf8').replace(
+      'standalone\ttemplates/resolve-config.sh',
+      'shared\ttituskirch-core'
+    )
+  );
+  const provider = join(install, 'tituskirch-core');
+  mkdirSync(provider);
+  writeFileSync(
+    join(provider, 'capabilities.tsv'),
+    'resolve-config\tresolve.sh\n'
+  );
+  const missing = preflight(consumer);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(
+    missing.stderr,
+    /issue -> resolve-config.*interface 1.*entry is missing/
+  );
+
+  const entry = join(provider, 'resolve.sh');
+  for (const [versions, status] of [
+    ['1 2', 0],
+    ['2 10', 1],
+    ['1 malformed', 1]
+  ] as const) {
+    writeFileSync(
+      entry,
+      `#!/bin/sh\n# skill-capability: resolve-config ${versions}\nexit 99\n`
+    );
+    const result = preflight(consumer);
+    assert.equal(result.status, status, result.stderr);
+  }
+});
+
+test('conflicting shared bindings identify both chains and the capability', (t) => {
+  const install = installation(t);
+  const queue = copy(install, 'work', 'implement-issue-queue');
+  const worker = copy(install, 'work', 'implement-issue');
+  for (const [skill, name] of [
+    [queue, 'core-a'],
+    [worker, 'core-b']
+  ] as const) {
+    const manifest = join(skill, 'dependencies.tsv');
+    writeFileSync(
+      manifest,
+      readFileSync(manifest, 'utf8').replace(
+        'standalone\ttemplates/resolve-config.sh',
+        `shared\t${name}`
+      )
+    );
+    const provider = join(install, name);
+    mkdirSync(provider);
+    writeFileSync(
+      join(provider, 'capabilities.tsv'),
+      'resolve-config\tresolve.sh\n'
+    );
+    writeFileSync(
+      join(provider, 'resolve.sh'),
+      '#!/bin/sh\n# skill-capability: resolve-config 1\n'
+    );
+  }
+  const result = preflight(queue);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(
+    result.stderr,
+    /implement-issue-queue -> resolve-config and implement-issue-queue -> implement-issue -> resolve-config.*interfaces 1 and 1/
+  );
+});
+
+test('a skill with no dependencies is still an independent installation', (t) => {
+  const install = installation(t);
+  const skill = copy(install, 'meta', 'validate-skills');
+  assert.ok(readdirSync(install).includes('validate-skills'));
+  const declaration = readFileSync(join(skill, 'dependencies.tsv'), 'utf8');
+  assert.match(declaration, /^skill\tvalidate-skills\n/);
+  assert.doesNotMatch(declaration, /^(required|optional|core)\t/m);
+  assert.equal(
+    existsSync(join(skill, 'templates/check-dependencies.sh')),
+    false
+  );
+});

@@ -64,7 +64,7 @@ Write it **self-contained**, every reference resolvable from the document alone:
 
 Commit the file via `atomic-commit` and push. Until it is pushed, the handoff has not happened. Report the id, the path and the branch.
 
-**`atomic-commit` is optional** — at every commit this skill makes: the work at step 2, the handoff here, and the deletion at [step 8](#8-delete-the-handoff-when-the-work-is-done). Not installed, commit directly in the repo's own Conventional Commits conventions and push as usual.
+Use **Optional** `atomic-commit` for the work, handoff and deletion commits. If unavailable, commit directly using the repo's conventions and push as usual.
 
 ### 6. Find the handoff to resume
 

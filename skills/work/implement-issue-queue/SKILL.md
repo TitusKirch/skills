@@ -27,7 +27,7 @@ Drain the repo's queue of **implementable** issues — every `approved` issue pl
 
 ### 1. Load config & lock
 
-- **`implement-issue` is required, and checked first** — before resolving anything or taking the lock. Absent: stop, name it, and report that no issue was touched, having leased nothing and held nothing.
+- **Required** `implement-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
 - Resolve the config with this skill's own [`templates/resolve-config.sh`](templates/resolve-config.sh) and read it by the rules `implement-issue`'s REFERENCE states under **Reading the config**; the tracker is `work.tracker`, falling back to `issue.tracker`. Where that tracker is a forge (`github`, `gitlab`), the **host** it talks to is resolved per repo rather than assumed — **The forge and its host** there.
 - **Under `tracker: local`, check the shared branch next, in a preview too**: `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → stop and report the settings it names, nothing locked or written (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
 - **An undecided feature gets one line, nothing more.** Where `work.parallel` is **unset** in the resolved config, print one line per run: _"`work.parallel` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report.

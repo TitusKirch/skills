@@ -1,4 +1,5 @@
 #!/bin/sh
+# skill-capability: resolve-config 1
 # Resolve the TitusKirch skills config: up to three layers deep-merged in order —
 # the user's global file, the committed .tituskirch-skills.json, the clone's
 # uncommitted .tituskirch-skills.local.json — with the selected profile overlaid
@@ -63,6 +64,7 @@
 #      maintainRepo.schedule entry by a renamed skill, in its base or in any
 #      profile; or a private layer keys an agents entry so; the message names
 #      the new name
+#  15  installed resolver capability is missing or incompatible
 #
 # 10 rather than a low number because a shell reports its own failures there:
 # `sh missing-file.sh` exits 2, so a mistyped path would otherwise be
@@ -94,6 +96,20 @@ stop() {
   echo "resolve-config: exit $1 — $2 Stop and report this; never continue on defaults." >&2
   exit "$1"
 }
+
+case $0 in
+  */*) resolver_dir=${0%/*} ;;
+  *) resolver_dir=. ;;
+esac
+case ${resolver_dir##*/} in
+  templates)
+    if [ ! -r "$resolver_dir/check-dependencies.sh" ]; then
+      stop 15 "the installed resolve-config capability is incomplete. Restore the standalone skill."
+    fi
+    sh "$resolver_dir/check-dependencies.sh" "$resolver_dir/.." --core-only ||
+      stop 15 "the installed resolve-config capability could not be validated."
+    ;;
+esac
 
 mode=config key= default= defaulted= repo=
 only() {

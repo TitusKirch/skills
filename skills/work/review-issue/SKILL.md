@@ -22,7 +22,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 
 ### 1. Load config & resolve tracker
 
-1. **Check for required `implement-issue` first**, before config, any lock, comment or label. The reading map names the shared sections it supplies. Absent → stop, name it, and report that nothing was touched.
+1. **Required** `implement-issue`. The reading map names its shared sections. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config, locks or tracker writes. Stop on failure.
 2. **Whoever built the change does not review it.** If **this session implemented the issue** — it ran `implement-issue` on it, or wrote and pushed the commits under review — hand the review to a **fresh agent** where the client can start one (a subagent that invokes this skill with nothing but the issue reference). Otherwise **stop before any lock, comment or label** and say that a separate session has to review.
 3. **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or an unresolved config → stop as `error`, nothing locked or claimed (**Launching a worker** in `implement-issue`'s REFERENCE).
 4. **Resolve the config** via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); the `work.*` keys and defaults are in [Config](REFERENCE.md#config). The tracker is `work.tracker`, falling back to `issue.tracker`. Reuse the `issue` catalog cache.

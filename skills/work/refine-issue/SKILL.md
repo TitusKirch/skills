@@ -100,7 +100,7 @@ For a material choice of approach, [compare alternatives](REFERENCE.md#comparing
 
 ### 6. Close them — drive the interview engine
 
-Attended, drive the interview skill the root `grillWith` names, seeded with the decisions of step 5: one question at a time, dependent ones in order, a recommended answer with each.
+Attended, drive **Optional** `grilling` via `grillWith`, seeded with the decisions of step 5: one question at a time, dependent ones in order, a recommended answer with each.
 
 - **`grillWith` has three states**: absent means `grilling`, a name means that skill, `null` or `false` means **never grill** ([the read](REFERENCE.md#reading-grillwith--three-states-not-two)).
 - **Switched off or not installed → report the open decisions as a list and stop.** That never fails the run, and the run never answers them for the human.
