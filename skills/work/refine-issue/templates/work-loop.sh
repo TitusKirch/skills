@@ -1085,7 +1085,8 @@ tier)
   changed() { git diff --no-renames --ignore-submodules=none --no-relative --name-only -z "$base" "$head" -- "$@"; }
   changed >"$tmp/all" || exit 0
   [ -s "$tmp/all" ] || exit 0
-  changed ':(top,literal).tituskirch-skills.json' >"$tmp/cfg" || exit 0
+  changed ':(top,literal).tituskirch-skills.json' ':(top,literal).tituskirch-skills.yaml' \
+    ':(top,literal).tituskirch-skills.yml' >"$tmp/cfg" || exit 0
   [ ! -s "$tmp/cfg" ] || exit 0
   sort -zu "$tmp/all" >"$tmp/want" || exit 0
   n=$(printf '%s' "$resolved" | jq -e '.verifyTiers | length') || exit 0
@@ -1268,16 +1269,12 @@ hint-route)
 # The profile comes from the same environment, and --repo keeps the clone's private layers.
 # A default profile HEAD does not define falls back to its base, so a HEAD that selects
 # another profile than the working config pins nothing.
-committed=$(mktemp) || exit 1
 held='{}'
-top=$(git rev-parse --show-toplevel)
-if git show "HEAD:.tituskirch-skills.json" >"$committed" 2>/dev/null &&
-  [ "$(sh "$resolver" --explain --repo "$top" "$committed" | jq -c .profile)" = \
-    "$(sh "$resolver" --explain | jq -c .profile)" ]; then
-  held=$(sh "$resolver" --repo "$top" "$committed") || held='{}'
-  [ -n "$held" ] || held='{}'
+if committed=$(sh "$resolver" --revision HEAD --with-provenance) &&
+  [ -n "$committed" ] && current=$(sh "$resolver" --explain) &&
+  [ "$(printf '%s' "$committed" | jq -c .profile)" = "$(printf '%s' "$current" | jq -c .profile)" ]; then
+  held=$(printf '%s' "$committed" | jq -c .config) || held='{}'
 fi
-rm -f "$committed"
 # `// "list"` would turn a configured false into "list"; has() keeps false as false.
 route_of='(.work.review.hints.followUp // {}) as $f | if ($f | has($k)) then $f[$k] else "list" end'
 effective=$(printf '%s' "$resolved" | jq -cS --arg k "$kind" "$route_of") || exit 1
@@ -1455,15 +1452,12 @@ grant)
     1:replace) key=replaceBody ;;
     *) usage ;;
   esac
-  tmp=
   refuse() {
-    [ -z "$tmp" ] || rm -f "$tmp"
     echo "work-loop: no grant: $1" >&2
     echo false
     exit 0
   }
   unread() {
-    [ -z "$tmp" ] || rm -f "$tmp"
     echo "work-loop: the grant could not be read: $1" >&2
     exit 1
   }
@@ -1474,8 +1468,9 @@ grant)
       elif $t == "linear" then {workspace: (.work.linear.workspace // .issue.linear.workspace),
         team: (.work.linear.team // .issue.linear.team), repo: .work.labels.repo}
       else {} end'
-  working=$(sh "$resolver") || exit $?
-  [ -n "$working" ] || refuse "the working tree has no config"
+  current=$(sh "$resolver" --with-provenance) || exit $?
+  [ -n "$current" ] || refuse "the working tree has no config"
+  working=$(printf '%s' "$current" | jq -c .config) || unread "the working config"
   if printf '%s' "$working" | jq -e '.work == false' >/dev/null; then
     refuse "the work skills are off"
   fi
@@ -1570,22 +1565,22 @@ grant)
   fi
   # A default profile a commit does not define falls back to its base, so each commit has to
   # select the profile the working config selects, or its base grant answers for another one.
-  profile=$(sh "$resolver" --explain) || exit $?
-  profile=$(printf '%s' "$profile" | jq -c .profile) && [ -n "$profile" ] || unread "the selected profile"
-  tmp=$(mktemp) || unread "no temporary file"
+  profile=$(printf '%s' "$current" | jq -c .profile) && [ -n "$profile" ] || unread "the selected profile"
   for rev in $revs; do
-    blob=$(git -C "$gov" rev-parse -q --verify "$rev:.tituskirch-skills.json") || refuse "no config at $rev"
-    git -C "$gov" cat-file blob "$blob" > "$tmp" || unread "the config at $rev"
-    committed=$(sh "$resolver" --repo "$gov" "$tmp") && [ -n "$committed" ] ||
-      refuse "no config resolves at $rev"
-    [ "$(sh "$resolver" --explain --repo "$gov" "$tmp" | jq -c .profile)" = "$profile" ] ||
+    evidence=$(sh "$resolver" --repo "$gov" --revision "$rev" --with-provenance) ||
+      case $? in
+        11|12|13|14) refuse "no config resolves at $rev" ;;
+        *) unread "the config at $rev" ;;
+      esac
+    [ -n "$evidence" ] || refuse "no config resolves at $rev"
+    [ "$(printf '%s' "$evidence" | jq -c .profile)" = "$profile" ] ||
       refuse "another profile is selected at $rev"
+    committed=$(printf '%s' "$evidence" | jq -c .config) || unread "the config at $rev"
     printf '%s' "$committed" | jq -e --arg key "$key" '.work.refine[$key] == true' > /dev/null 2>&1 ||
       refuse "work.refine.$key is not true at $rev"
     printf '%s' "$committed" | jq -e --arg host "$host" --argjson want "$want" "($dest) == \$want" > /dev/null 2>&1 ||
       refuse "the config at $rev names another destination"
   done
-  rm -f "$tmp"
   echo true
   ;;
 

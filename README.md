@@ -160,7 +160,7 @@ Configure the skills themselves, per repo.
 
 | Skill                                                                             | Description                                                                                                                              |
 | :-------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
-| [`configure-tituskirch-skills`](skills/meta/configure-tituskirch-skills/SKILL.md) | Sets up, reconciles, and drift-checks .tituskirch-skills.json, the shared config the other TitusKirch skills read.                       |
+| [`configure-tituskirch-skills`](skills/meta/configure-tituskirch-skills/SKILL.md) | Sets up and checks the shared TitusKirch skills config.                                                                                  |
 | [`report-skill-friction`](skills/meta/report-skill-friction/SKILL.md)             | Turns the friction skills caused in a session into anonymised improvement proposals, routed by each skill's origin.                      |
 | [`validate-skills`](skills/meta/validate-skills/SKILL.md)                         | Validates skills against the Agent Skills spec via skills-ref, separating spec violations, client extensions and house-style deviations. |
 

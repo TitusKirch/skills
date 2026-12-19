@@ -3327,6 +3327,14 @@ describe('the local recipes hold on their own', () => {
       writeFileSync(join(main, '.gitignore'), '*.local.json\n');
       assert.deepEqual(at(linked, find), [0, main, '']);
       assert.deepEqual(at(linked, `${ignore}\npwd`), [0, `${main}\n`, '']);
+      const yamlIgnore = `local_config=.tituskirch-skills.local.yaml\n${ignore}\npwd`;
+      assert.deepEqual(at(linked, yamlIgnore), [
+        0,
+        `not-ignored\n${main}\n`,
+        ''
+      ]);
+      writeFileSync(join(main, '.gitignore'), '*.local.json\n*.local.yaml\n');
+      assert.deepEqual(at(linked, yamlIgnore), [0, `${main}\n`, '']);
       const clone = join(main, 'clone.git');
       git('clone', '-q', '--bare', main, clone);
       git('-C', clone, 'worktree', 'add', '-q', join(main, 'of-bare'), 'dev');
@@ -5369,12 +5377,14 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
 
   it('a change to the config file, no tiers, an empty diff or a shared branch is the full gate', () => {
     const all = { ...prose, paths: ['**'] };
-    assert.equal(
-      tier(touch('docs/a/b.md', '.tituskirch-skills.json'), {
-        verifyTiers: [all]
-      }),
-      ''
-    );
+    for (const ext of ['json', 'yaml', 'yml']) {
+      assert.equal(
+        tier(touch('docs/a/b.md', `.tituskirch-skills.${ext}`), {
+          verifyTiers: [all]
+        }),
+        ''
+      );
+    }
     assert.equal(tier(touch('docs/a/b.md'), {}), '');
     assert.equal(tier(touch('docs/a/b.md'), { verifyTiers: null }), '');
     assert.equal(
