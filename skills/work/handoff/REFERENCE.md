@@ -8,7 +8,7 @@ Mechanics for the [`handoff`](SKILL.md) skill. No backend, no forge, no tracker 
 
 ## Config
 
-**None.** `handoff` owns no section in `.tituskirch-skills.json`; it reads only the shared root `language` (the document's prose language). Precedent: `update-deps` owns no section either. **The folder is deliberately not a config key**: it is a fleet convention, and a `handoff.dir` key would let each repo diverge on the one thing every other machine has to guess right — defeating the convention it configures. The escape hatch is unnecessary too, because handoffs are transient, so changing the convention fleet-wide is nearly free.
+`handoff` uses the shared `language` and `pr.base` settings. It owns no config section. The fixed folder lets any checkout find the notes.
 
 <skills-config>
 
@@ -16,7 +16,7 @@ Mechanics for the [`handoff`](SKILL.md) skill. No backend, no forge, no tracker 
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. [The resolver](templates/resolve-config.sh) checks its bundled interface and applies profiles and private layers.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
@@ -39,7 +39,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
 - **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
 - **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
-- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 
@@ -195,7 +195,24 @@ Fixed H2s, in this order. All five are present; an empty one says so rather than
 
 Template: [`templates/handoff.md`](templates/handoff.md).
 
-**Self-containment is the contract**, and it is what the sections are shaped to force. `Context` exists so the resumer does not re-read the codebase from scratch; `Next steps` exists so it does not re-derive the plan; the dead ends exist so it does not re-spend the hours that produced them. Prose that only resolves inside the writer's session voids all three.
+Give the resumer enough context, ordered steps and reasons for past dead ends to pick up the work in a fresh session.
+
+## Rechecking the goal
+
+Use the explicitly established target when available. Otherwise use `pr.base` or the remote's default per step 2. Identify the target ref and its current commit. Use current Git evidence, such as a successful refresh of that ref or a remote ref lookup whose commit is available locally. A local target can be resolved directly. No forge or tracker read is required.
+
+At that commit, inspect the relevant code, tests, contracts and authoritative repository requirements. Compare them with the restored work, `Goal` and the material assumptions in `Context`, `Progress` and `Next steps`. A change is material if it affects the need for the goal or the validity of a decision, constraint, assumption or step. A cleanly applicable patch only shows textual compatibility. Merge-base history can support the comparison. The point of divergence alone cannot date when work was parked.
+
+Report the target revision, supporting evidence and any material change. Carry forward decisions, findings and dead ends that still apply and identify the assumptions that no longer hold. Report exactly one result.
+
+- **continue** — work remains and the recorded approach still holds. Proceed with it.
+- **needs a new plan** — work remains and the approach needs revision, for example when responsibility moved to another component. Stop the old steps. Explain the change and state revised steps, keeping valid `Context`, before executing them. Proceed when only the route changes. A change to the goal, a recorded decision or constraint, or a new choice needs a human answer before dependent work.
+- **already satisfied** — evidence shows the target meets the full goal. Stop redundant work and leave any cleanup to the user. If only part is met, reassess the remainder for **continue** or **needs a new plan** where the evidence supports either.
+- **uncertain** — stop if the target is ambiguous, a refresh failed without other verifiably current evidence, evidence is missing or conflicting, or the goal cannot be checked. Name the gap and the next safe check or human decision.
+
+With `attended: false`, only **continue** proceeds. For every other result, end with the report and any open questions, without waiting.
+
+Keep the check read-only. Leave the branch, handoff, uncommitted changes, any PR and tracker state intact. The result applies to the reread note, restored work and identified target revision. If relevant movement is detected before acting, reassess or report **uncertain**. The snapshot needs no lock or monitoring.
 
 ## Lifecycle
 
