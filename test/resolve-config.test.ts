@@ -166,6 +166,17 @@ newline: "one\ntwo"
   });
 });
 
+test('colons in comments after YAML list scalars are ignored', () => {
+  const box = open(null);
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.yml'),
+    'verifyRefs:\n  - origin/dev # note: integration branch\n  - origin/main\t# note:\n'
+  );
+  const out = resolve(box, {}, box.resolver, ['--get', 'verifyRefs']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout, 'origin/dev\norigin/main\n');
+});
+
 test('invalid YAML refuses with a redacted diagnostic in every resolver mode', () => {
   const box = open(null);
   const file = join(box.repo, '.tituskirch-skills.yml');
@@ -173,10 +184,6 @@ test('invalid YAML refuses with a redacted diagnostic in every resolver mode', (
     ['# empty', /empty document/],
     ['key: # comment', /implicit empty/],
     ['key # secret-value: value', /:1:1: comment before mapping colon/],
-    [
-      'list:\n  - key\t# secret-value: value',
-      /:2:5: comment before mapping colon/
-    ],
     ['outer:\n  key: 1\n  "key": secret-value', /duplicate key/],
     ['true: value', /non-string key/],
     ['key:\n\tvalue: secret-value', /tab in indentation/],

@@ -346,6 +346,7 @@ read_yaml() {
 
     def entry:
       capture("^(?<key>" + quoted + "|[^\"\u0027].*?):(?<tail>[ \t].*|)$") // null;
+    def comment_in_key: .key | test("^[^\"\u0027].*[ \t]#");
     def sequence: test("^-(?:[ \t]|$)");
     def compact($at; $text):
       $at + {indent: ($at.indent + ($at.text | length) - ($text | length)), text: $text};
@@ -363,7 +364,8 @@ read_yaml() {
                     or ($key != null and $child.indent == $base and ($child.text | sequence)))
                 then block($lines; $next)
                 else bad($line; "implicit empty value") end
-            elif $seq and ($tail | sequence or ((test("^[\\[{]") | not) and entry != null)) then
+            elif $seq and ($tail | sequence or ((test("^[\\[{]") | not)
+                  and (entry | . != null and (comment_in_key | not)))) then
               block(($lines | .[$idx] = compact($line; $tail)); $idx)
             else
               ($tail | value(compact($line; $tail))) as $scalar
@@ -382,7 +384,7 @@ read_yaml() {
             else
               ($line.text | entry) as $pair
               | if $pair == null then bad($line; "expected mapping entry; complex keys and multi-line scalars are unsupported") else . end
-              | if $pair.key | test("^[^\"\u0027].*[ \t]#") then
+              | if $pair | comment_in_key then
                   bad($line; "comment before mapping colon")
                 elif ($pair.key | uncomment) == "<<" then bad($line; "merge key") else . end
               | ($pair.key | atom($line)) as $key
