@@ -1,0 +1,11 @@
+skill	write-docs
+core	resolve-config	1	standalone	templates/resolve-config.sh
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	templates/docs-index.md
+file	templates/feature.md
+file	templates/first-run.md
+file	templates/lint-prose.py
+file	templates/section-index.md
+optional	record-demo	record-demo	sibling
+optional	write-adr	write-adr	sibling
