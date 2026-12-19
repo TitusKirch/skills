@@ -1,0 +1,460 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { ROOT, sandbox } from './helpers.ts';
+import { discoverSkills, paths } from '../scripts/gen-skills.ts';
+
+const providerName = 'tituskirch-core';
+const generator = join(ROOT, 'scripts', 'gen-skills.ts');
+const catalog = discoverSkills(paths(ROOT));
+const consumers = [
+  { name: 'atomic-commit', key: 'commit', fields: '"$lang" "$scopes"' },
+  { name: 'issue', key: 'issue', fields: '"$tracker" "$template" "$engine"' },
+  { name: 'write-docs', key: 'docs', fields: '"$preset" "$render" "$lang"' }
+] as const;
+
+type Box = ReturnType<typeof sandbox>;
+type ReadOptions = { env?: Record<string, string>; scopes?: string[] };
+
+function exportPilot(output: string) {
+  const run = spawnSync(
+    process.execPath,
+    [generator, '--shared-config', output],
+    {
+      encoding: 'utf8'
+    }
+  );
+  assert.equal(run.status, 0, run.stderr);
+}
+
+function recipe(skill: string, marker: string) {
+  const reference = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
+  const body = [...reference.matchAll(/^```(?:sh|bash)\n([\s\S]*?)^```/gm)]
+    .map((match) => match[1] ?? '')
+    .find((body) => body.includes(marker));
+  assert.ok(body, `${skill} has no recipe containing ${marker}`);
+  return body;
+}
+
+function command(box: Box, skill: string, after: string, options: ReadOptions) {
+  const { env = {}, scopes = [] } = options;
+  // Fill the registry scope arguments where the installed recipe directs the caller to.
+  const scopeEnv = Object.fromEntries(
+    scopes.map((value, i) => [`SCOPE_${i}`, value])
+  );
+  const scopeArgs = scopes.map((_, i) => ` --scope "$SCOPE_${i}"`).join('');
+  const read = recipe(skill, '/absolute/path/to/this/skill')
+    .replace('skill=/absolute/path/to/this/skill', 'skill=$1')
+    .replace('"$skill" "$@"', `"$skill"${scopeArgs} "$@"`)
+    .replace('section.key', 'work.concurrency');
+  return {
+    args: ['-c', `${read}\n${after}`, 'config recipe', skill],
+    options: {
+      cwd: box.repo,
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        HOME: dirname(box.xdg),
+        XDG_CONFIG_HOME: box.xdg,
+        ...scopeEnv,
+        ...env
+      }
+    }
+  } as const;
+}
+
+function readConfig(
+  box: Box,
+  skill: string,
+  after: string,
+  options: ReadOptions = {}
+) {
+  const cmd = command(box, skill, after, options);
+  const { status, stdout, stderr } = spawnSync('sh', cmd.args, cmd.options);
+  return { status, stdout, stderr };
+}
+
+test('the opt-in issue install reads config using the separately exported core', (t) => {
+  const box = sandbox('with-profiles.json', 'work/issue');
+  t.after(box.cleanup);
+  const output = join(dirname(box.xdg), 'pilot');
+  exportPilot(output);
+  const skill = join(output, 'issue');
+  assert.ok(existsSync(join(output, providerName, 'capabilities.tsv')));
+  assert.ok(!existsSync(join(skill, 'templates', 'resolve-config.sh')));
+  const probe = 'printf "%s\\n" "$resolved" "$attended"';
+  const baseline = readConfig(box, box.skill, probe);
+  assert.equal(baseline.status, 0, baseline.stderr);
+  assert.deepEqual(readConfig(box, skill, probe), baseline);
+});
+
+const configFile = '.tituskirch-skills.yaml';
+const localFile = '.tituskirch-skills.local.json';
+const configured = `language: de
+work:
+  concurrency: 3
+commit:
+  scopes: false
+issue:
+  tracker: local
+  github:
+    template: legacy.md
+docs:
+  preset: cli
+profiles:
+  batch:
+    issue:
+      template: null
+    grillWith: false
+  disabled:
+    commit: false
+    issue: false
+    docs: false
+`;
+
+function layers(box: Box) {
+  const global = join(box.xdg, 'tituskirch-skills');
+  mkdirSync(global, { recursive: true });
+  writeFileSync(
+    join(global, 'config.json'),
+    '{"work":{"concurrency":2},"attended":true}'
+  );
+  writeFileSync(join(box.repo, configFile), configured);
+  writeFileSync(
+    join(box.repo, localFile),
+    JSON.stringify({
+      work: { concurrency: 5 },
+      defaultProfile: 'batch',
+      profiles: { batch: { attended: false, work: { concurrency: 7 } } }
+    })
+  );
+}
+
+function decisions(skill: string, consumer: (typeof consumers)[number]) {
+  const settings = recipe(skill, '# $resolved comes from the resolver');
+  const interview =
+    consumer.key === 'issue' ? recipe(skill, 'has("grillWith")') : '';
+  return `${settings}\n${interview}\nprintf '<%s>\\n' "$value" "$attended" ${consumer.fields}`;
+}
+
+function install(source: string, target: string, linked: boolean) {
+  if (!linked) {
+    cpSync(source, target, { recursive: true });
+  } else if (!existsSync(join(source, 'evals'))) {
+    symlinkSync(source, target, 'dir');
+  } else {
+    mkdirSync(target);
+    for (const entry of readdirSync(source).filter(
+      (entry) => entry !== 'evals'
+    ))
+      symlinkSync(join(source, entry), join(target, entry));
+  }
+}
+
+for (const layout of ['individual copy', 'full copy', 'full link']) {
+  test(`all three consumers validate the core and roll back with ${layout} installs`, (t) => {
+    const box = sandbox(null);
+    t.after(box.cleanup);
+    layers(box);
+    const base = dirname(box.xdg);
+    const output = join(base, 'pilot');
+    exportPilot(output);
+    const linked = layout === 'full link';
+    const full = layout !== 'individual copy';
+    const installed = join(box.repo, '.agents', 'skills');
+    mkdirSync(installed, { recursive: true });
+    const registry = join(base, 'user', '.agents', 'skills');
+    mkdirSync(registry, { recursive: true });
+    if (full) {
+      for (const skill of catalog.filter(
+        (s) => !consumers.some((c) => c.name === s.name)
+      ))
+        install(
+          join(ROOT, 'skills', skill.path),
+          join(installed, skill.name),
+          linked
+        );
+      for (const { name } of consumers)
+        install(join(output, name), join(installed, name), linked);
+    }
+    const originalCore = join(output, providerName);
+    const installedCore = join(
+      full && !linked ? installed : registry,
+      providerName
+    );
+    const scopes = full && !linked ? [] : [registry];
+    const args = { scopes };
+
+    for (const consumer of consumers) {
+      const source = catalog.find((skill) => skill.name === consumer.name);
+      assert.ok(source);
+      const standalone = join(ROOT, 'skills', source.path);
+      const pilot = join(installed, consumer.name);
+      const declaration = join(pilot, 'dependencies.tsv');
+      if (!full) install(join(output, consumer.name), pilot, linked);
+      assert.match(
+        readFileSync(declaration, 'utf8'),
+        /^core\tresolve-config\t1\tshared\ttituskirch-core$/m
+      );
+      assert.ok(!existsSync(join(pilot, 'templates/resolve-config.sh')));
+      const probe = decisions(pilot, consumer);
+      const missing = readConfig(box, pilot, probe, args);
+      assert.equal(missing.status, 1, missing.stderr);
+      assert.equal(missing.stdout, '');
+      assert.match(
+        missing.stderr,
+        /resolve-config.*interface 1.*provider is missing.*standalone/
+      );
+
+      mkdirSync(installedCore);
+      cpSync(
+        join(originalCore, 'capabilities.tsv'),
+        join(installedCore, 'capabilities.tsv')
+      );
+      const entry = join(installedCore, 'resolve-config.sh');
+      writeFileSync(
+        entry,
+        '#!/bin/sh\n# skill-capability: resolve-config 2\nprintf "provider executed\\n"\n'
+      );
+      const incompatible = readConfig(box, pilot, probe, args);
+      assert.equal(incompatible.status, 1, incompatible.stderr);
+      assert.equal(incompatible.stdout, '');
+      assert.match(
+        incompatible.stderr,
+        /resolve-config.*interface 1.*observed 2.*standalone/
+      );
+      rmSync(installedCore, { recursive: true });
+
+      install(originalCore, installedCore, linked);
+      const expected = readConfig(
+        box,
+        standalone,
+        decisions(standalone, consumer)
+      );
+      assert.deepEqual(expected, {
+        status: 0,
+        stderr: '',
+        stdout:
+          '<7>\n<false>\n' +
+          {
+            commit: '<de>\n<false>\n',
+            issue: '<local>\n<>\n<>\n',
+            docs: '<cli>\n<>\n<de>\n'
+          }[consumer.key]
+      });
+      assert.deepEqual(readConfig(box, pilot, probe, args), expected);
+
+      if (layout === 'individual copy') {
+        for (const profile of ['disabled', 'typo', 'ci']) {
+          const env: Record<string, string> =
+            profile === 'ci'
+              ? { CI: 'true' }
+              : { TITUSKIRCH_SKILLS_PROFILE: profile };
+          const baseline = readConfig(
+            box,
+            standalone,
+            decisions(standalone, consumer),
+            { env }
+          );
+          assert.deepEqual(
+            readConfig(box, pilot, probe, { scopes, env }),
+            baseline
+          );
+          if (profile === 'disabled') {
+            assert.equal(
+              baseline.stdout,
+              `${consumer.name} is disabled by ${consumer.key}: false.\n`
+            );
+          } else if (profile === 'typo') {
+            assert.equal(baseline.status, 11);
+            assert.equal(baseline.stdout, '');
+            assert.match(baseline.stderr, /names no profile 'typo'/);
+          } else {
+            assert.match(baseline.stdout, /^<5>\n<true>\n/);
+            if (consumer.key === 'issue')
+              assert.match(baseline.stdout, /<legacy\.md>\n<grilling>\n$/);
+            assert.match(baseline.stderr, /no profile named 'ci'/);
+          }
+        }
+      }
+
+      rmSync(installedCore, { recursive: true });
+      rmSync(pilot, { recursive: true });
+      install(standalone, pilot, linked);
+      assert.doesNotMatch(readFileSync(declaration, 'utf8'), /\tshared\t/);
+      assert.deepEqual(
+        readConfig(box, pilot, decisions(pilot, consumer)),
+        expected
+      );
+      assert.equal(
+        readFileSync(join(box.repo, configFile), 'utf8'),
+        configured
+      );
+      // The next individual installation starts with no other pilot consumer present.
+      if (!full) rmSync(pilot, { recursive: true });
+    }
+  });
+}
+
+test('the installed recipes keep resolver modes, provenance and read failures', (t) => {
+  const box = sandbox(null, 'work/issue');
+  t.after(box.cleanup);
+  const output = join(dirname(box.xdg), 'pilot');
+  exportPilot(output);
+  const shared = join(output, 'issue');
+  const standalone = 'sh "$skill/templates/resolve-config.sh"';
+  const compare = (probe: string) => {
+    const baseline = readConfig(
+      box,
+      box.skill,
+      probe.replaceAll('read_config', standalone)
+    );
+    assert.deepEqual(readConfig(box, shared, probe), baseline);
+    return baseline;
+  };
+  assert.deepEqual(compare('printf "%s\\n" "$resolved" "$value" "$attended"'), {
+    status: 0,
+    stdout: '{}\nthe default\ntrue\n',
+    stderr: ''
+  });
+  layers(box);
+  const detailed = compare('read_config --with-provenance --repo "$PWD"');
+  assert.equal(detailed.status, 0, detailed.stderr);
+  const trace = JSON.parse(detailed.stdout);
+  assert.equal(trace.selectedBy, 'local');
+  assert.deepEqual(
+    trace.keys.find(
+      ({ path }: { path: string[] }) => path.join('.') === 'work.concurrency'
+    ),
+    {
+      path: ['work', 'concurrency'],
+      layer: 'local',
+      profile: 'batch'
+    }
+  );
+  assert.equal(trace.config.commit.scopes, false);
+  assert.equal(trace.config.issue.template, null);
+  assert.equal(trace.config.docs.render, undefined);
+  assert.equal(compare('read_config --explain').status, 0);
+  assert.equal(
+    compare('read_config --document .tituskirch-skills.yaml').status,
+    0
+  );
+  assert.equal(
+    compare('read_config --get commit.scopes --default auto').stdout,
+    'false\n'
+  );
+  assert.equal(
+    compare('read_config --get issue.template --default fallback').stdout,
+    'fallback\n'
+  );
+  assert.equal(
+    compare('read_config --get docs.render --default portable').stdout,
+    'portable\n'
+  );
+
+  writeFileSync(join(box.repo, localFile), '{"issue":false}');
+  const privateOverride = compare('printf "decision reached\\n"');
+  assert.equal(privateOverride.status, 13);
+  assert.equal(privateOverride.stdout, '');
+  assert.match(privateOverride.stderr, /local config .* may not set issue/);
+});
+
+test('a shared consumer detects a changed binding and competing providers', (t) => {
+  const box = sandbox(null, 'work/issue');
+  t.after(box.cleanup);
+  const output = join(dirname(box.xdg), 'pilot');
+  exportPilot(output);
+  const skill = join(output, 'issue');
+  const provider = join(output, providerName);
+  const extraScope = join(dirname(box.xdg), 'other');
+  mkdirSync(extraScope);
+  const extra = join(extraScope, providerName);
+  const probe = 'read_config --attended';
+  symlinkSync(provider, extra, 'dir');
+  assert.equal(
+    readConfig(box, skill, probe, { scopes: [extraScope] }).stdout,
+    'true\n'
+  );
+  rmSync(extra);
+  cpSync(provider, extra, { recursive: true });
+  const competing = readConfig(box, skill, probe, { scopes: [extraScope] });
+  assert.equal(competing.status, 1);
+  assert.equal(competing.stdout, '');
+  assert.match(competing.stderr, /ambiguous installation/);
+
+  const entry = join(provider, 'resolve-config.sh');
+  const changed = readConfig(
+    box,
+    skill,
+    `printf '\\n# changed\\n' >> "$ENTRY"\n${probe}`,
+    {
+      env: { ENTRY: entry }
+    }
+  );
+  assert.equal(changed.status, 1);
+  assert.equal(changed.stdout, '');
+  assert.match(changed.stderr, /a validated provider changed during the run/);
+  renameSync(entry, `${entry}.old`);
+  const incomplete = readConfig(box, skill, probe);
+  assert.equal(incomplete.status, 1);
+  assert.equal(incomplete.stdout, '');
+  assert.match(incomplete.stderr, /capability entry is missing/);
+});
+
+test('concurrent consumers resolve only the repository and profile of their invocation', async (t) => {
+  const a = sandbox(null, 'repo/atomic-commit');
+  const b = sandbox(null, 'docs/write-docs');
+  t.after(() => {
+    a.cleanup();
+    b.cleanup();
+  });
+  const output = join(dirname(a.xdg), 'pilot');
+  exportPilot(output);
+  writeFileSync(
+    join(a.repo, configFile),
+    'profiles:\n  a:\n    commit:\n      language: de\n'
+  );
+  writeFileSync(
+    join(b.repo, configFile),
+    'profiles:\n  b:\n    docs:\n      language: en\n'
+  );
+  const run = (box: Box, name: string, profile: string) =>
+    new Promise<string>((resolve, reject) => {
+      const cmd = command(box, join(output, name), 'printf "%s" "$resolved"', {
+        env: { TITUSKIRCH_SKILLS_PROFILE: profile }
+      });
+      const child = spawn('sh', cmd.args, cmd.options);
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (data) => {
+        stdout += data;
+      });
+      child.stderr.on('data', (data) => {
+        stderr += data;
+      });
+      child.on('error', reject);
+      child.on('close', (status) => {
+        if (status === 0) resolve(stdout);
+        else reject(new Error(stderr));
+      });
+    });
+  const [commit, docs] = await Promise.all([
+    run(a, 'atomic-commit', 'a'),
+    run(b, 'write-docs', 'b')
+  ]);
+  assert.deepEqual(JSON.parse(commit), { commit: { language: 'de' } });
+  assert.deepEqual(JSON.parse(docs), { docs: { language: 'en' } });
+});

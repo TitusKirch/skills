@@ -1,5 +1,5 @@
 {
-  "total": 2056887,
+  "total": 2056309,
   "aboveLimit": {
     "repo/merge-deps": 23794,
     "repo/update-deps": 25361,
@@ -23,8 +23,8 @@
       "markdown": 39585
     },
     "repo/atomic-commit": {
-      "skillMd": 12408,
-      "markdown": 34549
+      "skillMd": 12008,
+      "markdown": 34295
     },
     "repo/explain-why": {
       "skillMd": 3469,
@@ -115,8 +115,8 @@
       "markdown": 23761
     },
     "work/issue": {
-      "skillMd": 12400,
-      "markdown": 68342
+      "skillMd": 12218,
+      "markdown": 68070
     },
     "work/refine-issue": {
       "skillMd": 17782,
@@ -187,8 +187,8 @@
       "markdown": 33268
     },
     "docs/write-docs": {
-      "skillMd": 8260,
-      "markdown": 48950
+      "skillMd": 8182,
+      "markdown": 48898
     },
     "docs/write-readme": {
       "skillMd": 7954,

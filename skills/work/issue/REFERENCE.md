@@ -1,6 +1,6 @@
 # issue — Reference
 
-Mechanics for the [SKILL.md](SKILL.md) workflow. One skill, four trackers — GitHub `gh`, GitLab `glab`, Linear MCP, local files — chosen per-repo by config, one recipe each under `trackers/`, of which a repo reads exactly one. Which **host** a forge-native tracker talks to is resolved per repo too — [The forge and its host](#the-forge-and-its-host).
+The [SKILL.md](SKILL.md) workflow uses one recipe under `trackers/` and resolves [the forge host](#the-forge-and-its-host) per repo.
 
 ## Config
 
@@ -49,6 +49,10 @@ The `null`-versus-absent distinction above has to survive the read, and `// empt
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
+if printf '%s' "$resolved" | jq -e '.issue == false' >/dev/null; then
+  printf '%s\n' 'issue is disabled by issue: false.'
+  exit 0
+fi
 tracker=$(printf '%s' "$resolved" | jq -er '.issue.tracker // empty' 2>/dev/null) || tracker=
 team=$(printf '%s' "$resolved" | jq -er '.issue.linear.team // empty' 2>/dev/null) || team=
 instructions=$(printf '%s' "$resolved" | jq -er '.issue.instructions // empty' 2>/dev/null) || instructions=
