@@ -1,0 +1,3025 @@
+#!/bin/sh
+# The work loops' fixed procedures, one command each. It reads the config through the
+# resolve-config.sh beside it; run it inside the repository being worked on.
+#
+#   work-loop.sh skill <resolveConflictsWith | diagnoseWith | grillWith>
+#       The skill that call drives; nothing where the repo switched the call off.
+#   work-loop.sh feedback
+#       pr | issue: where the loops write their round-by-round output.
+#   work-loop.sh approved <github | gitlab> <issue> <approved | changesRequested | rerun | review>
+#       The approval and the revision it covers, as JSON. The last argument is the label the
+#       issue is claimed from, `rerun` for an explicit re-run of a blocked issue and before the
+#       loop sets the approved label back, or `review`.
+#   work-loop.sh select
+#       GitHub: {truncated, withheld, held, queue}, each list in working order. Exit 3: the config
+#       leaves the loop no input label.
+#   work-loop.sh scratch-preview
+#       Read-only local inventory; JSON on stdout. Exit 3 if unavailable.
+#   work-loop.sh select review <github | gitlab>
+#       {truncated, queue}, plus held on GitHub. Exit 3: the label is off.
+#   work-loop.sh partition
+#       GitLab: {withheld, queue}, from the issue lists (JSON arrays) on stdin.
+#   work-loop.sh worker
+#       The worker an issue gets, from its approved revision on stdin: {"start":"today"},
+#       {"start":"run"|"hard","worker":…} or {"hold":…}.
+#   work-loop.sh worker-result <hc address> <station> <issue> <lock ref> [<observation JSON>]
+#       One bounded wait: {state, wait, result?, reason?, observation?}.
+#       state is working | result | indeterminate; wait is hc's report, including any exit.
+#   work-loop.sh usage-start <run> <implement|review> <issue>
+#   work-loop.sh usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
+#       The coordinator records dispatch, then updates it from a bound native worker log.
+#   work-loop.sh usage-records
+#       Read the clone's aggregate usage records. Never reads a client log.
+#   work-loop.sh usage-report [--drill-down]
+#       Join clone usage to resolved period, issue and event evidence from JSON on stdin.
+#   work-loop.sh issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
+#       The issue's own commits on origin/<branch>, oldest first. <since> may be empty.
+#   work-loop.sh keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
+#       Moves this run's unpushed work commits onto ai/kept/<ref> and off <branch>. Exit 1 with
+#       `stop:` where the range holds a commit that is not the issue's; nothing has moved then.
+#   work-loop.sh worktree-remove <implement | review> <path-safe ref> <run> <head> <remote ref>
+#       After the caller confirms eligibility under the loop's locks, remove its derived tree.
+#       Exit 0: removed; exit 1: kept, with the path and reason. Fetches the exact ref from origin.
+#   work-loop.sh rounds <github | gitlab> <issue>
+#       How often the issue entered review. Exit 3: the label is off.
+#   work-loop.sh notes <issue>
+#       GitLab: every note of the issue as one JSON array, system notes included.
+#   work-loop.sh open-issues
+#       GitLab: every open issue of the project as one JSON array.
+#   work-loop.sh limits
+#       "<maxRounds> <hardCap>". Exit 3: an explicit hardCap below maxRounds.
+#   work-loop.sh tier <base rev> <head sha>
+#       The verifyTiers entry that covers the change, as JSON. Nothing: the full gate.
+#   work-loop.sh ready <pr> <host/owner/repo> <reviewed sha>
+#       Marks a draft ready. `ready`, or exit 1 with `closed` where the request was closed unmerged,
+#       `moved [<head>]` or `unreadable`. On GitLab, here and in `ci`, <pr> is the merge request's iid.
+#   work-loop.sh ci <pr> <host/owner/repo> [<expected workflow>…]
+#       One poll: {ci, left, ready}. ci is green | red | pending | missing | none | unreadable,
+#       left the seconds until the deadline, null where none could be derived. On GitLab any
+#       expected name asks for the merge request's pipeline, and `created` says when it was created.
+#   work-loop.sh hint-route <hardening | style>
+#       The route committed for that kind, as JSON; "list" where HEAD does not carry it.
+#   work-loop.sh hint-issue <hint id> <source issue> <reviewed sha> <title>
+#       GitHub: one follow-up issue, the hint's line on stdin. created | linked | duplicate.
+#   work-loop.sh hint-collect <collection> <hint id> <source issue> <reviewed sha>
+#       GitHub: one entry in the collection, its text on stdin. added | linked | duplicate.
+#       Exit 3: the collection is no open issue.
+#   work-loop.sh label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing | hold>
+#       That label, or `false` where it is off: switched off, or unset while the tracker does not
+#       have the default label, which stderr then names. `local` has no labels to look up, so an
+#       unset one is off there.
+#   work-loop.sh candidates <github | gitlab>
+#       The open issues without a lifecycle label: [{number, title, labels, createdAt}].
+#   work-loop.sh grant [replace]
+#       true | false: committed approval for autonomous append, or whole-body replacement
+#       with `replace`. On false, stderr says why.
+#   work-loop.sh pending-write <issue> <revision fingerprint>
+#       Publishes the exact append bytes from stdin in the common Git directory. Returns
+#       {path, hash} after read-back. On failure, stderr says why and stdout is empty.
+#   work-loop.sh store-branch
+#       Exit 1: the tracker is local and work.branch shares another branch than pr.base, which an
+#       implement run does not support; stderr names the settings that work.
+#   work-loop.sh local-hold <main tree> <snapshot>
+#       local: exit 0 clear, 3 held, 1 unreadable. Reads only opening frontmatter.
+#   work-loop.sh local-revision <main tree> <issue file> <commit as read> <hash as read>
+#       local: the current committed file's checkout hash if only holds changed. Exit 1 otherwise.
+#   work-loop.sh append <issue file> <its hash as read> [<commit as read>]
+#       local: appends the block on stdin and prints the file's new hash. Exit 1: the file moved
+#       or a step before the write failed, nothing written. Exit 3: the write failed, or the file
+#       is not confirmed to be the revision read and the block.
+#   work-loop.sh unedited <main tree> <issue file> [<its hash after the append> [<before it>]]
+#       local: exit 0 where the file is as HEAD holds it, or differs by this run's own append alone.
+#       Exit 1: somebody's uncommitted edit, which a commit of the file would take along.
+#   work-loop.sh unclaim <main tree> <issue file> <its hash after the append> <commit message>
+#       local: commits the `refining` line's removal alone, keeps the append uncommitted and
+#       prints the file's new hash. Exit 1: stderr says whether the claim is off.
+#   work-loop.sh stale-brief <main tree> <issue file>
+#       local: held | none | stored <the file's hash> | human.
+#
+# A failed read exits non-zero and prints no verdict: it is never a default, an empty queue or
+# "no artifact". Exit 2 is a call it cannot serve.
+
+usage() {
+  sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+}
+
+# A native Windows jq ends its lines in CRLF, as in resolve-config.sh: `-b` where it takes it.
+[ "$(jq -rn '"x"' 2>/dev/null)" = x ] || [ "$(jq -brn '"x"' 2>/dev/null)" != x ] || jq() { command jq -b "$@"; }
+
+# The resolved config, `{}` where the repo has none.
+config() {
+  resolved=$(sh "$(dirname "$0")/resolve-config.sh" "$@") || exit $?
+  [ -n "$resolved" ] || resolved='{}'
+}
+
+# A label that is switched off prints nothing, an absent one its default.
+label() {
+  printf '%s' "$resolved" | jq -r --arg k "$1" --arg d "${2-}" '
+    (if (.work | type) == "object" then .work.labels[$k] else null end)
+    | if . == false then "" else . // $d end'
+}
+
+local_hold_label() ( config --repo "$1"; label hold; )
+
+# Report the byte span of the opening labels field, its hold count, and the other labels in order.
+local_labels() {
+  LC_ALL=C WORK_LOOP_HOLD="$hold" awk '
+    function ws() { sub(/^[ \t]+/, "", value) }
+    function take(    quote, label, c) {
+      ws()
+      quote = substr(value, 1, 1)
+      if (quote == sq || quote == "\"") {
+        while (length(value) > 1) {
+          value = substr(value, 2)
+          c = substr(value, 1, 1)
+          if (c == quote) {
+            if (quote != sq || substr(value, 2, 1) != sq) {
+              value = substr(value, 2)
+              return label
+            }
+            value = substr(value, 2)
+          } else if (quote == "\"" && c == "\\") {
+            value = substr(value, 2)
+            c = substr(value, 1, 1)
+            if (c != "\"" && c != "\\" && c != "/") exit 1
+          }
+          label = label c
+        }
+        exit 1
+      }
+      if (!match(value, /^[^,\]]+/)) exit 1
+      label = substr(value, 1, RLENGTH)
+      value = substr(value, RLENGTH + 1)
+      sub(/[ \t]+$/, "", label)
+      if (label !~ /^[[:alpha:]_][^][{}#]*$/ || label ~ /:[ \t]|:$/ ||
+          tolower(label) ~ /^(null|true|false|on|off|yes|no|y|n)$/) exit 1
+      return label
+    }
+    BEGIN { sq = sprintf("%c", 39); hold = ENVIRON["WORK_LOOP_HOLD"] }
+    NR == 1 { if ($0 !~ /^---\r?$/) exit 1; span = length($0) + 1; next }
+    /^---\r?$/ { closed = 1; exit }
+    {
+      start = span
+      span += length($0) + 1
+      raw = $0
+      sub(/\r$/, "")
+      if ($0 ~ /^[ \t]+[^ \t#]/ && previous) exit 1
+      previous = 0
+      if ($0 !~ /^labels[ \t]*:/ && $0 !~ ("^(" sq "labels" sq "|\"labels\")[ \t]*:")) next
+      if (++fields != 1) exit 1
+      previous = 1
+      offset = start
+      size = span - start
+      value = substr($0, index($0, ":") + 1)
+      ws()
+      if (substr(value, 1, 1) != "[") exit 1
+      value = substr(value, 2)
+      ws()
+      while (substr(value, 1, 1) != "]") {
+        item = take()
+        if (item ~ /[[:cntrl:]]/) exit 1
+        if ("s" item == "s" hold) count++
+        else labels[++n] = item
+        ws()
+        if (substr(value, 1, 1) == "]") break
+        if (substr(value, 1, 1) != ",") exit 1
+        value = substr(value, 2)
+        ws()
+      }
+      value = substr(value, 2)
+      if (value !~ /^([ \t]+#.*|[ \t]*)$/) exit 1
+      if (index(value, "#")) size -= length(value) + 1 + (length(raw) - length($0))
+    }
+    END {
+      if (!closed || count > 1) exit 1
+      printf "%d %d %d\n", offset, size, count
+      for (i = 1; i <= n; i++) print labels[i]
+    }' "$1"
+}
+
+inspect_hold() {
+  labels=$(local_labels "$1") || return 1
+  case ${labels%%"$newline"*} in *' 1') return 3 ;; esac
+}
+
+newline='
+'
+
+# Read each committed version as bytes, retaining file mode, text outside labels and label order.
+hold_edit() (
+  for side in before after; do
+    if [ "$side" = before ]; then rev=$1; else rev=$2; fi
+    entry=$(git -C "$main" ls-tree "$rev" -- ":(top,literal)$rel" 2> /dev/null) || exit 1
+    case $entry in '100644 blob '*|'100755 blob '*) ;; *) exit 1 ;; esac
+    git -C "$main" cat-file blob "$rev:$rel" > "$tmp/hold-file" &&
+      local_labels "$tmp/hold-file" > "$tmp/hold-labels" || exit 1
+    IFS=' ' read -r offset size count < "$tmp/hold-labels" || exit 1
+    printf '%s\n' "${entry%% *}" > "$tmp/$side.mode" &&
+      printf '%s\n' "$count" > "$tmp/$side.hold" &&
+      tail -n +2 "$tmp/hold-labels" > "$tmp/$side.labels" &&
+      { head -c "$offset" "$tmp/hold-file" &&
+        tail -c "+$((offset + size + 1))" "$tmp/hold-file"; } > "$tmp/$side.text" || exit 1
+  done
+  [ "$(cat "$tmp/before.hold")" != "$(cat "$tmp/after.hold")" ] &&
+    cmp -s "$tmp/before.mode" "$tmp/after.mode" &&
+    cmp -s "$tmp/before.labels" "$tmp/after.labels" &&
+    cmp -s "$tmp/before.text" "$tmp/after.text"
+)
+
+hold_history() (
+  git -C "$main" merge-base --is-ancestor "$1" "$2" || exit 1
+  changes=$(git -C "$main" rev-list --full-history "$1..$2" -- ":(top,literal)$rel") || exit 1
+  for change in $changes; do
+    parents=$(git -C "$main" rev-list --parents -n 1 "$change") || exit 1
+    set -- $parents
+    shift
+    case $# in
+      0) exit 1 ;;
+      1) hold_edit "$1" "$change" || exit 1 ;;
+      *) for parent do
+           git -C "$main" diff --quiet --no-ext-diff --no-textconv "$parent" "$change" -- ":(top,literal)$rel" ||
+             hold_edit "$parent" "$change" || exit 1
+         done ;;
+    esac
+  done
+)
+
+checkout_hash() (
+  git -C "$main" cat-file --filters "$1:$rel" > "$tmp/checkout" &&
+    git -C "$main" hash-object --no-filters "$tmp/checkout"
+)
+
+local_revision() (
+  git -C "$main" ls-files -z --full-name -- ":(literal)$f" > "$tmp/rel" &&
+    rel=$(tr -d '\0' < "$tmp/rel") && [ -n "$rel" ] || exit 1
+  tip=$(git -C "$main" rev-parse --verify HEAD) &&
+    prior=$(git -C "$main" rev-parse --verify --end-of-options "$1^{commit}") &&
+    [ "$(checkout_hash "$prior")" = "$2" ] &&
+    current=$(checkout_hash "$tip") &&
+    hold=$(local_hold_label "$main") || exit 1
+  if [ -n "$hold" ]; then
+    git -C "$main" cat-file blob "$tip:$rel" > "$tmp/hold-head" &&
+      local_labels "$tmp/hold-head" > /dev/null &&
+      hold_history "$prior" "$tip" || exit 1
+  else
+    [ "$current" = "$2" ] || exit 1
+  fi
+  printf '%s\n' "$current"
+)
+
+# The label of a key a tracker may not have set up yet, $1 the tracker and $2 the key. A configured
+# one is taken as it is. The default counts only where the tracker has that label: `gh` refuses a
+# whole call over an unknown one, and a query for it finds nothing. A list that cannot be read
+# fails, it is not a missing label. Off prints nothing.
+optional_label() {
+  case $2 in
+  needsTriage) default='needs triage' ;;
+  refining) default='ai: refining' ;;
+  awaitingApproval) default='ai: awaiting approval' ;;
+  reviewing) default='ai: reviewing' ;;
+  hold)
+    case $1 in github) default='ai: hold' ;; local) default= ;; *) return 0 ;; esac ;;
+  *) return 2 ;;
+  esac
+  absent=$(printf '%s' "$resolved" | jq -r --arg k "$2" '
+    (if (.work | type) == "object" then .work.labels[$k] else null end) == null') || return 1
+  [ "$absent" = true ] || { label "$2"; return; }
+  case $1 in
+  local) return ;;
+  github) names=$(gh api 'repos/{owner}/{repo}/labels?per_page=100' --paginate --jq '.[] | {name}') ;;
+  gitlab) names=$(gitlab_rows 'projects/:id/labels?per_page=100') && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
+  *) return 2 ;;
+  esac || { echo "work-loop: the tracker's labels could not be read" >&2; return 1; }
+  found=$(printf '%s\n' "$names" | jq -s --arg d "$default" --arg tracker "$1" '
+    any(.[].name; . == $d or ($tracker == "github" and ascii_downcase == $d))') || return 1
+  if [ "$found" = true ]; then
+    printf '%s\n' "$default"
+  else
+    echo "work-loop: the tracker has no label \"$default\", the default of work.labels.$2, so it is off for this run" >&2
+  fi
+}
+
+# The forge, which picks the CLI.
+forge() { printf '%s' "$resolved" | jq -r '.forge // "github"'; }
+
+# gitlab-rows:begin
+# Every row of a GitLab list as one array. $1 is the endpoint with its per_page, $2 the host where
+# glab is not to pick it. Page by page up to the empty list behind the last one: `--paginate`
+# exits 0 over a page that came back blank, and the rest then passes for the whole list.
+gitlab_rows() {
+  all= page=0
+  while page=$((page + 1)); do
+    rows=$(glab api "$1&page=$page" ${2:+--hostname "$2"}) &&
+      rows=$(printf '%s' "$rows" | jq -sc 'if length != 1 or (.[0] | type) != "array" then error("no list") else .[0][] end') || return 1
+    [ -n "$rows" ] || break
+    all="$all$rows
+"
+  done
+  printf '%s' "$all" | jq -sc .
+}
+# gitlab-rows:end
+
+# GitHub's search stops at 1,000 matches. The repository's issue connection pages past them.
+github_issue_pages() {
+  if [ -n "${1-}" ]; then set -- -f "labels[]=$1"; else set --; fi
+  pages=$(gh api graphql --paginate -F o='{owner}' -F r='{repo}' "$@" -f query='
+    query($o: String!, $r: String!, $labels: [String!], $endCursor: String) {
+      repository(owner: $o, name: $r) {
+        hasIssuesEnabled
+        issues(states: [OPEN], labels: $labels, first: 100, after: $endCursor) {
+          nodes { number title createdAt labels(first: 100) { nodes { id name description color } } }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    }') || return 1
+  printf '%s\n' "$pages" | jq -sc '
+    if length == 0 then error("no issue pages") else .[] end
+    | .data.repository
+    | if .hasIssuesEnabled != true then error("repository issues are unavailable") else .issues.nodes end
+    | map(.labels |= (.nodes | map(.description //= "")))'
+}
+
+# Issue lists on stdin, one array per page or per input label, into one queue. The tracker
+# already matched the input labels. GitHub labels are objects with case-insensitive names.
+# GitLab labels are strings and case-sensitive.
+partition() {
+  jq -sc --argjson c "$resolved" --arg tracker "$1" \
+    --arg working "$working" --arg blocked "$blocked" --arg escalated "${escalated-}" \
+    --arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" --arg theirs "$theirs" \
+    --arg hold "$hold" '
+    def is($l): if type == "object" then (.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i")) else . == $l end;
+    def has($set): any(.labels[]; any(is($set[] | select(. != "")); .));
+    (if ($c.work | type) == "object" then $c.work.priorityLabels else null end
+      // ["urgent", "high", "medium", "low"]) as $ladder
+    | if length == 0 or any(type != "array") then error("no issue list on stdin") else add end
+    | unique_by(.number // .iid)
+    | map(select(has([$working, $blocked, $escalated]) | not))
+    | map(select(has($theirs | split("\n")) | not))
+    | sort_by([(. as $i | $ladder | map(. as $l | $i | has([$l])) | index(true) // length),
+               (.createdAt // .created_at // ""), (.number // .iid)])
+    | {withheld: map(select(has([$triage, $refining, $awaiting]))),
+       queue: map(select(has([$triage, $refining, $awaiting, $hold]) | not))}
+      + (if $tracker == "github" then
+        {held: map(select((has([$triage, $refining, $awaiting]) | not) and has([$hold])))}
+        else {} end)'
+}
+
+# The implement loop's labels, $1 the tracker whose catalog decides an unset hold.
+inputs() {
+  config
+  ready=$(label approved 'ai: approved') && chreq=$(label changesRequested 'ai: changes requested') &&
+    working=$(label implementing 'ai: implementing') && blocked=$(label blocked 'ai: blocked') &&
+    triage=$(label needsTriage 'needs triage') && refining=$(label refining 'ai: refining') &&
+    awaiting=$(label awaitingApproval 'ai: awaiting approval') || exit 1
+  if [ -z "$ready$chreq" ]; then
+    echo "work-loop: labels.approved and labels.changesRequested are both off, so nothing is eligible: a config problem, not an empty queue" >&2
+    exit 3
+  fi
+  hold=$(optional_label "$1" hold) || exit 1
+  # Without the approval gate every open issue is input, except one that is already another
+  # loop's or a human's. One label per line.
+  theirs=
+  [ -n "$ready" ] || theirs=$(
+    printf '%s\n' "$refining" "$awaiting" && label awaitingReview 'ai: awaiting review' &&
+      label reviewing 'ai: reviewing' && label escalated 'ai: escalated' && label accepted 'ai: accepted'
+  ) || exit 1
+}
+
+# The reference line of issue $n on $tracker as $line, with the store directory $dir normalized.
+reference() {
+  dir=${dir#./}; dir=${dir%/}
+  [ -n "$n" ] || { echo "stop: no issue reference" >&2; exit 1; }
+  alt=
+  case $tracker in
+  github | gitlab) line="Refs #$n" ;;
+  linear) line="Refs $n"; alt=$n ;; # alt: the bare key earlier hand-offs carry
+  local) [ -n "$dir" ] || { echo "stop: tracker local without a store directory" >&2; exit 1; }
+    line="Refs $n" ;;
+  *) echo "stop: no reference format for tracker '$tracker'" >&2; exit 1 ;;
+  esac
+}
+
+# Whether commit $1 is that issue's: 0 yes, 1 no, 2 unreadable. It is when its footer — the
+# message's last paragraph, after the subject, every line a trailer — has a line that IS the
+# reference: `Refs #42`, `Refs ENG-42` or the earlier bare `ENG-42`, `Refs <path>`. The reference
+# anywhere in the body is prose.
+bound() {
+  msg=$(git show -s --format=%B "$1") || return 2
+  printf '%s\n' "$msg" | ref=$line alt=$alt awk '
+    { sub(/[[:space:]]+$/, "") }
+    $0 == "" { k = 0; next }
+    k == 0 { paras++ }
+    { line[++k] = $0 }
+    END {
+      if (paras < 2) exit 1                        # a subject alone has no footer
+      for (i = 1; i <= k; i++) {
+        l = line[i]
+        if (l == ENVIRON["ref"] || (ENVIRON["alt"] != "" && l == ENVIRON["alt"])) { hit = 1; continue }
+        if (l ~ /^[A-Za-z][A-Za-z0-9-]*(: | #)/ || l ~ /^BREAKING CHANGE: / || l ~ /^Refs [^[:space:]]/) continue
+        if (i > 1 && l ~ /^[[:space:]]/) continue  # a trailer value carried onto the next line
+        exit 1                                     # prose: the last paragraph is body, no footer
+      }
+      exit !hit
+    }'
+}
+
+# The label that puts an issue into review, $review. Exit 3 where the repo switched it off.
+review_label() {
+  review=$(label awaitingReview 'ai: awaiting review') || exit 1
+  [ -n "$review" ] || { echo "work-loop: labels.awaitingReview is off, so the pull request is the signal" >&2; exit 3; }
+}
+
+# The merge request $pr of $pr_repo as $mr, with its $host and API path $api. Not read: $mr is empty.
+merge_request() {
+  host=${pr_repo%%/*}
+  api=projects/$(jq -nr --arg p "${pr_repo#*/}" '$p | @uri') || exit 1
+  mr=$(glab api "$api/merge_requests/$pr" --hostname "$host") || mr=
+}
+
+# What a hint's entry is found and traced by, checked, and its text from stdin.
+hint_input() {
+  [ -n "$id" ] && [ -n "$n" ] && printf '%s\n' "$sha" | grep -Eq '^([0-9a-f]{40}|[0-9a-f]{64})$' || usage
+  text=$(cat)
+  [ -n "$text" ] || usage
+}
+
+# hc supplies rendered terminal text. Only assistant turns can start a result; fenced
+# examples elsewhere and the client input box cannot. Keep the last heading even if empty.
+rendered_unit_result() {
+  awk '
+    function closes_object(line,    i, c) {
+      if (quoted) sub(/^[ \t]+/, "", line)
+      for (i = 1; i <= length(line); i++) {
+        c = substr(line, i, 1)
+        if (escaped) escaped = 0
+        else if (quoted && c == "\\") escaped = 1
+        else if (c == "\"") quoted = !quoted
+        else if (!quoted && c == "{") depth++
+        else if (!quoted && c == "}" && --depth == 0) return 1
+      }
+      return 0
+    }
+    {
+      sub(/\r$/, "")
+      if ($0 ~ /^[ ]*(›|❯)( |$)/) {
+        if ($0 !~ /^[ ]*(›|❯)[ ]*$/) {
+          prompt = 1
+          if (!composer) seen = 0
+        }
+        assistant = 0; capture = ""; fence = ""
+        next
+      }
+      if ($0 ~ /^[ ]*───/) { assistant = 0; capture = ""; fence = ""; composer = 1; next }
+      if ($0 ~ /^(•|⏺|●)( |$)/) {
+        sub(/^(•|⏺|●) ?/, "")
+        if (prompt) { seen = 0; prompt = 0 }
+        assistant = 1; capture = ""; fence = ""; composer = 0
+      }
+      if (!assistant) next
+      marker = ""; info = ""
+      if (match($0, /^ {0,3}(```+|~~~+)/)) {
+        marker = substr($0, RSTART, RLENGTH)
+        sub(/^ +/, "", marker)
+        info = substr($0, RLENGTH + 1)
+        gsub(/^[ \t]+|[ \t]+$/, "", info)
+      }
+      if (fence != "") {
+        if (index(marker, fence) == 1 && info == "") {
+          if (capture == "fenced") complete = 1
+          fence = ""; capture = ""
+        } else if (capture == "fenced") candidate = candidate $0 "\n"
+        next
+      }
+      if (marker != "") {
+        fence = marker
+        capture = capture == "heading" && (info == "json" || info == "") ? "fenced" : ""
+        next
+      }
+      if ($0 ~ /^ {0,3}(#{1,6} +)?Unit result *$/) {
+        seen = 1; candidate = ""; complete = 0; capture = "heading"
+        next
+      }
+      if (capture == "heading" && $0 ~ /^[ ]*$/) next
+      if (capture == "heading" && $0 ~ /^[ ]*\{/) {
+        depth = quoted = escaped = 0
+        capture = "bare"
+      }
+      if (capture == "bare") {
+        candidate = candidate $0 "\n"
+        if (closes_object($0)) { complete = 1; capture = "" }
+      } else capture = ""
+    }
+    END {
+      if (!seen) exit 3
+      if (!complete) exit 4
+      printf "%s", candidate
+    }
+  '
+}
+
+report_worker() {
+  jq -cn --argjson wait "$waited" --arg state "$1" --arg reason "${2-}" \
+    --argjson observation "${observation:-null}" --argjson result "${result:-null}" '
+      {state: $state, wait: $wait}
+      + (if $reason == "" then {} else {reason: $reason} end)
+      + (if $observation == null then {} else {observation: $observation} end)
+      + (if $result == null then {} else {result: $result} end)'
+}
+
+unit_result_problem() {
+  jq -er --arg issue "$issue" --arg station "$station" '
+    def keys_present($keys):
+      type == "object" and (. as $object | all($keys[]; . as $key | $object | has($key)));
+    def word: type == "string" and length > 0;
+    def sha: type == "string" and test("^(?:[0-9a-f]{40}|[0-9a-f]{64})$");
+    def issue_ref:
+      type == "string" and test("^(?:(?:github|gitlab):[^#]+#[1-9][0-9]*|linear:[^:]+|local:.+)$");
+    def strings_unique: type == "array" and all(.[]; word) and (unique | length) == length;
+    def decision_target:
+      type == "object" and (
+        .type == "issue" and (.ref | issue_ref) and (.revision | word) and
+          (if has("proposal") then .proposal | sha else true end)
+        or .type == "artifact" and (.path | word) and (.revision | sha)
+        or .type == "terminal"
+      );
+    def decision:
+      keys_present(["version","id","question","options","recommended","dependsOn","status","target","answer"])
+      and .version == 1 and (.id | word) and (.question | word)
+      and (.options | type == "array" and all(.[]; type == "object" and (.id | word) and (.text | word)))
+      and ([.options[].id] | strings_unique)
+      and (.recommended == null or (.recommended as $id | any(.options[]; .id == $id)))
+      and (.dependsOn | strings_unique)
+      and (.status == "answerable" or (.status == "pending" and (.dependsOn | length > 0)))
+      and (.target | decision_target) and .answer == null;
+    def outcome:
+      .outcome as $outcome |
+      (["preview","skipped","error"] + ({
+        implement: ["awaitingReview","changesRequested","approved","blocked","escalated","gateUnavailable"],
+        review: ["accepted","changesRequested","blocked","escalated","gateUnavailable"],
+        refine: ["recommendReady","awaitingAnswers","awaitingWrite","notWorthWorking"]
+      }[.station])) | index($outcome) != null;
+    def station_fields:
+      if .station == "refine" then
+        .branch == null and .pr == null and .head == null and .round == null
+        and (.recorded == null or (.recorded == "awaitingApproval" and
+          (.outcome == "recommendReady" or .outcome == "awaitingAnswers")))
+        and (if .outcome == "awaitingAnswers" then (.questions | length > 0)
+             elif .outcome == "recommendReady" or .outcome == "awaitingWrite" then .questions == []
+             else true end)
+      else
+        .recorded == null
+        and (if .station == "review" and (.outcome == "accepted" or .outcome == "changesRequested")
+             then .head != null
+             elif .station == "implement" and (.outcome == "approved" or .outcome == "changesRequested")
+             then .head == null
+             else true end)
+      end;
+    if type != "object" then "malformed-result"
+    elif .version != 2 then "unsupported-version"
+    elif (keys_present(["version","station","issue","outcome","recorded","branch","pr","head","round","questions"]) | not)
+      then "invalid-result"
+    elif .station != $station or .issue != $issue then "conflicting-result"
+    elif (outcome
+      and (.branch == null or (.branch | word))
+      and (.pr == null or (.pr | type == "string" and test("^https?://[^/[:space:]]+/[^[:space:]]+$")))
+      and (.head == null or (.head | sha))
+      and (.round == null or (.round | type == "number" and . >= 0 and floor == .))
+      and (.usageEvent == null or (
+        .station != "refine" and (.usageEvent | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"))))
+      and (.questions | type == "array" and all(.[]; decision) and ([.[].id] | strings_unique))
+      and (.pendingWrite == null or (
+        .station == "refine" and (.outcome == "awaitingWrite" or .outcome == "awaitingAnswers" or .outcome == "error")
+        and (.pendingWrite | type == "object" and (.path | type == "string" and startswith("/")) and (.hash | sha))))
+      and station_fields) then ""
+    else "invalid-result" end
+  '
+}
+
+read_worker_screen() {
+  screen=$(hc read --json --lines "$1" "$address") || return "$?"
+  printf '%s\n' "$screen" | jq -sec '
+    if length == 1 and (.[0].text | type) == "string" and (.[0].complete | type) == "boolean"
+    then .[0] else error("invalid hc read response") end'
+}
+
+observe_working_worker() {
+  history=$(read_worker_screen 2000) || return "$?"
+  if printf '%s\n' "$history" | jq -e '.how == "history"' >/dev/null; then
+    terminal=$(hc get --json "$address") || return "$?"
+    rows=$(printf '%s\n' "$terminal" | jq -ser --arg address "$address" '
+      if length == 1 and (.[0] | .address == $address and
+        (.rows | type == "number" and . > 0 and floor == .))
+      then .[0].rows else error("invalid hc terminal size") end') || return 1
+    # Keep committed rows still in the viewport. Only the viewport has live UI to strip.
+    output=$(printf '%s\n' "$history" | jq -c --argjson rows "$rows" '
+      .text | split("\n") as $lines
+      | $lines[:- $rows] + ($lines[-$rows:]
+        | (map(test("^ *[›❯]([ \u00a0]|$)")) | rindex(true)) as $prompt
+        | .[:($prompt // length)]
+        | map(select(test("^ *(?:[•◐◓◑◒] .+\\(.*esc to interrupt\\)|[*✢✳✶✻✽·] .+…(?: \\(.*\\))?) *$") | not))
+        | (map(test("[^ \t\r]")) | rindex(true)) as $last
+        | .[:(($last // -1) + 1)])') || return 1
+    source=history
+  else
+    screen=$(read_worker_screen 0) || return "$?"
+    output=$(printf '%s\n' "$screen" | jq -c .text) || return 1
+    source=screen
+  fi
+  lock_status=0
+  lock=$(sh "$(dirname "$0")/worklock.sh" judge "$station:$lock_ref") || lock_status=$?
+  case $lock_status in 0 | 10 | 11) ;; *) return "$lock_status" ;; esac
+  config
+  window=$(printf '%s\n' "$resolved" | jq -er '
+    (if (.work | type) == "object" then .work.lock.staleAfter else null end) // 14400
+    | select(type == "number" and . > 0 and floor == .)') || return 1
+  now=$(date +%s) || return "$?"
+  stamp=$(printf '%s\n' "$lock" | sed -n '/^run=/p; /^refreshed=/p')
+  digest=$(
+    printf '%s\n' "$address" "$station" "$issue" "$lock_ref" "$stamp" "$source" "$output" |
+      git hash-object --stdin
+  ) || return "$?"
+  observation=$(jq -cn --arg hash "$digest" --argjson now "$now" --argjson previous "$previous" '
+    {hash: $hash, since: (if $previous.hash == $hash and $previous.since <= $now
+                        then $previous.since else $now end)}') || return 1
+  if [ "$lock_status" -ne 10 ] && printf '%s\n' "$observation" |
+    jq -e --argjson now "$now" --argjson window "$window" '$now - .since >= $window' >/dev/null
+  then
+    report_worker indeterminate silent
+  else
+    report_worker working
+  fi
+}
+
+usage_store() {
+  usage_dir=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+  usage_dir=$usage_dir/tituskirch-skills/usage
+}
+
+usage_key() {
+  jq -en --arg run "$1" '$run | test("^[0-9]+-[0-9]+-[a-f0-9]{8}$")' >/dev/null || usage
+  usage_store
+  usage_file=$usage_dir/$1.json
+}
+
+usage_index() {
+  if [ -e "$usage_dir" ] && { [ ! -d "$usage_dir" ] || [ ! -r "$usage_dir" ] || [ ! -x "$usage_dir" ]; }; then
+    printf 'null\n'
+    return
+  fi
+  for file in "$usage_dir"/*.json; do
+    [ -e "$file" ] || [ -L "$file" ] || continue
+    if [ -f "$file" ] && [ ! -L "$file" ] &&
+      jq -sec --arg id "${file##*/}" '
+        def time: type == "number" and isfinite and . >= 0 and floor == .;
+        def name: type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$");
+        def counts:
+          (keys_unsorted - ["model","uncached","cacheRead","cacheWrite","output","partial"] == [])
+          and (.model == null or (.model | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")))
+          and all(.uncached, .cacheRead, .cacheWrite, .output; . == null or time)
+          and (.partial == null or (.partial | type == "object"
+            and (keys_unsorted - ["uncached","cacheRead","cacheWrite","output"] == [])
+            and all(.[]; time)));
+        if length == 1 and (.[0] | .version == 1 and (.id + ".json" == $id)
+          and (.id | test("^[0-9]+-[0-9]+-[a-f0-9]{8}$"))
+          and (.stage == "implement" or .stage == "review")
+          and (.issue | type == "string" and test("^(?:(?:github|gitlab):[^#]+#[1-9][0-9]*|linear:[^:]+|local:.+)$"))
+          and (.started | time) and (.ended == null or (.ended | time))
+          and (.complete | type == "boolean")
+          and (.event == null or .event == false or (.event | name))
+          and (.usage | type == "array" and all(.[]; counts)
+            and (map(.model) | length == (unique | length)))
+        ) then .[0] | {version, id, issue, stage, started, ended, event, complete, usage}
+        else null end' "$file" 2>/dev/null
+    then
+      :
+    else
+      printf 'null\n'
+    fi
+  done
+}
+
+native_usage() {
+  jq -sc --arg client "$1" --arg run "$2" '
+    def count: if type == "number" and isfinite and . >= 0 and floor == . then . else null end;
+    # Provider-qualified names can carry tenant identifiers, including fine-tune IDs.
+    def model: if type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+               then . else null end;
+    def text:
+      if type == "string" then .
+      elif type == "array" then [ .[] | .text? | strings ] | join("\n")
+      else "" end;
+    def codex_child:
+      any(.[]; .type == "session_meta" and (.payload.source |
+        . == "subagent" or (objects | has("subagent"))));
+    def prompt:
+      if $client == "codex" then
+        first(.[] | select(.type == "event_msg" and .payload.type == "user_message") | .payload.message | text)
+        // first(.[] | select(.type == "response_item" and .payload.role == "user") | .payload.content | text
+                 | select(startswith("# AGENTS.md instructions for ") or startswith("<environment_context>") | not))
+      else
+        first(.[] | select(.type == "user" and .isMeta != true) | .message.content | text)
+      end // "";
+    # A reset or an absent final field cannot establish that field across the stream.
+    def cumulative:
+      map(count) as $values | map(count | numbers) as $known
+      | if $known == ($known | sort) then $values[-1] else null end;
+    def codex:
+      ([.[] | select(.type == "turn_context") | .payload.model | model] | unique) as $models
+      | [.[] | select(.type == "event_msg" and .payload.type == "token_count")
+             | .payload.info.total_token_usage | objects] as $totals
+      | {model: (if ($models | length) == 1 then $models[0] else null end),
+         input: ($totals | map(.input_tokens) | cumulative),
+         cacheRead: ($totals | map(.cached_input_tokens) | cumulative),
+         cacheWrite: ($totals | map(.cache_write_input_tokens) | cumulative),
+         output: ($totals | map(.output_tokens) | cumulative)}
+      | .uncached = (if .input != null and .cacheRead != null and .cacheWrite != null
+                     and .input >= .cacheRead + .cacheWrite
+                     then .input - .cacheRead - .cacheWrite else null end)
+      | del(.input) | [.];
+    def fields: ["uncached","cacheRead","cacheWrite","output"];
+    def combine:
+      . as $messages | reduce fields[] as $field ({model: .[0].model};
+        ($messages | map(.[$field])) as $samples
+        | if any($samples[]; . == null)
+          then .[$field] = null
+            | ($samples | map(numbers) | add) as $partial
+            | if $partial != null then .partial[$field] = $partial else . end
+          else .[$field] = ($samples | add)
+          end);
+    def claude:
+      [.[] | select(.type == "assistant" and .message.model != "<synthetic>")
+           | .message | select(.usage | type == "object")] as $messages
+      | if any($messages[]; (.id | type != "string" or length == 0)) then []
+        else $messages | group_by(.id)
+        | map({
+            model: (map(.model | model) | unique | if length == 1 then first else null end),
+            uncached: (map(.usage.input_tokens) | cumulative),
+            cacheRead: (map(.usage.cache_read_input_tokens) | cumulative),
+            cacheWrite: (map(.usage.cache_creation_input_tokens) | cumulative),
+            output: (map(.usage.output_tokens) | cumulative)
+          })
+        | group_by(.model) | map(combine)
+        end;
+    if ($client == "codex" and codex_child) or (prompt | split("\n") | index("Worker run id: " + $run)) == null
+    then error("unbound usage")
+    elif $client == "codex" then codex else claude end
+    | map(select(any(.model, .uncached, .cacheRead, .cacheWrite, .output, .partial; . != null)))
+  ' "$3" 2>/dev/null
+}
+
+find_native_usage() (
+  if [ -f "$3" ]; then
+    native_usage "$@"
+    return
+  fi
+  [ -d "$3" ] || return 1
+  started=$(jq -er '.started | numbers | select(isfinite and . >= 0 and floor == .)
+    | . - 1 | strftime("%Y%m%d%H%M.%S")' "$usage_file") || return 1
+  cutoff=$(mktemp) || return 1
+  trap 'rm -f -- "$cutoff"' EXIT
+  TZ=UTC0 touch -t "$started" "$cutoff" || return 1
+  candidates=$(find "$3" -type f -name '*.jsonl' -newer "$cutoff" 2>/dev/null) || return 1
+  {
+    while IFS= read -r candidate; do
+      [ -n "$candidate" ] || continue
+      native_usage "$1" "$2" "$candidate" || :
+    done << CANDIDATES
+$candidates
+CANDIDATES
+  } | jq -sec 'unique | if length == 1 then first else empty end'
+)
+
+verb=${1-}
+[ $# -eq 0 ] || shift
+case $verb in
+usage-start)
+  [ "$#" -eq 3 ] || usage
+  case $2 in implement | review) ;; *) usage ;; esac
+  usage_key "$1"
+  umask 077
+  mkdir -p "$usage_dir" || exit 1
+  draft=$(mktemp "$usage_dir/.start.XXXXXX") || exit 1
+  trap 'rm -f -- "$draft"' EXIT
+  jq -cn --arg id "$1" --arg stage "$2" --arg issue "$3" \
+    '$issue | if test("^(?:(?:github|gitlab):[^#]+#[1-9][0-9]*|linear:[^:]+|local:.+)$")
+      then {version: 1, id: $id, issue: $issue, stage: $stage, started: (now | floor),
+            ended: null, event: null, complete: false, usage: []}
+      else error("invalid issue reference") end' > "$draft" &&
+    ln -- "$draft" "$usage_file" ;;
+
+usage-end)
+  [ "$#" -eq 3 ] || [ "$#" -eq 5 ] || usage
+  case $2 in complete | partial) ;; *) usage ;; esac
+  usage_key "$1"
+  [ -f "$usage_file" ] && [ ! -L "$usage_file" ] || exit 1
+  counters=null
+  complete=false
+  [ "$2" != complete ] || complete=true
+  if [ "$#" -eq 5 ]; then
+    case $4 in claude | codex) ;; *) usage ;; esac
+    if ! counters=$(find_native_usage "$4" "$1" "$5"); then
+      echo 'work-loop: no readable usage bound to this worker' >&2
+      counters=null
+    fi
+  fi
+  umask 077
+  draft=$(mktemp "$usage_dir/.end.XXXXXX") || exit 1
+  trap 'rm -f -- "$draft"' EXIT
+  jq -ce --arg id "$1" --arg event "$3" --argjson complete "$complete" --argjson usage "$counters" '
+    select(.version == 1 and .id == $id and .ended == null)
+    | (if $event == "-" then .event
+      elif $event == "none" then false
+      elif $event | test("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$") then $event
+      else error("invalid usage event id") end) as $bound
+    | . + {event: $bound, complete: ($complete and $usage != null), usage: ($usage // .usage),
+      ended: (if $complete then now | floor else null end)}
+  ' "$usage_file" > "$draft" &&
+    mv -f -- "$draft" "$usage_file" ;;
+
+usage-records)
+  [ "$#" -eq 0 ] || usage
+  usage_store
+  usage_index | jq -sc '{records: map(objects), unreadable: map(nulls) | length}' ;;
+
+usage-report)
+  case $#:${1-} in
+    0:) drill=false ;;
+    1:--drill-down) drill=true ;;
+    *) usage ;;
+  esac
+  usage_store
+  {
+    jq -sec 'if length == 1 then .[0] else error("invalid usage report evidence") end' || exit 1
+    usage_index
+  } | jq -sec --argjson drill "$drill" '
+    def time: type == "number" and isfinite and . >= 0;
+    def issue: type == "string" and length > 0;
+    def tracker:
+      .start as $start | .end as $end
+      | ($start | time) and ($end | time) and $start < $end
+      and (.populationComplete | type == "boolean")
+      and (.issues | type == "array" and all(.[];
+        (.issue | issue) and (.history | type == "boolean")
+        and (.acceptedAt == null or (.acceptedAt | time))
+        and (.readyAt == null or (.readyAt | time))
+        and (.returned == null or (.returned | type == "boolean")))
+        and (map(.issue) | length == (unique | length)))
+      and (.events | type == "array" and all(.[];
+        (.issue | issue) and (.id | issue) and (.at | time)
+        and (.beforeAcceptance == null or (.beforeAcceptance | type == "boolean"))
+        and (.stage == "implement" or .stage == "review")));
+    def counters: ["uncached", "cacheRead", "cacheWrite", "output"];
+    def known($field):
+      .complete and (.usage | length > 0 and all(.[]; .[$field] != null));
+    def count_values($field):
+      [.[].usage[] | .[$field] // .partial[$field] | numbers];
+    def histogram($bounds):
+      map(. as $value | [$bounds[] | select(. <= $value)] | length)
+      | group_by(.) | map(.[0] as $i |
+          {from: (if $i == 0 then 0 else $bounds[$i - 1] end), to: $bounds[$i], issues: length});
+    def stats($bounds):
+      sort as $values | length as $n | ($n / 2 | floor) as $middle
+      | {distribution: histogram($bounds)}
+      + if $n == 0 then {} else {
+          median: (if $n % 2 == 1 then $values[$middle]
+                   else ($values[$middle - 1] + $values[$middle]) / 2 end)
+        } end;
+    def by_model:
+      [.[] as $r | $r.usage[] | . + {stage: $r.stage}]
+      | group_by([.stage, .model])
+      | map(. as $parts | {
+          stage: .[0].stage, model: .[0].model,
+          counters: (reduce counters[] as $field ({};
+            [$parts[] | .[$field] // .partial[$field] | numbers] as $available
+            | . + {($field): {recordedStarts: ($available | length), total: ($available | add)}}))
+        });
+    def compatible($event):
+      .event != false and .started <= $event.at and (.ended == null or .ended >= $event.at);
+    def observed:
+      [ .[] | select(.record) | .record ] as $records
+      | [ .[] | select(.event) | .event ] as $events
+      | [ $events[] | . as $e | select([$records[] | select(.event == $e.id)] | length == 1) ] as $matched
+      | [ $events[] | . as $e | select(all($matched[]; .id != $e.id)) ] as $unmatched
+      | [ $records[] | . as $r | select(all($matched[]; .id != $r.event)) ] as $unpaired
+      | [ $unmatched[] | . as $e | select(any($unpaired[]; compatible($e))) ] as $ambiguous
+      | [ $unpaired[] | . as $r | select(any($ambiguous[]; . as $e | $r | compatible($e))) ] as $possible
+      | {records: $records,
+         observed: (($records | length) + ($unmatched | length)
+           - ([($ambiguous | length), ($possible | length)] | min)),
+         lowerBound: ($ambiguous | length > 0)};
+    def per_issue($rows):
+      . as $issue | [$rows[] | select(.issue == $issue.issue)] as $issue_rows
+      | [$issue_rows[] | select(.category == "accepted")] | group_by(.stage) | map(observed)
+      | {issue: $issue.issue, returned: $issue.returned,
+         records: [.[].records[]], observed: (map(.observed) | add // 0),
+         lowerBound: (($issue.history | not) or any(.[]; .lowerBound)
+           or any($issue_rows[]; .category == "unknownAcceptance" and .at == $issue.acceptedAt)),
+         elapsed: (if $issue.readyAt != null and $issue.readyAt <= $issue.acceptedAt
+                   then $issue.acceptedAt - $issue.readyAt else null end)};
+    def metric($field):
+      map(. as $issue | .records as $records
+          | ($records | map(select(known($field))) | length) as $measured
+          | {measured: $measured, value: ($records | count_values($field) | add),
+             complete: ($measured > 0 and $measured == $issue.observed and ($issue.lowerBound | not))})
+      | . as $issues | map(select(.complete) | .value) as $included
+      | ($included | stats([10000, 100000, 1000000, 10000000])) + {
+          measuredStarts: (map(.measured) | add // 0),
+          includedIssues: ($included | length), excludedIssues: (length - ($included | length)),
+          partial: ($issues | map(select(.complete | not) | .value | numbers) | add)
+        };
+    def cohort:
+      . as $issues | [.[] | .records[]] as $records
+      | {issues: length, observedStarts: (map(.observed) | add // 0),
+         populationLowerBound: any(.[]; .lowerBound),
+         completeSplitStarts: ([$records[] | select(. as $r | all(counters[]; . as $f | $r | known($f)))] | length),
+         metrics: (reduce counters[] as $field ({};
+           . + {($field): ($issues | metric($field))})),
+         elapsed: (map(.elapsed | numbers) as $spans
+           | ($spans | stats([3600, 14400, 86400, 604800]))
+             + {includedIssues: ($spans | length), excludedIssues: (length - ($spans | length))}),
+         byStageModel: ($records | by_model)};
+    def category($period; $issue; $at; $order):
+      if $issue.acceptedAt != null and $issue.acceptedAt >= $period.start
+        and $issue.acceptedAt < $period.end and ($at < $issue.acceptedAt
+          or ($at == $issue.acceptedAt and $order == true)) then "accepted"
+      elif $at < $period.start or $at >= $period.end then null
+      elif $issue == null then "unattributed"
+      elif $issue.acceptedAt != null and ($at > $issue.acceptedAt
+        or ($at == $issue.acceptedAt and $order == false)) then "afterAcceptance"
+      elif $issue.acceptedAt == $at then "unknownAcceptance"
+      elif $issue.history == false then "unknownAcceptance"
+      else "open" end;
+    def classified($period; $issues):
+      . + {category: category($period; $issues[.issue]; .at; .beforeAcceptance)} | select(.category != null);
+
+    .[1:] as $ledger
+    | (if (.[0] | tracker) then .[0]
+      else error("invalid usage report evidence") end) as $period
+    | INDEX($period.issues[]; .issue) as $issues
+    | ($period.events | unique_by([.issue, .stage, .id])) as $events
+    | [$ledger[] | objects | . as $record
+      | ($events | map(select(.issue == $record.issue and .stage == $record.stage and .id == $record.event))
+         | first | .beforeAcceptance) as $order
+      | {issue, stage, at: .started, record: ., beforeAcceptance: $order}] as $record_rows
+    | [$events[] as $event
+      | [$record_rows[].record | select(.issue == $event.issue and .stage == $event.stage
+                                       and .event == $event.id)] as $linked
+      | $event | {issue, stage, event: ., beforeAcceptance,
+                  at: (if ($linked | length) == 1 then $linked[0].started else .at end)}]
+      as $event_rows
+    | ($record_rows + $event_rows | map(classified($period; $issues))) as $rows
+    | [$period.issues[] | select(.acceptedAt != null and .acceptedAt >= $period.start and .acceptedAt < $period.end)
+      | per_issue($rows)] as $accepted
+    | {
+        accepted: ($accepted | cohort),
+        returned: ($accepted | map(select(.returned == true)) | cohort),
+        unknownReturnHistory: ([$accepted[] | select(.returned == null)] | length),
+        unreadableRecords: ([$ledger[] | nulls] | length),
+        unknownAcceptanceHistory: ([$period.issues[] | select(.acceptedAt == null and (.history | not))] | length),
+        outsideCohort: (reduce ["open","afterAcceptance","unknownAcceptance","unattributed"][] as $category
+          ({}; . + {($category): ([$rows[] | select(.category == $category)]
+            | group_by([.issue, .stage]) | map(observed)
+            | {observedStarts: (map(.observed) | add // 0), populationLowerBound: any(.[]; .lowerBound),
+               byStageModel: ([.[].records[]] | by_model)})}))
+      }
+    | if $period.populationComplete and .unreadableRecords == 0 then .
+      else .accepted.populationLowerBound = true | .returned.populationLowerBound = true end
+    | if $drill then .issues = ($accepted | map(. as $item | {issue, observed, lowerBound, elapsed, returned,
+          metrics: (reduce counters[] as $field ({}; . + {($field): ([$item] | metric($field))})),
+          byStageModel: (.records | by_model)}))
+      else . end
+  ' ;;
+
+scratch-preview)
+  [ "$#" -eq 0 ] || usage
+  command -v python3 >/dev/null 2>&1 || { echo 'scratch preview unavailable: Python 3 is required' >&2; exit 3; }
+  exec python3 - "$(dirname "$0")/resolve-config.sh" <<'PY'
+import collections
+import contextlib
+import datetime
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+
+
+def git(*args, extra_env=None, pass_fds=()):
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0",
+               GIT_NO_REPLACE_OBJECTS="1", GIT_TERMINAL_PROMPT="0")
+    return subprocess.check_output(["git", "-c", "core.fsmonitor=false", *args],
+                                   env=dict(env, **(extra_env or {})), pass_fds=pass_fds,
+                                   stderr=subprocess.DEVNULL)
+
+
+observed = datetime.datetime.now(datetime.timezone.utc)
+report = {
+    "scope": None, "observedAt": observed.isoformat(), "advisory": True,
+    "coverage": "complete", "observedAllocatedBytes": 0,
+    "estimatedReclaimableBytes": 0,
+    "limits": ("Group sizes can overlap. Totals deduplicate device and inode. Allocations can "
+               "include copy-on-write sharing and do not predict freed space. Other mounts are excluded."),
+    "groups": [],
+}
+if not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+    report.update(coverage="unavailable", observedAllocatedBytes=None, estimatedReclaimableBytes=None)
+    report["limits"] += " This platform cannot open directories without following symlinks."
+    print(json.dumps(report, indent=2))
+    sys.exit(3)
+
+directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def open_scope():
+    common = os.fsdecode(git("rev-parse", "--path-format=absolute", "--git-common-dir")[:-1])
+    report["scope"] = os.path.join(common, "tituskirch-skills", "work")
+    try:
+        with_fd = os.open(common, directory)
+    except FileNotFoundError as error:
+        raise ValueError("unreadable Git common directory") from error
+    try:
+        for name in ("tituskirch-skills", "work"):
+            child = os.open(name, directory, dir_fd=with_fd)
+            os.close(with_fd)
+            with_fd = child
+        os.listdir(with_fd)
+    except BaseException:
+        os.close(with_fd)
+        raise
+    return with_fd
+
+
+RUN = r"[0-9]{10}-[0-9]+-[0-9a-f]{8}"
+RUN_DIRECTORY = re.compile(rf"(?:(impl|implement|review-scratch|refine-scratch)-)?({RUN})")
+RUNNER_DIRECTORY = re.compile(r"verify-run\.[A-Za-z0-9]{6}")
+LOCK_BUCKETS = {"implement", "review", "refine", "gate", "push"}
+OID = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
+VERDICT = re.compile(rf"AI review — (accepted|changes requested|blocked|escalated)"
+                     rf" \((?:[^)]+, )?(?:head|commit) ({OID})\)")
+ISSUE_URL = re.compile(r"(https?://[^\s]+/repos/[^/]+/[^/]+/issues/)([1-9][0-9]*)")
+DEFAULT_LABELS = {
+    "approved": "approved", "implementing": "implementing", "awaitingReview": "awaiting review",
+    "reviewing": "reviewing", "changesRequested": "changes requested", "escalated": "escalated",
+    "accepted": "accepted", "blocked": "blocked", "refining": "refining",
+    "awaitingApproval": "awaiting approval", "hold": "hold",
+}
+
+
+def load_config():
+    raw = subprocess.check_output(["sh", sys.argv[1]])
+    work = json.loads(raw or "{}").get("work") or {}
+    configured = work.get("labels") or {}
+    labels = {}
+    for key, default in DEFAULT_LABELS.items():
+        value = configured.get(key)
+        if value is not False:
+            labels[key] = (value if value is not None else "ai: " + default).lower()
+    window = os.environ.get("WORKLOCK_STALE_AFTER") or (work.get("lock") or {}).get("staleAfter", "")
+    return labels, int(window) if re.fullmatch(r"[0-9]+", str(window)) else 14400
+
+
+def mount(fd):
+    # st_dev alone cannot detect a bind mount of the same filesystem.
+    try:
+        with open(f"/proc/self/fdinfo/{fd}", encoding="ascii") as info:
+            return next(line for line in info if line.startswith("mnt_id:")).strip()
+    except (OSError, StopIteration):
+        return None
+
+
+def identity(st):
+    return (st.st_dev, st.st_ino, st.st_mode, st.st_uid, st.st_nlink, st.st_size,
+            st.st_blocks, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def fields(data):
+    result = {}
+    for line in data.splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            if key in result:
+                raise ValueError("duplicate field")
+            result[key] = value
+    return result
+
+
+def read_file(parent, name, device, mount_id, limit, probe=False):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    with os.fdopen(fd, "rb") as stream:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_dev != device or mount(fd) != mount_id
+                or st.st_size > limit):
+            raise ValueError("unreadable record")
+        if probe:
+            if not stream.read(64).lstrip().startswith((b"{", b"[", b"held\n", b"orphaned\n", b"reaped\n")):
+                return b""
+            stream.seek(0)
+        data = stream.read(limit + 1)
+        if len(data) > limit or identity(st) != identity(os.fstat(fd)):
+            raise ValueError("changing record")
+        return data
+
+
+class Inventory:
+    def __init__(self, root, common, trees):
+        self.root = root
+        self.common = common
+        self.device = os.fstat(root).st_dev
+        self.mount = mount(root)
+        self.trees = trees
+        self.groups = {}
+        self.locks = {}
+        self.unknown_lock = False
+        self.scope_identity = identity(os.fstat(root))[:2]
+
+    def error(self, group, reason):
+        group["errors"].add(reason)
+
+    def opened(self, parent, name, expected):
+        fd = os.open(name, directory, dir_fd=parent)
+        if identity(os.fstat(fd)) != identity(expected) or mount(fd) != self.mount:
+            os.close(fd)
+            raise ValueError("changed directory or mounted filesystem")
+        return fd
+
+    def group(self, parent, name, path, kind, run=None, skip=()):
+        group = {"kind": kind, "run": run, "files": {}, "errors": set()}
+        self.groups[path] = group
+        self.walk(parent, name, path, group, skip)
+        return group
+
+    def walk(self, parent, name, path, group, skip=()):
+        if path in self.trees and group["kind"] != "registered worktree":
+            self.group(parent, name, path, "registered worktree")
+            return
+        try:
+            st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if st.st_dev != self.device:
+                self.error(group, "other filesystem")
+                if group["kind"] == "lock records":
+                    self.unknown_lock = True
+                return
+            if stat.S_ISDIR(st.st_mode):
+                fd = self.opened(parent, name, st)
+                try:
+                    if name.endswith(".lock") and group["kind"] == "lock records":
+                        self.lock_owner(fd, path)
+                    for child in sorted(os.listdir(fd)):
+                        if child not in skip:
+                            self.walk(fd, child, f"{path}/{child}", group)
+                    if identity(st) != identity(os.fstat(fd)):
+                        self.error(group, "directory changed during observation")
+                finally:
+                    os.close(fd)
+            elif group["kind"] == "lock records" and name.endswith(".lock"):
+                self.unknown_lock = True
+                self.locks[path] = ("", "uncertain activity", ())
+            elif stat.S_ISREG(st.st_mode) and self.mount is not None:
+                # A file itself can also be a mount point.
+                fd = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent)
+                try:
+                    if mount(fd) != self.mount or identity(st) != identity(os.fstat(fd)):
+                        self.error(group, "changed file or mounted filesystem")
+                        return
+                finally:
+                    os.close(fd)
+            group["files"][path] = identity(st)
+        except (OSError, ValueError, RecursionError):
+            self.error(group, "unreadable, changed or mounted path")
+            if group["kind"] == "lock records" and not any(
+                    path == lock or path.startswith(lock + "/") for lock in self.locks):
+                self.unknown_lock = True
+
+    def lock_owner(self, fd, path):
+        run = ""
+        owner = {}
+        try:
+            lst = os.fstat(fd)
+            data = read_file(fd, "owner", lst.st_dev, mount(fd), 16384)
+            owner = fields(data.decode("utf-8"))
+            if re.fullmatch(RUN, owner.get("run", "")):
+                run = owner["run"]
+            if not run or not owner.get("host") or not owner["refreshed"].isdigit():
+                raise ValueError("malformed owner")
+            refreshed = int(owner["refreshed"])
+            age = int(observed.timestamp()) - refreshed
+            activity = "probably orphaned" if age > stale_after else "held"
+        except (OSError, ValueError, KeyError):
+            activity = "uncertain activity"
+            self.unknown_lock |= not run
+        self.locks[path] = (run, activity, tuple(sorted((k, v) for k, v in owner.items() if k != "refreshed")))
+
+    def tree_locks(self):
+        for where in (self.common, *self.admin_dirs()):
+            fd = os.open(where, directory)
+            try:
+                for name in ("tituskirch-skills", "work", "tree.lock"):
+                    nxt = os.open(name, directory, dir_fd=fd)
+                    os.close(fd)
+                    fd = nxt
+                self.lock_owner(fd, os.path.join(where, "tituskirch-skills/work/tree.lock"))
+            except FileNotFoundError:
+                pass
+            finally:
+                os.close(fd)
+
+    def admin_dirs(self):
+        path = os.path.join(self.common, "worktrees")
+        try:
+            fd = os.open(path, directory)
+        except FileNotFoundError:
+            return []
+        try:
+            return [os.path.join(path, name) for name in sorted(os.listdir(fd))]
+        finally:
+            os.close(fd)
+
+    def scan(self):
+        for name in sorted(os.listdir(self.root)):
+            match = RUN_DIRECTORY.fullmatch(name)
+            if name in self.trees:
+                self.group(self.root, name, name, "registered worktree")
+            elif name == "refine-proposals":
+                self.group(self.root, name, name, "pending proposals")
+            elif name in LOCK_BUCKETS or name.endswith(".lock"):
+                self.group(self.root, name, name, "lock records")
+            elif match:
+                self.scan_run(name, match)
+            else:
+                self.group(self.root, name, name, storage_class(name))
+        try:
+            self.tree_locks()
+        except (OSError, ValueError):
+            self.unknown_lock = True
+        return self
+
+    def scan_run(self, name, match):
+        run = {"name": name, "id": match[2], "completion": "unknown completion",
+               "age": max(0, int(observed.timestamp()) - int(match[2].split("-")[0])),
+               "problem": None, "revision": None}
+        try:
+            st = os.stat(name, dir_fd=self.root, follow_symlinks=False)
+            if st.st_dev != self.device:
+                raise ValueError("other filesystem")
+            fd = self.opened(self.root, name, st)
+        except (OSError, ValueError):
+            self.group(self.root, name, name, "unknown scratch", run)
+            self.error(self.groups[name], "unreadable run directory")
+            return
+        try:
+            children = sorted(os.listdir(fd))
+            run["identity"] = identity(st)
+            self.group(self.root, name, name, "run directory", run, children)
+            for child in children:
+                path = f"{name}/{child}"
+                if RUNNER_DIRECTORY.fullmatch(child) and path not in self.trees:
+                    self.scan_runner(fd, child, path, run)
+                else:
+                    self.group(fd, child, path, storage_class(child), run)
+            try:
+                self.run_evidence(fd, children, run, match[1])
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                run["problem"] = "malformed or conflicting run evidence"
+            if identity(os.fstat(fd)) != identity(st):
+                run["problem"] = "run changed during observation"
+        except OSError:
+            self.error(self.groups.setdefault(name, {"kind": "unknown scratch", "run": run,
+                                                     "files": {}, "errors": set()}),
+                       "unreadable run directory")
+        finally:
+            os.close(fd)
+
+    def scan_runner(self, parent, name, path, run):
+        try:
+            st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if st.st_dev != self.device:
+                raise ValueError("other filesystem")
+            fd = self.opened(parent, name, st)
+        except (OSError, ValueError):
+            self.group(parent, name, path, "unknown scratch", run)
+            return
+        try:
+            evidence = self.group(parent, name, path, "verification evidence", run, ("src",))
+            if "src" in os.listdir(fd):
+                candidate = self.group(fd, "src", f"{path}/src", "source snapshot", run)
+                candidate["privateRunner"] = stat.S_IMODE(st.st_mode) == 0o700
+                candidate["indexIdentity"] = evidence["files"].get(f"{path}/index")
+        except OSError:
+            self.error(self.groups[path], "unreadable runner")
+        finally:
+            os.close(fd)
+
+    def run_evidence(self, fd, children, run, prefix):
+        limit = 8 * 1024 * 1024
+        identities = run["evidenceIdentity"] = {}
+        claims = set()
+        issues, histories, reviews, requests = [], [], [], []
+        revisions, bound_revisions = set(), set()
+        interrupted = False
+        station = {"impl": "implement", "implement": "implement", "review-scratch": "review"}.get(prefix)
+        own_path = re.escape(os.path.join(report["scope"], run["name"]))
+        for name in children:
+            path = f'{run["name"]}/{name}'
+            group = self.groups[path]
+            info = group["files"].get(path)
+            if not info or not stat.S_ISREG(info[2]) or info[5] > limit:
+                continue
+            data = read_file(fd, name, self.device, self.mount, limit, probe=True)
+            if not data:
+                continue
+            try:
+                record = json.loads(data)
+            except (ValueError, UnicodeError):
+                headline = data.split(b"\n", 1)[0].decode("ascii", errors="ignore")
+                if station is None or headline not in {"held", "orphaned", "reaped"}:
+                    continue
+                stamp = fields(data.decode("utf-8"))
+                issue = stamp.get("issue", "")
+                if (stamp.get("run") != run["id"] or not re.fullmatch(r"[1-9][0-9]*", issue)
+                        or not stamp.get("host") or not stamp.get("refreshed", "").isdigit()
+                        or stamp.get("path") != os.path.join(report["scope"], station, f"{issue}.lock")):
+                    raise ValueError("unbound claim")
+                interrupted |= headline == "reaped"
+                if "claim" in stamp:
+                    first, _, last = stamp["claim"].partition(":")
+                    claims.add((int(issue), int(first), int(last or first)))
+            else:
+                if isinstance(record, list):
+                    events = [event for page in record for event in page] if record and all(
+                        isinstance(page, list) for page in record) else record
+                    if not events or not all(isinstance(event, dict) and "event" in event for event in events):
+                        continue
+                    histories.append(events)
+                elif not isinstance(record, dict):
+                    continue
+                elif record.get("runner") == "verify-run.sh":
+                    commit = record["source"].get("commit")
+                    if commit is not None:
+                        if not re.fullmatch(OID, commit):
+                            raise ValueError("invalid source revision")
+                        revisions.add(commit)
+                        if re.search(rf'''(?:^|[\s'"]){own_path}(?=/|[\s'"]|$)''', record.get("command", "")):
+                            bound_revisions.add(commit)
+                elif "head" in record and "issue_url" in record:
+                    requests.append(record)
+                elif "number" in record and "labels" in record and "state" in record:
+                    issues.append(record)
+                elif isinstance(record.get("body"), str) and VERDICT.match(record["body"]) and "id" in record:
+                    reviews.append(record)
+                else:
+                    continue
+            identities[name] = info
+            group["kind"] = "verification evidence"
+
+        if len(claims) > 1:
+            raise ValueError("conflicting claims")
+        completed = False
+        if claims:
+            issue, claim, last = next(iter(claims))
+            transitions = [{event["id"] for event in history if "id" in event} for history in histories]
+            latest = max((max(events) for events in transitions if last in events), default=None)
+            if latest is not None and station in LEASES:
+                outcomes = {final_event(history, station, claim, last)
+                            for history, events in zip(histories, transitions) if latest in events}
+                if len(outcomes) != 1:
+                    raise ValueError("conflicting final transitions")
+                outcome = next(iter(outcomes))
+                completed = outcome in EXITS[station] and final_issue(
+                    [record for record in issues if record["number"] == issue], outcome)
+        if station == "review" and bound_revisions:
+            completed = review_finished(reviews, requests, issues, bound_revisions) or completed
+        if interrupted and completed:
+            raise ValueError("conflicting completion evidence")
+        run["completion"] = "completed" if completed else "interrupted" if interrupted else "unknown completion"
+        revisions = bound_revisions or revisions
+        if len(revisions) > 1:
+            raise ValueError("conflicting source revisions")
+        if revisions:
+            run["revision"] = next(iter(revisions))
+
+
+def final_issue(issues, outcome, since=""):
+    candidates = [record for record in issues if record.get("updated_at", "") >= since]
+    latest = max((record.get("updated_at", "") for record in candidates), default=None)
+    if latest is None:
+        return False
+    labels = {
+        frozenset(label["name"].lower() for label in record["labels"]) & LIFECYCLE
+        for record in candidates if record.get("updated_at", "") == latest and record["state"] == "open"
+    }
+    if labels != {frozenset({outcome})}:
+        raise ValueError("conflicting final issue labels")
+    return all(record["state"] == "open" for record in candidates if record.get("updated_at", "") == latest)
+
+
+def review_finished(reviews, requests, issues, revisions):
+    verdicts = {(record["id"], record["issue_url"], record["created_at"], *VERDICT.match(record["body"]).groups())
+                for record in reviews if ISSUE_URL.fullmatch(record.get("issue_url", ""))}
+    if not any(row[-1] in revisions for row in verdicts):
+        return False
+    if len(verdicts) != 1:
+        raise ValueError("conflicting review verdicts")
+    _, url, created, outcome, revision = next(iter(verdicts))
+    prefix, number = ISSUE_URL.fullmatch(url).groups()
+    linked = {int(number)}
+    for request in requests:
+        if request["issue_url"] == url and request["head"].get("sha") == revision:
+            targets = re.findall(r"^(?:Closes|Fixes|Resolves) #([1-9][0-9]*)\s*$",
+                                 request.get("body") or "", re.MULTILINE | re.IGNORECASE)
+            linked.update(map(int, targets))
+    snapshots = [record for record in issues
+                 if record["number"] in linked and record.get("url") == f'{prefix}{record["number"]}']
+    if len({record["number"] for record in snapshots}) > 1:
+        raise ValueError("conflicting review issue links")
+    label = LABELS.get("changesRequested" if outcome == "changes requested" else outcome)
+    return label is not None and final_issue(snapshots, label, created)
+
+
+def final_event(history, station, claim, last):
+    events = [event for event in history if event.get("event") in {"labeled", "unlabeled"}
+              and event["label"]["name"].lower() in LIFECYCLE]
+    original = [event for event in events if event["id"] == claim]
+    if (len(original) != 1 or original[0]["event"] != "labeled"
+            or original[0]["label"]["name"].lower() != LEASES[station]
+            or last < claim or last not in {event["id"] for event in events}):
+        raise ValueError("missing claim")
+    actor = original[0]["actor"]["id"]
+    subsequent = [event for event in events if event["id"] > last]
+    if not subsequent:
+        return LEASES[station]
+    if len(subsequent) != 2 or any(event["actor"]["id"] != actor for event in subsequent):
+        raise ValueError("ambiguous transition")
+    removal = {event["label"]["name"].lower() for event in subsequent if event["event"] == "unlabeled"}
+    addition = {event["label"]["name"].lower() for event in subsequent if event["event"] == "labeled"}
+    if removal != {LEASES[station]} or len(addition) != 1:
+        raise ValueError("ambiguous transition")
+    return next(iter(addition))
+
+
+def storage_class(name):
+    if re.search(r"(^|[-_.])(journal|transcript)([-_.]|$)", name):
+        return "journal"
+    if re.search(r"(^|[-_.])(store|cache|caches|node_modules)([-_.]|$)", name):
+        return "cache or install"
+    if re.search(r"(^|[-_.])(verify|gate|probe|verdict|claim|transition|events)([-_.]|$)", name):
+        return "verification evidence"
+    return "unknown scratch"
+
+
+def registered_trees(scope):
+    prefix = os.fsencode(scope + "/")
+    output = git("worktree", "list", "--porcelain", "-z")
+    return {os.fsdecode(row[9 + len(prefix):]) for row in output.split(b"\0")
+            if row.startswith(b"worktree " + prefix)}
+
+
+def external_links(files):
+    counts = collections.Counter(info[:2] for info in files.values() if not stat.S_ISDIR(info[2]))
+    return any(counts[info[:2]] != info[4] for info in files.values() if not stat.S_ISDIR(info[2]))
+
+
+def locally_reachable(revision):
+    return bool(git("for-each-ref", "--count=1", "--format=%(refname)", f"--contains={revision}"))
+
+
+def source_matches(inv, path, group):
+    # The runner's private staging directory and index corroborate the verifier's commit.
+    # Check the whole snapshot against that Git tree before counting any of its allocation.
+    revision = group["run"]["revision"]
+    if not revision or not group.get("privateRunner") or inv.mount is None:
+        return False
+    if not locally_reachable(revision):
+        return False
+    expected = {}
+    for row in git("ls-tree", "-r", "-z", revision).split(b"\0")[:-1]:
+        info, name = row.split(b"\t", 1)
+        mode, kind, oid = info.split()
+        if kind != b"blob":
+            return False
+        expected[os.fsdecode(name)] = (mode, oid)
+    run_name, runner_name, _ = path.split("/")
+    with contextlib.ExitStack() as stack:
+        def opened(parent, name, path_name):
+            info = inv.groups[path_name]["files"][path_name]
+            st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if info != identity(st):
+                raise ValueError("source group changed")
+            fd = inv.opened(parent, name, st)
+            stack.callback(os.close, fd)
+            return fd
+        run = opened(inv.root, run_name, run_name)
+        runner_path = f"{run_name}/{runner_name}"
+        runner = opened(run, runner_name, runner_path)
+        source = opened(runner, "src", path)
+        index_identity = group["indexIdentity"]
+        if index_identity is None:
+            return False
+        index = os.open("index", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=runner)
+        stack.callback(os.close, index)
+        index_st = os.fstat(index)
+        if (not stat.S_ISREG(index_st.st_mode) or identity(index_st) != index_identity
+                or mount(index) != inv.mount
+                or index_st.st_nlink != 1):
+            return False
+        recorded = {}
+        for row in git("ls-files", "--stage", "-z", pass_fds=(index,),
+                       extra_env={"GIT_INDEX_FILE": f"/proc/self/fd/{index}"}).split(b"\0")[:-1]:
+            info, name = row.split(b"\t", 1)
+            mode, oid, stage = info.split()
+            if stage != b"0":
+                return False
+            recorded[os.fsdecode(name)] = (mode, oid)
+        if expected != recorded:
+            return False
+        files = group["files"]
+        file_paths = {name[len(path) + 1:] for name, info in files.items() if not stat.S_ISDIR(info[2])}
+        dirs = {os.path.dirname(name) for name in expected}
+        for parent in tuple(dirs):
+            while parent:
+                parent = os.path.dirname(parent)
+                dirs.add(parent)
+        tree_paths = {name[len(path) + 1:] for name, info in files.items() if stat.S_ISDIR(info[2])}
+        if file_paths != expected.keys() or tree_paths - dirs:
+            return False
+        return match_snapshot(inv, source, path, files, expected, len(revision))
+
+
+def match_snapshot(inv, fd, path, files, expected, width, relative=""):
+    for name in os.listdir(fd):
+        rel = os.path.join(relative, name)
+        st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if files.get(f"{path}/{rel}") != identity(st):
+            return False
+        if stat.S_ISDIR(st.st_mode):
+            child = inv.opened(fd, name, st)
+            try:
+                if not match_snapshot(inv, child, path, files, expected, width, rel):
+                    return False
+            finally:
+                os.close(child)
+            continue
+        mode, oid = expected[rel]
+        digest = hashlib.new("sha1" if width == 40 else "sha256", usedforsecurity=False)
+        digest.update(f"blob {st.st_size}\0".encode())
+        if stat.S_ISLNK(st.st_mode) and mode == b"120000":
+            digest.update(os.readlink(os.fsencode(name), dir_fd=fd))
+        elif stat.S_ISREG(st.st_mode) and mode == (b"100755" if st.st_mode & stat.S_IXUSR else b"100644"):
+            child = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            with os.fdopen(child, "rb") as stream:
+                if mount(child) != inv.mount or identity(st) != identity(os.fstat(child)):
+                    return False
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+                if identity(st) != identity(os.fstat(child)):
+                    return False
+        else:
+            return False
+        if digest.hexdigest().encode() != oid:
+            return False
+    return True
+
+
+def changed_owners(first, second):
+    runs = set()
+    for path in first.locks.keys() | second.locks.keys():
+        old, new = first.locks.get(path), second.locks.get(path)
+        if old != new:
+            runs.update(row[0] for row in (old, new) if row)
+    return runs
+
+
+def describe_groups(first, second, activity_unknown, verified_sources, source_errors):
+    observed_inodes = {}
+    estimated_inodes = {}
+    changed = changed_owners(first, second)
+    run_inodes = collections.defaultdict(dict)
+    unmeasured = collections.defaultdict(list)
+    for path in sorted(first.groups.keys() | second.groups.keys()):
+        group = first.groups.get(path) or second.groups[path]
+        run = group["run"]
+        kind = group["kind"]
+        files = group["files"]
+        errors = set(group["errors"])
+        if first.groups.get(path) != second.groups.get(path):
+            errors.add("group changed between observations")
+        measurable = not errors
+        activity = "unknown"
+        completion = "unknown completion"
+        if kind == "lock records":
+            statuses = sorted({row[1] for lock, row in first.locks.items()
+                               if lock == path or lock.startswith(path + "/")})
+            activity = ", ".join(statuses) or "no live claim"
+            if "uncertain activity" in statuses:
+                errors.add("malformed or unreadable lock record")
+        if run:
+            statuses = sorted({row[1] for row in first.locks.values() if row[0] == run["id"]})
+            activity = ", ".join(statuses) or "no live claim"
+            if activity_unknown or run["id"] in changed:
+                activity = "uncertain activity"
+            completion = run["completion"]
+            if run["problem"]:
+                errors.add(run["problem"])
+                completion = "unknown completion"
+        if path in source_errors:
+            errors.add("snapshot provenance could not be read")
+        root_stat = files.get(path)
+        age = None if root_stat is None else max(0, int(observed.timestamp()) - root_stat[7] // 10**9)
+        inodes = {info[:2]: info[6] * 512 for info in files.values()}
+        reason = {
+            "registered worktree": "registered with Git; worktree cleanup owns this path",
+            "pending proposals": "retained for later refinement passes",
+            "lock records": "coordination records are protected",
+            "verification evidence": "retained evidence or runner records",
+            "journal": "retained run history",
+            "cache or install": "shared or disposable purpose unproven",
+            "run directory": "contains retained or separately classified groups",
+            "unknown scratch": "disposable purpose unproven",
+            "source snapshot": "snapshot provenance or content could not be established",
+        }[kind]
+        if errors:
+            reason = "; ".join(sorted(errors))
+            report["coverage"] = "incomplete"
+        elif kind == "source snapshot":
+            if activity != "no live claim":
+                reason = "activity protects the snapshot"
+            elif completion != "completed":
+                reason = completion
+            elif external_links(files):
+                reason = "hard link outside the snapshot"
+            elif path in verified_sources:
+                kind, reason = "disposable source copy", None
+                estimated_inodes.update(inodes)
+        if measurable:
+            observed_inodes.update(inodes)
+        if run:
+            if measurable:
+                run_inodes[run["name"]].update(inodes)
+            else:
+                unmeasured[run["name"]].append(path)
+        report["groups"].append({
+            "path": path, "run": run["id"] if run else None,
+            "ownership": "attributed by name" if run else "unattributed",
+            "ageSeconds": run["age"] if run else age,
+            "ageSource": "run name timestamp" if run else ("mtime" if age is not None else "unknown"),
+            "activity": activity, "completion": completion, "storageClass": kind,
+            "allocatedBytes": sum(inodes.values()) if measurable else None, "reason": reason,
+        })
+    for row in report["groups"]:
+        name = row["path"]
+        if row["run"] and "/" not in name:
+            measured = run_inodes[name]
+            row["allocatedBytes"] = sum(measured.values()) if measured else None
+            row["unmeasuredGroups"] = unmeasured[name]
+    report["observedAllocatedBytes"] = sum(observed_inodes.values())
+    report["estimatedReclaimableBytes"] = sum(estimated_inodes.values())
+
+
+def main():
+    verified_sources = set()
+    source_errors = set()
+    try:
+        root = open_scope()
+    except FileNotFoundError:
+        return 0
+    except (OSError, ValueError, subprocess.SubprocessError):
+        report.update(coverage="unavailable", observedAllocatedBytes=None,
+                      estimatedReclaimableBytes=None)
+        return 3
+    with contextlib.ExitStack() as stack:
+        stack.callback(os.close, root)
+        common = os.path.dirname(os.path.dirname(report["scope"]))
+        try:
+            first = Inventory(root, common, registered_trees(report["scope"])).scan()
+        except (OSError, subprocess.SubprocessError):
+            report.update(coverage="unavailable", observedAllocatedBytes=None,
+                          estimatedReclaimableBytes=None)
+            return 3
+        for path, group in first.groups.items():
+            run = group["run"]
+            if (group["kind"] != "source snapshot" or group["errors"] or run["problem"]
+                    or run["completion"] != "completed" or first.unknown_lock
+                    or external_links(group["files"])
+                    or any(row[0] == run["id"] for row in first.locks.values())):
+                continue
+            try:
+                if source_matches(first, path, group):
+                    verified_sources.add(path)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                source_errors.add(path)
+        activity_unknown = True
+        try:
+            final_root = open_scope()
+            stack.callback(os.close, final_root)
+            second = Inventory(final_root, common, registered_trees(report["scope"])).scan()
+            activity_unknown = (first.unknown_lock or second.unknown_lock
+                                or first.scope_identity != second.scope_identity)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            second = Inventory(root, common, first.trees)
+        if activity_unknown:
+            report["coverage"] = "incomplete"
+            report["limits"] += " Activity or inventory changed, or a lock could not be read."
+        for path in tuple(verified_sources):
+            try:
+                still_reachable = locally_reachable(first.groups[path]["run"]["revision"])
+            except subprocess.SubprocessError:
+                still_reachable = False
+            if not still_reachable:
+                verified_sources.remove(path)
+                source_errors.add(path)
+        describe_groups(first, second, activity_unknown, verified_sources, source_errors)
+    return 0
+
+
+try:
+    LABELS, stale_after = load_config()
+except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+    report.update(coverage="unavailable", observedAllocatedBytes=None, estimatedReclaimableBytes=None)
+    report["limits"] += " The local work config could not be resolved."
+    status = 3
+else:
+    LIFECYCLE = set(LABELS.values())
+    LEASES = {station: LABELS[key] for station, key in
+              (("implement", "implementing"), ("review", "reviewing")) if key in LABELS}
+    EXITS = {
+        "implement": {LABELS[key] for key in ("awaitingReview", "blocked", "escalated") if key in LABELS},
+        "review": {LABELS[key] for key in ("accepted", "changesRequested", "blocked", "escalated") if key in LABELS},
+    }
+    status = main()
+print(json.dumps(report, indent=2))
+sys.exit(status)
+PY
+  ;;
+worker-result)
+  [ "$#" -ge 4 ] && [ "$#" -le 5 ] || usage
+  address=$1 station=$2 issue=$3 lock_ref=$4
+  case $address in t[0-9a-z]*) case $address in *[!0-9a-z]*) usage ;; esac ;; *) usage ;; esac
+  case $station in implement | review | refine) ;; *) usage ;; esac
+  [ -n "$issue" ] && [ -n "$lock_ref" ] || usage
+  previous=$(printf '%s\n' "${5-null}" | jq -sc '
+    if length == 1 and (.[0] | . == null or (type == "object" and
+      (.hash | type == "string") and (.since | type == "number" and . >= 0 and floor == .)))
+    then .[0] else error("invalid previous observation") end
+  ') || exit 2
+  waited=$(hc wait --json --timeout 15 "$address") || exit "$?"
+  reason=$(printf '%s\n' "$waited" | jq -ser --arg address "$address" '
+    if length == 1 and (.[0] | .terminal == $address and (.reason | type) == "string"
+      and (.ended | type) == "boolean" and (.turn | type) == "number"
+      and (.reason != "exit" or .ended))
+    then .[0].reason else error("invalid hc wait response") end') || exit 1
+  status=$(printf '%s\n' "$waited" | jq -r .status) || exit 1
+  case $reason:$status in
+    message:*) observation=$previous report_worker working; exit ;;
+    exit:*) ;;
+    *:blocked) report_worker indeterminate waiting-for-input; exit ;;
+    *:error) report_worker indeterminate worker-error; exit ;;
+    status:done) ;;
+    status:idle)
+      if ! printf '%s\n' "$waited" | jq -e '.turn > 0' >/dev/null; then
+        observe_working_worker; exit
+      fi ;;
+    timeout:* | not_started:* | status:working) observe_working_worker; exit ;;
+    *) echo "unsupported hc wait response: $reason/$status" >&2; exit 1 ;;
+  esac
+  screen=$(read_worker_screen 2000) || exit "$?"
+  # The shortcuts footer identifies a dividerless Codex composer.
+  transcript=$(printf '%s\n' "$screen" | jq -r '
+    .text | split("\n")
+    | if (map(select(test("[^ \t\r]"))) | last // "" | test("^ *(← for agents · )?\\? for shortcuts([[:space:]]|$)"))
+      then (map(test("^ *›( |$)")) | rindex(true)) as $composer
+        | if $composer == null then . else .[:$composer] end
+      else . end
+    | join("\n")') || exit 1
+  if raw=$(printf '%s\n' "$transcript" | rendered_unit_result); then
+    # Actual JSON newlines in strings are escaped. A physical line break inside a quoted
+    # token is terminal wrapping, with the continuation indented by the renderer.
+    parsed=$(printf '%s\n' "$raw" | jq -Rsc '
+      . as $raw | try fromjson catch (
+        $raw | gsub("(?s)(?<token>\"(?:[^\"\\\\]|\\\\.)*\")"; .token | gsub("\n[ \t]*"; ""))
+        | fromjson
+      )
+    ' 2>/dev/null) ||
+      { report_worker indeterminate malformed-result; exit; }
+    problem=$(printf '%s\n' "$parsed" | unit_result_problem) || exit 1
+    if [ -n "$problem" ]; then
+      report_worker indeterminate "$problem"
+    else
+      result=$parsed report_worker result
+    fi
+  else
+    case $? in
+      3) problem=missing-result ;;
+      4) problem=malformed-result ;;
+      *) exit 1 ;;
+    esac
+    # A short history can still contain the whole result.
+    if ! printf '%s\n' "$screen" | jq -e .complete >/dev/null; then
+      problem=incomplete-read
+    fi
+    report_worker indeterminate "$problem"
+  fi
+  ;;
+
+skill)
+  case ${1-} in
+  resolveConflictsWith) default=resolving-merge-conflicts ;;
+  diagnoseWith) default=diagnosing-bugs ;;
+  grillWith) default=grilling ;;
+  *) usage ;;
+  esac
+  config
+  # Asked by presence: an explicit null switches the call off, an absent key does not.
+  [ "$resolved" != '{}' ] || { echo "$default"; exit 0; }
+  printf '%s' "$resolved" | jq -r --arg k "$1" --arg d "$default" '
+    (if $k == "grillWith" then . else .work end)
+    | if type == "object" and has($k) then .[$k] | select(. != null and . != false) else $d end'
+  ;;
+
+feedback)
+  config
+  [ "$resolved" != '{}' ] || { echo pr; exit 0; }
+  printf '%s' "$resolved" | jq -r '
+    (if (.work | type) == "object" then .work else {} end)
+    | .feedback // (if (.branch // "worktree") == "worktree" then "pr" else "issue" end)'
+  ;;
+
+worktree-remove)
+  [ "$#" -eq 5 ] || usage
+  loop=$1 ref=$2 run=$3 expected=$4 remote_ref=$5
+  case $loop in implement | review) ;; *) usage ;; esac
+  case $ref in '' | . | .. | *[!A-Za-z0-9._-]*) usage ;; esac
+  case $remote_ref in refs/*) git check-ref-format "$remote_ref" || usage ;; *) usage ;; esac
+
+  common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+  tree="$common/tituskirch-skills/work/$loop-$ref"
+  keep() { printf 'kept %s (%s)\n' "$tree" "$1"; exit 1; }
+  # A sentinel distinguishes a failed Git read from a path absent from the registry.
+  registered=$({ git worktree list --porcelain -z && printf read-ok; } |
+    jq -Rrs --arg entry "worktree $tree" 'split("\u0000") | select(last == "read-ok") | index($entry) != null')
+  case $registered in true) ;; false) keep 'not a registered worktree' ;; *) keep 'cannot read the worktree registry' ;; esac
+  [ -d "$tree" ] && [ ! -L "$tree" ] || keep 'worktree directory missing or replaced'
+  actual_common=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir) || keep 'cannot open worktree'
+  [ "$actual_common" = "$common" ] || keep 'worktree directory belongs to another clone'
+  script_dir=$(cd "$(dirname "$0")" && pwd) || keep 'cannot locate worklock.sh'
+  if [ "$loop" = implement ]; then
+    (cd "$tree" && sh "$script_dir/worklock.sh" heartbeat tree "$run" "$ref") >&2 || keep 'tree lock not owned'
+  fi
+  sh "$script_dir/worklock.sh" heartbeat "$loop:$ref" "$run" "$ref" >&2 || keep 'issue lock not owned'
+
+  entries=$(git -C "$tree" ls-files -v) || keep 'cannot read the index'
+  if printf '%s\n' "$entries" | grep -q '^[Sa-z] '; then keep 'index flags may hide changes'; fi
+  changes=$(git -C "$tree" status --porcelain --untracked-files=all --ignore-submodules=none) || keep 'cannot read worktree status'
+  [ -z "$changes" ] || keep 'worktree has uncommitted changes'
+  # FETCH_HEAD belongs to this worktree. Avoid updating any shared remote-tracking ref.
+  git -C "$tree" fetch --no-tags --no-recurse-submodules --refmap= origin "$remote_ref" >&2 || keep "cannot fetch origin $remote_ref"
+  tip=$(git -C "$tree" rev-parse --verify 'FETCH_HEAD^{commit}') || keep "cannot read fetched origin $remote_ref"
+  head=$(git -C "$tree" rev-parse --verify HEAD) || keep 'cannot read HEAD'
+  [ "$head" = "$expected" ] || keep 'HEAD changed since eligibility was checked'
+  git -C "$tree" merge-base --is-ancestor "$head" "$tip" || keep "HEAD not confirmed on origin $remote_ref"
+  git worktree remove "$tree" >&2 || keep 'git worktree remove refused'
+  printf 'removed %s\n' "$tree"
+  ;;
+
+approved)
+  # A read piped into jq has to fail with the read, which takes pipefail. Nothing else here does.
+  [ -n "${BASH_VERSION-}" ] || exec bash "$0" approved "$@"
+  tracker=${1-} n=${2-} iid=${2-} label=
+  [ -n "$n" ] || usage
+  config
+  set -eo pipefail
+  ready=$(label approved 'ai: approved')
+  changes=$(label changesRequested 'ai: changes requested')
+  case ${3-} in
+  approved) claim=1 label=$ready ;;
+  changesRequested) claim=1 label=$changes ;;
+  rerun) claim= ;;
+  review)
+    claim=
+    # Without an approval gate there is no approval to find.
+    [ -n "$ready" ] || changes=
+    ;;
+  *) usage ;;
+  esac
+  case $tracker in
+  github)
+# approved-revision:begin
+# $n is the issue number, $ready the approved label, $changes the changes-requested one; either
+# is empty where it is off. $claim is set where the issue is claimed from $label, which then has
+# to stand. Prints one JSON verdict.
+approved_revision() {
+  # 1. The approval: who added $ready last, and when, also though a claim took it off since.
+  #    $changes opens an issue for work and approves no text. Only where $ready was never added
+  #    is the first $changes the approval, and with $ready off the last one. The label events
+  #    are merged over ALL pages first — with --paginate a filter runs once per page, so a
+  #    `last` inside it is the last of each page, not of the issue. `opened` is who set the
+  #    $changes a re-work is claimed from: no approval of the text, but of the work going on.
+  approval=$(gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
+    --jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
+          | {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
+    jq -sc --arg from "$label" --arg ready "$ready" --arg changes "$changes" --arg claim "$claim" '
+      def is($l): $l != "" and (.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i")); # GitHub ignores case
+      def added($l): map(select(is($l) and .event == "labeled"));
+      def who: {login, id, at};
+      sort_by(.at) | (map(select(is($from))) | last) as $open
+      | if $claim != "" and $open.event != "labeled" then empty
+        else (added($ready) | last) // (added($changes) | if $ready == "" then last else first end) // empty end
+      | who + if $claim != "" and $from == $changes then {opened: ($open | who)} else {} end') || return 1
+  [ -n "$approval" ] || { echo '{"approved":"none","why":"no standing label event for this label"}'; return 0; }
+
+  # 2. Every revision of the body, over all pages. 100 is the page size, not the limit.
+  history=$(gh api graphql --paginate -F o='{owner}' -F r='{repo}' -F n="$n" -f query='
+    query($o: String!, $r: String!, $n: Int!, $endCursor: String) {
+      repository(owner: $o, name: $r) { issue(number: $n) {
+        body lastEditedAt
+        userContentEdits(first: 100, after: $endCursor) {
+          totalCount pageInfo { hasNextPage endCursor }
+          nodes { editedAt deletedAt editor { login } diff }
+        }
+      } }
+    }' --jq '.data.repository.issue' |
+    jq -sc '{body: .[0].body, lastEditedAt: .[0].lastEditedAt, total: .[0].userContentEdits.totalCount,
+             edits: (map(.userContentEdits.nodes) | add | sort_by(.editedAt) | reverse)}') || return 1
+
+  # 3. The verdict. `diff` is documented as a summary of a change; it has been the whole text
+  #    of a revision wherever it was looked at. So it is taken for the text only where that
+  #    can be shown — the newest revision IS the body — and never where a revision is
+  #    missing, deleted or empty. What cannot be shown is "unreadable", which is a stop.
+  printf '%s' "$history" | jq -c --argjson approval "$approval" '
+    . as $i
+    | ($i.edits | map(select(.editedAt > $approval.at))) as $later
+    | if $i.lastEditedAt == null or ($later | length) == 0 then
+        {approved: "current", text: $i.body, approval: $approval, later: []}
+      elif ($i.edits | length) != $i.total then
+        {approved: "unreadable", why: "the edit history is incomplete: \($i.edits | length) of \($i.total) revisions", approval: $approval}
+      elif $i.edits[0].deletedAt != null or $i.edits[0].diff != $i.body then
+        {approved: "unreadable", why: "the edit history does not hold the revisions in full", approval: $approval}
+      else
+        ($i.edits | map(select(.editedAt <= $approval.at)) | first) as $was
+        | if $was == null then
+            {approved: "unreadable", why: "no revision from before the approval is on record", approval: $approval}
+          elif $was.deletedAt != null or ($was.diff // "") == "" then
+            {approved: "unreadable", why: "the approved revision was deleted or is empty", approval: $approval}
+          else
+            {approved: "revision", text: $was.diff, approval: $approval,
+             later: ($later | reverse | map({at: .editedAt, editor: (.editor.login // null), deleted: (.deletedAt != null), text: .diff}))}
+          end
+      end'
+}
+approved_revision
+# approved-revision:end
+    ;;
+  gitlab)
+# approved-label:begin
+# $iid is the issue; $ready, $changes, $claim and $label are approved-revision's, and so is the
+# rule. Prints the approval, then every change of the description since.
+#
+# Label events are not notes. They have an endpoint of their own, which says who added or
+# removed which label and when.
+approval=$(gitlab_rows "projects/:id/issues/$iid/resource_label_events?per_page=100" |
+  jq -c --arg from "$label" --arg ready "$ready" --arg changes "$changes" --arg claim "$claim" '
+    def of($l): map(select($l != "" and .label.name == $l));
+    def added($l): of($l) | map(select(.action == "add"));
+    def who: {login: .user.username, id: .user.id, at: .created_at};
+    sort_by(.created_at) | (of($from) | last) as $open
+    | if $claim != "" and $open.action != "add" then null
+      else (added($ready) | last) // (added($changes) | if $ready == "" then last else first end) end
+    | if . == null then {approved: "none"}
+      else {approved: "label"} + who + if $claim != "" and $from == $changes then {opened: ($open | who)} else {} end end')
+printf '%s\n' "$approval"
+
+# Who changed the description after that, and when — these ARE system notes. A checklist toggle
+# is such a change, under a note of its own (`edit_kind` in triage-inbox's GitLab recipe).
+at=$(printf '%s' "$approval" | jq -r '.at // empty')
+[ -z "$at" ] || gitlab_rows "projects/:id/issues/$iid/notes?sort=asc&per_page=100" |
+  jq -c --arg at "$at" '
+    def edited: .body // "" | gsub("<[^>]*>"; "") | sub("^\\s+"; "")
+      | test("^changed the description") or test("^marked the (checklist item|task table item|task) ");
+    map(select(.system and edited and .created_at > $at)
+    | {login: .author.username, id: .author.id, at: .created_at})'
+# approved-label:end
+    ;;
+  *) usage ;;
+  esac
+  ;;
+
+select)
+  if [ "${1-}" = review ]; then
+    case ${2-} in github | gitlab) ;; *) usage ;; esac
+    config
+    review_label
+    # partition reads these: in flight, parked, held, and nothing to withhold.
+    ready=$review triage= refining= awaiting= theirs=
+    working=$(label reviewing 'ai: reviewing') && blocked=$(label blocked 'ai: blocked') &&
+      escalated=$(label escalated 'ai: escalated') && hold=$(optional_label "$2" hold) || exit 1
+    if [ "$2" = github ]; then
+      issues=$(github_issue_pages "$review") || exit 1
+    else
+      issues= page=1
+      while
+        rows=$(glab issue list "--label=$review" --per-page 100 --page "$page" --output json) || exit 1
+        issues="$issues $rows"
+        count=$(printf '%s' "$rows" | jq -s 'if length == 1 then .[0] | length else error("no issue list") end') || exit 1
+        [ "$count" = 100 ]
+      do page=$((page + 1)); done
+    fi
+    split=$(printf '%s' "$issues" | partition "$2") || exit 1
+    printf '%s' "$split" | jq -c 'del(.withheld) + {truncated: false}'
+    exit
+  fi
+  [ $# -eq 0 ] || usage
+  inputs github
+  issues=$(github_issue_pages "$ready") || exit 1
+  if [ -n "$ready" ] && [ -n "$chreq" ]; then
+    changes=$(github_issue_pages "$chreq") || exit 1
+    issues="$issues
+$changes"
+  fi
+  split=$(printf '%s' "$issues" | partition github) || exit 1
+  printf '%s' "$split" | jq -c '{truncated: false} + .'
+  ;;
+
+partition)
+  inputs gitlab
+  partition gitlab
+  ;;
+
+worker)
+  config
+  entry=$(printf '%s' "$resolved" | jq -c '.agents["implement-issue"] // null') || exit 1
+  [ "$entry" != null ] || { echo '{"start":"today"}'; exit 0; }
+  # Counted on every line, fenced or not: a fenced example may select hard, never hide an entry.
+  asked=$(tr -d '\r' | awk '
+    /^- \*\*agent-decided: Implement: hard\.\*\*/ { n++ }
+    END { print n + 0 }') || exit 1
+  printf '%s' "$entry" | jq -c --argjson n "$asked" '
+    if $n > 1 then {hold: "the approved brief carries \($n) Implement: hard entries"}
+    elif $n == 0 then {start: "run", worker: .run}
+    elif .hard then {start: "hard", worker: .hard}
+    else {hold: "the approved brief carries Implement: hard and agents.implement-issue names no hard worker"}
+    end'
+  ;;
+
+issue-range)
+  [ $# -ge 3 ] || usage
+  name=$1 tracker=$2 n=$3 since=${4-} dir=${5-}
+# issue-range:begin
+# Run as ONE command. $name is the shared branch; $tracker the resolved tracker; $n the issue
+# as its commits reference it: the number (github, gitlab), the key (linear), the issue file's
+# repo-relative path (local); $dir the store's repo-relative directory under tracker: local,
+# empty otherwise; $since the head the previous verdict named, empty for the issue's whole
+# range. Prints the range oldest first: its last line is the issue head, nothing is no range.
+reference
+tip=$(git rev-parse -q --verify "refs/remotes/origin/$name") || { echo "stop: no origin/$name" >&2; exit 1; }
+commits=$(git rev-list --reverse -F --grep="${alt:-$line}" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
+for c in $commits; do
+  bound "$c"
+  case $? in 0) ;; 1) continue ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac  # 1: not in the footer
+  if [ "$tracker" = local ]; then                  # touches nothing outside the store: a transition
+    git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
+    case $? in 0) continue ;; 1) ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac
+  fi
+  echo "$c"
+done
+# issue-range:end
+  ;;
+
+keep-work)
+  [ $# -ge 4 ] || usage
+  name=$1 ref=$2 tracker=$3 n=$4 dir=${5-}
+# keep-work:begin
+# Run as ONE command. $name is the shared branch, $ref this issue's path-safe ref (as the issue
+# lock spells it), $tracker, $n and $dir as issue-range takes them — under tracker: local with
+# the store lock already held.
+# Every `stop:` exits 1 before the branch has moved.
+kept="ai/kept/$ref"
+reference
+# Only commits reach the kept ref: an edit outside one would stay behind in this tree.
+loose=$(git status --porcelain --untracked-files=all) || { echo "stop: cannot read the tree"; exit 1; }
+[ -z "$loose" ] || { echo "stop: uncommitted changes in the tree:"; printf '%s\n' "$loose"; exit 1; }
+base=$(git merge-base HEAD "origin/$name") || { echo "stop: no fork point with origin/$name"; exit 1; }
+range=$(git rev-list --reverse "$base..HEAD") || { echo "stop: cannot list $base..HEAD"; exit 1; }
+merges=$(git rev-list --min-parents=2 "$base..HEAD") || { echo "stop: cannot list $base..HEAD"; exit 1; }
+[ -z "$merges" ] || { echo "stop: a merge commit in the range:" $merges; exit 1; }
+store=
+for c in $range; do                                  # store, work, mixed or foreign, oldest first
+  if [ "$tracker" = local ]; then
+    # git's own literal pathspec match, never a parse of its display: a name git quotes
+    # (`tâches/…`, a quote in it) has no prefix left to compare. 0 untouched · 1 touched.
+    git diff-tree --quiet --no-commit-id -r "$c" -- ":(top,literal)$dir/" >/dev/null
+    case $? in 0) in= ;; 1) in=1 ;; *) echo "stop: cannot read $c"; exit 1 ;; esac
+    git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
+    case $? in 0) out= ;; 1) out=1 ;; *) echo "stop: cannot read $c"; exit 1 ;; esac
+    [ -z "$in" ] || [ -z "$out" ] || { echo "stop: $c touches the store and other paths"; exit 1; }
+    [ -z "$in" ] || { store="$store $c"; continue; }
+  fi
+  bound "$c"
+  case $? in 0) ;; 1) echo "stop: $c is not this issue's"; exit 1 ;; *) echo "stop: cannot read $c"; exit 1 ;; esac
+done
+if git rev-parse -q --verify "refs/heads/$kept" >/dev/null; then   # kept by an earlier stop
+  extra=$(git cherry HEAD "$kept") || { echo "stop: cannot compare $kept with HEAD"; exit 1; }
+  if printf '%s\n' "$extra" | grep -q '^+'; then echo "stop: $kept holds commits HEAD lacks"; exit 1; fi
+  git branch -f "$kept" HEAD || { echo "stop: cannot move $kept"; exit 1; }
+else
+  git branch "$kept" HEAD || { echo "stop: cannot create $kept"; exit 1; }
+fi
+[ "$(git rev-parse -q --verify "refs/heads/$kept")" = "$(git rev-parse HEAD)" ] \
+  || { echo "stop: $kept does not hold HEAD"; exit 1; }
+# The local branch alone, back to the fork point. Not `reset --keep`, which writes over an ignored
+# file the base tracks.
+on=$(git symbolic-ref -q --short HEAD)
+git checkout -q --no-overwrite-ignore ${on:+-B "$on"} "$base" || { echo "stop: the reset was refused"; exit 1; }
+for c in $store; do                                  # the tracker's state back on <name>, in order
+  git cherry-pick "$c" >/dev/null 2>&1 || {
+    git cherry-pick --abort 2>/dev/null; git reset -q --keep "$kept"
+    echo "stop: replaying $c failed; $name is back at $kept"; exit 1
+  }
+done
+echo "kept $kept at $(git rev-parse "$kept"); $name at $(git rev-parse HEAD)"
+# keep-work:end
+  ;;
+
+rounds)
+  [ -n "${2-}" ] || usage
+  case $1 in github | gitlab) ;; *) usage ;; esac
+  config
+  review_label
+  # Captured first: a failed request prints its error body on stdout, which must not count as 0.
+  if [ "$1" = github ]; then
+    events=$(gh api "repos/{owner}/{repo}/issues/$2/timeline" --paginate) || exit 1
+  else
+    events=$(gitlab_rows "projects/:id/issues/$2/resource_label_events?per_page=100") || exit 1
+  fi
+  count=$(printf '%s' "$events" | jq -s --arg l "$review" --arg on "$1" '
+    if length == 0 or any(type != "array") then error("no event list") else add end
+    | map(select(if $on == "github"
+        then .event == "labeled" and (.label.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i"))
+        else .action == "add" and .label.name == $l end)) | length') || exit 1
+  printf '%s\n' "$count"
+  ;;
+
+notes)
+  [ $# -eq 1 ] && [ -n "$1" ] || usage
+  gitlab_rows "projects/:id/issues/$1/notes?per_page=100" || { echo "work-loop: the notes could not be read to the last page" >&2; exit 1; }
+  ;;
+
+open-issues)
+  [ $# -eq 0 ] || usage
+  gitlab_rows "projects/:id/issues?state=opened&per_page=100" || { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
+  ;;
+
+limits)
+  config
+  limits=$(printf '%s' "$resolved" | jq -r '
+    (if (.work | type) == "object" then .work.review else null end // {})
+    | (.maxRounds // 3) as $max | (.hardCap // ([5, $max] | max)) as $cap
+    | if $cap < $max then "rejected: work.review.hardCap \($cap) is below work.review.maxRounds \($max)"
+      else "\($max) \($cap)" end') || exit 1
+  case $limits in rejected*) printf '%s\n' "$limits" >&2; exit 3 ;; esac
+  printf '%s\n' "$limits"
+  ;;
+
+tier)
+  base_rev=${1-} head=${2-}
+  [ -n "$base_rev" ] && [ -n "$head" ] || usage
+  config
+  # Every failure falls through to nothing: a gate that could not be sized is the full gate.
+  printf '%s' "$resolved" | jq -e '(if (.work | type) == "object" then .work.branch else null end // "worktree") == "worktree"
+    and ((.verifyTiers // []) | length > 0)' >/dev/null 2>&1 || exit 0
+  base=$(git merge-base "$base_rev" "$head") || exit 0
+  tmp=$(mktemp -d) || exit 0
+  trap 'rm -rf "$tmp"' EXIT
+  # Every changed path in the whole repository, gitlinks included, whatever this checkout's
+  # submodule ignore settings, diff.relative or current directory say.
+  changed() { git diff --no-renames --ignore-submodules=none --no-relative --name-only -z "$base" "$head" -- "$@"; }
+  changed >"$tmp/all" || exit 0
+  [ -s "$tmp/all" ] || exit 0
+  changed ':(top,literal).tituskirch-skills.json' >"$tmp/cfg" || exit 0
+  [ ! -s "$tmp/cfg" ] || exit 0
+  sort -zu "$tmp/all" >"$tmp/want" || exit 0
+  n=$(printf '%s' "$resolved" | jq -e '.verifyTiers | length') || exit 0
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    tier=$(printf '%s' "$resolved" | jq -ce --argjson i "$i" '.verifyTiers[$i]') || exit 0
+    # git matches the patterns itself, in ONE call: each pattern its own :(glob) pathspec argument.
+    specs=$(printf '%s' "$tier" | jq -er '[.paths[] | ":(top,glob)" + .] | @sh') || exit 0
+    eval "set -- $specs"
+    [ "$#" -gt 0 ] || exit 0
+    changed "$@" >"$tmp/hit" || exit 0
+    sort -zu "$tmp/hit" >"$tmp/got" || exit 0
+    # Covered means the same set of distinct paths, compared byte for byte — never a count.
+    if cmp -s "$tmp/want" "$tmp/got"; then
+      printf '%s\n' "$tier"
+      exit 0
+    fi
+    i=$((i + 1))
+  done
+  ;;
+
+ready)
+  pr=${1-} pr_repo=${2-} reviewed=${3-}
+  [ -n "$pr" ] && [ -n "$pr_repo" ] && [ -n "$reviewed" ] || usage
+  config
+  forge=$(forge) || exit 1
+  # The flip says "this is finished" about the reviewed head and no other.
+  if [ "$forge" = gitlab ]; then
+    merge_request
+    now=$(printf '%s' "$mr" | jq -r '"\(.state) \(.sha // "")"') || now=
+  else
+    now=$(gh pr view "$pr" --repo "$pr_repo" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"') || now=
+  fi
+  # A merge has no draft left to mark, and whether it settles the issue is the caller's to judge.
+  # A failed read is no state, and no head below.
+  case ${now%% *} in OPEN | opened | MERGED | merged | '') ;; CLOSED | closed) echo closed; exit 1 ;; *) echo unreadable; exit 1 ;; esac
+  now=${now#* }
+  [ "$now" = "$reviewed" ] || { echo "moved${now:+ $now}"; exit 1; }
+  if [ "$forge" = gitlab ]; then
+    draft=$(printf '%s' "$mr" | jq -r .draft) || draft=
+    flip() { glab mr update "$pr" --repo "https://$pr_repo" --ready --yes; }
+  else
+    draft=$(gh pr view "$pr" --repo "$pr_repo" --json isDraft --jq .isDraft) || draft=
+    flip() { gh pr ready "$pr" --repo "$pr_repo"; }
+  fi
+  case $draft in
+  true) flip >&2 || { echo unreadable; exit 1; } ;;
+  false) ;;
+  *) echo unreadable; exit 1 ;; # never "already ready"
+  esac
+  echo ready
+  ;;
+
+ci)
+  pr=${1-} pr_repo=${2-}
+  [ -n "$pr" ] && [ -n "$pr_repo" ] || usage
+  shift 2
+  expected=$(printf '%s\n' "$@")
+  config
+  timeout=$(printf '%s' "$resolved" | jq '(if (.work | type) == "object" then .work.review.timeout else null end) // 600') || exit 1
+  # The deadline counts from the latest of the un-draft, the head's own commit and its newest
+  # pull-request run or check without one, where one was read: a round that flips nothing starts
+  # with its push, which can come long after the commit. It bounds the wait and never decides
+  # which rows count.
+  pushed=
+  answer() {
+    since=$(printf '%s\n' "$ready" "$head" "$pushed" | grep '^[0-9]' | sort | tail -n 1)
+    jq -nc --arg ci "${ci:-unreadable}" --arg since "$since" --arg ready "$ready" --argjson timeout "$timeout" '{ci: $ci,
+      left: (if $since == "" then null else [($since | fromdateiso8601) + $timeout - now | floor, 0] | max end), ready: $ready}'
+  }
+  forge=$(forge) || exit 1
+  if [ "$forge" = gitlab ]; then
+    merge_request
+    # GitLab's times have milliseconds and an offset; `fromdateiso8601` takes neither.
+    utc='def utc: capture("^(?<t>.{19})(\\.[0-9]+)?(?<z>Z|[+-][0-9:]+)$") | (.z | gsub("[^0-9]"; "")) as $z
+      | (.t + "Z" | fromdateiso8601) - (if .z == "Z" then 0 else ($z[0:2] | tonumber) * 3600 + ($z[2:4] | tonumber) * 60 end
+          * (if .z[0:1] == "-" then -1 else 1 end)) | todateiso8601;'
+    sha=$(printf '%s' "$mr" | jq -r '.sha // empty') || sha=
+    ready=$(gitlab_rows "$api/merge_requests/$pr/notes?per_page=100" "$host") &&
+      ready=$(printf '%s' "$ready" | jq -r "$utc"'[.[] | select(.system and (.body | gsub("<[^>]*>"; "")
+        | test("^\\s*marked this merge request as \\**ready"))) | .created_at | utc] | max // empty') || ready=unreadable
+    head=
+    [ -z "$sha" ] || head=$(glab api "$api/repository/commits/$sha" --hostname "$host") &&
+      head=$(printf '%s' "$head" | jq -r "$utc"'.committed_date | utc') || head=
+    # The pipeline GitLab shows for the merge request, which is a branch's or a schedule's where the
+    # merge request has none, and only where it ran on the head itself. A merged result's ran on a
+    # commit of its own, which does not say which head it merged.
+    ci=
+    [ -z "$sha" ] || [ "$ready" = unreadable ] || ci=$(printf '%s' "$mr" | jq -r --arg expected "$expected" '
+      (if $expected == "" then "none" else "missing" end) as $silent
+      | .sha as $head | if has("head_pipeline") then .head_pipeline else {source: "merge_request_event", sha: $head} end
+      | if .source != "merge_request_event" then $silent
+        elif .sha != $head then if (.ref // "" | test("^refs/merge-requests/.*/(merge|train)$")) then "unreadable" else $silent end
+        elif .status == "success" then "green"
+        elif .status == "failed" then "red"
+        elif .status == "skipped" then $silent
+        elif (.status // "" | test("^(created|waiting_for_resource|preparing|pending|running|scheduled|manual|canceling|canceled)$")) then "pending"
+        else "unreadable" end') || ci=
+    # Marking ready normally starts no new pipeline, so the draft's counts, and the caller is told its age.
+    created=$(printf '%s' "$mr" | jq -r "$utc"'.head_pipeline | select(.source == "merge_request_event") | .created_at | utc') || ci=
+    [ "$(printf '%s' "$mr" | jq -r '.head_pipeline.sha')" != "$sha" ] || pushed=$created
+    row=$(answer) || exit 1
+    printf '%s' "$row" | jq -c --arg created "$created" '. + {created: $created}'
+    exit
+  fi
+  host=${pr_repo%%/*} repo=${pr_repo#*/}
+  # The newest un-draft, one candidate per page. Empty: the PR never was a draft.
+  ready=$(gh api "repos/$repo/issues/$pr/timeline" --hostname "$host" --paginate \
+    --jq '[.[] | select(.event == "ready_for_review") | .created_at] | max // empty') || ready=unreadable
+  [ "$ready" = unreadable ] || ready=$(printf '%s\n' "$ready" | grep '^[0-9]' | sort | tail -n 1)
+  head=$(gh pr view "$pr" --repo "$pr_repo" --json headRefOid --jq .headRefOid) &&
+    head=$(gh api "repos/$repo/commits/$head" --hostname "$host" --jq '.commit.committer.date // empty') || head=
+  # The status is routine: 8 while runs are pending, 1 on a failure or without any check, which
+  # gh says on stderr only. Anything else that is no list is a failed read.
+  log=$(mktemp) || exit 1
+  checks=$(gh pr checks "$pr" --repo "$pr_repo" --json workflow,event,bucket,link,startedAt 2>"$log") || :
+  [ -n "$checks" ] || ! grep -q '^no checks reported' "$log" || checks='[]'
+  rm -f "$log"
+  # The rows that concern this pull request, each with its run id. A run for another event on the
+  # same commit — a push run, a schedule — is another context and says nothing about it. A row
+  # with no event is a status or an app check, which has no run. What is no list leaves `rows` empty.
+  rows=$(printf '%s' "$checks" | jq -c 'arrays | map(
+    select((.event // "") == "" or ((.event // "") | startswith("pull_request")) or .event == "merge_group")
+    | .id = if (.workflow // "") == "" then null else ((.link // "" | capture("/actions/runs/(?<id>[0-9]+)").id) // null) end)' 2>/dev/null) || rows=
+  [ "$ready" != unreadable ] || rows=
+  # Red is red, whenever it ran and whatever its run would say.
+  ci=$(printf '%s' "$rows" | jq -r 'if any(.[]; .bucket == "fail") then "red" else empty end') || exit 1
+  if [ -z "$ci" ] && [ -n "$rows" ]; then
+    # {run id: {created_at, status, conclusion}}, a run that cannot be read left out. A job can
+    # start long after its run, and a re-run keeps the draft state its run was created with, so
+    # only the run's creation says which side of the un-draft a row is on. A job behind `needs`
+    # has no row before its turn, so only the run says that nothing more comes.
+    runs='{}'
+    for id in $(printf '%s' "$rows" | jq -r '[.[].id | values] | unique[]'); do
+      run=$(gh api "repos/$repo/actions/runs/$id" --hostname "$host" --jq '{created_at, status, conclusion}') &&
+        run=$(printf '%s' "$runs" | jq -c --arg id "$id" --argjson run "$run" '.[$id] = $run') && runs=$run
+    done
+    # A check without a run counts by its own start, which is Go's zero time before it has one.
+    pushed=$(printf '%s' "$rows" | jq -r --argjson runs "$runs" '[$runs[].created_at, (.[] | select(.id == null).startedAt)
+      | strings | select(. > "0002")] | max // empty') || exit 1
+    ci=$(
+# review-ci:begin
+printf '%s' "$rows" | jq -r --arg flip "$ready" --arg expected "$expected" --argjson runs "$runs" '
+  ($expected | split("\n") | map(select(length > 0))) as $want
+  # A workflow that skipped work may be gated on the draft state: whatever its run from before
+  # the un-draft passed, it may have passed over that. Any skip tells, since gh shows only the
+  # newest row of a name.
+  | map(select(.bucket == "skipping")) as $skips
+  | map(.run = if .id == null then {} else $runs[.id] end) as $rows   # null: not readable
+  | ($rows | map(select(
+      # `skipping` is a job declining to answer, never an answer. Its run may still give one.
+      (.bucket != "skipping" or (.id != null and .run.status != "completed"))
+      and (.id == null or .run == null or $flip == ""
+        or .run.created_at >= $flip                                # this round’s own run
+        or (.bucket != "skipping" and .run.status != "completed")  # still at work on the draft
+        or (.workflow as $w | all($skips[]; .workflow != $w)))     # ran for real on the draft
+    ))) as $counted
+  # Expected and not reported yet. What a job reports itself has its workflow’s name and no run.
+  | if any($want[]; . as $w | all($counted[]; .workflow != $w or .id == null)) then "missing"
+    elif any($counted[]; .bucket == "pending" or .bucket == "cancel"
+      or (.id != null and .run != null and .run.conclusion != "success")) then "pending"
+    elif any($counted[]; .run == null) then "unreadable"
+    elif ($counted | length) == 0 then "none"
+    else "green" end'
+# review-ci:end
+    ) || exit 1
+  fi
+  answer
+  ;;
+
+hint-route)
+  kind=${1-}
+  case $kind in hardening | style) ;; *) usage ;; esac
+  resolver=$(dirname "$0")/resolve-config.sh
+  config
+# hint-route:begin
+# $resolver is the resolver, $resolved the resolved config, $kind is hardening or style.
+# Prints the route this run may write under for that kind: the effective value where the
+# committed config, resolved under the same profile, carries exactly the same one, else "list".
+# The profile comes from the same environment, and --repo keeps the clone's private layers.
+# A default profile HEAD does not define falls back to its base, so a HEAD that selects
+# another profile than the working config pins nothing.
+committed=$(mktemp) || exit 1
+held='{}'
+top=$(git rev-parse --show-toplevel)
+if git show "HEAD:.tituskirch-skills.json" >"$committed" 2>/dev/null &&
+  [ "$(sh "$resolver" --explain --repo "$top" "$committed" | jq -c .profile)" = \
+    "$(sh "$resolver" --explain | jq -c .profile)" ]; then
+  held=$(sh "$resolver" --repo "$top" "$committed") || held='{}'
+  [ -n "$held" ] || held='{}'
+fi
+rm -f "$committed"
+# `// "list"` would turn a configured false into "list"; has() keeps false as false.
+route_of='(.work.review.hints.followUp // {}) as $f | if ($f | has($k)) then $f[$k] else "list" end'
+effective=$(printf '%s' "$resolved" | jq -cS --arg k "$kind" "$route_of") || exit 1
+pinned=$(printf '%s' "$held" | jq -cS --arg k "$kind" "$route_of") || pinned='"list"'
+if [ "$effective" = "$pinned" ]; then
+  echo "$effective"
+else
+  echo "followUp.$kind: working tree $effective, committed $pinned — routed as list" >&2
+  echo '"list"'
+fi
+# hint-route:end
+  ;;
+
+hint-issue)
+  id=${1-} n=${2-} sha=${3-} title=${4-}
+  [ -n "$title" ] || usage
+  hint_input
+  config
+# hint-followup-issue:begin
+# Every OPEN issue whose body carries the id line, lowest number first, over every page, one JSON
+# object per line. The REST list pages through all of them (gh issue list stops at its --limit)
+# and carries pull requests too, which are dropped. The id is matched as a whole line of data,
+# never as search text.
+carrying() {
+  raw=$(gh api "repos/{owner}/{repo}/issues?state=open&per_page=100" --paginate \
+    --jq '.[] | select(.pull_request == null) | {number, body: (.body // "")}') || return 1
+  printf '%s\n' "$raw" | jq -s -c --arg want "Hint id: $id" '
+    map(select(.body | split("\n") | map(rtrimstr("\r")) | any(. == $want)))
+    | sort_by(.number) | .[] | {number}'
+}
+# More than one open issue carrying the id is left exactly as it is: no close, whoever wrote them.
+# The hint is at its destination all the same, so the line names every match for a human to
+# merge and the block exits 0: a duplicate never holds the source issue out of done.
+duplicate() {
+  echo "duplicate $(printf '%s\n' "$found" | jq -s -r 'map("#\(.number)") | join(" ")')"
+  exit 0
+}
+found=$(carrying) || exit 1
+case $(printf '%s\n' "$found" | jq -s length) in
+0) ;;
+1) echo "linked #$(printf '%s\n' "$found" | jq -r .number)"; exit 0 ;;
+*) duplicate ;;
+esac
+triage=$(optional_label github needsTriage) || exit 1
+url=$(gh issue create --title "$title" \
+  --body "$(printf '%s\n\nFrom #%s at %s\n\nHint id: %s\n' "$text" "$n" "$sha" "$id")" \
+  ${triage:+--label "$triage"}) || exit 1
+mine=${url##*/}
+# A concurrent review may have created the same id meanwhile. A second look that failed, or that
+# does not show this run's own issue, settles nothing; one that shows a second match is a duplicate.
+found=$(carrying) || exit 1
+# jq -e is no test here: jq 1.6 exits 0 on empty input, so the answer is compared as text.
+seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; (.number | tostring) == $mine)')
+[ "$seen" = true ] || { echo "inconclusive $id: #$mine is not in the second look" >&2; exit 1; }
+[ "$(printf '%s\n' "$found" | jq -s length)" = 1 ] || duplicate
+echo "created #$mine"
+# hint-followup-issue:end
+  ;;
+
+hint-collect)
+  c=${1-} id=${2-} n=${3-} sha=${4-}
+  hint_input
+  # One entry is one line.
+  [ "$(printf '%s\n' "$text" | wc -l)" -eq 1 ] || usage
+# hint-followup-collect:begin
+# The collection must be an open issue. Exit 3 is "the missing collection" in the review's
+# reference; a read that failed for another reason says nothing about it. What is no issue
+# number (`#95`, a URL) never gets into the path, where it would address something else.
+case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue number" >&2; exit 3 ;; esac
+log=$(mktemp) || exit 1
+state=$(gh api "repos/{owner}/{repo}/issues/$c" --jq 'if .pull_request then "a pull request" else .state end' 2>"$log") ||
+  state="unread $(cat "$log")"
+rm -f "$log"
+case $state in
+open) ;;
+unread*'(HTTP 404)'* | unread*'(HTTP 410)'*) echo "collection #$c unusable: not an issue" >&2; exit 3 ;;
+unread*) echo "collection #$c: $state" >&2; exit 1 ;;
+*) echo "collection #$c unusable: $state" >&2; exit 3 ;;
+esac
+# The entry exactly as Where hints go shows it.
+entry=$(printf -- '- [ ] `%s` — %s · from #%s at %s' "$id" "$text" "$n" "$sha")
+# Every ENTRY on the collection carrying this id, one JSON object per line: where it is and
+# whether it is ticked. An entry is a checkbox line, not the place holding it, so a description or
+# a comment with two such lines yields two entries. The description comes first, its entries as
+# "description line <k>", then each comment, oldest first, over every page. Each read's status is
+# checked before its output is used.
+holding() {
+  desc=$(gh api "repos/{owner}/{repo}/issues/$c" --jq '.body // ""') || return 1
+  raw=$(gh api "repos/{owner}/{repo}/issues/$c/comments?per_page=100" --paginate \
+    --jq '.[] | {id, created_at, body: (.body // "")}') || return 1
+  printf '%s\n' "$raw" | jq -s -c --arg id "$id" --arg desc "$desc" '
+    def entries: split("\n") | map(rtrimstr("\r")) | to_entries
+      | map(select(.value as $l | ["- [ ] `\($id)`", "- [x] `\($id)`", "- [X] `\($id)`"]
+                                  | any(. as $h | $l | startswith($h)))
+            | {line: (.key + 1), checked: (.value | startswith("- [ ]") | not)});
+    ($desc | entries | map({where: "description", line, checked}))
+    + (sort_by(.created_at, .id)
+       | map(.id as $cid | .body | entries | map({where: "comment", id: $cid, line, checked})) | add // [])
+    | .[]'
+}
+# Each entry's place and state: "description line <k>" or "comment <id>" (with "line <k>" where
+# that comment holds more than one), then checked or unchecked.
+places() {
+  printf '%s\n' "$found" | jq -s -r '. as $all | map(. as $e
+    | (if .where == "description" then "description line \(.line)"
+       else "comment \(.id)" + (if ([$all[] | select(.where == "comment" and .id == $e.id)] | length) > 1
+                                 then " line \(.line)" else "" end) end)
+      + (if .checked then " checked" else " unchecked" end)) | join(", ")'
+}
+# More than one entry carrying the id is left exactly as it is: no comment is deleted and the
+# description is never rewritten, whoever wrote them. The hint is in the collection all the same,
+# so the line names every entry, with its state, for a human to merge, and the block exits 0.
+duplicate() {
+  echo "duplicate #$c: $(places)"
+  exit 0
+}
+found=$(holding) || exit 1
+case $(printf '%s\n' "$found" | jq -s length) in
+0) ;;
+# "checked" is a hint that came back after a human marked it done, which the verdict reports.
+1) echo "linked #$c $(printf '%s\n' "$found" | jq -r 'if .checked then "checked" else "unchecked" end')"; exit 0 ;;
+*) duplicate ;;
+esac
+url=$(gh issue comment "$c" --body "$entry") || exit 1
+mine=${url##*issuecomment-}
+# A concurrent review may have added the same id meanwhile. A second look that failed, or that
+# does not show this run's own comment, settles nothing; one that shows a second entry is a duplicate.
+found=$(holding) || exit 1
+seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; .where == "comment" and (.id | tostring) == $mine)')
+[ "$seen" = true ] || { echo "inconclusive $id: comment $mine on #$c is not in the second look" >&2; exit 1; }
+[ "$(printf '%s\n' "$found" | jq -s length)" = 1 ] || duplicate
+echo "added #$c"
+# hint-followup-collect:end
+  ;;
+
+label)
+  case ${1-} in github | gitlab | local) ;; *) usage ;; esac
+  case ${2-} in needsTriage | refining | awaitingApproval | reviewing | hold) ;; *) usage ;; esac
+  config
+  name=$(optional_label "$1" "$2") || exit 1
+  printf '%s\n' "${name:-false}"
+  ;;
+
+candidates)
+  case ${1-} in github | gitlab) ;; *) usage ;; esac
+  config
+  # Every state the config enables, the two refinement states with them.
+  lifecycle=$(printf '%s' "$resolved" | jq -c '
+    ((if (.work | type) == "object" then .work.labels else null end) // {}) as $l
+    | {approved: "ai: approved", implementing: "ai: implementing", awaitingReview: "ai: awaiting review",
+       reviewing: "ai: reviewing", changesRequested: "ai: changes requested", escalated: "ai: escalated",
+       accepted: "ai: accepted", blocked: "ai: blocked", refining: "ai: refining",
+       awaitingApproval: "ai: awaiting approval"}
+    | to_entries | map(if $l[.key] == null then .value else $l[.key] end | select(. != false and . != ""))') || exit 1
+  # A page that fails after the first has already printed the ones before it, so the status is
+  # checked before any row is used.
+  if [ "$1" = github ]; then
+    # The endpoint lists pull requests too; they carry a `pull_request` key.
+    issues=$(gh api 'repos/{owner}/{repo}/issues?state=open&per_page=100' --paginate \
+      --jq '.[] | select(.pull_request == null)
+            | {number, title, labels: [.labels[].name], createdAt: .created_at}') || issues=unread
+  else
+    issues=$(gitlab_rows 'projects/:id/issues?state=opened&per_page=100') &&
+      issues=$(printf '%s' "$issues" | jq -c '.[] | {number: .iid, title, labels, createdAt: .created_at}') || issues=unread
+  fi
+  [ "$issues" != unread ] || { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
+  printf '%s\n' "$issues" | jq -sc --arg tracker "$1" --argjson lifecycle "$lifecycle" '
+    def is($l): if $tracker == "github" then test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i") else . == $l end;
+    map(select(any(.labels[]; any(is($lifecycle[]); .)) | not))'
+  ;;
+
+grant)
+  case $#:${1-} in
+    0:) key=append ;;
+    1:replace) key=replaceBody ;;
+    *) usage ;;
+  esac
+  tmp=
+  refuse() {
+    [ -z "$tmp" ] || rm -f "$tmp"
+    echo "work-loop: no grant: $1" >&2
+    echo false
+    exit 0
+  }
+  unread() {
+    [ -z "$tmp" ] || rm -f "$tmp"
+    echo "work-loop: the grant could not be read: $1" >&2
+    exit 1
+  }
+  resolver=$(dirname "$0")/resolve-config.sh
+  # Include only the settings that select the active tracker's destination.
+  dest='(.work.tracker // .issue.tracker) as $t | {tracker: $t}
+    + if $t == "local" then {dir: (.work.local.dir // .issue.local.dir // ".agents/issues")}
+      elif $t == "linear" then {workspace: (.work.linear.workspace // .issue.linear.workspace),
+        team: (.work.linear.team // .issue.linear.team), repo: .work.labels.repo}
+      else {} end'
+  working=$(sh "$resolver") || exit $?
+  [ -n "$working" ] || refuse "the working tree has no config"
+  if printf '%s' "$working" | jq -e '.work == false' >/dev/null; then
+    refuse "the work skills are off"
+  fi
+  tracker=$(printf '%s' "$working" | jq -r '.work.tracker // .issue.tracker // empty') || unread "the tracker"
+  host=
+  case $key:$tracker in
+    append:local | append:linear | replaceBody:linear) ;;
+    replaceBody:github | replaceBody:gitlab)
+      origin=$(git remote get-url origin) || unread "the origin remote"
+      address=$(printf '%s' "$origin" | sed -E 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||; s|^[^@/]*@||')
+      case $origin in
+        http://* | https://*) host=${address%%/*}; project=${address#*/} ;;
+        ssh://* | git://*) host=${address%%/*}; host=${host%%:*}; project=${address#*/} ;;
+        *:*) host=${address%%:*}; project=${address#*:} ;;
+        *) refuse "origin does not name a forge project" ;;
+      esac
+      case $host:$project in ?*:?*/?*) ;; *) refuse "origin does not name a forge project" ;; esac
+      dest="$dest"' + {host: (.forgeHost // $host)}'
+      ;;
+    append:*) refuse "the tracker takes no append" ;;
+    *) refuse "the tracker takes no whole-body replacement" ;;
+  esac
+  want=$(printf '%s' "$working" | jq -c --arg host "$host" "$dest") || unread "the destination"
+  case $tracker in
+    linear) printf '%s' "$want" | jq -e '.workspace | strings | length > 0' >/dev/null ||
+      refuse "the config names no Linear workspace" ;;
+    github | gitlab) printf '%s' "$want" | jq -e --arg host "$host" '.host == $host' >/dev/null ||
+      refuse "the configured forge host differs from origin" ;;
+  esac
+  # The tree whose commit governs the destination: on local the main working tree, which
+  # holds the store (`git worktree list` prints it first, from inside any worktree).
+  case $(printf '%s' "$want" | jq -r .tracker) in
+    local)
+      gov=$(git worktree list --porcelain) || unread "no tree governs the write"
+      [ "$(printf '%s\n' "$gov" | sed -n 2p)" != bare ] || refuse "a bare repository has no main working tree to hold the store"
+      gov=$(printf '%s\n' "$gov" | sed -n '1s/^worktree //p')
+      ;;
+    *) gov=$(git rev-parse --show-toplevel) ;;
+  esac && [ -n "$gov" ] || unread "no tree governs the write"
+  # Every commit the grant has to stand at: the governing HEAD, which origin must hold; on
+  # local the fetched origin tip of pr.base, the branch the store is written on, whether or
+  # not anything tracks it; and the tip of the origin branch that HEAD's branch tracks, as
+  # last fetched. A local base or a tracked branch whose origin tip is not there grants nothing.
+  # A store commit is not a grant and does not void one: unpushed single-parent commits that
+  # touch the store alone (a claim, a sibling worker's hand-off) are stepped past, and the
+  # grant is read at the first commit below them. Git matches the store as a pathspec, so
+  # `./x/` is `x` and a name Git would quote is matched as it is stored.
+  head=$(git -C "$gov" rev-parse HEAD 2> /dev/null) || head=
+  store=$(printf '%s' "$want" | jq -r '.dir // empty')
+  store=${store#./}; store=${store%/}
+  pushed() {
+    on=$(git -C "$gov" for-each-ref --contains "$1" refs/remotes/origin) || unread "the branches of origin"
+    [ -n "$on" ]
+  }
+  while [ -n "$store" ] && [ -n "$head" ] && ! pushed "$head"; do
+    parent=$(git -C "$gov" log -1 --format=%P "$head") || unread "$head"
+    case $parent in '' | *' '*) break ;; esac
+    git -C "$gov" diff-tree --quiet --no-commit-id -r "$head" -- \
+      ":(top)" ":(top,exclude,literal)$store/" > /dev/null
+    case $? in 0) head=$parent ;; 1) break ;; *) unread "$head" ;; esac
+  done
+  [ -n "$head" ] || refuse "the tree that governs the write has no commit"
+  pushed "$head" || refuse "$head is on no branch of origin"
+  revs=$head
+  if [ "$(printf '%s' "$want" | jq -r .tracker)" = local ]; then
+    # pr.base falls back to origin's default branch, as the store's own assert reads it.
+    base=$(printf '%s' "$working" | jq -er '.pr.base // empty' 2> /dev/null) || base=
+    [ -n "$base" ] || base=$(git -C "$gov" symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null | sed 's|^origin/||')
+    [ -n "$base" ] || refuse "pr.base does not resolve"
+    tip=$(git -C "$gov" rev-parse -q --verify "refs/remotes/origin/$base^{commit}") ||
+      refuse "origin/$base is not there to read"
+    revs="$revs $tip"
+  fi
+  # What the branch is configured to track, whether or not that ref is still there; a detached
+  # HEAD tracks nothing. A branch of origin outside the fetch refspec has no ref here at all.
+  branch=$(git -C "$gov" symbolic-ref -q HEAD)
+  case $? in 0) ;; 1) branch= ;; *) unread "the branch of HEAD" ;; esac
+  if [ -n "$branch" ]; then
+    up=$(git -C "$gov" for-each-ref --format='%(upstream)' "$branch") || unread "the upstream of $branch"
+    tracks() {
+      value=$(git -C "$gov" config --get "branch.${branch#refs/heads/}.$1")
+      [ $? -le 1 ] || unread "the upstream of $branch"
+    }
+    tracks merge; merge=$value
+    tracks remote
+    [ -n "$up" ] || [ "$value" != origin ] || [ -z "$merge" ] || up="refs/remotes/origin/${merge#refs/heads/}"
+    case $up in refs/remotes/origin/*)
+      tip=$(git -C "$gov" rev-parse -q --verify "$up^{commit}") || refuse "$up, which $branch tracks, is not there to read"
+      revs="$revs $tip"
+      ;;
+    esac
+  fi
+  # A default profile a commit does not define falls back to its base, so each commit has to
+  # select the profile the working config selects, or its base grant answers for another one.
+  profile=$(sh "$resolver" --explain) || exit $?
+  profile=$(printf '%s' "$profile" | jq -c .profile) && [ -n "$profile" ] || unread "the selected profile"
+  tmp=$(mktemp) || unread "no temporary file"
+  for rev in $revs; do
+    blob=$(git -C "$gov" rev-parse -q --verify "$rev:.tituskirch-skills.json") || refuse "no config at $rev"
+    git -C "$gov" cat-file blob "$blob" > "$tmp" || unread "the config at $rev"
+    committed=$(sh "$resolver" --repo "$gov" "$tmp") && [ -n "$committed" ] ||
+      refuse "no config resolves at $rev"
+    [ "$(sh "$resolver" --explain --repo "$gov" "$tmp" | jq -c .profile)" = "$profile" ] ||
+      refuse "another profile is selected at $rev"
+    printf '%s' "$committed" | jq -e --arg key "$key" '.work.refine[$key] == true' > /dev/null 2>&1 ||
+      refuse "work.refine.$key is not true at $rev"
+    printf '%s' "$committed" | jq -e --arg host "$host" --argjson want "$want" "($dest) == \$want" > /dev/null 2>&1 ||
+      refuse "the config at $rev names another destination"
+  done
+  rm -f "$tmp"
+  echo true
+  ;;
+
+pending-write)
+  [ $# -eq 2 ] || usage
+  case $1 in github:?* | gitlab:?* | linear:?* | local:?*) ;; *) usage ;; esac
+  case $2 in '' | *[!0-9a-f]*) usage ;; esac
+  case ${#2} in 40 | 64) ;; *) usage ;; esac
+  pending_error() { printf 'work-loop: pending write: %s\n' "$1" >&2; exit 1; }
+  common=$(git rev-parse --path-format=absolute --git-common-dir) || pending_error 'cannot read the Git common directory'
+  issue=$(printf '%s' "$1" | git hash-object --stdin) || pending_error 'cannot hash the issue reference'
+  dir="$common/tituskirch-skills/work/refine-proposals/$issue/$2"
+  umask 077
+  mkdir -p "$dir" || pending_error 'cannot create the proposal directory'
+  scratch=$(mktemp -d "$dir/.pending.XXXXXXXX") || pending_error 'cannot stage the proposal'
+  trap 'rm -rf "$scratch"' EXIT
+  trap 'exit 1' HUP INT TERM
+  cat > "$scratch/append" && [ -s "$scratch/append" ] || pending_error 'empty or unreadable append bytes'
+  hash=$(git hash-object --no-filters "$scratch/append") || pending_error 'cannot hash the proposal'
+  mv "$scratch/append" "$scratch/$hash" && chmod 400 "$scratch/$hash" || pending_error 'cannot prepare the proposal file'
+  # A hard link publishes all bytes at once and cannot overwrite a prior proposal.
+  ln "$scratch/$hash" "$dir" 2>/dev/null || :
+  path="$dir/$hash"
+  [ -f "$path" ] && [ ! -L "$path" ] && [ "$(git hash-object --no-filters "$path")" = "$hash" ] ||
+    pending_error 'the published file is missing or failed hash verification'
+  jq -cn --arg path "$path" --arg hash "$hash" '{$path, $hash}'
+  ;;
+
+store-branch)
+  [ $# -eq 0 ] || usage
+  config
+  shared=$(printf '%s' "$resolved" | jq -r '
+    select((.work.tracker? // .issue.tracker?) == "local") | .work.branch? // empty') || exit 1
+  case $shared in branch:*) shared=${shared#branch:} ;; *) exit 0 ;; esac
+  # pr.base as the store's own assert reads it, which also answers for one that does not resolve.
+  base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2> /dev/null) || base=
+  [ -n "$base" ] || base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null | sed 's|^origin/||')
+  [ -n "$base" ] && [ "$base" != "$shared" ] || exit 0
+  echo "work-loop: the tracker is local and its issue files are kept on pr.base, but work.branch is branch:$shared and pr.base is $base: set work.branch to branch:$base or worktree, or pr.base to $shared" >&2
+  exit 1
+  ;;
+
+local-hold)
+  [ $# -eq 2 ] && [ -n "$1" ] && [ -n "$2" ] || usage
+  hold=$(local_hold_label "$1") || exit 1
+  [ -n "$hold" ] || exit 0
+  inspect_hold "$2"
+  case $? in
+    0) exit 0 ;;
+    3) printf 'work-loop: held: %s\n' "$2" >&2; exit 3 ;;
+    *) printf 'work-loop: unreadable opening labels: %s\n' "$2" >&2; exit 1 ;;
+  esac
+  ;;
+
+local-revision)
+  [ $# -eq 4 ] && [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] && [ -n "$4" ] || usage
+  main=$1 f=$2
+  tmp=$(mktemp -d) || exit 1
+  revision=$(local_revision "$3" "$4")
+  status=$?
+  rm -rf "$tmp"
+  [ "$status" -eq 0 ] || { printf 'work-loop: cannot verify the committed revision: %s\n' "$f" >&2; exit 1; }
+  printf '%s\n' "$revision"
+  ;;
+
+append)
+  f=${1-} read=${2-}
+  [ $# -ge 2 ] && [ $# -le 3 ] && [ -n "$f" ] && [ -n "$read" ] || usage
+  [ $# -eq 2 ] || [ -n "$3" ] || usage
+  tmp=$(mktemp -d) || { echo "work-loop: no scratch directory, nothing written" >&2; exit 1; }
+  stop() {
+    rm -rf "$tmp"
+    echo "work-loop: $2" >&2
+    exit "$1"
+  }
+  # Files, not variables: a substitution drops the newlines a text ends with.
+  { echo && cat; } > "$tmp/block" && last=$(tail -c 1 "$tmp/block") &&
+    { [ -z "$last" ] || echo >> "$tmp/block"; } && text=$(cat "$tmp/block") ||
+    stop 1 "the block could not be read, nothing written"
+  [ -n "$text" ] || { rm -rf "$tmp"; usage; }
+  # Raw bytes, never through git's filters: in a CRLF checkout a filtered hash is of text that
+  # is not on disk.
+  cp "$f" "$tmp/want" && seen=$(git hash-object --no-filters "$tmp/want") ||
+    stop 1 "the issue file could not be read, nothing written"
+  if [ $# -eq 3 ]; then
+    case $f in /*) ;; *) f="$(pwd)/$f" ;; esac
+    main=$(git -C "$(dirname "$f")" rev-parse --show-toplevel) && read=$(local_revision "$3" "$read") ||
+      stop 1 "the issue's committed revision moved since it was read, nothing written"
+  fi
+  [ "$seen" = "$read" ] || stop 1 "the issue file moved since it was read, nothing written"
+  cat "$tmp/block" >> "$tmp/want" && after=$(git hash-object --no-filters "$tmp/want") ||
+    stop 1 "no scratch copy to check the append against, nothing written"
+  # The file is opened for appending and never rewritten, so a line somebody saves after the
+  # comparison stays where they put it.
+  cat "$tmp/block" >> "$f" || stop 3 "the append failed and may have left part of the block: report it"
+  cmp -s "$tmp/want" "$f"
+  case $? in
+  0) ;;
+  1) stop 3 "text landed beside the block, or the block is not whole: report it" ;;
+  *) stop 3 "the append could not be read back: report it" ;;
+  esac
+  rm -rf "$tmp"
+  printf '%s\n' "$after"
+  ;;
+
+unedited)
+  main=${1-} f=${2-} after=${3-} before=${4-}
+  [ $# -ge 2 ] && [ $# -le 4 ] && [ -n "$main" ] && [ -n "$f" ] || usage
+  # Under the store lock, before the file is written. `before` is left out only where `stale-brief`
+  # named `after`: it has compared the text above the append with HEAD itself.
+  edited() {
+    echo "work-loop: $1, so nothing may be written to it: $f" >&2
+    exit 1
+  }
+  raw() { git -C "$main" hash-object --no-filters "$@"; }
+  rel=$(git -C "$main" ls-files -z --full-name -- ":(literal)$f" | tr -d '\0')
+  [ -n "$rel" ] || edited "the issue file is not committed"
+  state=$(git -C "$main" status --porcelain -- ":(top,literal)$rel") || edited "the issue file could not be compared with HEAD"
+  [ -z "$after" ] || [ "$(raw "$f")" = "$after" ] || edited "the issue file moved since the append"
+  case $state in
+  '') exit 0 ;;
+  ' M '*) [ -n "$after" ] || edited "the issue file carries an uncommitted edit" ;;
+  *) edited "the issue file carries a staged edit or is gone" ;;
+  esac
+  [ -z "$before" ] || [ "$(git -C "$main" cat-file --filters "HEAD:$rel" | raw --stdin)" = "$before" ] ||
+    edited "the issue file carried an uncommitted edit before the append"
+  ;;
+
+unclaim)
+  main=${1-} f=${2-} after=${3-} msg=${4-}
+  [ $# -eq 4 ] && [ -n "$main" ] && [ -n "$f" ] && [ -n "$after" ] && [ -n "$msg" ] || usage
+  # Under the store lock, on pr.base, after the append and its read-back. $main is the tracker's
+  # tree, $f the issue file, $after its raw hash right after the append's read-back
+  # (`git hash-object --no-filters "$f"`), $msg the commit message.
+  # The commit is HEAD's copy with the claim's state line dropped, built in a scratch index so
+  # nothing else staged rides along; the working copy loses the same line and keeps the append.
+  # A staged copy of the issue, or a working copy that moved, is a maintainer's: either one stops
+  # the release before anything is written, and one that moves while the commit runs is kept.
+  unclaimed=
+  new=
+  # NUL-terminated, so a path git would display quoted (`core.quotePath`) is the path itself; literal,
+  # so a store such as `issues[1]/` never matches the `issues1/` beside it.
+  rel=$(git -C "$main" ls-files -z --full-name -- ":(literal)$f" | tr -d '\0')
+  tmp=$(mktemp -d) || { echo "no scratch directory, so the claim was not taken back — the issue still carries refining; report it" >&2; exit 1; }
+  drop='NR == 1 && /^---\r?$/ { fm = 1; print; next }
+    fm && /^---\r?$/ { fm = 0; print; next }
+    fm && $0 ~ ("^state:[ \t]*[\"" q "]?refining[\"" q "]?[ \t]*\r?$") { n++; next }
+    { print }
+    END { exit n != 1 }'
+  # awk ends its last line with a newline; a file that ended without one keeps ending without it.
+  unstate() {
+    awk -v q="'" "$drop" "$1" > "$2" && last=$(tail -c 1 "$1") &&
+      { [ -z "$last" ] || { size=$(wc -c < "$2") && head -c "$((size - 1))" "$2" > "$2.t" && mv "$2.t" "$2"; }; }
+  }
+  # The whole index entry: mode, blob, stage and the assume-unchanged / skip-worktree tag.
+  staged() { git -C "$main" ls-files -z -v -s --full-name -- ":(top,literal)$rel" | tr -d '\0'; }
+  # The permission bits as `ls` prints them; the scratch file took them from the working copy.
+  perm() { bits=$(ls -ld "$1") && printf '%.10s' "$bits"; }
+  if [ -n "$rel" ] && cp "$f" "$tmp/seen" &&
+    [ "$(git -C "$main" hash-object --no-filters "$tmp/seen")" = "$after" ] &&
+    head=$(git -C "$main" rev-parse "HEAD:$rel") &&
+    mode=$(git -C "$main" ls-tree HEAD -- ":(top,literal)$rel" | cut -d' ' -f1) &&
+    [ "$(staged)" = "$(printf 'H %s %s 0\t%s' "$mode" "$head" "$rel")" ] &&
+    git -C "$main" cat-file blob "$head" > "$tmp/head" &&
+    unstate "$tmp/head" "$tmp/committed" && unstate "$tmp/seen" "$tmp/working" &&
+    # Beside the issue so the rename stays on one filesystem; a copy of it so its mode carries over.
+    new=$(mktemp "$f.XXXXXX") && cp -p "$f" "$new" && cat "$tmp/working" > "$new" &&
+    released=$(git -C "$main" hash-object --no-filters "$new") &&
+    blob=$(git -C "$main" hash-object -w --no-filters "$tmp/committed") &&
+    GIT_INDEX_FILE="$tmp/index" git -C "$main" read-tree HEAD &&
+    GIT_INDEX_FILE="$tmp/index" git -C "$main" update-index --cacheinfo "$mode,$blob,$rel" &&
+    # git can fail after the commit is made, so a failure is settled by what HEAD holds.
+    { GIT_INDEX_FILE="$tmp/index" git -C "$main" commit -q -m "$msg" >&2 ||
+      [ "$(git -C "$main" rev-parse "HEAD:$rel")" = "$blob" ]; }; then
+    # Re-checked after the commit, whose hooks can run for as long as they like.
+    if [ "$(staged)" = "$(printf 'H %s %s 0\t%s' "$mode" "$head" "$rel")" ] &&
+      git -C "$main" update-index --cacheinfo "$mode,$blob,$rel" &&
+      [ "$(git -C "$main" hash-object --no-filters "$f")" = "$after" ] &&
+      now=$(perm "$f") && was=$(perm "$new") && [ "$now" = "$was" ] && mv "$new" "$f"; then
+      new=
+      unclaimed=$released
+    else
+      echo "the claim was taken back in a commit, but the issue's staged or working copy changed meanwhile, or could not be updated, and was left as it is; report it" >&2
+    fi
+  else
+    echo "the claim was not taken back — the issue still carries refining; report it" >&2
+  fi
+  [ -z "$new" ] || rm -f "$new"
+  rm -rf "$tmp"
+  [ -n "$unclaimed" ] || exit 1
+  printf '%s\n' "$unclaimed"
+  ;;
+
+stale-brief)
+  main=${1-} f=${2-}
+  [ $# -eq 2 ] && [ -n "$main" ] && [ -n "$f" ] || usage
+  # $main is the tracker's tree, $f the issue file that carries `state: 'refining'`.
+  unread() {
+    [ -z "$tmp" ] || rm -rf "$tmp"
+    echo "work-loop: the claim could not be judged: $1" >&2
+    exit 1
+  }
+  answer() {
+    rm -rf "$tmp"
+    printf '%s\n' "$1"
+    exit 0
+  }
+  # A check that says no leaves the claim to a human; one that could not run (above 1) says nothing.
+  holds() {
+    "$@"
+    case $? in 0) ;; 1) answer human ;; *) unread "$1 failed" ;; esac
+  }
+  # One object of the repository into a scratch file. One that is not there is a no.
+  object() {
+    id=$(git -C "$main" rev-parse -q --verify "$1")
+    case $? in 0) ;; 1) answer human ;; *) unread "$1" ;; esac
+    git -C "$main" cat-file blob "$id" > "$2" || unread "$1"
+  }
+  tmp=
+  tmp=$(mktemp -d) || unread "no scratch directory"
+  # One copy, judged and hashed, so an edit saved meanwhile is in neither.
+  cp "$f" "$tmp/seen" && seen=$(git -C "$main" hash-object --no-filters "$tmp/seen") || unread "$f"
+  git -C "$main" ls-files -z --full-name -- ":(literal)$f" > "$tmp/rel" && rel=$(tr -d '\0' < "$tmp/rel") ||
+    unread "the path of $f"
+  [ -n "$rel" ] || answer human
+  tip=$(git -C "$main" rev-parse --verify HEAD) || unread "the store tip"
+  hold=$(local_hold_label "$main") || unread "the hold configuration"
+  if [ -n "$hold" ]; then
+    object "$tip:$rel" "$tmp/head"
+    inspect_hold "$tmp/head"
+    case $? in 0) ;; 3) answer held ;; *) answer human ;; esac
+    commits=$(git -C "$main" log --first-parent --format=%H "$tip" -- ":(top,literal)$rel") ||
+      unread "the history of $rel"
+    for claim in $commits; do
+      hold_edit "$claim^1" "$claim" || break
+      claim=
+    done
+  else
+    claim=$(git -C "$main" log -1 --format=%H "$tip" -- ":(top,literal)$rel") || unread "the history of $rel"
+  fi
+  [ -n "$claim" ] || answer human
+  checkout=$claim
+  if [ -n "$hold" ]; then
+    hold_history "$claim" "$tip" || answer human
+    checkout=$tip
+  fi
+  day=$(git -C "$main" log -1 --format=%cs "$claim") && [ -n "$day" ] || unread "the date of $claim"
+  refining="^state:[[:space:]]*[\"']?refining[\"']?[[:space:]]*$(printf '\r')?\$"
+  frontmatter='/^---\r?$/ { if (++d == 2) exit } d == 1'
+  # What a claim may replace: no state (absent, empty or null), or awaitingApproval on a second pass.
+  from='NR == 1 && /^---\r?$/ { fm = 1; next }
+    fm && /^---\r?$/ { exit }
+    fm && /^state:/ { n++; v = $0; sub(/^state:[ \t]*/, "", v); sub(/[ \t]*\r?$/, "", v)
+      if (v != "" && v != "null" && v != q q && v != "\"\"" && v != "awaitingApproval" &&
+        v != q "awaitingApproval" q && v != "\"awaitingApproval\"") bad = 1 }
+    END { exit bad || n > 1 }'
+  nostate='NR == 1 && /^---\r?$/ { fm = 1; print; next }
+    fm && /^---\r?$/ { fm = 0; print; next }
+    fm && /^state:/ { next }
+    { print }'
+  # Whole blocks only: a dated header, a blank line, entries; a question `- **OQ-<n>** — …` with
+  # options `  - **<letter>** — …`, at least two, one of them `(recommended)` after its letter.
+  # The header picks the grammar: under `Open questions (consensus refine-issue pass, …)` every
+  # question ends `(disputed)`, or `(open on both sides)` and then closes with one `  - Found: …`
+  # line, and recommends nothing, and that marker is not its text; under any other header a
+  # question's last words are its own.
+  # Blocks apart by one blank line; the last line ends the file. CRLF lines read as LF.
+  whole='function done() { return !q || (o >= 2 && (c ? r == 0 && f == (c == 2) : r == 1)) }
+    { sub(/\r$/, "") }
+    NR == 1 { if ($0 != "") bad = 1; s = 1; next }
+    s == 1 { if (match($0, /^(Decided|Open questions) \(.*[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].*\):$/) &&
+        match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/) && substr($0, RSTART, 10) >= day) {
+        s = 2; q = ($0 ~ /^Open/); k = ($0 ~ /^Open questions \(consensus refine-issue pass, /); n = 0
+      } else bad = 1
+      next }
+    s == 2 { if ($0 != "") bad = 1; s = 3; next }
+    $0 == "" { if (!n || !done()) bad = 1; s = 1; next }
+    /^- / { if (n && !done()) bad = 1; if (q && $0 !~ /^- \*\*OQ-[0-9]+\*\* — .*[^ \t]/) bad = 1
+      if ($0 !~ /^- .*[^ \t]/) bad = 1
+      n++; o = 0; r = 0; f = 0
+      c = !k ? 0 : $0 ~ / \(disputed\)$/ ? 1 : $0 ~ / \(open on both sides\)$/ ? 2 : 0; if (k && !c) bad = 1
+      t = $0; sub(/^- \*\*OQ-[0-9]+\*\* —/, "", t); if (c) sub(/ \((disputed|open on both sides)\)$/, "", t); if (t !~ /[^ \t]/) bad = 1; next }
+    /^  - Found: / { if (!n || c != 2 || f || $0 !~ /^  - Found: .*[^ \t]/) bad = 1; f = 1; next }
+    /^  - / { if (!n || f) bad = 1; if (q && $0 !~ /^  - \*\*[a-z]\*\*( \(recommended\))? — .*[^ \t]/) bad = 1
+      if ($0 !~ /^  - .*[^ \t]/) bad = 1
+      o++; if ($0 ~ /^  - \*\*[a-z]\*\* \(recommended\)/) r++; next }
+    { bad = 1 }
+    END { exit bad || s != 3 || !n || !done() }'
+  # One meaning per answer: no `OQ-<n>` on two question entries, no letter on two options of one
+  # question, the claimed body's entries counted with the appended ones. An entry is the question
+  # line with an option before the next question line, so a bullet that only mentions an id is none
+  # and ends none. Code fences and headers are not read on purpose; the two limits that leaves are
+  # stated in refine-issue's recipe for this tracker.
+  unique='{ sub(/\r$/, "") }
+    /^- \*\*OQ-[0-9]+\*\* — .*[^ \t]/ { o = 0; match($0, /^- \*\*OQ-[0-9]+\*\*/); id = substr($0, 1, RLENGTH); next }
+    id != "" && /^  - \*\*[a-z]\*\*( \(recommended\))? — .*[^ \t]/ { if (!o++ && seen[id]++) bad = 1; if (seen[id, substr($0, 7, 1)]++) bad = 1 }
+    END { exit bad }'
+  # The claim is the commit that took the file from a state a claim may replace to refining, touched
+  # no other path and changed nothing else, the file's mode included. Compare the last byte as well
+  # as the files because awk adds a final newline.
+  git -C "$main" diff-tree --no-commit-id -r --name-only -z "$claim" > "$tmp/paths" &&
+    git -C "$main" diff-tree --no-commit-id -r --raw "$claim" > "$tmp/raw" &&
+    printf '%s\0' "$rel" > "$tmp/path" || unread "what $claim changed"
+  holds cmp -s "$tmp/path" "$tmp/paths"
+  holds awk '{ exit substr($1, 2) != $2 }' "$tmp/raw"
+  object "$claim:$rel" "$tmp/claimed"
+  object "$claim^:$rel" "$tmp/before"
+  awk "$frontmatter" "$tmp/claimed" > "$tmp/frontmatter" &&
+    awk "$nostate" "$tmp/claimed" > "$tmp/claimed.body" && awk "$nostate" "$tmp/before" > "$tmp/before.body" &&
+    tail -c 1 "$tmp/claimed" > "$tmp/claimed.last" && tail -c 1 "$tmp/before" > "$tmp/before.last" &&
+    git -C "$main" cat-file --filters "$checkout:$rel" > "$tmp/checkout" && size=$(wc -c < "$tmp/checkout") &&
+    head -c "$((size))" "$tmp/seen" > "$tmp/kept" && tail -c +"$((size + 1))" "$tmp/seen" > "$tmp/added" &&
+    tail -c 1 "$tmp/seen" > "$tmp/last" && echo > "$tmp/newline" || unread "the revision of $claim"
+  holds grep -Eq "$refining" "$tmp/frontmatter"
+  holds awk -v q="'" "$from" "$tmp/before"
+  holds cmp -s "$tmp/claimed.body" "$tmp/before.body"
+  holds cmp -s "$tmp/claimed.last" "$tmp/before.last"
+  holds awk "$unique" "$tmp/checkout" "$tmp/added"
+  holds cmp -s "$tmp/kept" "$tmp/checkout"
+  [ -s "$tmp/added" ] || answer none
+  holds cmp -s "$tmp/last" "$tmp/newline"
+  holds awk -v day="$day" "$whole" "$tmp/added"
+  answer "stored $seen"
+  ;;
+
+*) usage ;;
+esac
