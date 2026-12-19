@@ -24,7 +24,7 @@ import {
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as runner from 'node:test';
-import { readShard } from './shard.ts';
+import { readCaseShard } from './shard.ts';
 
 type Body = (part?: number) => unknown;
 
@@ -61,10 +61,7 @@ function restoreError(failure: Failure): Error {
 
 const WORKER = 'TEST_FARM_WORKER';
 const working = process.env[WORKER] !== undefined;
-const shard =
-  process.env.CI_TEST_CASE_SHARD === undefined
-    ? undefined
-    : readShard(process.env.CI_TEST_CASE_SHARD);
+const shard = readCaseShard();
 
 function belongsToShard(id: number): boolean {
   return !shard || id % shard.total === shard.index;

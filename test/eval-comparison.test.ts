@@ -28,11 +28,10 @@ import {
   type Result
 } from '../scripts/eval-run.ts';
 import { ROOT } from './helpers.ts';
-import { readShard } from './shard.ts';
+import { readCaseShard } from './shard.ts';
 import { fresh } from './worlds.ts';
 
-const shardInput = process.env.CI_TEST_CASE_SHARD;
-const shard = shardInput === undefined ? undefined : readShard(shardInput);
+const shard = readCaseShard();
 let position = 0;
 
 function it(

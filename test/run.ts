@@ -15,7 +15,12 @@ const partitioned = new Set([
 function run(files: string[], caseShard?: string): number {
   const result = spawnSync(process.execPath, ['--test', ...flags, ...files], {
     stdio: 'inherit',
-    env: { ...process.env, CI_TEST_CASE_SHARD: caseShard }
+    env: {
+      ...process.env,
+      CI_TEST_CASE_SHARD: caseShard,
+      CI_TEST_CASE_FILES:
+        caseShard === undefined ? undefined : [...partitioned].join('\n')
+    }
   });
   if (result.error) throw result.error;
   if (result.signal) console.error(`Test runner ended with ${result.signal}`);
@@ -28,13 +33,11 @@ if (shard === undefined) {
   const { index, total } = readShard(shard);
   const files = globSync(pattern).sort();
   const ordinary = files.filter((file) => !partitioned.has(file));
-  const selected = ordinary.filter((_, position) => position % total === index);
-  const withinFiles = files.filter((file) => partitioned.has(file));
-  // Run the two groups under separate Node runners so only the opted-in files
-  // inherit the case partition. An empty argv would rediscover the full suite.
-  const ordinaryStatus = selected.length ? run(selected) : 0;
-  const caseStatus = withinFiles.length ? run(withinFiles, shard) : 0;
-  if (selected.length + withinFiles.length === 0)
+  const selected = [
+    ...ordinary.filter((_, position) => position % total === index),
+    ...files.filter((file) => partitioned.has(file))
+  ];
+  if (!selected.length)
     throw new Error(`No test files selected for shard ${shard}`);
-  process.exitCode = ordinaryStatus || caseStatus;
+  process.exitCode = run(selected, shard);
 }

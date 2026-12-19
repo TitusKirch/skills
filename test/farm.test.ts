@@ -49,7 +49,12 @@ function farmed(body: string, files = 1, flags: string[] = [], shard?: string) {
       ['--test', '--test-reporter=tap', ...flags, ...cases],
       {
         encoding: 'utf8',
-        env: { ...env, TMPDIR: dir, CI_TEST_CASE_SHARD: shard }
+        env: {
+          ...env,
+          TMPDIR: dir,
+          CI_TEST_CASE_SHARD: shard,
+          CI_TEST_CASE_FILES: undefined
+        }
       }
     );
     const verdicts = [
