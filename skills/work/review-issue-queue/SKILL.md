@@ -51,7 +51,7 @@ After taking the drain lock, sweep leftover review worktrees by **Cleaning up wo
 
 **(b) Stale review leases** — where `labels.reviewing` is on, return orphans to `awaitingReview` under the issue lock. Apply the same assignee/age guard and **Lease assignee** rule as implement reconcile in `implement-issue`'s REFERENCE. A live or orphaned lock keeps the lease. A review pushes no artifact.
 
-**(c) Late CI results** — for each `escalated` issue, apply all four conditions of **A late CI result** in `review-issue`'s REFERENCE, including its activity guard for a completed hold. If CI is no longer pending or missing, hand it to a worker at step 5, ahead of the queue and within the cap. The worker re-checks under its issue lock, reads CI once and re-checks before writing. The sweep writes nothing.
+**(c) Late CI results** — apply **A late CI result** in `review-issue`'s REFERENCE to each `escalated` issue. Hand only proven green or red candidates to step 5, ahead of the queue and within the cap. Report the failed condition or unresolved CI. The sweep writes nothing.
 
 **(d) Red after `accepted`** — for every issue in `accepted` with a bound pull request — open, merged or closed — read that pull request's checks on the head the `accepted` verdict named; a run a push to `pr.base` or `branch:<name>` triggered is the integration branch's and is not read. A failing one is **listed in the report** with the failing job, the head and the log link; no label, no comment. `accepted` stays terminal, and reopening it is a person's decision.
 
@@ -75,7 +75,7 @@ For each issue, up to `work.cap`, start a **fresh worker** that runs `review-iss
 
 **Per-issue lease.** With `labels.reviewing` on, the worker claims before review and clears the lease on exit by **Lease assignee** in `implement-issue`'s REFERENCE. Server labels narrow races across clones. Local leases only cover this checkout and default to off. With reviewing off or for late CI, workers take just the issue lock and preserve assignees.
 
-**A reviewer's model and reasoning effort are the operator's or the caller's, never this skill's choice.** With an `agents.review-issue` entry the drain passes the model and effort it names, built from the launch table. Without one, under `builtin`, the host's fresh-worker spawn owns them. Review holds up **below** what implementing wants, so a review drain is the cheaper one to run — start its session at a lower effort; the separate lock allows it. **Worker effort** in `implement-issue`'s REFERENCE; the launch table and what a reviewer needs: **Launching a worker** there.
+Use the configured model and effort, or the host's defaults under `builtin`. See **Worker effort** and **Launching a worker** in `implement-issue`'s REFERENCE. Record every dispatch, failed starts included, by **Worker usage records** there.
 
 **Confirm the reviewer's unit result against the tracker.** Under `hc`, use `templates/work-loop.sh worker-result` as **Launching a worker** in `implement-issue`'s REFERENCE specifies. A null head conflicts with an authorized verdict comment naming a judged head. Reconcile indeterminate results in step 2 and never relaunch on that alone. A witnessed exit with no result allows reaping by worker run id and returning a verified `reviewing` lease without the usual wait. `gateUnavailable` and `error` stop the drain even without tracker confirmation. The worker checks this drain's profile before claiming.
 

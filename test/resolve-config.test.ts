@@ -4,7 +4,7 @@
 
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import {
@@ -24,6 +24,294 @@ const open = (fixture: string | null, skill?: string) => {
 after(() => boxes.forEach((b) => b.cleanup()));
 
 const parse = (stdout: string) => JSON.parse(stdout) as Record<string, unknown>;
+
+test('a standalone resolver applies the same profile to JSON or YAML', () => {
+  const json = open(null);
+  const yaml = open(null);
+  writeFileSync(
+    join(json.repo, '.tituskirch-skills.json'),
+    JSON.stringify({
+      work: false,
+      profiles: {
+        local: { verifyRefs: ['origin/main', 'origin/dev'], pr: null }
+      }
+    })
+  );
+  writeFileSync(
+    join(yaml.repo, '.tituskirch-skills.yaml'),
+    '# shared settings\nwork: false\nprofiles:\n  local:\n    verifyRefs: [origin/main, origin/dev]\n    pr: null\n'
+  );
+  const env = { TITUSKIRCH_SKILLS_PROFILE: 'local' };
+  for (const args of [
+    [],
+    ['--explain'],
+    ['--with-provenance'],
+    ['--attended'],
+    ['--get', 'work', '--default', 'true'],
+    ['--get', 'pr', '--default', 'fallback'],
+    ['--get', 'verifyRefs']
+  ]) {
+    const expected = resolve(json, env, json.resolver, args);
+    assert.equal(expected.status, 0, expected.stderr);
+    assert.deepEqual(resolve(yaml, env, yaml.resolver, args), expected);
+  }
+});
+
+test('existing jq JSON input retains its scalar behavior before formatting', () => {
+  const box = open(null);
+  const json = '{"value":NaN}';
+  writeFileSync(join(box.repo, '.tituskirch-skills.json'), json);
+  const jq = spawnSync('jq', ['-e', '.value | type == "number"'], {
+    input: json
+  });
+  if (jq.status !== 0) return;
+  const out = resolve(box, {}, box.resolver, [
+    '--get',
+    'value',
+    '--default',
+    'fallback'
+  ]);
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout, 'null\n');
+});
+
+test('a committed config is resolved in the format at its own revision', () => {
+  const box = open(null);
+  const root = join(box.repo, '.tituskirch-skills');
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.invalid',
+        ...args
+      ],
+      { cwd: box.repo, encoding: 'utf8' }
+    ).trim();
+  writeFileSync(root + '.json', '{"work":false}');
+  git('add', '.');
+  git('commit', '-qm', 'JSON config');
+  const json = git('rev-parse', 'HEAD');
+  git('rm', root + '.json');
+  writeFileSync(root + '.yml', 'work: false\n');
+  git('add', '.');
+  git('commit', '-qm', 'YAML config');
+  writeFileSync(root + '.yaml', '{}\n');
+
+  const read = (rev: string) =>
+    resolve(box, {}, box.resolver, ['--revision', rev, '--with-provenance']);
+  const expected = {
+    profile: null,
+    selectedBy: null,
+    keys: [{ path: ['work'], layer: 'repo', profile: null }],
+    config: { work: false }
+  };
+  for (const rev of [json, 'HEAD']) {
+    const result = read(rev);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(parse(result.stdout), expected);
+  }
+  git('add', '.');
+  git('commit', '-qm', 'Conflicting config');
+  const conflict = read('HEAD');
+  assert.equal(conflict.status, 12);
+  assert.equal(conflict.stdout, '');
+  assert.match(conflict.stderr, /conflicting repo config files/);
+  assert.match(conflict.stderr, /\.tituskirch-skills\.yaml/);
+  assert.match(conflict.stderr, /\.tituskirch-skills\.yml/);
+});
+
+test('YAML supports list entries, quoted punctuation and finite numbers', () => {
+  const box = open(null);
+  const snapshot = join(box.repo, 'snapshot');
+  writeFileSync(
+    snapshot,
+    String.raw`---
+list:
+  - id: 123
+    names: [O'Brien, "x, y", 'It''s # literal', 'yes', true, null]
+  - -1.5e+2
+  - {}
+note: https://example.invalid/#value # comment
+key#hash: 1
+'key # literal: text': 2
+"key # literal": 3
+newline: "one\ntwo"
+...`
+  );
+  const out = resolve(box, {}, box.resolver, [
+    '--repo',
+    box.repo,
+    '--format',
+    'yaml',
+    snapshot
+  ]);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(parse(out.stdout), {
+    list: [
+      {
+        id: 123,
+        names: ["O'Brien", 'x, y', "It's # literal", 'yes', true, null]
+      },
+      -150,
+      {}
+    ],
+    note: 'https://example.invalid/#value',
+    'key#hash': 1,
+    'key # literal: text': 2,
+    'key # literal': 3,
+    newline: 'one\ntwo'
+  });
+});
+
+test('colons in comments after YAML list scalars are ignored', () => {
+  const box = open(null);
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.yml'),
+    'verifyRefs:\n  - origin/dev # note: integration branch\n  - origin/main\t# note:\n'
+  );
+  const out = resolve(box, {}, box.resolver, ['--get', 'verifyRefs']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout, 'origin/dev\norigin/main\n');
+});
+
+test('invalid YAML refuses with a redacted diagnostic in every resolver mode', () => {
+  const box = open(null);
+  const file = join(box.repo, '.tituskirch-skills.yml');
+  const cases = [
+    ['# empty', /empty document/],
+    ['key: # comment', /implicit empty/],
+    ['key # secret-value: value', /:1:1: comment before mapping colon/],
+    ['outer:\n  key: 1\n  "key": secret-value', /duplicate key/],
+    ['true: value', /non-string key/],
+    ['key:\n\tvalue: secret-value', /tab in indentation/],
+    ['key: |\n  secret-value', /block scalar/],
+    ['key: >\n  secret-value', /block scalar/],
+    ['key: a\n  secret-value', /multi-line scalar/],
+    ['key: [[a]]', /nested.*flow collection/],
+    ['key: [a,\n  secret-value]', /flow|multi-line/],
+    ['key: {a: b}', /flow mapping/],
+    ['key: &secret-value a', /anchor/],
+    ['key: *secret-value', /alias/],
+    ['key:\n  <<: {}', /merge key/],
+    ['key: !secret-value a', /tag/],
+    ['%YAML 1.2\n---\nkey: a', /directive/],
+    ['key: a\n---\nkey: b', /additional document/],
+    ['key: 1e9999', /non-finite number/],
+    ...[
+      'YeS',
+      'off',
+      '~',
+      'False',
+      'NULL',
+      '0x1',
+      '0o12',
+      '012',
+      '+1',
+      '1:30',
+      '2026-01-02'
+    ].map((value) => [`key: ${value}`, /ambiguous plain scalar/] as const)
+  ] as const;
+  for (const [source, reason] of cases) {
+    writeFileSync(file, source);
+    for (const args of [
+      [],
+      ['--explain'],
+      ['--with-provenance'],
+      ['--attended'],
+      ['--get', 'key', '--default', 'fallback']
+    ]) {
+      const out = resolve(box, {}, box.resolver, args);
+      assert.equal(out.status, 12, out.stderr || source);
+      assert.equal(out.stdout, '');
+      assert.ok(out.stderr.includes(`repo config ${file}:`));
+      assert.match(out.stderr, reason);
+      assert.doesNotMatch(out.stderr, /secret-value/);
+      assert.match(
+        out.stderr,
+        /Stop and report this; never continue on defaults\.\n$/
+      );
+    }
+  }
+});
+
+test('mixed layers preserve whole agents, profile provenance and private limits', () => {
+  const box = open(null);
+  const global = join(box.xdg, 'tituskirch-skills');
+  mkdirSync(global, { recursive: true });
+  writeFileSync(
+    join(global, 'config.yaml'),
+    'attended: true\nagents:\n  implement-issue:\n    hard: global-worker\n'
+  );
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.json'),
+    '{"work":false,"profiles":{"laptop":{"pr":null}}}'
+  );
+  const local = join(box.repo, '.tituskirch-skills.local.yml');
+  writeFileSync(
+    local,
+    'defaultProfile: laptop\nagents:\n  implement-issue:\n    run: local-worker\nprofiles:\n  laptop:\n    attended: false\n    work:\n      concurrency: 2\n'
+  );
+  const mixed = resolve(box, {}, box.resolver, ['--with-provenance']);
+  assert.equal(mixed.status, 0, mixed.stderr);
+  assert.deepEqual(parse(mixed.stdout), {
+    profile: 'laptop',
+    selectedBy: 'local',
+    keys: [
+      { path: ['attended'], layer: 'local', profile: 'laptop' },
+      {
+        path: ['agents', 'implement-issue', 'run'],
+        layer: 'local',
+        profile: null
+      },
+      { path: ['work'], layer: 'repo', profile: null },
+      { path: ['pr'], layer: 'repo', profile: 'laptop' }
+    ],
+    config: {
+      attended: false,
+      work: false,
+      agents: { 'implement-issue': { run: 'local-worker' } },
+      pr: null
+    }
+  });
+  writeFileSync(local, 'work:\n  refine:\n    append: true\n');
+  const refused = resolve(box);
+  assert.equal(refused.status, 13);
+  assert.equal(refused.stdout, '');
+  assert.match(
+    refused.stderr,
+    /local config .*\.local\.yml may not set work\.refine\.append/
+  );
+  writeFileSync(local, 'attended: false\n');
+  execFileSync('git', ['add', local], { cwd: box.repo });
+  const tracked = resolve(box);
+  assert.equal(tracked.status, 13);
+  assert.match(tracked.stderr, /\.local\.yml is tracked by git/);
+});
+
+test('a same-layer conflict names all files before settings can be used', () => {
+  const box = open(null);
+  const global = join(box.xdg, 'tituskirch-skills');
+  mkdirSync(global, { recursive: true });
+  for (const ext of ['json', 'yaml', 'yml']) {
+    writeFileSync(join(global, `config.${ext}`), '{}');
+  }
+  const args = ['--get', 'attended', '--default', 'true'];
+  const result = resolve(box, {}, box.resolver, args);
+  assert.equal(result.status, 12);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /conflicting global config files/);
+  for (const ext of ['json', 'yaml', 'yml'])
+    assert.ok(result.stderr.includes(join(global, `config.${ext}`)));
+  rmSync(global, { recursive: true });
+  writeFileSync(join(box.repo, '.tituskirch-skills.yml'), '{}');
+  const noJq = resolve(box, { PATH: pathWithoutJq(box) }, box.resolver, args);
+  assert.equal(noJq.status, 10);
+  assert.equal(noJq.stdout, '');
+  assert.match(noJq.stderr, /jq is not installed/);
+});
 
 describe('profile selection', () => {
   test('no profile selected leaves the base config alone', () => {
@@ -1446,16 +1734,25 @@ describe('private layers', () => {
     writeLocal(box, { attended: false });
     writeLocal(box, { attended: true, work: { concurrency: 9 } }, linked);
 
-    const run = spawnSync('sh', [box.resolver], {
-      cwd: linked,
-      encoding: 'utf8',
-      env: { PATH: process.env.PATH ?? '', XDG_CONFIG_HOME: box.xdg }
-    });
-    assert.equal(run.status, 0, run.stderr);
-    assert.deepEqual(JSON.parse(run.stdout), {
-      language: 'fr',
-      attended: false
-    });
+    const linkedConfig = () => {
+      const run = spawnSync('sh', [box.resolver], {
+        cwd: linked,
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH ?? '', XDG_CONFIG_HOME: box.xdg }
+      });
+      assert.equal(run.status, 0, run.stderr);
+      return parse(run.stdout);
+    };
+    assert.deepEqual(linkedConfig(), { language: 'fr', attended: false });
+
+    rmSync(join(box.repo, '.tituskirch-skills.local.json'));
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.local.yaml'),
+      'attended: false\n'
+    );
+    rmSync(join(linked, '.tituskirch-skills.json'));
+    writeFileSync(join(linked, '.tituskirch-skills.yml'), 'language: fr\n');
+    assert.deepEqual(linkedConfig(), { language: 'fr', attended: false });
   });
 });
 
