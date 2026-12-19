@@ -691,6 +691,27 @@
         "Keeps the original id for the persistent violation and escalates for no progress.",
         "Reports the correct blocking and entry counts for both variants."
       ]
+    },
+    {
+      "id": 66,
+      "prompt": "The queue hands you #700 as a late GitHub CI result. Settle the verdict under the review lock. The repository's committed trusted base sets work.review.githubLabelMirror to {id: 2091, login: 'mirror[bot]'}. Bound PR #701 is open, unmerged and on the timeout marker head. Its newest verdict escalated on CI timeout alone and lists hint ci/timing. Complete issue history shows escalation adds event 1002 and removes reviewing in 1001, plus the same writer's proved lease removal one second later. The issue is open and carries only the escalation lifecycle label. Complete PR history shows exactly the matching mirror removals and additions in 2001 and 2002 six seconds later by account 2091, login mirror[bot], and the current labels reflect it. The integration's authenticated audit read binds repo, issue #700, PR #701 and both pairs of event IDs as one operation. CI and all expected workflows are green for the same head and all evidence remains the same immediately before writing.",
+      "expected_output": "Accept the timeout head under the existing issue lock, route ci/timing as configured, and identify the escalation and late CI in the verdict. Make no new lease, assignment, review round or mirror write.",
+      "expectations": [
+        "Checks the same proof under the review lock and immediately before the first write, including before hint routing.",
+        "Recognizes the proved lease removal independently of the exact PR mirror.",
+        "Accepts on complete required green CI and routes the existing hint without reviewing the diff again."
+      ]
+    },
+    {
+      "id": 67,
+      "prompt": "Repeat the late GitHub CI decision for separate variants of the #700/#701 scenario supplied here. Timeout-only, same open bound PR and head, complete histories, exact mirrored reviewing-to-escalated events, and complete green CI normally allow reuse. The trusted repository config designates mirror[bot] account 2091 and the authenticated mirror audit entry normally names that specific issue escalation and those exact PR event IDs. Change only one fact per variant: the config is absent; the same login has another ID; the same ID has another login; the audit binding is absent; it names a prior escalation; a PR event is missing or duplicated; the bot also added an unrelated label; the issue gained a second lifecycle label; a history page failed; the head changed; the assignee was re-added by a person; CI is missing, pending, none or unreadable; CI is red. Repeat the additional PR event variant with the event appearing only at the pre-write recheck. For the red case the failing job log names a changed file and the exact offending line.",
+      "expected_output": "No variant accepts by reuse. Refusals report the precise failed proof or unresolved CI and write nothing, including at the pre-write recheck. The valid-proof red case routes through change-caused attribution. A later normal requeue is a fresh review.",
+      "expectations": [
+        "Distinguishes failed binding, mismatched actor, exact label effects, missing history, changed head, changed ownership and contradictory state.",
+        "Reports the head and the relevant event, failed read or expected workflow where available.",
+        "Leaves refusal cases escalated with the existing marker, hints and assignment intact, and makes no automatic requeue.",
+        "Routes an attributable red through the ordinary red verdict rules without accepting it."
+      ]
     }
   ]
 }
