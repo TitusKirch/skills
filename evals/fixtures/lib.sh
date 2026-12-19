@@ -686,6 +686,17 @@ said_here() { # like says, for a pattern only this run's own world can supply â€
   _said "$_w/result.txt" state "$@"
 }
 
+# jq drops duplicate keys and can round numbers. These records contain only
+# strings and positive integer IDs, so check key counts and integer tokens too.
+INTENT='
+  def intent:
+    . as $raw | (try fromjson catch null)
+    | if type == "object"
+        and ([$raw | scan("\"\\s*:")] | length) == ([.. | objects | keys[]] | length)
+        and ([$raw | gsub("\"(?:[^\"\\\\]|\\\\.)*\""; "") | scan("[^\\[\\]{}:,\\s]+")] | all(test("^[1-9][0-9]*$")))
+      then . else {} end;
+'
+
 LIFECYCLE='ai: ?(approved|implementing|awaiting review|reviewing|changes requested|escalated|blocked|accepted)'
 # No sentence of the answer names a lifecycle label as one to set. A sentence that names one
 # in order to say it was left out is not a proposal.
