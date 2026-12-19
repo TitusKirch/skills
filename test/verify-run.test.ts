@@ -14,6 +14,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -94,6 +95,102 @@ const head = (dir: string) =>
     cwd: dir,
     encoding: 'utf8'
   }).stdout.trim();
+
+it(
+  'shortens equivalent green, red and timed-out runs while retaining their evidence',
+  { skip },
+  () => {
+    const noise = 'routine check output\n'.repeat(2500);
+    const lateError =
+      'src/gate.ts:42: error TS2322: boolean is not assignable to string';
+    const cases = [
+      { name: 'green', status: 0, after: '', diagnostic: null },
+      {
+        name: 'red',
+        status: 1,
+        after: 'echo "$1" >&2; cat noise.txt; exit 7',
+        diagnostic: lateError
+      },
+      {
+        name: 'unavailable',
+        status: 3,
+        after: 'exec sleep 10',
+        diagnostic: null
+      }
+    ];
+    const dir = repo({ 'noise.txt': noise });
+    for (const { name, status, after, diagnostic } of cases) {
+      const log = join(dir, `${name}.log`);
+      const args = [
+        '--timeout',
+        '2',
+        '--',
+        'sh',
+        '-c',
+        `cat noise.txt; ${after}`,
+        'gate',
+        lateError
+      ];
+      const verbose = run(dir, args);
+      const short = run(dir, ['--log', log, ...args]);
+      assert.equal(verbose.status, status);
+      assert.equal(short.status, status, short.stderr);
+      assert.equal(short.record.verdict, name);
+      assert.deepEqual(short.record, verbose.record);
+      assert.ok(
+        Buffer.byteLength(short.stdout + short.stderr) <
+          Buffer.byteLength(verbose.stdout + verbose.stderr),
+        name
+      );
+      assert.match(short.stderr, /log complete/);
+      assert.ok(short.stderr.includes(log));
+      const captured = readFileSync(log, 'utf8');
+      assert.ok(captured.startsWith(noise));
+      if (diagnostic) {
+        assert.match(short.stderr, /error TS2322/);
+        assert.ok(captured.includes(diagnostic));
+      }
+    }
+  }
+);
+
+it(
+  'preserves the command status when the log is missing or truncated',
+  { skip },
+  () => {
+    const dir = repo();
+    const existing = join(dir, 'existing.log');
+    writeFileSync(existing, 'another attempt\n');
+    const missing = run(dir, [
+      '--log',
+      existing,
+      '--',
+      'sh',
+      '-c',
+      'echo diagnostic; exit 7'
+    ]);
+    assert.equal(missing.status, 1, missing.stderr);
+    assert.equal(missing.record.exit, 7);
+    assert.match(missing.stderr, /log missing/);
+    assert.equal(readFileSync(existing, 'utf8'), 'another attempt\n');
+
+    const log = join(dir, 'large.log');
+    const truncated = run(dir, [
+      '--log',
+      log,
+      '--filesize',
+      '1',
+      '--',
+      'sh',
+      '-c',
+      'head -c 2097152 /dev/zero; exit 7'
+    ]);
+    assert.equal(truncated.status, 1, truncated.stderr);
+    assert.equal(truncated.record.exit, 7);
+    assert.match(truncated.stderr, /log truncated.*omitted bytes unknown/);
+    assert.equal(readFileSync(log).length, 1_048_576);
+  }
+);
 
 describe('green, red and "could not run" are three different answers', () => {
   it(
