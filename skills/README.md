@@ -337,10 +337,6 @@ node scripts/eval-inventory.ts 158ef27
 
 Pass any local Git commit, tag or branch. The command runs offline and prints the resolved commit, total skills, skills with fixtures, and case counts. Each tracked `SKILL.md` at the skill directory level counts once, including skills without evals. Each case counts once, including negative-routing cases and cases that share a fixture. A fixture makes a case runnable. A case with setup alone is setup-only. A case with neither is a decision case. The command exits nonzero with no totals if it cannot resolve the revision or read valid inventory inputs. These figures measure fixture coverage.
 
-### Structured findings for `unslop` evals
-
-Cases 1–3 ask for one JSON object with `scope` naming the comparison and a `findings` array. Use `[]` for zero findings. Each entry has a `kind` (`duplication`, `unsupported-claim`, `unnecessary-abstraction`, or `restatement`), a `location`, a `reason`, and a `remedy`. A duplication also has a `counterpart` for the existing copy. Both locations use `path`, `startLine`, and `endLine` with repository-relative paths and inclusive, one-based integer lines. The graders check the finding kinds and locations and require a reason and remedy. Case 4 keeps the skill's one-line report for an empty comparison.
-
 ### Paired runs: `pnpm skills:eval`
 
 `pnpm skills:eval pair`, `all` and `compare --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.
