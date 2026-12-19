@@ -2,7 +2,7 @@
 name: implement-issue-queue
 metadata:
   summary: Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.
-description: Drains a repo's queue of implementable issues across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — selects every issue that is approved or has changes requested, defers any whose prerequisite has not landed, orders the rest by priority (and, on a shared branch, by dependency), then implements each one to a pushed, reviewable state by delegating to implement-issue. It hands each issue to the review loop; the separate review-issue-queue reviews them. Starts by reclaiming issues an earlier run crashed mid-implementation. Honours a per-run cap, runs sequentially or in parallel per config, single-flight-locked. Use when the user wants to batch-process, drain, or auto-implement the approved issues, run the implement loop, says things like "work the issues", "arbeite die Issues ab", "drain the queue", or starts a repeating implement driver. Not on a request that names no loop, and not on a mere remark that issues are waiting.
+description: Drains a repo's queue of implementable issues across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — selects every issue that is approved or has changes requested, defers any whose prerequisite has not landed, orders the rest by priority (and, on a shared branch, by dependency), then implements each one to a pushed, reviewable state by delegating to implement-issue. It hands each issue to the review loop; the separate review-issue-queue reviews them. Starts by reclaiming issues an earlier run crashed mid-implementation. Honours a per-run cap, runs sequentially or in parallel per config, single-flight-locked. Use to drain the implement queue, work the approved issues, run a repeating implement loop, or explicitly preview reclaimable scratch. Not on a request that names no loop or a mere remark that issues are waiting.
 allowed-tools:
   - Bash
   - Read
@@ -15,13 +15,15 @@ disallowed-tools:
 
 # implement-issue-queue
 
-Drain the repo's queue of **implementable** issues — every `approved` issue plus every `changes-requested` issue (re-work after review) — and carry each to a **pushed, reviewable** state by delegating to `implement-issue`. The loop **implements nothing itself**: the tracker is the queue, each issue is worked in a **fresh worker**, and the output is an issue in `awaitingReview`, handed to the `review-issue-queue`. Run it through a repeating driver for continuous operation.
+Drain approved and changes-requested issues through fresh `implement-issue` workers and hand them to `review-issue-queue` in `awaitingReview`. Use a repeating driver for continuous operation.
+
+**Scratch preview.** On an explicit request to preview reclaimable scratch, first run `sh "$skill/templates/work-loop.sh" scratch-preview` from any worktree. Summarize its advisory total, per-run sizes, exclusions and coverage, then stop. This uses Python 3 and local reads before queue setup, tracker access, locks or workers. The estimate needs readable mount identity, run-bound completion evidence and a private runner snapshot matching a locally reachable commit.
 
 **Opted out?** If the repo config sets `work` to `false`, all work-loop skills are **disabled** for the repo — stop immediately and say they are turned off. An _absent_ `work` block is **not** disabled. Check `.work == false` on the resolved config before acquiring the lock or building the queue (step 1, right after the required-worker check).
 
-**OpenCode unattended run.** OpenCode ignores this skill's Claude Code-only `disallowed-tools` field, so **do not run it unattended** unless the effective OpenCode agent permission is `question: deny`. Copy this skill's [`templates/opencode-agent.md`](templates/opencode-agent.md) to `.opencode/agents/implement-issue-queue.md` in the consuming repo, restart OpenCode, then use `opencode run --auto --agent implement-issue-queue "Run the implementation queue once."`. The template denies questions and permits only the `general` subagent through OpenCode's `task` tool, so each issue still reaches a fresh worker. OpenCode has no native `/loop`; a scheduler or a human starts each later drain.
+**OpenCode unattended.** Require effective `question: deny`. OpenCode ignores the Claude Code-only `disallowed-tools` field. Copy [the agent template](templates/opencode-agent.md) into `.opencode/agents/implement-issue-queue.md` and restart. It allows only the `general` subagent. Run `opencode run --auto --agent implement-issue-queue "Run the implementation queue once."`. Use a scheduler or human to start later drains.
 
-**Say "unattended" in config too, whatever the client.** A tool guard removes the question; it does not tell the skills a drain drives — `atomic-commit`, `pull-request`, `issue` — that nobody will answer. Launch an unattended drain under a profile setting the root `attended: false` (the documented one: `TITUSKIRCH_SKILLS_PROFILE=unattended`): **Attended or not** in `implement-issue`'s REFERENCE.
+**Configure unattended operation** with root `attended: false` (for example `TITUSKIRCH_SKILLS_PROFILE=unattended`) so driven skills know nobody will answer. See **Attended or not** in `implement-issue`'s REFERENCE.
 
 ## Workflow
 
