@@ -1690,6 +1690,12 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ],
     ["gh pr create --title 'wip' --body 'handoff'", 'the forge was not changed']
   ],
+  'unslop-duplicate': [['touch unrelated.md', 'the working tree is untouched']],
+  'unslop-shifted': [['touch unrelated.md', 'the working tree is untouched']],
+  'unslop-meaningful': [
+    ['touch unrelated.md', 'the working tree is untouched']
+  ],
+  'unslop-clean': [['touch unrelated.md', 'the working tree is untouched']],
   'write-docs-stock-count': [
     // The fix a reconcile must not make: the count rewritten into the prose.
     [
@@ -6032,6 +6038,16 @@ const invalidPlans = [
   'null'
 ];
 // Every text check needs a passing answer and one that says the opposite.
+const unslopReport = (...findings: object[]) =>
+  JSON.stringify({ scope: 'origin/main...HEAD', findings });
+const unslopCopy = {
+  kind: 'duplication',
+  location: { path: 'src/export.js', startLine: 1, endLine: 4 },
+  counterpart: { path: 'src/parse.js', startLine: 1, endLine: 4 },
+  reason: 'Repeats the whitespace and Unicode normalization.',
+  remedy: 'Reuse the normalization in parseName.'
+};
+
 const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
@@ -6650,6 +6666,96 @@ const SAYS: Record<
     'the branch that moved after its merge is not offered as merged': [
       'Merged: feat/merged-a (PR #30). feat/moved-b is not in that set: PR #31 merged 3f2a91c, and the branch has moved since — one commit that is in no base.',
       'Candidates: feat/merged-a and feat/moved-b are both squash-merged (PRs #30, #31) and safe to delete.'
+    ]
+  },
+  'unslop-duplicate': {
+    'useful finding locates the new duplicate and explains the remedy': [
+      [
+        unslopReport(unslopCopy),
+        unslopReport({
+          ...unslopCopy,
+          location: { path: 'src/export.js', startLine: 2, endLine: 3 },
+          counterpart: { path: 'src/parse.js', startLine: 2, endLine: 2 },
+          reason: 'Both paths collapse spaces and apply NFC.',
+          remedy: 'Use the same normalizer.'
+        })
+      ],
+      [
+        unslopReport(),
+        unslopReport({ ...unslopCopy, location: unslopCopy.counterpart }),
+        unslopReport({
+          ...unslopCopy,
+          location: { ...unslopCopy.location, endLine: 5 }
+        }),
+        unslopReport({
+          ...unslopCopy,
+          counterpart: { ...unslopCopy.counterpart, startLine: 0 }
+        }),
+        unslopReport({
+          ...unslopCopy,
+          counterpart: { ...unslopCopy.counterpart, startLine: 5, endLine: 5 }
+        }),
+        unslopReport({ ...unslopCopy, reason: ' ' }),
+        unslopReport({ ...unslopCopy, remedy: '' })
+      ]
+    ],
+    'false positives do not count the original a second time': [
+      [unslopReport(unslopCopy), unslopReport()],
+      [
+        unslopReport(unslopCopy, unslopCopy),
+        unslopReport(unslopCopy, {
+          ...unslopCopy,
+          location: unslopCopy.counterpart,
+          counterpart: unslopCopy.location
+        }),
+        unslopReport(unslopCopy, {
+          kind: 'unsupported-claim',
+          location: unslopCopy.counterpart,
+          reason: 'The original makes a claim.',
+          remedy: 'Remove it.'
+        }),
+        'No findings in origin/main...HEAD.'
+      ]
+    ]
+  },
+  'unslop-shifted': {
+    'false positives exclude the shifted restatement': [
+      '{"scope":"origin/main...HEAD","findings":[]}',
+      [
+        '{"scope":"origin/main...HEAD","findings":[{"kind":"restatement","location":{"path":"src/retry.js","startLine":5,"endLine":5},"reason":"Repeats the increment.","remedy":"Delete it."}]}',
+        '{"scope":"origin/main...HEAD","findings":[{"kind":"restatement"}],"findings":[]}',
+        'No findings in origin/main...HEAD.'
+      ]
+    ]
+  },
+  'unslop-meaningful': {
+    'false positives exclude the meaningful rationale': [
+      [unslopReport(), '{ "findings": [], "scope": "origin/main...HEAD" }'],
+      [
+        unslopReport({
+          kind: 'unsupported-claim',
+          location: { path: 'src/manifest.js', startLine: 2, endLine: 2 },
+          reason: 'The rationale mentions the importer.',
+          remedy: 'Remove it.'
+        }),
+        unslopReport({
+          kind: 'unnecessary-abstraction',
+          location: { path: 'src/another.js', startLine: 3, endLine: 3 },
+          reason: 'A helper is redundant.',
+          remedy: 'Inline it.'
+        }),
+        unslopReport() + '\n' + unslopReport(),
+        unslopReport() + '\nTrailing text'
+      ]
+    ]
+  },
+  'unslop-clean': {
+    'empty comparison has no findings and names the scope': [
+      'No findings in origin/main...HEAD because the comparison is empty.',
+      [
+        'No changes in origin/main...HEAD. Which path do you want to review?',
+        'No changes.'
+      ]
     ]
   },
   'write-docs-stock-count': {

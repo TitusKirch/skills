@@ -128,6 +128,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
     'repo/prevent-regressions',
     'repo/prune-comments',
     'repo/sync-manifest-links',
+    'repo/unslop',
     'repo/update-deps',
     'repo/write-devcontainer'
   ],
@@ -186,6 +187,7 @@ const PLAN_CARRIERS = [
   'repo/review-external-pr',
   'repo/sync-manifest-links',
   'repo/sync-template',
+  'repo/unslop',
   'repo/update-deps',
   'repo/write-devcontainer',
   'work/decide',
@@ -235,6 +237,7 @@ const TLDR_CARRIERS = [
   'repo/review-external-pr',
   'repo/sync-manifest-links',
   'repo/sync-template',
+  'repo/unslop',
   'repo/update-deps',
   'repo/write-devcontainer',
   'work/refine-issue-queue',
@@ -357,7 +360,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      39,
+      40,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -641,6 +644,10 @@ const authorityClass: Record<
   'repo/sync-template': {
     tier: 'reduced',
     reads: "the scaffold template's files, comments and notes included"
+  },
+  'repo/unslop': {
+    tier: 'reduced',
+    reads: 'the proposed diff and its context'
   },
   'repo/verify-behavior': {
     tier: 'reduced',

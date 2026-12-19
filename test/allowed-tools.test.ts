@@ -299,7 +299,9 @@ const NO_BASH: Record<string, string> = {
   'docs/build-brand':
     'its one command runs brand.py through python3, an interpreter no scoped rule can clear, so it asks',
   'repo/explain-why':
-    'uses context-specific Git and forge reads without pre-approving shell commands'
+    'uses context-specific Git and forge reads without pre-approving shell commands',
+  'repo/unslop':
+    'uses context-specific Git comparisons and a repo-defined verification command'
 };
 
 /**
