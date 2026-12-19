@@ -763,11 +763,11 @@ sh "$skill/templates/work-loop.sh" usage-start "$worker_run" "$station" "$issue"
 sh "$skill/templates/work-loop.sh" usage-end "$worker_run" "$boundary" "$event" "$client" "$log"
 ```
 
-Record each dispatch before launch or spawn, using the worker id and tracker-qualified issue. In the first prompt put `Worker run id: <id>` on its own line. Use `complete` at a witnessed final turn, exit or launch failure, before closing the terminal. Use `partial` for an indeterminate result.
+Record each dispatch before launch. Put `Worker run id: <id>` on its own line in the first prompt. Use `complete` at a witnessed final turn, exit or launch failure, before closing the terminal. Use `partial` for an indeterminate result.
 
-Use the start event id from the worker's lock or confirmed unit result. With the review lease off, use the bound authorized verdict's id. Pass `none` for a proven absent event, or `-` when unknown. Pass a Claude or Codex JSONL file or the client's log directory (`projects` or `sessions`). The helper checks the first prompt and accepts one unambiguous stream. Omit client and log without evidence. Keep transcripts out of output.
+Use the start event id from the confirmed result or the part before `:` in a joined lock proof. With the review lease off, use the bound authorized verdict's id. Pass `none` for proven absence or `-` for unknown. Pass a native JSONL file or the log directory (`projects` or `sessions`). The first prompt must bind one unambiguous worker stream. Omit client and log without evidence.
 
-The helper saves only aggregates in the common Git directory. Report collection failures as uncovered.
+Save only aggregates in the common Git directory. Report collection failures as uncovered. Keep transcripts private.
 
 ### What a worker needs
 

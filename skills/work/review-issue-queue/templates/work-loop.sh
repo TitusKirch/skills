@@ -707,14 +707,17 @@ native_usage() {
       if type == "string" then .
       elif type == "array" then [ .[] | .text? | strings ] | join("\n")
       else "" end;
+    def codex_child:
+      any(.[]; .type == "session_meta" and (.payload.source |
+        . == "subagent" or (objects | has("subagent"))));
     def prompt:
       if $client == "codex" then
-        ([.[] | select(.type == "event_msg" and .payload.type == "user_message") | .payload.message]
-         | if length == 0 then null else . end)
-        // [.[] | select(.type == "response_item" and .payload.role == "user") | .payload.content]
+        first(.[] | select(.type == "event_msg" and .payload.type == "user_message") | .payload.message | text)
+        // first(.[] | select(.type == "response_item" and .payload.role == "user") | .payload.content | text
+                 | select(startswith("# AGENTS.md instructions for ") or startswith("<environment_context>") | not))
       else
-        [.[] | select(.type == "user" and .isMeta != true) | .message.content]
-      end | first | text;
+        first(.[] | select(.type == "user" and .isMeta != true) | .message.content | text)
+      end // "";
     # A reset or an absent final field cannot establish that field across the stream.
     def cumulative:
       map(count) as $values | map(count | numbers) as $known
@@ -756,20 +759,25 @@ native_usage() {
           })
         | group_by(.model) | map(combine)
         end;
-    if (prompt | split("\n") | index("Worker run id: " + $run)) == null
+    if ($client == "codex" and codex_child) or (prompt | split("\n") | index("Worker run id: " + $run)) == null
     then error("unbound usage")
     elif $client == "codex" then codex else claude end
     | map(select(any(.model, .uncached, .cacheRead, .cacheWrite, .output, .partial; . != null)))
   ' "$3" 2>/dev/null
 }
 
-find_native_usage() {
+find_native_usage() (
   if [ -f "$3" ]; then
     native_usage "$@"
     return
   fi
   [ -d "$3" ] || return 1
-  candidates=$(find "$3" -type f -name '*.jsonl' ! -path '*/subagents/*' -newer "$usage_file" 2>/dev/null) || return 1
+  started=$(jq -er '.started | numbers | select(isfinite and . >= 0 and floor == .)
+    | . - 1 | strftime("%Y%m%d%H%M.%S")' "$usage_file") || return 1
+  cutoff=$(mktemp) || return 1
+  trap 'rm -f -- "$cutoff"' EXIT
+  TZ=UTC0 touch -t "$started" "$cutoff" || return 1
+  candidates=$(find "$3" -type f -name '*.jsonl' -newer "$cutoff" 2>/dev/null) || return 1
   {
     while IFS= read -r candidate; do
       [ -n "$candidate" ] || continue
@@ -778,7 +786,7 @@ find_native_usage() {
 $candidates
 CANDIDATES
   } | jq -sec 'unique | if length == 1 then first else empty end'
-}
+)
 
 verb=${1-}
 [ $# -eq 0 ] || shift

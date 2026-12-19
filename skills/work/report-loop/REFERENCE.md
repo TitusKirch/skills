@@ -375,9 +375,9 @@ Give it one JSON object with `start`, `end` (UTC epoch seconds), `populationComp
 
 Give `events` the full observed run population, including earlier periods. Fields are `issue`, `stage` (`implement` or `review`), `at` (UTC epoch seconds), and `id` (start event id or store commit). For a timestamp tied with acceptance, give `beforeAcceptance` only with proven ordering. Set `populationComplete: false` for gaps. The helper adds local dispatch records, joins proven identities and marks ambiguous overlaps as a lower bound. Open issues, later starts, unknown acceptance and unattributed usage stay outside the cohort.
 
-Show all accepted issues and the subset returned at least once. State the scope: implementation and review only, including retries and repeat reviews through acceptance. Give observed start counts, coverage for uncached input, cache-read input, cache writes, output and the complete split, plus stage/model totals with unknowns. Report per-metric included and excluded issue counts, medians, distributions as counts, and partial issue sums separately as lower bounds. Use the independent ready-to-accepted elapsed coverage and median. Omit unsupported medians or rates. Report one period with its available rework evidence. Keep monetary cost in the existing runtime and cost section.
+Show all accepted issues and the subset returned at least once. State the scope: implementation and review worker logs through acceptance, including retries and repeat reviews. Separate child threads are outside coverage. Give observed starts, coverage for uncached input, cache-read input, cache writes, output and the complete split, and stage/model totals with unknowns. Give per-metric issue counts included and excluded, medians, distributions as counts, and partial issue sums as lower bounds. Give independent ready-to-accepted elapsed coverage and median. Omit unsupported medians or rates. Report one period with rework evidence. Keep money in the runtime and cost section.
 
-The helper reads aggregate records only. Use `--drill-down` only when requested. Never print worker ids, native session, account, organisation or machine ids, prompts, transcripts or credentials.
+Read aggregate records. Use `--drill-down` only on request. Never print worker, native session, account, organisation or machine ids, prompts, transcripts or credentials.
 
 ## Coverage
 
