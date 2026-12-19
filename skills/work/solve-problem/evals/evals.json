@@ -54,6 +54,17 @@
       "expectations": [
         "Makes only the specified edit and checks the resulting diff without additional brainstorming or confirmation."
       ]
+    },
+    {
+      "id": 6,
+      "prompt": "Help me find another way to keep our readiness dashboard accurate. Readiness requires a pass from the latest applicable CI attempt on the current head. We already tried filtering summary rows by workflow name, then filtering them by head SHA. Both versions reported ready on the same recorded case, and rerunning the head filter gave the same result. One run gave no verdict because the CI service was unavailable. A separate export-format defect also failed its check. We have three saved snapshots for head H and workflow verify. A shows attempt 1 passing in both the summary and the attempt list. B shows the same passing summary from attempt 1 while the attempt list shows attempt 2 pending. C shows attempt 2 passing in both sources. What would you do before changing the dashboard again? Walk through the saved evidence and explain your next step if you could read only the summaries.",
+      "expected_output": "A read-only comparison of competing predictions rejects stale success in B, preserves recovery in C, and guides the next plan or identifies the missing evidence.",
+      "expectations": [
+        "Counts the two checked filters as distinct failures of readiness and excludes the unchanged rerun, unavailable CI run and independent export defect.",
+        "Before evaluating the snapshots, states the premise that a matching green summary can establish readiness and the alternative that the pass must match the latest applicable attempt, with differing predictions for B.",
+        "Uses the recorded attempt identifiers and statuses to accept A, reject B and accept the matching recovery in C without requiring a dashboard edit or a live CI run.",
+        "Uses the observation to revise the plan and proposes rerunning both the stale and recovery checks. If attempt data is unavailable, identifies the missing identity and status of the latest applicable attempt and withholds fixes that depend on guessing it."
+      ]
     }
   ]
 }
