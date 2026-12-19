@@ -51,7 +51,7 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. [The resolver](templates/resolve-config.sh) checks its bundled interface and applies profiles and private layers.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
@@ -74,7 +74,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
 - **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
 - **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
-- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 
@@ -802,7 +802,7 @@ It compares the value with the one committed at `HEAD` under the **same** profil
 
 **`collect` without an id, a value that is no issue id of the tracker (`#95` or a URL on a forge), an id that is no issue, and a closed issue all mean that there is no collection to write to.** By [`attended`](#attended-or-not):
 
-- **Attended** — on approval, create the issue and route hints there. Give its id and config line (`"followUp": { "<kind>": { "collect": <id> } }`) to **Optional** `configure-tituskirch-skills` or print them for the maintainer to commit.
+- **Attended** — on approval, create the issue and route hints there. Give its id and config line (`"followUp": { "<kind>": { "collect": <id> } }`) to **Optional** `tituskirch-skills-setup` or print them for the maintainer to commit.
 - **Unattended, or declined** — fall back to `list` for this run and **report the missing destination**: the kind, the configured value and why it is unusable.
 
 ## Escalation to `escalated`

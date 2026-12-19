@@ -6,10 +6,10 @@ file	templates/schedule.sh
 file	templates/verify-run.sh
 optional	atomic-commit	atomic-commit	sibling
 optional	compact-readme	compact-readme	sibling
-optional	configure-tituskirch-skills	configure-tituskirch-skills	sibling
 optional	implement-issue	implement-issue	sibling
 optional	merge-deps	merge-deps	sibling
 optional	sync-manifest-links	sync-manifest-links	sibling
+optional	tituskirch-skills-setup	tituskirch-skills-setup	sibling
 optional	update-deps	update-deps	sibling
 optional	write-agent-instructions	write-agent-instructions	sibling
 optional	write-contributing	write-contributing	sibling
