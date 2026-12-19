@@ -21,6 +21,7 @@ candidate	implement-issue-queue
 candidate	issue
 candidate	maintain-repo
 candidate	merge-deps
+candidate	modernize-pr
 candidate	optimize
 candidate	optimize-ci
 candidate	prevent-regressions
