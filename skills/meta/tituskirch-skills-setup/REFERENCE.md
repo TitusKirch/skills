@@ -144,7 +144,7 @@ Append `.json`, `.yaml` or `.yml` to each stem. Discover each layer independentl
 
 Use the discovered file. Default new files to JSON unless YAML is requested. Preserve format, layer, unrelated settings and comments. Decode YAML with `sh "$skill/templates/resolve-config.sh" --document --format yaml "$snapshot"`. Validate against the schema and layer rules, then compare decoded keys and the diff. After confirmation, recheck revision and discovery. Resolve again after writing.
 
-The global file accepts every schema setting. Set `fullGate` only in its base. Global project values default repo base and profile values. The usual profile precedence applies to `x-privateLayer` keys. Repo-local allows `$schema`, `x-privateLayer` and `x-repoLocalLayer` keys, including `verifyRefs`. Skill and role entries resolve whole by file with its profile overlay. The skill entry wins over its role, including `false`.
+Global accepts all schema settings, with `fullGate` in its base only. Its project values default repo settings. Repo-local allows `$schema`, `x-privateLayer` and `x-repoLocalLayer` keys such as `verifyRefs`. Each skill or role entry resolves whole by file with its profile overlay. Own entries win over roles, including `false`.
 
 Offer a confirmed move of committed machine keys where appropriate. Put shared values in the repository so the team and CI can reproduce them. A global approval applies only to refinement with a matching `work.refine.scope`. Other approvals and trust require committed evidence.
 
@@ -177,15 +177,15 @@ The global file lives outside the repo: write it only where the user asks for a 
    - **Auto-fix** mechanical drift in the repo file, including unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Exclude old skill names, legacy release endpoints and `docs.preset`. Offer `work.labels` renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag old defaults as pins removable after the tracker labels are renamed.
    - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, and missing or unusable settings. Check `pr.base`, templates, labels and teams. Linear intake requires `linear.team`. An effective Linear queue requires its team, required workspace, `work.linear.statuses` and `work.labels.repo`. Check that the selected `linear.workspace` is reachable.
    - **Report only** redundant inherited defaults, missing template labels and unknown global keys. Preserve pins and declines. Use `--explain` to flag global-only settings such as `verify` and `pr.base` for the repo where the team or CI needs them.
-   - **Report only** renamed skill keys in `agents` or `maintainRepo.schedule`, including profiles. Name the resolver's replacements and leave the entries as written.
+   - **Report only** renamed skill keys in `agents` and `maintainRepo.schedule`, including profiles. Cite replacements. Keep the keys and `work`'s name.
    - **Report only** enabled `work.refine.append` on GitHub and GitLab, where it has no effect. Name `work.refine.replaceBody` and its authorization status from the read-only grant check in **Optional** `refine-issue`. If unavailable, report replacement authorization as unverified. Linear's connector determines append support at runtime.
-3. Preview the diff and write only confirmed keys. Check only reports.
+3. Preview and write confirmed keys. Check reports new and pending offers separately.
 
 Compare stored workers (`--document`) with `--with-provenance`. Flag redundant exceptions and cite invalid entries' sources. Only legacy own escalation outside dependencies uses the pass session. Offer removal or replacement on confirmation. Consolidate on request after showing slot differences by layer and profile.
 
 Report legacy offer and sync records and invalid or conflicting copies even without config. Exclude them from proposals and auto-fixes. Leave sync to `sync-template`. Move offer history only on separate attended confirmation.
 
-**Sweep template labels.** Read `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Split Markdown lists on commas. Compare case-insensitively with all tracker labels. Report missing labels, templates and closest matches.
+**Sweep template labels.** Split `labels:` lists in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Compare case-insensitively with `gh label list --limit 1000 --json name`, `gh api repos/{owner}/{repo}/labels --paginate` or the Linear team's cache. Report missing labels, templates and closest matches.
 
 ### Documentation URL review
 
