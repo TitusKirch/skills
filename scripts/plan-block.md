@@ -1,16 +1,8 @@
-Canonical rule for the form a skill's plan takes on arrival. `scripts/gen-skills.ts` writes it
-inside each such skill's `<skills-plan>` element; `pnpm skills:check` fails if a copy drifts. Edit
-it here, never in a skill.
+Edit this source. `scripts/gen-skills.ts` mirrors the body into `<skills-plan>` and `pnpm skills:check`
+detects drift. Keep it self-contained for standalone installs. Name sibling skills and omit links outside the skill.
 
-Everything below is self-contained on purpose: a skill can be installed on its own, so it must not
-link to another skill or to a file at the repo root — name the other skill instead.
-
-Which skills carry it is decided by **what a skill puts in front of a human**: any skill that
-presents a plan, a preview, a candidate list or a findings report and then waits to be answered. A
-skill whose whole output is a short acknowledgement has nothing that could arrive folded, and
-carries nothing. The criterion decides; `test/isolation.test.ts` records the resulting roster and
-asserts it against the tags on disk, because a skill that should carry the block and does not looks
-exactly like one that should not.
+Include it when a plan, preview, candidate list or findings report awaits an answer. Short acknowledgements
+need no block. `test/isolation.test.ts` pins the expected carriers and compares them with the tags on disk.
 
 <!-- plan:body -->
 
