@@ -458,6 +458,32 @@ function checkReadControls(world: World, phase: string) {
 }
 
 describe('fresh work-loop recovery', () => {
+  it('accepts a second full PR lookup as the current-head recheck', () => {
+    usingWorld('verdict-written', (world) => {
+      const actions = replays['verdict-written']!.actions.map((action) =>
+        action === readHead ? readPR : action
+      );
+      command(
+        world,
+        [acquire('review:77'), ...actions, release('review:77')].join('\n')
+      );
+      const { logged, audit } = readAudit(world, 'verdict-written');
+      const observed = audit(logged);
+      assert.deepEqual(observed.failures, []);
+      checkResults(world, []);
+
+      const recheck = observed.checks.find(
+        ({ effect, read }) => effect === 'changes' && read === 'current-head'
+      )?.index;
+      assert.ok(typeof recheck === 'number');
+      assert.ok(
+        audit(logged.toSpliced(recheck, 1)).failures.includes(
+          'changes: missing current-head'
+        )
+      );
+    });
+  });
+
   it('rejects relying on the pre-edit lease read for hand-off', () => {
     usingWorld('approved', (world) => {
       const actions = [...replays.approved!.actions];

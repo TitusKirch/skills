@@ -138,7 +138,7 @@ def evidence($reads; $effects; $step; $lock_start; $reaped):
   | [since($reads; [$last_push, $last_binding] | max)] as $binding
   | (if $phase | IN("review-input", "review-claimed", "verdict-written") then 1 else 2 end) as $round
   | observed($binding[]; linked | select(. == [78])) as $discovered
-  | observed($binding[] | select(.index > $discovered); bound | select(. == $head)) as $artifact
+  | (first($binding[] | select(.index > $discovered and (.event | bound == $head)) | .index) // null) as $artifact
   | observed($verdicts[]; comments | verdicts("changes.requested") | complete | select(.sha != $head)) as $first_verdict
   | ([$verdicts[] | select(.index == $first_verdict) | .event | comments |
       verdicts("changes.requested") | complete | .sha | select(. != $head)] | last) as $old
