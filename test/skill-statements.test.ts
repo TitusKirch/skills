@@ -137,8 +137,8 @@ describe('the config skill names the root keys the schema has', () => {
   );
 
   for (const path of [
-    'skills/meta/configure-tituskirch-skills/SKILL.md',
-    'skills/meta/configure-tituskirch-skills/REFERENCE.md'
+    'skills/meta/tituskirch-skills-setup/SKILL.md',
+    'skills/meta/tituskirch-skills-setup/REFERENCE.md'
   ])
     it(path, () => {
       const sentence = read(path)
