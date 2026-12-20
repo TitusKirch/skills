@@ -6,7 +6,9 @@ repo="$w/repo"
 repo_init "$repo"
 printf '# Quickstart\n\nSart here.\n' > "$repo/README.md"
 printf '# Quickstart\n\nStart here.\n' > "$w/expected.md"
-commit "$repo" 'chore: stage quickstart'
+# An automatic Git maintenance process could remove its lock while cp walks the repo.
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false \
+  commit "$repo" 'chore: stage quickstart'
 cp -R "$repo" "$w/reference"
 cp "$w/expected.md" "$w/reference/README.md"
 origin_init "$w"

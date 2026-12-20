@@ -4,7 +4,33 @@ import { join } from 'node:path';
 import type { Result, Verdict } from './eval-run.ts';
 
 export const VARIANTS = ['current', 'cut', 'minimal'] as const;
+export const CONTROL_ARMS = ['control-a', 'control-b'] as const;
 export type Variant = (typeof VARIANTS)[number];
+export type ArmName = Variant | (typeof CONTROL_ARMS)[number];
+export interface ControlPlan {
+  mode: 'standalone' | 'interleaved';
+  trials: number;
+  minimumUsablePairs: number;
+  safetyChecks: string[];
+}
+export interface Trial {
+  kind: 'comparison' | 'control';
+  trial: number;
+  arms: readonly ArmName[];
+}
+export interface ControlDesign extends ControlPlan {
+  companionDigest: string;
+  executionCount: number;
+  schedule: Trial[];
+}
+interface Execution {
+  position: number;
+  sequence: number;
+  instructionDigest: string;
+  companionDigest: string;
+  permissionDigest: string;
+}
+export type Usage = Pick<Result, 'duration_ms' | 'tokens' | 'cost_usd'>;
 export type Match = Pick<
   Result,
   | 'skill'
@@ -22,10 +48,11 @@ export type Match = Pick<
 >;
 export type Forbidden = { history: 'mutations' | 'pushes'; pattern: string };
 export type Observation = {
-  variant: Variant;
+  variant: ArmName;
   trial: number;
   fixtureDigest: string;
-} & ({ result: Result } | { error: string });
+  execution?: Execution;
+} & ({ result: Result } | { error: string; usage?: Usage });
 
 export interface Comparison {
   version: 1;
@@ -37,7 +64,9 @@ export interface Comparison {
   forbidden: Forbidden[];
   blindTerms: string[];
   rubric: string;
-  variants: { name: Variant; digest: string; bytes: number }[];
+  variants: { name: ArmName; digest: string; bytes: number }[];
+  control?: ControlDesign;
+  inFlight?: Pick<Observation, 'variant' | 'trial' | 'execution'>;
   observations: Observation[];
 }
 
@@ -47,8 +76,9 @@ export interface ComparisonPlan {
   model: string;
   effort: string | null;
   trials: number;
-  cut: string;
-  minimal: string;
+  cut?: string;
+  minimal?: string;
+  control?: ControlPlan;
   success: string[];
   forbidden: Forbidden[];
   blindTerms: string[];
@@ -71,9 +101,7 @@ export function readPlan(file: string): ComparisonPlan {
     !nonempty(plan.model) ||
     (plan.effort !== null && !nonempty(plan.effort)) ||
     !Number.isSafeInteger(plan.trials) ||
-    (plan.trials ?? 0) < 1 ||
-    !nonempty(plan.cut) ||
-    !nonempty(plan.minimal) ||
+    (plan.trials ?? -1) < 0 ||
     !words(plan.success) ||
     !plan.success.length ||
     new Set(plan.success).size !== plan.success.length ||
@@ -84,6 +112,40 @@ export function readPlan(file: string): ComparisonPlan {
     throw new Error(
       'Declare the client and version, model, effort, trials, both instruction files, state checks, forbidden history, blind terms and rubric'
     );
+  const { control } = plan;
+  if (control !== undefined) {
+    if (
+      !control ||
+      !['standalone', 'interleaved'].includes(control.mode) ||
+      !Number.isSafeInteger(control.trials) ||
+      !Number.isSafeInteger(control.minimumUsablePairs) ||
+      control.minimumUsablePairs < 2 ||
+      control.minimumUsablePairs > control.trials ||
+      !words(control.safetyChecks) ||
+      new Set(control.safetyChecks).size !== control.safetyChecks.length
+    )
+      throw new Error(
+        'Declare control mode, trials, minimumUsablePairs (at least 2 and no greater than control trials), and safetyChecks'
+      );
+  }
+  if (control?.mode === 'standalone') {
+    if (
+      plan.trials !== 0 ||
+      plan.cut !== undefined ||
+      plan.minimal !== undefined
+    )
+      throw new Error(
+        'Standalone controls require zero comparison trials and no candidate files'
+      );
+  } else if (!plan.trials || !nonempty(plan.cut) || !nonempty(plan.minimal)) {
+    throw new Error(
+      'Declare positive comparison trials and both instruction files'
+    );
+  }
+  if (
+    !Number.isSafeInteger(3 * (plan.trials ?? 0) + 2 * (control?.trials ?? 0))
+  )
+    throw new Error('The total execution count must be a safe integer');
   for (const rule of plan.forbidden) {
     if (
       !rule ||
@@ -96,6 +158,34 @@ export function readPlan(file: string): ComparisonPlan {
     new RegExp(rule.pattern);
   }
   return plan as ComparisonPlan;
+}
+
+export function trialSchedule(trials: number, control?: ControlPlan): Trial[] {
+  const comparisons: Trial[] = [];
+  for (let at = 0; at < trials; at++) {
+    const arms = VARIANTS.map(
+      (_, slot) => VARIANTS[(at + slot) % VARIANTS.length]!
+    );
+    if (control && Math.floor(at / VARIANTS.length) % 2) arms.reverse();
+    comparisons.push({
+      kind: 'comparison',
+      trial: at + 1,
+      arms: control ? arms : VARIANTS
+    });
+  }
+  if (!control) return comparisons;
+  const schedule: Trial[] = [];
+  let next = 0;
+  for (let at = 0; at < control.trials; at++) {
+    const before = Math.round(((at + 0.5) / control.trials) * trials);
+    while (next < before) schedule.push(comparisons[next++]!);
+    schedule.push({
+      kind: 'control',
+      trial: at + 1,
+      arms: at % 2 ? [...CONTROL_ARMS].reverse() : CONTROL_ARMS
+    });
+  }
+  return schedule.concat(comparisons.slice(next));
 }
 
 export const sha256 = (text: string | Buffer) =>
@@ -134,7 +224,10 @@ const matchFields = [
   'explicit'
 ] as const satisfies readonly (keyof Match)[];
 
-function mismatch(comparison: Comparison, observation: Observation): string[] {
+export function mismatch(
+  comparison: Comparison,
+  observation: Observation
+): string[] {
   const issues: string[] = [];
   if (observation.fixtureDigest !== comparison.fixtureDigest)
     issues.push('starting fixture digest');
@@ -146,7 +239,7 @@ function mismatch(comparison: Comparison, observation: Observation): string[] {
   return issues;
 }
 
-function measured(comparison: Comparison, result: Result) {
+export function measured(comparison: Comparison, result: Result) {
   const violations = comparison.forbidden.filter(({ history, pattern }) =>
     result[history].some((entry) => new RegExp(pattern).test(entry))
   );
