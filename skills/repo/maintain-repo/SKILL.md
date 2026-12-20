@@ -57,9 +57,9 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 | README             | **Optional** `compact-readme`           | Compact a grown README                                     |
 | Docs               | **Optional** `write-docs`               | Reconcile                                                  |
 
-Dependencies can change the tools later steps run. Config feeds the links and writing steps. Instructions and guide precede the README and docs that link to them.
+Run steps in order so tool, config and link changes reach later steps.
 
-Report uninstalled skills as skipped and continue. [Check each step's signal](REFERENCE.md#step-catalogue), report missing files and scaffold only on request through the named skill. Stop if no step can run.
+Skip uninstalled skills. [Check each step's signal](REFERENCE.md#step-catalogue), report missing files and scaffold through the named skill only on request. Stop if no step can run.
 
 Run selected steps under the narrower of the request and config. Ask or hold if a step cannot honor it.
 
@@ -90,7 +90,7 @@ The root `agents` and `launcher` keys assign workers. See [worker preflight, esc
 ### 1. Preflight — read-only
 
 - **Check dependencies and resolve config** using [the preflight reader](REFERENCE.md#reading-the-config). Use `pr.base`. If unset, ask and name the remote's branches.
-- **An undecided feature gets one line, nothing more.** Where `maintainRepo.schedule` is **unset** in the resolved config, print once per run: _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The steps' own skills print their own lines.
+- If `maintainRepo.schedule` is unset, say once _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 - **The tree is clean.** Ask Git for untracked files explicitly. Stop and name any modified or untracked file.
 - **Measure the local base against its remote** using the [preflight recipe](REFERENCE.md#preflight). Plan to pull first if behind. Skip step 1 if ahead or unknown and report why. Stop if diverged.
 - **Find the gate command and a runner** using the [gate contract](REFERENCE.md#running-the-repos-checks). State in the plan if no gate is declared or if the gate is unavailable, with the missing capability.
@@ -114,6 +114,8 @@ One confirmation starts the pass.
 ### 3. Run the steps, one at a time
 
 **Measure the base again immediately before step 1**, after any branch switch. The base may have moved since confirmation.
+
+For bot requests, see `sh "$skill/templates/work-loop.sh" task help`. Announce limits and carry the task ID across retries and workers. Exhaustion stops only the admissions or submissions it governs. Continue authorized assessments at the merge ceiling and run other authorized steps, including `update-deps`.
 
 For each step that runs:
 

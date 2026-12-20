@@ -288,7 +288,7 @@ work/implement-issue-queue/SKILL.md
   written (**Which tree is the tracker** : before : implement-local : Which tree is the tracker
   naming \`tituskirch-skills-setup\`. See **CI opt-in notice** : before-short : implement : CI opt-in notice
   Preflight before locking.** Use **Launching a worker** : before : implement : Launching a worker
-  and the boundary: **The single-flight lock** : before : implement : The single-flight lock
+  See **The single-flight lock** in implement's REFERENCE for heartbeats : before : implement : The single-flight lock
   implement worktrees by **Cleaning up worktrees** : before : implement : Cleaning up worktrees
   Follow **Reconcile** in \`implement-issue\`'s REFERENCE for : before : implement : Reconcile
   guard. Both exits apply **Lease assignee** : anaphora : implement : Lease assignee
@@ -359,7 +359,7 @@ work/review-issue-queue/SKILL.md
   with this skill's [\`templates/resolve-config.sh\`](templates/resolve-config.sh). Follow **Config**, : before : review : Config | Round limits | The forge and its host
   naming \`tituskirch-skills-setup\`. See **CI opt-in notice** : before-short : implement : CI opt-in notice
   Preflight before locking.** Use **Launching a worker** : before : implement : Launching a worker
-  rule and boundary: **The single-flight lock** : before : review : The single-flight lock
+  See **The single-flight lock** in review's REFERENCE. : before : review : The single-flight lock
   review worktrees by **Cleaning up worktrees** : before : implement : Cleaning up worktrees
   Each tracker sweep respects **The hold** : before : implement : The hold
   exactly one (**Binding the pushed artifact** : before : implement : Binding the pushed artifact
