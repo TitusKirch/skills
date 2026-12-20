@@ -1219,6 +1219,63 @@ describe('private layers', () => {
   const work = (out: Record<string, unknown>) =>
     out.work as Record<string, unknown>;
 
+  test('global project defaults yield to committed values across profiles', () => {
+    const box = open(null);
+    writeGlobal(box, {
+      pr: { base: 'global' },
+      verify: 'global-check',
+      futureKey: true,
+      profiles: {
+        audit: {
+          work: { cap: 3 },
+          pr: false,
+          verify: 'audit',
+          verifyRefs: ['origin/main']
+        }
+      }
+    });
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      '{"work":false,"pr":{"base":"dev"},"profiles":{"audit":{"pr":{"language":"de"},"verifyRefs":null}}}'
+    );
+    const run = resolve(
+      box,
+      { TITUSKIRCH_SKILLS_PROFILE: 'audit' },
+      box.resolver,
+      ['--with-provenance']
+    );
+    assert.equal(run.status, 0, run.stderr);
+    const { config, keys } = parse(run.stdout);
+    assert.deepEqual(config, {
+      pr: { base: 'dev', language: 'de' },
+      verify: 'audit',
+      futureKey: true,
+      work: false,
+      verifyRefs: null
+    });
+    assert.ok(Array.isArray(keys));
+    assert.deepEqual(
+      keys.find((key) => key.path[0] === 'verify'),
+      {
+        path: ['verify'],
+        layer: 'global',
+        profile: 'audit'
+      }
+    );
+    const repoOnly = resolve(
+      box,
+      { TITUSKIRCH_SKILLS_PROFILE: 'audit' },
+      box.resolver,
+      ['--committed-only']
+    );
+    assert.equal(repoOnly.status, 0, repoOnly.stderr);
+    assert.deepEqual(parse(repoOnly.stdout), {
+      pr: { base: 'dev', language: 'de' },
+      work: false,
+      verifyRefs: null
+    });
+  });
+
   test('later layers win: global, then repo, then repo-local', () => {
     const box = open('minimal.json');
     writeGlobal(box, { work: { concurrency: 2 }, attended: false });
@@ -1310,92 +1367,58 @@ describe('private layers', () => {
     }
   });
 
-  const undesignated: [
-    layer: 'global' | 'local',
-    config: unknown,
-    path: string
-  ][] = [
-    ['local', { verify: 'true' }, 'verify'],
+  const undesignated: [config: unknown, path: string][] = [
+    [{ verify: 'true' }, 'verify'],
+    [{ trustedBots: [] }, 'trustedBots'],
+    [{ trust: {} }, 'trust'],
+    [{ verifyTiers: [] }, 'verifyTiers'],
+    [{ mergeDeps: { merge: 'all' } }, 'mergeDeps.merge'],
+    [{ work: {} }, 'work'],
+    [{ notAKey: 1 }, 'notAKey'],
+    [{ profiles: { ci: { verify: 'true' } } }, 'profiles.ci.verify'],
+    [{ work: { concurrency: { extra: 1 } } }, 'work.concurrency.extra'],
+    [{ agents: 'claude:opus@high' }, 'agents'],
+    [{ agents: [{ run: 'x' }] }, 'agents.0.run'],
     [
-      'global',
-      { work: { labels: { approved: 'go' } } },
-      'work.labels.approved'
-    ],
-    ['local', { trustedBots: [] }, 'trustedBots'],
-    ['local', { trust: {} }, 'trust'],
-    ['local', { verifyTiers: [] }, 'verifyTiers'],
-    ['global', { verifyRefs: null }, 'verifyRefs'],
-    [
-      'global',
-      { profiles: { ci: { verifyRefs: ['origin/main'] } } },
-      'profiles.ci.verifyRefs.0'
-    ],
-    ['local', { mergeDeps: { merge: 'all' } }, 'mergeDeps.merge'],
-    ['global', { work: false }, 'work'],
-    ['local', { work: {} }, 'work'],
-    ['local', { notAKey: 1 }, 'notAKey'],
-    ['local', { profiles: { ci: { verify: 'true' } } }, 'profiles.ci.verify'],
-    [
-      'global',
-      { profiles: { ci: { defaultProfile: 'x' } } },
-      'profiles.ci.defaultProfile'
-    ],
-    [
-      'local',
-      { work: { concurrency: { extra: 1 } } },
-      'work.concurrency.extra'
-    ],
-    ['global', { attended: { nested: true } }, 'attended.nested'],
-    ['global', { launcher: { command: 'x' } }, 'launcher.command'],
-    ['global', { agents: {} }, 'agents'],
-    ['local', { agents: 'claude:opus@high' }, 'agents'],
-    ['local', { agents: [{ run: 'x' }] }, 'agents.0.run'],
-    ['global', { agents: { 'review-issue': 'x' } }, 'agents.review-issue'],
-    [
-      'global',
-      { agents: { 'review-issue': { run: { command: 'x' } } } },
-      'agents.review-issue.run.command'
-    ],
-    [
-      'local',
       { profiles: { ci: { work: { concurrency: { extra: 1 } } } } },
       'profiles.ci.work.concurrency.extra'
     ],
+    [{ work: { concurrency: [{ extra: 1 }] } }, 'work.concurrency.0.extra'],
     [
-      'local',
-      { work: { concurrency: [{ extra: 1 }] } },
-      'work.concurrency.0.extra'
-    ],
-    ['global', { attended: [true] }, 'attended.0'],
-    [
-      'local',
       { profiles: { ci: { work: { concurrency: [{ extra: 1 }] } } } },
       'profiles.ci.work.concurrency.0.extra'
     ],
-    ['local', { profiles: [{}] }, 'profiles.0'],
-    [
-      'global',
-      { profiles: [{ work: { concurrency: 2 } }] },
-      'profiles.0.work.concurrency'
-    ],
-    ['local', { $schema: { extra: 1 } }, '$schema.extra'],
-    ['global', { $schema: [{ extra: 1 }] }, '$schema.0.extra'],
-    ['local', { profiles: { ci: { $schema: 'x' } } }, 'profiles.ci.$schema']
+    [{ profiles: [{}] }, 'profiles.0'],
+    [{ $schema: { extra: 1 } }, '$schema.extra'],
+    [{ profiles: { ci: { $schema: 'x' } } }, 'profiles.ci.$schema']
   ];
-  for (const [layer, config, path] of undesignated)
-    test(`a ${layer} file setting ${path} is rejected with its path and layer`, () => {
+  for (const [config, path] of undesignated)
+    test(`a repo-local file setting ${path} is rejected with its path and layer`, () => {
       const box = open('with-profiles.json');
-      if (layer === 'global') writeGlobal(box, config);
-      else writeLocal(box, config);
+      writeLocal(box, config);
       const run = resolve(box);
       assert.equal(run.status, 13, run.stderr);
       assert.equal(run.stdout, '', 'nothing resolves past a rejected layer');
       assert.ok(
-        run.stderr.includes(`${layer} config`),
+        run.stderr.includes('local config'),
         `names the layer: ${run.stderr}`
       );
       assert.ok(run.stderr.includes(path), `names the path: ${run.stderr}`);
     });
+
+  test('global profile fragments must be mappings without profile metadata', () => {
+    const box = open(null);
+    for (const profiles of [
+      [{}],
+      { ci: false },
+      { ci: { defaultProfile: 'x' } }
+    ]) {
+      writeGlobal(box, { profiles });
+      const run = resolve(box);
+      assert.equal(run.status, 12, run.stderr);
+      assert.match(run.stderr, /global profiles must be mappings/);
+    }
+  });
 
   describe('the launcher and the agents of a private layer', () => {
     const pair = ['claude:a@high', 'codex:b@high'];
@@ -1538,22 +1561,14 @@ describe('private layers', () => {
     assert.equal(resolve(box).status, 0);
   });
 
-  for (const [layer, config, shown] of [
-    ['local', { '': 1 }, '""'],
-    ['global', { work: { '': 1 } }, 'work.""']
-  ] as const)
-    test(`a ${layer} key with an empty name is rejected and shown as ${shown}`, () => {
-      const box = open('minimal.json');
-      if (layer === 'global') writeGlobal(box, config);
-      else writeLocal(box, config);
-      const run = resolve(box);
-      assert.equal(run.status, 13, run.stderr);
-      assert.equal(run.stdout, '');
-      assert.ok(
-        run.stderr.includes(`may not set ${shown} —`),
-        `names the path: ${run.stderr}`
-      );
-    });
+  test('a repo-local key with an empty name is rejected and shown', () => {
+    const box = open('minimal.json');
+    writeLocal(box, { '': 1 });
+    const run = resolve(box);
+    assert.equal(run.status, 13, run.stderr);
+    assert.equal(run.stdout, '');
+    assert.match(run.stderr, /may not set ""/);
+  });
 
   test('a private file that is not one object is exit 12, naming it', () => {
     const box = open('minimal.json');

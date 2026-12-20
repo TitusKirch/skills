@@ -1669,6 +1669,31 @@ describe('verify refs — the Git history the gate needs', () => {
 // blocks to an issue body. Off by default: an autonomous run without it returns the
 // proposal and the pending write in its report and writes nothing.
 describe("refine-issue's standing approval to append refinement blocks", () => {
+  test('global scope names exact forge, workspace or store destinations', () => {
+    const config = (scope: unknown[]) => ({ work: { refine: { scope } } });
+    accepts(
+      config([
+        { tracker: 'github', host: 'github.com', namespace: 'octo' },
+        {
+          tracker: 'gitlab',
+          host: 'git.example.org',
+          project: 'group/sub/repo'
+        },
+        { tracker: 'linear', workspace: 'octo', team: 'ENG', repo: false },
+        { tracker: 'local', store: '/checkout/.agents/issues' }
+      ]),
+      'one scope can list multiple explicit destinations'
+    );
+    for (const scope of [
+      { tracker: 'github', namespace: 'octo' },
+      { tracker: 'github', host: 'github.com', namespace: '*' },
+      { tracker: 'github', host: 'github.com', project: 'a/b', namespace: 'a' },
+      { tracker: 'linear', workspace: 'octo' },
+      { tracker: 'local', store: '.agents/issues' }
+    ])
+      rejects(config([scope]), 'an incomplete or ambiguous scope');
+  });
+
   test('a boolean under work.refine, off by default, sayable in a profile', () => {
     accepts({ work: { refine: { append: true } } }, 'the approval granted');
     accepts(

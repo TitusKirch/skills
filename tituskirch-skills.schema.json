@@ -269,7 +269,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/profile"
       },
-      "description": "Named execution-context overlays. Definitions merge by name in global, committed, then repo-local order. Private profile fragments follow their file's layer rules: x-privateLayer in either private file, and x-repoLocalLayer in the repo-local file. Selected by TITUSKIRCH_SKILLS_PROFILE, then truthy CI for \"ci\", then the repo-local defaultProfile, then the global one. The selected profile overlays the merged layers once and last: objects merge recursively, arrays and scalars replace, and explicit null sets null. With no selected profile or an undefined implicit profile, the base config applies. An explicit undefined TITUSKIRCH_SKILLS_PROFILE is an error (exit 11). Profiles do not nest or appear in resolved output."
+      "description": "Named execution-context overlays. The global file accepts the same settings as the repo. Its project settings default both repo base and profile values. The machine keys marked x-privateLayer and the repo-local layer retain their usual profile-over-base precedence. Repo-local fragments may set x-privateLayer and x-repoLocalLayer keys. Selection uses TITUSKIRCH_SKILLS_PROFILE, truthy CI for ci, repo-local defaultProfile, then global defaultProfile. With no selected profile or an undefined implicit profile, the base applies. An explicit unknown profile exits 11. Profiles do not nest or appear in resolved output."
     },
     "defaultProfile": {
       "type": "string",
@@ -1500,7 +1500,62 @@
             "replaceBody": {
               "type": "boolean",
               "default": false,
-              "description": "Separate committed and pushed approval for autonomous refinement to replace an issue body on GitHub, GitLab, or Linear without native append. It permits sending the exact revision read followed by the proposed blocks and accepts the risk of overwriting an edit made between the last read and the write. The pass checks and reads back the revision, reports detected overwritten text, and never retries or rolls back an unconfirmed write. The append grant cannot authorize a replacement."
+              "description": "Separate approval for autonomous whole-body replacement on GitHub, GitLab, or Linear without native append. Like append, it requires pushed repository approval or a global grant with matching scope. It allows sending the exact revision read plus the blocks, accepting the race between the last compare and replacement. The pass reads back the revision, reports replaced edits it detects, and leaves unconfirmed writes to the operator."
+            },
+            "scope": {
+              "type": "array",
+              "description": "Destinations covered by global refinement grants. Read from the same global file and selected profile as the grant. An empty or missing list grants nothing. Forge matches bind origin's host and full project or namespace. Linear binds the workspace, team and any configured repo label. Local binds the physical absolute path of the issue store.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["tracker", "host"],
+                    "oneOf": [
+                      { "required": ["project"] },
+                      { "required": ["namespace"] }
+                    ],
+                    "properties": {
+                      "tracker": { "enum": ["github", "gitlab"] },
+                      "host": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9.-]+$"
+                      },
+                      "project": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)+$"
+                      },
+                      "namespace": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*$"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["tracker", "workspace", "team"],
+                    "properties": {
+                      "tracker": { "const": "linear" },
+                      "workspace": { "type": "string", "minLength": 1 },
+                      "team": { "type": "string", "minLength": 1 },
+                      "repo": { "type": ["string", "boolean"] }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["tracker", "store"],
+                    "properties": {
+                      "tracker": { "const": "local" },
+                      "store": {
+                        "type": "string",
+                        "pattern": "^(/|[A-Za-z]:/).+"
+                      }
+                    }
+                  }
+                ]
+              }
             }
           }
         },
