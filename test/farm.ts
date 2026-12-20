@@ -345,19 +345,21 @@ export function describe(name: string, define: () => void): void {
 
 /** Whether the suite being defined is one that stays in the process the runner started. */
 let staying = false;
+let serialSuites = 0;
 
 /**
  * A suite whose tests share what it set up: it stays in the process the runner started, its
  * tests one after another, and the pool never learns of it.
  */
 export function serial(name: string, define: () => void): void {
-  if (working || (shard && shard.index !== 0)) return;
+  if (working || (!staying && !belongsToShard(serialSuites++))) return;
   runner.describe(name, () => {
+    const wasStaying = staying;
     staying = true;
     try {
       define();
     } finally {
-      staying = false;
+      staying = wasStaying;
     }
   });
 }

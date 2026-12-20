@@ -83,6 +83,10 @@ it('shards the same named cases once, including skips and all parts of a case', 
       it('skipped', { skip: true }, () => assert.fail());
       each('all parts', [1, 2], (part) => seen('part' + part));
       serial('shared setup', () => it('serial case', () => seen('serial')));
+      serial('another setup', () => {
+        it('first in a serial suite', () => seen('serial-first'));
+        it('second in a serial suite', () => seen('serial-second'));
+      });
     });
   `;
   const baseline = farmed(cases);
@@ -95,9 +99,13 @@ it('shards the same named cases once, including skips and all parts of a case', 
     [...Object.keys(first.pids), ...Object.keys(second.pids)].sort(),
     Object.keys(baseline.pids).sort()
   );
+  assert.ok(first.pids.serial);
+  assert.ok(!first.pids['serial-first']);
+  assert.ok(second.pids['serial-first']);
+  assert.equal(second.pids['serial-first'], second.pids['serial-second']);
   assert.equal(
     first.count('tests') + second.count('tests'),
-    5,
+    7,
     first.stdout + second.stdout
   );
   assert.equal(first.count('skipped') + second.count('skipped'), 1);
