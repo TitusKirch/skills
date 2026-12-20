@@ -264,8 +264,11 @@ optional_branch() (
   kind=${row#*"$tab"}
   if [ -z "$explicit" ]; then
     candidate=$default
-  elif [ "$optional" = "$default" ]; then
-    fail "$chain" 'this binding does not select a configured skill'
+  else
+    case $optional in
+      "$default" | work.diagnosingBugs | work.resolveConflicts)
+        fail "$chain" 'this binding has a fixed provider' ;;
+    esac
   fi
   case $candidate in '' | false | null) return 0 ;; esac
   printf '%s\n' "$candidate" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' ||

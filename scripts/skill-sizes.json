@@ -7,7 +7,7 @@
   },
   "blocks": {
     "authority-block.md": 9370,
-    "config-block.md": 4880,
+    "config-block.md": 4869,
     "decision-block.md": 15647,
     "docs-url-block.md": 929,
     "forge-block.md": 5649,
@@ -110,28 +110,28 @@
       "markdown": 54347
     },
     "work/decide": {
-      "skillMd": 12280,
-      "markdown": 22704
+      "skillMd": 11600,
+      "markdown": 20269
     },
     "work/handoff": {
       "skillMd": 10425,
       "markdown": 31448
     },
     "work/implement-issue": {
-      "skillMd": 18340,
-      "markdown": 213567
+      "skillMd": 18238,
+      "markdown": 211315
     },
     "work/implement-issue-queue": {
       "skillMd": 20098,
       "markdown": 20675
     },
     "work/issue": {
-      "skillMd": 12019,
-      "markdown": 66580
+      "skillMd": 11192,
+      "markdown": 64259
     },
     "work/refine-issue": {
-      "skillMd": 17465,
-      "markdown": 104744
+      "skillMd": 17011,
+      "markdown": 104265
     },
     "work/refine-issue-queue": {
       "skillMd": 28902,
@@ -210,8 +210,8 @@
       "markdown": 8368
     },
     "meta/tituskirch-skills-setup": {
-      "skillMd": 9074,
-      "markdown": 47417
+      "skillMd": 9009,
+      "markdown": 46872
     },
     "meta/validate-skills": {
       "skillMd": 17239,

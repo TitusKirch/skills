@@ -25,6 +25,54 @@ after(() => boxes.forEach((b) => b.cleanup()));
 
 const parse = (stdout: string) => JSON.parse(stdout) as Record<string, unknown>;
 
+test('legacy integration controls keep their meaning across profiles', () => {
+  const box = open(null);
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.json'),
+    JSON.stringify({
+      grillWith: null,
+      work: { diagnoseWith: 'diagnosing-bugs', resolveConflictsWith: false },
+      profiles: {
+        interactive: {
+          grillWith: 'grilling',
+          work: {
+            diagnoseWith: false,
+            resolveConflictsWith: 'resolving-merge-conflicts'
+          }
+        }
+      }
+    })
+  );
+  const base = resolve(box);
+  assert.equal(base.status, 0, base.stderr);
+  assert.deepEqual(parse(base.stdout), {
+    grillWith: null,
+    grilling: false,
+    work: {
+      diagnoseWith: 'diagnosing-bugs',
+      diagnosingBugs: true,
+      resolveConflictsWith: false,
+      resolveConflicts: false
+    }
+  });
+  assert.match(
+    base.stderr,
+    /work\.resolveConflictsWith.*work\.resolveConflicts.*false/
+  );
+  const profile = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'interactive' });
+  assert.equal(profile.status, 0, profile.stderr);
+  assert.deepEqual(parse(profile.stdout), {
+    grillWith: 'grilling',
+    grilling: true,
+    work: {
+      diagnoseWith: false,
+      diagnosingBugs: false,
+      resolveConflictsWith: 'resolving-merge-conflicts',
+      resolveConflicts: true
+    }
+  });
+});
+
 test('a standalone resolver applies the same profile to JSON or YAML', () => {
   const json = open(null);
   const yaml = open(null);
@@ -55,6 +103,53 @@ test('a standalone resolver applies the same profile to JSON or YAML', () => {
     assert.equal(expected.status, 0, expected.stderr);
     assert.deepEqual(resolve(yaml, env, yaml.resolver, args), expected);
   }
+});
+
+test('a modern profile override produces the same refusal for older consumers', () => {
+  const box = open(null);
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.yaml'),
+    'work:\n  resolveConflictsWith: resolving-merge-conflicts\nprofiles:\n  ci:\n    work:\n      resolveConflicts: false\n'
+  );
+  for (const key of ['work.resolveConflicts', 'work.resolveConflictsWith']) {
+    const result = resolve(
+      box,
+      { TITUSKIRCH_SKILLS_PROFILE: 'ci' },
+      box.resolver,
+      ['--get', key]
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'false\n');
+  }
+});
+
+test('custom integration settings stop resolution even in inactive global profiles', () => {
+  const box = open(null);
+  const global = join(box.xdg, 'tituskirch-skills');
+  mkdirSync(global, { recursive: true });
+  const file = join(global, 'config.json');
+  for (const config of [
+    { grillWith: 'custom-provider' },
+    { profiles: { inactive: { work: { diagnoseWith: 'custom-provider' } } } }
+  ]) {
+    writeFileSync(file, JSON.stringify(config));
+    const result = resolve(box);
+    assert.equal(result.status, 14, result.stderr);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /choose .*: true .* or false/);
+    assert.doesNotMatch(result.stderr, /custom-provider/);
+  }
+  writeFileSync(
+    file,
+    '{"profiles":{"inactive":{"work":{"resolveConflictsWith":null,"resolveConflicts":true}}}}'
+  );
+  const conflict = resolve(box);
+  assert.equal(conflict.status, 14, conflict.stderr);
+  assert.equal(conflict.stdout, '');
+  assert.match(
+    conflict.stderr,
+    /profiles\.inactive\.work\.resolveConflictsWith conflicts with profiles\.inactive\.work\.resolveConflicts/
+  );
 });
 
 test('existing jq JSON input retains its scalar behavior before formatting', () => {
