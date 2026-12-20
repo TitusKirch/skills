@@ -10,18 +10,18 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 
 The tracker settings under `work.*` / `issue.*` and the root `language` in the repo-root `.tituskirch-skills.json`. This skill owns **no section of its own**: what it reads is the loop's config, and the report has nothing a repo needs to vary. Resolution per setting: **config → default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
 
-| Key                     | Effect                                                                                                                                                                                   |
-| :---------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work`                  | `false` turns the work loop off for the repo — stop and say there is no loop to report on; absent is not off                                                                             |
-| `work.tracker`          | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                   |
-| `work.labels.*`         | the lifecycle strings the events are matched on, by config key — the report names each state by its **key**, never by the repo's own string ([Aggregates](#what-the-default-leaves-out)) |
-| `pr.base` (root)        | the base a bound pull or merge request targets, beside the head of a queue request into it ([Where verdicts are read](#where-verdicts-are-read))                                         |
-| `work.review.maxRounds` | read only to state it beside the round distribution; never used to reclassify an escalation                                                                                              |
-| `work.linear.*`         | the Linear team, the repo-scope label `work.labels.repo` and the state mapping (`states.accepted`, `states.done`)                                                                        |
-| `work.local.dir`        | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                      |
-| `forgeHost` (root)      | the host a forge-native tracker's CLI is pointed at; absent means derive it from the remote                                                                                              |
-| `language` (root)       | the language the report is written in                                                                                                                                                    |
-| `trustedBots` (root)    | the apps and bots whose verdicts count as an authorized author's ([Author authority](#author-authority))                                                                                 |
+| Key                  | Effect                                                                                                                                                                                   |
+| :------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `work`               | `false` turns the work loop off for the repo — stop and say there is no loop to report on; absent is not off                                                                             |
+| `work.tracker`       | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                   |
+| `work.labels.*`      | the lifecycle strings the events are matched on, by config key — the report names each state by its **key**, never by the repo's own string ([Aggregates](#what-the-default-leaves-out)) |
+| `pr.base` (root)     | the base a bound pull or merge request targets, beside the head of a queue request into it ([Where verdicts are read](#where-verdicts-are-read))                                         |
+| `work.review`        | report current ceilings beside historical rounds via `templates/work-loop.sh limits`. Flag unreadable or rejected limits.                                                                |
+| `work.linear.*`      | the Linear team, the repo-scope label `work.labels.repo` and the state mapping (`states.accepted`, `states.done`)                                                                        |
+| `work.local.dir`     | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                      |
+| `forgeHost` (root)   | the host a forge-native tracker's CLI is pointed at; absent means derive it from the remote                                                                                              |
+| `language` (root)    | the language the report is written in                                                                                                                                                    |
+| `trustedBots` (root) | the apps and bots whose verdicts count as an authorized author's ([Author authority](#author-authority))                                                                                 |
 
 ```sh
 # $resolved comes from the resolver — see "Reading the config" in this file.
@@ -235,7 +235,7 @@ Every addition of `escalated` inside the period — plus every implement-side `b
 | **implement — blocked**   | `implementing`, to `blocked`                                     |
 | **other**                 | anything else, or set by hand outside the loop's moves           |
 
-**A reason is counted by category only where a record names it** — a structured field of a run record, never the verdict's prose. Today the review writes its escalation reason as prose, so most escalations land in **unclassified**, and the report shows that share. Two things are never done to shrink it: reading a category out of the prose, and deriving one — "the round count had reached `maxRounds`, so it must have been the cap" — from numbers that only make it likely.
+**A reason is counted by category only where a record names it** — a structured field of a run record, never the verdict's prose. Today the review writes its escalation reason as prose, so most escalations land in **unclassified**, and the report shows that share. Keep the recorded reasons and historical counts. Current bounds cannot explain earlier verdicts.
 
 ### Findings by kind
 

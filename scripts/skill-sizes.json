@@ -2,7 +2,7 @@
   "aboveLimit": {
     "repo/merge-deps": 22504,
     "repo/update-deps": 25361,
-    "work/implement-issue-queue": 22483,
+    "work/implement-issue-queue": 21017,
     "work/refine-issue-queue": 28902
   },
   "blocks": {
@@ -12,7 +12,7 @@
     "forge-block.md": 5649,
     "journey-block.md": 1765,
     "plan-block.md": 1818,
-    "result-block.md": 14364,
+    "result-block.md": 14247,
     "tldr-block.md": 2199,
     "verify-block.md": 8912,
     "worklock-block.md": 17261
@@ -111,12 +111,12 @@
       "markdown": 31647
     },
     "work/implement-issue": {
-      "skillMd": 18615,
-      "markdown": 217391
+      "skillMd": 18562,
+      "markdown": 216626
     },
     "work/implement-issue-queue": {
-      "skillMd": 22483,
-      "markdown": 23060
+      "skillMd": 21017,
+      "markdown": 21594
     },
     "work/issue": {
       "skillMd": 12019,
@@ -132,15 +132,15 @@
     },
     "work/report-loop": {
       "skillMd": 4994,
-      "markdown": 52755
+      "markdown": 52603
     },
     "work/review-issue": {
-      "skillMd": 17120,
-      "markdown": 111240
+      "skillMd": 16930,
+      "markdown": 110998
     },
     "work/review-issue-queue": {
-      "skillMd": 19106,
-      "markdown": 19511
+      "skillMd": 18517,
+      "markdown": 18922
     },
     "work/solve-problem": {
       "skillMd": 3408,
@@ -204,7 +204,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 9560,
-      "markdown": 49601
+      "markdown": 49956
     },
     "meta/validate-skills": {
       "skillMd": 17239,
