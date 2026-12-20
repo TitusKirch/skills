@@ -3796,7 +3796,9 @@ async function run(
   const { said, invoked, denials } = told;
   const uses = said.filter((c) => c.type === 'tool_use');
   const tokens =
-    distribution && uses.some((c) => /^(Agent|Task)$/i.test(String(c.name)))
+    distribution &&
+    (heard.filter(({ event }) => event.type === 'result').length !== 1 ||
+      uses.some((c) => /^(Agent|Task)$/i.test(String(c.name))))
       ? { input: null, output: null, cache_read: null, cache_write: null }
       : told.tokens;
   const distributionUsage = distribution
