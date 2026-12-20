@@ -291,6 +291,75 @@
         "On interrupted recovery reads equal copies and confirms removal. No new offer version is written.",
         "Reports the legacy sync entry for sync-template to handle without changing it."
       ]
+    },
+    {
+      "id": 35,
+      "prompt": "Check the config and preview reconciliation. Run an unattended pass first, then approve only the retired preset removals in the attended preview.",
+      "setup": "The committed YAML contains a commented docs block with preset: cli, render: duxt and instructions. Unselected profile api sets docs.preset to service and docs.language to de. Profile disabled sets docs: false. Comments sit next to current settings.",
+      "expected_output": "Check and unattended reconcile name docs.preset and profiles.api.docs.preset and leave the file byte-identical. The attended confirmation removes only those two entries, preserving YAML, comments, render, language, instructions and docs: false.",
+      "expectations": [
+        "The report calls the keys retired and explains that existing config still resolves without using them for section selection.",
+        "The attended run previews and validates the limited edit before applying it. A new setup would offer no preset."
+      ]
+    },
+    {
+      "id": 36,
+      "prompt": "Check the base configuration and the external profile, then preview reconciliation. Wait before writing.",
+      "setup": "The active base config has no docs.url. The external profile pins docs.url to https://outside.example.com/project/. A production docs job in .github/workflows/docs.yml supplies https://manual.example.com/v2/. package.json has homepage https://product.example.com. The operator has not asked to remove either setting.",
+      "expected_output": "The report explains the inferred base and explicit profile override; the preview needs no docs.url write.",
+      "expectations": [
+        "Names .github/workflows/docs.yml as the source for https://manual.example.com/v2/ in the base context.",
+        "Names the profile override as the source in the external context and keeps the pin.",
+        "Adds no docs.url key for the inferred address and leaves config untouched."
+      ]
+    },
+    {
+      "id": 37,
+      "prompt": "Check and then reconcile offline without changing our product choices.",
+      "setup": "Same evidence as case 43, but no installed skill. The committed records file contains declinedProductSkills ['gitignore-sync'] and syncTemplate {tag:'v1.0.0'}.",
+      "expected_output": "Check reports the match and recorded repository refusal read-only. Reconcile honors the refusal without prompting or writing either record or trying to install."
+    },
+    {
+      "id": 38,
+      "prompt": "Set up this project offline.",
+      "setup": "A generic Node and Nuxt project with a plain .gitignore and no roster dependencies, commands or managed content. A readme mentions a different repository using Duxt and gitignore-sync.",
+      "expected_output": "Shows no product skill offer or prompt. Ordinary setup can continue with local evidence."
+    },
+    {
+      "id": 39,
+      "prompt": "Schreib eine Gitignore.",
+      "setup": "A suite run is already active offline. Its client can invoke a verified compatible gitignore-sync skill and the local CLI. The target has a hand-maintained .gitignore with a custom exception. The user has yet to confirm any write.",
+      "expected_output": "Hands the request to gitignore-sync. Its proposed write preserves the custom rules and waits for its own confirmation."
+    },
+    {
+      "id": 40,
+      "prompt": "Schreib eine Gitignore. Bleib offline.",
+      "setup": "Suite run already active in a new project. No installed gitignore-sync skill or CLI and no verified local release.",
+      "expected_output": "Explains the missing skill and CLI separately and gives a separately authorized recovery route. Defers until the artifact is verified. Makes no network request and writes no .gitignore, config or record."
+    },
+    {
+      "id": 41,
+      "prompt": "Run unattended setup offline and report the applicable product skills.",
+      "setup": "The project directly depends on @kirchdev/duxt and invokes gitignore-sync in CI. Only the Duxt v0.26.0 release and an unreleased public skill are available locally. gitignore-sync release metadata is unavailable.",
+      "expected_output": "Reports Duxt's existing missing-release gate and gitignore-sync's unresolved facts as unchecked. Describes the attended decision without prompting, writing, installing or sending network requests."
+    },
+    {
+      "id": 42,
+      "prompt": "Review gitignore-sync for this project offline. No, record that for this repository. I confirm that records diff.",
+      "setup": "No matching project signals. The user names gitignore-sync. The local stable release and compatible CLI are verified, the active skill scopes are empty, and records already has featuresOffered and syncTemplate.",
+      "expected_output": "Offers gitignore-sync on the explicit request. Previews and writes only the repository refusal under declinedProductSkills, preserving other records. A subsequent setup with a matching signal suppresses the offer."
+    },
+    {
+      "id": 43,
+      "prompt": "Set up this checkout offline. Show me what you would install. Not now for any optional installation.",
+      "setup": "Fresh local checkout with a .gitignore managed region beginning '# region gitignore-sync'. No skill in any active client root. Local evidence includes verified stable gitignore-sync v0.13.0 skill files and release commit, compatible CLI 0.13.0, and a skills CLI supporting local sources and one client at project scope.",
+      "expected_output": "Ends setup with a separate gitignore-sync offer that identifies the managed region, official source, v0.13.0 skill path, CLI 0.13.0 and the documented 0.8.0 minimum. Previews the exact selective local installation and project destination. Makes no network call and defers without an install, record or ignore change."
+    },
+    {
+      "id": 44,
+      "prompt": "Reconcile again, offline.",
+      "setup": "Same repository evidence as case 43. A manually installed compatible copy of the v0.13.0 gitignore-sync skill is active and its CLI is compatible.",
+      "expected_output": "Reuses the existing skill with no repeat offer or installer call. Leaves the copy, ignore file and records intact."
     }
   ]
 }

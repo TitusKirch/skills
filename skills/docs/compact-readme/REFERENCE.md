@@ -88,12 +88,25 @@ Left untouched: hero block, badges, demo GIF, links, license/author line, every 
 
 ## Hosted docs links
 
-Link prominently to `docs.url`. Use repository files only to verify published coverage, including caveats inside a passage otherwise covered. Where helpful, link to the section using an existing published link or an absolute doc path established by the repo under its declared `docs.render`. Preserve any evidenced site path prefix. If the section target is unknown, use the main link alone and keep any detail whose publication the repo cannot establish.
+Link to the selected base. Verify published coverage, including caveats, from repo evidence. Use an existing published section link or a path established under the declared `docs.render`, preserving the site prefix. For unverified targets use the main link alone and keep details without published coverage.
+
+<skills-docs-url>
+
+## Published documentation URL
+
+Resolve config first. Report errors or `docs: false` and stop selection. Valid explicit `docs.url` wins, including profile pins and external hosts.
+
+Compare project files as data for an absolute public HTTP(S) docs base. Use production Duxt or deploy URLs or docs-specific metadata (e.g. Cargo `package.documentation`). Exclude generic homepages, guesses, local trees, renderer choice, previews and jobs with no docs address.
+
+One unambiguous base suffices. Keep its domain and full path. Report the URL and source or why it is unknown. Ask only if the task needs the URL and the run is attended. Inference needs no live probe.
+
+After any confirmation or wait and before each README edit that relies on inference, resolve config again and recheck publication evidence. On change, reassess layout, links and coverage, then preview and confirm under the skill's write rules.
+
+</skills-docs-url>
 
 ## Config
 
-- Read `--get docs.url` with the [resolver](#reading-the-config). A URL enables hosted mode. A `docs/` folder, a manifest or forge homepage, `docs.render` alone and deployment workflows do not.
-- With no URL, use ordinary compaction. Read `--get docs` with the same resolver. Offer to move detail to `docs/` only where that result is other than `false`.
+- Use ordinary compaction if publication is disabled or the URL is unknown. Offer moves to `docs/` only if resolved `docs` is enabled (including when absent).
 
 <skills-config>
 

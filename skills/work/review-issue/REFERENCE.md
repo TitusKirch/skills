@@ -962,7 +962,7 @@ The proof checks the newest bound run, current attempt and all jobs and verifica
 
 ### Protected landing hand-off
 
-A separate human-confirmed operation takes ready, open, bound requests with current accepted SHAs and a common base. Present the exact set for confirmation. Re-read state, SHAs, base, required checks and effective protections before submission. Use GitHub’s native merge queue. For other forges, use a queue, train or integration that gates the candidate with the latest base and predecessors. Submit without serial CI waits. Read each queued, merged, refused or unresolved outcome. Reconcile before retrying only eligible failures; changed heads need fresh acceptance. Otherwise leave requests for manual protected landing. Neither loop submits merges. Record acceptance, submission and landing times per SHA. See the [operator procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
+Outside both loops, confirm ordered accepted heads. Check combined-candidate protection. Reconfirm target, protection, membership or head changes. Keep confirmation on a proven same-trunk fast-forward with refreshed evidence and otherwise identical scope. Per issue and accepted SHA, record acceptance, submission or admission, and observed merge or removal. Keep unfinished waits open. See the [protected landing procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
 
 ## Marking ready, then waiting for CI
 

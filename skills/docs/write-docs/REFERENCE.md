@@ -27,19 +27,17 @@ docs/
 
 The recognized sections. The slug is the directory name (after its numeric prefix).
 
-| Slug              | Holds                                                                                 |
-| :---------------- | :------------------------------------------------------------------------------------ |
-| `getting-started` | Install, first run, orientation.                                                      |
-| `guides`          | Feature pages for packages and CLIs. Guides, tutorials and how-tos for other presets. |
-| `concepts`        | How it works — architecture, models, explanation.                                     |
-| `reference`       | Lookup: config keys, CLI flags, env vars, API.                                        |
-| `operations`      | Run / deploy / maintain — jobs, schedules, backups.                                   |
-| `conventions`     | Project-specific rules and patterns.                                                  |
-| `contributing`    | How to develop and contribute.                                                        |
-| `upgrading`       | Moving between major versions: what breaks and how to adopt it.                       |
-| `adr`             | Architecture decision records — one decision per file.                                |
-
-Scaffold by [preset](#presets), dropping sections whose material is canonical elsewhere. [Route](SKILL.md#route-a-topic) pages by documentation type and name missing types in the [gap report](SKILL.md#gap-report-mandatory-final-step).
+| Slug              | Reader task                                                         |
+| :---------------- | :------------------------------------------------------------------ |
+| `getting-started` | Install, connect or run for the first time and see a result.        |
+| `guides`          | Use a feature, follow a tutorial or complete a repeatable task.     |
+| `concepts`        | Understand shared models, trade-offs or integration boundaries.     |
+| `reference`       | Look up API, configuration or command details missing from sources. |
+| `operations`      | Deploy, operate, back up or recover a system.                       |
+| `conventions`     | Follow project-specific rules a newcomer would need to know.        |
+| `contributing`    | Develop, contribute or release the project.                         |
+| `upgrading`       | Migrate between versions with verified reader-facing changes.       |
+| `adr`             | Read the decision log owned by write-adr.                           |
 
 ### Named directories that are not sections
 
@@ -58,7 +56,7 @@ Use `getting-started/1.installation`, `getting-started/2.first-run`, `getting-st
 
 Start `contributing` with `development` (local setup, commands and gate), then `releases` (release process). Put `website` (docs site) last among base pages. Add `branding` last when the repo has brand assets.
 
-In reconcile, rename clear equivalents of these four contributing pages, update incoming doc links and append the old routes to `redirectFrom`. Preview the redirects in the plan. Other slug variants are Decide findings when a rename would move a URL.
+In reconcile, preview contributing slug changes with link updates and `redirectFrom`. Each rename needs separate approval.
 
 ## Agent installation
 
@@ -87,7 +85,7 @@ docs/
 
 Locale roots have no numeric prefix. Skip them when checking section slugs, subject folders and catalogue gaps. Omit them without `docs.locales`.
 
-**Regenerate listed locales from source** during scaffold, add/edit and reconcile. Mirror numbering, indexes, structure and kebab-case paths. Translate titles, descriptions, body, captions, alt text and Mermaid labels. Follow the [media policy](#media).
+**Mirror changes in listed locales** during scaffold, add/edit and reconcile. Fill missing translations and preserve current ones when their source is unchanged. Mirror numbering, indexes, structure and kebab-case paths. Translate titles, descriptions, body, captions, alt text and Mermaid labels. Follow the [media policy](#media).
 
 Make corrections in the source or `docs.instructions` so they survive regeneration. Exempt generated drift and missing translations from gap findings. Until regeneration, the renderer uses its documented locale fallback chain.
 
@@ -121,29 +119,13 @@ Duxt publishes `_assets/` images and resolves relative references by source and 
 
 A repo with `brand.json` (built by `build-brand`), a logo or a wordmark needs `contributing/branding`. Make it the full source for previews, asset paths, light and dark colors, Geist and its SIL OFL 1.1 license, and the rebuild command. Name any AI-generated image mark and label provisional art “Placeholder artwork”. Omit the page without branding assets.
 
-## Presets
+## Select sections
 
-Scaffold sections by project type. **No section is implicit**: each preset states its whole set, and each section still faces the redirect test in [SKILL.md](SKILL.md#scaffold).
+Inventory actual reader tasks across verified release and source evidence. Check install channels, executables and help, public exports and examples, UI entry points, API contracts, deployment and recovery artifacts, upgrade notes and released skills. Combine tasks across surfaces and give each topic one canonical location.
 
-| Preset    | Scaffolds                                             | Conditional                                                 |
-| :-------- | :---------------------------------------------------- | :---------------------------------------------------------- |
-| `package` | `concepts`, `guides`                                  | `contributing`, `getting-started`, `reference`, `upgrading` |
-| `cli`     | `getting-started`, `guides`                           | `contributing`                                              |
-| `app`     | `getting-started`, `concepts`, `guides`, `operations` | `conventions`                                               |
-| `service` | `concepts`, `reference`, `operations`                 | `conventions`                                               |
-| `infra`   | `concepts`, `operations`                              | `conventions`                                               |
-
-**Conditional** sections need a condition: `contributing` for branding or outside contributions (`CONTRIBUTING.md` or an ADR log), `conventions` for project rules a newcomer would not guess, and on `package` `getting-started` for framework wiring, `reference` for a surface with no `--help` or schema, `upgrading` for breaking majors. Any preset may add any of them.
-
-Three sections have special triggers:
-
-- **`getting-started` is base for a CLI or app.** Give packages a dedicated section for multi-step setup such as framework wiring. A short install and first run can live in an existing guide.
-- **`reference` outright only for a `service`.** A manifest, a schema or `--help` usually owns lookup facts ([routing](SKILL.md#route-a-topic)). An HTTP API with no published schema earns the section outright. So does a `package` surface with neither.
-- **`adr` belongs to no preset** — the section appears when the first ADR is written, never scaffolded empty.
-
-`package` is **anything published that carries its own reference** — an npm library, a Composer package, a Nuxt module, an agent/skill set. Feature pages explain how to use the published package. An artifact that ships its own reference keeps it, and the feature page links there. Use the conditional `reference` section when the published surface needs a lookup page of its own.
-
-`service` is an HTTP API or backend with no UI, where operations matter more than guides.
+- A CLI and library can share onboarding, with invocation and embedding beside their examples. An app with an API can document first use and client integration, linking to OpenAPI for endpoint lookups. Infrastructure can document rollout and rollback while linking to the provider schema. A skill collection can show installation and invocation, linking to each skill's instructions.
+- Reuse canonical pages, shipped help, schemas and generated references. Include their links where readers need them. Add a dedicated section only when it has material of its own. A short setup can live with the feature, and a sparse project with only verified orientation can use the landing alone.
+- For an existing tree, reuse its section placement and navigation. Describe any missing material with evidence and preview only the needed additions. Report gaps during reconcile and use the add workflow to write substantive pages.
 
 ## Frontmatter contract
 
@@ -186,11 +168,11 @@ Values: `in development` · `planned` · `deprecated`. Omit the marker for a shi
 
 In portable Markdown, keep a body H1 and link pages from section indexes with relative `.md` links. With `docs.render: duxt`, the title is the H1. Use source-relative paths (`/guides/setup`) and locale-preserving site-root links (`~/demo`). Reserve `rootLinks` for exact paths in uneditable legacy Markdown.
 
-Give duxt sections `.navigation.yml` with `title` and `icon`, and pages `icon`. Omit section indexes. Since 0.19, section URLs open the first sidebar page, usually by numeric prefix. Keep `docs/index.md` and the ADR log index. Report legacy indexes, where they resolve, and keep them pending a decision. List sections in `docs/index.md` with `::page-cards{path="/<section>"}`. Where `duxt.sections` is set, it lists every top-level section in tree order; adding, renaming or moving one updates it.
+Give duxt sections `.navigation.yml` with `title` and `icon`, and pages `icon`. Omit section indexes. Since 0.19, section URLs open the first sidebar page, usually by numeric prefix. Keep `docs/index.md` and the ADR log index. Report legacy indexes, where they resolve, and keep them pending a decision. List sections in `docs/index.md` with `::page-cards{path="/<section>"}`. Where `duxt.sections` is set, preview the entries needed for approved additions or moves. Keep existing labels and order.
 
 Check fields in the resolved release's `pageSchema` (`packages/duxt/build/sources/sources.ts`) and [Pages guide](https://duxt.app/writing/pages). Preserve known fields in reconcile. For contributing slug migrations and approved moves, set `redirectFrom` to unprefixed old paths and verify versioned and localized redirects. Use `toc: { maxDepth: 2 }` for shorter outlines, `search: false` to omit pages from search and LLM text exports, and `.draft.md` for dev-only pages.
 
-[Catalogue](#section-catalogue), [presets](#presets), [routing](SKILL.md#route-a-topic) and [ADR rules](#architecture-decision-records) apply in both modes.
+[Catalogue](#section-catalogue), [section selection](#select-sections), [routing](SKILL.md#route-a-topic) and [ADR rules](#architecture-decision-records) apply in both modes.
 
 ### duxt site config
 
@@ -261,14 +243,14 @@ Preview the plan and diff. Limit edits to `docs/` structure and frontmatter, wit
 
 | Category      | Examples                                                                                                                                                                                                                                                                                                                                    | Action                                         |
 | :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------- |
-| Mechanical    | numbering gaps/dupes that move no URL · missing `index.md` where the tree uses them · a missing `.navigation.yml` or `icon` under duxt · a frontmatter key this format once wrote and has removed · unambiguous broken link · contributing slug migration with redirects                                                                    | auto-fix                                       |
-| Decide        | unknown frontmatter key · existing subject folder · other renames or renumbering that move a URL · conflict with an enforced docs rule · non-compliant duxt hero stats                                                                                                                                                                      | show the effect and require a yes to that item |
+| Mechanical    | missing `index.md` where the tree uses them · a missing `.navigation.yml` or `icon` under duxt · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                                                                                         | auto-fix                                       |
+| Decide        | unknown frontmatter key · existing subject folder · file or URL moves, including renumbering · conflict with an enforced docs rule · non-compliant duxt hero stats                                                                                                                                                                          | show the effect and require a yes to that item |
 | Value-needing | missing required `title`/`description`                                                                                                                                                                                                                                                                                                      | propose + ask                                  |
 | Report only   | a count of what the repo holds, in prose · a how-to's `## Checklist`, including one followed by another section · split feature · missing first run · prose-lint result · page fits no section · suspected upstream duplication · secret found · missing media/source · suspected unused media · a foreign ADR directory (name `write-adr`) | report, no edit                                |
 
 **Unknown keys can affect the published site.** For example, `slug` and `permalink` set addresses, `sidebar_position` sets navigation order and `aliases` sets redirects. Name each key and explain its effect where the repo's generator config establishes it. Keep it until the human approves removal.
 
-**Existing subject folders require a decision in every render mode.** List each folder, its pages, and the current and proposed URLs. Flatten only on a yes to that item. Any renumbering for adjacency that moves a URL also needs approval for that item. When the human chooses to keep the folder, [add new pages on its subject there](SKILL.md#add-or-edit-a-page).
+**Keep existing placement and custom navigation.** For any proposed move, show the old and new paths and URLs. Require separate approval for every file or URL move, including a prefix change that keeps the URL. [Add pages in retained subject folders](SKILL.md#add-or-edit-a-page).
 
 **Resolve the [render mode](#render-mode) before categorizing anything.** Under the mode the theme's fields are known keys, an absolute doc path is the correct link form, and a missing body H1 is no deviation.
 
@@ -300,7 +282,7 @@ Each JSON line gives a relative page path, source line, rule and matched text. G
 
 ### Locale trees are regenerated, not categorized
 
-Regenerate each configured locale from the [default tree](#locales), including translated ADRs. Copy ADR IDs, names and status from their source record. Derived numbering, indexes, section shape and paths need no drift finding. The sweep writes translated titles, descriptions and body prose. The default tree's prose, every source ADR and all media files stay untouched. Report missing localized media under [Media](#media) for its capture owner.
+Mirror affected pages from the [default tree](#locales). Reuse current translations on an unchanged run. Copy ADR IDs, names and status from their source record. Include localized paths and URLs in move approvals. Preserve source prose, ADRs and media. Report missing localized media under [Media](#media).
 
 Read the whole tree fresh every run — it is live state and is **never cached**.
 
@@ -316,7 +298,6 @@ Before a scaffold or reconcile, look for tests or checks that read `docs/`, and 
 {
   "language": "de",
   "docs": {
-    "preset": "app",
     "render": "duxt",
     "language": { "title": "en", "body": "de" },
     "locales": ["de-DE", "pt-BR"],
@@ -327,7 +308,6 @@ Before a scaffold or reconcile, look for tests or checks that read `docs/`, and 
 
 | Key                 | Effect                                                                                                                                                                                  |
 | :------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docs.preset`       | `package` / `cli` / `app` / `service` / `infra` — which sections to scaffold; falls back to repo detection, then asks                                                                   |
 | `docs.render`       | `duxt` — the [render mode](#render-mode)'s target; absent or `null` is the portable default. **Declared, never detected**                                                               |
 | `docs.language`     | docs language, and the tree's **default locale** — scalar (a code/name or `match`) or `{ title, body }`; falls back to root `language`, then the existing docs/repo language, then `en` |
 | `docs.locales`      | the **additional** locale trees to maintain and translate, each a folder inside the source (`docs/de-DE/`); absent → single-locale, unchanged ([Locales](#locales))                     |
@@ -343,14 +323,13 @@ if printf '%s' "$resolved" | jq -e '.docs == false' >/dev/null; then
   printf '%s\n' 'write-docs is disabled by docs: false.'
   exit 0
 fi
-preset=$(printf '%s' "$resolved" | jq -er '.docs.preset // empty' 2>/dev/null) || preset=
 render=$(printf '%s' "$resolved" | jq -er '.docs.render // empty' 2>/dev/null) || render= # empty = portable; `null` and absent mean the same thing here
 lang=$(printf '%s' "$resolved" | jq -er '.docs.language // .language // empty' 2>/dev/null) || lang= # may be a { title, body } object, not a scalar
 locales=$(printf '%s' "$resolved" | jq -er '.docs.locales // [] | .[]' 2>/dev/null) || locales= # one per line; empty means single-locale
 instructions=$(printf '%s' "$resolved" | jq -er '.docs.instructions // empty' 2>/dev/null) || instructions=
 ```
 
-This skill keeps no cache.
+Legacy `docs.preset` values still resolve. Section selection uses reader tasks in every profile.
 
 <skills-config>
 
