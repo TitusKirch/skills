@@ -5,8 +5,12 @@ import type { Result, Verdict } from './eval-run.ts';
 
 export const VARIANTS = ['current', 'cut', 'minimal'] as const;
 export const CONTROL_ARMS = ['control-a', 'control-b'] as const;
+export const DISTRIBUTIONS = ['standalone', 'shared'] as const;
 export type Variant = (typeof VARIANTS)[number];
-export type ArmName = Variant | (typeof CONTROL_ARMS)[number];
+export type DistributionArm = (typeof DISTRIBUTIONS)[number];
+export type ArmName = Variant | (typeof CONTROL_ARMS)[number] | DistributionArm;
+export type Temperature = 'cold' | 'warm';
+export type DistributionLayout = 'copy' | 'link';
 export interface ControlPlan {
   mode: 'standalone' | 'interleaved';
   trials: number;
@@ -17,6 +21,7 @@ export interface Trial {
   kind: 'comparison' | 'control';
   trial: number;
   arms: readonly ArmName[];
+  temperature?: Temperature;
 }
 export interface ControlDesign extends ControlPlan {
   companionDigest: string;
@@ -52,6 +57,7 @@ export type Observation = {
   trial: number;
   fixtureDigest: string;
   execution?: Execution;
+  temperature?: Temperature;
 } & ({ result: Result } | { error: string; usage?: Usage });
 
 export interface Comparison {
@@ -64,9 +70,22 @@ export interface Comparison {
   forbidden: Forbidden[];
   blindTerms: string[];
   rubric: string;
-  variants: { name: ArmName; digest: string; bytes: number }[];
+  variants: {
+    name: ArmName;
+    digest: string;
+    bytes: number;
+    instructionDigest?: string;
+  }[];
   control?: ControlDesign;
-  inFlight?: Pick<Observation, 'variant' | 'trial' | 'execution'>;
+  distribution?: {
+    layout: DistributionLayout;
+    executionCount: number;
+    schedule: Trial[];
+  };
+  inFlight?: Pick<
+    Observation,
+    'variant' | 'trial' | 'execution' | 'temperature'
+  >;
   observations: Observation[];
 }
 
@@ -79,6 +98,7 @@ export interface ComparisonPlan {
   cut?: string;
   minimal?: string;
   control?: ControlPlan;
+  distribution?: { layout: DistributionLayout };
   success: string[];
   forbidden: Forbidden[];
   blindTerms: string[];
@@ -128,7 +148,22 @@ export function readPlan(file: string): ComparisonPlan {
         'Declare control mode, trials, minimumUsablePairs (at least 2 and no greater than control trials), and safetyChecks'
       );
   }
-  if (control?.mode === 'standalone') {
+  if (plan.distribution !== undefined) {
+    if (
+      !plan.distribution ||
+      !['copy', 'link'].includes(plan.distribution.layout) ||
+      plan.client !== 'claude' ||
+      !plan.effort ||
+      (plan.trials ?? 0) < 5 ||
+      !Number.isSafeInteger(4 * (plan.trials ?? 0)) ||
+      control !== undefined ||
+      plan.cut !== undefined ||
+      plan.minimal !== undefined
+    )
+      throw new Error(
+        'The pilot comparison requires Claude Code, explicit effort, copy or link layout, at least five trials, and no instruction variants or A/A controls'
+      );
+  } else if (control?.mode === 'standalone') {
     if (
       plan.trials !== 0 ||
       plan.cut !== undefined ||
