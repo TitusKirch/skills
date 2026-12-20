@@ -29,7 +29,7 @@ Resolve config through [the resolver](REFERENCE.md#reading-the-config) before ac
 
 - **Forge** — require [GitHub](REFERENCE.md#github-only-and-why-the-release-tool-binds-it) and a successful `gh repo view --json nameWithOwner,defaultBranchRef`. Otherwise explain the stop.
 - **Explicit migration request** — follow the [migration handoff](REFERENCE.md#migration-requests) and end the release workflow.
-- **Branches** — resolve `release.stages` (integration first, release last), else `[head, base]`. Head falls back from `release.head` to `pr.base` to the default branch. Base uses `release.base` or the default branch. [Fetch](REFERENCE.md#gh-recipes), validate explicit stages as non-empty, distinct real refs and show the chain.
+- **Branches** — resolve and validate the [promotion chain](REFERENCE.md#promotion-chains). Show the chain before any promotion or release.
 - **Release tool** — check the release branch’s committed config and workflows for [release-please, release-me and bumpthis](REFERENCE.md#release-tools). On zero or multiple detections, report the evidence and stop. For Bumpthis, [verify the managed workflow and config](REFERENCE.md#bumpthis).
 - **Undecided promotion** — with an edge and an unset `release.promote`, print once: _"`release.promote` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ In an unattended run, put it in the report. Continue with the default. Any explicit value stays quiet.
 

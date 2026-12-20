@@ -39,7 +39,7 @@ The legacy root records `featuresOffered` and `syncTemplate` follow the [records
   workspaces. List the chosen server's teams and set `linear.team`. For `local`, write the
   tracker and a directory only if it differs from `.agents/issues`. Set languages
   and `labels.exclude` for labels never auto-applied.
-- **`release`** — `promote` is the one key worth asking about: it defaults to `false` (promotion is opt-in), so a repo that wants `pr.base` merged onto its release branch **must say so**. Propose `auto` when automation already opens the rollup PR (a workflow opening `base ← head` on push), `create` when nothing does, and leave it out when promotion isn't this skill's business. Branches and `timeout` default — omit them. `false` for the whole section when the repo has neither release tool set up: release-please, or release-me (`release-me.yaml`).
+- **`release`** — omit `stages` and `timeout` where defaults fit. Promotion defaults to `false`. Offer `auto` where automation opens the rollup PR, `create` where the skill would open it. Offer `release: false` where no release tool is configured.
 - **`mergeDeps`** — only when the repo wants its Dependabot (GitHub) or Renovate (GitLab) queue worked. On GitLab, ask for the bot account: `gitlab.bot`, its `id` and `login`, is required there and never guessed. `merge` is the key worth asking about: it defaults to `false` (report-only), so a repo that wants merges **must say so** (`patch` / `grouped` / `all`) — the same opt-in shape as `release.promote`. Use root `verify` for the project gate. Omit the deprecated `mergeDeps.verify` from setup. `cap` defaults to 5.
 - **`pruneBranches`** — only when the repo wants the built-in defaults changed. `age` defaults to 90 days and `protect` to empty, and the skill deletes nothing without a per-run confirmation, so there is no opt-in key to ask about — omit the section for most repos. Propose `protect` when the repo keeps long-lived branches the built-in set does not cover (a `release/*` it actually ships from, a `legacy-*` line); it **adds** to that set and can never shrink it.
 - **`maintainRepo.schedule`** — offer `true` for default intervals or `false` to decline. Use `{ "<step>": { "days": <n> } }` for custom steps or intervals. Ordinary upkeep needs no schedule.
@@ -107,16 +107,16 @@ feedback changes future writes only. Earlier verdicts stay on both threads and a
 
 Four rules govern what may go in one:
 
-- **Write only the delta.** The overlay merges recursively, so a profile touching `work.branch` leaves every other `work` key intact. Repeating the base's values is the same no-op as writing a default, and it drifts the moment the base changes.
+- **Write only the delta.** The overlay merges recursively, so a profile changing `work.branch` inherits other `work` keys. Repeating base values pins them.
 - **A fragment need not be valid alone, but the merged result must be.** The schema references section _shapes_ inside `profiles` — no required keys, no cross-key rules — precisely so `{"tracker": "linear"}` is writable. The constraints still apply to what the merge produces, so check the merged config, never the fragment.
 - **Arrays and scalars replace; they do not merge.** A profile setting `commit.scopeVocab` replaces the whole list. Where the intent is "the base plus one more", the base is the wrong place for the shared part.
 - **Profiles do not nest**, and a profile may not contain `profiles` or `$schema`.
 
-**Selection is explicit.** `TITUSKIRCH_SKILLS_PROFILE` names the profile; failing that, `CI` holding a truthy value selects `ci`; failing both, the repo-local file's `defaultProfile`, then the global file's ([profiles in a private layer](#layers--committed-global-repo-local)). With none of the four, or a detected `ci` the config does not define, the resolver yields the base config unchanged; a private default naming no defined profile falls back to the base too, with a notice. An explicitly named profile that does not exist fails the resolver (exit `11`) — a typo or a renamed profile would otherwise drop its overlay silently, and an overlay that isolates work (worktrees, PRs) is exactly what must not vanish unnoticed. **Renaming a profile is therefore a breaking change for whatever launches it**: update every scheduler and launcher that sets the old name in the same change. When writing a profile, say which variable the context sets, because a profile nothing selects is dead config.
+Selection order is `TITUSKIRCH_SKILLS_PROFILE`, truthy `CI` for `ci`, repo-local `defaultProfile`, then global `defaultProfile`. Missing detected or private profiles fall back to the base with a notice. An unknown environment selection exits 11. When renaming a profile, update its launchers and schedulers in the same change. Name the selector in any new profile plan.
 
 ### The unattended profile
 
-No profile is built in — profile names stay the repo's own, and the resolver treats `unattended` like any other name: selected by `TITUSKIRCH_SKILLS_PROFILE=unattended` (an exit `11` where no layer defines it), or by a private `defaultProfile` naming it when neither the variable nor CI detection selects a profile. What the docs publish is a profile to copy, and this skill offers to scaffold it:
+Offer this optional profile to unattended runners. It uses the same selection rules as any other profile.
 
 ```json
 {
@@ -126,9 +126,9 @@ No profile is built in — profile names stay the repo's own, and the resolver t
 }
 ```
 
-`attended: false` is the whole delta. It turns every interview off whatever `grillWith` says, so the profile needs no `grillWith` of its own, and it grants no permission by itself — what an unattended run may still do outward comes from standing approvals the repo already has (the `approved` label, `mergeDeps.merge`), never from this profile. Name the selector in the plan: a launcher that neither sets `TITUSKIRCH_SKILLS_PROFILE=unattended` nor runs where a private default selects it runs attended, and its first question hangs. A private default selects it for every session in that clone — in every repo, for the global file — attended ones included. Where the repo already has a `ci` profile for the same runner, offer `"attended": false` inside that one instead of a second profile, since only one profile is selected per run.
+`attended: false` disables interviews regardless of `grillWith`. Outward actions still need standing approval. Set `TITUSKIRCH_SKILLS_PROFILE=unattended` in the launcher. A private default selects the profile even for interactive sessions. If the same runner already selects `ci`, offer the setting there instead.
 
-**In reconcile & check**, treat profiles as first-class: a profile referencing a branch, label or template that no longer exists is the same drift as in the base, and an overlay whose every value now equals the base is worth reporting as removable. A repo that runs a work loop and defines no profile setting `attended: false` gets the [`unattended` profile](#the-unattended-profile) offered once in the plan's prompt group, never auto-fixed; a base config setting `attended: false` is reported, since every local session would read it too.
+Check every profile for stale branches, labels and templates and report overlays that duplicate the base. For a work loop without an unattended profile, offer one in reconcile. Flag base-level `attended: false` because it also affects local sessions.
 
 Write the file with a leading `$schema` key pointing at the canonical raw URL so editors validate it. Plan → confirm → write.
 
@@ -170,10 +170,10 @@ The global file lives outside the repo: write it only where the user asks for a 
 
 ## Reconcile & check — config exists
 
-1. Reread config and schema (local `tituskirch-skills.schema.json` or canonical URL). Check each layer, its base and profiles, and the resolved result against the schema and repository. Use `--document` for raw global keys, including shadowed unknown ones, and to inspect affected layers on exit 14. Report renamed keys without private values. Leave coexisting keys for the owner.
+1. For a removed release endpoint, start at [Migrate legacy release routes](#migrate-legacy-release-routes). Otherwise validate base, profiles, each layer and their resolved result against schema and repo. Use `--document` for raw global keys and exit 14 diagnostics. Report renamed keys without private values. Leave coexisting keys for the owner.
 2. Apply the [legacy dependency check](#legacy-dependency-check), then group the findings.
    - **Legacy review settings** — report `work.review.maxRounds`, `hardCap`, `hints.duringRound` and `hints.onDone` wherever set, including base layers and profiles. Setup leaves them as written and offers none for new config. See **Round limits** and **Where hints go** in `review-issue`'s REFERENCE for effective behaviour and the effects of removal.
-   - **Auto-fix** mechanical drift in the repo file, including unknown or removed keys (except old skill names), unambiguous enum corrections, stale scopes, missing `$schema` and key order. Offer `work.labels` renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag old defaults as pins removable after the tracker labels are renamed.
+   - **Auto-fix** mechanical drift in the repo file, including unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Exclude old skill names and legacy release endpoints. Offer `work.labels` renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag old defaults as pins removable after the tracker labels are renamed.
    - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, and missing or unusable settings. Check `pr.base`, templates, labels and teams. Linear intake requires `linear.team`. An effective Linear queue requires its team, required workspace, `work.linear.statuses` and `work.labels.repo`. Check that the selected `linear.workspace` is reachable.
    - **Report only** redundant defaults after inheritance, missing template labels and unknown global keys. Preserve deliberate settings and explicit declines. Use `--explain` to flag shared settings supplied only globally, including `verify` and `pr.base`, and recommend committing those the team or CI needs.
    - **Report only** old skill keys in `agents` or `maintainRepo.schedule`, including profiles. Use the resolver's rename diagnostics to name their replacements. Leave the keys as written. The `work` section keeps its name.
@@ -187,6 +187,18 @@ Check and reconcile report legacy entries and invalid or conflicting copies. Ins
 ### Legacy dependency check
 
 Read committed `mergeDeps.verify` via `--document` in the base and every profile. Propose removal only if it exactly matches explicit root `verify` in every context it affects and all proposed removals preserve effective checks, including inherited checks. Report other entries by path and context for maintainer decision: fold into root `verify`, retire, or keep. Detected gates do not prove equivalence. Only confirmed, attended reconciliation removes proven redundancies. Check and unattended reconcile report the migration without editing config.
+
+### Migrate legacy release routes
+
+Use `--document` before validation. Record literal endpoint sources before merging. Resolve every profile and the base with read-only branch facts. Track each end's source: current layer, base, effective `pr.base` (head only), or default branch. Preserve `release: false`.
+
+- A valid `stages` list wins whole, with all distinct, existing branches in order. Report disagreeing endpoints with their sources and affected contexts. Require explicit approval per conflict.
+- Otherwise turn two local ends into a pair, or a singleton if equal. For any partial route, including a profile overriding either end of a literal base pair, show today's chain, the inherited source and how the route follows changes to it. Require an explicit pin choice or, where today's chain matches, offer removal to follow the proposed base or defaults. General diff confirmation does not settle that choice.
+- Recompute profiles on the proposed base. Keep explicit chains in their source layers. Omit a profile route only if inheritance and the chain stay equivalent or the operator approves removal. Ask before a base pin changes an inheriting profile, including one with its own `pr.base`. Compare old and proposed chains after a default-branch change and, for inherited literals, a base edit. Invalid chains or unknown branch facts defer the plan.
+
+Check and unattended reconcile only report. Resolve every choice before writing any part of the file. Preview and confirm one diff preserving `release.promote`, `release.timeout`, `pr.base`, disabled sections, format and comments. Validate the candidate and reread source bytes and branch facts before atomic replacement. Drift cancels confirmation. Declined, ambiguous or failed plans leave the original intact. Migration edits config only.
+
+Report disallowed clone-local keys without their values. For an explicitly requested global edit, compare affected repos and profiles. If scope or inherited facts are unknown, defer. Keep settings in their own layer.
 
 ### Scope and title exceptions
 
@@ -327,7 +339,7 @@ The catalogue's `version` is the newest `since` it lists. **Offer only what the 
 | `triageInbox.comment`         | `triage-inbox` has a tracker to post to — `work.tracker`, else `issue.tracker` — and `triageInbox` is not `false`                                          |
 | `superviseRepo.closeAccepted` | A tracker that has a close (below), and neither `work`, `superviseRepo` nor `superviseRepo.review` is `false`                                              |
 
-**`release`'s resolved chain** is `release.stages` when set, else `[head, base]` with `head` = `release.head`, else `pr.base`, else the default branch, and `base` = `release.base`, else the default branch. A repo with `pr.base: dev` and default branch `main` has an edge, no `stages` needed. **A tracker has a close** where `work.tracker`, else `issue.tracker`, is not `local`, and on Linear `work.linear.states.done` is mapped.
+**The release chain** is explicit `release.stages` or the current `[pr.base, default branch]`, reduced to `[default branch]` when the integration target is absent or equal. A single stage has no promotion edge. **A tracker has a close** where `work.tracker`, else `issue.tracker`, is not `local`, and on Linear `work.linear.states.done` is mapped.
 
 Use the consuming skill's applicability rules. Leave inapplicable keys unset.
 
