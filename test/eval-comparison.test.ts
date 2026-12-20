@@ -309,12 +309,52 @@ it('gives both pair types neutral counterbalanced packets and withholds rubric n
   const report = readFileSync(join(dir, 'README.md'), 'utf8');
   assert.match(report, /control\/1:.*contains "control-a"/);
   assert.match(report, /current vs minimal\/2: grader-flagged/);
+  assert.match(report, /current vs cut\/2:.*shares an answer/);
+  assert.doesNotMatch(report, /current vs cut\/1:.*shares an answer/);
   assert.match(report, /control.*first at A.*remapped/);
   assert.match(report, /Human review needed/);
   assert.match(
     report,
     /Blinded rubric — control: 2 planned, 2 observed, 0 usable, 2 excluded/
   );
+});
+
+it('rejects repeated grading of a shared answer and accepts disjoint assignments', (t) => {
+  const { dir, save, cli } = controlled(t);
+  save();
+  const exported = cli('blind', dir, '--out', join(dir, 'packets'));
+  assert.equal(exported.status, 0, exported.stderr);
+  const { packets } = JSON.parse(
+    readFileSync(join(dir, 'blind-mapping.json'), 'utf8')
+  ) as { packets: { pair: string; id: string; digest: string }[] };
+  const grade = (pair: string) => {
+    const packet = packets.find((packet) => packet.pair === pair);
+    assert.ok(packet, pair);
+    return {
+      packet: packet.id,
+      packetDigest: packet.digest,
+      grader: 'reader-1',
+      leak: false,
+      scores: { A: 'pass', B: 'pass' }
+    };
+  };
+  const grades = join(dir, 'grades.json');
+  const disjoint = [
+    grade('current vs cut/1'),
+    grade('control/1'),
+    grade('current vs minimal/2')
+  ];
+  writeFileSync(grades, JSON.stringify(disjoint));
+  const accepted = cli('report', dir, '--grades', grades);
+  assert.equal(accepted.status, 0, accepted.stderr);
+
+  writeFileSync(
+    grades,
+    JSON.stringify([...disjoint, grade('current vs minimal/1')])
+  );
+  const rejected = cli('report', dir, '--grades', grades);
+  assert.match(rejected.stderr, /A grader.*share an answer/);
+  assert.equal(rejected.status, 1);
 });
 
 it('records a forbidden write even when a later write restores the state', (t) => {

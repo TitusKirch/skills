@@ -42,6 +42,8 @@ interface Grade {
 
 const mappingPath = (dir: string) => join(dir, 'blind-mapping.json');
 const digestOf = (comparison: Comparison) => sha256(JSON.stringify(comparison));
+const observationKey = (trial: number, variant: ArmName) =>
+  `${trial}/${variant}`;
 
 function shuffled<T>(items: readonly T[]): T[] {
   const order = items.slice();
@@ -298,6 +300,7 @@ function controlGrades(
     mapping?.packets.map((packet) => [packet.id, packet])
   );
   const seen = new Set<string>();
+  const flagged = new Set<string>();
   const entries = Map.groupBy(
     (grades ? readGrades(grades, ['A', 'B']) : []).flatMap((grade) => {
       const packet = byPacket.get(grade.packet);
@@ -309,10 +312,18 @@ function controlGrades(
         );
         return [];
       }
-      const key = JSON.stringify([pair, grade.grader.trim()]);
-      if (seen.has(key))
-        throw new Error('A grader may submit only one order per pair');
-      seen.add(key);
+      const observations = packet.answers.map(({ variant }) =>
+        observationKey(packet.trial, variant)
+      );
+      const keys = observations.map((answer) =>
+        JSON.stringify([grade.grader.trim(), answer])
+      );
+      if (keys.some((key) => seen.has(key)))
+        throw new Error(
+          'A grader may submit only one order per pair and cannot grade pairs that share an answer'
+        );
+      for (const key of keys) seen.add(key);
+      if (grade.leak) for (const answer of observations) flagged.add(answer);
       return [{ grade, packet, pair }];
     }),
     ({ pair }) => pair
@@ -324,10 +335,15 @@ function controlGrades(
     if (pair.reasons.length) continue;
     const submitted = entries.get(pair.key) ?? [];
     const clues = compromises.get(pair.key);
-    if (clues || submitted.some(({ grade }) => grade.leak)) {
+    const sharedFlag = pair.arms.some(({ name }) =>
+      flagged.has(observationKey(pair.trial, name))
+    );
+    if (clues || sharedFlag) {
       const reason = clues
         ? `clue exclusions (${clues.join('; ')})`
-        : 'grader-flagged packet and its reverse order excluded';
+        : submitted.some(({ grade }) => grade.leak)
+          ? 'grader-flagged packet and its reverse order excluded'
+          : 'shares an answer with a grader-flagged packet';
       lines.push(`- ${pair.key}: ${reason}.`);
       read.set(pair.key, { reason, orders: [] });
       continue;
