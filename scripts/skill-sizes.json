@@ -1,5 +1,5 @@
 {
-  "total": 2042034,
+  "total": 2041347,
   "aboveLimit": {
     "repo/merge-deps": 23794,
     "repo/update-deps": 25361,
@@ -23,8 +23,8 @@
       "markdown": 39585
     },
     "repo/atomic-commit": {
-      "skillMd": 10111,
-      "markdown": 29934
+      "skillMd": 9907,
+      "markdown": 30120
     },
     "repo/explain-why": {
       "skillMd": 3469,
@@ -67,8 +67,8 @@
       "markdown": 45253
     },
     "repo/release": {
-      "skillMd": 9170,
-      "markdown": 79993
+      "skillMd": 9105,
+      "markdown": 79337
     },
     "repo/review-external-pr": {
       "skillMd": 5059,
@@ -200,7 +200,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 10005,
-      "markdown": 50713
+      "markdown": 50496
     },
     "meta/validate-skills": {
       "skillMd": 17239,

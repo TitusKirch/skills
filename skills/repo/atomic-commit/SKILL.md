@@ -40,7 +40,7 @@ Follow [Reading the config](REFERENCE.md#reading-the-config) before work. If `co
 
 Use the [convention recipes](REFERENCE.md#detecting-conventions) in the active checkout. Apply enforceable rules and any applicable template first, compatible project guidance and configured exceptions next, then reliable history and names from the changed area. Default to Conventional Commits. Decide scope presence separately from legal names. Reuse an established legal alias or infer a bounded skill, package, app or feature directory, including a new one.
 
-On `--refresh` or an explicit refresh request, bypass the cache, detect conventions fresh and replace the saved observations.
+Check the shared [convention cache](REFERENCE.md#convention-cache) before reusing observations. On `--refresh` or an explicit refresh request, bypass the cache, detect conventions fresh and replace the saved observations.
 
 Report evidence and conflicts in the plan. Drop forbidden candidates, omit optional scopes when needed and stop before staging if a required rule is unknown or no message complies. Resolve language independently from `commit.language`, root `language`, existing subjects or English.
 
@@ -57,7 +57,8 @@ Report evidence and conflicts in the plan. Drop forbidden candidates, omit optio
 - **Order by dependency** — deps/config/scaffolding first, then the core change, then tests, then docs/chores. Each commit should ideally leave the tree building.
 - **Hunk-level when needed** — if one file mixes concerns, assign individual hunks to different commits ([REFERENCE.md](REFERENCE.md#hunk-level-staging)).
 - Pick `type(scope): subject` per group from the detected conventions. Subject = imperative, lowercase, no trailing period, within the max length. Add a body only when the _why_ isn't obvious; when you do, **hard-wrap every body line** to the repo's `body-max-line-length` (100 by default under config-conventional, unless disabled) — one long line is the most common `commit-msg` hook rejection.
-- **Changes that _could_ be release-relevant must be `feat`/`fix` — when in doubt, never `refactor`.** Under release-please (`release-please-config.json`, `.release-please-manifest.json`, or a release-please workflow), **only `feat:`/`fix:` cut a release and reach the changelog**; `refactor`/`chore`/`perf`/… ship nothing and stay invisible to users. The error is asymmetric: a change mis-typed `refactor` is silently dropped from the release, far worse than a noisy changelog. Reserve `refactor` for changes you are certain are effect-free and invisible to consumers; when the changed files _are_ the shipped product (a skills/library/template repo), improving them is a `feat`/`fix`, never a `refactor`. Details: [REFERENCE.md](REFERENCE.md#release-gated-repos).
+- **For release-please, use `feat`/`fix` for changes that should ship and when in doubt.** Use `refactor` only for changes known to have no consumer-visible effect. See [Release-gated repos](REFERENCE.md#release-gated-repos).
+- **For a release-impact request or a repo-defined check that applies to the planned commit**, use [Bumpthis commit impact](REFERENCE.md#bumpthis-commit-impact) in a Bumpthis project. Include the advisory in the plan, including plan-only runs.
 - **Reference the issue when in issue context.** If this session is clearly working on a specific issue (it came up, or the `issue` skill created/updated it), add a `Refs #N` footer to the commit(s) that relate to it — for an issue the forge does not hold, its tracker's own reference (`Refs ENG-42`, a local issue's `Refs <its file's path>`), since its number is another issue's on the forge. Reference only, not `Closes` (closing is the PR's job). Don't tag unrelated commits.
 
 ### 4. Present the plan (always, before any commit)
