@@ -102,7 +102,7 @@ The root `agents` and `launcher` keys can assign workers. See [worker preflight,
 
 Show the branch and its state (only known locally without a fetch), the gate and its availability, and each step's runner or skip reason. Include any requested product operation, its target and its limits.
 
-- **What happens without another yes.** Per step, what the effective config lets its skill do on its own: with `mergeDeps.merge` set, step 1 **merges on the forge** what clears its assessment, and asks again only where `mergeDeps.confirm` says so. A limit of this request is shown beside it, and is the one that holds.
+- **What happens without another yes.** Show each step's authority and requested limits. Dependency merges require the ceiling committed on each pushed target. Show the confirmation policy and report-only targets.
 - **What this confirmation covers.** The steps, and **the commit after each step whose gate is green**. It covers no skill's own plan — each still shows its own and waits wherever its own rules make it wait.
 - **Where the commits go.** The local base branch, unpushed. Where that branch takes no direct push, the way on is the user's: branch off and open a pull request — said here, not found out afterwards.
 - **Where the pass can first stop** — the first step that changes the tree with no skill to commit it, or with no gate to check it.
