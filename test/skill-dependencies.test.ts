@@ -101,6 +101,19 @@ test('config preflight accepts linked entries and detects a missing one', (t) =>
   );
 });
 
+test('setup preflight reports a missing conversion validator', (t) => {
+  const setup = copy(installation(t), 'meta', 'tituskirch-skills-setup');
+  const ready = preflight(setup);
+  assert.equal(ready.status, 0, ready.stderr);
+  rmSync(join(setup, 'templates/config-schema.jq'));
+  const missing = preflight(setup);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(
+    missing.stderr,
+    /incomplete installation, templates\/config-schema\.jq is missing/
+  );
+});
+
 test('diagnosis uses its default when enabled, offers the fallback when missing, and stays quiet when off', (t) => {
   const install = installation(t);
   const consumer = copy(install, 'work', 'implement-issue');

@@ -126,7 +126,7 @@ Every other verdict leaves a draft a draft and routes nothing. **Nothing ever re
 
 Check for [duplicates](REFERENCE.md#feedback-recipes). Use [lease cleanup](REFERENCE.md#lease-assignee) on verdicts and returns. [Clean up](REFERENCE.md#cleaning-up-a-runner-checkout) under the review lock.
 
-**Report** the verdict, rationale, fallbacks and each accepted hint's id, destination and reuse by another issue. List all duplicate destinations and matches, including under `onDone: drop`. Return the verdict and routed ids to the drain.
+Follow [Progress updates](REFERENCE.md#progress-updates). Give verdict, reasons, fallbacks, accepted hint ids, destinations and reuse, plus duplicate destinations and matches even on `onDone: drop`. Return verdict and routed ids.
 
 Use the [unit result rules](REFERENCE.md#unit-result) to fill the example. Set `pr` to the web URL or `null` and `head` to the full judged SHA or `null`. Report a verdict only after writing and reading it back. Without a confirmed verdict, including after returning a lease, use `skipped`, `gateUnavailable`, `preview` or `error`. Keep the result in the final output only.
 

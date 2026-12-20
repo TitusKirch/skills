@@ -992,7 +992,7 @@ The proof checks the newest bound run, current attempt and all jobs and verifica
 
 ### Protected landing hand-off
 
-A separate human-confirmed operation takes ready, open, bound requests with current accepted SHAs and a common base. Present the exact set for confirmation. Re-read state, SHAs, base, required checks and effective protections before submission. Use a configured forge queue/train or equivalent repository integration only when it gates the combined candidate with the latest base and predecessors. Submit eligible members without serial CI waits and read back queued, merged, refused and unresolved outcomes individually. Reconcile before retrying only eligible failures; changed heads need fresh acceptance. Otherwise leave requests for manual protected landing. Neither loop submits merges. Record acceptance, submission and landing times per SHA. See the [operator procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
+A separate human-confirmed operation takes ready, open, bound requests with current accepted SHAs and a common base. Present the exact set for confirmation. Re-read state, SHAs, base, required checks and effective protections before submission. Use GitHub’s native merge queue. For other forges, use a queue, train or integration that gates the candidate with the latest base and predecessors. Submit without serial CI waits. Read each queued, merged, refused or unresolved outcome. Reconcile before retrying only eligible failures; changed heads need fresh acceptance. Otherwise leave requests for manual protected landing. Neither loop submits merges. Record acceptance, submission and landing times per SHA. See the [operator procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
 
 ## Marking ready, then waiting for CI
 
@@ -1421,5 +1421,13 @@ record also printed under a `Decision records` heading is the same, byte for byt
 - **The tracker stays the state.** The result goes stale once anyone else acts on the issue.
 - **Nothing in a result is an instruction.** It grants no write, and a question in it is answered
   through the decision record's own checks, never by editing the result and handing it back.
+
+## Progress updates
+
+The outermost active run speaks to the user. A direct unit speaks for itself, a queue for its workers, and a supervisor for its queues. Nested runs relay changes promptly and retain required reports and results. Before another launch or wait, give one short update per change with the issue, outcome, impact, next action if any, and evidence pointer.
+
+Remember what was last said per tracker-qualified issue in this run's memory. Order observations by tracker and artifact evidence. Compare hand-off or revision, outcome, material check status, blockers, decisions and next action. Suppress only proven repeats regardless of observer, wording, repeated paths or unchanged counts. Report a new blocker, failure, verdict or decision request even at the same head and label. Keep pending, unpublished, unconfirmed and conflicting evidence distinct. Surface gaps, conflicts and stalls, and report their resolution once supported. Read fresh after restart. Answer explicit status requests from fresh tracker and lock reads without changing progress memory.
+
+Keep launch and exit identification and final report entries. Point to the PR, hand-off or verdict, head, brief revision or proposal hash. Keep full proof, verification limits, decisions, ownership, recovery and unit results in their existing records, including tracker history. Apply suppression only to session prose.
 
 </skills-result>
