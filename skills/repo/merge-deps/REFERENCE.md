@@ -27,7 +27,7 @@ Mechanics for the [`merge-deps`](SKILL.md) skill. Two forges are implemented —
 | `mergeDeps.verify`              | Deprecated additional check. See [migration](#migrate-mergedepsverify).   |
 | `mergeDeps.merge`               | [Merge ceiling](#merge-modes). Default: `false`.                          |
 | `mergeDeps.confirm`             | [Confirmation policy](#confirmation). Default: `"major"`.                 |
-| `mergeDeps.cap`                 | Max finished or queued merges. Default: 5.                                |
+| `mergeDeps.cap`                 | Max accepted merges per task, including queued. Default: 5.               |
 | `mergeDeps.zeroMinorIsMajor`    | [Tier](#reading-the-bump-level) a `0.x` minor as major. Default: `false`. |
 | `mergeDeps.gitlab.bot`          | [The one GitLab account](#the-queues-author), required on GitLab.         |
 

@@ -71,13 +71,13 @@ Run conversion only for the named layer and format. Preview the paths and losses
 - **Existing install.** Report available skills, verified gaps, drift and migrations. After updates, [check](REFERENCE.md#reconcile--check--config-exists) and classify [features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) by offer history. End report-only requests there.
 - **Partial upgrade.** Follow [Recovery](#recovery) even if resolution fails. Name affected workflows, verified incompatibilities, unknowns and the next safe step.
 
-Use the local schema or fetch the canonical copy with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness if a documented section is missing and ask before a cache-busted fetch. Without a usable schema, give recovery guidance and defer writes.
+Use the local schema or fetch the canonical copy with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness if a documented section is missing and ask before a cache-busted fetch. If unusable, report recovery and defer writes.
 
-Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`. [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete)
+Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `taskAllowance`, `trustedBots`, `trust` and `defaultProfile`. [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete)
 
 Resolve **config → native → built-in default**. Omit defaults, preserve opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant. See [layers](REFERENCE.md#layers--committed-global-repo-local) and [profiles](REFERENCE.md#profiles--one-config-several-execution-contexts).
 
-Show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) in setup, reconcile and check.
+Show [destinations](REFERENCE.md#tracker-and-feedback-destinations) in setup, reconcile and check.
 
 **Features.** Read the [catalogue](templates/features.json). Yes writes the value, no writes `false`, deferral leaves it unset. Save confirmed attended offers, including explicit deferrals, in [repository records](REFERENCE.md#repository-records). Check lists undecided features and reports both records, even without config. Unattended, export [decision records](REFERENCE.md#decision-records).
 

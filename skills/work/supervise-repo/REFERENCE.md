@@ -88,6 +88,8 @@ One **round** runs the loops that take part, in the order review, implement, ref
 | `quiescent`                              | Quiet.                                                                                                                                                                                                                                                    |
 | nothing, a preview or a refusal to start | The loop does not take part any more; the report carries its reason.                                                                                                                                                                                      |
 
+`exhausted` ends the affected loop. Shared exhaustion ends all loops. Preserve the task ID and summarize cumulative use and eligible work left.
+
 **Another round needs a reason and progress.** Follow the table or run again when an issue moved into another loop's input. Progress means an issue changed state this round or first reached a worker of that loop in this run. **End the loops after a round without progress.**
 
 Refine in the first round and again only while refinement reports `work remaining`.

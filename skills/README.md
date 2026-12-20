@@ -128,6 +128,10 @@ Resolution per setting: **config → native/detected → built-in default** — 
 
 `tituskirch-skills-setup` and `sync-template` share a separate records contract for the committed `.tituskirch-skills.records.json`. The two legacy keys remain valid in base config during migration. Operational records use the [records schema](../tituskirch-skills.records.schema.json) outside config resolution.
 
+Batch skills share the optional root `taskAllowance` across a task's stages and restarts. Explicit
+`work.cap` and `triageInbox.cap` values remain as scoped ceilings. Dependency merge submissions
+have their own `mergeDeps.cap`. See [Limit a batch task](../docs/2.ai-work-loop/1.run-the-ai-work-loop.md#limit-a-batch-task).
+
 Auto-detected data (commit conventions, issue catalogs) is cached separately under `tituskirch-skills/` in the git common dir — never committed, TTL-disposable.
 
 ## Reading the config — mirrored, not linked

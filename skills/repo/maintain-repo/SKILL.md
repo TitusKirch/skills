@@ -90,7 +90,7 @@ The root `agents` and `launcher` keys can assign workers. See [worker preflight,
 ### 1. Preflight — read-only
 
 - **Check dependencies and resolve config** using [the preflight reader](REFERENCE.md#reading-the-config). Use `pr.base`. If unset, ask and name the remote's branches.
-- **An undecided feature gets one line, nothing more.** Where `maintainRepo.schedule` is **unset** in the resolved config, print once per run: _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The steps' own skills print their own lines.
+- If `maintainRepo.schedule` is unset, say once _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 - **The tree is clean.** Ask Git for untracked files explicitly. Stop and name any modified or untracked file.
 - **Measure the local base against its remote** using the [preflight recipe](REFERENCE.md#preflight). Plan to pull first if behind. Skip step 1 if ahead or unknown and report why. Stop if diverged.
 - **Find the gate command and a runner** using the [gate contract](REFERENCE.md#running-the-repos-checks). State in the plan if no gate is declared or if the gate is unavailable, with the missing capability.
@@ -114,6 +114,8 @@ One confirmation starts the pass.
 ### 3. Run the steps, one at a time
 
 **Measure the base again immediately before step 1**, after any branch switch. The base may have moved since confirmation.
+
+For dependency work, follow `sh "$skill/templates/work-loop.sh" task help`. Announce limits and pass the same task ID through workers, retries and schedules. Exhaustion stops new dependency work.
 
 For each step that runs:
 

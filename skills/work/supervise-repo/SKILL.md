@@ -52,27 +52,27 @@ Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config
 | 3 refine    | **Optional** `refine-issue-queue`    | `superviseRepo.refine` is `false`, or `work` is; or `work.labels.awaitingApproval` is off: `false`, or the tracker lacks the label           |
 | 4 upkeep    | **Optional** `maintain-repo`         | `superviseRepo.maintain` is `false`, or `maintainRepo` is; or the repo has not set it up: no `maintainRepo.schedule`, so nothing is ever due |
 
-**Every call is optional.** A skill that is not installed makes its part **skipped — not installed**; its work is never done by hand instead. With no part left, say so and stop.
+Report uninstalled parts as skipped. Stop if none remains.
 
-**An undecided feature gets one line, nothing more.** Where `superviseRepo.closeAccepted` is **unset** in the resolved config, print once per run: _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The called skills print their own lines.
+- If `superviseRepo.closeAccepted` is unset, say once _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 
 ### 2. Announce, then start
 
 Announce the parts, upkeep push under `branch:<pr.base>` and opt-in closing. The request authorizes this plan.
 
-**Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen") asks the available queues for previews and `maintain-repo` for status once, then reports and stops. Zero completions, locks, workers or writes.
+**Plan only** asks the available queues for previews and maintenance for status, then reports without locks, workers or writes.
 
 ### 3. Run the loops until they are quiet
 
 **One drain at a time: review, implement, refine.**
 
-- **Call queues by name in this session** and pass applicable request limits. Each manages its locks, workers and report. See [Progress updates](REFERENCE.md#progress-updates).
+- Call queues by name in this session. Use `sh "$skill/templates/work-loop.sh" task help` to begin a newly authorized task or continue its ID. Announce limits. Pass that ID and applicable request limits to every queue, round, upkeep call and driver continuation. Each queue manages locks and workers.
 - **Ask the refine queue to skip briefs awaiting a write or answer** until the issue title or body changes.
 - **Use the drain's queue state** for [rounds](REFERENCE.md#rounds) and its per-issue evidence for [the report](REFERENCE.md#the-report).
 - **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).
 - **Follow the [failure rules](REFERENCE.md#what-a-failure-stops).** A globally unavailable gate or hard tracker or Git failure sends the run straight to the report.
 
-Once quiet, end the loops. A driver such as `/loop` can start another run.
+End on quiet or shared exhaustion. Skip a stage with scoped exhaustion in later rounds. A repeating driver carries the same task ID and honors its stops.
 
 ### 4. Close accepted issues — only where the repo says so
 

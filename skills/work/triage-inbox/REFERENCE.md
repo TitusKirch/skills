@@ -14,7 +14,7 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 | :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `triageInbox`         | `false` disables the skill for the repo — stop and say so; absent is not disabled                                                                                                                              |
 | `triageInbox.comment` | `true`, **committed**, is the repo's standing approval to post the assessment as a comment (an entry in the file on `local`); default `false` — assess and report only ([Posting approval](#posting-approval)) |
-| `triageInbox.cap`     | the most issues one run assesses; default 10                                                                                                                                                                   |
+| `triageInbox.cap`     | deprecated assessment ceiling per task when explicit; otherwise 10 per run                                                                                                                                     |
 | `trust.refine` (root) | the [trust policy](#the-trust-policy) for refinement: `authority` (default) or `manual`                                                                                                                        |
 | `work.tracker`        | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`. Read as `.work.tracker?` — `work: false` switches the AI loop off, not this skill                                                      |
 | `work.labels.*`       | the lifecycle strings an issue already in the loop carries — the inbox leaves those issues out ([The inbox](#the-inbox)); a key resolving to `false` excludes nothing                                          |
@@ -30,7 +30,6 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 # $resolved comes from the resolver — see "Reading the config" in this file.
 off=$(printf '%s' "$resolved" | jq -r 'if .triageInbox == false then "off" else "on" end') || exit 1
 [ "$off" = off ] && { echo 'triage-inbox is turned off in .tituskirch-skills.json'; exit 0; }
-cap=$(printf '%s' "$resolved" | jq -r '.triageInbox.cap? // 10') || exit 1
 tracker=$(printf '%s' "$resolved" | jq -er '.work.tracker? // .issue.tracker') || tracker=
 ```
 
@@ -207,7 +206,7 @@ Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituski
 1. **not in the lifecycle** — it carries none of the resolved `work.labels.*` strings (`approved`, `implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `accepted`, `blocked`, `refining`, `awaitingApproval`), skipping any that resolve to `false`. `needsTriage` is **not** a lifecycle state and excludes nothing: it is the marker this inbox mostly consists of. Nor is `hold`;
 2. **not yet covered at its current revision** — with posting approved, no [earlier assessment](#finding-the-earlier-assessment) by this run's account bound to it; without, no `reported` line for it in [the ledger](#the-ledger). A `held` line whose cause still stands, or an `unwritable` one, covers it either way.
 
-**Every page is read in turn, and the cap counts issues taken, not issues fetched.** The walk goes through the open issues outside the lifecycle newest first and takes each one the second filter lets through, until `triageInbox.cap` are taken. A run that stops at the cap **leaves a cursor** — the page it stopped in — so the next run starts there, runs to the last page, wraps round to the newest and stops where it began. No fixed fetch limit sits in front of the inbox.
+**Every page is read in turn, and the cap counts issues taken, not issues fetched.** The walk goes through the open issues outside the lifecycle newest first and takes each one the second filter lets through, until the effective drain or task limit is reached. Use the smaller of the remaining limits. At zero, read to identify eligible work left without taking it. A run that stops at the cap **leaves a cursor** — the page it stopped in — so the next run starts there, runs to the last page, wraps round to the newest and stops where it began. No fixed fetch limit sits in front of the inbox.
 
 ```sh
 # walk:begin
