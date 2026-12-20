@@ -64,7 +64,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0061](/adr/0061-pilot-a-shared-core-for-standalone-skills)                            | Pilot a shared core for standalone skills                              | accepted   | 2026-12-19 |
 | [ADR-0062](/adr/0062-declare-skill-dependencies-beside-each-call)                          | Declare skill dependencies beside each call                            | accepted   | 2026-12-19 |
 | [ADR-0063](/adr/0063-use-project-verification-for-dependency-requests)                     | Use project verification for dependency requests                       | accepted   | 2026-12-19 |
-| [ADR-0064](/adr/0064-allow-global-defaults-with-scoped-refinement-grants)                  | Allow global defaults with scoped refinement grants                    | accepted   | 2026-12-20 |
+| [ADR-0065](/adr/0065-allow-global-defaults-with-scoped-refinement-grants)                  | Allow global defaults with scoped refinement grants                    | accepted   | 2026-12-20 |
 
 ## Numbers without a record
 
