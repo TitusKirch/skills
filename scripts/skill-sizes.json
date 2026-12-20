@@ -1,18 +1,18 @@
 {
   "aboveLimit": {
-    "repo/merge-deps": 23794,
+    "repo/merge-deps": 22925,
     "repo/update-deps": 25361,
-    "work/implement-issue-queue": 22483,
+    "work/implement-issue-queue": 21017,
     "work/refine-issue-queue": 29280
   },
   "blocks": {
-    "authority-block.md": 10386,
+    "authority-block.md": 9536,
     "config-block.md": 5052,
     "decision-block.md": 15647,
     "forge-block.md": 5649,
-    "journey-block.md": 1765,
-    "plan-block.md": 1818,
-    "result-block.md": 14364,
+    "journey-block.md": 1487,
+    "plan-block.md": 1329,
+    "result-block.md": 14247,
     "tldr-block.md": 2199,
     "verify-block.md": 8912,
     "worklock-block.md": 17261
@@ -27,8 +27,8 @@
       "markdown": 30120
     },
     "repo/create-verification-skill": {
-      "skillMd": 2576,
-      "markdown": 4567
+      "skillMd": 2046,
+      "markdown": 3506
     },
     "repo/explain-why": {
       "skillMd": 3469,
@@ -38,9 +38,13 @@
       "skillMd": 13933,
       "markdown": 45693
     },
+    "repo/maintain-verification-skill": {
+      "skillMd": 2706,
+      "markdown": 3187
+    },
     "repo/merge-deps": {
-      "skillMd": 23794,
-      "markdown": 83766
+      "skillMd": 22925,
+      "markdown": 83098
     },
     "repo/modernize-pr": {
       "skillMd": 7142,
@@ -95,8 +99,8 @@
       "markdown": 124821
     },
     "repo/verify-behavior": {
-      "skillMd": 3381,
-      "markdown": 4537
+      "skillMd": 2666,
+      "markdown": 3521
     },
     "repo/write-devcontainer": {
       "skillMd": 16097,
@@ -111,12 +115,12 @@
       "markdown": 31647
     },
     "work/implement-issue": {
-      "skillMd": 18615,
-      "markdown": 217391
+      "skillMd": 18562,
+      "markdown": 216626
     },
     "work/implement-issue-queue": {
-      "skillMd": 22483,
-      "markdown": 23060
+      "skillMd": 21017,
+      "markdown": 21594
     },
     "work/issue": {
       "skillMd": 12019,
@@ -132,15 +136,15 @@
     },
     "work/report-loop": {
       "skillMd": 4994,
-      "markdown": 52755
+      "markdown": 52603
     },
     "work/review-issue": {
-      "skillMd": 17120,
-      "markdown": 111367
+      "skillMd": 16930,
+      "markdown": 111125
     },
     "work/review-issue-queue": {
-      "skillMd": 19106,
-      "markdown": 19511
+      "skillMd": 18517,
+      "markdown": 18922
     },
     "work/solve-problem": {
       "skillMd": 3408,
@@ -204,7 +208,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 9560,
-      "markdown": 49130
+      "markdown": 50119
     },
     "meta/validate-skills": {
       "skillMd": 17239,

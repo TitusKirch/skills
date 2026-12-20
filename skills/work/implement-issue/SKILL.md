@@ -89,7 +89,7 @@ A tree that has turned dirty since step 4 → take the way back. Follow `work.br
 - The label decides [eligibility](REFERENCE.md#label-vs-body-precedence), the body sets scope. If readiness conflicts, work and report it to the user and the [feedback destination](REFERENCE.md#feedback-destination).
 - Apply [body and comment precedence](REFERENCE.md#body-vs-comment-precedence). Report both statements, times and which won to both destinations.
 
-**On re-work read PR and issue feedback first.** Fix each blocking finding across its demonstrated instances with the smallest change, then work from the body. Hints never block. Follow `work.review.hints.duringRound` (default `optional`, or `required` / `ignore`) ([review fixes](REFERENCE.md#review-fixes-and-open-decisions)).
+**On re-work read PR and issue feedback first.** Use the smallest fix across demonstrated instances of each blocker, then work from the body. Hints never block. Follow the [optional default or legacy `required` / `ignore` modes](REFERENCE.md#review-fixes-and-open-decisions).
 
 **Execute the selected plan.** Reuse it or derive minimal steps from the approved outcome, scope, invariants, decisions, authority and checks. Trivial work needs no plan. Check each small change against affected constraints and expected results. If evidence disproves an assumption, record it, adapt and recheck invariants and gates. Reverse only isolated experiments you can safely undo. Preserve unrelated work and stop affected work if ownership or safe reversal is uncertain.
 

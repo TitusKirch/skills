@@ -9,6 +9,7 @@
         "create-verification-skill",
         "explain-why",
         "maintain-repo",
+        "maintain-verification-skill",
         "merge-deps",
         "modernize-pr",
         "optimize",
