@@ -24,6 +24,23 @@ const SKILL = join(ROOT, 'skills', 'repo', 'maintain-repo');
 const SCRIPT = join(SKILL, 'templates', 'schedule.sh');
 const REFERENCE = join(SKILL, 'REFERENCE.md');
 
+it('scopes batch exhaustion to the bot requests in the maintenance pass', () => {
+  const skill = readFileSync(join(SKILL, 'SKILL.md'), 'utf8');
+  const workflow =
+    /### 3\. Run the steps, one at a time([\s\S]*?)### 4\. Stop/.exec(
+      skill
+    )?.[1];
+  assert.ok(workflow);
+  assert.match(
+    workflow,
+    /Exhaustion stops only the admissions or submissions it governs/
+  );
+  assert.match(
+    workflow,
+    /Continue authorized assessments at the merge ceiling and run other authorized steps, including `update-deps`/
+  );
+});
+
 const DUE = 0;
 const NOTHING = 10;
 const UNKNOWN = 11;

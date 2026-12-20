@@ -23,7 +23,7 @@ Mechanics for the [`merge-deps`](SKILL.md) skill. Two forges are implemented —
 | `mergeDeps.verify`              | Deprecated additional check. See [migration](#migrate-mergedepsverify).   |
 | `mergeDeps.merge`               | [Merge ceiling](#merge-modes). Default: `false`.                          |
 | `mergeDeps.confirm`             | [Confirmation policy](#confirmation). Default: `"major"`.                 |
-| `mergeDeps.cap`                 | Max finished or queued merges. Default: 5.                                |
+| `mergeDeps.cap`                 | Max accepted merges per task, including queued. Default: 5.               |
 | `mergeDeps.zeroMinorIsMajor`    | [Tier](#reading-the-bump-level) a `0.x` minor as major. Default: `false`. |
 | `mergeDeps.gitlab.bot`          | [The one GitLab account](#the-queues-author), required on GitLab.         |
 
@@ -368,7 +368,7 @@ The two forges reach that guarantee differently, and the difference is a fact ab
 
 ## Merge modes
 
-`mergeDeps.merge` sets the ceiling in attended and unattended runs. Fetch the request's base from the verified target repo and set `$governing` to its full SHA. Compare the committed config with effective settings under the selected profile. Use the narrower ceiling and report its source. With no committed opt-in, report only. Repeat against current evidence just before a merge.
+`mergeDeps.merge` limits both modes. Fetch the verified target and set `$governing` to its full SHA. Compare committed and effective settings in the selected profile. Report the stricter mode and `mergeDeps.cap` source. With no committed opt-in, report only. Recheck before merging and pass `$governing` to the reservation.
 
 ```sh
 # merge-mode:begin

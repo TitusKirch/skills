@@ -14,7 +14,7 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 | :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `triageInbox`         | `false` disables the skill for the repo — stop and say so; absent is not disabled                                                                                                                              |
 | `triageInbox.comment` | `true`, **committed**, is the repo's standing approval to post the assessment as a comment (an entry in the file on `local`); default `false` — assess and report only ([Posting approval](#posting-approval)) |
-| `triageInbox.cap`     | the most issues one run assesses; default 10                                                                                                                                                                   |
+| `triageInbox.cap`     | deprecated assessment ceiling per task when explicit; otherwise 10 per run                                                                                                                                     |
 | `trust.refine` (root) | the [trust policy](#the-trust-policy) for refinement: `authority` (default) or `manual`                                                                                                                        |
 | `work.tracker`        | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`. Read as `.work.tracker?` — `work: false` switches the AI loop off, not this skill                                                      |
 | `work.labels.*`       | the lifecycle strings an issue already in the loop carries — the inbox leaves those issues out ([The inbox](#the-inbox)); a key resolving to `false` excludes nothing                                          |
@@ -29,7 +29,6 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 # $resolved comes from the resolver — see "Reading the config" in this file.
 off=$(printf '%s' "$resolved" | jq -r 'if .triageInbox == false then "off" else "on" end') || exit 1
 [ "$off" = off ] && { echo 'triage-inbox is turned off in .tituskirch-skills.json'; exit 0; }
-cap=$(printf '%s' "$resolved" | jq -r '.triageInbox.cap? // 10') || exit 1
 tracker=$(printf '%s' "$resolved" | jq -er '.work.tracker? // .issue.tracker') || tracker=
 ```
 
@@ -212,17 +211,17 @@ Reuse the issue catalog for about three days or until `--refresh`. Require the c
 
 ## The inbox
 
-**Named issues** are assessed as named, whatever the ledger below says. Otherwise the inbox is every open issue that is
+**Named issues** bypass inbox and ledger selection. A named list uses the remaining allowance, including report-only assessments. Otherwise the inbox is every open issue that is
 
 1. **not in the lifecycle** — it carries none of the resolved `work.labels.*` strings (`approved`, `implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `accepted`, `blocked`, `refining`, `awaitingApproval`), skipping any that resolve to `false`. `needsTriage` is **not** a lifecycle state and excludes nothing: it is the marker this inbox mostly consists of. Nor is `hold`;
 2. **not yet covered at its current revision** — with posting approved, no [earlier assessment](#finding-the-earlier-assessment) by this run's account bound to it; without, no `reported` line for it in [the ledger](#the-ledger). A `held` line whose cause still stands, or an `unwritable` one, covers it either way.
 
-**Every page is read in turn, and the cap counts issues taken, not issues fetched.** The walk goes through the open issues outside the lifecycle newest first and takes each one the second filter lets through, until `triageInbox.cap` are taken. A run that stops at the cap **leaves a cursor** — the page it stopped in — so the next run starts there, runs to the last page, wraps round to the newest and stops where it began. No fixed fetch limit sits in front of the inbox.
+Use the smallest remaining drain, stage or task limit. Walk from the saved page to the last page, then wrap. A live walk stopped by the cap saves its page. Preview preserves the cursor. At zero, exit 4 on the first eligible item without emitting it. Report eligible work left and incomplete inventory.
 
 ```sh
 # walk:begin
-# walk_inbox <tracker> <cap>: prints the inbox's candidates, one issue JSON per line, until <cap>
-# are taken. Needs ledger_file, and two functions:
+# walk_inbox <tracker> <cap> [preview]: prints up to <cap> candidate JSON lines.
+# Preview and zero-cap inventory require read-only eligibility checks. Needs ledger_file and:
 #   inbox_page <cursor>  the tracker recipe's: {"next": <the following page's cursor or null>,
 #                        "issues": [...]} for the page <cursor> opens; "" opens the newest page.
 #                        Its issues have a number, iid or id.
@@ -235,6 +234,8 @@ walk_inbox() {
   w_file=$(ledger_file "$1") || return 1
   w_state="$w_file.cursor"
   w_start=$(cat "$w_state" 2>/dev/null) || w_start=
+  w_readonly=${3-}
+  [ "$2" -ne 0 ] || w_readonly=preview
   w_cur=$w_start w_taken=0 w_wrapped=false w_seen=' '
   while :; do
     # A page is read and checked before anything on it is taken or the cursor moves past it:
@@ -258,10 +259,13 @@ walk_inbox() {
       w_got=0
       take "$w_issue" < /dev/null || w_got=$?
       case $w_got in 0) ;; 1) continue ;; *) return 1 ;; esac
+      [ "$2" -ne 0 ] || return 4
       printf '%s\n' "$w_issue"
       w_taken=$((w_taken + 1))
       if [ "$w_taken" -ge "$2" ]; then
-        mkdir -p "${w_state%/*}" && printf '%s\n' "$w_cur" > "$w_state"
+        if [ "$w_readonly" != preview ]; then
+          mkdir -p "${w_state%/*}" && printf '%s\n' "$w_cur" > "$w_state" || return 1
+        fi
         return 4
       fi
     done <<EOF
@@ -271,13 +275,13 @@ EOF
     if [ -n "$w_next" ]; then
       w_cur=$w_next
     elif [ -z "$w_start" ] || [ "$w_wrapped" = true ]; then
-      rm -f "$w_state"
+      [ "$w_readonly" = preview ] || rm -f "$w_state" || return 1
       return 0
     else
       w_wrapped=true w_cur=
     fi
     if [ "$w_wrapped" = true ] && [ "$w_cur" = "$w_start" ]; then
-      rm -f "$w_state"
+      [ "$w_readonly" = preview ] || rm -f "$w_state" || return 1
       return 0
     fi
   done

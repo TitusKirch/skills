@@ -500,16 +500,20 @@ describe('the generated config block is self-contained', () => {
     }
   });
 
-  test('the work-loop script ships to the units, queues and report, byte for byte', () => {
+  test('the work-loop script ships to the work loops and batch coordinators, byte for byte', () => {
     const named = skillsWithTag('templates/work-loop.sh').toSorted();
     assert.deepEqual(named, [
+      'repo/maintain-repo',
+      'repo/merge-deps',
       'work/implement-issue',
       'work/implement-issue-queue',
       'work/refine-issue',
       'work/refine-issue-queue',
       'work/report-loop',
       'work/review-issue',
-      'work/review-issue-queue'
+      'work/review-issue-queue',
+      'work/supervise-repo',
+      'work/triage-inbox'
     ]);
     const canonical = readFileSync(
       join(ROOT, 'scripts', 'work-loop.sh'),

@@ -90,9 +90,11 @@ Announce the ordered queue — the deferred issues marked as such —, the withh
 
 ### 5. Drain
 
+Use `sh "$skill/templates/work-loop.sh" task help` for the batch ledger. Preview uses `task limits`. Before processing announce the limits for the inherited task ID or begin a newly authorized task. Admit at stage `refine` after fresh eligibility and dispatch checks, before starting each worker. Carry the admission ID through retries and reconcile outstanding admissions from live evidence. Finish after confirmed disposition and cleanup. Workers never charge again.
+
 Follow **Progress updates** in `refine-issue`'s REFERENCE as results arrive.
 
-For each issue, up to `work.cap`, start a **fresh worker** that runs `refine-issue` on exactly that issue — the stale claims of step 2 first. **Sequential** re-reads the next candidate each iteration; **parallel** (`work.parallel: true`) refines up to **`work.concurrency`** at a time — refinement edits no working tree, so there is no integration race. `cap` bounds the run, `concurrency` how many workers are alive at once; it defaults to `cap` and never raises it.
+Start a fresh `refine-issue` worker per admitted issue, stale claims first. Re-read candidates each iteration. In parallel use `work.concurrency` (defaults to the configured `work.cap` or 10). Refinement edits no working tree.
 
 **Before dispatch**, apply **Task effort** in `refine-issue`'s REFERENCE, including the initial pair. Defer refusals unclaimed. Pass issue, worker id, profile or none, verified repository and any explicit forge target, intake checks and autonomous context suppressing undecided-feature lines. For consensus pass both reservation ids, coordinator role and absolute `hc`, `env` and client paths. The unit checks its write grant.
 
@@ -125,11 +127,13 @@ Name each group:
 - **Withheld** — under the hold; by authority, each with its author and the revision an authorized person would adopt; as a parent, with its open sub-issues.
 - **Skipped** — a live pass, a state that moved, an authority stop, each with why.
 - **Stale claims** — what step 2 handed on and what each worker found, and each lock and claim freed for a worker seen to end, with the exit observed. A claim the worker left for a human is named with what it found and the action that settles it, because step 2 hands it on again, ahead of the queue and against the cap, on every later drain until a person does.
-- **Held behind** — the candidates the next drain would not reach under `work.cap` because issues this run refined or stale claims it handed on keep the head, each named with the issues ahead of it and what a person does to move them: close the duplicate or solved issue a `notWorthWorking` pass named, answer the question an `awaitingAnswers` pass printed, clear what made a pass skip or fail, settle a claim left for a human — move the issue on to `awaitingApproval` where its stored brief stands, or take `refining` off to return it to the intake. The next drain runs the same order, so only that action reaches them; the lead counts them.
+- **Held behind** — candidates cut off by this ceiling. Name the issues ahead and what frees each slot: resolve the duplicate, answer the question, settle the failed pass or move a stale claim to `awaitingApproval` if its brief stands. Otherwise remove the stale `refining` claim to return it to intake.
 
 **Then name the queue's state**, so a repeating driver knows whether to run again or stop. **Query the tracker again first**: an issue filed while the last one was refined is already there.
 
-1. **The next drain would reach an issue or a stale claim this run has not visited → `work remaining`.** Build the next drain's batch as steps 2 and 3 would, from the tracker as it reads now: the stale claims step 2 would hand on first, each taking a slot, then the fresh intake ordered with the ledger, then `work.cap`. Where that batch holds a stale claim or a candidate this run did not visit, and the ledger does not defer the candidate, run again **immediately** — a cap-ended drain is not an empty queue. Where it holds only issues this run already handed to a worker, it is no such state: a pass that left its issue a candidate — `notWorthWorking`, an `awaitingAnswers` whose question waits in the pending write, a `skipped`, an `error` confined to its issue — keeps it at the head, and so does a stale claim its worker left for a human, which step 2 hands on again; a restart would spend the same slots on the same issues and reach nothing new. A deferred issue left unvisited does not count either — it waits for the driver's next interval.
+**Eligible work left at a task or stage ceiling → `exhausted`.** Report the ledger totals and outstanding work, binding limit and what permits continuation. End this scope after settling admitted work.
+
+1. **The next drain reaches an unvisited eligible issue or stale claim → `work remaining`.** Rebuild steps 2 and 3 from live state, stale claims first, then ledger order and the drain ceiling. Run again immediately only if it reaches someone new. A batch that would repeat only unchanged, already visited issues or unresolved claims waits for human action. A deferred issue alone waits for the driver's next interval.
 2. **Otherwise → `quiescent`.** No loop feeds this one — new input is an issue a person files — so there is no counterpart to wait on and no `backpressure` state. Withheld issues, the approval inbox, issues awaiting the write, deferred issues and issues held behind the head never keep the loop alive: each waits on a person. A driver starts the next drain on its own interval.
 
 ## Config
