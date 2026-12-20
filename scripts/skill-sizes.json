@@ -6,12 +6,12 @@
     "work/refine-issue-queue": 29280
   },
   "blocks": {
-    "authority-block.md": 10386,
+    "authority-block.md": 9536,
     "config-block.md": 5052,
     "decision-block.md": 15647,
     "forge-block.md": 5649,
-    "journey-block.md": 1765,
-    "plan-block.md": 1818,
+    "journey-block.md": 1487,
+    "plan-block.md": 1329,
     "result-block.md": 14247,
     "tldr-block.md": 2199,
     "verify-block.md": 8912,
@@ -27,8 +27,8 @@
       "markdown": 30120
     },
     "repo/create-verification-skill": {
-      "skillMd": 2576,
-      "markdown": 4567
+      "skillMd": 2046,
+      "markdown": 3506
     },
     "repo/explain-why": {
       "skillMd": 3469,
@@ -37,6 +37,10 @@
     "repo/maintain-repo": {
       "skillMd": 13933,
       "markdown": 45693
+    },
+    "repo/maintain-verification-skill": {
+      "skillMd": 2706,
+      "markdown": 3187
     },
     "repo/merge-deps": {
       "skillMd": 22925,
@@ -95,8 +99,8 @@
       "markdown": 124821
     },
     "repo/verify-behavior": {
-      "skillMd": 3381,
-      "markdown": 4537
+      "skillMd": 2666,
+      "markdown": 3521
     },
     "repo/write-devcontainer": {
       "skillMd": 16097,
