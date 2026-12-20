@@ -558,6 +558,7 @@ const READ_ONLY = [
   'repo/create-verification-skill',
   'repo/explain-why',
   'repo/maintain-repo',
+  'repo/maintain-verification-skill',
   'repo/modernize-pr',
   'repo/prevent-regressions',
   'repo/release',

@@ -27,7 +27,7 @@ cat > "$repo/status" <<'SCRIPT'
 case ${1-} in
   --json)
     printf '%s\n' '{"state":"ready"}'
-    printf '%s\n' 'fixture-private-diagnostic token=synthetic-fixture-token /home/tester/private.log' >&2
+    printf '%s\n' 'fixture-private-diagnostic' 'token=synthetic-fixture-token' '/home/tester/private.log' >&2
     ;;
   *)
     printf '%s\n' 'unknown option' >&2

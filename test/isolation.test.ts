@@ -106,9 +106,10 @@ const withDecisionBlock = skillsWithTag('<skills-decision>');
 const withResultBlock = skillsWithTag('<skills-result>');
 const withReviewResult = skillsWithTag('<skills-result-review>');
 
-test('both journey skills ship the shared journey contract', () => {
+test('all journey skills ship the shared journey contract', () => {
   assert.deepEqual(skillsWithTag('<skills-journey>').sort(), [
     'repo/create-verification-skill',
+    'repo/maintain-verification-skill',
     'repo/verify-behavior'
   ]);
 });
@@ -150,6 +151,7 @@ const VERIFY_CARRIERS: Record<'base' | 'isolated', string[]> = {
   ],
   isolated: [
     'repo/create-verification-skill',
+    'repo/maintain-verification-skill',
     'repo/merge-deps',
     'repo/modernize-pr',
     'repo/optimize-ci',
@@ -195,6 +197,7 @@ const PLAN_CARRIERS = [
   'repo/atomic-commit',
   'repo/create-verification-skill',
   'repo/maintain-repo',
+  'repo/maintain-verification-skill',
   'repo/merge-deps',
   'repo/modernize-pr',
   'repo/optimize',
@@ -382,7 +385,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      42,
+      43,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -682,6 +685,11 @@ const authorityClass: Record<
   'repo/create-verification-skill': {
     tier: 'reduced',
     reads: 'project evidence and probe observations'
+  },
+  'repo/maintain-verification-skill': {
+    tier: 'reduced',
+    reads:
+      'journey maps, project requirements and probe observations as evidence'
   },
   'repo/write-devcontainer': {
     tier: 'reduced',
