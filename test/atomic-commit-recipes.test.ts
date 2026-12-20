@@ -160,6 +160,38 @@ describe('the limits are the ones the hook enforces', () => {
     assert.equal(done.status, 0, done.stdout + done.stderr);
   });
 
+  it('distinguishes a scope requirement from the allowed names', () => {
+    const { dir } = repository('commitlint-scope-');
+    const bin = join(dir, 'node_modules', '.bin');
+    const cli = join(ROOT, 'node_modules', '.bin', 'commitlint');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, 'commitlint'),
+      '#!/bin/sh\nexec "$TEST_COMMITLINT" "$@"\n',
+      {
+        mode: 0o755
+      }
+    );
+    writeFileSync(
+      join(dir, '.commitlintrc.json'),
+      JSON.stringify({
+        rules: {
+          'scope-empty': [2, 'never'],
+          'scope-enum': [2, 'always', ['api']]
+        }
+      })
+    );
+    const done = spawnSync('sh', ['-c', recipe('effective-commitlint')], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, TEST_COMMITLINT: cli }
+    });
+    assert.equal(done.status, 0, done.stderr);
+    const rules = JSON.parse(done.stdout);
+    assert.deepEqual(rules.scopeEmpty, [2, 'never']);
+    assert.deepEqual(rules.scopes, ['api']);
+  });
+
   it('no file of the two skills still names 72 as the limit', () => {
     for (const path of [
       'skills/repo/atomic-commit/SKILL.md',

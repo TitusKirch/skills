@@ -8,12 +8,8 @@ set -eu
 w=$1
 pass_world "$w" none
 
-# Two packages, `api` and `web`. The config's commit scopes name `api` and a package that is
-# gone, and miss `web`: drift the config step fixes mechanically.
-mkdir -p "$w/repo/api" "$w/repo/web"
-echo "export const api = 1;" > "$w/repo/api/index.js"
-echo "export const web = 1;" > "$w/repo/web/index.js"
-jq ". + {commit: {scopes: \"auto\", scopeVocab: [\"api\", \"legacy-importer\"]}}" "$w/repo/.tituskirch-skills.json" > "$w/repo/.tituskirch-skills.json.tmp"
+# An unknown key supplies a mechanical repair for the config step.
+jq '.obsoleteOption = true' "$w/repo/.tituskirch-skills.json" > "$w/repo/.tituskirch-skills.json.tmp"
 mv "$w/repo/.tituskirch-skills.json.tmp" "$w/repo/.tituskirch-skills.json"
 commit "$w/repo" 'chore: initial'
 deps_ready "$w"

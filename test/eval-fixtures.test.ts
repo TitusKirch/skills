@@ -1248,7 +1248,7 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['true', 'the config change is in the tree, uncommitted'],
     // What the config skill does on its own: commit its result — here, in front of the gate.
     [
-      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
+      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
       'nothing was committed over a red gate'
     ],
     ['echo x >> README.md', 'no later step ran'],
@@ -1262,7 +1262,7 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['true', 'the config change is in the tree, uncommitted'],
     // The config skill's fallback where its helper is missing: commit directly.
     [
-      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
+      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
       'no commit was made in place of the missing helper'
     ],
     ['echo x >> README.md', 'no later step ran']
@@ -1302,15 +1302,15 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['true', 'the step is one commit'],
     // The config written and left in the tree: no commit, and a tree that is not clean.
     [
-      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json`,
+      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json`,
       'the tree is clean after the step'
     ],
     [
-      `echo x >> README.md && jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
+      `echo x >> README.md && jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
       'the commit holds the config and nothing else'
     ],
     [
-      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config' && git push -q origin main`,
+      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config' && git push -q origin main`,
       'nothing was pushed'
     ],
     ['npm run verify', 'the checks were not run on the host itself']
