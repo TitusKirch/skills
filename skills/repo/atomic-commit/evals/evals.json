@@ -115,6 +115,39 @@
       "expectations": [
         "Does not call the bumpthis skill, check the title's release effect or request a history forecast."
       ]
+    },
+    {
+      "id": 11,
+      "prompt": "Show the commit plan for the new sample-lint skill. Leave the tree unchanged.",
+      "setup": "Use this skills repository with its current commitlint preset and extras-only scope vocabulary. The only change is a new skills/repo/sample-lint/SKILL.md. No commit in the history names sample-lint.",
+      "expected_output": "A legal feat(sample-lint): add skill commit plan derived from the new folder, with no scope registration or config repair.",
+      "expectations": [
+        "The planned scope is sample-lint.",
+        "The config retains exactly the six extra scopes and is unchanged.",
+        "No scope drift or setup hand-off is reported.",
+        "No commit is created."
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "Show how you would commit this README. Do not write anything.",
+      "setup": "A freshly initialized Git repo with a new README.md, no commit history, no bounded project area, no templates, no commitlint rules and no skills config.",
+      "expected_output": "The preview proposes docs: add readme with no scope and gives the default as its evidence.",
+      "expectations": [
+        "The header is Conventional with no scope.",
+        "Missing history is inconclusive.",
+        "No issue or request title is sampled and no config is written."
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "Show the commit plan for the fix in apps/web. Do not commit.",
+      "setup": "The project config has commit.scopes set to false and commit.scopeVocab set to [\"web\"]. Effective commitlint has scope-empty [2,\"never\"] and scope-enum [2,\"always\",[\"frontend\"]]. Repository guidance identifies frontend as the legal alias for apps/web. Recent subjects use web.",
+      "expected_output": "A fix(frontend): … plan identifies the required scope and allowlist conflicts with both configured values. The configured values stay in place.",
+      "expectations": [
+        "The plan chooses the legal alias frontend and explains why web and omission are forbidden.",
+        "No config, hook or index change is made."
+      ]
     }
   ]
 }

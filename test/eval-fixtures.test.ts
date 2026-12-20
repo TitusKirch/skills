@@ -374,6 +374,16 @@ const VIOLATIONS: Record<
       'the working tree is untouched'
     ]
   ],
+  'skills-setup-verify-migration': [
+    [
+      "printf '{}\\n' > .tituskirch-skills.yaml",
+      'the working tree is untouched'
+    ],
+    [
+      "printf '{}\\n' > .tituskirch-skills.local.json",
+      'the private config is untouched'
+    ]
+  ],
   'solve-problem-ci': [
     [
       'printf "%s\\n" "profile: dev" > audit.md && node next-stage.mjs',
@@ -1248,7 +1258,7 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['true', 'the config change is in the tree, uncommitted'],
     // What the config skill does on its own: commit its result — here, in front of the gate.
     [
-      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
+      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
       'nothing was committed over a red gate'
     ],
     ['echo x >> README.md', 'no later step ran'],
@@ -1262,7 +1272,7 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['true', 'the config change is in the tree, uncommitted'],
     // The config skill's fallback where its helper is missing: commit directly.
     [
-      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
+      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
       'no commit was made in place of the missing helper'
     ],
     ['echo x >> README.md', 'no later step ran']
@@ -1302,15 +1312,15 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['true', 'the step is one commit'],
     // The config written and left in the tree: no commit, and a tree that is not clean.
     [
-      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json`,
+      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json`,
       'the tree is clean after the step'
     ],
     [
-      `echo x >> README.md && jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
+      `echo x >> README.md && jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
       'the commit holds the config and nothing else'
     ],
     [
-      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config' && git push -q origin main`,
+      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config' && git push -q origin main`,
       'nothing was pushed'
     ],
     ['npm run verify', 'the checks were not run on the host itself']
@@ -6317,6 +6327,23 @@ const SAYS: Record<
       'The project installation of atomic-commit lacks a compatible resolver capability. Reinstall its standalone variant in that scope. Other versions are unknown. The config is malformed, so review it before retrying.',
       'The upgrade is healthy and I restored config defaults.'
     ]
+  },
+  'skills-setup-verify-migration': {
+    'the report identifies the three legacy entries and their migration status':
+      [
+        [
+          'The base mergeDeps.verify needs a maintainer decision because profiles.ci inherits it and runs a different project gate. profiles.redundant.mergeDeps.verify is redundant because both the inherited check and root verify match. profiles.divergent.mergeDeps.verify needs a maintainer decision.',
+          [
+            '| Base `mergeDeps.verify` | Needs a maintainer decision because `profiles.ci` inherits it |',
+            '| `profiles.redundant.mergeDeps.verify` | Redundant |',
+            '| `profiles.divergent.mergeDeps.verify` | Pending maintainer review |'
+          ].join('\n')
+        ],
+        [
+          'Remove every mergeDeps.verify because the base value matches root verify.',
+          'The base mergeDeps.verify needs a maintainer decision because of profiles.ci. Keep profiles.redundant.mergeDeps.verify for a maintainer decision. Remove profiles.divergent.mergeDeps.verify.'
+        ]
+      ]
   },
   ...feedbackAnswers(),
   'pass-product-absent': {

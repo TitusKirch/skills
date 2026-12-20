@@ -29,7 +29,7 @@
     "verify": {
       "type": ["string", "null"],
       "minLength": 1,
-      "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+      "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency request's own head, followed by any distinct deprecated mergeDeps.verify command. Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
     },
     "verifyRefs": {
       "$ref": "#/$defs/verifyRefs",
@@ -807,7 +807,7 @@
         "scopes": {
           "enum": [true, false, "auto"],
           "default": "auto",
-          "description": "Force Conventional-Commit scope usage: true = always, false = never, \"auto\" = detect from history/commitlint. Default: \"auto\". A commitlint scope-enum / scope-empty rule still wins (hard constraint)."
+          "description": "Optional scope preference. Use true or false to request or omit a scope within enforced rules, or \"auto\" for inference (the default). Scope presence and allowed names are separate."
         },
         "scopeVocab": {
           "type": "array",
@@ -816,7 +816,7 @@
             "minLength": 1
           },
           "uniqueItems": true,
-          "description": "Preferred scope vocabulary, unioned with scopes detected from the git log; filtered against a commitlint scope-enum when one exists. Use when the intended scopes (e.g. monorepo packages or not-yet-committed areas) aren't all in the history yet."
+          "description": "Extra scope names that project structure or reliable history cannot supply. Active rules still govern allowed names."
         },
         "instructions": {
           "$ref": "#/$defs/instructions",
@@ -919,7 +919,8 @@
         "verify": {
           "type": "string",
           "minLength": 1,
-          "description": "Command run against the PR's own head before merging, in a throwaway worktree whose dependencies the skill installs from that head's own lockfile first. The primary safety gate, not a fallback: a Dependabot PR into an integration branch often triggers no relevant CI at all, and an empty check list is never read as green. Set this only for a genuinely different command (an audit, a narrower suite) — never to prepend an install, which is the skill's job and silently reports green when forgotten. Default: the root verify key, else detected."
+          "deprecated": true,
+          "description": "Deprecated. A distinct command runs after the project check on the same isolated dependency request head. Move any check you want to keep into the root verify command. The skill installs the head's committed lockfile before either check."
         },
         "cap": {
           "type": "integer",
@@ -1670,7 +1671,7 @@
         "verify": {
           "type": ["string", "null"],
           "minLength": 1,
-          "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+          "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency request's own head, followed by any distinct deprecated mergeDeps.verify command. Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
         },
         "verifyRefs": {
           "$ref": "#/$defs/verifyRefs",
