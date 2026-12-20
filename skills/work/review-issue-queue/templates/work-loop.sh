@@ -80,9 +80,9 @@
 #       unset one is off there.
 #   work-loop.sh candidates <github | gitlab>
 #       The open issues without a lifecycle label: [{number, title, labels, createdAt}].
-#   work-loop.sh grant [replace]
-#       true | false: committed approval for autonomous append, or whole-body replacement
-#       with `replace`. On false, stderr says why.
+#   work-loop.sh grant [replace] [--proof]
+#       true | false for native append or replacement. --proof returns source and binding
+#       for a grant. Refusals and ineffective append settings go to stderr.
 #   work-loop.sh pending-write <issue> <revision fingerprint>
 #       Publishes the exact append bytes from stdin in the common Git directory. Returns
 #       {path, hash} after read-back. On failure, stderr says why and stdout is empty.
@@ -2970,7 +2970,7 @@ hint-route)
 # A default profile HEAD does not define falls back to its base, so a HEAD that selects
 # another profile than the working config pins nothing.
 held='{}'
-if committed=$(sh "$resolver" --revision HEAD --with-provenance) &&
+if committed=$(sh "$resolver" --revision HEAD --committed-only --with-provenance) &&
   [ -n "$committed" ] && current=$(sh "$resolver" --explain) &&
   [ "$(printf '%s' "$committed" | jq -c .profile)" = "$(printf '%s' "$current" | jq -c .profile)" ]; then
   held=$(printf '%s' "$committed" | jq -c .config) || held='{}'
@@ -2979,10 +2979,21 @@ fi
 route_of='(.work.review.hints.followUp // {}) as $f | if ($f | has($k)) then $f[$k] else "list" end'
 effective=$(printf '%s' "$resolved" | jq -cS --arg k "$kind" "$route_of") || exit 1
 pinned=$(printf '%s' "$held" | jq -cS --arg k "$kind" "$route_of") || pinned='"list"'
-if [ "$effective" = "$pinned" ]; then
+same_target() {
+  printf '%s\n%s\n' "$held" "$resolved" | jq -es '
+    def destination: (.work.tracker? // .issue.tracker?) as $tracker
+      | [$tracker] + (if $tracker == "linear" then [
+        .work.linear.workspace? // .issue.linear.workspace?,
+        .work.linear.team? // .issue.linear.team?, .work.labels.repo?]
+        elif $tracker == "local" then [
+          .work.local.dir? // .issue.local.dir? // ".agents/issues", .pr.base?]
+        else [.forgeHost?] end);
+    (.[0] | destination) == (.[1] | destination)' >/dev/null
+}
+if [ "$effective" = "$pinned" ] && same_target; then
   echo "$effective"
 else
-  echo "followUp.$kind: working tree $effective, committed $pinned — routed as list" >&2
+  echo "followUp.$kind: committed route or destination differs — routed as list" >&2
   echo '"list"'
 fi
 # hint-route:end
@@ -3147,17 +3158,22 @@ candidates)
   ;;
 
 grant)
-  case $#:${1-} in
-    0:) key=append ;;
-    1:replace) key=replaceBody ;;
-    *) usage ;;
-  esac
+  key=append proof= append_ineffective= append_request=
+  if [ "${1-}" = replace ]; then key=replaceBody; shift; fi
+  if [ "${1-}" = --proof ]; then proof=1; shift; fi
+  [ "$#" -eq 0 ] || usage
+  append_note() {
+    [ -z "$append_ineffective" ] ||
+      echo "work-loop: work.refine.append has no effect on $tracker (the tracker takes no append); work.refine.replaceBody is $1" >&2
+  }
   refuse() {
+    append_note 'not authorized'
     echo "work-loop: no grant: $1" >&2
     echo false
     exit 0
   }
   unread() {
+    append_note 'unverified'
     echo "work-loop: the grant could not be read: $1" >&2
     exit 1
   }
@@ -3168,14 +3184,20 @@ grant)
       elif $t == "linear" then {workspace: (.work.linear.workspace // .issue.linear.workspace),
         team: (.work.linear.team // .issue.linear.team), repo: .work.labels.repo}
       else {} end'
-  current=$(sh "$resolver" --with-provenance) || exit $?
+  current=$(sh "$resolver" --grant-evidence) || exit $?
   [ -n "$current" ] || refuse "the working tree has no config"
   working=$(printf '%s' "$current" | jq -c .config) || unread "the working config"
   if printf '%s' "$working" | jq -e '.work == false' >/dev/null; then
     refuse "the work skills are off"
   fi
   tracker=$(printf '%s' "$working" | jq -r '.work.tracker // .issue.tracker // empty') || unread "the tracker"
-  host=
+  case $tracker in github | gitlab)
+    if printf '%s' "$working" | jq -e '.work | objects | .refine | objects | .append == true' >/dev/null; then
+      append_ineffective=1
+      if [ "$key" = append ]; then append_request=1; key=replaceBody; fi
+    fi ;;
+  esac
+  host= project=
   case $key:$tracker in
     append:local | append:linear | replaceBody:linear) ;;
     replaceBody:github | replaceBody:gitlab)
@@ -3210,6 +3232,46 @@ grant)
       ;;
     *) gov=$(git rev-parse --show-toplevel) ;;
   esac && [ -n "$gov" ] || unread "no tree governs the write"
+  # Scope uses the actual destination, independent of any configured forge alias.
+  scope_target=$want
+  case $tracker in
+    github | gitlab)
+      scope_target=$(jq -cn --arg tracker "$tracker" --arg host "$host" --arg project "${project%.git}" '
+        {tracker: $tracker, host: ($host | ascii_downcase), project: $project}
+        | select(.project | test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$") and
+          (split("/") | all(. != "." and . != "..")))') || unread "the origin project"
+      ;;
+    local)
+      store_path=$(CDPATH= cd -- "$gov/$(printf '%s' "$want" | jq -r .dir)" 2>/dev/null && pwd -P) || store_path=
+      scope_target=$(jq -cn --arg store "$store_path" '{tracker:"local", store:$store}') || unread "the store"
+      ;;
+  esac
+  matching_scope() {
+    jq -cS --arg key "$key" --argjson bound "${scope_target:-null}" '
+      (.global | .work | objects | .refine | objects) as $refine
+      | (.config | .work | objects | .refine | objects) as $effective
+      | if $refine[$key] != true or $effective[$key] != true or
+          ($refine.scope | type) != "array" or ($effective.scope | type) != "array" or $bound == null
+        then []
+        else [$refine.scope[] | objects | . as $entry
+          | select(any($effective.scope[]; . == $entry)) | select(
+          if $bound.tracker == "github" or $bound.tracker == "gitlab" then
+            ((.host // "") | strings | ascii_downcase) == $bound.host
+              and (.tracker == $bound.tracker)
+            and (if has("project") then
+              keys == ["host", "project", "tracker"] and .project == $bound.project
+            else
+              keys == ["host", "namespace", "tracker"] and
+              .namespace == ($bound.project | split("/") | .[:-1] | join("/"))
+            end)
+          elif $bound.tracker == "linear" then
+            ($bound.team | strings | length > 0) and
+            . == ($bound | with_entries(select(.value != null)))
+          else $bound.store != "" and . == $bound
+          end)] | unique end'
+  }
+  scopes=$(printf '%s' "$current" | matching_scope) || unread "the global refinement scope"
+
   # Every commit the grant has to stand at: the governing HEAD, which origin must hold; on
   # local the fetched origin tip of pr.base, the branch the store is written on, whether or
   # not anything tracks it; and the tip of the origin branch that HEAD's branch tracks, as
@@ -3266,8 +3328,12 @@ grant)
   # A default profile a commit does not define falls back to its base, so each commit has to
   # select the profile the working config selects, or its base grant answers for another one.
   profile=$(printf '%s' "$current" | jq -c .profile) && [ -n "$profile" ] || unread "the selected profile"
+  source=repo
+  seen=' '
   for rev in $revs; do
-    evidence=$(sh "$resolver" --repo "$gov" --revision "$rev" --with-provenance) ||
+    case $seen in *" $rev "*) continue ;; esac
+    seen="$seen$rev "
+    evidence=$(sh "$resolver" --repo "$gov" --revision "$rev" --grant-evidence) ||
       case $? in
         11|12|13|14) refuse "no config resolves at $rev" ;;
         *) unread "the config at $rev" ;;
@@ -3275,13 +3341,53 @@ grant)
     [ -n "$evidence" ] || refuse "no config resolves at $rev"
     [ "$(printf '%s' "$evidence" | jq -c .profile)" = "$profile" ] ||
       refuse "another profile is selected at $rev"
-    committed=$(printf '%s' "$evidence" | jq -c .config) || unread "the config at $rev"
-    printf '%s' "$committed" | jq -e --arg key "$key" '.work.refine[$key] == true' > /dev/null 2>&1 ||
-      refuse "work.refine.$key is not true at $rev"
-    printf '%s' "$committed" | jq -e --arg host "$host" --argjson want "$want" "($dest) == \$want" > /dev/null 2>&1 ||
-      refuse "the config at $rev names another destination"
+    standing=$(printf '%s' "$evidence" | jq -r --arg key "$key" '
+      .committed | (.work // {}) as $work
+      | if (has("work") and (.work | type) != "object") or
+          ($work | type == "object" and has("refine") and (.refine | type) != "object")
+        then "refused"
+        else ($work.refine // {})
+          | if has($key) then if .[$key] == true then "true" else "refused" end else "absent" end
+        end') || unread "the committed refinement setting at $rev"
+    case $standing in
+      refused) refuse "work.refine.$key is not true at $rev (the repository refuses it)" ;;
+      true)
+        printf '%s' "$evidence" | jq -e --arg host "$host" --argjson want "$want" \
+          ".committed | ($dest) == \$want" >/dev/null 2>&1 ||
+          refuse "the config at $rev names another destination"
+        ;;
+      absent) source=global ;;
+    esac
+    if [ "$standing" = absent ]; then
+      resolved=$(printf '%s' "$evidence" | jq -c .config) || unread "the config at $rev"
+      if [ -z "$scopes" ] || [ "$scopes" = '[]' ]; then
+        refuse "work.refine.$key is not true at $rev and no global scope matches"
+      fi
+      rev_scopes=$(printf '%s' "$evidence" | matching_scope) || unread "the global refinement scope at $rev"
+      [ "$scopes" = "$rev_scopes" ] || refuse "the global scope changed"
+      printf '%s' "$resolved" | jq -e --arg host "$host" --argjson want "$want" \
+        "($dest) == \$want" >/dev/null 2>&1 || refuse "the config at $rev names another destination"
+      if [ "$tracker" = local ]; then
+        rev_base=$(printf '%s' "$resolved" | jq -r '.pr.base // empty') || unread "pr.base at $rev"
+        [ -n "$rev_base" ] || rev_base=$(git -C "$gov" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+        [ "$base" = "$rev_base" ] || refuse "pr.base at $rev names another store branch"
+      fi
+    fi
   done
-  echo true
+  append_note authorized
+  if [ -n "$append_request" ]; then echo false; exit 0; fi
+  if [ "$source" = global ]; then
+    echo "work-loop: work.refine.$key authorized by global scope" >&2
+  else
+    scopes=
+  fi
+  if [ -n "$proof" ]; then
+    binding=$(printf '%s\n' "$key" "$source" "$profile" "$want" "$scope_target" "$project" "${base-}" "$scopes" |
+      git hash-object --stdin) || unread "the grant binding"
+    jq -cn --arg source "$source" --arg binding "$binding" '{source:$source,binding:$binding}'
+  else
+    echo true
+  fi
   ;;
 
 pending-write)
