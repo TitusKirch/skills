@@ -1219,6 +1219,30 @@ describe('private layers', () => {
   const work = (out: Record<string, unknown>) =>
     out.work as Record<string, unknown>;
 
+  test('full-gate capacity comes only from the global base', () => {
+    const box = open('minimal.json');
+    const fullGate = { slots: 2, wait: 180 };
+    writeGlobal(box, { fullGate });
+    assert.deepEqual(parse(resolve(box).stdout).fullGate, fullGate);
+
+    writeLocal(box, { fullGate: false });
+    assert.equal(resolve(box).status, 13);
+    writeLocal(box, {});
+    writeGlobal(box, { fullGate, profiles: { unused: { fullGate: false } } });
+    assert.equal(resolve(box).status, 13);
+
+    writeGlobal(box, { fullGate: { slots: 0, wait: 1 } });
+    assert.equal(resolve(box).status, 12);
+    writeGlobal(box, { fullGate: false });
+    assert.equal(parse(resolve(box).stdout).fullGate, false);
+
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify({ fullGate })
+    );
+    assert.equal(resolve(box).status, 13);
+  });
+
   test('later layers win: global, then repo, then repo-local', () => {
     const box = open('minimal.json');
     writeGlobal(box, { work: { concurrency: 2 }, attended: false });
