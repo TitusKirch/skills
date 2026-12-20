@@ -725,30 +725,30 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 ### Under `hc`: run, wait, read, close
 
-Run `hc run --bg` in the assigned local checkout, naming and labelling the terminal with the issue and run id. Repeat check 6 before each start.
+Run `hc run --bg` in the assigned checkout with the issue and run id in its name and labels. Repeat check 6 before starting.
 
-Keep hc's default parent so notes reach the caller, including for consensus and `maintain-repo` workers. A worktree changes only `--cwd`. Use `--outlive-parent` only for queues or recurring drivers that must survive the parent. Report each terminal's address and name at launch and on exit, including top-level starts.
+Keep the default parent so notes reach the caller, including in consensus and `maintain-repo`. Set `--cwd` for a worktree. Reserve `--outlive-parent` for queues or drivers that must survive the parent. Report each terminal's address and name at launch and exit, top-level starts included.
 
-Start unit workers and refine coordinators from the launch table, then poll:
+Use the launch table for units and refine coordinators. Wait in the drain's checkout:
 
 ```sh
-sh "$skill/templates/work-loop.sh" worker-result "$address" "$station" "$issue" "$ref"
+sh "$skill/templates/work-loop.sh" worker-result --drain "$run" "$address" "$station" "$issue" "$ref"
 ```
 
-Each wait lasts up to 15 seconds. On `working`, refresh drain locks and pass `observation` next time. Committed output (viewport included) and issue-lock changes restart `work.lock.staleAfter`. Without native history, use the screen. `indeterminate` names the reason. A failed read gives no verdict. `wait` keeps terminal state and full exit evidence. Recovery requires a witnessed exit with status or signal.
+Use `--solo` for one pending worker when the tool can cover two 15-second waits. In Codex code mode, collect a yielded shell session in the same cell. Both modes cap waits at the drain's lock deadline.
+
+On `working`, refresh drain locks and pass `observation` back on that worker's next call. In `--drain`, a timeout with `observation.checkAt` means resume that worker before rotating. Check silence on the regular batch cadence. Committed history (viewport included) or issue-lock changes reset the silence window. The screen is the fallback. `indeterminate` names its reason. A failed read gives no verdict. `wait` preserves the witnessed exit status or signal for recovery.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 
-- **A hand-off, a verdict or a `brief changed` return** — the issue stands in the state the `outcome` names, and a `head` that is not `null` is the head of record: the bound pull request's head, or under `branch:<name>` this issue's newest commit on `origin/<name>`. For a review verdict it is also the full SHA the newest verdict comment by an account with [authority](#author-authority) names. A review `escalated` or `blocked` with `head: null` is confirmed only where that comment judged no head and says why.
-- **`skipped`** — the issue still stands where the queue handed it over, is held under another run's live issue lock, or was taken out by a human ([step 4](SKILL.md)) and stays as they left it — never, while open, in a lease or hand-off this worker could have written.
-- **`gateUnavailable`** — the issue stands again in the state it was claimed from, or where [the check](#setting-approved-back) put it, and in no lease.
+- **A hand-off, verdict or `brief changed` return** — the state matches `outcome`. A non-null `head` matches the bound PR head or the issue's newest commit on `origin/<name>` in `branch:<name>` mode. For review it also matches the full SHA in the latest [authorized](#author-authority) verdict comment. Review `escalated` or `blocked` with `head: null` needs that comment to explain why it judged no head.
+- **`skipped`** — the opening state, another run's live issue lock or a human's intervention ([step 4](SKILL.md)) explains the skip. An open issue must be outside any lease or hand-off this worker could have written.
+- **`gateUnavailable`** — no lease, and the opening state or the state set by [the check](#setting-approved-back).
 - **`error`** confirms nothing: reconcile that issue.
 
-`gateUnavailable` and `error` stop the drain whether or not the tracker agreed. An unconfirmed result is reconciled before the drain stops or moves on.
+Reconcile unconfirmed or indeterminate results and failed reads before moving on. `gateUnavailable` and `error` always stop the drain. A missing reply alone never warrants a restart. Under `builtin`, the host confirms whether the worker ended.
 
-Reconcile indeterminate results and failed reads. Never restart on a missing reply alone. Under `builtin`, only the host can confirm the worker ended.
-
-**The run that started a terminal closes it once its result is confirmed** — under the three queues and `refine-issue`'s consensus coordinator, never `maintain-repo`'s step workers; no key turns it off, and `builtin` starts none.
+**The three queues and `refine-issue`'s consensus coordinator close their own terminals**. This always applies under `hc` and excludes `maintain-repo`'s step workers.
 
 - **Closed**: a worker whose final unit result the tracker confirmed, any outcome but `error`, once the drain holds what its report needs from it: a pending write, decision records, why the gate could not run. A consensus phase closes on its own valid result, even in an incomplete pass (Starting the pair in `refine-issue`'s REFERENCE).
 - **Kept**: `error`, an incomplete pass's coordinator too, a worker waiting for input, an indeterminate or unconfirmed result (`gateUnavailable` too), a phase with no valid result.

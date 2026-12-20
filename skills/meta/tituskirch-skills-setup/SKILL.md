@@ -58,9 +58,9 @@ Show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) in
 
 ## Recovery
 
-Start here even if preflight or config resolution fails. Use installation facts supplied by the user or a verified read-only check, plus the repo and config facts the selected job already reads. If the suite provides read-only installation or local discovery checks, use their documented interface and explain their findings. Otherwise say what cannot be checked, including installed versions, the selected core, or compatibility. A missing check provides no evidence of a complete install.
+Diagnose installation health before config preflight. Run the bundled [installation script](templates/installation.py) with `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>`. Add each other active registry root with `--additional-scope`. Report affected workflows, compatible core interfaces and scope. Use the client's fresh-session check for discovery.
 
-If a shared variant reports a missing, ambiguous or incompatible core, relay the unmet capability or binding and scope without private values. Explain how to repair the matching installation in that scope or return to the standalone version of the affected skill. Install the entire standalone setup folder, with its templates, if setup itself is absent. If the bundled resolver stops, report its reason and use the read-only reconcile or check instructions to locate drift where possible, including renamed keys on exit 14. Explain any missing prerequisite, such as `jq` for config reads. Do not substitute defaults for failed resolution, assert compatibility without evidence, or install, link, repair or remove anything.
+For incompatible or partial installs, preview the matching release and give its repair or standalone recovery command. Applying an installation plan requires separate explicit consent. Restore the complete standalone setup folder if the diagnostic script or its checker is missing. For resolver failure, report its reason and use read-only reconcile or check, including renamed keys on exit 14.
 
 ## Upgrade from a former name
 

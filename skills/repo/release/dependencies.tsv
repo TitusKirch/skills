@@ -2,4 +2,7 @@ skill	release
 core	resolve-config	1	standalone	templates/resolve-config.sh
 file	REFERENCE.md
 file	templates/check-dependencies.sh
+optional	bumpthis	bumpthis	external
+optional	bumpthis-migrate-release-me	bumpthis-migrate-release-me	external
+optional	bumpthis-migrate-release-please	bumpthis-migrate-release-please	external
 optional	pull-request	pull-request	sibling
