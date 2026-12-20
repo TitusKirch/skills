@@ -75,7 +75,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 
 - **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
+- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
 - **`--revision REV`** reads repo config at a commit. Add `--committed-only` for evidence from the repo layer alone, under the selected profile. Missing config yields empty output. `--repo DIR` supplies clone context.
 - **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
@@ -158,7 +158,7 @@ Check all three tools before choosing. More than one detection means a mid-migra
 
 **Detect before promotion.** Read the fetched release branch. Require exactly one repository-root `bumpthis.toml`, `bumpthis.yaml` or `bumpthis.json`. If multiple files exist, list them and stop. Check that the selected file is a regular committed file and that the workflow’s bumpthis version accepts it as native config. Use the CLI in a clean snapshot as below, stopping on invalid config or unverifiable inputs. Follow any reachable reusable workflow or composite action at its resolved ref and evaluate inputs and conditions for this repository and release branch. Verify the workflow can open and refresh a PR for that branch from its current target via `bumpthis release-pr --write` (including through the setup action’s `command` input). Trace the trigger that runs it after promotion. An install step, a forecast, a dry run, a publication-only job or `--direct` is insufficient. Report the file, job and resolved target, or the evidence that could not be verified. No CLI installation or workflow execution by the skill.
 
-**Find and bind the PR.** Use the [same-repository search](#gh-recipes), with exact head `bumpthis/release/<base>` into that base. Require one open candidate on that head, title `chore: release <base>`, and a full marker line in the body accepted by the workflow’s bumpthis version. The current line is `Managed by [bumpthis](https://github.com/kirchDev/bumpthis).` and legacy forms are `Managed by bumpthis for <base>.` and `Managed by [bumpthis](https://github.com/kirchDev/bumpthis) for <base>.`. Any legacy target must match. No pending label is needed. Verify the opener’s `user.id` against `trustedBots` or the last merged release into this base from this exact same-repository head with the managed identity. The first release needs a trusted entry. Use paginated history and keep the latest by merge time. Reject an identity mismatch or ambiguity and name the evidence.
+**Find and bind the PR.** Use the [same-repository search](#gh-recipes) for the sole open `bumpthis/release/<base>` into that base, titled `chore: release <base>`. Require a full marker line accepted by the workflow’s version. The current line is `Managed by [bumpthis](https://github.com/kirchDev/bumpthis).` Legacy forms are `Managed by bumpthis for <base>.` and `Managed by [bumpthis](https://github.com/kirchDev/bumpthis) for <base>.` with the matching target. Check `user.id` against the pushed base's committed `trustedBots` as in [GitHub recipes](#gh-recipes), or the last managed release merged from this exact same-repository head. Use paginated history and the latest merge time. Stop on mismatch or ambiguity and name the evidence.
 
 **Pin the prediction’s input.** Fetch full history and tags from the release repository. Record the live base SHA and fetch the exact PR head. Its single managed commit must have that base as its parent, and the base must contain this run’s promotion merge, if any. Allow a stale parent to refresh within the bounded wait. Read the commit message and full parent-to-head diff. Stop on a `Bumpthis-Prerelease` trailer or a channel label from the pinned config’s `prerelease-labels` (defaults `release: alpha`, `release: beta`, `release: rc`).
 
@@ -531,7 +531,7 @@ gh pr view "$n" --json files --jq '.files[].path'
 | **opened by the release identity** | its `user.id` is a trusted one (below)                                                    |
 | **nothing but a release**          | every changed path is one the tool writes here (below). Any other path → stop and name it |
 
-**A trusted `user.id`** is on the config's `trustedBots`, or is the `user.id` that opened the last merged release into this base. Neither → stop and name the author; a login alone proves nothing.
+**A trusted `user.id`** is in `trustedBots` read with `--revision <pushed release base SHA> --committed-only` under the selected profile, or opened the last merged release into this base. Otherwise stop and name the author.
 
 **What the tool writes here** — [release tools](#release-tools): for release-please the manifest, a changelog, a version file or an `extra-files` entry of `release-please-config.json`; for release-me a component’s changelog or a `files` entry of `release-me.yaml`. For bumpthis, use the [effective plan](#bumpthis).
 

@@ -1,14 +1,14 @@
 {
-  "total": 2042684,
+  "total": 2040223,
   "aboveLimit": {
-    "repo/merge-deps": 23794,
+    "repo/merge-deps": 23373,
     "repo/update-deps": 25361,
     "work/implement-issue-queue": 22704,
-    "work/refine-issue-queue": 29219
+    "work/refine-issue-queue": 28902
   },
   "blocks": {
-    "authority-block.md": 10240,
-    "config-block.md": 4887,
+    "authority-block.md": 10220,
+    "config-block.md": 4886,
     "decision-block.md": 15647,
     "forge-block.md": 5649,
     "plan-block.md": 1818,
@@ -31,16 +31,16 @@
       "markdown": 3469
     },
     "repo/maintain-repo": {
-      "skillMd": 14977,
-      "markdown": 46722
+      "skillMd": 14872,
+      "markdown": 46617
     },
     "repo/merge-deps": {
-      "skillMd": 23794,
-      "markdown": 83766
+      "skillMd": 23373,
+      "markdown": 83609
     },
     "repo/modernize-pr": {
       "skillMd": 7142,
-      "markdown": 13444
+      "markdown": 13302
     },
     "repo/optimize": {
       "skillMd": 4853,
@@ -68,11 +68,11 @@
     },
     "repo/release": {
       "skillMd": 9170,
-      "markdown": 79993
+      "markdown": 79882
     },
     "repo/review-external-pr": {
       "skillMd": 5059,
-      "markdown": 42918
+      "markdown": 42846
     },
     "repo/sync-manifest-links": {
       "skillMd": 3040,
@@ -120,11 +120,11 @@
     },
     "work/refine-issue": {
       "skillMd": 17465,
-      "markdown": 104953
+      "markdown": 104744
     },
     "work/refine-issue-queue": {
-      "skillMd": 29219,
-      "markdown": 29660
+      "skillMd": 28902,
+      "markdown": 29343
     },
     "work/report-loop": {
       "skillMd": 4996,
@@ -132,7 +132,7 @@
     },
     "work/review-issue": {
       "skillMd": 17625,
-      "markdown": 112667
+      "markdown": 112540
     },
     "work/review-issue-queue": {
       "skillMd": 19211,
@@ -144,15 +144,15 @@
     },
     "work/supervise-repo": {
       "skillMd": 6858,
-      "markdown": 27713
+      "markdown": 27706
     },
     "work/tldr": {
       "skillMd": 6603,
       "markdown": 18540
     },
     "work/triage-inbox": {
-      "skillMd": 10432,
-      "markdown": 69375
+      "skillMd": 10133,
+      "markdown": 68182
     },
     "docs/build-brand": {
       "skillMd": 1190,

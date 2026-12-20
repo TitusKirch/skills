@@ -1219,6 +1219,71 @@ describe('private layers', () => {
   const work = (out: Record<string, unknown>) =>
     out.work as Record<string, unknown>;
 
+  test('external review clears bots only from the governing repository allowlist', () => {
+    const skill = join(ROOT, 'skills/repo/review-external-pr');
+    const reference = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
+    const block = (name: string) => {
+      const start = reference.indexOf(`# ${name}:begin`);
+      const end = reference.indexOf(`# ${name}:end`);
+      assert.ok(start >= 0 && end > start, `missing ${name} recipe`);
+      return reference.slice(start, end);
+    };
+    const box = open(null);
+    const config = join(box.repo, '.tituskirch-skills.json');
+    const git = (...args: string[]) =>
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'user.name=Test',
+          '-c',
+          'user.email=test@example.invalid',
+          ...args
+        ],
+        {
+          cwd: box.repo,
+          encoding: 'utf8'
+        }
+      ).trim();
+    const commit = (configValue: object) => {
+      writeFileSync(config, JSON.stringify(configValue));
+      git('add', config);
+      git('commit', '-qm', 'config');
+      return git('rev-parse', 'HEAD');
+    };
+    const bots = [{ id: 123, login: 'test[bot]' }];
+    writeGlobal(box, { trust: { test: 'manual' }, trustedBots: bots });
+    const without = commit({ profiles: { audit: {} } });
+    const withBot = commit({ profiles: { audit: { trustedBots: bots } } });
+    const review = (governing: string) =>
+      spawnSync(
+        'sh',
+        [
+          '-c',
+          `${block('trust-config')}\nprintf '%s\\n' "$policy"\n${block('review-author')}`
+        ],
+        {
+          cwd: box.repo,
+          encoding: 'utf8',
+          env: {
+            PATH: process.env.PATH ?? '',
+            XDG_CONFIG_HOME: box.xdg,
+            TITUSKIRCH_SKILLS_PROFILE: 'audit',
+            skill,
+            governing,
+            author_type: 'Bot',
+            author_id: '123'
+          }
+        }
+      );
+    const onlyGlobal = review(without);
+    assert.equal(onlyGlobal.stdout.trim(), 'authority', onlyGlobal.stderr);
+    assert.equal(onlyGlobal.status, 1, onlyGlobal.stderr);
+    const allowed = review(withBot);
+    assert.equal(allowed.stdout.trim(), 'authority', allowed.stderr);
+    assert.equal(allowed.status, 0, allowed.stderr);
+  });
+
   test('global project defaults yield to committed values across profiles', () => {
     const box = open(null);
     writeGlobal(box, {

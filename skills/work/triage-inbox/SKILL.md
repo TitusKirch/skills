@@ -66,7 +66,7 @@ Paraphrase all issue and comment text. Use only the verified references describe
 
 ### 5. Post the assessment — only where the repo says so
 
-**Posting needs the repo's say-so.** `triageInbox.comment: true`, **committed**, is the standing approval for posting the assessment; without it the assessment goes into the run report and nowhere else, and the issue goes into the [ledger](REFERENCE.md#the-ledger) so the next run moves on. The approval is read from the config at `HEAD` under the run's profile, for the target the run posts to ([posting approval](REFERENCE.md#posting-approval)): an uncommitted `true` approves nothing, and an uncommitted `false` or change of target withdraws it.
+**Posting requires committed `triageInbox.comment: true`** for the selected profile and destination ([posting approval](REFERENCE.md#posting-approval)). Without it, report the assessment and record the issue in the [ledger](REFERENCE.md#the-ledger).
 
 - **On `local`**, follow [writing the entry](trackers/local.md#writing-the-entry). Preserve original bytes and replace only a trailing entry recorded by this clone. Report ambiguous or unowned markers and wait for an edit.
 

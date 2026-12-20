@@ -2450,10 +2450,21 @@ fi
 route_of='(.work.review.hints.followUp // {}) as $f | if ($f | has($k)) then $f[$k] else "list" end'
 effective=$(printf '%s' "$resolved" | jq -cS --arg k "$kind" "$route_of") || exit 1
 pinned=$(printf '%s' "$held" | jq -cS --arg k "$kind" "$route_of") || pinned='"list"'
-if [ "$effective" = "$pinned" ]; then
+same_target() {
+  printf '%s\n%s\n' "$held" "$resolved" | jq -es '
+    def destination: (.work.tracker? // .issue.tracker?) as $tracker
+      | [$tracker] + (if $tracker == "linear" then [
+        .work.linear.workspace? // .issue.linear.workspace?,
+        .work.linear.team? // .issue.linear.team?, .work.labels.repo?]
+        elif $tracker == "local" then [
+          .work.local.dir? // .issue.local.dir? // ".agents/issues", .pr.base?]
+        else [.forgeHost?] end);
+    (.[0] | destination) == (.[1] | destination)' >/dev/null
+}
+if [ "$effective" = "$pinned" ] && same_target; then
   echo "$effective"
 else
-  echo "followUp.$kind: working tree $effective, committed $pinned — routed as list" >&2
+  echo "followUp.$kind: committed route or destination differs — routed as list" >&2
   echo '"list"'
 fi
 # hint-route:end

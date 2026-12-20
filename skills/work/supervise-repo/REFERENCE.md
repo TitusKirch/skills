@@ -51,7 +51,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 
 - **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
+- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
 - **`--revision REV`** reads repo config at a commit. Add `--committed-only` for evidence from the repo layer alone, under the selected profile. Missing config yields empty output. `--repo DIR` supplies clone context.
 - **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
@@ -194,16 +194,16 @@ echo "pushed $head"
 
 ## Closing accepted issues
 
-Off by default. After the loops are quiet, consider only this run's confirmed acceptances.
+Off by default. After the loops settle, consider this run's confirmed acceptances.
 
-**1. The approval is the committed switch**, not the file on disk: the config as committed at `HEAD`, under the profile this run selected, for the same tracker, host and base, on Linear the same workspace. An uncommitted edit can take it away and never give it.
+**1. Read the approval from the fetched tip of `pr.base` on the verified origin.** Set `$governing` to that commit. The profile, tracker, host, base and Linear destination must match the effective config, which can withdraw approval.
 
 ```sh
 # close-approval:begin
 # Prints `true` or `false`. $skill is the skill directory, $resolved the config.
 close_approval() {
   resolver=$skill/templates/resolve-config.sh
-  committed=$(sh "$resolver" --revision HEAD --with-provenance 2>/dev/null) &&
+  committed=$(sh "$resolver" --revision "${governing:?}" --committed-only --with-provenance 2>/dev/null) &&
     [ -n "$committed" ] && ours=$(sh "$resolver" --explain 2>/dev/null) &&
     printf '%s\n%s\n%s\n' "$committed" "$ours" "$resolved" | jq -es '
       def closes: .superviseRepo | type == "object" and .closeAccepted == true;
