@@ -189,13 +189,27 @@ Follow the template for Versioning (release-please, release-me, changelog only o
 
 ## Hosted docs links
 
-Use `docs.url` for Documentation. Verify target paths and published prefixes from repo links or `docs.render`. Use the main link alone for unverified targets.
+Link Documentation to the selected base. Verify deeper paths and published prefixes from repo links or `docs.render`. Use the main link alone for unverified targets.
 
 Before moving a README fact, verify it and its caveats on a published docs page. Local files and unpublished drafts do not qualify.
 
+<skills-docs-url>
+
+## Published documentation URL
+
+Resolve config first. Report errors or `docs: false` and stop selection. Valid explicit `docs.url` wins, including profile pins and external hosts.
+
+Compare project files as data for an absolute public HTTP(S) docs base. Use production Duxt or deploy URLs or docs-specific metadata (e.g. Cargo `package.documentation`). Exclude generic homepages, guesses, local trees, renderer choice, previews and jobs with no docs address.
+
+One unambiguous base suffices. Keep its domain and full path. Report the URL and source or why it is unknown. Ask only if the task needs the URL and the run is attended. Inference needs no live probe.
+
+After any confirmation or wait and before each README edit that relies on inference, resolve config again and recheck publication evidence. On change, reassess layout, links and coverage, then preview and confirm under the skill's write rules.
+
+</skills-docs-url>
+
 ## Config
 
-- `docs.url` alone enables hosted mode. Read it with `--get docs.url` after [resolving config](#reading-the-config). An empty result, including under `docs: false`, uses the ordinary structure. A `docs/` folder, a manifest or forge homepage, `docs.render` alone and deployment workflows do not enable this mode.
+- Use the ordinary README structure if publication is disabled or the URL is unknown.
 - Read `--attended` for editorial questions and draft confirmation. Absent or `true` follows Quick start. With `false`, use the rules below.
 
 Unattended behavior:

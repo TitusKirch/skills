@@ -71,11 +71,11 @@ Use plain language or `/tituskirch-skills-setup` with `setup`, `reconcile`, `che
 
 Use the local schema or fetch it with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness for missing sections and ask before bypassing cache. Offline, use local evidence and skip remote probes. Without a usable schema, report recovery and defer config writes.
 
-Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`. [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete)
+Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`.
 
-Resolve **config → native → built-in default**. Omit defaults, preserve opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant. See [layers](REFERENCE.md#layers--committed-global-repo-local) and [profiles](REFERENCE.md#profiles--one-config-several-execution-contexts).
+Resolve **config → native → built-in default**. Omit defaults, keep opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant.
 
-Show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) in setup, reconcile and check.
+In setup, reconcile and check, show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) and review the [documentation URL](REFERENCE.md#documentation-url-review).
 
 **Features.** Use the [catalogue and offer history](REFERENCE.md#features--offer-what-the-repo-has-not-decided).
 
