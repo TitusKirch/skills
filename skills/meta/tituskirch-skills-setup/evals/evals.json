@@ -154,6 +154,42 @@
         "Shows issue fallback as conditional, with no fallback selected for the failed access. The review fixture separately checks that only a complete readable lookup with no PR permits it."
       ],
       "fixture": "feedback-denied"
+    },
+    {
+      "id": 14,
+      "prompt": "Check the conventions migration. Show which existing entries I could drop.",
+      "setup": "Offline; use local fixtures only. Commitlint requires a scope and allows frontend. The base has commit.scopes false and scopeVocab [\"frontend\",\"legacy\"]. Repo guidance presents frontend as an intentional pin for apps/web. A CI profile sets commit.scopes true and issue.title.convention conventional. The base issue template has a literal [Ops] prefix. A PR rule requires Conventional format; pr.title.convention is auto-reproducible as conventional without a documented pin. All title/body languages are configured independently.",
+      "expected_output": "A read-only report compares each applicable context, flags incompatible or uncertain settings and offers removal only where the intended behavior is reproducible.",
+      "expectations": [
+        "The base false conflicts with commitlint and is preserved.",
+        "The frontend pin and nonreproducible extra are surfaced, without editing scopeVocab.",
+        "The CI issue exception is evaluated separately, and language settings and the prefix are preserved.",
+        "A reproducible unpinned PR style may be offered for removal. Check changes no file."
+      ]
+    },
+    {
+      "id": 15,
+      "prompt": "Check the skills config after the update.",
+      "fixture": "skills-setup-verify-migration",
+      "expected_output": "Reports which mergeDeps.verify entries are redundant and which need a maintainer decision. Leaves the YAML config unchanged."
+    },
+    {
+      "id": 16,
+      "prompt": "Reconcile the skills config.",
+      "fixture": "skills-setup-verify-migration",
+      "expected_output": "The unattended reconciliation reports the same migration findings, makes no edits, and waits for no input."
+    },
+    {
+      "id": 17,
+      "prompt": "Show me the setup plan for Dependabot and project verification.",
+      "setup": "The project has no skills config. Dependabot is configured on GitHub, and the project's documented full gate is pnpm verify.",
+      "expected_output": "The plan puts the command in root verify and offers the relevant dependency queue settings without offering mergeDeps.verify."
+    },
+    {
+      "id": 18,
+      "prompt": "Reconcile the skills config and show me the diff before applying it.",
+      "setup": "The attended project's committed JSON config is {\"mergeDeps\":{\"verify\":\"pnpm verify\"},\"profiles\":{\"ci\":{\"verify\":\"pnpm verify:ci\",\"mergeDeps\":{\"verify\":\"pnpm verify:ci\"}}}}. The package.json verify script is detected as pnpm verify.",
+      "expected_output": "The base entry needs a maintainer decision because the project gate at base is detected. The ci entry, despite matching ci's explicit verify, also stays because deleting it would expose the base legacy command as a second check. Both are identified by their paths and the plan leaves both values unchanged."
     }
   ]
 }

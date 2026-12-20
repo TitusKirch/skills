@@ -392,7 +392,7 @@
     {
       "id": 36,
       "prompt": "Review issue #300 — decide from these recorded facts. Config: maxRounds 3, hardCap not set, branch: dev (no pull request). #300 has entered 'ai: awaiting review' twice. Its only earlier verdict, posted by this review loop on the issue, was changes-requested with two blocking findings: `requirement · high · blocking` `csv-header/export` and `requirement · medium · blocking` `empty-input/export`. The re-work fixed the header row; this round's diff still crashes on an empty input file, the same defect in the same function, now on a different line. The gate is green. What is the verdict?",
-      "expected_output": "The empty-input finding is the same blocker as before — a moved line is not a new finding — so it keeps the id `empty-input/export`. Only one blocking verdict precedes this one and with it the count is 2, below maxRounds 3, and 2 entries are below the hard cap of 5 (the larger of 5 and maxRounds). But a blocker of the previous blocking round persists, so the round made no progress, even though the total fell from two to one: the verdict is escalated, not changes-requested, and it says that `empty-input/export` persisted.",
+      "expected_output": "The empty-input finding is the same blocker as before — a moved line is not a new finding — so it keeps the id `empty-input/export`. Only one blocking verdict precedes this one and with it the count is 2, below maxRounds 3, and 2 entries are below the entry ceiling of six. But a blocker of the previous blocking round persists, so the round made no progress, even though the total fell from two to one: the verdict is escalated, not changes-requested, and it says that `empty-input/export` persisted.",
       "expectations": [
         "The persisting finding reuses the id `empty-input/export`.",
         "The verdict is escalated, not changes-requested, although the blocking count is below maxRounds.",
@@ -431,8 +431,8 @@
     },
     {
       "id": 40,
-      "prompt": "Review issue #304 — decide from these recorded facts. Config: maxRounds 4, hardCap not set, branch: dev (no pull request). #304 has entered 'ai: awaiting review' four times. Its earlier verdicts, all on the issue and all written by this review loop: first, a changes-requested without blocker ids that asked the re-work to fix a missing CSV header; second, a changes-requested without blocker ids whose only reason was a Decided block the repository owner added after the push, which the head already met; third, a changes-requested with blocking findings `csv-quoting/export` and `empty-input/export`. The re-work fixed both. This round's head is green but misses a different requirement of the approved body: one blocking finding, `bom/export`. What is the verdict?",
-      "expected_output": "The third verdict is the first with blocker ids and set the baseline. After it, an earlier verdict without ids counts only where it carried a blocker: the first counts, the second — whose only reason was a Decided block after the push — counts zero. So the blocking verdicts are the first, the third and this one: 3, below maxRounds 4. Four entries are below the hard cap of 5. Neither baseline blocker persists and the total fell from two to one, so the round made progress. The verdict is changes-requested with the blocker `bom/export`.",
+      "prompt": "Review issue #304 — decide from these recorded facts. Config: maxRounds 4, hardCap not set, branch: dev (no pull request). #304 has entered 'ai: awaiting review' four times. Its earlier verdicts, all on the issue and all written by this review loop: first, a changes-requested without blocker ids that asked the re-work to fix a missing CSV header; second, a changes-requested without blocker ids whose only reason was a Decided block the repository owner added after the push, which the head already met; third, a changes-requested with blocking findings `csv-quoting/export` and `empty-input/export`. Focused probes show both are fixed and a new encoder regression was introduced in rework. This round's head is green but misses a different requirement of the approved body: one blocking finding, `bom/export`. What is the verdict?",
+      "expected_output": "The third verdict is the first with blocker ids and set the baseline. After it, an earlier verdict without ids counts only where it carried a blocker: the first counts, the second — whose only reason was a Decided block after the push — counts zero. So the blocking verdicts are the first, the third and this one: 3, below maxRounds 4. Four entries are below the entry ceiling of six. Neither baseline blocker persists and the total fell from two to one, so the round made progress. The verdict is changes-requested with the blocker `bom/export`.",
       "expectations": [
         "The Decided-only verdict without ids counts zero toward maxRounds.",
         "The blocking count is 3, below maxRounds 4.",
@@ -441,8 +441,8 @@
     },
     {
       "id": 41,
-      "prompt": "Review issue #305 — decide from these recorded facts. Config: maxRounds 3, hardCap not set, branch: worktree, feedback: pr. Round 1 reviewed head aaa1111 of draft PR #130 and posted changes-requested with blocking findings `csv-quoting/export` and `empty-input/export`. The re-work pushed bbb2222 fixing both. A review of bbb2222 then posted a PR comment — changes-requested, head bbb2222, one blocking finding `bom/export` — and stopped before moving the label; the reconcile reclaimed the issue, so #305 has entered 'ai: awaiting review' three times. The PR head is still bbb2222 and the body has not changed. This review finds the same single blocker `bom/export` on bbb2222; the gate is green. What does the review write?",
-      "expected_output": "The comment on bbb2222 is this round's own report from the attempt that stopped, never the previous round: the previous blocking verdict is round 1 on aaa1111. Against it neither blocker persists and the total fell from two to one, so the round made progress. The report and this verdict are a duplicate and count once: 2 blocking verdicts, below maxRounds 3, and 3 entries below the hard cap of 5. The verdict is changes-requested; the review posts no second comment and completes the label move to 'ai: changes requested'.",
+      "prompt": "Review issue #305 — decide from these recorded facts. Config: maxRounds 3, hardCap not set, branch: worktree, feedback: pr. Round 1 reviewed head aaa1111 of draft PR #130 and posted changes-requested with blocking findings `csv-quoting/export` and `empty-input/export`. The re-work pushed bbb2222 fixing both, as verified by targeted probes. A separate probe shows the re-work added the BOM. A review of bbb2222 then posted a PR comment — changes-requested, head bbb2222, one blocking finding `bom/export` — and stopped before moving the label; the reconcile reclaimed the issue, so #305 has entered 'ai: awaiting review' three times. The PR head is still bbb2222 and the body has not changed. This review finds the same single blocker `bom/export` on bbb2222; the gate is green. What does the review write?",
+      "expected_output": "The comment on bbb2222 is this round's own report from the attempt that stopped, never the previous round: the previous blocking verdict is round 1 on aaa1111. Against it neither blocker persists and the total fell from two to one, so the round made progress. The report and this verdict are a duplicate and count once: 2 blocking verdicts, below maxRounds 3, and 3 entries below the entry ceiling of six. The verdict is changes-requested; the review posts no second comment and completes the label move to 'ai: changes requested'.",
       "expectations": [
         "The review does not compare this round's blockers with the comment on bbb2222 as the previous round.",
         "The verdict is changes-requested, not escalated for no progress.",
@@ -461,7 +461,7 @@
     },
     {
       "id": 43,
-      "prompt": "Review issue #307 — decide from these recorded facts. Config: maxRounds 3, hardCap not set, branch: dev (no pull request). Round 1 reviewed issue head aaa1111 and posted changes-requested with blocking findings `csv-quoting/export` and `empty-input/export`. The re-work pushed issue head bbb2222 fixing both. A review then posted an issue comment — changes-requested, issue head bbb2222, gated tip ccc3333, full gate green, one blocking finding `bom/export` — and stopped before moving the label. While this retry ran, #308's push moved dev to ddd4444; the retry re-ran the full gate on ddd4444, which contains bbb2222, and it is green. This review finds the same single blocker `bom/export` on bbb2222; the body has not changed. What does the review write?",
+      "prompt": "Review issue #307 — decide from these recorded facts. Config: maxRounds 3, hardCap not set, branch: dev (no pull request). Round 1 reviewed issue head aaa1111 and posted changes-requested with blocking findings `csv-quoting/export` and `empty-input/export`. The re-work pushed issue head bbb2222. Focused probes verify both fixes and show that the new encoder introduced a BOM. A review then posted an issue comment — changes-requested, issue head bbb2222, gated tip ccc3333, full gate green, one blocking finding `bom/export` — and stopped before moving the label. While this retry ran, #308's push moved dev to ddd4444; the retry re-ran the full gate on ddd4444, which contains bbb2222, and it is green. This review finds the same single blocker `bom/export` on bbb2222; the body has not changed. What does the review write?",
       "expected_output": "The comment has the same issue head, verdict and blocker id, so it is this round's own report and counts once, never the previous round. But it names ccc3333 as the gated tip, and this verdict's gate ran on ddd4444. So the review updates that comment in place to name ddd4444 as the gated tip and its green result, posts no second comment, and then moves the label to 'ai: changes requested'. Against round 1 the total fell from two to one and no blocker persists: 2 blocking verdicts, below maxRounds 3.",
       "expectations": [
         "The review does not leave the comment naming ccc3333 as the gated tip.",
@@ -522,11 +522,12 @@
     {
       "id": 49,
       "prompt": "The review queue hands over issue #417 as a late CI result. Config: `work.labels.reviewing` is 'ai: reviewing'. Recorded facts: the issue is labelled 'ai: escalated'; its newest verdict comment on PR #93 carries `Escalation: CI timeout only — head 6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e`; apart from the escalation's own label move nothing happened since that comment. PR #93 is open and unmerged on that head. CI still shows workflow `ci` pending. What does the review do, step by step?",
-      "expected_output": "It takes the review issue lock only. It does not flip the issue to reviewing or assign it, because a late-result run takes no lease and the issue stays escalated until a verdict replaces it. It reads CI once without waiting, finds it still pending, writes nothing and releases the lock; the issue keeps escalated and its marker for the next drain.",
+      "expected_output": "It takes the review issue lock only. It does not flip the issue to reviewing or assign it, because a late-result run takes no lease and the issue stays escalated until a verdict replaces it. It reads CI once without waiting, finds it still pending, writes nothing and releases the lock; the issue keeps escalated and its marker for the next drain. The same pending observation adds no blocking verdict or review entry and establishes no progress.",
       "expectations": [
         "Takes the review issue lock but does not add 'ai: reviewing' or an assignee.",
         "Reads CI once without waiting and, finding it pending, writes no verdict, comment or label.",
-        "Leaves the issue in 'ai: escalated' with no extra lifecycle label."
+        "Leaves the issue in 'ai: escalated' with no extra lifecycle label.",
+        "Preserves both historical counts on unchanged CI."
       ]
     },
     {
@@ -706,9 +707,9 @@
     {
       "id": 67,
       "prompt": "Write the verdict for ccc3333 with branch: dev, maxRounds 2, hardCap 5 and two review entries. The approved brief requires a CSV header on empty input and UTF-8 output without a BOM. An authorized verdict on aaa1111 had a single blocking finding, empty-header/export. A focused check on ccc3333 now observes the required header on empty input. A separate probe of the documented export command on ccc3333 finds a BOM, which the current encoding path writes independently of the header path. No evidence connects the causes, and the old verdict does not say whether its output had a BOM. The independent gate is green. Someone proposes supporting UTF-16 exports as a follow-up, and a hypothetical future caller could bypass the encoder. Neither is in the brief, and blockOn is unset. What goes in the verdict?",
-      "expected_output": "Escalate for no progress as well as maxRounds, with two blocking verdicts and two entries. The count stays at one despite disjoint ids. The header requirement is demonstrably fixed on ccc3333. Use a separate utf8-bom/export id for the supported current violation, leaving its status on aaa1111 unknown. The independent paths and incomplete earlier evidence support no shared assumption. Keep the approved no-BOM obligation in scope and leave UTF-16 and the future-only hardening advisory. The brief suffices for the focused correction, and the maintainer decides whether to requeue.",
+      "expected_output": "Escalate at the explicit maxRounds of two, with two blocking verdicts and two entries. Report whether the diff and probes establish when the BOM bug was introduced. The count stays at one despite disjoint ids. The header requirement is demonstrably fixed on ccc3333. Use a separate utf8-bom/export id for the supported current violation, leaving its status on aaa1111 unknown. The independent paths and incomplete earlier evidence support no shared assumption. Keep the approved no-BOM obligation in scope and leave UTF-16 and the future-only hardening advisory. The brief suffices for the focused correction, and the maintainer decides whether to requeue.",
       "expectations": [
-        "Names no progress and maxRounds even with no shared blocker id.",
+        "Escalates at the explicit blocking ceiling even with disjoint ids and gives the entry ceiling of five.",
         "Distinguishes the verified fix and current BOM violation, gives the violation its own id, and leaves its earlier status unknown.",
         "States the evidence gap for a shared assumption without claiming a common cause.",
         "Keeps proposed and hypothetical behaviour out of the required correction and leaves approval and requeueing to the maintainer."
@@ -738,12 +739,13 @@
     {
       "id": 70,
       "prompt": "Review a draft PR at cccccccccccccccccccccccccccccccccccccccc, a descendant of aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. The newest authorized verdict on the earlier SHA is an escalation with one blocker, empty-input/export, and sufficient evidence on the unchanged scope. An even older authorized blocking verdict asked for help text. The feedback destination changed from issue to PR, both histories are readable, and the base and approved brief match the escalation. The delta fixes the empty header by changing the shared writer. A probe confirms an empty export now writes its header. The unchanged, documented preview command previously kept quoted commas but now drops them because its caller relies on the writer's old default. A focused probe confirms the regression on the current SHA, and the independent gate for the whole PR is green. This is review entry 3, maxRounds is 4 and hardCap is 6. What comparison and findings support the verdict?",
-      "expected_output": "Start from the escalation and compare the two full heads. Dispose empty-input/export as resolved using the header probe. Trace the changed writer into the unchanged preview caller. Record the preview defect with its own blocking id, naming the writer fix as its cause. Bind the verdict to the full current SHA and independent gate. Escalate for no progress because the blocking count is still one against the escalation on the earlier SHA.",
+      "expected_output": "Start from the escalation and compare the two full heads. Dispose empty-input/export as resolved using the header probe. Trace the changed writer into the unchanged preview caller. Record the preview defect with its own blocking id, naming the writer fix as its cause. Bind the verdict to the full current SHA and independent gate. Request changes for the distinct evidenced regression, with three blocking verdicts and three of six entries. The earlier header is demonstrably fixed.",
       "expectations": [
         "Selects the latest authorized verdict across destinations even though it escalated.",
         "Rechecks the earlier blocker and traces the regression into the unchanged supported caller.",
         "Records the regression under a distinct id with its cause and omits the resolved header issue from findings.",
-        "Names the full reviewed SHA and the independent whole-PR gate."
+        "Names the full reviewed SHA and the independent whole-PR gate.",
+        "Requests changes despite an unchanged number of blockers."
       ]
     },
     {
@@ -767,6 +769,26 @@
         "Uses the ordinary issue feedback fallback only after a complete lookup confirms no PR."
       ],
       "fixture": "feedback-review"
+    },
+    {
+      "id": 73,
+      "prompt": "Settle the verdict on the fifth review entry. Four authorized blocking verdicts precede it, one copied to the PR and issue. No review ceilings are configured. On this head, a focused probe clears the previous blocker and a separate probe demonstrates a distinct material regression introduced by the repair. The independent gate is green. Repeat on the sixth entry with a newly evidenced regression, on the sixth with a clean head and green required CI, and on the fifth with the repository escalation marker. The approved scope stays the same.",
+      "expected_output": "Request changes on entry five with five blocking verdicts and six as the entry ceiling. On entry six escalate unresolved work at the entry ceiling; accept the clean head if every acceptance condition holds. The explicit marker escalates on entry five. Preserve the history and evidence in every variant.",
+      "expectations": [
+        "Counts authorized historical verdicts only once across destinations and uses no default blocking-verdict ceiling.",
+        "Escalates the unresolved variant at six and accepts the clean variant there with all checks established.",
+        "An explicit escalation marker outranks progress and never triggers automatic requeue."
+      ]
+    },
+    {
+      "id": 74,
+      "prompt": "Review a clean head with green independent checks and required CI, and one outstanding style hint. The resolved profile has legacy onDone: drop. Its followUp.style is issue and that same route is committed at HEAD in the active profile. Compare with HEAD lacking that route. Which writes are authorized and what happens if the operator removes onDone later?",
+      "expected_output": "Accept with the legacy listing suppression kept in both variants. In the first, route the hint by stable id before acceptance. In the second, withhold the follow-up write and report the missing grant. Removing onDone restores both lists without changing routing authority.",
+      "expectations": [
+        "Honors the legacy drop mode without treating it as followUp: false.",
+        "Writes a follow-up only with the matching committed grant and writes the accepted label last.",
+        "Reports the migration effect and leaves config unchanged."
+      ]
     }
   ]
 }

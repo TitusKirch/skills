@@ -29,7 +29,7 @@
     "verify": {
       "type": ["string", "null"],
       "minLength": 1,
-      "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+      "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency request's own head, followed by any distinct deprecated mergeDeps.verify command. Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
     },
     "verifyRefs": {
       "$ref": "#/$defs/verifyRefs",
@@ -807,7 +807,7 @@
         "scopes": {
           "enum": [true, false, "auto"],
           "default": "auto",
-          "description": "Force Conventional-Commit scope usage: true = always, false = never, \"auto\" = detect from history/commitlint. Default: \"auto\". A commitlint scope-enum / scope-empty rule still wins (hard constraint)."
+          "description": "Optional scope preference. Use true or false to request or omit a scope within enforced rules, or \"auto\" for inference (the default). Scope presence and allowed names are separate."
         },
         "scopeVocab": {
           "type": "array",
@@ -816,7 +816,7 @@
             "minLength": 1
           },
           "uniqueItems": true,
-          "description": "Preferred scope vocabulary, unioned with scopes detected from the git log; filtered against a commitlint scope-enum when one exists. Use when the intended scopes (e.g. monorepo packages or not-yet-committed areas) aren't all in the history yet."
+          "description": "Extra scope names that project structure or reliable history cannot supply. Active rules still govern allowed names."
         },
         "instructions": {
           "$ref": "#/$defs/instructions",
@@ -919,7 +919,8 @@
         "verify": {
           "type": "string",
           "minLength": 1,
-          "description": "Command run against the PR's own head before merging, in a throwaway worktree whose dependencies the skill installs from that head's own lockfile first. The primary safety gate, not a fallback: a Dependabot PR into an integration branch often triggers no relevant CI at all, and an empty check list is never read as green. Set this only for a genuinely different command (an audit, a narrower suite) — never to prepend an install, which is the skill's job and silently reports green when forgotten. Default: the root verify key, else detected."
+          "deprecated": true,
+          "description": "Deprecated. A distinct command runs after the project check on the same isolated dependency request head. Move any check you want to keep into the root verify command. The skill installs the head's committed lockfile before either check."
         },
         "cap": {
           "type": "integer",
@@ -1412,14 +1413,15 @@
             "maxRounds": {
               "type": "integer",
               "minimum": 1,
-              "default": 3,
-              "description": "Max blocking review rounds before the reviewer moves the issue to escalated instead of changesRequested. Counts the review verdicts that carried at least one blocking finding, read from the verdicts themselves at the feedback destination, earlier destinations included — not a stored counter; a duplicate report of one verdict counts once, and a round with hints only counts zero. A blocking round that makes no progress — a blocker of the previous blocking round persists or returns, or the number of blockers does not drop — escalates before this limit. Default: 3."
+              "deprecated": true,
+              "description": "Deprecated. An explicit ceiling on historical blocking verdicts, including the current one. The review counts authorized verdicts across destinations and retries, deduplicated by head and blocker ids. No default. A recurring or unverified blocker escalates sooner. This ceiling cannot extend the six-entry emergency bound."
             },
             "hardCap": {
               "type": "integer",
               "minimum": 1,
-              "description": "The emergency brake beside maxRounds: max entries into review, blocking or not, before unresolved work moves to escalated. Counts every entry with the existing round count, derived from the issue's `awaitingReview` label-transition events, its over-count after an orphan reclaim included. A head that passes is still accepted at the cap. Default: the larger of 5 and maxRounds. A value below maxRounds is rejected by the review with a diagnostic, and the cap then cannot be established, so unresolved work escalates.",
-              "$comment": "No static default: it follows maxRounds. The relation to maxRounds is checked at run time, since a profile overlay can set either key alone."
+              "deprecated": true,
+              "description": "Deprecated. Lowers the six-entry emergency bound; higher values do not extend it. Every review entry counts, including reclaims. A clean head meeting every acceptance condition can still pass at the bound. If both keys are explicitly set, hardCap below maxRounds is rejected after profile resolution.",
+              "$comment": "The runtime checks the relationship after resolving all layers and the selected profile."
             },
             "timeout": {
               "type": "integer",
@@ -1463,14 +1465,14 @@
                 "duringRound": {
                   "type": "string",
                   "enum": ["optional", "required", "ignore"],
-                  "default": "optional",
-                  "description": "What the re-work does with the hints of a round that a blocking finding already opened. \"optional\" — the implementer may address a hint, with the smallest change that removes it, or leave it. \"required\" — it addresses every hint the round's feedback lists. \"ignore\" — it leaves every hint alone. Inside that round only: a hint left unaddressed never blocks the next review, \"required\" included — a kind that should block belongs in blockOn. Default: \"optional\"."
+                  "deprecated": true,
+                  "description": "Deprecated. An existing setting still applies during rework opened by a blocker. optional permits the smallest in-scope fix, required asks for each listed hint to be addressed, and ignore leaves them alone. A hint never blocks rework or the next review. Removing this key restores optional rework."
                 },
                 "onDone": {
                   "type": "string",
                   "enum": ["list", "drop"],
-                  "default": "list",
-                  "description": "What an accepting review does with the hints still left. \"list\" — lists them in the verdict and, where there is one, in the bound pull request's body, each with its id and any follow-up it went to. \"drop\" — lists none. A destination that holds a hint's id more than once is named — the id and every match — where these lists go: in the verdict under \"list\", in the run's report under \"drop\"; the matches are kept and the source is accepted either way. There is no nit pass: a hint worth fixing becomes a follow-up, and any new commit goes through implementation and review on its own head. Default: \"list\"."
+                  "deprecated": true,
+                  "description": "Deprecated. list includes outstanding hints in the verdict and bound request with id, kind, severity, location and destination. drop suppresses both listings while preserving committed follow-up routes and duplicate reporting. Removing this key restores listing."
                 },
                 "followUp": {
                   "type": "object",
@@ -1670,7 +1672,7 @@
         "verify": {
           "type": ["string", "null"],
           "minLength": 1,
-          "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+          "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency request's own head, followed by any distinct deprecated mergeDeps.verify command. Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
         },
         "verifyRefs": {
           "$ref": "#/$defs/verifyRefs",

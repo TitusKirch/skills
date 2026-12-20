@@ -15,11 +15,19 @@ Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step need
 | `compact-readme`           | `README.md`                 | Scaffold with `write-readme` on request |
 | `write-docs`               | `docs/`                     | Scaffold with the same skill            |
 
-A participating skill decides whether any change is needed. A missing file is scaffolding only on request, except migration from a lone client file such as `CLAUDE.md` to `AGENTS.md`. Name the migration and its file effects in the plan. A pass never compacts a newly scaffolded README.
+A skill decides whether work is needed. Missing files take an explicit scaffold request, except migration from a lone client file to `AGENTS.md`. Show migration file effects in the plan. Skip compaction of a freshly scaffolded README.
 
 Scaffold a requested README with **Optional** `write-readme`. If unavailable, report the missing skill and skip scaffolding.
 
-Give `merge-deps` the pass's branch. Requests targeting other branches stay open and are reported with their targets. If the local base is ahead, skip merges and explain that pushing first would clear the divergence risk.
+Give `merge-deps` the pass's branch. Report requests held for targeting another branch. If the base is ahead, skip merges and explain the divergence risk.
+
+## Product skills
+
+- Start with an operation the request already covers within selected work. Identify the product from repository evidence or the user's explicit naming. Check installed skill descriptions for a match, then verify the matching skill's supported operation, tool compatibility and scope before calling it. With no relevant operation or identified product, run ordinary upkeep without consultation or a gap report. Use installed capabilities without a fixed catalogue or version table.
+- Name the target. Maintaining the product and maintaining a project that uses it require separate authority. Ordinary dependencies and pins, including reusable workflow refs, stay with `update-deps`. Give an explicitly requested product migration to the product skill and exclude the same edits from other calls.
+- Pass the exact target, operation and narrowest limit from the request, the pass and the product skill. A check stays read-only. Only an explicit upgrade request permits upgrade work. Discovery, product naming, general upkeep and a due step grant no upgrade authority. The human answers every required confirmation. Apply both sets of unattended restrictions and hold work that exceeds them. Delegation grants no install, commit, scheduling or publishing authority.
+- Calls are optional. If the skill or tool is missing, compatibility is unverified, or the skill cannot honor a limit, skip or hold the operation and continue independent work. Leave the procedure to the product skill. Report what the check could not establish in the skill's words when available. Group each distinct gap once per run by product, with reason and affected scope, in the report only.
+- Consult within authorized work, one step at a time, including eligible checks inside due steps. The existing schedule, schema and due-step selection govern the pass. An unfinished upgrade or failed gate stops later steps. Leave edits uncommitted and report the repository state, product changes already made and outstanding recovery. Reversal requires approval. Only the pass commits under its confirmed green-gate rule.
 
 ## Preflight
 
@@ -33,10 +41,7 @@ base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base
 git rev-parse --verify --quiet "refs/remotes/origin/$base" >/dev/null || echo "no origin/$base"
 git rev-parse --verify --quiet "refs/heads/$base" >/dev/null || echo "no local $base"
 
-# The tree is clean: this prints nothing. --no-optional-locks keeps the read a read: a plain
-# `git status` refreshes the index's stat cache, and this skill writes nothing. Untracked
-# files are asked for BY NAME — a repo with status.showUntrackedFiles=no shows none
-# otherwise, and a clean-looking tree with three new files in it is not clean.
+# Read status without refreshing the index. Explicitly include hidden untracked files.
 git --no-optional-locks status --porcelain --untracked-files=all
 
 # The session is on that branch.
@@ -45,23 +50,17 @@ git --no-optional-locks status --porcelain --untracked-files=all
 # Bring the remote's side up to date. A fetch that fails is not "level": it is unknown.
 git fetch origin "$base" || echo "fetch failed — the state of origin/$base is only known as of the last fetch"
 
-# Level with the remote — THE BASE, by name, wherever the session is: measured from HEAD on
-# another branch, the answer is that branch's. One line:
-#   "<base> <its upstream> <track>" — track is empty (level), "ahead N", "behind N",
-#   "ahead N, behind M", or "gone" (the upstream ref does not exist).
-# No line → there is no local base. No upstream, another upstream than origin/<base>, or
-# "gone" → the distance cannot be stated.
+# Read the base by name. Distance is unknown if the base or upstream is missing, or the
+# upstream differs from origin/<base>. An empty track field means level.
 git for-each-ref --format='%(refname:short) %(upstream:short) %(upstream:track,nobracket)' "refs/heads/$base"
-# On the base branch the same question has a second spelling, against @{upstream} — which is
-# what lets it be the same command string on every repo. Prints "<behind> <ahead>".
+# On the base branch this prints "<behind> <ahead>".
 [ "$(git rev-parse --abbrev-ref @{upstream} 2>/dev/null)" = "origin/$base" ] || echo "$base does not track origin/$base"
 git rev-list --left-right --count @{upstream}...HEAD
 
 # After a step: every commit ahead of the upstream, for the record.
 git log --oneline @{upstream}..HEAD
 
-# Can the gate run here? One call of the runner with a command that does nothing: exit 0 says
-# a boundary can be made, exit 3 says it cannot, and its record says why.
+# Probe the boundary. Exit 0 means available. Exit 3 records the reason it is unavailable.
 sh "$skill/templates/verify-run.sh" --tree -- true
 ```
 
@@ -73,9 +72,9 @@ sh "$skill/templates/verify-run.sh" --tree -- true
 | > 0      | > 0     | **Stops** — reconciling a diverged branch is a decision, not upkeep       |
 | unknown  | unknown | Runs without step 1, and says the base could not be placed                |
 
-On a preview, announce a fetch as the only action or use the existing refs and say "only known locally". Measure again on the base before step 1. If a switch is needed, plan `git switch --no-overwrite-ignore "$base"`. Stop if it refuses and name the files, including ignored ones. If the base is unset, ask. Persist it only via the config skill's own plan. Fetch, pull and switch each ask.
+For previews, announce a fetch as the sole action or mark the refs as known locally. Measure again on the base before step 1. Plan `git switch --no-overwrite-ignore "$base"` when needed. If it refuses, stop and name the files, including ignored ones. Ask for an unset base and persist it only via the config skill's plan. Fetch, pull and switch each ask.
 
-After every changing step, check for a clean tree and exactly one commit made by the pass. Stop on leftover files or an unexpected commit. The `@{upstream}` log and distance reads are pre-approved as exact commands because both accept `--output` with a prefix grant. Where the upstream does not match `origin/<base>`, reading by that ref's name asks once per command.
+After edits, require one commit by the pass and a clean tree. Leftovers or an unexpected commit stop the pass. Exact `@{upstream}` reads avoid granting `--output` via a prefix. A read naming `origin/<base>` directly asks once per command when it differs from the upstream.
 
 ## Outcomes
 
@@ -148,7 +147,7 @@ Manifest patterns at the repository root or below it:
 
 ### The run log
 
-**It belongs to one clone.** It lives at `<git common dir>/tituskirch-skills/maintain-repo/runs.log`, shared by every worktree of that clone and never committed. Each line is scoped to the base it was recorded on; a run on another base says nothing about this one. Each line also carries **the history the step saw**: the tips of the local base and of `origin/<base>`, less one the other already contains, as full object ids joined by commas. A change counts as new to the step only when none of them reaches it, so a hold taken while `origin/<base>` was ahead stays quiet about it. **A corrupt log is reported** — exit `11` with the line, for `check`, `status` and `record` alike — never read as a missing one, and `record` appends nothing to it. A line is corrupt when it has another shape, names a step the catalogue does not know, or carries a commit that is not a full object id. Runs logged as `tituskirch-skills-config` or `configure-tituskirch-skills` count for `tituskirch-skills-setup`. Config and `record` use the new name.
+`<git common dir>/tituskirch-skills/maintain-repo/runs.log` is local to the clone and shared by its worktrees. Each line is scoped to a base. It records the local base and `origin/<base>` tips as comma-separated full object IDs, omitting a tip the other contains. A change is new if neither tip reaches it. Bad shapes, unknown steps and invalid IDs make `check`, `status` and `record` report the line and exit `11` before an append. The log still reads `tituskirch-skills-config` and `configure-tituskirch-skills` as `tituskirch-skills-setup`. Config and `record` accept the current name only.
 
 **A schedule of another shape is unknown, never an empty one.** `maintainRepo` that is neither `false` nor an object, a `schedule` that is neither a boolean nor an object, a step entry that is not an object, or `days` that is not a whole number of at least one: exit `11`, naming what it found. So is **a key the schema does not know** — a misspelt `schedules`, a second key beside `days`, a step name with a stray space — held against the schema on the JSON itself and named as written, never dropped, ignored or trimmed into a step the catalogue knows. `check`, `status` and `record` all end there, and `record` writes nothing. Only an absent or empty section or schedule, or `schedule: false` — the recorded decline of the feature — is no schedule.
 
@@ -205,7 +204,7 @@ Start and check `client:model@effort` workers using **Launching a worker** in **
 
 ### Before the plan is confirmed
 
-Preflight first sets aside every entry that starts no worker — an `escalate` on steps 3–8 — names it in the plan as having **no effect**, and leaves that step to this session. Only then does it check each remaining step's worker — both workers of an escalation — the way a queue checks its worker before any issue is claimed: the launcher available, the client in the table, its binary resolved to an absolute path under `hc`, a model and effort the launcher can pass, under `builtin` one the host's spawn can carry. **Attended, the launcher must also let the human answer the worker**, because the step's plan and its confirmation are the human's and reach them unchanged: `hc` does, through the worker's terminal; a `builtin` spawn cannot put a question to the human, so attended it cannot run a step. A step that fails a check is **skipped — worker unavailable**, named in the plan with the key, the value and what is missing. **Nothing is substituted** — not another model, not this session, not the `builtin` spawn for a launcher that is not there.
+Set aside `escalate` on steps 3–8 and show in the plan that it has no effect. Preflight every other worker, including both escalation workers, using the work loops' launch checks. Attended workers must expose their confirmations to the human. The `hc` terminal does so and `builtin` cannot. A failed check skips the step as worker unavailable. Name the key, value and failed check in the plan and use no substitute.
 
 ### Starting and reading a worker
 
