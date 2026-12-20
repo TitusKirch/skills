@@ -124,7 +124,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`address-review`](repo/address-review/REFERENCE.md#config) — `language`, `forge`, `forgeHost`, `verify`, `verifyRefs`, `trustedBots`, `attended` (owns no section of its own)
 - [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language`, `attended` (owns no section of its own)
 
-`configure-tituskirch-skills` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
+`tituskirch-skills-setup` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
 
 Auto-detected data (commit conventions, issue catalogs) is cached separately under `tituskirch-skills/` in the git common dir — never committed, TTL-disposable.
 
@@ -163,7 +163,7 @@ The resolver exists because a repo may define **profiles** — named overlays me
 
 It also layers the two **private** files around the committed one — the user's global `~/.config/tituskirch-skills/config.json` (under `$XDG_CONFIG_HOME` where set) and the clone's uncommitted `.tituskirch-skills.local.json` — so a setting true for one person or one machine stays out of the file everyone shares. A private file may set only the keys the schema marks `x-privateLayer`; the resolver carries that list as `PRIVATE_KEYS`, and `test/resolve-config.test.ts` holds the two equal.
 
-**Nobody at the terminal is a profile too.** The root `attended` key (default `true`) says whether a human is there to answer, and every skill reads it through the resolver, so the answer is the same in Claude Code, Codex and OpenCode — where `disallowed-tools` binds Claude Code alone. No profile is built in; this is the one to copy, selected with `TITUSKIRCH_SKILLS_PROFILE=unattended`, and `configure-tituskirch-skills` offers to scaffold it:
+**Nobody at the terminal is a profile too.** The root `attended` key (default `true`) says whether a human is there to answer, and every skill reads it through the resolver, so the answer is the same in Claude Code, Codex and OpenCode — where `disallowed-tools` binds Claude Code alone. No profile is built in; this is the one to copy, selected with `TITUSKIRCH_SKILLS_PROFILE=unattended`, and `tituskirch-skills-setup` offers to scaffold it:
 
 ```json
 { "profiles": { "unattended": { "attended": false } } }
@@ -238,6 +238,12 @@ Use the skill's `templates/check-dependencies.sh` before locks, claims or other 
 Keep the successful bindings in memory. Use the returned provider paths and pass the bindings to the same check as `--recheck "$bindings"` before a dependent action. A changed provider stops further dependent actions. After a run has acquired state, follow its existing ownership and cleanup rules. The check is read-only and needs no coordination lock.
 
 Check enabled optional branches with `--optional <name-or-config-key>` and pass an explicit selection with `--candidate "$value"`. Omitting the selection uses the declared default. Explicit `false` and `null` switch a configured integration off. On validation failure, take its documented fallback. The check never reads config values or operates on unrelated installations. Tools, CLIs and MCP servers still use their workflow's availability checks.
+
+### Shared config pilot
+
+The regular catalog and installer deliver standalone skills. To generate the opt-in variants of `atomic-commit`, `issue` and `write-docs` from a synced checkout, run `pnpm skills:sync --shared-config /path/to/new-pilot-directory`. The output contains three replacement skill folders and `tituskirch-core`, which ships the versioned resolver. The generator requires a fresh destination.
+
+For an isolated trial, copy or link the selected variant into the test client's skills root. Put `tituskirch-core` in that root or in another active skills root, passing the latter as `--scope` in the installed recipe. Keep one provider visible to the consumer. To return to standalone, replace each trial skill folder with its regular distribution and remove the trial core. The repo config is the same in both variants.
 
 ## Two shapes: full and thin
 
@@ -352,4 +358,4 @@ Pass any local Git commit, tag or branch. The command runs offline and prints th
 
 ### Paired runs: `pnpm skills:eval`
 
-`pnpm skills:eval pair`, `all` and `compare --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.
+`pnpm skills:eval pair`, `all` and `compare --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. A comparison plan can add [A/A controls](../evals/README.md#measuring-variation-with-an-aa-control) to measure variation between independent runs of the current instructions. The control can run on its own or interleaved with a comparison. The report marks differences within the observed variation as inconclusive. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.

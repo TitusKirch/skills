@@ -33,7 +33,7 @@ Create, update, and search issues without caring which tracker the repo uses. On
 
 ### 1. Load config & cache (guided setup on first run)
 
-- **Config** — resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). The `issue.*` section holds the tracker and rules; the root `grillWith` holds the [interview engine](REFERENCE.md#which-engine--the-root-grillwith-key) — three states, so it is read by **presence**, never as a label-or-off. Resolution per setting: **config → native → built-in default**.
+- **Config** — follow [Reading the config](REFERENCE.md#reading-the-config) before setup or cache access. The `issue.*` section holds the tracker and rules. Read the [interview engine](REFERENCE.md#which-engine--the-root-grillwith-key) `grillWith` by presence. Precedence is **config → native → built-in default**.
 - **No / incomplete config, or `/issue setup`** → run the guided setup (step below). Setup is also where the catalog cache is first filled.
 - **Catalog cache** — read `$(git rev-parse --git-common-dir)/tituskirch-skills/issue` (JSON). Reuse when younger than ~3 days **and** the `tracker` is unchanged; refresh when missing, stale, the tracker changed, or the user passes `--refresh`. Label staleness in the plan header (`Catalogs (cached, 2d ago): …`).
 
@@ -51,7 +51,7 @@ From the phrasing: **create** (default for a new description), **update** ("edit
 
 **Sharpen a thin request first.** When the free-text description plus session context is **thin or ambiguous**, engage a **grilling** pass _on the skill's own initiative_ — drive the repo's interview engine to resolve the open decisions before they harden into a draft, one question at a time with a recommended answer each. A clear, complete request **skips it**; `--grill` / "grill me first" **forces** it. Use **Optional** `grilling` via `grillWith`. A name selects that skill. With `null` or `false`, draft directly. The named engine must be one a skill may drive: **not installed** degrades to drafting as today rather than failing the run, and one declaring **`disable-model-invocation: true`** (`grill-me` and `batch-grill-me` both do) is a **config error to report**, never silently swapped for another engine. Grilling feeds the draft; it never replaces the single confirmation gate at step 6. **Unattended** (root `attended: false`) the pass never runs, whatever `grillWith` or `--grill` says, and step 6's gate — a tracker write — stops at the plan: nothing is filed, and the report says what would have been. Signals, override, the key and its three fallbacks: [REFERENCE.md](REFERENCE.md#sharpening-the-request-grilling).
 
-**The template is chosen first** — it settles part of the body _and_ part of the labels before either is drafted. Then, in order:
+For a requested split, [choose the increments](REFERENCE.md#splitting-into-verifiable-increments) before drafting. For each issue, choose the template first. It sets the shape of the body and some of the labels.
 
 - **Template** — `issue.template` forces one; unset, pick by the templates' own `description` (`.yml`) / `about` (`.md`) text. Read on **both trackers**: the tracker decides where an issue is filed, never what shape its body has.
 - **Title** — the essence in a few words (aim ≤ ~60 chars), **not** a sentence with trailing clauses; that detail belongs in the body. A template's `title:` prefix is already decided — keep it verbatim. Style from `issue.title.convention` (default **plain**).
@@ -59,11 +59,11 @@ From the phrasing: **create** (default for a new description), **update** ("edit
 - **Labels / state / team** — a template's `labels:` and `assignees:` are the repo's own declaration; only **add** what they don't cover, from the **cached catalog** and contextually for this issue. Skip anything matching `issue.labels.exclude`. Linear needs a `team`. **A label another automation acts on is never a contextual pick**: the work loop's lifecycle labels (the `work.labels.*` strings — by default the `ai: …` family) are proposed **only when the request names that hand-off** ("… and mark it ready for the agent"), and the plan then says what the label sets off ([why](REFERENCE.md#labels-that-start-something)).
 - **Priority** — a **native field** on Linear, a **`priority:` label** on GitHub. Neither crosses over; a tracker's own field is not a missing label.
 
-What each of those rests on — how a template is picked and what `blank_issues_enabled: false` binds, the title translation rule, what may never appear in a body, label resolution against the catalog, the repo-scope pin, the Linear priority mapping: [**Drafting — the full rules**](REFERENCE.md#drafting--the-full-rules).
+When drafting, read [the full rules](REFERENCE.md#drafting--the-full-rules) for template selection, translation and tracker fields.
 
 ### 5. Bulk & relations
 
-- "Make X issues" / "split this into sub-issues" → draft **all** of them and present as **one** bundled plan.
+- "Make X issues" / "split this into sub-issues" → preview **all** drafts in **one** bundled plan. Keep ticket boundaries the request already names.
 - **Relations are decided, not asked** — the parent/sub-issue edge, the prerequisite (blocked-by) edge and the work order, from the request and the session context. They are shown in the plan, applied with the issues and listed in the report. Only a relation the context leaves **genuinely open** is asked, in step 4's sharpening pass; one still open is never written. Rules: [Relations](REFERENCE.md#relations); each write is in the tracker's recipe.
 - **A bulk run resumed after a partial failure reads before it writes.** Before retrying, search the tracker for each drafted title (or marker) and its relations, and skip what already exists — **never create a duplicate**. A write whose outcome is unclear (a timeout, no id returned) is settled by reading, never by writing again.
 

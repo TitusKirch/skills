@@ -12,9 +12,7 @@ allowed-tools:
 
 # review-issue
 
-Take **one** issue that an implementer pushed and **review it** — the stateless review-unit behind `review-issue-queue`, and the counterweight to `implement-issue`. State lives in the issue's **lifecycle label**; the review is **read-only** and idempotent, so a crashed one just re-runs.
-
-It **never implements, edits, commits, pushes or merges**. Its outputs are a **verdict** — a label move plus a comment: `accepted`, `changes-requested`, `escalated` or `blocked` — and, behind an `accepted`, the hint follow-ups a committed `work.review.hints` names.
+Independently review **one** pushed issue. The lifecycle label carries state across retries. Write a verdict comment and label, and route configured hints on acceptance.
 
 **Opted out?** Where the resolved config has `work: false`, stop before any action and say the work skills are off in `.tituskirch-skills.json`.
 
@@ -23,7 +21,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 ### 1. Load config & resolve tracker
 
 1. **Required** `implement-issue`. The reading map names its shared sections. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config, locks or tracker writes. Stop on failure.
-2. **Whoever built the change does not review it.** If **this session implemented the issue** — it ran `implement-issue` on it, or wrote and pushed the commits under review — hand the review to a **fresh agent** where the client can start one (a subagent that invokes this skill with nothing but the issue reference). Otherwise **stop before any lock, comment or label** and say that a separate session has to review.
+2. **Keep the review independent.** If this session ran `implement-issue` on the issue or wrote and pushed the commits, hand only the issue reference to a fresh subagent invoking this skill. If the client cannot start one, stop before a lock or write and report that a separate session is required.
 3. **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or an unresolved config → stop as `error`, nothing locked or claimed (**Launching a worker** in `implement-issue`'s REFERENCE).
 4. **Resolve the config** via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); the `work.*` keys and defaults are in [Config](REFERENCE.md#config). The tracker is `work.tracker`, falling back to `issue.tracker`. Reuse the `issue` catalog cache.
 5. **Use the [reading map](REFERENCE.md#reading-this-file)** from config onward. Retrieve sections by workflow step and open the selected tracker recipe for [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md). The fixed procedures use [`templates/work-loop.sh`](templates/work-loop.sh).
@@ -67,6 +65,8 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 - **None** (`branch:<name>`) → the issue's own commit range on the branch ([review-after-land](REFERENCE.md#review-after-land-branchname)).
 - **A confirmation round** — nothing was pushed, and an authorized hand-off note confirms that the head the previous verdict named already meets a post-push `Decided` block → that same head against the current brief, under `branch:<name>` the issue's whole range up to it ([how](REFERENCE.md#a-confirmation-round)).
 
+**Follow-up** — before reviewing, gather the [prior verdict, revisions, delta and open blocker ids](REFERENCE.md#follow-up-reviews). Use the whole scoped diff when the comparison cannot support a narrower review.
+
 **Checks** — this review **establishes** that the pushed head is green on the repo's own gate. The implementer's green run is no source: it proves a tree from before the push.
 
 1. **The forge's checks**, only where the head's base triggers them: read which workflows it runs **before** their result. An empty or irrelevant list is `unknown`, never green, and on a draft that is the normal case. CI is not waited for here, but at step 7.
@@ -80,7 +80,7 @@ It **never implements, edits, commits, pushes or merges**. Its outputs are a **v
 ### 6. Review — adversarially
 
 1. **Check the approved scope.** Look for missing requirements, out-of-scope work and defects.
-2. **Test suspected regressions.** Follow affected supported callers, including unchanged ones, and try to disprove each concern on the reviewed SHA using [safe evidence](REFERENCE.md#testing-a-suspected-regression). Recheck earlier blockers on that head.
+2. **Recheck every open blocker on this SHA.** In a focused follow-up, review the delta and the supported callers it newly affects, unchanged callers included. [Test suspected regressions](REFERENCE.md#testing-a-suspected-regression) on this SHA and report defects anywhere in the scoped work.
 3. **Classify each finding** by [kind, severity and blocking policy](REFERENCE.md#what-blocks). Reuse the [blocker id](REFERENCE.md#the-blocker-id) or [hint id](REFERENCE.md#the-hint-id) for the same problem.
 4. **Apply the [escalation policy](REFERENCE.md#escalation-to-escalated)**, including material uncertainty.
 
@@ -119,11 +119,12 @@ Every other verdict leaves a draft a draft and routes nothing. **Nothing ever re
 - **the findings record** directly under the opening line, in the same write, one entry per finding and an empty list where there is none ([format](REFERENCE.md#the-findings-record));
 - **each finding** with its kind, severity, blocking flag and id, by the [round rules](REFERENCE.md#what-the-verdict-does-with-them): a pattern finding names every affected path, a hint already given is not repeated except on an accept, and a finding the previous fix caused names that fix;
 - **probe evidence and gaps** for suspected regressions, tied to the reviewed SHA;
+- **follow-up dispositions** with current-head evidence and, if broadened, the reason ([how](REFERENCE.md#follow-up-reviews));
 - on `changes-requested`, `work.review.hints.duringRound` once above the round's hints.
 
 Check for [duplicates](REFERENCE.md#feedback-recipes). Use [lease cleanup](REFERENCE.md#lease-assignee) on verdicts and returns. [Clean up](REFERENCE.md#cleaning-up-a-runner-checkout) under the review lock.
 
-**Report** the verdict, rationale, fallbacks and each accepted hint's id, destination and reuse by another issue. List all duplicate destinations and matches, including under `onDone: drop`. Return the verdict and routed ids to the drain.
+Follow [Progress updates](REFERENCE.md#progress-updates). Give verdict, reasons, fallbacks, accepted hint ids, destinations and reuse, plus duplicate destinations and matches even on `onDone: drop`. Return verdict and routed ids.
 
 Use the [unit result rules](REFERENCE.md#unit-result) to fill the example. Set `pr` to the web URL or `null` and `head` to the full judged SHA or `null`. Report a verdict only after writing and reading it back. Without a confirmed verdict, including after returning a lease, use `skipped`, `gateUnavailable`, `preview` or `error`. Keep the result in the final output only.
 

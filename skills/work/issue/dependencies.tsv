@@ -7,11 +7,11 @@ file	trackers/gitlab.md
 file	trackers/linear.md
 file	trackers/local.md
 optional	grillWith	grilling	external
+optional	implement-issue	implement-issue	sibling
 candidate	address-review
 candidate	atomic-commit
 candidate	build-brand
 candidate	compact-readme
-candidate	configure-tituskirch-skills
 candidate	decide
 candidate	design-brand
 candidate	explain-why
@@ -42,6 +42,7 @@ candidate	solve-problem
 candidate	supervise-repo
 candidate	sync-manifest-links
 candidate	sync-template
+candidate	tituskirch-skills-setup
 candidate	tldr
 candidate	triage-inbox
 candidate	unslop

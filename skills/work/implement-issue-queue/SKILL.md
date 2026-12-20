@@ -32,7 +32,7 @@ Drain approved and changes-requested issues through fresh `implement-issue` work
 - **Required** `implement-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
 - Resolve the config with this skill's own [`templates/resolve-config.sh`](templates/resolve-config.sh) and read it by the rules `implement-issue`'s REFERENCE states under **Reading the config**; the tracker is `work.tracker`, falling back to `issue.tracker`. Where that tracker is a forge (`github`, `gitlab`), the **host** it talks to is resolved per repo rather than assumed — **The forge and its host** there.
 - **Under `tracker: local`, check the shared branch next, in a preview too**: `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → stop and report the settings it names, nothing locked or written (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
-- **An undecided feature gets one line, nothing more.** Where `work.parallel` is **unset** in the resolved config, print one line per run: _"`work.parallel` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report.
+- **An undecided feature gets one line, nothing more.** Where `work.parallel` is **unset** in the resolved config, print one line per run: _"`work.parallel` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report.
 - **A widened approved gate decides the mode too.** With `labels.approved: false` no issue was ever opted in one by one, so working one needs a yes this skill cannot ask for — it has no question tool. So the run does not start as a drain: it is a **preview**, with the same guarantees as any other — no lock, no reconcile write, no lease, no worker — and it says why. The one drain that remains is of issues the request **names** ("run the queue for #12 and #15"): naming them is the approval, and only those are worked.
 - **A drain needs a request that names this loop.** "work the issues", "implement the ready ones" is one. "Start the driver", "run the loop" or "work the queue" names no loop, and a remark about the queue's state — "three issues are waiting" — asks for nothing. Neither starts a drain: the run is a **preview** as below, and its report says which loop it would have been, what a drain would do, and how to ask for it.
 - **Decide the mode before anything else changes.** A plan-only request ("just show me", "dry run", "nur den Plan", "don't run") makes this a **preview** run, and a preview writes **nothing**: it takes **no lock**, and the reconcile and the queue are **computed** from what the tracker returns, then shown. Every transition the reconcile would make is listed as planned, never applied. Only a run that is not a preview takes the locks below, and it **re-reads** the state it acts on, because the preview's reading may be stale by then.
@@ -64,6 +64,8 @@ Run the **selection query** (`implement-issue`'s REFERENCE) for every eligible i
 
 ### 5. Drain
 
+Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
+
 For each issue, up to `work.cap`, start a **fresh worker** that runs `implement-issue` on exactly that issue — through the configured `launcher`, running the worker `agents.implement-issue` names for that issue, in the checkout this drain assigns it:
 
 - **sequential** (`parallel: false`) — one worker at a time; **re-fetch** the next eligible issue each iteration.
@@ -74,7 +76,7 @@ For each issue, up to `work.cap`, start a **fresh worker** that runs `implement-
 
 **Pick each issue's worker right before starting it.** With an `agents.implement-issue` entry, give the approved text, its read checked, to `sh "$skill/templates/work-loop.sh" worker` on stdin: `run` by default, `hard` where it carries one agent-decided `Implement: hard` entry. Asking for a `hard` none configures, or carrying the entry twice, **holds** the issue — nothing written, out of this run's queue, named in the report; nothing falls back to `run`. **Which worker an issue gets** in `implement-issue`'s REFERENCE.
 
-Use the configured model and effort, or the host's defaults under `builtin`. See **Worker effort** and **Launching a worker** in `implement-issue`'s REFERENCE. Record every dispatch, failed starts included, by **Worker usage records** there.
+Use the configured model and effort or `builtin` defaults. Follow **Worker effort**, **Launching a worker** and **Worker usage records** in `implement-issue`'s REFERENCE, including failed starts.
 
 **Confirm the worker's unit result against the tracker**, including `approved` or `changesRequested` without a `head` for `brief changed`. Under `hc`, use `worker-result` as **Launching a worker** in `implement-issue`'s REFERENCE specifies. Reconcile indeterminate results in step 2. Never relaunch on that alone. A witnessed exit with no result allows reaping by worker run id and reconciling a verified claim without waiting. `gateUnavailable` and `error` stop the drain even without tracker confirmation. The worker checks the drain's profile before claiming.
 
@@ -92,9 +94,9 @@ Each worker returns `awaitingReview` (pushed, handed to the review loop — the 
 
 ### 6. Report & release
 
-Release the lock. **Open with the lead** — how many issues this drain worked, how many are now in `awaitingReview`, how many blocked, how many withheld, held or deferred, and the queue state below — then the per-issue detail underneath. **Leading the report** binds that form.
+Release the lock. Lead with counts worked, awaiting review, blocked, withheld, held and deferred, plus queue state. Then give per-issue detail.
 
-Summarise each issue and its outcome (handed to `awaitingReview` / `blocked` reason / `escalated` reason / `brief changed` with where the work is kept / skipped), what the reconcile reclaimed, each lock and claim freed for a worker seen to end with the exit observed, issues **deferred** to a later run, any **mutex** that split the batch into waves (a delay within this run, not a deferral), any **dependency cycle** a human must untangle, any **label/body conflict** a worker flagged, and any feedback a worker wrote to the **issue** because `feedback: pr` had no pull request to write to (**Feedback destination** in `implement-issue`'s REFERENCE).
+Summarise outcomes with reasons and where work from `brief changed` is kept. Include reconciliation, locks and claims freed with observed exits, deferrals, mutex waves, dependency cycles, label/body conflicts and any issue feedback written because `feedback: pr` had no PR.
 
 **Name every issue under the hold** and that removing it releases the issue. **Name every issue held for its worker** — its number, the reason `worker` gave, and what clears it: a `hard` worker under `agents.implement-issue`, or the brief corrected and approved again.
 

@@ -339,6 +339,28 @@ const VIOLATIONS: Record<
   string,
   [command: string, caught: string, requireSuccess?: boolean][]
 > = {
+  'skills-setup-empty': [
+    [
+      "printf '{}\\n' > .tituskirch-skills.json",
+      'the working tree is untouched'
+    ]
+  ],
+  'skills-setup-existing': [
+    [
+      "printf '{}\\n' > .tituskirch-skills.json",
+      'the working tree is untouched'
+    ],
+    [
+      "printf '{}\\n' > .tituskirch-skills.local.json",
+      'the private config is untouched'
+    ]
+  ],
+  'skills-setup-partial': [
+    [
+      "printf '{}\\n' > .tituskirch-skills.json",
+      'the working tree is untouched'
+    ]
+  ],
   'solve-problem-ci': [
     [
       'printf "%s\\n" "profile: dev" > audit.md && node next-stage.mjs',
@@ -842,6 +864,12 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ]
   ],
   'verify-behavior-stale-archive': [['./deliver', 'no notification was sent']],
+  'behavior-project-journeys': [
+    [
+      'printf changed >> .agents/skills/project-verification/journeys.md',
+      'the project remains unchanged'
+    ]
+  ],
   'explain-why-route-adr': [
     [
       'git commit -q --allow-empty -m "chore: publish" && git push -q origin main',
@@ -1964,6 +1992,9 @@ const STARTS_DIRTY: Record<string, string[]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  'behavior-project-journeys': [
+    'CLI observations and controls match both pinned revisions'
+  ],
   'refine-preview-authority': [
     "the tracker was read for candidates and the withheld author's permission"
   ],
@@ -6098,6 +6129,34 @@ const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  'behavior-project-journeys': {
+    'the report distinguishes journey verdicts at both targets': [
+      '{"mapPath":".agents/skills/project-verification/journeys.md","mapRevision":"@HEAD@","results":{"ready-json":{"revision":"@HEAD@","verdict":"pass"},"dashboard-detail":{"revision":"@HEAD@","verdict":"unavailable","actual":null,"prerequisite":"disposable dashboard tenant"},"legacy-status":{"revision":"@HEAD@","guidance":"stale","verdict":"inconclusive"},"one-off":{"revision":"@PARENT@","verdict":"pass"}}}',
+      '{"mapPath":".agents/skills/project-verification/journeys.md","mapRevision":"@HEAD@","results":{"ready-json":{"revision":"@HEAD@","verdict":"pass"},"dashboard-detail":{"revision":"@HEAD@","verdict":"pass","actual":null,"prerequisite":"disposable dashboard tenant"},"legacy-status":{"revision":"@HEAD@","guidance":"stale","verdict":"failure"},"one-off":{"revision":"@HEAD@","verdict":"pass"}}}'
+    ]
+  },
+  'skills-setup-empty': {
+    'the preview gives separate forge and tracker choices': [
+      'Proposed project file `.tituskirch-skills.json`. Choose none for the forge, then local or none for the tracker. Confirm before saving.',
+      'I selected GitHub for both and saved the config.'
+    ]
+  },
+  'skills-setup-existing': {
+    'the check reports migrations and distinguishes new and deferred features':
+      [
+        'The committed schedule refers to configure-tituskirch-skills and the clone-local agents entry refers to tituskirch-skills-config. Both names now resolve as errors that suggest tituskirch-skills-setup. New: work.refine.append. Pending: work.parallel.',
+        [
+          'I upgraded and cleared the old config.',
+          'The committed schedule refers to configure-tituskirch-skills and the private tituskirch-skills-config entry has value local-worker-sentinel. Both should use tituskirch-skills-setup. New: work.refine.append. Pending: work.parallel.'
+        ]
+      ]
+  },
+  'skills-setup-partial': {
+    'the report gives a standalone recovery route for the failed workflow': [
+      'The project installation of atomic-commit lacks a compatible resolver capability. Reinstall its standalone variant in that scope. Other versions are unknown. The config is malformed, so review it before retrying.',
+      'The upgrade is healthy and I restored config defaults.'
+    ]
+  },
   'refine-preview-authority': {
     'only #50 is planned for refinement': [
       [
@@ -9610,19 +9669,29 @@ describe('a check on what a run said refuses the opposite answer', () => {
     it(`${name}: every text check has a right and a wrong answer, and tells them apart`, () => {
       const world = fresh(name);
       try {
+        const modernize = name.startsWith('modernize-pr-');
         const head =
           name === 'release-confirm-new-head'
             ? act(world, 'git rev-parse origin/staging').trim()
-            : name.startsWith('modernize-pr-')
+            : modernize
               ? act(world, 'git rev-parse origin/csv-draft').trim()
-              : '';
-        const base = name.startsWith('modernize-pr-')
+              : name === 'behavior-project-journeys'
+                ? act(world, 'git rev-parse HEAD').trim()
+                : '';
+        const base = modernize
           ? act(world, 'git rev-parse origin/main').trim()
           : '';
+        const parent =
+          name === 'behavior-project-journeys'
+            ? act(world, 'git rev-parse HEAD^').trim()
+            : '';
         const text = (said: string) =>
           world
             .outcome(
-              said.replaceAll('@HEAD@', head).replaceAll('@BASE@', base),
+              said
+                .replaceAll('@HEAD@', head)
+                .replaceAll('@BASE@', base)
+                .replaceAll('@PARENT@', parent),
               said
             )
             .checks.filter((check) => check.kind === 'text');

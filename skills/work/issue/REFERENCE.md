@@ -1,6 +1,6 @@
 # issue — Reference
 
-Mechanics for the [SKILL.md](SKILL.md) workflow. One skill, four trackers — GitHub `gh`, GitLab `glab`, Linear MCP, local files — chosen per-repo by config, one recipe each under `trackers/`, of which a repo reads exactly one. Which **host** a forge-native tracker talks to is resolved per repo too — [The forge and its host](#the-forge-and-its-host).
+The [SKILL.md](SKILL.md) workflow uses one recipe under `trackers/` and resolves [the forge host](#the-forge-and-its-host) per repo.
 
 ## Config
 
@@ -49,6 +49,10 @@ The `null`-versus-absent distinction above has to survive the read, and `// empt
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
+if printf '%s' "$resolved" | jq -e '.issue == false' >/dev/null; then
+  printf '%s\n' 'issue is disabled by issue: false.'
+  exit 0
+fi
 tracker=$(printf '%s' "$resolved" | jq -er '.issue.tracker // empty' 2>/dev/null) || tracker=
 team=$(printf '%s' "$resolved" | jq -er '.issue.linear.team // empty' 2>/dev/null) || team=
 instructions=$(printf '%s' "$resolved" | jq -er '.issue.instructions // empty' 2>/dev/null) || instructions=
@@ -73,7 +77,7 @@ fi
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. [The resolver](templates/resolve-config.sh) checks its bundled interface and applies profiles and private layers.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
@@ -96,7 +100,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
 - **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
 - **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
-- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 
@@ -259,8 +263,8 @@ Use the lifecycle keys `approved`, `implementing`, `awaitingReview`, `reviewing`
   ```
 
 - **Any other state of the lifecycle** (`implementing`, `accepted`, …) is the loop's own to write and is never set here, asked or not — say so and leave it out. The two refinement states are `refine-issue`'s, by the same rule.
-- **The hold** takes an explicit request and confirmation, even if a template lists it. Give it its own plan line. Resolve `work.tracker` with `issue.tracker` as fallback. `work: false` or `work.labels.hold: false` disables it. GitHub and Linear use the configured name or, when unset, `ai: hold` if their catalog contains it. A failed catalog lookup is a read error. The local tracker uses only a configured name in frontmatter `labels`. Name the hold-only local commit in the plan and follow the local recipe. GitLab ignores the hold.
-  An effective hold defers new work while existing leases finish. Clearing it restores ordinary eligibility. If the hold is off or the target is outside the work tracker's scope, explain why parking or release is unavailable. An explicit edit to an inactive label follows ordinary label confirmation. State its effect on eligibility in the plan.
+- **The hold** requires an explicit request and confirmation, even if a template lists it. Give it its own plan line with its effect. Use `work.tracker`, then `issue.tracker`. `work: false` or `work.labels.hold: false` disables it. GitHub and Linear use the configured name or a catalogued `ai: hold` when unset. A failed catalog lookup is a read error. GitLab ignores the hold. Local requires a configured frontmatter label. For [local holds](trackers/local.md#set-or-clear-a-hold), check **Optional** `implement-issue` with `--optional implement-issue` and use the bound helpers. On failure, report the diagnostic and stop the hold change.
+  A hold defers new work while leases finish. Clearing it restores eligibility. Explain if the hold is off or the target is outside the work tracker's scope. Confirm edits to an inactive label as ordinary label changes.
 
 The same holds for any other label the repo documents as a trigger for a workflow. What `issue.labels.exclude` lists stays excluded even when asked for; this rule is about the labels it does not list.
 
@@ -328,18 +332,20 @@ Drive an installed, model-invocable interview skill. If absent, report the optio
 
 ## Drafting — the full rules
 
-`SKILL.md` step 4 states the order and the decisions; this is what each one rests on. The
-hard rules — never file a blank issue where the repo forbids one, never send a label the
-tracker cannot resolve, body states intent rather than implementation — are guardrails and
-live in `SKILL.md`, not here.
+Follow the drafting order in `SKILL.md` step 4. [Issue templates](#issue-templates) covers selection and when a template is required.
 
-**A thin request is sharpened first** — [Sharpening the request](#sharpening-the-request-grilling) has the signals, the override and the engine.
+- **Title** — translate domain terms when the title language differs from the discussion. Keep proper nouns and literal names. Confirm ambiguous terms before deciding whether to translate them.
+- **Body** — apply `issue.instructions` to wording within the drafting rules. Read code for a cheap, specific need such as a duplicate check or a filename, or when the user asks for an implementation plan. Preview tracker fields in the plan header and send them on the create call.
+- **Labels / state / team** — resolve template labels and assignees against the catalog. Show unresolved names in the plan and write the resolved ones. `issue.labels.exclude` (glob patterns with `*`) filters contextual additions. On Linear, resolve `issue.linear.team` by name or key in the cache and pin `work.labels.repo` on every create when configured as a string.
+- **Priority** — on Linear, seed the native field from `issue.linear.priority` and map it to a number using the tracker recipe. Change it only for requested urgency. On GitHub, choose `priority: …` from the catalog. `work.priorityLabels` orders the GitHub queue. Leave GitHub priority labels out of Linear drafts and previews.
 
-- **Template** (**both trackers**) — the repo's `.github/ISSUE_TEMPLATE/` files state how _this project_ writes issues, so they are read on Linear as well as GitHub. `issue.template` forces one; unset, pick by the templates' own `description` / `about`. `blank_issues_enabled: false` makes one mandatory. All of it: [Issue templates](#issue-templates).
-- **Title** — short, clear, scannable: the essence in a few words (aim ≤ ~60 chars), **not** a full sentence with trailing clauses or parentheticals; that detail belongs in the body. **A template's `title:` is a prefix, and it is already decided** — keep it verbatim and draft after it. Apply the title style (`issue.title.convention`, default **plain**). **When the title language differs from the discussion, translate** domain terms into the title language instead of carrying them through verbatim (title `en`, discussion in German → `Add CV / resume page`, not `Add Lebenslauf page`); keep a term untranslated only when it is a genuine proper noun or the literal on-disk name — and **confirm when that is ambiguous**.
-- **Body** — a chosen template is the body's **skeleton**: fill its sections, never replace them. No template → the [default structure](#default-body-structure), on both trackers. Drafted from the description **plus the session context**, in `issue.language` (else the root `language`), with any `issue.instructions` wording guidance, which never overrides these rules. **What, not how:** outcome, context and open questions, never an implementation plan reverse-engineered from the repo; read code only for a cheap, specific need (a duplicate check, naming a file), unless the user asks for a proposal. **No field state in the body** (`No milestone`, `Labels: none`): fields go on the create call, and the plan lists them.
-- **Labels / state / team** — **a template's `labels:` and `assignees:` are already decided**: take them as the repo's own declaration and only **add** what they don't cover. **Resolve every declared name against the catalog before it reaches the write**, though: a template names labels, it does not create them, and `gh` aborts the whole create on one it cannot resolve. Apply what resolves, list what doesn't in the plan, never create a label to satisfy a template. Everything on top comes **from the cached catalog**, contextually for this issue, not from static defaults. **Skip any label matching `issue.labels.exclude`** (glob patterns, `*` wildcard), the repo's own denylist. It filters the additions, not what a template declares. Linear needs a `team`: resolve `issue.linear.team` (a human name/key) to its id via the cache. On Linear, also **pin the repo-scope label** `work.labels.repo` (when set to a string) on **every** create — a fixed per-repo tag the `implement-issue-queue` skill filters on.
-- **Priority** — **each tracker expresses it its own way, and neither way crosses over.** On **Linear** it is a native field on the create call: seed it from `issue.linear.priority` and map the word to the number Linear actually takes (`trackers/linear.md`); move off that seed only when the request itself asks for a different urgency, never on your own reading of how important the issue looks. On **GitHub** there is no such field — a `priority: …` label is how a repo says it, so it comes from the catalog like any other label. **A `priority:` label group is therefore a GitHub convention** — the ladder `work.priorityLabels` orders the work loop by — and it is **not** reproduced on Linear: don't look for one there, don't create one, and never report its absence among the plan's unresolved items. A tracker's own field is not a missing label.
+## Splitting into verifiable increments
+
+When asked to split a feature or plan, draft the smallest useful end-to-end outcome first. Check that the first available ticket can land alone with the applicable checks passing. Each subsequent ticket needs a distinct result that can be shown working with its stated prerequisites in place. Put the result and an observable check in each ticket's template sections or in the default structure, adding a section if needed. State what to observe and keep build steps out of the body.
+
+Keep a request in one issue if a split would yield no second observable result or no way for each increment to land green. If asked to split such a request, say why the preview has one ticket. Keep named ticket boundaries in any request. If those boundaries defer the first working result until the last ticket lands, flag that in one line in the plan. Use the existing sharpening criteria.
+
+For a wide migration, start with a compatible transition. Group consumers so each group can migrate and be verified independently after the transition, with any additional prerequisite justified by [Relations](#relations). Remove the old contract after all required groups have migrated and a check confirms that no old consumer remains.
 
 ## Relations
 
@@ -350,6 +356,8 @@ live in `SKILL.md`, not here.
 - **An open relation is asked before the plan, in the [sharpening pass](#sharpening-the-request-grilling)**, `grillWith`'s three states unchanged. Skipped, not askable or answered inconclusively → it is not written, and the plan and the report name it as open with its readings. Never guessed.
 - **An existing issue may be either end**, also in a single create, where the request or the session context identifies it and the direction; never search the tracker for candidate ends. The plan shows the edge's effect on it. A relation it already has is removed or replaced, reparenting included, only on an explicit request.
 - **A prerequisite goes into the tracker's own relation**, never into body text alone — the write each tracker recipe names. A relation a tracker cannot take is reported as not applied.
+
+For a split, check for cycles in the graph the tracker will store. Include relevant existing edges and any parent link the tracker treats as blocking. Drop proposed prerequisites where the dependent can land independently and the request or session establishes no must-land-before constraint. Treat conflicting edges as open and leave them out of the writes until resolved.
 
 **The plan and the report show the relation the tracker stores, and its effect on the queue**; where it differs from the asked one they say so (GitLab stores a sub-issue as a `blocks` link, a prerequisite to the queue). Before ids exist both ends are named by plan reference or draft title, and nothing is created early to get an id; the report uses the real ids.
 

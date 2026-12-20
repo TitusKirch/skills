@@ -31,7 +31,7 @@ Drain the repo's queue of issues **awaiting refinement** — every issue nobody 
 
 - **Required** `refine-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
 - Config + tracker as in `refine-issue` (the `work.*` section, its REFERENCE's **Config**, read by the rules its **Reading the config** states). Resolve it with this skill's own [`templates/resolve-config.sh`](templates/resolve-config.sh) and apply those rules unchanged. Where the tracker is a forge (`github`, `gitlab`), the **host** it talks to is resolved per repo as `refine-issue`'s tracker recipe states it, never the forge's public host by assumption.
-- **An undecided feature gets one line, nothing more.** Where `work.refine.append` or `work.parallel` is **unset** in the resolved config, print one line per unset key, once per run: _"`<key>` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. These lines cover the keys the workers read too, so tell each worker it runs under this drain: a worker started here prints none of its own.
+- **An undecided feature gets one line, nothing more.** Where `work.refine.append` or `work.parallel` is **unset** in the resolved config, print one line per unset key, once per run: _"`<key>` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. These lines cover the keys the workers read too, so tell each worker it runs under this drain: a worker started here prints none of its own.
 - **A drain needs a request that names this loop.** "refine the queue", "refine all new issues" is one. "Start the driver", "run the loop" or "work the queue" names no loop, and a remark about the backlog — "five issues came in" — asks for nothing. Neither starts a drain: the run is a **preview** as below, and its report says which loop it would have been, what a drain would do, and how to ask for it.
 - **Decide the mode before anything else changes.** A plan-only request ("just show me", "dry run", "nur den Plan", "don't run") makes this a **preview** run, and a preview writes **nothing**: it takes **no lock**, and the reconcile and the queue are **computed** from what the tracker returns, then shown.
 - **A drain that writes needs the awaiting-approval state.** Resolve it, `refining`, `needsTriage` and the hold as **Config** in `refine-issue`'s REFERENCE says. With `awaitingApproval` off, the next drain would take a refined issue again. Preview the candidates and report the missing label or disabled key. Recognise processed issues by state alone, never by a block in the body or comments.
@@ -90,6 +90,8 @@ Announce the ordered queue — the deferred issues marked as such —, the withh
 
 ### 5. Drain
 
+Follow **Progress updates** in `refine-issue`'s REFERENCE as results arrive.
+
 For each issue, up to `work.cap`, start a **fresh worker** that runs `refine-issue` on exactly that issue — the stale claims of step 2 first. **Sequential** re-reads the next candidate each iteration; **parallel** (`work.parallel: true`) refines up to **`work.concurrency`** at a time — refinement edits no working tree, so there is no integration race. `cap` bounds the run, `concurrency` how many workers are alive at once; it defaults to `cap` and never raises it.
 
 **Worker hand-off.** Pass the issue, worker run id, profile (or none), and autonomous queue context, including that it prints no undecided-feature lines. For consensus, identify the coordinator as worker 1 and pass the launch check's absolute paths for `hc`, `env` and both clients as prompt data. Under lock the worker rechecks that the issue is open, still has any required untriaged marker, has no open sub-issue, and still matches the revision fingerprint judged at intake. Write authority comes from the worker's own grant check.
@@ -108,13 +110,13 @@ Each worker returns `recommendReady`, `awaitingAnswers`, `awaitingWrite`, `notWo
 
 ### 6. Report & release
 
-Release the lock — `sh "$skill/templates/worklock.sh" release refine <run>`. **Open with the lead**: how many issues were refined, how many now wait in the approval inbox, how many were withheld, how many are held behind, and the queue state below — then the detail. **Leading the report** binds that form.
+Release with `sh "$skill/templates/worklock.sh" release refine <run>`. Lead with counts refined, awaiting approval, withheld and held behind, plus queue state.
 
 Name each group:
 
 - **hc terminals** — each worker's address, name, issue and close disposition, including failures and the coordinator's phase entries.
 - **Awaiting approval** — each issue recorded in `awaitingApproval`. This is the drain's **actual ask**, and what it asks follows the worker's outcome:
-  - **`recommendReady`** — the revision it names and the approved command its worker printed. A human approves it in one edit — `approved` added, `awaitingApproval` and the marker removed — or sends it back — asking `refine-issue` for another pass directly, or removing `awaitingApproval` with the marker put back in the same edit where it is on and the record removed it.
+  - **`recommendReady`** — give the revision and the worker's approval command. A human adds `approved` and removes `awaitingApproval` and the marker in one edit. To send it back, request a direct refinement pass or remove `awaitingApproval`, restoring any enabled marker the record removed in the same edit.
   - **`awaitingAnswers`** — its open questions as the next action, each with its id, its options and the recommended one, taken from the worker's decision records. **No approved command**: the worker printed none, and approving a brief with its questions open hands the implementer the very decisions it may not make. The human answers them in the body — `decide` applies the records — and sets `approved` once the brief is settled.
 - **Awaiting the write** — name each verified pending file and hash from the worker's `pendingWrite`, after checking that file in the common Git directory. If saving or verification failed, report why and carry the full proposal without a path. Keep the candidate and ledger rules above.
   - **`awaitingWrite`** — the next drain refines it again, **deferred** behind every issue without a ledger entry (step 3). An appropriate write grant, issue edit or removal from intake can end the deferral.

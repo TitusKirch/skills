@@ -45,7 +45,7 @@ bot_id=$(printf '%s' "$resolved" | jq -r '(.mergeDeps | objects | .gitlab.bot.id
 
 The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
 The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-Each layer allows one file. [The resolver](templates/resolve-config.sh) checks its bundled interface and applies profiles and private layers.
+[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
@@ -68,7 +68,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
 - **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
 - **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
-- **Explicit snapshots** keep their extension or pass `--format json|yaml|yml`. Capture output before passing it to command flags.
+- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
 
@@ -390,11 +390,12 @@ Each item ends in **explained** (the change's stated purpose, its linked issue o
 
 ### A hold outlives the run
 
-A hold has two records, and a later run reads **both before it clears anything** — not when it comes to write its own. Otherwise a description that caused the hold and was edited since, with the head unchanged, lets a fresh run pass stage 1 and run the tests before it ever meets the hold.
+Read the posted result, local record and any supplied handoff before clearing a SHA. An edited
+description can leave the held head unchanged.
 
-- **The posted result** — a comment in [the conversation](#the-conversation), a review body included, whose first line is the result marker for **this SHA**. It is **trusted** only where its author is the run account, or an account the [authority rule](#author-authority) recognises **at this run**; a marker by anyone else is the author's text, read as such, and holds or clears nothing.
-- **The local hold record** — a ref in this clone, written by **every** run that holds a SHA, whether or not it may post. It is what carries a hold the run returned to its caller instead of posting ([posting the result](#posting-the-result)), so an unposted hold is not lost the moment the run ends.
-- **A hold handoff** — the holds an earlier run reported unposted, each a request, a full SHA and what held it, passed in by the caller. It is **read when given, never required**. A handoff can only hold: an entry for this request and SHA holds it, whoever passed it in, and nothing in a handoff clears a hold.
+- **Posted result.** Trust a first-line marker for the SHA in [conversation or review](#the-conversation) only from the run account or an author [authorized now](#author-authority).
+- **Local record.** Write a ref for every held SHA, including [when posting is withheld](#posting-the-result).
+- **Handoff.** Accept any supplied matching request, SHA and reason as a hold. A handoff cannot clear one.
 
 **What a trusted posted result says:**
 
@@ -407,7 +408,8 @@ A hold has two records, and a later run reads **both before it clears anything**
 
 **The earlier format** carries its stage 1 in the body's one `**Stage 1 — read-only review:**` line, `passed` or **held**, and also came as a comment-only review, read the same.
 
-**Held or unreadable in any trusted posted result, a local hold record for this request and SHA, or a hold handoff entry for them holds this run**, whatever its own stage 1 found: stage 2 does not run, and this run's result for the SHA stays `held`, naming what held it then beside anything found now. Only a new head, or a person disposing of the hold, ends it. A read that fails — the conversation, the ref or a handoff that was given — clears nothing.
+Any trusted held or unreadable result, local record or handoff for this request and SHA stops
+stage 2. Report `held` with the earlier cause and current findings. Failed reads clear nothing.
 
 ```bash
 # $conv from the conversation read, $sha the record's head. One row per prior result for the SHA;
@@ -433,9 +435,8 @@ note=$(printf 'pr=%s\nsha=%s\nheld=%s\n' "$n" "$sha" "<kinds and files, paraphra
   git update-ref "$held_ref" "$note"
 ```
 
-**The record is a ref, not a file**: written through Git's own commands, never pruned by garbage collection, never pushed by a default refspec, and never touched by the snapshot's cleanup, which deletes only `refs/tituskirch-skills/review-external-pr/$n`. **A person disposes of it** — the report names `git update-ref -d '<ref>'` — and a new head needs no disposal: the record names the old SHA.
-
-**The boundary, stated plainly.** The local record is **this clone's**. A run in another clone sees only what was posted, plus a handoff where its caller passes one in. That is why unattended use requires [one clone](#the-operators-sandbox): the skill does not detect a second clone and does not require a handoff.
+Keep this ref through snapshot cleanup and outside default pushes. It survives Git garbage
+collection. Report `git update-ref -d '<ref>'` for a person disposing of the hold.
 
 ## The test policy
 

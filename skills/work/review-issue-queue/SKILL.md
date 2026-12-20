@@ -30,7 +30,7 @@ Drain the repo's queue of issues **awaiting review** — every issue in `awaitin
 - **Required** `review-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
 - **Required** `implement-issue` for reconcile, feedback and artifact binding. The same check validates both.
 - Config + tracker as in `review-issue` (the `work.*` section, where the round limits `work.review.maxRounds` and `work.review.hardCap` govern escalation; its REFERENCE's **Config**, read by the rules its **Reading the config** states). Resolve it with this skill's own [`templates/resolve-config.sh`](templates/resolve-config.sh) and apply those rules unchanged. Where the tracker is a forge (`github`, `gitlab`), the **host** it talks to is resolved per repo rather than assumed — **The forge and its host** in `review-issue`'s REFERENCE.
-- **An undecided feature gets one line, nothing more.** Where `work.parallel` is **unset** in the resolved config, print once per run: _"`work.parallel` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. These lines cover the keys the workers read too, so tell each worker it runs under this drain: a worker started here prints none of its own.
+- **An undecided feature gets one line, nothing more.** Where `work.parallel` is **unset** in the resolved config, print once per run: _"`work.parallel` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. These lines cover the keys the workers read too, so tell each worker it runs under this drain: a worker started here prints none of its own.
 - **A drain needs a request that names this loop.** "review the queue", "review what was pushed" is one. "Start the driver", "run the loop" or "work the queue" names no loop, and a remark about the queue's state — "three issues are waiting" — asks for nothing. Neither starts a drain: the run is a **preview** as below, and its report says which loop it would have been, what a drain would do, and how to ask for it.
 - **Decide the mode before anything else changes.** A plan-only request ("just show me", "dry run", "nur den Plan", "don't run") makes this a **preview** run, and a preview writes **nothing**: it takes **no lock**, and the reconcile and the queue are **computed** from what the tracker returns, then shown. Every transition the reconcile would make is listed as planned, never applied. Only a run that is not a preview takes the locks below, and it **re-reads** the state it acts on, because the preview's reading may be stale by then.
 - **Check the launch before the lock.** Read the root `launcher` and `agents.review-issue` and check, by **Launching a worker** in `implement-issue`'s REFERENCE, that this drain can start the worker they name. A failure stops the run here, naming the key and what is missing, with nothing leased, reconciled or locked; nothing is substituted, the built-in spawn for a missing launcher included.
@@ -67,6 +67,8 @@ Issues in `awaitingReview` were pushed by the implement loop **for exactly this*
 
 ### 5. Drain
 
+Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
+
 For each issue, up to `work.cap`, start a **fresh worker** that runs `review-issue` on exactly that issue — through the configured `launcher`, running the worker `agents.review-issue` names, in the checkout this drain assigns it — the late CI results sweep (c) handed on first, each worker told it is one. **Sequential** re-fetches the next `awaitingReview` issue each iteration; **parallel** reviews up to **`work.concurrency`** at a time (review is read-only, so no integration race). `cap` bounds the **run**, `work.concurrency` how many reviewers are alive **at once** — it defaults to `cap`, never raises it, and is inert when `parallel` is `false`. **Cap and concurrency** in `implement-issue`'s REFERENCE.
 
 **Per-issue lock, always.** Every worker takes its issue's review lock before anything else, lease or not. A worker that finds it held — a direct review got there first — returns without a verdict, and the drain takes the next issue.
@@ -85,9 +87,9 @@ Each worker returns a verdict — `accepted`, `changes-requested`, `escalated`, 
 
 ### 6. Report & release
 
-Release the lock. **Open with the lead** — how many issues were reviewed, the count per verdict, how many now want a human, and the queue state below — then the per-issue detail underneath it. **Leading the report** binds that form.
+Release the lock. Lead with totals reviewed, per verdict, needing a human, and queue state. Then give per-issue detail.
 
-Summarise each issue and its verdict, what the reconcile closed out, and each lock and lease freed for a reviewer seen to end with the exit observed. Name specifically:
+Give each verdict, reconciliation and each freed lock or lease with the observed exit. Include:
 
 - **`changes-requested`** — back in the implement queue; the next implement-drain re-works them.
 - **`escalated`** — the drain's **actual ask**: each wants a human verdict (via a direct `review-issue <n>` run) to reach `accepted` or go back for changes.

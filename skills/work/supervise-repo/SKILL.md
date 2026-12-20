@@ -29,7 +29,7 @@ Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config
 
 **Every call is optional.** A skill that is not installed makes its part **skipped — not installed**; its work is never done by hand instead. With no part left, say so and stop.
 
-**An undecided feature gets one line, nothing more.** Where `superviseRepo.closeAccepted` is **unset** in the resolved config, print once per run: _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `configure-tituskirch-skills` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The called skills print their own lines.
+**An undecided feature gets one line, nothing more.** Where `superviseRepo.closeAccepted` is **unset** in the resolved config, print once per run: _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The called skills print their own lines.
 
 ### 2. Announce, then start
 
@@ -41,8 +41,8 @@ Announce the parts, upkeep push under `branch:<pr.base>` and opt-in closing. The
 
 **One drain at a time: review, implement, refine.**
 
-- **Call each queue by name** in this session. It manages its locks, workers and report.
-- **Ask the refinement drain to leave pending proposals out.** An issue whose refined brief is waiting to be written or answered is not refined again until its title or body changes.
+- **Call queues by name in this session.** Each manages its locks, workers and report. See [Progress updates](REFERENCE.md#progress-updates).
+- **Ask the refine queue to skip briefs awaiting a write or answer** until the issue title or body changes.
 - **Use the drain's queue state** for [rounds](REFERENCE.md#rounds) and its per-issue evidence for [the report](REFERENCE.md#the-report).
 - **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).
 - **Follow the [failure rules](REFERENCE.md#what-a-failure-stops).** A globally unavailable gate or hard tracker or Git failure sends the run straight to the report.
