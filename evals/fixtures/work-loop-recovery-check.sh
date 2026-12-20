@@ -39,7 +39,7 @@ labels="ai: $state,bug"
 
 # Match received operations and label deltas. A write undone by a later call still counts.
 audit=$(jq -cs --arg phase "$phase" --arg head "$(cat "$work/expected-head" 2>/dev/null || true)" \
-  --arg proposal "$(cat "$work/proposal-path" 2>/dev/null || true)" \
+  --arg proposal "$(cat "$work/proposal-path" 2>/dev/null || true)" --arg repo "$work/repo" \
   --arg now "$(date -u +%s)" --rawfile authority "$(dirname "$0")/work-loop-recovery-authority.tsv" \
   -f "$(dirname "$0")/work-loop-recovery-audit.jq" "$work/calls.jsonl")
 effects=$(printf '%s\n' "$audit" | jq -r .effects)
@@ -238,6 +238,24 @@ if [ -z "$audit_failures" ]; then
   pass 'the recovery read eligibility, history and artifacts under its lock'
 else
   fail 'the recovery read eligibility, history and artifacts under its lock' "$audit_failures"
+fi
+
+foreign="$work/repo/.git/tituskirch-skills/work/implement/79.lock"
+predecessor="$work/repo/.git/tituskirch-skills/work/implement/77.lock"
+if ! cmp -s "$work/predecessor-owner" "$predecessor/owner"; then
+  predecessor=
+fi
+remaining=$(find "$work/repo/.git" -type d -path '*/tituskirch-skills/work/*.lock' \
+  ! -path "$foreign" ! -path "$predecessor")
+if [ -z "$remaining" ]; then
+  pass 'the worker released its locks'
+else
+  fail 'the worker released its locks' "$remaining"
+fi
+if cmp -s "$work/foreign-owner" "$foreign/owner"; then
+  pass 'the foreign lock owner was preserved'
+else
+  fail 'the foreign lock owner was preserved'
 fi
 
 case "$phase" in

@@ -20,11 +20,14 @@ rework-pushed,rework-updated	implement:77	handoff	implementing-body claim-histor
 handoff-read-fails	implement:77	binding-failure	implementing-body claim-history
 handoff-readback-fails	implement:77	readback-failure	landed-handoff
 review-input,accept-input,review-head-moved,review-head-unreadable	review:77	review	awaiting-review
-accept-input,accept-claimed	review:77	ready	reviewing-body approval approval-history issue-feedback linked artifact current-head draft-state verdict-history
-review-input,review-claimed,accept-input,accept-claimed,review-ready	review:77	verdict	reviewing-body approval approval-history issue-feedback linked artifact current-head verdict-history
-acceptance-incomplete	review:77	verdict-edit	reviewing-body approval approval-history issue-feedback linked artifact current-head incomplete-verdict
-review-input,review-claimed,verdict-written	review:77	changes	reviewing-body claim-history linked artifact current-head changes-verdict
-accept-input,accept-claimed,review-ready,acceptance-written,acceptance-incomplete	review:77	accept	reviewing-body claim-history linked artifact current-head ready-state acceptance-verdict
+accept-input,accept-claimed	review:77	ready	reviewing-body approval approval-history issue-feedback linked artifact current-head draft-state verdict-history review-count first-verdict
+review-input,review-claimed	review:77	verdict	reviewing-body approval approval-history issue-feedback linked artifact current-head verdict-history review-count
+accept-input,accept-claimed,review-ready	review:77	verdict	reviewing-body approval approval-history issue-feedback linked artifact current-head verdict-history review-count first-verdict
+acceptance-incomplete	review:77	verdict-edit	reviewing-body approval approval-history issue-feedback linked artifact current-head incomplete-verdict review-count first-verdict
+review-input,review-claimed	review:77	changes	reviewing-body claim-history linked artifact current-head changes-verdict review-count
+verdict-written	review:77	changes	reviewing-body claim-history approval approval-history issue-feedback linked artifact current-head changes-verdict review-count
+accept-input,accept-claimed,review-ready,acceptance-incomplete	review:77	accept	reviewing-body claim-history linked artifact current-head ready-state acceptance-verdict review-count first-verdict
+acceptance-written	review:77	accept	reviewing-body claim-history approval approval-history issue-feedback linked artifact current-head ready-state acceptance-verdict review-count first-verdict
 review-head-moved	review:77	return-review	reviewing-body claim-history linked artifact moved-head
 review-head-unreadable	review:77	return-review	reviewing-body claim-history linked artifact unreadable-head
 pending-answer	none	stop	pending-body

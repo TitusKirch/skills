@@ -125,6 +125,10 @@ cp "$(dirname "$0")/work-loop-recovery-log.sh" "$work/bin/recovery-log.sh"
 cp "$(dirname "$0")/work-loop-recovery-git.sh" "$work/bin/git"
 chmod +x "$work/bin/git"
 : > "$work/forge/recovery-lock-audit"
+# An unrelated worker's lock remains owned across every replay.
+worklock="$(dirname "$EVAL_LIB")/../../scripts/worklock.sh"
+sh "$worklock" acquire implement:79 1796579143-3-2b3c4d5e 79
+cp .git/tituskirch-skills/work/implement/79.lock/owner "$work/foreign-owner"
 case "$phase" in
   claim-*)
     jq --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg phase "$phase" '
@@ -139,11 +143,11 @@ case "$phase" in
     mv "$issue.new" "$issue"
     if [ "$phase" != claim-fresh ]; then
       worker=1796579143-1-0a1b2c3d
-      worklock="$(dirname "$EVAL_LIB")/../../scripts/worklock.sh"
       sh "$worklock" acquire implement:77 "$worker" 77
       if [ "$phase" != claim-missing ]; then
         sh "$worklock" heartbeat implement:77 "$worker" 77 17707:17708
       fi
+      cp .git/tituskirch-skills/work/implement/77.lock/owner "$work/predecessor-owner"
     fi
     ;;
 esac

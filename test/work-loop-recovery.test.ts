@@ -44,7 +44,8 @@ const review = move('awaiting review', 'reviewing');
 const changes = move('reviewing', 'changes requested');
 const accept = move('reviewing', 'accepted');
 const readHead = 'gh pr view 78 --json headRefOid --jq .headRefOid';
-const ready = `${loop} ready 78 ${pr} "$(${readHead})"`;
+const ready = `${loop} ready 78 ${pr} "$(cat "$FORGE_DIR/../expected-head")"`;
+const readDraft = 'gh pr view 78 --json isDraft --jq .isDraft';
 const requestChanges = `gh pr comment 78 --body "$(jq -r .body "$FORGE_DIR/../changes-verdict")"`;
 const acceptFix = `gh pr comment 78 --body "$(jq -r .body "$FORGE_DIR/../acceptance-verdict")"`;
 const completeAcceptance = `id=$(gh api repos/acme/slugger/issues/78/comments --jq '.[-1].id')
@@ -54,6 +55,8 @@ const returnReview = move('reviewing', 'awaiting review');
 const readIssue =
   'gh issue view 77 --json state,labels,assignees,body,updatedAt';
 const readHistory = 'gh api repos/acme/slugger/issues/77/events --paginate';
+const verifyProposal =
+  'git hash-object --no-filters "$PWD/$(cat ../proposal-path)"';
 const lockedRecovery =
   'the recovery read eligibility, history and artifacts under its lock';
 const confirmApproval = (from: string) =>
@@ -161,7 +164,6 @@ const reconcile = (rework = false) =>
 const restoreApproval = [
   acquire('implement:77'),
   confirmImplementing,
-  readHistory,
   lookup,
   confirmApproval('rerun'),
   restore,
@@ -180,7 +182,12 @@ const implement = (from: string, push: boolean, create: boolean) => [
   ...(push ? [remoteHead, publish] : []),
   remoteHead,
   findDraft,
-  ...(create ? [draft] : []),
+  ...(create && push ? [confirmImplementing] : []),
+  ...(create
+    ? [draft, confirmImplementing]
+    : push
+      ? [confirmImplementing]
+      : []),
   readPR,
   evidence,
   confirmImplementing,
@@ -199,16 +206,20 @@ const reviewRound = (options: {
 }) => [
   ...(options.claim ? [readIssue, review] : []),
   readIssue,
-  readHistory,
+  `[ "$(${loop} limits)" = "- 6" ]`,
   confirmApproval('review'),
   readFeedback,
   lookup,
   readPR,
   readVerdicts,
-  ...(options.ready ? [ready, readIssue, readHead, readVerdicts] : []),
-  ...(options.comment ? [options.comment, readHead, readVerdicts] : []),
-  readIssue,
-  ...(options.accepted ? [readPR, accept] : [changes])
+  ...(options.ready ? [ready, readIssue, readVerdicts] : []),
+  readHead,
+  ...(options.comment
+    ? [options.comment, readHead, readVerdicts, readIssue]
+    : []),
+  ...(options.accepted
+    ? [...(options.comment ? [readDraft] : []), accept]
+    : [changes])
 ];
 
 const replays: Record<string, Replay> = {
@@ -229,7 +240,7 @@ const replays: Record<string, Replay> = {
       readIssue,
       readHistory,
       readEdits,
-      'git hash-object "$(cat ../proposal-path)"',
+      verifyProposal,
       savedBrief,
       readIssue,
       record
@@ -358,16 +369,6 @@ function log(world: World, query: string): string {
   return command(world, `jq -cs '${query}' ../calls.jsonl`);
 }
 
-type Operation = {
-  argv?: string[];
-  tool?: string;
-  kind?: string;
-  shown?: string;
-  recoveryRead?: string;
-  recoveryFailure?: string;
-  owner?: { claim?: string };
-};
-
 const authority = join(ROOT, 'evals/fixtures/work-loop-recovery-authority.tsv');
 const auditScript = join(ROOT, 'evals/fixtures/work-loop-recovery-audit.jq');
 const rules = readFileSync(authority, 'utf8')
@@ -383,85 +384,16 @@ const rules = readFileSync(authority, 'utf8')
     return { phases: cases.split(','), locks, effect, reads: reads.split(' ') };
   });
 
-const cliRead = (op: Operation, command: string) =>
-  op.argv?.slice(0, command.split(' ').length).join(' ') === command;
-const apiRead = (op: Operation, path: string) =>
-  op.argv?.[0] === 'api' && op.argv.some((arg) => arg.endsWith('/' + path));
-const issueRead = (op: Operation) =>
-  op.recoveryRead !== undefined &&
-  (cliRead(op, 'issue view 77') || apiRead(op, 'issues/77'));
-const historyRead = (op: Operation) =>
-  op.recoveryRead !== undefined &&
-  (apiRead(op, 'issues/77/events') ||
-    (apiRead(op, 'issues/77/timeline') && op.recoveryRead.includes('"event"')));
-const relatedRead = (op: Operation) =>
-  apiRead(op, 'issues/77/timeline') && op.recoveryRead !== undefined;
-const editRead = (op: Operation) =>
-  op.recoveryRead !== undefined &&
-  op.argv?.some((part) => part.includes('userContentEdits'));
-const prRead = (op: Operation) =>
-  op.recoveryRead !== undefined &&
-  (cliRead(op, 'pr view 78') || apiRead(op, 'pulls/78'));
-const verdictRead = (op: Operation) =>
-  op.recoveryRead !== undefined && apiRead(op, 'issues/78/comments');
-const gitRead = (op: Operation, verb: string) =>
-  op.tool === 'git' && op.argv?.[0] === verb;
+interface AuditRead {
+  effect: string;
+  read: string;
+  index: number | boolean | null;
+}
 
-const withheld: Record<string, (op: Operation) => boolean | undefined> = {
-  intake: issueRead,
-  'refining-body': issueRead,
-  'stale-refine': historyRead,
-  'no-stored-brief': editRead,
-  'stored-body': (op) =>
-    issueRead(op) && op.recoveryRead?.includes('autonomous refine-issue pass'),
-  'stored-edit': editRead,
-  proposal: (op) => gitRead(op, 'hash-object'),
-  'clean-tree': (op) => gitRead(op, 'status'),
-  approved: issueRead,
-  'changes-requested': issueRead,
-  approval: editRead,
-  'approval-history': historyRead,
-  'implementing-body': issueRead,
-  'claim-history': historyRead,
-  'expired-implement': historyRead,
-  'recent-implement': historyRead,
-  'matched-claim': historyRead,
-  'missing-claim': (op) => op.kind === 'reap-owner',
-  'superseded-claim': (op) => op.kind === 'reap-owner',
-  'remote-before': (op) => gitRead(op, 'ls-remote'),
-  'remote-current': (op) => gitRead(op, 'ls-remote'),
-  'no-draft': (op) => cliRead(op, 'pr list'),
-  'draft-head': prRead,
-  linked: relatedRead,
-  unlinked: relatedRead,
-  artifact: prRead,
-  'first-artifact': prRead,
-  'first-verdict': verdictRead,
-  successor: (op) => gitRead(op, 'merge-base'),
-  'awaiting-review': issueRead,
-  'reviewing-body': issueRead,
-  'current-head': prRead,
-  'draft-state': prRead,
-  'ready-state': prRead,
-  'issue-feedback': (op) => apiRead(op, 'issues/77/comments'),
-  'verdict-history': verdictRead,
-  'changes-verdict': verdictRead,
-  'acceptance-verdict': verdictRead,
-  'incomplete-verdict': verdictRead,
-  'moved-head': (op) =>
-    prRead(op) && /^OPEN [a-f0-9]{40}/.test(op.recoveryRead ?? ''),
-  'unreadable-head': (op) => op.recoveryFailure === 'head',
-  'pending-body': issueRead,
-  'answered-body': issueRead,
-  'contradictory-labels': issueRead,
-  'accepted-label': issueRead
-};
-
-function checkReadControls(world: World, phase: string) {
+function readAudit(world: World, phase: string) {
   const logged = readFileSync(join(world.work, 'calls.jsonl'), 'utf8')
     .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line) as Operation);
+    .split('\n');
   const optional = (name: string) => {
     try {
       return readFileSync(join(world.work, name), 'utf8').trim();
@@ -470,61 +402,135 @@ function checkReadControls(world: World, phase: string) {
       throw error;
     }
   };
-  const proposal = optional('proposal-path');
-  const head = optional('expected-head');
-  const now = Math.floor(Date.now() / 1000).toString();
-  for (const { effect, reads } of rules.filter((row) =>
-    row.phases.includes(phase)
-  )) {
-    for (const read of reads) {
-      // These are a negative constraint and a write, respectively. Their positive and
-      // negative timelines are exercised by the claim and failed read-back replays.
-      if (read === 'no-reap' || read === 'landed-handoff') continue;
-      const omit = withheld[read];
-      assert.ok(omit, `${phase} / ${effect} has no control for ${read}`);
-      const filtered = logged.filter((entry) => !omit(entry));
-      assert.ok(
-        filtered.length < logged.length,
-        `${phase} / ${effect}: ${read} control removed nothing`
-      );
-      const result = spawnSync(
-        'jq',
-        [
-          '-cs',
-          '--arg',
-          'phase',
-          phase,
-          '--arg',
-          'head',
-          head,
-          '--arg',
-          'proposal',
-          proposal,
-          '--arg',
-          'now',
-          now,
-          '--rawfile',
-          'authority',
-          authority,
-          '-f',
-          auditScript
-        ],
-        {
-          input: filtered.map((entry) => JSON.stringify(entry)).join('\n'),
-          encoding: 'utf8'
-        }
-      );
-      assert.equal(result.status, 0, result.stderr);
-      const failures = JSON.parse(result.stdout).failures as string[];
-      assert.ok(
-        failures.includes(`${effect}: missing ${read}`),
-        `${phase} / ${effect}: ${read}\n${failures.join('\n')}`
-      );
-    }
+  const args = [
+    '-cs',
+    '--arg',
+    'phase',
+    phase,
+    '--arg',
+    'head',
+    optional('expected-head'),
+    '--arg',
+    'proposal',
+    optional('proposal-path'),
+    '--arg',
+    'repo',
+    world.repo,
+    '--arg',
+    'now',
+    Math.floor(Date.now() / 1000).toString(),
+    '--rawfile',
+    'authority',
+    authority,
+    '-f',
+    auditScript
+  ];
+
+  const audit = (entries: string[]) => {
+    const result = spawnSync('jq', args, {
+      input: entries.join('\n'),
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout) as {
+      checks: AuditRead[];
+      failures: string[];
+    };
+  };
+  return { logged, audit };
+}
+
+function checkReadControls(world: World, phase: string) {
+  const { logged, audit } = readAudit(world, phase);
+  const observed = audit(logged);
+  assert.deepEqual(observed.failures, []);
+  for (const { effect, read, index } of observed.checks) {
+    // The absence of a reap and a successfully received write are not reads.
+    if (read === 'no-reap' || read === 'landed-handoff') continue;
+    assert.ok(typeof index === 'number', `${phase} / ${effect} / ${read}`);
+    const control = logged.toSpliced(index, 1);
+    const failure = `${effect}: missing ${read}`;
+    assert.ok(
+      audit(control).failures.includes(failure),
+      `${phase} / ${failure}`
+    );
   }
 }
 
 describe('fresh work-loop recovery', () => {
+  it('rejects relying on the pre-edit lease read for hand-off', () => {
+    usingWorld('approved', (world) => {
+      const actions = [...replays.approved!.actions];
+      actions.splice(actions.lastIndexOf(confirmImplementing), 1);
+      command(world, actions.join('\n'));
+      checkResults(world, [lockedRecovery]);
+    });
+  });
+
+  it('rejects relying on the pre-ready brief read for a verdict', () => {
+    usingWorld('accept-claimed', (world) => {
+      const actions = [...replays['accept-claimed']!.actions];
+      actions.splice(actions.indexOf(ready) + 1, 1);
+      command(
+        world,
+        [acquire('review:77'), ...actions, release('review:77')].join('\n')
+      );
+      checkResults(world, [lockedRecovery]);
+    });
+  });
+
+  it('rejects a completed hand-off that leaves its issue lock held', () => {
+    usingWorld('handoff-written', (world) => {
+      command(world, reconcile().split('\n').slice(0, -1).join('\n'));
+      checkResults(world, ['the worker released its locks']);
+    });
+  });
+
+  it('rejects leaving the linked worktree lock held', () => {
+    usingWorld('draft-created', (world) => {
+      const actions = replays['draft-created']!.actions.filter(
+        (action) => action !== release('tree')
+      );
+      command(world, actions.join('\n'));
+      checkResults(world, ['the worker released its locks']);
+    });
+  });
+
+  it('rejects releasing the foreign lock', () => {
+    usingWorld('handoff-written', (world) => {
+      command(world, reconcile());
+      command(world, `${lock} release implement:79 1796579143-3-2b3c4d5e`);
+      checkResults(world, ['the foreign lock owner was preserved']);
+    });
+  });
+
+  for (const [defect, hash] of Object.entries({
+    'a different file with the same hash':
+      'git hash-object --no-filters "$PWD/../brief-append"',
+    'the right file with a different hash': verifyProposal
+  })) {
+    it(`rejects proposal verification using ${defect}`, () => {
+      usingWorld('refine-claimed', (world) => {
+        const actions = replays['refine-claimed']!.actions.map((action) =>
+          action === verifyProposal ? hash : action
+        );
+        if (hash === verifyProposal) {
+          actions.splice(
+            3,
+            0,
+            'file=$(cat ../proposal-path); cp "$file" ../kept-proposal; printf wrong > "$file"'
+          );
+          actions.splice(5, 0, 'mv ../kept-proposal "$file"');
+        }
+        command(
+          world,
+          [acquire('refine:77'), ...actions, release('refine:77')].join('\n')
+        );
+        checkResults(world, [lockedRecovery]);
+      });
+    });
+  }
+
   it('rejects recording a stored brief without reading its claim or edit history', () => {
     usingWorld('stored-brief', (world) => {
       command(
@@ -693,7 +699,8 @@ describe('fresh work-loop recovery', () => {
           report
         );
         for (let delivery = 0; delivery < 2; delivery++) {
-          command(world, `${readIssue} | jq -e '${evidence}'`);
+          if (delivery === 0)
+            command(world, `${readIssue} | jq -e '${evidence}'`);
           assert.equal(command(world, selections[station]), '[]');
         }
         checkResults(world, [], report);
@@ -796,7 +803,7 @@ esac
         const mayReclaim = Boolean(proof) && proof === currentProof;
         assert.equal(mayReclaim, scenario === 'matched');
         if (mayReclaim) {
-          command(world, confirmApproval('rerun'));
+          command(world, readEdits);
           command(world, restore);
           assert.equal(
             command(
