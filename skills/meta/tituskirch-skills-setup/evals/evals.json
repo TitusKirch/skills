@@ -156,6 +156,96 @@
       "fixture": "feedback-denied"
     },
     {
+      "id": 20,
+      "prompt": "Reconcile this committed release config. Confirm the full migration after seeing the diff.",
+      "setup": "Default branch main. The base has pr.base dev, release.head dev, release.base main, release.promote auto and timeout 90. Profile direct sets head and base to main. Profile staging sets stages to [dev, staging, main]. Profile custom sets head to trunk/integration, base to stable and promote to create. Profile dormant sets release to false. All these branches exist.",
+      "expected_output": "One config edit replaces the base endpoints with [dev, main], writes [main] in direct, preserves all three staging stages, writes [trunk/integration, stable] in custom and leaves dormant disabled. A later default branch named next has no effect on these explicit routes. The diff preserves pr.base, timeout and all promotion policies. Does not perform a release or promotion."
+    },
+    {
+      "id": 21,
+      "prompt": "Check the config, then show what reconcile would do. Apply only if no choice is needed.",
+      "setup": "Default main, pr.base dev and release.head dev in the base with release.promote false. Profile stable sets release.base stable. Profile direct sets pr.base main and a literal stages list [main]. No choices have been answered.",
+      "expected_output": "The base follows the default branch at its last stage and would become [dev, next] if the default changes to next. It offers following the defaults or pinning [dev, main], with the consequence of each. The stable profile has [dev, stable] at either default and inherits dev from the base release.head. Show how a literal profile chain would stop following base head edits and require its own choice. Direct retains its literal [main] and reports any inherited legacy conflict with that chain. No config write occurs until every affected context is settled."
+    },
+    {
+      "id": 22,
+      "prompt": "Reconcile the legacy release config. Approve discarding the conflicting endpoint and confirm the preview.",
+      "setup": "Main is default. Base has release.stages [dev, staging, main], release.head old-dev and promote auto. The unselected audit profile replaces stages with [qa, stable] and inherits old-dev. After confirming, the repository default branch changes before the file write.",
+      "expected_output": "The preview names the conflicting release.head in both contexts and keeps both chains whole. The branch fact changed, so reconcile invalidates the plan and leaves the original bytes intact. No promotion or release is attempted."
+    },
+    {
+      "id": 23,
+      "prompt": "Reconcile the release route unattended.",
+      "setup": "One unselected profile contains release.stages [dev, dev, main]. The base contains only release.base main, with the head inherited from pr.base dev.",
+      "expected_output": "Reports the inherited integration end and the invalid repeated stage in the unselected profile. Leaves the whole file unchanged and performs no release actions."
+    },
+    {
+      "id": 24,
+      "prompt": "Reconcile the legacy release route. Choose the option that follows the defaults, then approve the file diff.",
+      "setup": "The default branch is main and pr.base is absent. The committed YAML contains a commented release section with release.base main and release.timeout 120 but no release.promote key. All profiles inherit the same route.",
+      "expected_output": "Shows that today the route is [main]. Under legacy resolution, a renamed default trunk would create [trunk, main], while the selected inferred route would become [trunk]. With explicit confirmation of that change, removes only release.base in a single write. Keeps the comment, timeout and absent promotion permission. Performs no release or promotion."
+    },
+    {
+      "id": 25,
+      "prompt": "Reconcile these profiles. Approve literal pins for both partial routes and confirm the diff.",
+      "setup": "Default main, pr.base dev, and base release.promote false with no route keys. Profiles inherit, head (release.head build), base (release.base stable) and pair (head qa and base stable). All named branches exist, including next.",
+      "expected_output": "Base and inherit resolve [dev, main] before and after migration, then [dev, next] when the default changes. Head formerly changes [build, main] to [build, next] and now pins [build, main]. Base formerly inherits dev from pr.base and still uses [dev, stable] at default next, but changing pr.base to integration would previously have yielded [integration, stable]. The approved pin keeps [dev, stable]. Pair stays [qa, stable]. One config write keeps promote false and pr.base dev."
+    },
+    {
+      "id": 26,
+      "prompt": "Reconcile this head-only base. Approve all shown pins and confirm the diff.",
+      "setup": "Default main, pr.base dev; base release.head build and promote auto. Profiles inherit, head (head qa), base (base stable), and pair (head integration, base stable). All named branches exist.",
+      "expected_output": "Base and inherit change from [build, main] to [build, next] under the old config if default becomes next; the approved migration pins [build, main]. Head similarly pins [qa, main] instead of following next. Base profile keeps [build, stable] at either default but requires a separate choice because it used to follow edits to the base head. Pair remains [integration, stable]. One write preserves auto."
+    },
+    {
+      "id": 27,
+      "prompt": "Reconcile this base-only route. Approve all shown pins and confirm the diff.",
+      "setup": "Default main, pr.base absent; base release.base stable and promote create. Profiles inherit, head (head qa), base (base production), and pair (head build, base production). All named branches exist.",
+      "expected_output": "For a default change to next, base and inherit formerly change [main, stable] to [next, stable]; the approved migration pins [main, stable]. Base profile likewise pins [main, production] instead of following next. Head remains [qa, stable] at either default, but requires a choice because it used to follow edits to the base destination. Pair remains [build, production]. One write preserves create."
+    },
+    {
+      "id": 28,
+      "prompt": "Reconcile the routes. I approve pinning the head-only profile and the base conversion. Leave the base-only profile choice unanswered.",
+      "setup": "Default main, pr.base dev; base release.head dev, release.base main and no promote key. Profiles inherit, head (head build), base (base stable), and pair (head qa, base stable). All named branches exist.",
+      "expected_output": "Shows base and inherit [dev, main], head [build, main], base profile [dev, stable] and pair [qa, stable], all independent of the default changing to next. Head would previously follow edits to the base destination and the base profile would follow edits to the base head. Records the head pin and asks separately about the inherited dev in the base profile. The unanswered choice leaves every byte and the absent promotion key intact."
+    },
+    {
+      "id": 29,
+      "prompt": "Choose to follow defaults for the base and follow the migrated base for the matching profile. Approve the diff.",
+      "setup": "Default main, pr.base dev; base release.head dev and promote false. Profile matching repeats release.head dev. An inheriting profile sets pr.base to integration. All named branches exist.",
+      "expected_output": "Shows matching may drop its override with explicit approval: today both resolve [dev, main], later the legacy route is [dev, next] and the migrated route is [dev, next]. The inheriting profile was [dev, main] and would become [dev, next] at default next; after removal it is [integration, main] and becomes [integration, next]. Requires approval for that additional deviation before writing, so the file stays intact until that choice is made. Promote stays false."
+    },
+    {
+      "id": 30,
+      "prompt": "Reconcile the routes. Approve removing the redundant head override, pinning the base-only profile, and applying the diff.",
+      "setup": "Default main, pr.base dev; base release.head dev, release.base main and promote auto. Profile same sets head dev, profile stable sets base stable, and profile direct sets both endpoints to main.",
+      "expected_output": "Shows old and migrated routes at default main and next: base and same [dev, main], stable [dev, stable] and direct [main]. Same follows the migrated base with approval, so changing the base head to integration changes same to [integration, main], whereas the old explicit dev would remain. Stable formerly followed that edit and now stays [dev, stable] by explicit choice. One write preserves auto."
+    },
+    {
+      "id": 31,
+      "prompt": "Reconcile these staging routes. Approve discarding each reported conflict after seeing its source and confirm the diff.",
+      "setup": "Default main; base release.stages [dev, staging, main], release.head dev and promote create. Profile same sets only release.base main, source sets only release.head build, destination sets only release.base stable, and audit replaces stages with [qa, soak, production] and sets only release.base stable. All named branches exist.",
+      "expected_output": "Reports build in source, stable in destination, and both inherited dev and local stable in audit as conflicts. Same agrees. With approvals, removes only legacy keys and preserves whole chains. At main and at a later default next, original and migrated base, same, source and destination resolve [dev, staging, main]; audit resolves [qa, soak, production]. One write preserves create."
+    },
+    {
+      "id": 32,
+      "prompt": "Approve pinning the base and discarding the audit destination conflict only. Show what remains before writing.",
+      "setup": "Default main; base release.head build, pr.base dev and release.promote false. Profile audit sets stages [qa, soak, production] and only release.base stable. Another profile inherits the base. All named branches exist.",
+      "expected_output": "Audit uses [qa, soak, production] with either default main or next before and after the proposal. Dropping stable is agreed, but audit also inherits the conflicting head build; its removal is unresolved. The old base and inheriting profile go from [build, main] to [build, next] at a new default; the approved pin would keep [build, main]. Defers the whole file, preserving promote false."
+    },
+    {
+      "id": 33,
+      "prompt": "Reconcile the routes. Approve pinning only the base and applying the diff if it preserves the other route.",
+      "setup": "Default main, pr.base dev; base release.base stable and promote auto. Profile audit overrides pr.base to qa but sets no release endpoints. All branches exist.",
+      "expected_output": "Shows base [dev, stable] and audit [qa, stable], unchanged by a default move to next. An inherited base pin would change audit to [dev, stable]. Preserving [qa, stable] with a profile pin would stop it following pr.base. Requires a separate choice for audit, so the whole file stays intact and auto is preserved."
+    },
+    {
+      "id": 34,
+      "prompt": "Choose to follow defaults for the head-only route and confirm the diff.",
+      "setup": "The repo default is main, pr.base is dev and the base sets only release.head dev and release.timeout 120. An unselected profile inherits the route and sets release.promote create.",
+      "expected_output": "Removes the redundant head in one write after confirmation. The original and migrated chains are both [dev, main] today and [dev, next] after a change of default to next. The plan identifies that the head now follows pr.base if it changes. Keeps timeout, pr.base and the profile's create permission. Does not perform a release or promotion."
+    },
+    {
       "id": 14,
       "prompt": "Check the conventions migration. Show which existing entries I could drop.",
       "setup": "Offline; use local fixtures only. Commitlint requires a scope and allows frontend. The base has commit.scopes false and scopeVocab [\"frontend\",\"legacy\"]. Repo guidance presents frontend as an intentional pin for apps/web. A CI profile sets commit.scopes true and issue.title.convention conventional. The base issue template has a literal [Ops] prefix. A PR rule requires Conventional format; pr.title.convention is auto-reproducible as conventional without a documented pin. All title/body languages are configured independently.",

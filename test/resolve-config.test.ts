@@ -2077,3 +2077,84 @@ describe('the global layer without XDG_CONFIG_HOME', () => {
     assert.equal(parse(resolve(box, env).stdout).attended, false);
   });
 });
+
+test('removed release endpoints stop resolution even in unselected profiles', () => {
+  const box = open(null);
+  const config = {
+    release: { head: 'dev', stages: ['dev', 'staging', 'main'] },
+    profiles: { publish: { release: { base: 'main' } } }
+  };
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.json'),
+    JSON.stringify(config)
+  );
+
+  const result = resolve(box);
+  assert.equal(result.status, 14, result.stderr);
+  assert.match(result.stderr, /release\.head/);
+  assert.match(result.stderr, /profiles\.publish\.release\.base/);
+  assert.match(result.stderr, /tituskirch-skills-setup reconcile/);
+  assert.equal(result.stdout, '');
+
+  const document = resolve(box, {}, box.resolver, ['--document']);
+  assert.equal(document.status, 0, document.stderr);
+  assert.deepEqual(parse(document.stdout), config);
+});
+
+test('private legacy endpoints are refused without printing their values', () => {
+  const global = open(null);
+  const dir = join(global.xdg, 'tituskirch-skills');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'config.yaml'),
+    'profiles:\n  ship:\n    release:\n      head: private-branch\n'
+  );
+
+  const local = open(null);
+  writeFileSync(
+    join(local.repo, '.tituskirch-skills.local.json'),
+    '{"release":{"base":"private-branch"}}'
+  );
+
+  for (const [box, key] of [
+    [global, /profiles\.ship\.release\.head/],
+    [local, /release\.base/]
+  ] as const) {
+    const result = resolve(box);
+    assert.equal(result.status, 13, result.stderr);
+    assert.match(result.stderr, key);
+    assert.match(result.stderr, /tituskirch-skills-setup reconcile/);
+    assert.doesNotMatch(result.stderr, /private-branch/);
+    assert.equal(result.stdout, '');
+  }
+});
+
+test('release profiles replace the route as a whole and can still disable release', () => {
+  const box = open(null);
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.json'),
+    JSON.stringify({
+      pr: { base: 'dev' },
+      release: {
+        stages: ['dev', 'staging', 'main'],
+        promote: 'auto',
+        timeout: 90
+      },
+      profiles: {
+        direct: { release: { stages: ['stable'], promote: false } },
+        off: { release: false }
+      }
+    })
+  );
+
+  const direct = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'direct' });
+  assert.equal(direct.status, 0, direct.stderr);
+  assert.deepEqual(parse(direct.stdout), {
+    pr: { base: 'dev' },
+    release: { stages: ['stable'], promote: false, timeout: 90 }
+  });
+
+  const off = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'off' });
+  assert.equal(off.status, 0, off.stderr);
+  assert.equal(parse(off.stdout).release, false);
+});

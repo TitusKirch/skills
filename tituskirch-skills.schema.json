@@ -883,17 +883,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Ordered promotion chain: lowest integration stage first, release branch last (where the release tool runs). Each consecutive pair is a promotion edge — [\"dev\",\"staging\",\"main\"] is two edges (dev → staging, staging → main). The canonical N-stage form of head/base: when present it wins over both; when absent the chain is [head, base]. A single element [\"main\"] means the release is cut directly on base with no promotion. Branches must be distinct (enforced). Default: absent (falls back to head/base)."
-        },
-        "base": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Release branch, where releases are cut — the last element of stages when that is set. Default: the repo's default branch."
-        },
-        "head": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Integration branch promoted onto base — the first element of stages when that is set, and ignored when it is. Default: pr.base, else the repo's default branch."
+          "description": "Explicit ordered promotion chain of distinct branch names. The last stage cuts releases and each consecutive pair is a promotion edge. A single stage cuts a direct release. When absent, the chain is inferred on each run from pr.base and the repository default branch, collapsing to the default branch alone when pr.base is absent or equal. An explicit chain is independent of pr.base."
         },
         "timeout": {
           "type": "integer",
