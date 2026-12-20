@@ -1,5 +1,5 @@
 {
-  "total": 2045316,
+  "total": 2043011,
   "aboveLimit": {
     "repo/merge-deps": 23167,
     "repo/update-deps": 24648,
@@ -24,8 +24,8 @@
       "markdown": 39086
     },
     "repo/atomic-commit": {
-      "skillMd": 11888,
-      "markdown": 34175
+      "skillMd": 11007,
+      "markdown": 33684
     },
     "repo/explain-why": {
       "skillMd": 3469,
@@ -48,8 +48,8 @@
       "markdown": 6292
     },
     "repo/optimize-ci": {
-      "skillMd": 4289,
-      "markdown": 10879
+      "skillMd": 4092,
+      "markdown": 10705
     },
     "repo/prevent-regressions": {
       "skillMd": 3592,
@@ -108,8 +108,8 @@
       "markdown": 31448
     },
     "work/implement-issue": {
-      "skillMd": 18719,
-      "markdown": 217927
+      "skillMd": 18707,
+      "markdown": 217509
     },
     "work/implement-issue-queue": {
       "skillMd": 22639,
@@ -133,7 +133,7 @@
     },
     "work/review-issue": {
       "skillMd": 17583,
-      "markdown": 112625
+      "markdown": 112535
     },
     "work/review-issue-queue": {
       "skillMd": 19112,
@@ -196,12 +196,12 @@
       "markdown": 29739
     },
     "meta/report-skill-friction": {
-      "skillMd": 4665,
-      "markdown": 8475
+      "skillMd": 4465,
+      "markdown": 8368
     },
     "meta/tituskirch-skills-setup": {
-      "skillMd": 9998,
-      "markdown": 50743
+      "skillMd": 9560,
+      "markdown": 49718
     },
     "meta/validate-skills": {
       "skillMd": 17239,
