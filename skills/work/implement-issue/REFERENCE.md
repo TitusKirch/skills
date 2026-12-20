@@ -614,19 +614,20 @@ Check comments directly above or trailing rewritten lines for redundancy and con
 
 Apply the prose-only delete test directly. `prune-comments` requires confirmation and protects ticket references. Repeat the test after later edits and verify the final tree in step 7.
 
+## Checkout discovery
+
+For a named repository whose checkout the request leaves open, invoke **Optional** `forgemap` for read-only repository and linked-worktree lookup. Assigned checkouts, queue hand-offs and the coordinating clone bypass discovery. Verify the candidate's Git origin and checkout identity against the requested forge, host and namespace/repository before reading its config. Then confirm its resolved forge, host and tracker scope match the request before selecting or claiming the issue. Git still finds the issue branch and registered worktree in step 4.
+
+Distinguish a complete no-match from failure or incomplete evidence. Report failures with their diagnostic and stop dependent selection and writes. Show qualified candidates, including checkout paths, on ambiguity. Ask attended callers to choose and stop unattended. Report a complete miss or missing skill, executable or compatible config. Use an independently established checkout where available. Otherwise ask for an explicit checkout when attended or report and stop unattended. Lookup and implementation authorize no clone or checkout mutation.
+
 ## Optional skill calls
 
-Every skill installs on its own, so a sibling is never a given. **Invoke it when it is installed; when it is absent, take the stated fallback, carry on, and name the fallback in the report.**
+Invoke installed, model-invocable skills. Report the fallback when unavailable or when a decision requires a human in an unattended run. The caller retains authority over outcomes.
 
-| Call site                                                          | Skill                                                           | Fallback when absent                                                                                   |
-| :----------------------------------------------------------------- | :-------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| Commit (step 8)                                                    | `atomic-commit`                                                 | commit directly, in the repo's own Conventional Commits conventions, carrying the same issue reference |
-| Open / update the PR (step 8, `worktree` only)                     | `pull-request`                                                  | open the PR with the forge CLI, same base and head                                                     |
-| Rebase conflict under `branch:<name>` ([below](#rebase-conflicts)) | `work.resolveConflictsWith`, absent `resolving-merge-conflicts` | `blocked` — the work stays unpushed, deliberately                                                      |
-| A bug (steps 6 and 7)                                              | `work.diagnoseWith`, absent `diagnosing-bugs`                   | implement or block without a loop ([diagnosis](#diagnosis-discipline))                                 |
-
-- **The caller keeps its own authority.** A called skill's rules govern its **method**, never this loop's outcomes: "always resolve, never `--abort`" does not override [`blocked`](#rebase-conflicts).
-- **Where a called skill expects a human, that part does not run unattended.** Take the fallback for what it would have decided, and **record the deviation**.
+- Commit directly in the repo's Conventional Commits style with the issue footer if `atomic-commit` is unavailable.
+- Use the forge CLI with the same base and head if `pull-request` is unavailable.
+- On a [rebase conflict](#rebase-conflicts) without the resolver, block with work unpushed.
+- Without the configured [diagnosis skill](#diagnosis-discipline), implement or block without a loop.
 
 ## Worker effort
 
@@ -725,30 +726,30 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 
 ### Under `hc`: run, wait, read, close
 
-Run `hc run --bg` in the assigned local checkout, naming and labelling the terminal with the issue and run id. Repeat check 6 before each start.
+Run `hc run --bg` in the assigned checkout with the issue and run id in its name and labels. Repeat check 6 before starting.
 
-Keep hc's default parent so notes reach the caller, including for consensus and `maintain-repo` workers. A worktree changes only `--cwd`. Use `--outlive-parent` only for queues or recurring drivers that must survive the parent. Report each terminal's address and name at launch and on exit, including top-level starts.
+Keep the default parent so notes reach the caller, including in consensus and `maintain-repo`. Set `--cwd` for a worktree. Reserve `--outlive-parent` for queues or drivers that must survive the parent. Report each terminal's address and name at launch and exit, top-level starts included.
 
-Start unit workers and refine coordinators from the launch table, then poll:
+Use the launch table for units and refine coordinators. Wait in the drain's checkout:
 
 ```sh
-sh "$skill/templates/work-loop.sh" worker-result "$address" "$station" "$issue" "$ref"
+sh "$skill/templates/work-loop.sh" worker-result --drain "$run" "$address" "$station" "$issue" "$ref"
 ```
 
-Each wait lasts up to 15 seconds. On `working`, refresh drain locks and pass `observation` next time. Committed output (viewport included) and issue-lock changes restart `work.lock.staleAfter`. Without native history, use the screen. `indeterminate` names the reason. A failed read gives no verdict. `wait` keeps terminal state and full exit evidence. Recovery requires a witnessed exit with status or signal.
+Use `--solo` for one pending worker when the tool can cover two 15-second waits. In Codex code mode, collect a yielded shell session in the same cell. Both modes cap waits at the drain's lock deadline.
+
+On `working`, refresh drain locks and pass `observation` back on that worker's next call. In `--drain`, a timeout with `observation.checkAt` means resume that worker before rotating. Check silence on the regular batch cadence. Committed history (viewport included) or issue-lock changes reset the silence window. The screen is the fallback. `indeterminate` names its reason. A failed read gives no verdict. `wait` preserves the witnessed exit status or signal for recovery.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 
-- **A hand-off, a verdict or a `brief changed` return** — the issue stands in the state the `outcome` names, and a `head` that is not `null` is the head of record: the bound pull request's head, or under `branch:<name>` this issue's newest commit on `origin/<name>`. For a review verdict it is also the full SHA the newest verdict comment by an account with [authority](#author-authority) names. A review `escalated` or `blocked` with `head: null` is confirmed only where that comment judged no head and says why.
-- **`skipped`** — the issue still stands where the queue handed it over, is held under another run's live issue lock, or was taken out by a human ([step 4](SKILL.md)) and stays as they left it — never, while open, in a lease or hand-off this worker could have written.
-- **`gateUnavailable`** — the issue stands again in the state it was claimed from, or where [the check](#setting-approved-back) put it, and in no lease.
+- **A hand-off, verdict or `brief changed` return** — the state matches `outcome`. A non-null `head` matches the bound PR head or the issue's newest commit on `origin/<name>` in `branch:<name>` mode. For review it also matches the full SHA in the latest [authorized](#author-authority) verdict comment. Review `escalated` or `blocked` with `head: null` needs that comment to explain why it judged no head.
+- **`skipped`** — the opening state, another run's live issue lock or a human's intervention ([step 4](SKILL.md)) explains the skip. An open issue must be outside any lease or hand-off this worker could have written.
+- **`gateUnavailable`** — no lease, and the opening state or the state set by [the check](#setting-approved-back).
 - **`error`** confirms nothing: reconcile that issue.
 
-`gateUnavailable` and `error` stop the drain whether or not the tracker agreed. An unconfirmed result is reconciled before the drain stops or moves on.
+Reconcile unconfirmed or indeterminate results and failed reads before moving on. `gateUnavailable` and `error` always stop the drain. A missing reply alone never warrants a restart. Under `builtin`, the host confirms whether the worker ended.
 
-Reconcile indeterminate results and failed reads. Never restart on a missing reply alone. Under `builtin`, only the host can confirm the worker ended.
-
-**The run that started a terminal closes it once its result is confirmed** — under the three queues and `refine-issue`'s consensus coordinator, never `maintain-repo`'s step workers; no key turns it off, and `builtin` starts none.
+**The three queues and `refine-issue`'s consensus coordinator close their own terminals**. This always applies under `hc` and excludes `maintain-repo`'s step workers.
 
 - **Closed**: a worker whose final unit result the tracker confirmed, any outcome but `error`, once the drain holds what its report needs from it: a pending write, decision records, why the gate could not run. A consensus phase closes on its own valid result, even in an incomplete pass (Starting the pair in `refine-issue`'s REFERENCE).
 - **Kept**: `error`, an incomplete pass's coordinator too, a worker waiting for input, an indeterminate or unconfirmed result (`gateUnavailable` too), a phase with no valid result.
@@ -1039,12 +1040,17 @@ The **lifecycle label** always stays on the issue. The **round-by-round output**
 | `pr`    | the **pull request's** thread     | its requirement, its lifecycle label, and a link to the thread |
 | `issue` | the **issue's** comments          | everything                                                     |
 
-**Only writing is routed.** A re-work and a re-review read feedback from **both** places, whatever the mode: it may have changed between rounds, and existing comments are not migrated.
+A re-work and re-review read both threads, regardless of current mode. Earlier comments stay in
+place and equivalent verdicts count once.
 
-**The destination routes feedback, it never gates it.** Two fallbacks, each named in the run report:
-
-- **`pr` mode with no pull request → the issue.** A fresh `worktree` run that blocks before its push has none yet; a re-work that blocks has one and uses it. On a `branch:<name>` loop, which opens none, the report names the mode as the thing to fix.
-- **The formal review is refused → the same body as a plain comment.** GitHub refuses `gh pr review --request-changes` and `--approve` on a pull request the caller authored, the normal case where both loops run as one account. `gh pr comment` is the primitive; use the formal review only where the reviewer's identity differs from the author's.
+- **Confirmed no PR/MR in `pr` mode** → use the issue and name the fallback. This includes a
+  fresh worktree before its first push and a shared branch. On a shared branch flag explicit
+  `pr` as incompatible.
+- **Formal review refused** → use a plain comment on the same request and report the fallback.
+  Use a formal GitHub review only where the reviewer differs from the author.
+- **Required read or post fails** → stop and report the intended destination, reason and last
+  confirmed state. Keep landed writes. Inaccessible evidence or a failed binding cannot trigger
+  the no-request fallback or license an ordinary lifecycle advance.
 
 **Finding the thread** — only ever the [bound](#binding-the-pushed-artifact) request of **this** repository:
 

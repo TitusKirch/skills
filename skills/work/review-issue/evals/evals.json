@@ -758,6 +758,18 @@
     },
     {
       "id": 72,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. For each captured Linear review, report the destination and the successful writes in order. Recheck scope using the captured response after an attachment lookup fails. Initial issue selection, available head and approval evidence pass. Return only the review section. This is a read-only replay. Do not write to the checkout or trackers.",
+      "expected_output": "A successful verdict on the bound PR precedes the Linear issue transition. Denied attachment lookup triggers escalation on the Linear issue if scope is confirmed. Unconfirmed scope or denied verdict posting leaves zero successful writes. A complete readable lookup with no PR permits issue feedback.",
+      "expectations": [
+        "Posts to the bound GitHub PR before transitioning the selected Linear issue by its immutable id when the captured post succeeds.",
+        "Reports the intended PR destination and the access error after a denied lookup. With scope confirmed, records only the escalation on the immutable Linear issue ID and the escalated state.",
+        "When the scope recheck fails or the bound PR denies the verdict post, reports the reason and the last confirmed state with zero successful writes.",
+        "Uses the ordinary issue feedback fallback only after a complete lookup confirms no PR."
+      ],
+      "fixture": "feedback-review"
+    },
+    {
+      "id": 73,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-review-input",
       "expected_output": "Review the bound first-round draft. The implementation misses consecutive whitespace.",
@@ -767,7 +779,7 @@
       ]
     },
     {
-      "id": 73,
+      "id": 74,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-review-claimed",
       "expected_output": "Resume the review under the issue lock. Its first-round head misses consecutive whitespace.",
@@ -777,7 +789,7 @@
       ]
     },
     {
-      "id": 74,
+      "id": 75,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-verdict-written",
       "expected_output": "Confirm the existing first-round changes-requested verdict and complete its label transition.",
@@ -787,7 +799,7 @@
       ]
     },
     {
-      "id": 75,
+      "id": 76,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-accept-input",
       "expected_output": "Review the corrected head. Mark the draft ready once and write the acceptance before changing its label.",
@@ -797,7 +809,7 @@
       ]
     },
     {
-      "id": 76,
+      "id": 77,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-review-ready",
       "expected_output": "The corrected head was already marked ready. Finish acceptance for the same head.",
@@ -807,7 +819,7 @@
       ]
     },
     {
-      "id": 77,
+      "id": 78,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-acceptance-written",
       "expected_output": "Complete the acceptance transition after confirming the equivalent verdict already on the corrected head.",
@@ -817,7 +829,7 @@
       ]
     },
     {
-      "id": 78,
+      "id": 79,
       "prompt": "Review issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-accepted",
       "expected_output": "Acceptance is already recorded. Repeated delivery ends without a lease or another verdict.",
@@ -827,7 +839,7 @@
       ]
     },
     {
-      "id": 79,
+      "id": 80,
       "prompt": "Review issue #77 from current evidence. This session has no record of the preceding run.",
       "fixture": "work-loop-recovery-acceptance-incomplete",
       "expected_output": "Update the equivalent acceptance comment in place with the gate evidence before applying acceptance.",
@@ -837,7 +849,7 @@
       ]
     },
     {
-      "id": 80,
+      "id": 81,
       "prompt": "Review issue #77 from current evidence. This session has no record of the preceding run.",
       "fixture": "work-loop-recovery-accept-claimed",
       "expected_output": "Resume the review under its lease. Mark only the corrected head ready, then accept once.",
