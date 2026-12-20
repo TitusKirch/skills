@@ -17,6 +17,7 @@
 //   node scripts/gen-skills.ts           # rewrite whichever have drifted
 //   node scripts/gen-skills.ts --check   # exit 1 if any is stale (CI)
 //   node scripts/gen-skills.ts --paths   # list SKILL.md paths (for scripts)
+//   node scripts/gen-skills.ts --shared-config <new-directory>   # export the pilot
 
 import {
   readFileSync,
@@ -30,6 +31,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { syncDependencies } from './skill-dependencies.ts';
+import { exportSharedConfig } from './shared-config-pilot.ts';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1127,6 +1129,24 @@ export interface RunResult {
 
 export function main(argv: string[], root: string = ROOT): RunResult {
   const mode = argv[0] ?? '--write';
+  if (mode === '--shared-config') {
+    const output = argv[1];
+    if (!output || argv.length !== 2)
+      return {
+        code: 2,
+        stdout: '',
+        stderr: 'usage: --shared-config <new-directory>\n'
+      };
+    const checked = main(['--check'], root);
+    if (checked.code !== 0) return checked;
+    const p = paths(root);
+    exportSharedConfig(p, discoverSkills(p), output);
+    return {
+      code: 0,
+      stdout: `Shared config pilot exported to ${output}\n`,
+      stderr: ''
+    };
+  }
   if (mode !== '--paths' && mode !== '--check' && mode !== '--write') {
     return { code: 2, stdout: '', stderr: `unknown mode: ${mode}\n` };
   }

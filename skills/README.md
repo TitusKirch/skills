@@ -239,6 +239,12 @@ Keep the successful bindings in memory. Use the returned provider paths and pass
 
 Check enabled optional branches with `--optional <name-or-config-key>` and pass an explicit selection with `--candidate "$value"`. Omitting the selection uses the declared default. Explicit `false` and `null` switch a configured integration off. On validation failure, take its documented fallback. The check never reads config values or operates on unrelated installations. Tools, CLIs and MCP servers still use their workflow's availability checks.
 
+### Shared config pilot
+
+The regular catalog and installer deliver standalone skills. To generate the opt-in variants of `atomic-commit`, `issue` and `write-docs` from a synced checkout, run `pnpm skills:sync --shared-config /path/to/new-pilot-directory`. The output contains three replacement skill folders and `tituskirch-core`, which ships the versioned resolver. The generator requires a fresh destination.
+
+For an isolated trial, copy or link the selected variant into the test client's skills root. Put `tituskirch-core` in that root or in another active skills root, passing the latter as `--scope` in the installed recipe. Keep one provider visible to the consumer. To return to standalone, replace each trial skill folder with its regular distribution and remove the trial core. The repo config is the same in both variants.
+
 ## Two shapes: full and thin
 
 Every skill in the catalogue is a **full** skill — an intro, an opt-out paragraph, a numbered workflow, guardrails, a config block and a reference pointer — and that is the shape to reach for. It is not the only one permitted. A skill with nothing to sequence takes the **thin** shape: a named second form, not a smaller version of the first and not a full one somebody stopped writing.

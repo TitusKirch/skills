@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { it, type TestContext } from 'node:test';
+import type { TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { blindReport, exportBlind } from '../scripts/eval-blind.ts';
 import {
@@ -29,7 +29,10 @@ import {
   type Result
 } from '../scripts/eval-run.ts';
 import { ROOT } from './helpers.ts';
+import { partitionTests } from './shard.ts';
 import { fresh } from './worlds.ts';
+
+const it = partitionTests();
 
 type SavedComparison = Omit<Comparison, 'observations' | 'variants'> & {
   observations: (Extract<Observation, { result: Result }> & {
