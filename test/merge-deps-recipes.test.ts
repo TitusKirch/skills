@@ -71,6 +71,53 @@ const forge = () => {
   return { dir, bare, work, assessed, reused };
 };
 
+it('dependency merges require a ceiling from the pushed target under the selected profile', () => {
+  const { dir, work, bare, assessed } = forge();
+  const folder = join(dir, 'tituskirch-skills');
+  mkdirSync(folder);
+  const patch = { mergeDeps: { merge: 'patch' } };
+  writeFileSync(
+    join(folder, 'config.json'),
+    JSON.stringify({ profiles: { upkeep: patch } })
+  );
+  const config = join(work, '.tituskirch-skills.json');
+  const skill = join(ROOT, 'skills/repo/merge-deps');
+  const mode = (governing: string) => {
+    const recipe = recipeOf('merge-mode');
+    const result = spawnSync(
+      'sh',
+      [
+        '-c',
+        `resolved=$(sh "$skill/templates/resolve-config.sh") || exit\n${recipe}\nprintf '%s\\n' "$mode"`
+      ],
+      {
+        cwd: work,
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH ?? '',
+          HOME: dir,
+          XDG_CONFIG_HOME: dir,
+          TITUSKIRCH_SKILLS_PROFILE: 'upkeep',
+          skill,
+          governing
+        }
+      }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  assert.equal(mode(assessed), 'false');
+  writeFileSync(config, JSON.stringify({ profiles: { upkeep: patch } }));
+  git(work, 'add', config);
+  git(work, 'commit', '-qm', 'enable patch merges');
+  assert.equal(mode(assessed), 'false');
+  git(work, 'push', '-q', bare, 'HEAD:refs/heads/dev');
+  const pushed = git(work, 'rev-parse', 'HEAD');
+  assert.equal(mode(pushed), 'patch');
+  writeFileSync(config, JSON.stringify({ mergeDeps: false }));
+  assert.equal(mode(pushed), 'false');
+});
+
 const tip = (bare: string) =>
   run(bare, 'git', [
     'rev-parse',

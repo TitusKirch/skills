@@ -5331,6 +5331,7 @@ trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EX
               `skill='${join(skills, skill)}' ${VARS}
 main='${dir}' f='${issue}' snapshot='${issue}' block=Decided runner='${join(dir, 'bin/verify')}'
 read_commit=$(git rev-parse HEAD)
+governing=$read_commit
 read=$(git hash-object --no-filters "$snapshot")
 issue=local:0007-a fingerprint=$read append=hint.txt
 after=$read
@@ -6735,7 +6736,8 @@ describe('review-issue routes a hint only where the committed config agrees unde
   function routed(
     committed: object,
     working: object,
-    local: object | null = null
+    local: object | null = null,
+    global?: object
   ): string {
     const dir = mkdtempSync(join(tmpdir(), 'hint-route-'));
     const env = {
@@ -6766,6 +6768,11 @@ describe('review-issue routes a hint only where the committed config agrees unde
           join(dir, '.tituskirch-skills.local.json'),
           JSON.stringify(local)
         );
+      if (global) {
+        const folder = join(env.XDG_CONFIG_HOME, 'tituskirch-skills');
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(join(folder, 'config.json'), JSON.stringify(global));
+      }
       const done = spawnSync(
         'sh',
         [join(ROOT, WORK_LOOP), 'hint-route', 'style'],
@@ -6784,6 +6791,15 @@ describe('review-issue routes a hint only where the committed config agrees unde
 
   it('lists a value only the working tree carries', () => {
     assert.equal(routed({}, on), '"list"');
+  });
+
+  it('lists a committed route when a global value supplies its tracker destination', () => {
+    const github = { ...on, issue: { tracker: 'github' } };
+    assert.equal(routed(on, on, null, { issue: github.issue }), '"list"');
+    assert.equal(
+      routed(github, github, null, { forgeHost: 'git.example.com' }),
+      '"list"'
+    );
   });
 
   it('keeps a committed false and a collection as they are', () => {

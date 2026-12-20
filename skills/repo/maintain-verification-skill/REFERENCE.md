@@ -96,8 +96,8 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 
 - **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
-- **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
+- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
+- **`--revision REV`** pins the repo layer. `--committed-only` reads that layer under the selected profile. Without repo config, layered reads can still use private settings. `--repo DIR` supplies clone context.
 - **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
@@ -116,7 +116,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 **Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
 
-**Unattended, an action that leaves the machine** needs a **standing approval** covering that action, its target and its scope; `attended: false` is none. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly those. A merge into the default branch and a release are **never** covered, even where a config key would make them without asking, so read the target an action actually has — a request's own base, not the expected one — before taking it.
+**Unattended outward actions require standing approval for the actual action, target and scope.** The `approved` label covers that issue's implementation push and hand-off. For config-based approval, verify the action and destination in the governing pushed repo config with `--committed-only`. Only refinement grants can also come from the global layer, within their explicit scope. Merging into the default branch and releasing always require a human.
 
 **Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
 

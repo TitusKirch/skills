@@ -340,7 +340,8 @@ describe('closing needs the switch as committed, for the tracker this run uses',
   const approval = (
     committed: object | null,
     working: object,
-    vars: Record<string, string> = {}
+    vars: Record<string, string> = {},
+    global?: object
   ) => {
     const c = checkout();
     const file = join(c.dir, '.tituskirch-skills.json');
@@ -349,9 +350,15 @@ describe('closing needs the switch as committed, for the tracker this run uses',
       c.commit('config-committed.md');
     }
     writeFileSync(file, JSON.stringify(working));
+    if (global) {
+      const dir = join(c.dir, 'xdg', 'tituskirch-skills');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'config.json'), JSON.stringify(global));
+      vars = { ...vars, XDG_CONFIG_HOME: join(c.dir, 'xdg') };
+    }
     const r = c.run(
       `resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1\n${recipe('close-approval')}`,
-      vars
+      { governing: 'HEAD', ...vars }
     );
     assert.equal(r.status, 0, r.err);
     return r.out;
@@ -362,6 +369,18 @@ describe('closing needs the switch as committed, for the tracker this run uses',
   it('is off by default and on where the repo committed it', () => {
     assert.equal(approval(base, base), 'false');
     assert.equal(approval(on, on), 'true');
+  });
+
+  it('refuses a global opt-in or a global destination', () => {
+    assert.equal(
+      approval(base, base, {}, { superviseRepo: on.superviseRepo }),
+      'false'
+    );
+    const withoutBase = { work: on.work, superviseRepo: on.superviseRepo };
+    assert.equal(
+      approval(withoutBase, withoutBase, {}, { pr: base.pr }),
+      'false'
+    );
   });
 
   it('takes no uncommitted yes, and any uncommitted no', () => {
