@@ -11,7 +11,7 @@ case $consumer in
   *) scopes=. ;;
 esac
 tab=$(printf '\t')
-core_only= optional= candidate= explicit= previous=
+core_only= optional= candidate= explicit= previous= substitutes= inventory=
 usage() {
   echo 'Usage: check-dependencies.sh <skill-folder> [--scope <skills-folder> ...] [--optional <binding> [--candidate <selection>]] [--recheck <bindings>]' >&2
   exit 2
@@ -23,10 +23,20 @@ while [ "$#" -gt 0 ]; do
       scopes="$scopes
 $2"
       shift 2 ;;
+    # Check a proposed registry without copying it.
+    --scope-only) scopes=; shift ;;
+    --substitute)
+      [ "$#" -ge 3 ] || usage
+      case "$2$3" in *"$tab"* | *'
+'*) usage ;; esac
+      substitutes="${substitutes}${2}${tab}${3}
+"
+      shift 3 ;;
     --optional) [ "$#" -ge 2 ] || usage; optional=$2; shift 2 ;;
     --candidate) [ "$#" -ge 2 ] || usage; candidate=$2; explicit=1; shift 2 ;;
     --recheck) [ "$#" -ge 2 ] || usage; previous=$2; shift 2 ;;
     --core-only) core_only=1; shift ;;
+    --provider-index) inventory=1; shift ;;
     *) usage ;;
   esac
 done
@@ -110,8 +120,11 @@ capability() (
   index=
   chain="$6 -> $capability"
   wanted="requires $capability interface $version"
-  if [ "$binding" = shared ]; then
-    directory=$(provider "$entry" "$chain ($wanted)") || exit "$?"
+  if [ "$binding" != standalone ]; then
+    if [ "$binding" = shared ]; then
+      wanted="$wanted from $entry"
+      directory=$(provider "$entry" "$chain ($wanted)") || exit "$?"
+    fi
     index=$(provider_file "$directory" capabilities.tsv capabilities.tsv) ||
       fail "$chain" "$wanted, capability index is missing"
     entry=$(awk -F '\t' -v name="$capability" '
@@ -124,7 +137,7 @@ capability() (
       END { if (count != 1) exit 1 }
     ' "$index") ||
       fail "$chain" "$wanted, capability index is missing, malformed or ambiguous"
-    record file "$capability" "$index" "$chain" || exit "$?"
+    [ "$binding" = inventory ] || record file "$capability" "$index" "$chain" || exit "$?"
   fi
   file=$(provider_file "$directory" "$entry" "${index:+capabilities.tsv}") ||
     fail "$chain" "$wanted, capability entry is missing"
@@ -140,6 +153,10 @@ capability() (
     END { if (count != 1) exit 1 }
   ' "$file" 2>/dev/null) ||
     fail "$chain" "$wanted, version evidence is missing or malformed"
+  if [ "$binding" = inventory ]; then
+    printf '%s\t%s\t%s\n' "$capability" "$versions" "$file"
+    exit 0
+  fi
   case " $versions " in
     *" $version "*) ;;
     *) fail "$chain" "$wanted, observed $versions" ;;
@@ -164,7 +181,16 @@ provider() (
   chain=$2
   found=
   while IFS= read -r root; do
+    [ -n "$root" ] || continue
     candidate=$root/$wanted
+    while IFS="$tab" read -r visible replacement; do
+      if [ "$visible" = "$candidate" ]; then
+        candidate=$replacement
+        break
+      fi
+    done << EOF
+$substitutes
+EOF
     [ -e "$candidate" ] || [ -L "$candidate" ] || continue
     directory=$(cd -P "$candidate" 2>/dev/null && pwd -P) ||
       fail "$chain" 'incomplete installation'
@@ -262,6 +288,19 @@ optional_branch() (
 )
 
 consumer=$(cd -P "$consumer" 2>/dev/null && pwd -P) || fail 'consumer' 'incomplete installation'
+if [ -n "$inventory" ]; then
+  index=$(provider_file "$consumer" capabilities.tsv capabilities.tsv) ||
+    fail "${consumer##*/}" 'capability index is missing'
+  names=$(awk -F '\t' '
+    NF != 2 || $1 !~ /^[a-z0-9]+(-[a-z0-9]+)*$/ || seen[$1]++ { exit 1 }
+    { print $1 }
+    END { if (!NR) exit 1 }
+  ' "$index") || fail "${consumer##*/}" 'capability index is malformed'
+  for key in $names; do
+    capability "$consumer" "$key" any inventory '' "${consumer##*/}" || exit "$?"
+  done
+  exit 0
+fi
 name=$(entry_name "$consumer") || fail 'consumer' 'SKILL.md is missing or malformed'
 required_plan=$(visit "$consumer" "$name" "$name" '|') || exit "$?"
 [ -z "$core_only" ] || exit 0

@@ -2,7 +2,7 @@
 name: optimize-ci
 metadata:
   summary: Investigates slow CI and works toward a time target with measured experiments and coverage checks.
-description: Speed up a CI pipeline, investigate slow CI jobs, or bring feedback time under a budget. Use for requests like "get CI under three minutes", "why does the Windows job take so long?", or "mach die Pipeline schneller". Define the measured scope, find the critical path, run authorized experiments and verify that the same checks and outputs still run. Continue on a miss while useful experiments remain within scope and budget. Use for CI performance across providers and languages.
+description: Speed up CI across providers and languages. Use for "get CI under three minutes", "why is the Windows job slow?", or "mach die Pipeline schneller". Measure the critical path, run authorized experiments and verify that checks and outputs are preserved. Continue while useful experiments fit the scope and budget.
 allowed-tools:
   - Read
   - Grep
@@ -13,13 +13,13 @@ allowed-tools:
 
 # optimize-ci
 
-Start with available evidence, repository verification and branch rules. Read the shared [config](REFERENCE.md#config) before experiments.
+Start with available evidence, repository verification and branch rules. Read [config](REFERENCE.md#config) before experiments. Use [product routing](REFERENCE.md#product-routing) to interpret existing callers and reporting or handle explicit setup and migration requests.
 
 ## 1. Define success
 
-- Record the workflow, event, platforms, target, required reliability and cache conditions, and runner-minute or concurrency budget. Establish missing limits before experiments. Inventory required statuses, reusable workflows and their actual commands, test suites, builds, artifacts, permissions, cache trust boundaries and the local verification command.
-- Track three measures separately. **Gate latency** ends when the required gate finishes. **Workflow elapsed** runs from creation through queueing, setup, the last job and post-job cleanup. **Summed job time** adds runner time across jobs and can rise as elapsed time falls.
-- Confirm authorized pushes, runs and capacity. Before forge calls, resolve the [forge and host](REFERENCE.md#the-forge-and-its-host). Use local, recorded or independent provider evidence if forge access is unavailable and identify outstanding validation.
+- Set workflow, event, platforms, target, reliability, cache conditions and runner-minute and concurrency limits before experiments. Inventory required statuses, reusable workflows and actual commands, tests, builds, artifacts, permissions, cache trust, coverage thresholds and the local gate.
+- Measure **gate latency** to required-gate completion, **workflow elapsed** from creation through queueing, setup and cleanup, and **summed job time** across runners.
+- Confirm pushes, runs and capacity. Resolve the [forge and host](REFERENCE.md#the-forge-and-its-host) before forge calls. If unavailable, use local, recorded or independent provider evidence and name outstanding validation.
 
 ## 2. Find the critical path
 
@@ -34,7 +34,7 @@ Sample comparable successes and log failures and cancellations. Trace dependenci
 
 ## 4. Prove coverage and repeatability
 
-- Compare baseline and candidate test inventories by platform, suite, name and occurrence count. Account for redundant preliminary invocations separately. Check shard discovery, empty groups, failure propagation, required status names, triggers, build profiles, artifact download and smoke tests, and cache read/write trust. Document coverage or output changes and obtain approval before weakening a requirement. Mark missing evidence unverified.
+- Compare baseline and candidate, including delegated edits. Count tests by platform, suite, name and occurrence. Track redundant preliminary runs separately. Check shard discovery, empty groups, failure propagation, required statuses, triggers, builds and profiles, artifact downloads and smoke tests, permissions, cache read/write trust and coverage thresholds. Document changes to coverage or outputs and get approval before weakening requirements. Mark missing evidence unverified.
 - Confirm with repeated comparable successes, preferably on the same final revision. Exercise a cache miss where relevant. Remove temporary triggers and probes, inspect the final diff and identify the exact revision each measurement covers. Earlier revisions can demonstrate feasibility. Report any cleanup or other changes still awaiting measurement.
 
 ## 5. Report the result

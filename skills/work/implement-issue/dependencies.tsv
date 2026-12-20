@@ -11,6 +11,7 @@ file	trackers/gitlab.md
 file	trackers/linear.md
 file	trackers/local.md
 optional	atomic-commit	atomic-commit	sibling
+optional	forgemap	forgemap	external
 optional	pull-request	pull-request	sibling
 optional	tdd	tdd	external
 optional	verify-behavior	verify-behavior	sibling
@@ -20,6 +21,7 @@ candidate	address-review
 candidate	atomic-commit
 candidate	build-brand
 candidate	compact-readme
+candidate	create-verification-skill
 candidate	decide
 candidate	design-brand
 candidate	explain-why
