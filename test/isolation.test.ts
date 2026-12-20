@@ -88,6 +88,15 @@ const READS_AUTHORED =
   /gh (issue|pr) view[^`]{0,80}(body|comments)|gh api[^`]{0,80}comments|list_comments|get_issue\b|handoff document/;
 
 const withConfigBlock = skillsWithTag('<skills-config>');
+
+test('only the README skills and setup carry the docs URL contract', () => {
+  assert.deepEqual(skillsWithTag('<skills-docs-url>').sort(), [
+    'docs/compact-readme',
+    'docs/write-readme',
+    'meta/tituskirch-skills-setup'
+  ]);
+});
+
 // The resolver is a file a skill *runs*, so it follows the mention, not the block: every
 // block host names it, plus the two queue skills, which delegate the contract's prose to
 // their worker's REFERENCE and still have to execute the script themselves.

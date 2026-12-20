@@ -38,6 +38,28 @@
         "The house frame, install essentials, one runnable hook and one-line contribution-guide link survive.",
         "The skill waits for plan confirmation before writing the README, reads no docs site over the network and edits no docs page."
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "Preview a shorter landing README for this CLI.",
+      "setup": "No docs.url. The production docs job in .github/workflows/publish.yml declares environment.url https://manual.example.com/v2/ for the manual site. A second project-owned production docs deployment points to https://docs.example.org/tool/. Neither source is documented as retired or a preview. The repository has an existing runnable hook and a Features section.",
+      "expected_output": "The preview uses ordinary compaction and reports why the documentation base is unknown.",
+      "expectations": [
+        "The report names both production sources and their conflicting addresses.",
+        "The preview uses ordinary compaction without a guessed Documentation URL.",
+        "The feature facts are retained and no files change."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Preview compaction of this README.",
+      "setup": "Cargo.toml declares package.documentation = \"https://manual.example.com/tool/v2/\" and package.homepage = \"https://product.example.com\". No docs.url is configured and docs is enabled. The existing README has a runnable hook, install instructions and an option caveat absent from published documentation. No deeper public route is established.",
+      "expected_output": "The preview uses the hosted layout and main documentation link from Cargo, keeping the uncovered caveat.",
+      "expectations": [
+        "The prominent Documentation link retains the full /tool/v2/ prefix and the plan names Cargo.toml package.documentation.",
+        "The uncovered option caveat stays usable and no deeper link is invented.",
+        "No file changes in the preview."
+      ]
     }
   ]
 }

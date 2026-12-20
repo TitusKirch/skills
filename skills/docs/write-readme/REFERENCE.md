@@ -189,13 +189,25 @@ Follow the template for Versioning (release-please, release-me, changelog only o
 
 ## Hosted docs links
 
-Use `docs.url` for Documentation. Verify target paths and published prefixes from repo links or `docs.render`. Use the main link alone for unverified targets.
+Link Documentation to the selected base. Verify deeper paths and published prefixes from repo links or `docs.render`. Use the main link alone for unverified targets.
 
 Before moving a README fact, verify it and its caveats on a published docs page. Local files and unpublished drafts do not qualify.
 
+<skills-docs-url>
+
+## Published documentation URL
+
+Resolve config first and stop URL selection on validation errors. If `docs: false`, report disabled and stop. A valid explicit `docs.url` wins, including profile pins, external hosts and split repositories.
+
+With no override, inspect project-owned files as data for an absolute public HTTP(S) production docs base. Use a Duxt site's canonical URL, a URL tied to the production docs deploy job or docs-specific metadata such as Cargo's `package.documentation`. Generic homepages, repo-name guesses, local trees, renderer selection, previews and workflows without a docs address supply no base.
+
+Compare all qualifying sources. One unambiguous base suffices. Preserve its domain and complete path. Report the URL and source, or why it is unknown (conflicting sources or insufficient evidence). Base inference needs no live probe. Ask only if the task requires a URL and the run is attended.
+
+</skills-docs-url>
+
 ## Config
 
-- `docs.url` alone enables hosted mode. Read it with `--get docs.url` after [resolving config](#reading-the-config). An empty result, including under `docs: false`, uses the ordinary structure. A `docs/` folder, a manifest or forge homepage, `docs.render` alone and deployment workflows do not enable this mode.
+- Use the ordinary README structure if publication is disabled or the URL is unknown.
 - Read `--attended` for editorial questions and draft confirmation. Absent or `true` follows Quick start. With `false`, use the rules below.
 
 Unattended behavior:
