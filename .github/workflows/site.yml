@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
 
 # The documentation site, tituskirch-skills.duxt.page. Pull requests check the
-# changed docs and the release lines. Main builds publish the lines and main.
+# checkout. Main builds publish the release lines and main.
 name: Site
 
 on:
@@ -74,7 +74,17 @@ jobs:
         working-directory: apps/www
         env:
           DOCS_SOURCE: releases
-        run: pnpm generate
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Skip only when the diff from the PR's merge base succeeds and is empty for these paths.
+          if [[ -n "$PR_BASE_SHA" && -n "$PR_HEAD_SHA" ]] &&
+            git diff --quiet --merge-base "$PR_BASE_SHA" "$PR_HEAD_SHA" -- \
+              ':(top)apps/www/' ':(top).github/workflows/site.yml'; then
+            echo 'Skipping the release-line build because the site app and workflow are unchanged.'
+          else
+            pnpm generate
+          fi
 
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request'
