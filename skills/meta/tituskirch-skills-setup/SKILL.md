@@ -63,15 +63,13 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 
 Use plain language or `/tituskirch-skills-setup` with `setup`, `reconcile`, `check` or `features`. Check proactively after a structural change to a skill, scope, package, integration branch, template or lifecycle label. Offer to reconcile drift.
 
-Run conversion only for the named layer and format. Preview the paths and losses, then require explicit confirmation. Unattended and preview-only runs stop at the plan.
-
 ## Onboard or update
 
-- **Empty project.** [Propose minimal config](REFERENCE.md#setup--config-missing-or-a-section-incomplete) from repo signals. Offer working forge and intake tracker choices separately, including `none`.
-- **Existing install.** Report available skills, verified gaps, drift and migrations. After updates, [check](REFERENCE.md#reconcile--check--config-exists) and classify [features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) by offer history. End report-only requests there.
+- **Empty project.** [Propose minimal config](REFERENCE.md#setup--config-missing-or-a-section-incomplete).
+- **Existing install.** Report skills, gaps, drift and migrations. After updates, [check](REFERENCE.md#reconcile--check--config-exists) and classify [features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) by offer history.
 - **Partial upgrade.** Follow [Recovery](#recovery) even if resolution fails. Name affected workflows, verified incompatibilities, unknowns and the next safe step.
 
-Use the local schema or fetch the canonical copy with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness if a documented section is missing and ask before a cache-busted fetch. Without a usable schema, give recovery guidance and defer writes.
+Use the local schema or fetch it with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness for missing sections and ask before bypassing cache. Offline, use local evidence and skip remote probes. Without a usable schema, report recovery and defer config writes.
 
 Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`.
 
@@ -79,7 +77,9 @@ Resolve **config → native → built-in default**. Omit defaults, keep opt-outs
 
 In setup, reconcile and check, show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) and review the [documentation URL](REFERENCE.md#documentation-url-review).
 
-**Features.** Read the [catalogue](templates/features.json). Yes writes the value, no writes `false`, deferral leaves it unset. Save confirmed attended offers, including explicit deferrals, in [repository records](REFERENCE.md#repository-records). Check lists undecided features and reports both records, even without config. Unattended, export [decision records](REFERENCE.md#decision-records).
+**Features.** Use the [catalogue and offer history](REFERENCE.md#features--offer-what-the-repo-has-not-decided).
+
+**Product skills.** End setup and reconcile with [product offers](REFERENCE.md#product-skills). Check reports matches. Use the same procedure for explicit product requests. In a running suite task, use [the ignore-rule hand-off](REFERENCE.md#ignore-rule-hand-off) on request.
 
 ## Recovery
 
@@ -108,11 +108,13 @@ Inspect an obsolete copy before removing it. Remove only copies you own in the s
 ## Confirm and apply
 
 1. Show the plan and diff before any change, including the target, scope and consequence. Distinguish committed project config, clone-local config, global defaults and user-wide installation. Label private findings by file, profile or key without exposing values. Preview ignore rules or untracking private config as separate changes.
-2. Validate proposed config against the schema and layer permissions, preserving its format and comments. Require confirmation for each applicable change and follow the existing unattended rules. Dry-run and check stop at the report. Explain each optional external skill recommendation. Write a config key naming one only after an explicit answer in the confirmed plan. Installation takes separate explicit consent and is done outside this skill.
+2. Validate config against the schema and layer permissions. Preserve format and comments. Confirm each change. Dry-run and check stop at the report. Set preferences for optional skills only on an explicit answer.
 3. Re-read affected config, layer state and installation facts before applying. If any relevant state changed, discard the affected preview and get fresh confirmation. Keep the revision checks on returned decision records.
 4. A failed prerequisite, invalid config, conflicting migration or declined confirmation stops the affected change. On a later failure, stop dependent operations and report what succeeded, failed or remains pending, with a safe next step. Read actual state again before retrying. Keep earlier confirmed changes in place and leave any installer recovery to its own procedure.
 
-Only confirmed config changes and separately confirmed private-file housekeeping are in scope. Repo-local config must be ignored and untracked before writing. Leave opt-outs, deferred choices and the scaffold record intact unless the user explicitly changes a setting this skill owns. Keep private values out of committed config and reports. The preview itself records nothing.
+Apply confirmed config changes and separately confirmed private-file housekeeping. In attended runs, also apply [product changes](REFERENCE.md#product-skills) within their confirmed scope: separately confirmed installations, explicitly requested and separately confirmed upgrades, and confirmed refusal or reopening records. Discovery, check and unattended runs are read-only for these actions.
+
+Write repo-local config only when ignored and untracked. Preserve opt-outs, deferrals and the scaffold record unless the user explicitly changes them. Keep private values out of commits and reports. Previews record nothing.
 
 Under `maintain-repo`, return the diff for its checks and commit. Standalone, commit project changes via **Optional** `atomic-commit` or the repo's style within the confirmed scope.
 
