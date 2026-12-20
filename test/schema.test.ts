@@ -2514,3 +2514,33 @@ describe('preview — where a client reaches the app', () => {
     );
   });
 });
+
+describe('release routes use only stages', () => {
+  test('legacy endpoints are invalid even beside an explicit route', () => {
+    rejects({ release: { head: 'dev', stages: ['dev', 'main'] } }, 'head');
+    rejects(
+      { profiles: { ship: { release: { base: 'main' } } } },
+      'profile base'
+    );
+  });
+
+  test('explicit routes support one or more distinct literal branches', () => {
+    accepts({ release: { stages: ['main'] } }, 'direct');
+    accepts(
+      {
+        pr: { base: 'dev' },
+        release: {
+          stages: ['integration/a', 'staging', 'stable'],
+          promote: 'auto'
+        },
+        profiles: {
+          direct: { release: { stages: ['stable'], promote: false } }
+        }
+      },
+      'custom route independent of pr.base'
+    );
+    rejects({ release: { stages: [] } }, 'empty chain');
+    rejects({ release: { stages: ['dev', 'dev'] } }, 'repeated stage');
+    rejects({ profiles: { bad: { release: { stages: [''] } } } }, 'empty name');
+  });
+});
