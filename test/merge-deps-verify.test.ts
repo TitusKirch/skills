@@ -189,6 +189,37 @@ it(
         /"verdict":"unavailable"[^\n]*origin\/missing/
       );
       assert.doesNotMatch(unavailable.stderr, /Project check exit/);
+
+      for (const [ref, status, verdict] of [
+        ['origin/dev', 0, /"verdict":"green"/],
+        ['origin/missing', 3, /"verdict":"unavailable"[^\n]*origin\/missing/]
+      ] as const) {
+        writeFileSync(
+          join(cwd, '.tituskirch-skills.local.json'),
+          JSON.stringify({ verifyRefs: [ref] })
+        );
+        const resolved = spawnSync(
+          'sh',
+          [
+            join(options.skill, 'templates/resolve-config.sh'),
+            '--with-provenance',
+            '--revision',
+            'HEAD'
+          ],
+          { cwd, encoding: 'utf8' }
+        );
+        assert.equal(resolved.status, 0, resolved.stderr);
+        const { config: localConfig } = JSON.parse(resolved.stdout) as {
+          config: { verifyRefs: string[] };
+        };
+        const result = runRecipe(localConfig, {
+          ...options,
+          detected: config.verify,
+          args: localConfig.verifyRefs.flatMap((name) => ['--ref', name])
+        });
+        assert.equal(result.status, status, result.stderr);
+        assert.match(result.stdout, verdict);
+      }
       assert.equal(readFileSync(lockfile, 'utf8'), 'working tree\n');
     } finally {
       rmSync(cwd, { recursive: true, force: true });
