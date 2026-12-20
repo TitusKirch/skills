@@ -670,15 +670,14 @@ observe_working_worker() {
     printf '%s\n' "$address" "$station" "$issue" "$lock_ref" "$stamp" "$source" "$output" |
       git hash-object --stdin
   ) || return "$?"
-  observation=$(jq -cn --arg hash "$digest" --argjson now "$now" --argjson previous "$previous" '
+  observation=$(jq -cn --arg hash "$digest" --argjson now "$now" --argjson previous "$previous" \
+    --argjson checkAt "${check_at:-null}" --argjson window "$window" --argjson lock "$lock_status" '
     {hash: $hash, since: (if $previous.hash == $hash and $previous.since <= $now
-                        then $previous.since else $now end)}') || return 1
-  silence=clear
-  if [ "$lock_status" -ne 10 ]; then
-    silence=$(printf '%s\n' "$observation" | jq -er --argjson now "$now" --argjson window "$window" '
-      ($window - ($now - .since)) as $left
-      | if $left <= 0 then "due" elif $left < 15 then "near" else "clear" end') || return 1
-  fi
+                        then $previous.since else $now end)}
+    # An early maintenance return must leave the scheduled progress check in place.
+    | if $checkAt != null and $now < $checkAt then .checkAt = $checkAt else . end
+    | if $lock == 10 then . else .silentAt = ([.since + $window, 9007199254740991] | min) end') || return 1
+  silent_at=$(printf '%s\n' "$observation" | jq -r '.silentAt // empty') || return 1
 }
 
 usage_store() {
@@ -1793,15 +1792,27 @@ worker-result)
   case $station in implement | review | refine) ;; *) usage ;; esac
   [ -n "$issue" ] && [ -n "$lock_ref" ] || usage
   previous=$(printf '%s\n' "${5-null}" | jq -sc '
+    def time: type == "number" and . >= 0 and floor == .;
+    def deadline: . == null or (time and . <= 9007199254740991);
     if length == 1 and (.[0] | . == null or (type == "object" and
-      (.hash | type == "string") and (.since | type == "number" and . >= 0 and floor == .)))
+      (.hash | type == "string") and (.since | time)
+      and (.checkAt | deadline) and (.silentAt | deadline)))
     then .[0] else error("invalid previous observation") end
   ') || exit 2
   timeout=15
+  check_at=
   if [ -n "$drain_run" ]; then
     worker_drain_deadline || exit "$?"
     started=$(date +%s) || exit "$?"
+    check_at=$(printf '%s\n' "$previous" | jq -r '.checkAt // empty') || exit 1
+    check_at=${check_at:-$((started + 15))}
     left=$((deadline - started - 1))
+    until_check=$((check_at - started))
+    if [ "$until_check" -lt "$left" ]; then left=$until_check; fi
+    silent_at=$(printf '%s\n' "$previous" | jq -r '.silentAt // empty') || exit 1
+    if [ -n "$silent_at" ] && [ "$((silent_at - started))" -lt "$left" ]; then
+      left=$((silent_at - started))
+    fi
     if [ "$left" -lt "$timeout" ]; then timeout=$((left > 0 ? left : 0)); fi
   fi
   for poll in 1 2; do
@@ -1825,12 +1836,14 @@ worker-result)
       *) echo "unsupported hc wait response: $reason/$status" >&2; exit 1 ;;
     esac
     observe_working_worker || exit "$?"
-    if [ "$silence" = due ]; then
+    if [ -n "$silent_at" ] && [ "$now" -ge "$silent_at" ]; then
       report_worker indeterminate silent; exit
     fi
     # Keep the next progress check on the 15-second cadence, or give control back.
+    check_at=$((now + 15))
     if [ "$mode:$poll:$reason:$status:$timeout" != --solo:1:timeout:working:15 ] ||
-      [ "$((now + 15))" -ge "$deadline" ] || [ "$silence" = near ]
+      [ "$check_at" -ge "$deadline" ] ||
+      { [ -n "$silent_at" ] && [ "$check_at" -gt "$silent_at" ]; }
     then
       report_worker working; exit
     fi

@@ -344,8 +344,51 @@ esac
 
   it('gives the drain time to refresh its lock before it goes stale', () => {
     assert.deepEqual(timedPoll('solo', 40, 100, { lockSince: 0 }).waits, [55]);
-    assert.deepEqual(timedPoll('solo', 50, 100, { lockSince: 0 }).waits, [59]);
-    assert.deepEqual(timedPoll('drain', 50, 100, { lockSince: 0 }).waits, [59]);
+    for (const mode of ['solo', 'drain'] as const) {
+      const progressAt = 60;
+      const early = timedPoll(mode, 45, 9999, { lockSince: 0, progressAt });
+      assert.deepEqual(early.waits, [59]);
+      let next = timedPoll(mode, 59, 9999, {
+        previous: early.verdict.observation,
+        progressAt
+      });
+      assert.equal(next.waits[0], 60);
+      assert.equal(next.verdict.observation.since, 60);
+      for (
+        let calls = 0;
+        calls < 5 && next.verdict.state === 'working';
+        calls++
+      ) {
+        next = timedPoll(mode, next.waits.at(-1)!, 9999, {
+          previous: next.verdict.observation,
+          progressAt
+        });
+      }
+      assert.equal(next.verdict.reason, 'silent');
+      assert.equal(next.waits.at(-1), 120);
+    }
+  });
+
+  it('rechecks progress at the silence deadline after a message', () => {
+    for (const mode of ['solo', 'drain'] as const) {
+      const first = timedPoll(mode, 0, 9999);
+      const message = timedPoll(mode, 60, 74, {
+        previous: first.verdict.observation,
+        event: { ...wait, reason: 'message', status: 'working', ended: false }
+      });
+      assert.deepEqual(message.waits, [74]);
+      assert.equal(message.verdict.observation.since, 15);
+
+      const previous = message.verdict.observation;
+      const stalled = timedPoll(mode, 74, 9999, { previous });
+      assert.deepEqual(stalled.waits, [75]);
+      assert.equal(stalled.verdict.reason, 'silent');
+
+      const resumed = timedPoll(mode, 74, 9999, { previous, progressAt: 75 });
+      assert.deepEqual(resumed.waits, [75]);
+      assert.equal(resumed.verdict.state, 'working');
+      assert.equal(resumed.verdict.observation.since, 75);
+    }
   });
 
   it('returns immediately from a second wait on actionable events', () => {
