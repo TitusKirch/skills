@@ -141,21 +141,9 @@ An absent key drives the default and is **not** an undecided feature, so nothing
 
 ### The board has a second writer
 
-**A mapped Linear state is a best-effort write, not a state these skills maintain** — say it in those words when a repo asks. Each step writes it once, with the label. Then **Linear's own GitHub integration** moves the field on any event on the linked pull request, blind to the lifecycle label and to whether the step is mapped, and a human may move the card. No reconcile reads a workflow state, so none corrects it. Never re-assert a state on a drain: it would not hold, and it cannot tell the integration's write from a human's.
+Linear state is a best-effort write. A PR event or human can overwrite it; reconcile reads the lifecycle label and never reasserts the board. A foreign state outside `statuses` hides eligible issues. With `labels.approved: false`, a foreign state inside the list can admit unreviewed work. A foreign state also affects the release sweep's `states.accepted` filter.
 
-Every decision of the loops rests on the [label](#label-vs-body-precedence), so the lifecycle holds wherever a label gate is configured. Three readers of the state fail **silently**:
-
-| What reads the state                                   | What a foreign write costs                                                                                                                                                               |
-| :----------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `statuses`, a state **outside** the list               | an eligible issue leaves the queue                                                                                                                                                       |
-| `statuses`, a state **inside** the list                | harmless under a label gate. With `labels.approved: false`, `statuses` is the only **positive** gate left, so the integration decides what the loop picks up, unreviewed issues included |
-| `states.accepted`, in the `release` skill's ship sweep | the issue is not marked as shipped                                                                                                                                                       |
-
-Answers, in this order:
-
-1. **Turn off the integration's pull-request automation** for the team, in Linear's settings. Humans still move cards, so `statuses` stays generous.
-2. **Widen `statuses` to what the integration writes — only under a positive label gate.** With `labels.approved: false` that would widen the foreign-controlled queue; there take the first answer or restore the gate.
-3. **Map nothing.** That is honest about the board and changes nothing about the queue: `statuses` is still required and read, so with `labels.approved: false` it needs the first answer too.
+Disable the integration's PR automation, or widen `statuses` only with a positive label gate. Mapping no states still leaves `statuses` in use.
 
 ### AI-accepted is not shipped
 
@@ -520,13 +508,27 @@ Run isolated probes directly or via **Optional** `verify-behavior`. Report gaps,
 
 Repeat affected probes after changes or retries. Keep gate reruns, locks and tracker checks.
 
-Record each work, runner or remote wait interval in hand-offs and failure reports as `Verification phase <run id> <implement|review> <working|checking|ci-wait> <ISO UTC start> <ISO UTC end>`. Include retries and preserve prior authorized PR records.
+Record every attempt from claim through exit in the hand-off or failure report. Preserve authorized prior records; the drain carries failures into its report. Use UTC RFC 3339: `Verification phase <run> <implement|review> <phase> <start> <end>`. Close each interval on transition or failure. Phases: `working`, `checking`, `capacity-wait`, `branch-wait`, `ci-wait`. Include retries and ordinary shared-branch push waits. Give each started full gate its own start/end and exit evidence; identify CI by workflow, run, attempt and SHA.
 
 ## Selecting the implementation gate
 
-Default to full `verify` (else detected). For an open, bound same-repo GitHub worktree PR, commit the candidate locally per step 8.1 and run `sh "$skill/templates/work-loop.sh" tier origin/<base> <head sha> --ci`. Use the tier only if the committed `verifyCi` workflow applies and its jobs assert the PR head checkout and run full `verify` in `Verify exact head` steps. Honor stronger repo rules. No tier or uncertainty keeps the full gate.
+For an open bound same-repo GitHub worktree PR, commit the candidate and run `sh "$skill/templates/work-loop.sh" tier origin/<base> <head sha> --ci`. Require the reviewer’s equivalent workflow contract. Stronger repo rules or uncertainty require full `verify` (else detected). Reselect on a moved candidate, binding or base.
 
-Reselect and recheck when the candidate, binding or base moves. Hand off the gate, reason, result, revision and any expected workflow.
+### CI opt-in notice
+
+Direct workers or drains print one line naming `verifyCi` and `tituskirch-skills-setup` on first applicable use. GitHub worktree repos with tiers and a plausible exact-head workflow are applicable. Respect committed decisions, including `false`, and keep delegated workers quiet. Continue on defaults without asking or writing config.
+
+### Full local gate capacity
+
+In global base config, `"fullGate": {"slots": 2, "wait": 300}` limits full runs and bounds admission in seconds. Unset or `false` keeps the normal runner path. Use the same config and `XDG_RUNTIME_DIR` across repos on one host. Change the budget between runs. With capacity enabled, wrap every full gate, fallback and retry on the host (Unix, Python 3). Set `runner` to the launcher:
+
+```sh
+sh "$skill/templates/work-loop.sh" full-gate implement <run> <ref> -- "$runner" "$@"
+```
+
+The wrapper queues FIFO, reports wait and occupancy, heartbeats the issue and tree locks, and releases on runner exit. Sequential implement drains pass `--tree-run <drain run>` before `--`. Targeted checks, pushes and CI waits bypass capacity.
+
+On `full-gate: deferred`, preserve work as for a changed brief, return the claim with lease cleanup (including the approval check), release locks and report `skipped` with the phase records. The drain excludes it this run. Wrapper unavailability uses the usual gate-unavailable path. A recorded runner exit follows normal gate rules.
 
 ## Diagnosis discipline
 

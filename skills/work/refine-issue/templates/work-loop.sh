@@ -48,6 +48,10 @@
 #       GitLab: every open issue of the project as one JSON array.
 #   work-loop.sh limits
 #       "<maxRounds> <hardCap>". Exit 3: an explicit hardCap below maxRounds.
+#   work-loop.sh full-gate <implement | review> <run> <ref> [--branch NAME | --tree-run RUN] -- <runner…>
+#       Run a full local gate under the operator capacity and optional review branch lock.
+#   work-loop.sh landing-enqueue --confirmed <host/owner/repo> <base>
+#       Submit an authorized landing set on stdin to a protected native GitHub queue.
 #   work-loop.sh tier <base rev> <head sha> [--ci]
 #       First covering verifyTiers entry, or nothing: the full local gate. --ci requires
 #       committed verifyCi and adds its workflow and jobs as .ci to the selected tier.
@@ -2197,6 +2201,340 @@ limits)
   case $limits in rejected*) printf '%s\n' "$limits" >&2; exit 3 ;; esac
   printf '%s\n' "$limits"
   ;;
+
+full-gate)
+  [ "$#" -ge 5 ] || usage
+  station=$1 run=$2 ref=$3; shift 3
+  case $station in implement | review) ;; *) usage ;; esac
+  branch= tree_run=$run
+  case $station:$1 in
+    review:--branch) [ "$#" -ge 4 ] || usage; branch=$2; shift 2 ;;
+    implement:--tree-run) [ "$#" -ge 4 ] || usage; tree_run=$2; shift 2 ;;
+  esac
+  [ "$1" = -- ] && [ "$#" -ge 2 ] || usage
+  shift
+  config --get fullGate
+  if [ -n "$branch" ] && { [ "$resolved" = '{}' ] || [ "$resolved" = false ]; }; then
+    echo "full-gate: --branch requires configured capacity" >&2
+    exit 2
+  fi
+  exec python3 - "$(dirname "$0")/worklock.sh" "$station" "$run" "$ref" "$branch" "$tree_run" "$resolved" "$@" 3<&0 <<'PY_GATE'
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timezone
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+lock, station, run, ref, branch, tree_run, raw, *command = sys.argv[1:]
+policy = json.loads(raw)
+began = time.monotonic()
+deadline = began + policy["wait"] if policy else float("inf")
+last_beat = float("-inf")
+gate = "gate:" + branch if branch else None
+held = False
+
+
+class Deferred(Exception):
+    pass
+
+
+def cancelled(signum, frame):
+    raise Deferred("cancelled")
+
+
+for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+    signal.signal(sig, cancelled)
+
+
+def say(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def utc():
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+@contextmanager
+def phase(name):
+    start = utc()
+    try:
+        yield
+    finally:
+        say(f"Verification phase {run} {station} {name} {start} {utc()}")
+
+
+def worklock(verb, name, owner=run):
+    return subprocess.run(["sh", lock, verb, name, owner, ref],
+                          stdout=subprocess.DEVNULL, check=False).returncode
+
+
+def heartbeat(force=False):
+    global last_beat
+    now = time.monotonic()
+    if force or now - last_beat >= 5:
+        names = [f"{station}:{ref}"]
+        if station == "implement":
+            if worklock("heartbeat", "tree", tree_run) != 0:
+                raise RuntimeError("tree heartbeat failed")
+        if held:
+            names.append(gate)
+        if any(worklock("heartbeat", name) != 0 for name in names):
+            raise RuntimeError("gate or issue heartbeat failed")
+        last_beat = now
+
+
+def wait():
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise Deferred("admission deadline expired")
+    heartbeat()
+    time.sleep(min(0.25, left))
+
+
+@contextmanager
+def exclusive(file):
+    fcntl.flock(file, fcntl.LOCK_EX)
+    try:
+        yield
+    finally:
+        fcntl.flock(file, fcntl.LOCK_UN)
+
+
+def live(root, kind):
+    paths = []
+    for path in sorted(root.glob(kind + "-*")):
+        with path.open("r") as fd:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                paths.append(path)
+            else:
+                path.unlink()
+    return paths
+
+
+@contextmanager
+def capacity():
+    root = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / f"tituskirch-full-gate-{os.getuid()}"
+    root.mkdir(mode=0o700, exist_ok=True)
+    metadata = root.lstat()
+    if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
+        raise RuntimeError("capacity directory must be private and owned by the operator")
+
+    with (root / "queue").open("a") as guard:
+        ticket = None
+        try:
+            with exclusive(guard):
+                ticket = root / f"wait-{time.monotonic_ns():024d}-{os.getpid()}"
+                owner = ticket.open("x")
+                fcntl.flock(owner, fcntl.LOCK_EX)
+
+            last_notice = float("-inf")
+            with phase("capacity-wait"):
+                while time.monotonic() < deadline:
+                    with exclusive(guard):
+                        if time.monotonic() >= deadline:
+                            raise Deferred("admission deadline expired")
+                        queue = live(root, "wait")
+                        used = live(root, "active")
+                        if queue[0] == ticket and len(used) < policy["slots"]:
+                            active = ticket.with_name(ticket.name.replace("wait-", "active-", 1))
+                            ticket.rename(active)
+                            ticket = active
+                            break
+                        now = time.monotonic()
+                        if now - last_notice >= 5:
+                            say(f"full-gate: waiting {now - began:.1f}s"
+                                f" (position {queue.index(ticket) + 1}; {len(used)}/{policy['slots']} active)")
+                            last_notice = now
+                    wait()
+                else:
+                    raise Deferred("admission deadline expired")
+            yield owner.fileno()
+        finally:
+            if ticket is not None:
+                with exclusive(guard):
+                    ticket.unlink(missing_ok=True)
+                if "owner" in locals():
+                    owner.close()
+
+
+def execute(fd):
+    with phase("checking"), subprocess.Popen(
+        command, stdin=3, pass_fds=(fd,) if fd is not None else (), start_new_session=True
+    ) as child:
+        say(f"Full local gate {run} {station} started {utc()}")
+        try:
+            while True:
+                try:
+                    code = child.wait(timeout=5)
+                    say(f"Full local gate {run} {station} exit {code}")
+                    return code if code >= 0 else 128 - code
+                except subprocess.TimeoutExpired:
+                    heartbeat(force=True)
+        except BaseException:
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            say(f"Full local gate {run} {station} exit {child.wait()}")
+            raise
+
+
+try:
+    heartbeat(force=True)
+    while True:
+        with capacity() if policy else nullcontext() as fd:
+            if not gate:
+                sys.exit(execute(fd))
+            status = worklock("acquire", gate)
+            if status == 0:
+                held = True
+                try:
+                    heartbeat(force=True)
+                    sys.exit(execute(fd))
+                except BaseException as exc:
+                    if not isinstance(exc, SystemExit):
+                        worklock("release", gate)
+                    raise
+            if status != 10:
+                raise RuntimeError("branch admission failed")
+        with phase("branch-wait"):
+            say(f"full-gate: waiting on a push to {branch}")
+            while True:
+                wait()
+                status = subprocess.run(
+                    ["sh", lock, "judge", "push:" + branch],
+                    stdout=subprocess.DEVNULL, check=False
+                ).returncode
+                if status in (0, 11):
+                    break
+                if status != 10:
+                    raise RuntimeError("branch wait failed")
+except Deferred as exc:
+    say(f"full-gate: deferred: {exc}")
+    sys.exit(75)
+except (OSError, RuntimeError) as exc:
+    say(f"full-gate: unavailable: {exc}")
+    sys.exit(69)
+PY_GATE
+;;
+
+landing-enqueue)
+  [ "$#" -eq 3 ] && [ "$1" = --confirmed ] || usage
+  exec python3 - "$2" "$3" 3<&0 <<'PY_LANDING'
+from datetime import datetime, timezone
+import json
+import os
+import re
+import subprocess
+import sys
+from urllib.parse import quote
+
+target, base = sys.argv[1:]
+if not re.fullmatch(r"[a-zA-Z0-9.-]+/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", target) or not base:
+    sys.exit("landing-enqueue: expected host/owner/repo and base")
+host, repo = target.split("/", 1)
+with os.fdopen(3) as data:
+    batch = json.load(data)
+if not isinstance(batch, list) or not batch or any(
+    not isinstance(row, dict) or set(row) != {"pr", "issue", "head", "acceptedLabel"}
+    or any(type(row[k]) is not int or row[k] < 1 for k in ("pr", "issue"))
+    or not isinstance(row["head"], str) or not re.fullmatch(r"[a-f0-9]{40}", row["head"])
+    or not isinstance(row["acceptedLabel"], str) or not row["acceptedLabel"]
+    for row in batch
+):
+    sys.exit("landing-enqueue: expected confirmed PRs with issue, head and acceptedLabel")
+if len({row["pr"] for row in batch}) != len(batch):
+    sys.exit("landing-enqueue: duplicate PRs in confirmed set")
+
+
+def api(endpoint, *args):
+    response = subprocess.run(
+        ["gh", "api", "--hostname", host, endpoint, *args],
+        capture_output=True, text=True, timeout=30, check=True
+    )
+    return json.loads(response.stdout)
+
+
+def request(number):
+    return api(f"repos/{repo}/pulls/{number}")
+
+
+def binding(pr, row):
+    return (pr["number"] == row["pr"] and pr["head"]["sha"] == row["head"]
+            and pr["base"]["ref"] == base
+            and all(pr[side]["repo"]["full_name"].lower() == repo.lower()
+                    for side in ("base", "head")))
+
+
+def queued(node):
+    result = api("graphql", "-f", "query=query($id: ID!) { node(id: $id) {"
+                 " ... on PullRequest { mergeQueueEntry { id } } } }", "-f", f"id={node}")
+    return result["data"]["node"]["mergeQueueEntry"] is not None
+
+
+def readback(row):
+    pr = request(row["pr"])
+    if not binding(pr, row):
+        return "unresolved", None
+    if pr["merged"] and pr["merged_at"]:
+        return "merged", pr["merged_at"]
+    return ("queued" if queued(pr["node_id"]) else "unresolved"), None
+
+
+def submit(row):
+    def result(state, reason=None, merged=None):
+        return dict(row, state=state, reason=reason, mergedAt=merged)
+
+    try:
+        pr = request(row["pr"])
+        if not binding(pr, row):
+            return result("refused", "head, repository or base changed")
+        if pr["merged"] and pr["merged_at"]:
+            return result("merged", merged=pr["merged_at"])
+        if pr["state"] != "open" or pr["draft"] is not False:
+            return result("refused", "request closed or draft")
+        issue = api(f"repos/{repo}/issues/{row['issue']}")
+        labels = {label["name"].lower() for label in issue["labels"]}
+        if issue["state"] != "open" or row["acceptedLabel"].lower() not in labels or "ai: hold" in labels:
+            return result("refused", "issue no longer eligible")
+        if queued(pr["node_id"]):
+            return result("queued")
+        rules = api(f"repos/{repo}/rules/branches/{quote(base, safe='')}")
+        checks = [r for r in rules if r["type"] == "required_status_checks"]
+        if not any(r["type"] == "merge_queue" for r in rules) or not any(
+            r["parameters"]["required_status_checks"] for r in checks
+        ):
+            return result("refused", "required native queue or status checks missing")
+        submitted = datetime.now(timezone.utc).isoformat()
+        refused = False
+        try:
+            api("graphql", "-f", "query=mutation($id: ID!, $sha: GitObjectID!) {"
+                " enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $sha})"
+                " { mergeQueueEntry { id } } }", "-f", f"id={pr['node_id']}", "-f", f"sha={row['head']}")
+        except subprocess.CalledProcessError as exc:
+            refused = "errors" in exc.stdout and bool(json.loads(exc.stdout).get("errors"))
+        except (subprocess.TimeoutExpired, ValueError):
+            pass
+        state, merged = readback(row)
+        if state == "unresolved" and refused:
+            return dict(result("refused", "forge rejected enqueue"), submittedAt=submitted)
+        return dict(result(state, merged=merged), submittedAt=submitted)
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
+        return result("unresolved", "forge read or response incomplete")
+
+
+for row in batch:
+    print(json.dumps(submit(row)), flush=True)
+PY_LANDING
+;;
 
 tier)
   base_rev=${1-} head=${2-}

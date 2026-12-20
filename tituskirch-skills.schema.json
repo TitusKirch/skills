@@ -40,6 +40,21 @@
       "$ref": "#/$defs/verifyTiers",
       "description": "Ordered narrower gates for worktree requests. Review runs the first tier covering the whole diff, then the full local gate before acceptance unless verifyCi applies. With verifyCi, implement also runs the tier for an eligible bound request. Shared branches keep the full local gate. Absent or null means no tiers."
     },
+    "fullGate": {
+      "description": "Machine-local shared verification budget. Set only in the global base config. Wait is the admission deadline in seconds.",
+      "oneOf": [
+        { "const": false },
+        {
+          "type": "object",
+          "required": ["slots", "wait"],
+          "additionalProperties": false,
+          "properties": {
+            "slots": { "type": "integer", "minimum": 1 },
+            "wait": { "type": "integer", "minimum": 1 }
+          }
+        }
+      ]
+    },
     "verifyCi": {
       "$ref": "#/$defs/verifyCi",
       "default": false,

@@ -26,6 +26,8 @@ Independently review **one** pushed issue. The lifecycle label carries state acr
 4. **Resolve the config** via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); the `work.*` keys and defaults are in [Config](REFERENCE.md#config). The tracker is `work.tracker`, falling back to `issue.tracker`. Reuse the `issue` catalog cache.
 5. **Use the [reading map](REFERENCE.md#reading-this-file)** from config onward. Retrieve sections by workflow step and open the selected tracker recipe for [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md). The fixed procedures use [`templates/work-loop.sh`](templates/work-loop.sh).
 
+Direct runs follow implement's **CI opt-in notice**. Record phases from claim through every exit, including late CI and ordinary full gates.
+
 ### 2. Resolve the target issue
 
 - **A run needs a request to review**: "review issue 42", "check the work on it", "sign it off", or a caller handing this skill an issue. A remark that an issue is waiting ("#52 is in review") asks for nothing: say which issue a review would take and what it would do, and stop.
@@ -75,7 +77,7 @@ Independently review **one** pushed issue. The lifecycle label carries state acr
 - **Red**, or a gate the repo gives no way to run → a review finding, never a pass. A **red forge check** is [attributed](REFERENCE.md#attributing-a-red-check) first; only a change-caused one counts against the change.
 - **Unavailable** — no runner can be made here, an input is missing, the toolchain inside is another one → no verdict: the issue goes back to `awaitingReview`, and the run ends as **`gate unavailable`** with the reason.
 
-**Under `branch:<name>`, hold the branch's gate lock around the gate**: `acquire gate:<name> <run> <ref>` before the tip the gate runs on is fetched and recorded, released after the verdict's label is written and on every other exit. Take it **late**, since every push to the branch waits meanwhile: read the requirements and judge the diff (step 6) first. `held` → a push is waiting or landing: start no gate and repeat the call until it exits `0`; after one stale window give up without a verdict ([the shared-branch gate lock](REFERENCE.md#the-shared-branch-gate-lock)).
+Apply [full-gate capacity](REFERENCE.md#full-gate-capacity) to every full run. Under `branch:<name>`, take the branch gate late, after reviewing the diff, and keep it through the verdict.
 
 ### 6. Review — adversarially
 

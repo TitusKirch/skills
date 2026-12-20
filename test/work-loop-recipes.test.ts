@@ -4812,6 +4812,9 @@ esac
         mkdirSync(join(dir, 'bin'));
         for (const [tool, body] of Object.entries(empty))
           writeFileSync(join(dir, 'bin', tool), body, { mode: 0o755 });
+        writeFileSync(join(dir, 'bin/verify'), '#!/bin/sh\nexit 0\n', {
+          mode: 0o755
+        });
         writeFileSync(join(dir, 'hint.txt'), 'style · low — terse\n');
         // The scaffolding is no work a run left uncommitted.
         writeFileSync(join(dir, '.git/info/exclude'), 'bin/\nhint.txt\n');
@@ -4838,12 +4841,22 @@ esac
             .replace('/absolute/path/to/this/skill', join(skills, skill))
             .replace(/ \[<[^\]]*\]/g, '')
             .replace(/<[a-z][^<>\n]*>/gi, (blank) => blanks[blank] ?? blank);
+          if (filled.includes('full-gate implement ')) {
+            for (const lock of ['tree', 'implement:7']) {
+              const acquired = spawnSync(
+                'sh',
+                [join(ROOT, 'scripts/worklock.sh'), 'acquire', lock, 'r1', '7'],
+                { cwd: dir, env: bare(dir), encoding: 'utf8' }
+              );
+              assert.equal(acquired.status, 0, acquired.stderr);
+            }
+          }
           const done = spawnSync(
             'sh',
             [
               '-c',
               `skill='${join(skills, skill)}' ${VARS}
-main='${dir}' f='${issue}' snapshot='${issue}' block=Decided
+main='${dir}' f='${issue}' snapshot='${issue}' block=Decided runner='${join(dir, 'bin/verify')}'
 read_commit=$(git rev-parse HEAD)
 read=$(git hash-object --no-filters "$snapshot")
 issue=local:0007-a fingerprint=$read append=hint.txt
@@ -5568,7 +5581,8 @@ describe('CI substitution proves the full suite on a bound request', () => {
       otherRuns: Record<string, unknown>[];
       jobRows: Record<string, unknown>[];
       firstJob: Record<string, unknown>;
-    }) => void = () => {}
+    }) => void = () => {},
+    compare?: 'ci' | 'local'
   ) {
     const dir = mkdtempSync(join(tmpdir(), 'ci-proof-'));
     const git = (...args: string[]) => {
@@ -5581,13 +5595,14 @@ describe('CI substitution proves the full suite on a bound request', () => {
       return done.stdout.trim();
     };
     try {
+      const approvedAt = performance.now();
       git('init', '-q', '-b', 'main');
       configured(dir, {
         verify: 'check all',
         verifyTiers: [
           { name: 'prose', paths: ['*.md'], verify: 'check prose' }
         ],
-        verifyCi: { workflow, jobs }
+        verifyCi: compare === 'local' ? false : { workflow, jobs }
       });
       mkdirSync(join(dir, '.github/workflows'), { recursive: true });
       writeFileSync(join(dir, '.github/workflows', workflow), 'name: Verify\n');
@@ -5600,6 +5615,41 @@ describe('CI substitution proves the full suite on a bound request', () => {
       git('add', '-A');
       git('commit', '-qm', 'change');
       const head = git('rev-parse', 'HEAD');
+      const actual: string[] = [];
+      const full = 'check all';
+      const runCheck = (station: string, command: string) => {
+        const check = spawnSync('sh', ['-c', command], {
+          cwd: dir,
+          encoding: 'utf8',
+          env: { ...bare(dir), PATH: `${join(dir, 'bin')}:${process.env.PATH}` }
+        });
+        assert.equal(check.status, 0, check.stderr);
+        actual.push(`${station}-${check.stdout.trim()}`);
+      };
+      mkdirSync(join(dir, 'bin'));
+      writeFileSync(
+        join(dir, 'bin/check'),
+        '#!/bin/sh\nset -e\ntest -f a.md\ncase $1 in all) git diff --check main; echo full ;; prose) echo tier ;; *) exit 2 ;; esac\n',
+        { mode: 0o755 }
+      );
+      if (compare) {
+        for (const station of ['implement', 'review']) {
+          const selected = spawnSync(
+            'sh',
+            [join(ROOT, WORK_LOOP), 'tier', 'main', head, '--ci'],
+            { cwd: dir, encoding: 'utf8', env: bare(dir) }
+          );
+          assert.equal(selected.status, 0, selected.stderr);
+          runCheck(
+            station,
+            selected.stdout ? JSON.parse(selected.stdout).verify : full
+          );
+        }
+        if (compare === 'local')
+          return { actual, elapsed: performance.now() - approvedAt, ciWait: 0 };
+      }
+      const ciStarted = performance.now();
+      if (compare === 'ci') runCheck('ci', full);
       const repository = { id: 33, full_name: repo };
       const context = {
         number: pr,
@@ -5656,7 +5706,6 @@ describe('CI substitution proves the full suite on a bound request', () => {
         ['/runs/88', otherRuns]
       ]).gh;
       assert.ok(gh);
-      mkdirSync(join(dir, 'bin'));
       writeFileSync(join(dir, 'bin/gh'), gh, { mode: 0o755 });
       const done = spawnSync(
         'sh',
@@ -5675,11 +5724,30 @@ describe('CI substitution proves the full suite on a bound request', () => {
         }
       );
       assert.equal(done.status, 0, done.stderr);
-      return { result: JSON.parse(done.stdout), head };
+      return {
+        result: JSON.parse(done.stdout),
+        head,
+        actual,
+        elapsed: performance.now() - approvedAt,
+        ciWait: performance.now() - ciStarted
+      };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }
+
+  it('counts executable verification across both loops with and without CI substitution', () => {
+    const ci = proof(undefined, 'ci');
+    const local = proof(undefined, 'local');
+    assert.equal(ci.result.ci, 'green');
+    assert.deepEqual(ci.actual, ['implement-tier', 'review-tier', 'ci-full']);
+    assert.deepEqual(local.actual, ['implement-full', 'review-full']);
+    assert.ok(ci.elapsed >= ci.ciWait && ci.ciWait > 0);
+    assert.ok(local.elapsed > 0 && local.ciWait === 0);
+    process.stderr.write(
+      `verification fixture: approval to full evidence CI ${Math.round(ci.elapsed)} ms (CI wait ${Math.round(ci.ciWait)} ms), local ${Math.round(local.elapsed)} ms\n`
+    );
+  });
 
   it('records the workflow, current attempt and independently proved head', () => {
     const { result, head } = proof();

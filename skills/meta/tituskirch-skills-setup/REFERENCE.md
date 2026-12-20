@@ -179,7 +179,7 @@ Use the consuming skill's applicability rules. Leave inapplicable keys unset.
 
 Compare each unset feature's `since` with `featuresOffered`, the last attended catalogue version. Newer means **new**, otherwise **pending**, including deferrals. With no baseline all are pending. Name _"new since the last offer"_ before _"still undecided"_.
 
-The answers cannot serve as the baseline: a repo that answered a `0.11.0` feature and deferred a `0.15.0` one has decided nothing newer than `0.11.0`, so the deferred feature would be announced as new again on every run. Only a record of what was **shown** tells a deferral from an update.
+Use what was shown as the baseline, including offers with deferred answers.
 
 **`featuresOffered` is written with the answers, in the same confirmed write**: set to the catalogue's `version` whenever an attended offer was answered — every answer _not now_ included, since the features were shown all the same. It is never lowered, never written by **check** or by an unattended run, never written when nothing was offered, and never placed in a profile. It records no answer: a deferred feature stays unset.
 
@@ -200,7 +200,7 @@ Offer after setup or reconcile, on `features`, or when a run sees a new applicab
 | **no**      | `false`, on the feature key itself — `schedule: false`, never the section |
 | **not now** | nothing — the feature stays unset and is offered again next run           |
 
-Use `true` for a boolean, the proposed enum option (ask if several fit), and the repo's label string. For `verifyCi`, confirm the filename and complete job names, then write `{workflow, jobs}`. Before offering it, check **Substituting CI for the full local gate** in `review-issue`'s reference.
+Use `true` for a boolean, the proposed enum option (ask if several fit), and the repo's label string. For `verifyCi`, confirm the filename and complete job names, then write `{workflow, jobs}`. Offer for GitHub worktree PRs with declared tiers and an active workflow whose listed jobs check out, assert and fully verify the exact PR head. Confirm it runs after readiness and updates. If unproven, omit the offer.
 
 Setup and reconcile may present the features as one list, but **a list shown records nothing**: a feature the human did not answer is _not now_. A yes never creates the label or workflow the feature relies on — it names what is missing, and creating it stays the human's.
 
