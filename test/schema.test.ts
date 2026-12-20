@@ -678,24 +678,17 @@ describe('the review blocking policy', () => {
   });
 });
 
-// work.review.hardCap is the emergency brake beside maxRounds: maxRounds counts only the
-// verdicts that carried a blocking finding, hardCap every entry into review. Its default
-// follows maxRounds, so the schema carries none; a value below maxRounds is a relation the
-// schema cannot express across a profile overlay, so the review rejects it at run time.
-describe('the review hard cap', () => {
+describe('deprecated review ceilings', () => {
   test('accepts it alone, beside maxRounds, and inside a profile', () => {
     accepts({ work: { review: { hardCap: 5 } } }, 'hardCap alone');
     accepts(
       { work: { review: { maxRounds: 3, hardCap: 8 } } },
       'beside maxRounds'
     );
-    accepts(
-      { work: { review: { maxRounds: 3 } } },
-      'omitting it stays valid — it follows maxRounds'
-    );
+    accepts({ work: { review: { maxRounds: 3 } } }, 'a blocking ceiling alone');
     accepts(
       { profiles: { ci: { work: { review: { hardCap: 10 } } } } },
-      'a profile may raise it for itself'
+      'a profile may retain a value above the internal bound'
     );
   });
 
@@ -761,11 +754,19 @@ describe('the review hint routing', () => {
       {
         profiles: {
           unattended: {
-            work: { review: { hints: { followUp: { hardening: 'list' } } } }
+            work: {
+              review: {
+                hints: {
+                  duringRound: 'ignore',
+                  onDone: 'drop',
+                  followUp: { hardening: 'issue' }
+                }
+              }
+            }
           }
         }
       },
-      'a profile may narrow it for itself'
+      'a profile can retain legacy modes alongside an independent route'
     );
   });
 

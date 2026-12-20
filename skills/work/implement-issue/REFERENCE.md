@@ -51,7 +51,6 @@ Drains also use [Queue state](#queue-state), [Cap and concurrency](#cap-and-conc
       "repo": false
     },
     "priorityLabels": ["urgent", "high", "medium", "low"],
-    "review": { "maxRounds": 3 },
     "loop": { "mode": "auto", "wait": 120, "maxWait": 600 },
     "linear": {
       "team": "Engineering",
@@ -70,32 +69,32 @@ Drains also use [Queue state](#queue-state), [Cap and concurrency](#cap-and-conc
 }
 ```
 
-| Key                                       | Effect                                                                                                                                                                                             |
-| :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work.tracker`                            | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                             |
-| `work.cap`                                | max issues a single drain works across the run (default 10) — [Cap and concurrency](#cap-and-concurrency)                                                                                          |
-| `work.concurrency`                        | max workers running **at once** under `parallel: true`; defaults to `work.cap`, inert when `parallel` is `false`                                                                                   |
-| `work.branch`                             | `worktree` (own branch + PR per issue) or `branch:<name>` (all issues on one shared branch, e.g. `branch:dev`)                                                                                     |
-| `work.parallel`                           | `false` sequential / `true` concurrent — independent of `branch` ([Branch strategy](#branch-strategy))                                                                                             |
-| `work.feedback`                           | where both loops write their round-by-round output: `pr` or `issue`; **no fixed default** — [it follows `branch`](#feedback-destination)                                                           |
-| `work.resolveConflictsWith`               | the skill a [rebase conflict](#rebase-conflicts) drives; absent `resolving-merge-conflicts`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                   |
-| `work.diagnoseWith`                       | the skill the [diagnosis discipline](#diagnosis-discipline) drives; absent `diagnosing-bugs`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)                  |
-| `work.labels.*`                           | lifecycle label names; each is a **string** or **`false`** (mechanic off, below)                                                                                                                   |
-| `work.labels.reviewing`                   | the review loop's **lease** label; default `ai: reviewing`                                                                                                                                         |
-| `work.labels.needsTriage`                 | the "nobody has assessed this yet" label, read and never written by the loops; default `needs triage` — [contradictory labels](#contradictory-labels)                                              |
-| `work.labels.{refining,awaitingApproval}` | the two states before `approved`, written only by `refine-issue`; never an input here — [contradictory labels](#contradictory-labels)                                                              |
-| `work.labels.repo`                        | Linear repo-scope label or `false` (`trackers/linear.md`)                                                                                                                                          |
-| `work.review.maxRounds`                   | max **blocking** review rounds before the reviewer escalates to `escalated`; a round without progress escalates sooner; default 3 — **Round limits** in `review-issue`'s REFERENCE                 |
-| `work.review.hardCap`                     | the emergency brake: max entries into review, blocking or not; default the larger of 5 and `maxRounds`, and a value below `maxRounds` is rejected — **Round limits** in `review-issue`'s REFERENCE |
-| `work.review.blockOn`                     | finding kinds (`hardening`, `style`) that send work back beside the fixed floor; default `[]` — **What blocks** in `review-issue`'s REFERENCE                                                      |
-| `work.review.hints`                       | where non-blocking hints go — `duringRound` (what a re-work does with them), `onDone`, `followUp` per kind; defaults write nothing — **Where hints go** in `review-issue`'s REFERENCE              |
-| `work.lock.staleAfter`                    | seconds without a heartbeat before a lock reads as orphaned; default 14400 — [the single-flight lock](#the-single-flight-lock)                                                                     |
-| `work.loop.{mode,wait,maxWait}`           | how a [backpressure](#queue-state) wait is paced; defaults `auto`, 120, 600 — [how long to wait](#how-long-to-wait--workloopmode)                                                                  |
-| `work.priorityLabels`                     | GitHub and GitLab priority labels, highest first; the `local` tracker matches its `priority` field against the same ladder; Linear ignores them (native priority field)                            |
-| `work.local.dir`                          | `local` issue directory; falls back to `issue.local.dir`, then `.agents/issues` — `trackers/local.md`                                                                                              |
-| `work.linear.team`                        | Linear team name/key/id, resolved via the cache; falls back to `issue.linear.team`                                                                                                                 |
-| `work.linear.statuses`                    | Linear workflow states an eligible issue may sit in; must cover what `states` writes — below                                                                                                       |
-| `work.linear.states`                      | Linear workflow state names; **no default**, and a [best-effort write](#the-board-has-a-second-writer) — below                                                                                     |
+| Key                                       | Effect                                                                                                                                                                            |
+| :---------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `work.tracker`                            | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                            |
+| `work.cap`                                | max issues a single drain works across the run (default 10) — [Cap and concurrency](#cap-and-concurrency)                                                                         |
+| `work.concurrency`                        | max workers running **at once** under `parallel: true`; defaults to `work.cap`, inert when `parallel` is `false`                                                                  |
+| `work.branch`                             | `worktree` (own branch + PR per issue) or `branch:<name>` (all issues on one shared branch, e.g. `branch:dev`)                                                                    |
+| `work.parallel`                           | `false` sequential / `true` concurrent — independent of `branch` ([Branch strategy](#branch-strategy))                                                                            |
+| `work.feedback`                           | where both loops write their round-by-round output: `pr` or `issue`; **no fixed default** — [it follows `branch`](#feedback-destination)                                          |
+| `work.resolveConflictsWith`               | the skill a [rebase conflict](#rebase-conflicts) drives; absent `resolving-merge-conflicts`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)  |
+| `work.diagnoseWith`                       | the skill the [diagnosis discipline](#diagnosis-discipline) drives; absent `diagnosing-bugs`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two) |
+| `work.labels.*`                           | lifecycle label names; each is a **string** or **`false`** (mechanic off, below)                                                                                                  |
+| `work.labels.reviewing`                   | the review loop's **lease** label; default `ai: reviewing`                                                                                                                        |
+| `work.labels.needsTriage`                 | the "nobody has assessed this yet" label, read and never written by the loops; default `needs triage` — [contradictory labels](#contradictory-labels)                             |
+| `work.labels.{refining,awaitingApproval}` | the two states before `approved`, written only by `refine-issue`; never an input here — [contradictory labels](#contradictory-labels)                                             |
+| `work.labels.repo`                        | Linear repo-scope label or `false` (`trackers/linear.md`)                                                                                                                         |
+| `work.review.maxRounds`                   | deprecated explicit ceiling on blocking verdicts. See **Round limits** in `review-issue`'s REFERENCE                                                                              |
+| `work.review.hardCap`                     | deprecated ceiling that can tighten the six-entry bound. See **Round limits** in `review-issue`'s REFERENCE                                                                       |
+| `work.review.blockOn`                     | finding kinds (`hardening`, `style`) that send work back beside the fixed floor; default `[]` — **What blocks** in `review-issue`'s REFERENCE                                     |
+| `work.review.hints`                       | optional rework and listing by default, deprecated mode overrides and per-kind `followUp`. See **Where hints go** in `review-issue`'s REFERENCE                                   |
+| `work.lock.staleAfter`                    | seconds without a heartbeat before a lock reads as orphaned; default 14400 — [the single-flight lock](#the-single-flight-lock)                                                    |
+| `work.loop.{mode,wait,maxWait}`           | how a [backpressure](#queue-state) wait is paced; defaults `auto`, 120, 600 — [how long to wait](#how-long-to-wait--workloopmode)                                                 |
+| `work.priorityLabels`                     | GitHub and GitLab priority labels, highest first; the `local` tracker matches its `priority` field against the same ladder; Linear ignores them (native priority field)           |
+| `work.local.dir`                          | `local` issue directory; falls back to `issue.local.dir`, then `.agents/issues` — `trackers/local.md`                                                                             |
+| `work.linear.team`                        | Linear team name/key/id, resolved via the cache; falls back to `issue.linear.team`                                                                                                |
+| `work.linear.statuses`                    | Linear workflow states an eligible issue may sit in; must cover what `states` writes — below                                                                                      |
+| `work.linear.states`                      | Linear workflow state names; **no default**, and a [best-effort write](#the-board-has-a-second-writer) — below                                                                    |
 
 Reads `pr.base` (branch base) and the shared root `language` from the same file. Schema: the repo-root `tituskirch-skills.schema.json`.
 
@@ -540,7 +539,7 @@ Apply these rules to the [approved brief](#author-authority) and authorized huma
 - **The smallest behaviour change.** Limit changes to locks, retries, switches, exceptions, recovery and tests to what the defect requires. Review flags broader fixes.
 - **Test first where reachable.** Write one focused regression test that fails before the fix.
 
-A **hint** follows `work.review.hints.duringRound` (`optional` by default, `required` or `ignore`). Address it with the smallest fix, narrowing the previous change if it was too broad. An unaddressed hint never blocks.
+During rework opened by a blocker, address listed hints with the smallest in-scope fix or leave them. Honor deprecated `work.review.hints.duringRound` modes `required` (address each listed hint) and `ignore` (leave them). Report the mode and the effect of removing it. Hints never block. Leave them alone outside such rework.
 
 ### A design needs text that approves the design
 
@@ -1659,19 +1658,19 @@ unit's rules: a hand-off, a verdict, a stop, a skip, a preview. A crash emits no
 absent `pendingWrite` as `null` in older version 2 results. The other ten keys are required.
 Adding a field can keep the version. Removing, renaming or redefining a key or value requires a new one.
 
-| Key            | Holds                                                                                                                                                                                                                                                       |
-| :------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`      | `2`.                                                                                                                                                                                                                                                        |
-| `station`      | `implement` (`implement-issue`), `review` (`review-issue`) or `refine` (`refine-issue`).                                                                                                                                                                    |
-| `issue`        | The issue, tracker-qualified: `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`. `null` only where no issue was resolved, such as a self-selection that found none.                                                            |
-| `outcome`      | What the run ended in ([Outcomes](#outcomes)).                                                                                                                                                                                                              |
-| `recorded`     | `refine` only: `awaitingApproval` once that record is confirmed ([Recorded](#recorded)), else `null`. Always `null` for `implement` and `review`.                                                                                                           |
-| `pendingWrite` | A verified proposal reference ([Pending write](#pending-write)), or `null`.                                                                                                                                                                                 |
-| `branch`       | The issue branch, or the shared branch under `branch:<name>`. `null` where the run touched none.                                                                                                                                                            |
-| `pr`           | The pull or merge request's web URL. `null` where there is none.                                                                                                                                                                                            |
-| `head`         | A full commit SHA: the head the implementer pushed or confirmed, the head the review judged. Under `branch:<name>`, this issue's own newest commit, never the branch tip. `null` where the run has no such head.                                            |
-| `round`        | Count compared to `hardCap`, read after the transition. Count `awaitingReview` label additions, `## AI review — round N` headings on `local`, or `changes-requested` verdicts on the artifact when that label is off. `null` for `refine` or if unreadable. |
-| `questions`    | The open decisions the run hands to a human, as [decision records](#decision-records).                                                                                                                                                                      |
+| Key            | Holds                                                                                                                                                                                                                                              |
+| :------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`      | `2`.                                                                                                                                                                                                                                               |
+| `station`      | `implement` (`implement-issue`), `review` (`review-issue`) or `refine` (`refine-issue`).                                                                                                                                                           |
+| `issue`        | The issue, tracker-qualified: `github:owner/repo#42`, `gitlab:group/repo#42`, `linear:ENG-123`, `local:<id>`. `null` only where no issue was resolved, such as a self-selection that found none.                                                   |
+| `outcome`      | What the run ended in ([Outcomes](#outcomes)).                                                                                                                                                                                                     |
+| `recorded`     | `refine` only: `awaitingApproval` once that record is confirmed ([Recorded](#recorded)), else `null`. Always `null` for `implement` and `review`.                                                                                                  |
+| `pendingWrite` | A verified proposal reference ([Pending write](#pending-write)), or `null`.                                                                                                                                                                        |
+| `branch`       | The issue branch, or the shared branch under `branch:<name>`. `null` where the run touched none.                                                                                                                                                   |
+| `pr`           | The pull or merge request's web URL. `null` where there is none.                                                                                                                                                                                   |
+| `head`         | A full commit SHA: the head the implementer pushed or confirmed, the head the review judged. Under `branch:<name>`, this issue's own newest commit, never the branch tip. `null` where the run has no such head.                                   |
+| `round`        | Review-entry count, read after the transition. Count `awaitingReview` label additions, `## AI review — round N` headings on `local`, or `changes-requested` verdicts on the artifact when that label is off. `null` for `refine` or if unreadable. |
+| `questions`    | The open decisions the run hands to a human, as [decision records](#decision-records).                                                                                                                                                             |
 
 **A version 1 result** has other names for four outcomes: `reviewRequested`, `ready`, `needsHuman` and
 `done` are version 2's `awaitingReview`, `approved`, `escalated` and `accepted`. Each version's values

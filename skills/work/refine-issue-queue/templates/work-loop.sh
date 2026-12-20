@@ -47,7 +47,7 @@
 #   work-loop.sh open-issues
 #       GitLab: every open issue of the project as one JSON array.
 #   work-loop.sh limits
-#       "<maxRounds> <hardCap>". Exit 3: an explicit hardCap below maxRounds.
+#       "<blocking ceiling or -> <entry ceiling>". Exit 3: incompatible explicit ceilings.
 #   work-loop.sh tier <base rev> <head sha>
 #       The verifyTiers entry that covers the change, as JSON. Nothing: the full gate.
 #   work-loop.sh ready <pr> <host/owner/repo> <reviewed sha>
@@ -2188,9 +2188,10 @@ limits)
   config
   limits=$(printf '%s' "$resolved" | jq -r '
     (if (.work | type) == "object" then .work.review else null end // {})
-    | (.maxRounds // 3) as $max | (.hardCap // ([5, $max] | max)) as $cap
-    | if $cap < $max then "rejected: work.review.hardCap \($cap) is below work.review.maxRounds \($max)"
-      else "\($max) \($cap)" end') || exit 1
+    | .maxRounds as $max | .hardCap as $cap
+    | if $max != null and $cap != null and $cap < $max
+      then "rejected: work.review.hardCap \($cap) is below work.review.maxRounds \($max)"
+      else "\($max // "-") \([6, ($cap // 6)] | min)" end') || exit 1
   case $limits in rejected*) printf '%s\n' "$limits" >&2; exit 3 ;; esac
   printf '%s\n' "$limits"
   ;;
