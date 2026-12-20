@@ -305,6 +305,24 @@ test('distribution report applies the five-pair tolerance per condition and keep
 test('offline refusal probe catches reversed repair and a private value in a diagnostic', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'eval-offline-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const trace = spawnSync('strace', [
+    '-ff',
+    '-qq',
+    '-z',
+    '-yy',
+    '-e',
+    'trace=execve',
+    '-o',
+    join(dir, 'capability'),
+    '--',
+    'sh',
+    '-c',
+    ':'
+  ]);
+  if (trace.status !== 0) {
+    t.skip('strace is missing or cannot trace a child process');
+    return;
+  }
   for (const skill of ['repo/atomic-commit', 'work/issue', 'docs/write-docs']) {
     cpSync(join(ROOT, 'skills', skill), join(dir, 'skills', skill), {
       recursive: true
