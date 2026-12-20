@@ -1,5 +1,5 @@
 {
-  "total": 2035935,
+  "total": 2034906,
   "aboveLimit": {
     "repo/merge-deps": 23794,
     "repo/update-deps": 25361,
@@ -36,8 +36,8 @@
       "markdown": 3469
     },
     "repo/maintain-repo": {
-      "skillMd": 14977,
-      "markdown": 46722
+      "skillMd": 13933,
+      "markdown": 45693
     },
     "repo/merge-deps": {
       "skillMd": 23794,
