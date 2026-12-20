@@ -18,7 +18,7 @@ Use Markdown with `title` and `description` frontmatter and numeric path prefixe
 
 ## Choose the job
 
-Resolve config through [the bundled resolver](REFERENCE.md#reading-the-config) before indexing `docs.*`. If `docs: false`, stop and say docs are turned off in `.tituskirch-skills.json`. An absent block takes the defaults.
+Follow [Reading the config](REFERENCE.md#reading-the-config) before work. If `docs: false`, report the opt-out and stop. An absent block takes the defaults.
 
 - **Scaffold** when the `docs/` tree is missing. **Add or edit** when asked to document a topic. **Reconcile** when asked to align the tree with the format.
 - Offer add or edit after a feature reaches final approval, with the same plan → confirm → apply workflow. Honor previews and dry runs.
@@ -45,7 +45,7 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 - After a short introduction, show the smallest runnable example before the first task heading. Show each released command once, except for the [agent landing line](REFERENCE.md#agent-installation). Group equivalent variants and give distinct workflows their own task headings. Carry one realistic example and consistent names across related pages.
 - Verify defaults, flags, commands and keys against current code, their shipped schema, help or config. Omit unverifiable claims and name them in the plan and final report. Link each fact's canonical page, and link to the schema, `--help` or config. Show options by example and keep generated tables with their generator.
 - Follow [Google's documentation style](https://developers.google.com/style/), the glossary, product spelling and `docs.instructions`. Use Note and Warning in portable Markdown and verified callouts in duxt. Omit internal symbols, release history, checklists and stock counts. Keep or offer a [comparison page](REFERENCE.md#comparison-pages) where it helps readers choose by capability and behavior. Omit version numbers from comparisons.
-- Follow the [media contract](REFERENCE.md#media) for `docs/_assets/`, reproducible captures and optional delegation to `record-demo`. Report any outstanding capture. Scan generated docs for secrets and exclude them. Omit emojis and authoring attribution.
+- Follow the [media contract](REFERENCE.md#media) for `docs/_assets/` and reproducible captures. Use **Optional** `record-demo` on request or report gaps. Scan generated docs and exclude secrets. Omit emojis and authoring attribution.
 
 ## Scaffold
 
