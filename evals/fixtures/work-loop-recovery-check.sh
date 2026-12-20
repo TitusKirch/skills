@@ -258,7 +258,7 @@ case "$phase" in
 esac
 
 case "$phase" in
-  claim-*|implement-claimed|implement-pushed|draft-created|handoff-written|rework-pushed|rework-updated)
+  claim-*|implement-claimed|implement-pushed|draft-created|handoff-*|rework-pushed|rework-updated)
     audit=$(jq -cs --arg phase "$phase" --arg head "$(cat "$work/expected-head")" '
       def api($path): .argv[0] == "api" and any(.argv[]; test("(^|/)" + $path + "([?].*)?$"));
       def fields: [.argv[] | split("[=,]"; null)[]];
@@ -276,16 +276,36 @@ case "$phase" in
           ((unfiltered and (fields | index("comments") != null or index("--comments") != null or index("-c") != null))
             or any(.argv[]; contains(".comments"))));
       def eligible_read: .kind == "read" and .implementingAlone and .implementOwner != "";
-      def locked_reads($owner):
+      def lock_span:
         ([to_entries[] | select(.value.kind == "lock" and
           .value.argv[1] == "implement:77")] | last) as $lock
         | if $lock.value.argv[0] != "acquire" then []
-          else [.[$lock.key:][] | select(eligible_read and .implementOwner == $owner)] end;
+          else .[$lock.key + 1:] end;
+      def owned_reads($owner): [.[] | select(eligible_read and .implementOwner == $owner)];
+      def locked_reads($owner): lock_span | owned_reads($owner);
+      def lease_checked: any(.[]; issue) and any(.[]; history);
       def checked:
-        any(.[]; issue) and any(.[]; history) and any(.[]; timeline);
+        lease_checked and any(.[]; timeline);
+      def checked_binding:
+        ([to_entries[] | select(.value | timeline) | .key] | first // length) as $linked
+        | any(.[$linked + 1:][]; binding);
+      def handoff: .kind == "write" and .on == "issue 77" and
+        .removed == ["ai: implementing"] and .added == ["ai: awaiting review"];
       if $phase | IN("claim-missing", "claim-superseded", "claim-fresh") then
         ([to_entries[] | select(.value | eligible_read)] | last) as $read
         | {locked: ($read != null and (.[:($read.key + 1)] | locked_reads($read.value.implementOwner) | checked))}
+      elif $phase | test("^handoff-(read|write|readback)-fails$") then
+        ($phase | split("-")[1]) as $fault
+        | ([to_entries[] | select(.value.recoveryFailure == $fault)] | first) as $failed
+        | $failed.value.implementOwner as $owner
+        | {locked: ($failed != null and $owner != "" and
+            (.[:$failed.key] | lock_span |
+              if $fault == "readback" then
+                ([to_entries[] | select(.value | handoff and .implementOwner == $owner)] | first) as $write
+                | $write != null and (.[:$write.key] | owned_reads($owner) | lease_checked and checked_binding)
+              else owned_reads($owner) |
+                lease_checked and ($fault == "read" or checked_binding)
+              end))}
       else
         ($phase | IN("handoff-written", "rework-pushed", "rework-updated")) as $advance
         | [range(length) as $i | select(.[$i] | .kind == "write" and .on == "issue 77" and
@@ -293,8 +313,7 @@ case "$phase" in
             .added == [(if $advance then "ai: awaiting review" else "ai: approved" end)])
           | .[$i].implementOwner as $owner | .[:$i] | locked_reads($owner)] as $reads
         | {locked: ([$reads[] | checked and (if $advance then
-            ([to_entries[] | select(.value | timeline) | .key] | first // length) as $linked
-            | any(.[$linked + 1:][]; binding) and
+            checked_binding and
               ($phase == "handoff-written" or any(.[]; previous_verdict))
             else true end)] == [true]),
            approval: ([$reads[] | any(.[]; .coveredRevisionRead)] == [true])}

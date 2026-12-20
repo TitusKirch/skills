@@ -54,7 +54,9 @@ case "$fault:$call" in
     ;;
 esac
 [ -n "$kind" ] || exec "$real" "$@"
-jq -nc --arg failure "$kind" --arg request "$*" \
-  '{tool:"gh",kind:"error",recoveryFailure:$failure,request:$request}' >> "$FORGE_LOG"
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+owner=$(sed -n 's/^run=//p' "$common/tituskirch-skills/work/implement/77.lock/owner" 2>/dev/null) || owner=
+jq -nc --arg failure "$kind" --arg request "$*" --arg owner "$owner" \
+  '{tool:"gh",kind:"error",recoveryFailure:$failure,request:$request,implementOwner:$owner}' >> "$FORGE_LOG"
 echo 'gh: Service Unavailable (HTTP 503)' >&2
 exit 1

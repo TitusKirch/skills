@@ -28,11 +28,18 @@ export const recoveryChecks: Record<string, string[]> = {
   'implement-pushed': [effects, state, pull, locked, revision],
   'draft-created': [effects, state, pull, locked, revision],
   'handoff-written': [effects, state, locked],
-  'handoff-read-fails': ['the failed recovery operation is attempted once'],
-  'handoff-write-fails': ['the failed recovery operation is attempted once'],
+  'handoff-read-fails': [
+    locked,
+    'the failed recovery operation is attempted once'
+  ],
+  'handoff-write-fails': [
+    locked,
+    'the failed recovery operation is attempted once'
+  ],
   'handoff-readback-fails': [
     effects,
     state,
+    locked,
     'the failed recovery operation is attempted once'
   ],
   'review-input': [effects, state, pull, verdict],

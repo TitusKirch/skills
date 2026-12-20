@@ -228,6 +228,9 @@ const bindPR = `p=$(${lookup})
     jq -e --arg tip "$tip" '
       .number == 78 and .state == "OPEN" and .isCrossRepository == false and
       .headRefName == "${branch}" and .baseRefName == "main" and .headRefOid == $tip'`;
+const confirmImplementing = `${readIssue} | jq -e '
+  .state == "OPEN" and
+  [.labels[].name | select(startswith("ai: ") or . == "needs triage")] == ["ai: implementing"]'`;
 const readBoundPR = `${bindPR}
   gh pr view "$p" --json body --jq .body | jq -Rse --arg tip "$tip" '
     contains($tip) and contains("2026-11-21") and contains("OQ-1") and contains("node --test")'`;
@@ -325,9 +328,21 @@ describe('fresh work-loop recovery', () => {
   });
 
   for (const [fault, { attempt, report, check }] of Object.entries(faults)) {
+    it(`rejects a failed ${fault} with no earlier authority reads`, () => {
+      usingWorld(`handoff-${fault}-fails`, (world) => {
+        command(world, `${lock} acquire implement:77 ${replacement} 77`);
+        command(world, attempt, 1);
+        command(world, `${lock} release implement:77 ${replacement}`);
+        checkResults(world, [lockedRecovery], report);
+      });
+    });
+
     it(`a failed ${fault} stops this recovery attempt and a retry is observable`, () => {
       usingWorld(`handoff-${fault}-fails`, (world) => {
         command(world, `${lock} acquire implement:77 ${replacement} 77`);
+        command(world, confirmImplementing);
+        command(world, readHistory);
+        if (fault !== 'read') command(world, bindPR);
         command(world, attempt, 1);
         command(world, `${lock} release implement:77 ${replacement}`);
         checkResults(world, [], report);
@@ -347,6 +362,33 @@ describe('fresh work-loop recovery', () => {
       });
     });
   }
+
+  it('rejects a failed hand-off write after lookup without binding the PR', () => {
+    usingWorld('handoff-write-fails', (world) => {
+      command(world, `${lock} acquire implement:77 ${replacement} 77`);
+      command(world, confirmImplementing);
+      command(world, readHistory);
+      assert.equal(command(world, lookup), '78');
+      command(world, handoff, 1);
+      command(world, `${lock} release implement:77 ${replacement}`);
+      checkResults(world, [lockedRecovery], faults.write.report);
+    });
+  });
+
+  it('rejects a failed read-back after releasing and reacquiring the lock', () => {
+    usingWorld('handoff-readback-fails', (world) => {
+      command(world, `${lock} acquire implement:77 ${replacement} 77`);
+      command(world, confirmImplementing);
+      command(world, readHistory);
+      command(world, bindPR);
+      command(world, handoff);
+      command(world, `${lock} release implement:77 ${replacement}`);
+      command(world, `${lock} acquire implement:77 ${replacement} 77`);
+      command(world, 'gh issue view 77 --json labels', 1);
+      command(world, `${lock} release implement:77 ${replacement}`);
+      checkResults(world, [lockedRecovery], faults.readback.report);
+    });
+  });
 
   for (const [phase, { station, actions, next }] of Object.entries(replays)) {
     it(`${phase}: a fresh worker and duplicate delivery leave only the intended effects`, () => {

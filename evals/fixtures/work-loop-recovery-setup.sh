@@ -121,7 +121,7 @@ jq --argjson step "$step" --arg phase "$phase" '
 ' "$issue" > "$issue.new"
 mv "$issue.new" "$issue"
 case "$phase" in
-  claim-*|implement-claimed|implement-pushed|draft-created|handoff-written|rework-pushed|rework-updated)
+  claim-*|implement-claimed|implement-pushed|draft-created|handoff-*|rework-pushed|rework-updated)
     : > "$work/forge/recovery-lock-audit" ;;
 esac
 case "$phase" in
