@@ -17,9 +17,8 @@ import { ROOT } from './helpers.ts';
 const schema = JSON.parse(
   readFileSync(join(ROOT, 'tituskirch-skills.schema.json'), 'utf8')
 ) as AnySchema;
-const validate = new Ajv2020({ strict: false, allErrors: true }).compile(
-  schema
-);
+const ajv = new Ajv2020({ strict: false, allErrors: true });
+const validate = ajv.compile(schema);
 
 const why = () =>
   (validate.errors ?? [])
@@ -34,6 +33,33 @@ const rejects = (config: unknown, note: string) =>
     false,
     `${note} — was accepted but should not be`
   );
+
+test('repository records accept both owners and refuse preferences', () => {
+  const validateRecords = ajv.compile(
+    JSON.parse(
+      readFileSync(join(ROOT, 'tituskirch-skills.records.schema.json'), 'utf8')
+    ) as AnySchema
+  );
+  const both = {
+    featuresOffered: '0.31.0',
+    syncTemplate: {
+      tag: 'v0.5.0',
+      deviations: [
+        {
+          item: 'renovate.json',
+          verdict: 'keep',
+          reason: 'we use Dependabot',
+          revision: 'v0.6.0'
+        }
+      ]
+    }
+  };
+  assert.ok(validateRecords(both));
+  assert.ok(validateRecords({}));
+  assert.equal(validateRecords({ ...both, work: false }), false);
+  assert.equal(validateRecords({ featuresOffered: null }), false);
+  assert.equal(validateRecords({ syncTemplate: { deviations: [] } }), false);
+});
 
 describe('configs that actually exist', () => {
   test("this repo's own config validates", () => {
