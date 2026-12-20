@@ -26,8 +26,8 @@ jobs:
         shard:
           [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
-      # Full history supplies the event's base for the size check and the
-      # release branch for the promotion test.
+      # Full history supplies the target branch for parent verification and
+      # the release branch for the promotion test.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -46,12 +46,20 @@ jobs:
       - name: Verify exact head
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_TARGET: ${{ github.event.pull_request.base.ref }}
           CI_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$PR_HEAD"
-          test "$(git show -s --format=%P "$GITHUB_SHA")" = "$PR_BASE $PR_HEAD"
+          parents=$(git show -s --format=%P "$GITHUB_SHA")
+          read -r candidate_base candidate_head extra_parent <<< "$parents"
+          test "$candidate_head" = "$PR_HEAD"
+          test -z "$extra_parent"
+          if [[ "$(git cat-file -t "$candidate_base")" != commit ]] ||
+            ! git merge-base --is-ancestor "$candidate_base" "refs/remotes/origin/$PR_TARGET"; then
+            echo "Candidate first parent $candidate_base is not a readable commit of $PR_TARGET" >&2
+            exit 1
+          fi
           head_tree=$(git rev-parse "$PR_HEAD^{tree}")
           candidate_tree=$(git rev-parse "$GITHUB_SHA^{tree}")
 
@@ -82,7 +90,7 @@ jobs:
           verify_shard head
           # Equal trees can still have different history for the promotion test.
           if [[ "$head_tree" != "$candidate_tree" ]] ||
-            ! git merge-base --is-ancestor "$PR_BASE" "$PR_HEAD"; then
+            ! git merge-base --is-ancestor "$candidate_base" "$PR_HEAD"; then
             checkout_candidate
             verify_shard candidate
           elif [[ "$CI_TEST_SHARD" == 1/* ]]; then

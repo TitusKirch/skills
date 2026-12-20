@@ -245,6 +245,9 @@ test('CI requires clean checks on the reviewed head and the integration candidat
   const movedBase = commit();
   git('merge', '--no-ff', '-qm', 'Integration', head);
   const different = git('rev-parse', 'HEAD');
+  git('switch', '-qc', 'target-tip', movedBase);
+  write('main.txt', 'Target advanced again');
+  const targetTip = commit();
   write(
     '.git/bin/pnpm',
     `#!/bin/sh
@@ -282,18 +285,21 @@ exit 0
     prBase: string,
     shard: string,
     {
+      target = prBase,
       reviewed = head,
       expectedHead = reviewed,
       fail = '',
       failHead = reviewed
     }: {
+      target?: string;
       reviewed?: string;
       expectedHead?: string;
       fail?: string;
       failHead?: string;
     } = {}
   ) => {
-    git('update-ref', 'refs/heads/dev', prBase);
+    git('update-ref', 'refs/heads/dev', target);
+    git('update-ref', 'refs/remotes/origin/dev', target);
     git('switch', '-q', '--detach', reviewed);
     const step = steps[0];
     assert.ok(step);
@@ -303,7 +309,7 @@ exit 0
         ...process.env,
         PATH: `${join(cwd, '.git/bin')}:${process.env.PATH}`,
         PR_HEAD: expectedHead,
-        PR_BASE: prBase,
+        PR_TARGET: 'dev',
         ...eventEnv(integration, prBase, reviewed),
         CI_TEST_SHARD: shard,
         FAIL_COMMAND: fail,
@@ -336,8 +342,9 @@ exit 0
     assert.ok(clean.stdout.includes(`${head} typecheck\n`));
     assert.ok(clean.stdout.includes(`${head} test\n`));
   }
-  const changed = run(different, movedBase, '2/19');
+  const changed = run(different, base, '2/19', { target: targetTip });
   assert.equal(changed.status, 0, changed.stderr);
+  assert.equal(gate(changed), 0);
   assert.deepEqual(changed.stdout.trim().split('\n'), [
     `${head} install --frozen-lockfile`,
     `${head} test`,
@@ -350,7 +357,32 @@ exit 0
       .status,
     1
   );
-  assert.equal(run(different, base, '1/19').status, 1);
+  for (const shard of ['1/19', '2/19']) {
+    const foreign = run(different, movedBase, shard, { target: base });
+    assert.equal(foreign.status, 1, foreign.stdout + foreign.stderr);
+    assert.equal(foreign.stdout, '');
+    assert.equal(gate(foreign), 1);
+  }
+  const missingParent = '1'.repeat(40);
+  write(
+    '.git/candidate',
+    `tree ${git('rev-parse', `${different}^{tree}`)}
+parent ${missingParent}
+parent ${head}
+author Verification Policy Test <test@example.invalid> 1 +0000
+committer Verification Policy Test <test@example.invalid> 1 +0000
+
+Integration with a missing parent
+`
+  );
+  const unreadable = git('hash-object', '-t', 'commit', '-w', '.git/candidate');
+  const missing = run(unreadable, missingParent, '2/19', { target: targetTip });
+  assert.ok(
+    missing.status !== null && missing.status > 0,
+    missing.stdout + missing.stderr
+  );
+  assert.equal(missing.stdout, '');
+  assert.equal(gate(missing), 1);
   assert.equal(
     run(equivalent, base, '1/19', { expectedHead: movedBase }).status,
     1
