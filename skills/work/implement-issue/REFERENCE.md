@@ -25,7 +25,7 @@ Implement owns `{approved | changesRequested} → implementing → awaitingRevie
 
 ## Config
 
-`work.*` in the repo-root `.tituskirch-skills.json`, each setting **config → default**, read as [Reading the config](#reading-the-config) says. Four root keys belong to it too: `verify` and `verifyRefs` ([the checks](#running-the-repos-checks); this skill always runs the full gate, and `verifyTiers` narrows only `review-issue`'s), and `launcher` and `agents`, which only the queues read ([launching a worker](#launching-a-worker)). `work: false` turns off the work skills and nothing else.
+`work.*` in the resolved config, with defaults below. Root `verify`, `verifyRefs`, `verifyTiers` and `verifyCi` govern [checks](#selecting-the-implementation-gate). Only queues read `launcher` and `agents` ([launching a worker](#launching-a-worker)). `work: false` disables the work skills.
 
 ```json
 {
@@ -141,21 +141,9 @@ An absent key drives the default and is **not** an undecided feature, so nothing
 
 ### The board has a second writer
 
-**A mapped Linear state is a best-effort write, not a state these skills maintain** — say it in those words when a repo asks. Each step writes it once, with the label. Then **Linear's own GitHub integration** moves the field on any event on the linked pull request, blind to the lifecycle label and to whether the step is mapped, and a human may move the card. No reconcile reads a workflow state, so none corrects it. Never re-assert a state on a drain: it would not hold, and it cannot tell the integration's write from a human's.
+Linear state is a best-effort write. A PR event or human can overwrite it; reconcile reads the lifecycle label and never reasserts the board. A foreign state outside `statuses` hides eligible issues. With `labels.approved: false`, a foreign state inside the list can admit unreviewed work. A foreign state also affects the release sweep's `states.accepted` filter.
 
-Every decision of the loops rests on the [label](#label-vs-body-precedence), so the lifecycle holds wherever a label gate is configured. Three readers of the state fail **silently**:
-
-| What reads the state                                   | What a foreign write costs                                                                                                                                                               |
-| :----------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `statuses`, a state **outside** the list               | an eligible issue leaves the queue                                                                                                                                                       |
-| `statuses`, a state **inside** the list                | harmless under a label gate. With `labels.approved: false`, `statuses` is the only **positive** gate left, so the integration decides what the loop picks up, unreviewed issues included |
-| `states.accepted`, in the `release` skill's ship sweep | the issue is not marked as shipped                                                                                                                                                       |
-
-Answers, in this order:
-
-1. **Turn off the integration's pull-request automation** for the team, in Linear's settings. Humans still move cards, so `statuses` stays generous.
-2. **Widen `statuses` to what the integration writes — only under a positive label gate.** With `labels.approved: false` that would widen the foreign-controlled queue; there take the first answer or restore the gate.
-3. **Map nothing.** That is honest about the board and changes nothing about the queue: `statuses` is still required and read, so with `labels.approved: false` it needs the first answer too.
+Disable the integration's PR automation, or widen `statuses` only with a positive label gate. Mapping no states still leaves `statuses` in use.
 
 ### AI-accepted is not shipped
 
@@ -522,13 +510,38 @@ Step 7 decides delivery. Hand off seams, slices and results, or say prose-only o
 
 In the hand-off or same-head confirmation, record each affected criterion's probe, expected and actual results, tested revision or tree, and environment. Reuse evidence that proves a case, including gate tests. For prose, record the inspection and result beside the full gate.
 
-When a review correction affects a shared rule, identify the rule and its affected cases from the approved brief and established contract. Show the reported failure before the correction and its corrected outcome, a nearby valid control, and representative examples of each materially different supported alternative affected by the rule. Check that supported client representations or orders of complete evidence agree where the contract treats them as equivalent. Check meaningful distinctions that the rule must preserve, such as incomplete evidence. Record the cases and any untested boundary in the same hand-off. Keep the fix within [review scope](#a-review-fix-is-the-smallest-change-that-removes-the-defect).
+For a shared-rule fix, show before and after, a valid control and materially different supported cases. Check equivalent inputs and ordered evidence agree, and preserve distinctions such as incomplete evidence. Record gaps within [review scope](#a-review-fix-is-the-smallest-change-that-removes-the-defect).
 
-Run the smallest sufficient isolated probes within existing authority, directly or with **Optional** `verify-behavior`. Explain unavailable previews and other gaps. Use substitute evidence where the brief permits it.
+Run isolated probes directly or via **Optional** `verify-behavior`. Report gaps, substitutes and reused evidence. [Diagnose](#diagnosis-discipline) failures. Missing proof → `blocked`. Unavailable gate → `gateUnavailable`.
 
-[Diagnose](#diagnosis-discipline), fix in scope and recheck required failures. Unresolved failures or missing required proof take the unfinished-work `blocked` exit. An unavailable full gate returns `gateUnavailable`.
+Repeat affected probes after changes or retries. Keep gate reruns, locks and tracker checks.
 
-Repeat affected or uncertain probes on the final candidate after edits, hooks, rebases, conflict resolution or retries. For reused earlier evidence, name its original target and why it still applies. Keep the full gate, its reruns, locks and tracker checks.
+Record every attempt from claim through exit in the hand-off or failure report. Preserve authorized prior records; the drain carries failures into its report. Use UTC RFC 3339: `Verification phase <run> <implement|review> <phase> <start> <end>`. Close each interval on transition or failure. Phases: `working`, `checking`, `capacity-wait`, `branch-wait`, `ci-wait`. Include retries and ordinary shared-branch push waits. Give each started full gate its own start/end and exit evidence; identify CI by workflow, run, attempt and SHA.
+
+## Selecting the implementation gate
+
+For an open bound same-repo GitHub worktree PR, commit the candidate and run `sh "$skill/templates/work-loop.sh" tier origin/<base> <head sha> --ci`. Use a returned tier only after checking the base workflow:
+
+- Its pull-request triggers cover this base and diff, including `ready_for_review` if draft-gated and `synchronize` for updates.
+- The configured jobs together run full `verify` with equivalent toolchain and inputs. Each checks out `github.event.pull_request.head.sha` and asserts it equals `git rev-parse HEAD` in the same `Verify exact head` step as its required command. A mismatch or command failure fails the job.
+
+Default to full `verify` (else detected) without an eligible request, tier and proof, or under stricter repo rules. Reselect on a moved candidate, binding or base.
+
+### CI opt-in notice
+
+Direct workers and drains announce `verifyCi` and `tituskirch-skills-setup` once for GitHub worktree repos with tiers and a plausible exact-head workflow. Skip decided settings (including `false`) and delegated workers. Continue on defaults.
+
+### Full local gate capacity
+
+Global base config `"fullGate": {"slots": 2, "wait": 300}` caps full gates and bounds admission in seconds. Share config and `XDG_RUNTIME_DIR` across repos on one host. Change capacity between runs. Unset or `false` keeps the usual runner. Wrap each full gate, fallback and retry (Unix, Python 3):
+
+```sh
+sh "$skill/templates/work-loop.sh" full-gate implement <run> <ref> -- "$runner" "$@"
+```
+
+FIFO admission reports wait and occupancy, heartbeats both locks and releases on runner exit. Pass `--tree-run <drain run>` before `--` only for a drain-owned tree. Worker-owned trees, including separate kept worktrees, use the default. Targeted checks, pushes and CI waits bypass capacity.
+
+On `full-gate: deferred`, use the template’s `keep-pending <ref> <run>` to save this issue’s uncommitted edits, then keep commits as for a changed brief. For a local tracker, hold the store lock through claim return and check for a clean store before saving. Return the claim with lease cleanup and the approval check, release locks and report `skipped`, phases and saved location. Exclude the issue for this drain. On preservation failure report the reason and stop the drain in that tree. Other exits follow normal gate rules.
 
 ## Diagnosis discipline
 
@@ -990,12 +1003,13 @@ The last three are [`issue-range`](#binding-the-pushed-artifact)'s. It points `a
 
 **The guard behind it: only this issue's commits ever leave this run.** Under `branch:<name>`, every commit in `origin/<name>..HEAD` must carry **this issue's reference**, or be a store commit under `tracker: local`, whoever's issue that one moves. A mixed commit passes as neither. Check it at [step 4](SKILL.md), where a foreign commit counts **as a dirty tree** (no lease, no tracker write, the commits named in the report), and again immediately before the push, where it stops the run with the way back. Never push, rebase away, drop or reset a commit that is not this issue's.
 
-<a id="finding-the-kept-work"></a>**The next claim finds the kept work** and builds on it against the new brief, fresh or re-work alike, never discarding it unasked:
+<a id="finding-the-kept-work"></a>**The next claim resumes kept work** against the approved brief:
 
 - **`worktree` — at [step 4](SKILL.md), before any lock**, because it decides **which tree** this run edits. Look for a local or remote branch `ai/<ref>-<slug>`. Found → that is the branch: never cut a second one, never `checkout -B` over it. `git worktree list --porcelain` says whether a worktree has it checked out:
-  - **One does → that worktree is this run's tree.** Take **its** tree lock (a sequential drain's covers only the drain's own), assert **it** clean, then take the issue lock and the lease. Lock held → **stop before any tracker write** and report the holder; a self-selected issue is skipped. Another worktree is no way out, since a branch is checked out in one tree only.
+  - **One does → that worktree is this run's tree.** Take **its** tree lock (a sequential drain's covers only the drain's own), assert **it** clean, then take the issue lock and the lease. Lock held → report the holder before any tracker write (self-selected: skip). Git keeps the branch in one checkout.
   - **None does →** check the branch out at step 5, in the tree already locked.
-- **`branch:<name>` — at step 5.** Put the **work commits** of `origin/<name>..ai/kept/<ref>` (no store commits) back on the current tip, in order, by `git cherry-pick`; a stop follows the [rebase-conflict](#rebase-conflicts) rules. Delete the kept ref only **after** the push that publishes them has landed.
+- **`branch:<name>` — at step 5.** Put the **work commits** of `origin/<name>..ai/kept/<ref>` (no store commits) back on the current tip, in order, by `git cherry-pick`; a stop follows the [rebase-conflict](#rebase-conflicts) rules. Delete the kept ref after their push lands.
+- **Either mode** — after branch preparation, use the template’s `restore-pending <ref>` in the clean tree. It restores the index, tracked edits and untracked files. On conflict, report the affected path and retained snapshot; resolve or stop before verification.
 
 <a id="the-brief-record"></a>**The hand-off records the brief it was checked against.** The hand-off note of step 8 (the PR body under `worktree`, the issue comment under `branch:<name>`) names what the re-read before the push saw:
 
