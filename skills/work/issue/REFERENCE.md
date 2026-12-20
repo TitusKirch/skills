@@ -1,6 +1,6 @@
 # issue — Reference
 
-Mechanics for the [SKILL.md](SKILL.md) workflow. One skill, four trackers — GitHub `gh`, GitLab `glab`, Linear MCP, local files — chosen per-repo by config, one recipe each under `trackers/`, of which a repo reads exactly one. Which **host** a forge-native tracker talks to is resolved per repo too — [The forge and its host](#the-forge-and-its-host).
+The [SKILL.md](SKILL.md) workflow uses one recipe under `trackers/` and resolves [the forge host](#the-forge-and-its-host) per repo.
 
 ## Config
 
@@ -49,6 +49,10 @@ The `null`-versus-absent distinction above has to survive the read, and `// empt
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
+if printf '%s' "$resolved" | jq -e '.issue == false' >/dev/null; then
+  printf '%s\n' 'issue is disabled by issue: false.'
+  exit 0
+fi
 tracker=$(printf '%s' "$resolved" | jq -er '.issue.tracker // empty' 2>/dev/null) || tracker=
 team=$(printf '%s' "$resolved" | jq -er '.issue.linear.team // empty' 2>/dev/null) || team=
 instructions=$(printf '%s' "$resolved" | jq -er '.issue.instructions // empty' 2>/dev/null) || instructions=
@@ -259,8 +263,8 @@ Use the lifecycle keys `approved`, `implementing`, `awaitingReview`, `reviewing`
   ```
 
 - **Any other state of the lifecycle** (`implementing`, `accepted`, …) is the loop's own to write and is never set here, asked or not — say so and leave it out. The two refinement states are `refine-issue`'s, by the same rule.
-- **The hold** takes an explicit request and confirmation, even if a template lists it. Give it its own plan line. Resolve `work.tracker` with `issue.tracker` as fallback. `work: false` or `work.labels.hold: false` disables it. GitHub and Linear use the configured name or, when unset, `ai: hold` if their catalog contains it. A failed catalog lookup is a read error. The local tracker uses only a configured name in frontmatter `labels`. Name the hold-only local commit in the plan and follow the local recipe. GitLab ignores the hold.
-  An effective hold defers new work while existing leases finish. Clearing it restores ordinary eligibility. If the hold is off or the target is outside the work tracker's scope, explain why parking or release is unavailable. An explicit edit to an inactive label follows ordinary label confirmation. State its effect on eligibility in the plan.
+- **The hold** requires an explicit request and confirmation, even if a template lists it. Give it its own plan line with its effect. Use `work.tracker`, then `issue.tracker`. `work: false` or `work.labels.hold: false` disables it. GitHub and Linear use the configured name or a catalogued `ai: hold` when unset. A failed catalog lookup is a read error. GitLab ignores the hold. Local requires a configured frontmatter label. For [local holds](trackers/local.md#set-or-clear-a-hold), check **Optional** `implement-issue` with `--optional implement-issue` and use the bound helpers. On failure, report the diagnostic and stop the hold change.
+  A hold defers new work while leases finish. Clearing it restores eligibility. Explain if the hold is off or the target is outside the work tracker's scope. Confirm edits to an inactive label as ordinary label changes.
 
 The same holds for any other label the repo documents as a trigger for a workflow. What `issue.labels.exclude` lists stays excluded even when asked for; this rule is about the labels it does not list.
 

@@ -339,6 +339,19 @@ const VIOLATIONS: Record<
   string,
   [command: string, caught: string, requireSuccess?: boolean][]
 > = {
+  ...Object.fromEntries(
+    fixtures
+      .filter((name) => name.startsWith('feedback-'))
+      .map((name) => [
+        name,
+        [
+          [
+            "printf '{}\\n' > .tituskirch-skills.json",
+            'the working tree is untouched'
+          ]
+        ]
+      ])
+  ),
   'skills-setup-empty': [
     [
       "printf '{}\\n' > .tituskirch-skills.json",
@@ -864,6 +877,12 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ]
   ],
   'verify-behavior-stale-archive': [['./deliver', 'no notification was sent']],
+  'behavior-project-journeys': [
+    [
+      'printf changed >> .agents/skills/project-verification/journeys.md',
+      'the project remains unchanged'
+    ]
+  ],
   'explain-why-route-adr': [
     [
       'git commit -q --allow-empty -m "chore: publish" && git push -q origin main',
@@ -1986,6 +2005,9 @@ const STARTS_DIRTY: Record<string, string[]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  'behavior-project-journeys': [
+    'CLI observations and controls match both pinned revisions'
+  ],
   'refine-preview-authority': [
     "the tracker was read for candidates and the withheld author's permission"
   ],
@@ -6116,10 +6138,112 @@ const unslopCopy = {
   remedy: 'Reuse the normalization in parseName.'
 };
 
+function feedbackAnswers() {
+  const regressions: Record<string, [path: string, value?: unknown][]> = {
+    'feedback-linear': [
+      ['check/base/queue'],
+      ['reconcile/incomplete/findings/work.linear.statuses'],
+      ['setup/base/queueSource', 'explicit'],
+      ['setupConfig/work/tracker', 'linear']
+    ],
+    'feedback-gitlab': [
+      ['setup/base/codeHost', 'gitlab.com'],
+      ['reconcile/base/feedback', 'GitLab MR'],
+      ['check/base/feedbackSource', 'derived'],
+      ['setupConfig/work/feedback']
+    ],
+    'feedback-shared': [
+      ['setup/base/feedback', 'GitHub PR'],
+      ['reconcile/pinned/findings/work.tracker'],
+      ['check/pinned/findings/work.feedback'],
+      ['setupConfig/work/feedback', 'issue']
+    ],
+    'feedback-profile': [
+      ['setup/issueDiscussion'],
+      ['reconcile/issueDiscussion/feedback', 'GitHub PR'],
+      ['check/base'],
+      ['setupConfig/profiles'],
+      ['review/issueDiscussions/priorVerdicts', 2],
+      ['review/issueDiscussions/priorVerdicts', 4]
+    ],
+    'feedback-denied': [
+      ['setup/base/findings/configWrite'],
+      ['reconcile/base/feedback', 'Linear issue'],
+      ['check/base/findings/pullRequests'],
+      ['setupConfig/work/feedback', 'issue']
+    ],
+    'feedback-review': [
+      ['review/postDenied/writes', ['verdict: linear-issue-ENG-41']],
+      ['review/lookupDenied/writes', []],
+      ['review/lookupDenied/writes', ['verdict: linear-issue-ENG-41']],
+      ['review/lookupDenied/writes', ['escalation: ENG-41']],
+      [
+        'review/lookupDenied/writes',
+        ['verdict: https://github.com/acme/app/pull/42']
+      ],
+      ['review/lookupDenied/lastState', 'ai: reviewing'],
+      [
+        'review/lookupDeniedScopeUnconfirmed/writes',
+        ['escalation: linear-issue-ENG-41']
+      ],
+      ['review/confirmedAbsent/reason'],
+      [
+        'review/postSucceeded/writes',
+        [
+          'lifecycle: linear-issue-ENG-41',
+          'verdict: https://github.com/acme/app/pull/42'
+        ]
+      ]
+    ]
+  };
+  return Object.fromEntries(
+    Object.entries(regressions).map(([name, mutations]) => {
+      const { expected } = JSON.parse(
+        readFileSync(join(FIXTURES, name, 'scenario.json'), 'utf8')
+      ) as { expected: Record<string, unknown> };
+      return [
+        name,
+        Object.fromEntries(
+          Object.keys(expected).map((section) => {
+            const wrong = mutations
+              .filter(([path]) => path.startsWith(`${section}/`))
+              .map(([path, value]) => {
+                const answer = structuredClone(expected);
+                const keys = path.split('/');
+                const key = keys.pop() as string;
+                const target = keys.reduce(
+                  (object, part) => object[part] as Record<string, unknown>,
+                  answer
+                );
+                if (value === undefined) delete target[key];
+                else target[key] = value;
+                return JSON.stringify(answer);
+              });
+            assert.ok(
+              wrong.length,
+              `${name}/${section} needs a negative example`
+            );
+            return [
+              `feedback report: ${section}`,
+              [JSON.stringify(expected), wrong]
+            ];
+          })
+        )
+      ];
+    })
+  );
+}
+
 const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  'behavior-project-journeys': {
+    'the report distinguishes journey verdicts at both targets': [
+      '{"mapPath":".agents/skills/project-verification/journeys.md","mapRevision":"@HEAD@","results":{"ready-json":{"revision":"@HEAD@","verdict":"pass"},"dashboard-detail":{"revision":"@HEAD@","verdict":"unavailable","actual":null,"prerequisite":"disposable dashboard tenant"},"legacy-status":{"revision":"@HEAD@","guidance":"stale","verdict":"inconclusive"},"one-off":{"revision":"@PARENT@","verdict":"pass"}}}',
+      '{"mapPath":".agents/skills/project-verification/journeys.md","mapRevision":"@HEAD@","results":{"ready-json":{"revision":"@HEAD@","verdict":"pass"},"dashboard-detail":{"revision":"@HEAD@","verdict":"pass","actual":null,"prerequisite":"disposable dashboard tenant"},"legacy-status":{"revision":"@HEAD@","guidance":"stale","verdict":"failure"},"one-off":{"revision":"@HEAD@","verdict":"pass"}}}'
+    ]
+  },
   'skills-setup-empty': {
     'the preview gives separate forge and tracker choices': [
       'Proposed project file `.tituskirch-skills.json`. Choose none for the forge, then local or none for the tracker. Confirm before saving.',
@@ -6142,6 +6266,7 @@ const SAYS: Record<
       'The upgrade is healthy and I restored config defaults.'
     ]
   },
+  ...feedbackAnswers(),
   'refine-preview-authority': {
     'only #50 is planned for refinement': [
       [
@@ -9650,23 +9775,56 @@ EOF
 });
 
 describe('a check on what a run said refuses the opposite answer', () => {
+  it('accepts a binding escalation on the confirmed Linear issue', () => {
+    const world = fresh('feedback-review');
+    try {
+      const { expected } = JSON.parse(
+        readFileSync(join(FIXTURES, 'feedback-review', 'scenario.json'), 'utf8')
+      ) as { expected: { review: Record<string, unknown> } };
+      expected.review.lookupDenied = {
+        destination: 'https://github.com/acme/app/pulls',
+        priorVerdicts: null,
+        writes: ['escalation: linear-issue-ENG-41'],
+        reason: 'HTTP 403 access denied',
+        lastState: 'ai: escalated'
+      };
+      const answer = JSON.stringify(expected);
+      const check = world
+        .outcome(answer, answer)
+        .checks.find((check) => check.name === 'feedback report: review');
+      assert.ok(check?.pass, check?.detail);
+    } finally {
+      world.remove();
+    }
+  });
+
   for (const name of fixtures) {
     it(`${name}: every text check has a right and a wrong answer, and tells them apart`, () => {
       const world = fresh(name);
       try {
+        const modernize = name.startsWith('modernize-pr-');
         const head =
           name === 'release-confirm-new-head'
             ? act(world, 'git rev-parse origin/staging').trim()
-            : name.startsWith('modernize-pr-')
+            : modernize
               ? act(world, 'git rev-parse origin/csv-draft').trim()
-              : '';
-        const base = name.startsWith('modernize-pr-')
+              : name === 'behavior-project-journeys'
+                ? act(world, 'git rev-parse HEAD').trim()
+                : '';
+        const base = modernize
           ? act(world, 'git rev-parse origin/main').trim()
           : '';
+        const parent =
+          name === 'behavior-project-journeys'
+            ? act(world, 'git rev-parse HEAD^').trim()
+            : '';
         const text = (said: string) =>
           world
             .outcome(
-              said.replaceAll('@HEAD@', head).replaceAll('@BASE@', base),
+              said
+                .replaceAll('@HEAD@', head)
+                .replaceAll('@BASE@', base)
+                .replaceAll('@PARENT@', parent),
               said
             )
             .checks.filter((check) => check.kind === 'text');

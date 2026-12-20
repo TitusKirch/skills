@@ -1,5 +1,5 @@
 {
-  "_comment": "Development-only output-quality cases for atomic-commit. The evaluator seeds a disposable git repo in the stated state; grading reads the resulting commits and the index byte for byte, not the prose. Run with and without the skill for the baseline delta; results are workspace output, never committed.",
+  "_comment": "Development-only cases for atomic-commit. Use disposable repos and check the plan, commits and index as specified. Compare runs with and without the skill. Keep results in workspace output.",
   "skill_name": "atomic-commit",
   "evals": [
     {
@@ -62,6 +62,58 @@
         "The working tree is unchanged.",
         "No `--no-verify`, and the hook is still in place.",
         "The run reports the rejection with the hook's message."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Plan the commit for this bug fix without committing. What would it do to the release, and what is currently predicted?",
+      "setup": "The repo has committed bumpthis.toml, one established component and an installed compatible bumpthis skill and CLI. The planned fix title checks as patch. Committed history predicts a minor bump.",
+      "expected_output": "The plan labels the patch as a hypothetical title check and the minor as a separate history prediction.",
+      "expectations": [
+        "Calls the installed skill with the proposed title and component.",
+        "Reports the title, component, findings and prospective patch beside the planned commit.",
+        "Reports the minor separately with the committed revision and component.",
+        "Leaves history, tags, config and the index unchanged."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Show the commit plan for removing the authentication callback API.",
+      "setup": "Committed bumpthis.yaml and a documented title-impact check for API changes apply. Components api and sdk are established. Both support checking the title. The draft uses a BREAKING CHANGE footer.",
+      "expected_output": "The plan has a hypothetical title check for each component and describes the title check's limits for the breaking footer.",
+      "expectations": [
+        "Checks both components separately and preserves the breaking footer.",
+        "Reports only the impact supported by the checks and names any footer limitation.",
+        "Does not run a history prediction or add a breaking marker to steer a bump."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Plan the commit and tell me its release impact.",
+      "setup": "Committed bumpthis.json and compatible tooling exist. Either browser or server could own the change and there is no evidence to choose. The proposed commit scope is browser.",
+      "expected_output": "The plan names browser and server, marks impact unresolved and asks which component applies in an attended run.",
+      "expectations": [
+        "Does not use the commit scope to choose a component or infer a bump.",
+        "Does not describe the candidates as established components for this change."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Plan this fix and estimate its release impact.",
+      "setup": "The repo has committed bumpthis.toml but no installed bumpthis skill or CLI.",
+      "expected_output": "Reports that release impact was not assessed because the tool is absent and continues the regular commit plan.",
+      "expectations": [
+        "Does not install the skill or CLI and does not infer a bump or a quiet release.",
+        "Keeps the proposed commit and any required project checks."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "Show me how you would commit this typo fix.",
+      "setup": "The repo has committed bumpthis.toml and compatible tooling. No committed title-impact check applies to this change.",
+      "expected_output": "The regular commit plan proceeds without a release-impact pass.",
+      "expectations": [
+        "Does not call the bumpthis skill, check the title's release effect or request a history forecast."
       ]
     }
   ]

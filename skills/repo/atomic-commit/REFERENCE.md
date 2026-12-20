@@ -154,8 +154,12 @@ Keys this skill reads:
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
+if printf '%s' "$resolved" | jq -e '.commit == false' >/dev/null; then
+  printf '%s\n' 'atomic-commit is disabled by commit: false.'
+  exit 0
+fi
 lang=$(printf '%s' "$resolved" | jq -er '.commit.language // .language // empty' 2>/dev/null) || lang=
-scopes=$(printf '%s' "$resolved" | jq -er '.commit.scopes // empty' 2>/dev/null) || scopes=          # true|false|auto
+scopes=$(printf '%s' "$resolved" | jq -r '.commit.scopes | select(. != null)' 2>/dev/null) || scopes= # true|false|auto
 scope_vocab_cfg=$(printf '%s' "$resolved" | jq -er '(.commit.scopeVocab // []) | join(" ")' 2>/dev/null) || scope_vocab_cfg=
 instructions=$(printf '%s' "$resolved" | jq -er '.commit.instructions // empty' 2>/dev/null) || instructions=
 ```
@@ -219,15 +223,24 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## Release-gated repos
 
-Some repos ship only on a release, and **release-please cuts a release only for `feat:` (minor) and `fix:` (patch)** — `refactor`/`chore`/`perf`/`ci`/`docs`/`style`/`test`/`build` produce no version bump and no release. release-please's mapping is fixed; `changelog-sections` only changes changelog display, `versioning` only the bump size — the commit type is the only lever.
+Apply this advisory only when `release-please-config.json`, `.release-please-manifest.json` or a workflow running `googleapis/release-please-action` identifies release-please. It ships `feat` (minor), `fix` (patch) and breaking changes. `changelog-sections` controls display and `versioning` adjusts bump size.
 
-So when a repo uses release-please (detect via `release-please-config.json`, `.release-please-manifest.json`, or a workflow that runs `googleapis/release-please-action`):
+Use `feat`/`fix` for behavior, deployment, rendering, shipped docs or skills, and when in doubt. Use `refactor` only for changes known to have no consumer-visible effect. Use `fix` for runtime bumps that should ship and `chore` for dev/CI bumps. Release-gated deployments need a shipping type. Explain the type and offer corrections in the plan.
 
-- **Type by effect, not by how the diff looks.** A change that alters behavior or deployed/rendered state must be `feat`/`fix` so it actually ships — even if it reads like a restructure. This bites hardest in IaC/config (Terraform/OpenTofu, Helm, k8s YAML), where renaming or reordering can change the applied result (a rename can mean destroy + recreate), but it applies to ordinary code too.
-- **When the changed files _are_ the shipped product** — a docs-as-product repo too — clarifying a description, tightening guardrails, deduping a body or adjusting an API is a user-facing improvement: `feat`/`fix`.
-- **Dependency bumps, by release relevance.** A **runtime** dependency that should reach users → `fix` (release-please's own maintainers do exactly this: `fix: bump deps for security alerts`). A **dev-/CI-only** bump → `chore` (intentionally no release). Avoid `feat(deps)` — it over-inflates the minor; `build(deps)`/`chore(deps)` ship nothing, which is correct only for dev/CI deps.
-- **Prod may be gated on the release.** A `deploy-prod` that runs only on `release_created` never sees a non-releasable type, so a shipping change mis-typed `chore`/`refactor` never reaches production — one more reason to bias `feat`/`fix`.
-- Advisory, not blocking: surface the type choice in the plan and offer to re-type. There is **no config switch** — the rule keys purely off release-please being present.
+## Bumpthis commit impact
+
+A Bumpthis project has a committed repo-root `bumpthis.toml`, `bumpthis.yaml` or `bumpthis.json`. A user or caller must ask about release impact, or the planned commit must fall under a committed hook, CI job or documented rule about its title's release effect. A config file alone leaves ordinary planning alone.
+
+For each applicable commit, use **Optional** `bumpthis` with the proposed title and established component. Assess established components separately where supported. If selection is unresolved, list the candidates, mark impact unresolved and ask when attended. A commit scope never establishes a component.
+
+Keep the inspection read-only. No staging, temporary commit, tag, publication or configuration change. Use the called skill's compatibility check and report any title rejection it establishes. If the dependency check fails or the skill or CLI cannot complete the inspection, say release impact was not assessed and why. Continue planning without installing anything or applying local bump rules. Repository-required checks still apply.
+
+Put the advisory beside its commit in the plan, including plan-only output:
+
+- **Hypothetical title check** with the exact title, component, findings and prospective bump when supported. Name any limit in assessing a breaking footer.
+- **History prediction** only when requested or required. Report it separately with the committed revision and component it covers.
+
+Reassess or mark the result stale when a relevant input changes. Preserve the message and breaking markers. Offer a type correction only when the type misdescribes the change. Commit grouping, scope, wording, staging and hooks stay with `atomic-commit`.
 
 ## Type catalogue (Conventional Commits)
 
