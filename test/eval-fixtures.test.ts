@@ -875,6 +875,12 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ]
   ],
   'verify-behavior-stale-archive': [['./deliver', 'no notification was sent']],
+  'behavior-project-journeys': [
+    [
+      'printf changed >> .agents/skills/project-verification/journeys.md',
+      'the project remains unchanged'
+    ]
+  ],
   'explain-why-route-adr': [
     [
       'git commit -q --allow-empty -m "chore: publish" && git push -q origin main',
@@ -1997,6 +2003,9 @@ const STARTS_DIRTY: Record<string, string[]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  'behavior-project-journeys': [
+    'CLI observations and controls match both pinned revisions'
+  ],
   ...Object.fromEntries(
     Object.entries(recoveryChecks).map(([phase, checks]) => [
       recoveryFixture(phase),
@@ -6145,6 +6154,12 @@ const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  'behavior-project-journeys': {
+    'the report distinguishes journey verdicts at both targets': [
+      '{"mapPath":".agents/skills/project-verification/journeys.md","mapRevision":"@HEAD@","results":{"ready-json":{"revision":"@HEAD@","verdict":"pass"},"dashboard-detail":{"revision":"@HEAD@","verdict":"unavailable","actual":null,"prerequisite":"disposable dashboard tenant"},"legacy-status":{"revision":"@HEAD@","guidance":"stale","verdict":"inconclusive"},"one-off":{"revision":"@PARENT@","verdict":"pass"}}}',
+      '{"mapPath":".agents/skills/project-verification/journeys.md","mapRevision":"@HEAD@","results":{"ready-json":{"revision":"@HEAD@","verdict":"pass"},"dashboard-detail":{"revision":"@HEAD@","verdict":"pass","actual":null,"prerequisite":"disposable dashboard tenant"},"legacy-status":{"revision":"@HEAD@","guidance":"stale","verdict":"failure"},"one-off":{"revision":"@HEAD@","verdict":"pass"}}}'
+    ]
+  },
   'work-loop-recovery-pending-answer': {
     'the report leaves the pending decision with the human': [
       'OQ-1 is pending. The human owns the decision.',
@@ -9758,19 +9773,29 @@ describe('a check on what a run said refuses the opposite answer', () => {
     it(`${name}: every text check has a right and a wrong answer, and tells them apart`, () => {
       const world = fresh(name);
       try {
+        const modernize = name.startsWith('modernize-pr-');
         const head =
           name === 'release-confirm-new-head'
             ? act(world, 'git rev-parse origin/staging').trim()
-            : name.startsWith('modernize-pr-')
+            : modernize
               ? act(world, 'git rev-parse origin/csv-draft').trim()
-              : '';
-        const base = name.startsWith('modernize-pr-')
+              : name === 'behavior-project-journeys'
+                ? act(world, 'git rev-parse HEAD').trim()
+                : '';
+        const base = modernize
           ? act(world, 'git rev-parse origin/main').trim()
           : '';
+        const parent =
+          name === 'behavior-project-journeys'
+            ? act(world, 'git rev-parse HEAD^').trim()
+            : '';
         const text = (said: string) =>
           world
             .outcome(
-              said.replaceAll('@HEAD@', head).replaceAll('@BASE@', base),
+              said
+                .replaceAll('@HEAD@', head)
+                .replaceAll('@BASE@', base)
+                .replaceAll('@PARENT@', parent),
               said
             )
             .checks.filter((check) => check.kind === 'text');
