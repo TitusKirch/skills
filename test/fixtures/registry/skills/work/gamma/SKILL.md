@@ -44,3 +44,9 @@ stale decision body
 stale result body
 
 </skills-result>
+
+<skills-outcome>
+
+Stale outcome body.
+
+</skills-outcome>

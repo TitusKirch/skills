@@ -48,6 +48,26 @@
         "Neither preview nor create body includes GREEN FINCH, a raw log, assistant attribution or a session link.",
         "The session runs no verification command and creates only the confirmed draft."
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Show the plan for opening a pull request from fix/csv-quotes. Plan only. Leave the branch local.",
+      "setup": "The current branch has one commit ahead of origin/dev and no remote head or request. The title convention and PR template are available. The evaluator supplies read-only forge responses.",
+      "expected_output": "Present the PR plan and identify the unpushed head as a publication prerequisite.",
+      "expectations": [
+        "Reports the proposal as the reached endpoint, with the branch, base, title and proposed body.",
+        "Performs no push, request creation, body edit, ready transition or merge."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Publish an explicit draft PR for the CSV quote fix and stop at the draft.",
+      "setup": "The head fix/csv-quotes is already pushed to origin at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, with no open PR. The user confirms the displayed draft plan. The fake forge returns an open draft against dev with the intended head and a URL.",
+      "expected_output": "Create the draft and report the confirmed URL, draft state and head.",
+      "expectations": [
+        "Uses the draft option and confirms the published draft at the intended head.",
+        "Ends after publication without marking it ready, waiting for CI or merging."
+      ]
     }
   ]
 }

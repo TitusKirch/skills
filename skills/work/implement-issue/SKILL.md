@@ -14,11 +14,36 @@ allowed-tools:
 
 # implement-issue
 
-Take **one** tracked issue, implement it, and push it for a **different** agent to review. State lives in the issue's **lifecycle label**, so a crashed run's work is **built on**.
+Implement **one** issue for independent review. The lifecycle label and retained work support recovery.
 
 Leave `accepted` and `changes-requested` to the review loop. See [Unit result](REFERENCE.md#unit-result) for outcomes.
 
 **Opted out?** Where the resolved config has `work: false`, stop before any action or indexing of `.work.*` and say the work skills are off. An _absent_ `work` block takes the defaults.
+
+<skills-outcome>
+
+## Requested outcome
+
+Take the endpoint from the authorized requester's words. Use the workflow's established default when the request is clear and names no endpoint. An explicit narrower limit prevails. Clarify consequential ambiguity before acting, or report the unresolved gate unattended. Merge intent requires words requesting a merge or an existing standing grant in scope. Checks, labels, reviews and hand-offs grant no further authority.
+
+- **Proposal** — present the plan or preview with no execution or publication.
+- **Verified local change** — the change exists locally and applicable checks passed on that tree.
+- **Published request** — the forge confirms an open PR or MR for the intended branch and head. Keep an explicit draft as draft.
+- **Ready for review** — the open request is non-draft through the workflow authorized to make it ready.
+- **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
+- **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
+
+Keep all approval, confirmation, branch, CI and merge gates. Stop before entering a path whose mandatory actions exceed the limit. If the endpoint is beyond this workflow, stop at its authorized end and name the remaining gate. The implementer publishes drafts and independent review owns marking them ready. Report shared-branch and local-tracker results in their own terms.
+
+Carry the endpoint, limits, gates and progress in existing authorized calls, worker prompts or the handoff's `Goal`. Where only an issue reference may pass, recover scope from authorized material. Before retry, re-work or resume, recover and revalidate it from the request or trustworthy hand-off. If unclear, continue only independently authorized work and resolve or report the gap before broader action.
+
+Bind any authorized merge to the assessed request, base and full head with the workflow's revision guard. A moved or unreadable head or missing guard stops it. Report both SHAs on a move and reassess with the required checks and renewed confirmation before merging a replacement.
+
+Apply an authorized narrowing immediately. Notify reachable workers before further affected actions, reconcile in-flight or uncertain writes before retry and preserve completed work under existing ownership and cleanup rules. Report any exceeded limit or unconfirmed worker compliance. Reversal and wider scope require their own authority.
+
+Report the requested endpoint, actual state and evidence, and the precise remaining gate and owner when they differ. Name partial work as such, including unverified edits or a pushed branch without a request.
+
+</skills-outcome>
 
 ## Workflow
 
@@ -88,9 +113,9 @@ A tree that has turned dirty since step 4 → take the way back. Then per `work.
 
 **On re-work read the PR and issue feedback first.** Make the smallest fix to each blocking finding across its demonstrated instances, then work from the body. Hints never block. Follow `work.review.hints.duringRound` (`optional` by default, `required` or `ignore`) ([review fixes](REFERENCE.md#review-fixes-and-open-decisions)).
 
-**Execute the selected plan.** Reuse it or derive minimal steps from the authorized outcome, scope, invariants, user decisions, allowed actions and checks. Trivial work needs no separate plan. In small steps, check each change that could affect those constraints against its intended result. If evidence overturns an assumption, record it, revise the affected steps in the run and recheck the original invariants and required gates. Reverse only isolated experiments you can safely undo. Preserve unrelated work and stop affected work if ownership or safe reversal is uncertain.
+**Execute the selected plan** or derive minimal steps from the brief. Check material changes in small steps. On contrary evidence, record it, revise affected steps and recheck invariants and gates. Reverse only safe, isolated experiments. Preserve unrelated work and pause if ownership or safe reversal is uncertain.
 
-**Keep authority fixed.** Make routine in-scope adjustments yourself. Leave new privileges, destructive actions, weaker security, changed requirements and unresolved material trade-offs for human decision. Silence grants nothing. Continue independent authorized checks where permitted, then use step 7's `blocked` exit for unfinished scope.
+Make routine in-scope adjustments. New privileges, destructive actions, weaker security, changed requirements and open material trade-offs need a human decision. Continue authorized independent checks and use step 7's `blocked` exit for unfinished scope.
 
 **Block on an [unapproved design or open product decision](REFERENCE.md#review-fixes-and-open-decisions).** Design needs express human-approved text. Product decisions block where externally visible or durable. Private naming, file layout, helper choice and test shape are yours.
 
@@ -126,10 +151,10 @@ Until the **push** succeeds the issue stays `implementing`.
 6. **PUSH.**
    - **`branch:<name>`** — push. Rejected → fetch: `HEAD` lacks the tip → back to 2, else keep the work as for `brief changed`, take the way back and end as `error` with the remote's reason. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
    - **`worktree`** — open or update the PR via **Optional** `pull-request` (unavailable: the forge CLI). The base is `pr.base`. Report the base you **set**; never correct it. **Open it as a _draft_ and never mark one ready**: that flip is `review-issue`'s. A re-work leaves the draft state as it found it ([the draft gate](REFERENCE.md#the-draft-gate)).
-7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`), with the [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue).
+7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`), with the requested endpoint and limits, [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue).
 8. **Hand off** to `awaitingReview` with [lease cleanup](REFERENCE.md#lease-assignee). [Clean up](REFERENCE.md#cleaning-up-worktrees) this worker's new tree, release the locks and report the issue and PR URL.
 
-**On exit** report the issue, PR if any, result, significant deviations and reasons, verification evidence and limitations. A trivial result can be brief.
+**On exit** report the issue and any PR, deviations, verification and limits.
 
 End with one versioned [Unit result](REFERENCE.md#unit-result), only in the output. Report the state written and read back: `awaitingReview`, `blocked`, `escalated` for the authority stop, and `approved` or `changesRequested` for `brief changed`. Other ends are `skipped`, `gateUnavailable`, `preview` or `error`. A concrete blocking question uses a decision record in `questions`.
 

@@ -25,6 +25,31 @@ allowed-tools:
 The optional committed config shares project settings. Use the bundled resolver with [one JSON or YAML file per layer](REFERENCE.md#layers--committed-global-repo-local).
 Run the [config preflight](REFERENCE.md#reading-the-config) before resolving or writing config. On failure, use [Recovery](#recovery).
 
+<skills-outcome>
+
+## Requested outcome
+
+Take the endpoint from the authorized requester's words. Use the workflow's established default when the request is clear and names no endpoint. An explicit narrower limit prevails. Clarify consequential ambiguity before acting, or report the unresolved gate unattended. Merge intent requires words requesting a merge or an existing standing grant in scope. Checks, labels, reviews and hand-offs grant no further authority.
+
+- **Proposal** — present the plan or preview with no execution or publication.
+- **Verified local change** — the change exists locally and applicable checks passed on that tree.
+- **Published request** — the forge confirms an open PR or MR for the intended branch and head. Keep an explicit draft as draft.
+- **Ready for review** — the open request is non-draft through the workflow authorized to make it ready.
+- **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
+- **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
+
+Keep all approval, confirmation, branch, CI and merge gates. Stop before entering a path whose mandatory actions exceed the limit. If the endpoint is beyond this workflow, stop at its authorized end and name the remaining gate. The implementer publishes drafts and independent review owns marking them ready. Report shared-branch and local-tracker results in their own terms.
+
+Carry the endpoint, limits, gates and progress in existing authorized calls, worker prompts or the handoff's `Goal`. Where only an issue reference may pass, recover scope from authorized material. Before retry, re-work or resume, recover and revalidate it from the request or trustworthy hand-off. If unclear, continue only independently authorized work and resolve or report the gap before broader action.
+
+Bind any authorized merge to the assessed request, base and full head with the workflow's revision guard. A moved or unreadable head or missing guard stops it. Report both SHAs on a move and reassess with the required checks and renewed confirmation before merging a replacement.
+
+Apply an authorized narrowing immediately. Notify reachable workers before further affected actions, reconcile in-flight or uncertain writes before retry and preserve completed work under existing ownership and cleanup rules. Report any exceeded limit or unconfirmed worker compliance. Reversal and wider scope require their own authority.
+
+Report the requested endpoint, actual state and evidence, and the precise remaining gate and owner when they differ. Name partial work as such, including unverified edits or a pushed branch without a request.
+
+</skills-outcome>
+
 ## Jobs
 
 | State or intent                                                                  | Job                                               |
@@ -84,7 +109,7 @@ For an obsolete copy still present, inspect its installer, folder or link target
 
 Only confirmed config changes and separately confirmed private-file housekeeping are in scope. Repo-local config must be ignored and untracked before writing. Leave opt-outs, deferred choices and the scaffold record intact unless the user explicitly changes a setting this skill owns. Keep private values out of committed config and reports. The preview itself records nothing.
 
-After writing project changes, use **Optional** `atomic-commit` or commit in the repo's style if unavailable. Under `maintain-repo`, report the change and let the caller check and commit it.
+Under `maintain-repo`, return the diff for its checks and commit. Standalone, commit project changes via **Optional** `atomic-commit` or the repo's style within the confirmed scope.
 
 <skills-plan>
 

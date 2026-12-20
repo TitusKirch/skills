@@ -19,6 +19,31 @@ allowed-tools:
 
 Run an ordered upkeep pass on explicit request. Each skill owns its edits. This pass supplies the clean tree, gate, commit and report. Check the resolved config first and stop if `maintainRepo: false`.
 
+<skills-outcome>
+
+## Requested outcome
+
+Take the endpoint from the authorized requester's words. Use the workflow's established default when the request is clear and names no endpoint. An explicit narrower limit prevails. Clarify consequential ambiguity before acting, or report the unresolved gate unattended. Merge intent requires words requesting a merge or an existing standing grant in scope. Checks, labels, reviews and hand-offs grant no further authority.
+
+- **Proposal** — present the plan or preview with no execution or publication.
+- **Verified local change** — the change exists locally and applicable checks passed on that tree.
+- **Published request** — the forge confirms an open PR or MR for the intended branch and head. Keep an explicit draft as draft.
+- **Ready for review** — the open request is non-draft through the workflow authorized to make it ready.
+- **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
+- **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
+
+Keep all approval, confirmation, branch, CI and merge gates. Stop before entering a path whose mandatory actions exceed the limit. If the endpoint is beyond this workflow, stop at its authorized end and name the remaining gate. The implementer publishes drafts and independent review owns marking them ready. Report shared-branch and local-tracker results in their own terms.
+
+Carry the endpoint, limits, gates and progress in existing authorized calls, worker prompts or the handoff's `Goal`. Where only an issue reference may pass, recover scope from authorized material. Before retry, re-work or resume, recover and revalidate it from the request or trustworthy hand-off. If unclear, continue only independently authorized work and resolve or report the gap before broader action.
+
+Bind any authorized merge to the assessed request, base and full head with the workflow's revision guard. A moved or unreadable head or missing guard stops it. Report both SHAs on a move and reassess with the required checks and renewed confirmation before merging a replacement.
+
+Apply an authorized narrowing immediately. Notify reachable workers before further affected actions, reconcile in-flight or uncertain writes before retry and preserve completed work under existing ownership and cleanup rules. Report any exceeded limit or unconfirmed worker compliance. Reversal and wider scope require their own authority.
+
+Report the requested endpoint, actual state and evidence, and the precise remaining gate and owner when they differ. Name partial work as such, including unverified edits or a pushed branch without a request.
+
+</skills-outcome>
+
 ## The pass
 
 | Step               | Skill                                   | Request                                                    |
@@ -36,7 +61,7 @@ Dependencies can change the tools later steps run. Config feeds the links and wr
 
 Report uninstalled skills as skipped and continue. [Check each step's signal](REFERENCE.md#step-catalogue), report missing files and scaffold only on request through the named skill. Stop if no step can run.
 
-Apply the user's step selections and pass their limits verbatim. Where config and request differ, the narrower limit holds. Ask or skip with a reason if a step cannot honor its limit.
+Run selected steps under the narrower of the request and config. Ask or hold if a step cannot honor it.
 
 ## Scheduled upkeep
 
@@ -90,7 +115,7 @@ One confirmation starts the pass.
 
 For each step that runs:
 
-1. **Call the skill** with the request from the table, any limit of this request and every limit the pass imposes, **as its caller** — in this session, or by starting the step's worker, whose prompt carries those limits, the branch for bot requests, any inherited tree-lock owner for manifest links, and the step result ([starting and reading a worker](REFERENCE.md#starting-and-reading-a-worker)): under a pass, a step's skill writes and **does not commit** — not through `atomic-commit` and not by itself where that is missing. Its plan and its confirmation reach the human unchanged. A "no" there makes the step **declined**; a declined step that left nothing in the tree lets the pass move on.
+1. **Call the step** in this session or through its [worker](REFERENCE.md#starting-and-reading-a-worker). Pass its branch for bot requests and any inherited tree lock for manifest links. Return local edits to the caller for its gate and commit. Forward plans and confirmations unchanged. A decline with a clean tree lets the pass continue.
 2. **Tree changed → run the gate, in a runner** — after a worker too, whatever its result says — [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record. A green the step's own skill reports counts only for **this** tree: the same source identity the record names, the same gate command, a runner, exit 0. Anything else — another tree, a file changed after its run — and the gate runs again.
 3. **Green → commit the step**, once, through `atomic-commit` under the pass's confirmation. **Optional call** — absent, the pass ends here with the tree as it is, because the next step could not tell its changes from these.
 4. **The tree is clean again, and holds exactly that commit.** A commit that was declined, failed or took only part of the changes, a file left over, or a commit the pass did not make — the step's skill committed after all — **stops the pass** before the next step.
