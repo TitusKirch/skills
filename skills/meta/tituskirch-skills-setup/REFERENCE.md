@@ -26,7 +26,7 @@ Report an unsupported forge rather than proposing a section it cannot serve. Set
 for a non-public host. Use a bare hostname with optional port, including for GitHub Enterprise and
 self-hosted GitLab.
 
-These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. Propose `verify` from the repository's check command and `verifyRefs` only for Git history it needs. Offer `verifyTiers`, `launcher`, `agents` and `preview` only on request. `syncTemplate` belongs to `sync-template`.
+These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. Use the repo's check command for `verify` and its necessary Git history for `verifyRefs`. Offer `verifyTiers`, `launcher`, `agents` and `preview` on request. `syncTemplate` belongs to `sync-template`.
 
 - **root `language`** — existing config / repo language → ask → default `en`.
 - **`commit`** — usually omit the whole block; `scopes` defaults to `auto`. Add `scopeVocab` / `instructions` only on an explicit preference.
@@ -225,6 +225,7 @@ The catalogue's `version` is the newest `since` it lists. **Offer only what the 
 | `mergeDeps.merge`             | a dependency bot opens requests                                                                                                                            |
 | `mergeDeps.zeroMinorIsMajor`  | `mergeDeps.merge` is `"grouped"` or `"all"` — the only ceilings that let a minor through, so the only ones where tiering it as a major changes what merges |
 | `maintainRepo.schedule`       | `maintainRepo` is not `false`                                                                                                                              |
+| `verifyCi`                    | GitHub worktree PRs use an equivalent exact-head workflow and declared tiers                                                                               |
 | `work.*`                      | the repo runs the work loop                                                                                                                                |
 | `work.refine.append`          | `refine-issue` can run — `work` is not `false` — and has a tracker to write to, `work.tracker` else `issue.tracker`; the work loop itself need not run     |
 | `triageInbox.comment`         | `triage-inbox` has a tracker to post to — `work.tracker`, else `issue.tracker` — and `triageInbox` is not `false`                                          |
@@ -232,11 +233,11 @@ The catalogue's `version` is the newest `since` it lists. **Offer only what the 
 
 **`release`'s resolved chain** is `release.stages` when set, else `[head, base]` with `head` = `release.head`, else `pr.base`, else the default branch, and `base` = `release.base`, else the default branch. A repo with `pr.base: dev` and default branch `main` has an edge, no `stages` needed. **A tracker has a close** where `work.tracker`, else `issue.tracker`, is not `local`, and on Linear `work.linear.states.done` is mapped.
 
-Resolve a rule the way the skill that reads the key resolves it, never by a shortcut of this skill's own — a stricter test here drops a setup that skill supports. An inapplicable feature is not offered and nothing is written for it.
+Use the consuming skill's applicability rules. Leave inapplicable keys unset.
 
-**New against pending — measured against the last offer, not against the answers.** The baseline is the root key `featuresOffered`: the catalogue `version` the last attended offer showed. An undecided feature whose `since` is newer is **new** — an update introduced it after that offer; one at or below it is **pending** — offered before and not yet answered, a deferred one included. Without the key no offer is recorded, and every undecided feature is pending. Name the new ones first: _"new since the last offer"_, then _"still undecided"_.
+Compare each unset feature's `since` with `featuresOffered`, the last attended catalogue version. Newer means **new**, otherwise **pending**, including deferrals. With no baseline all are pending. Name _"new since the last offer"_ before _"still undecided"_.
 
-The answers cannot serve as the baseline: a repo that answered a `0.11.0` feature and deferred a `0.15.0` one has decided nothing newer than `0.11.0`, so the deferred feature would be announced as new again on every run. Only a record of what was **shown** tells a deferral from an update.
+Use what was shown as the baseline, including offers with deferred answers.
 
 **`featuresOffered` is written with the answers, in the same confirmed write**: set to the catalogue's `version` whenever an attended offer was answered — every answer _not now_ included, since the features were shown all the same. It is never lowered, never written by **check** or by an unattended run, never written when nothing was offered, and never placed in a profile. It records no answer: a deferred feature stays unset.
 
@@ -247,7 +248,7 @@ Two consecutive runs on one installed version, as the rule has to read them:
 | 1, catalogue `0.31.0` | `featuresOffered: "0.11.0"`, `release.promote` decided | new: `work.refine.append`; pending: `merge`, `parallel` | `merge` (yes), `featuresOffered: "0.31.0"`; `work.refine.append` deferred |
 | 2, same catalogue     | as written by run 1                                    | pending: `work.refine.append`, `parallel`               | the answers only; `featuresOffered` already `0.31.0`                      |
 
-**When the offer runs.** At the end of every setup and reconcile, in every `features` run, and — the skill raising it by itself — whenever any run of this skill finds an applicable undecided feature the last offer did not show: one that is **new**, or any at all where `featuresOffered` is absent. That is what a skills update looks like from here, and a deferred feature alone never raises it again. `maintain-repo` reaches it through its reconcile step. **check** names the undecided features and asks nothing.
+Offer after setup or reconcile, on `features`, or when a run sees a new applicable feature (any unset applicable feature without a baseline). A deferral alone triggers no offer. `maintain-repo` reaches it via reconcile. **check** reports without asking.
 
 **Each feature gets its own answer**, shown with its sentence and its recommendation — the catalogue's, adjusted where the repo's signals say otherwise, with the signal named (a `dev` branch and a promotion workflow make `release.promote` a yes):
 
@@ -257,7 +258,7 @@ Two consecutive runs on one installed version, as the rule has to read them:
 | **no**      | `false`, on the feature key itself — `schedule: false`, never the section |
 | **not now** | nothing — the feature stays unset and is offered again next run           |
 
-**The on-value** is `true` for a boolean; for an enum, the value the section's setup bullet proposes, asked when more than one fits; for a label, the repo's own string.
+Use `true` for a boolean, the proposed enum option (ask if several fit), and the repo's label string. For `verifyCi`, confirm the filename and complete job names, then write `{workflow, jobs}`. Offer for GitHub worktree PRs with declared tiers and an active workflow whose listed jobs check out, assert and fully verify the exact PR head. Confirm it runs after readiness and updates. If unproven, omit the offer.
 
 Setup and reconcile may present the features as one list, but **a list shown records nothing**: a feature the human did not answer is _not now_. A yes never creates the label or workflow the feature relies on — it names what is missing, and creating it stays the human's.
 
@@ -307,6 +308,7 @@ The config file is untouched by the export. **A returned answer is applied by an
 | `mergeDeps.merge`             | `merge-deps`                                                        |
 | `mergeDeps.zeroMinorIsMajor`  | `merge-deps`                                                        |
 | `maintainRepo.schedule`       | `maintain-repo`                                                     |
+| `verifyCi`                    | `implement-issue` and `review-issue`                                |
 | `work.parallel`               | `implement-issue-queue`, `review-issue-queue`, `refine-issue-queue` |
 | `work.refine.append`          | `refine-issue`, in its autonomous mode, and `refine-issue-queue`    |
 | `triageInbox.comment`         | `triage-inbox`                                                      |

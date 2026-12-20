@@ -3278,6 +3278,46 @@ describe('implement-issue keeps a stopped run’s work off the shared branch', (
     };
   }
 
+  it('recovers pre-commit edits after another issue uses the shared branch', () => {
+    const r = shared();
+    try {
+      const file = join(r.dir, 'src/a.ts');
+      writeFileSync(file, 'staged\n');
+      r.git('add', 'src/a.ts');
+      writeFileSync(file, 'unstaged\n');
+      writeFileSync(join(r.dir, 'new file'), 'untracked\n');
+      const pending = (command: string, ...args: string[]) => {
+        const done = spawnSync(
+          'sh',
+          [join(ROOT, WORK_LOOP), command, ...args],
+          { cwd: r.dir, encoding: 'utf8' }
+        );
+        assert.equal(done.status, 0, done.stderr || done.stdout);
+      };
+      pending('keep-pending', '88', 'test-run');
+      const kept = r.run(['github', '88']);
+      assert.equal(kept.status, 0, kept.said);
+      assert.equal(r.git('status', '--porcelain'), '');
+
+      const next = r.commit('Other issue', { 'src/b.ts': 'other\n' }, '#89');
+      r.git('update-ref', 'refs/remotes/origin/dev', next);
+      pending('restore-pending', '88');
+      assert.equal(r.git('rev-parse', 'HEAD'), next);
+      assert.equal(r.git('show', ':src/a.ts'), 'staged');
+      assert.equal(readFileSync(file, 'utf8'), 'unstaged\n');
+      assert.equal(
+        readFileSync(join(r.dir, 'new file'), 'utf8'),
+        'untracked\n'
+      );
+      assert.equal(
+        r.git('status', '--porcelain'),
+        'MM src/a.ts\n?? "new file"'
+      );
+    } finally {
+      r.remove();
+    }
+  });
+
   it('work goes to the kept ref only, and the store commits come back in order', () => {
     const r = shared();
     try {
@@ -5204,6 +5244,9 @@ esac
         mkdirSync(join(dir, 'bin'));
         for (const [tool, body] of Object.entries(empty))
           writeFileSync(join(dir, 'bin', tool), body, { mode: 0o755 });
+        writeFileSync(join(dir, 'bin/verify'), '#!/bin/sh\nexit 0\n', {
+          mode: 0o755
+        });
         writeFileSync(join(dir, 'hint.txt'), 'style · low — terse\n');
         // The scaffolding is no work a run left uncommitted.
         writeFileSync(join(dir, '.git/info/exclude'), 'bin/\nhint.txt\n');
@@ -5230,6 +5273,16 @@ esac
             .replace('/absolute/path/to/this/skill', join(skills, skill))
             .replace(/ \[<[^\]]*\]/g, '')
             .replace(/<[a-z][^<>\n]*>/gi, (blank) => blanks[blank] ?? blank);
+          if (filled.includes('full-gate implement ')) {
+            for (const lock of ['tree', 'implement:7']) {
+              const acquired = spawnSync(
+                'sh',
+                [join(ROOT, 'scripts/worklock.sh'), 'acquire', lock, 'r1', '7'],
+                { cwd: dir, env: bare(dir), encoding: 'utf8' }
+              );
+              assert.equal(acquired.status, 0, acquired.stderr);
+            }
+          }
           const drain = filled.includes('worker-result --drain')
             ? `sh "$skill/templates/worklock.sh" acquire "$station" "$run" >/dev/null
 trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EXIT
@@ -5240,7 +5293,7 @@ trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EX
             [
               '-c',
               `skill='${join(skills, skill)}' ${VARS}
-main='${dir}' f='${issue}' snapshot='${issue}' block=Decided
+main='${dir}' f='${issue}' snapshot='${issue}' block=Decided runner='${join(dir, 'bin/verify')}'
 read_commit=$(git rev-parse HEAD)
 read=$(git hash-object --no-filters "$snapshot")
 issue=local:0007-a fingerprint=$read append=hint.txt
@@ -5863,7 +5916,9 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
   function tier(
     change: (dir: string, git: (...args: string[]) => string) => void,
     config: unknown = { verifyTiers: [prose, skills] },
-    from = '.'
+    from = '.',
+    ci = false,
+    committed = config
   ): string {
     const dir = mkdtempSync(join(tmpdir(), 'tier-'));
     const git = (...args: string[]) =>
@@ -5878,6 +5933,14 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
         mkdirSync(join(dir, path), { recursive: true });
       for (const file of ['docs/a/b.md', 'skills/s.md', 'src/a.ts', 'x y/z.md'])
         writeFileSync(join(dir, file), 'one\n');
+      if (ci) {
+        configured(dir, committed);
+        mkdirSync(join(dir, '.github/workflows'), { recursive: true });
+        writeFileSync(
+          join(dir, '.github/workflows/verify.yml'),
+          'name: Verify\n'
+        );
+      }
       git('add', '-A');
       git('commit', '-qm', 'init');
       git('switch', '-qc', 'topic');
@@ -5889,7 +5952,7 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
       configured(dir, config);
       const done = spawnSync(
         'sh',
-        [join(ROOT, WORK_LOOP), 'tier', 'main', head],
+        [join(ROOT, WORK_LOOP), 'tier', 'main', head, ...(ci ? ['--ci'] : [])],
         { cwd: join(dir, from), encoding: 'utf8', env: bare(dir) }
       );
       assert.equal(done.status, 0, done.stderr);
@@ -5909,6 +5972,24 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
     assert.equal(tier(touch('docs/a/b.md', 'skills/s.md')), 'skills');
     assert.equal(tier(touch('x y/z.md')), 'skills');
     assert.equal(tier(touch('docs/a/b.md'), undefined, 'src'), 'prose');
+  });
+
+  it('CI substitution sizes only against committed policy and unchanged workflow definitions', () => {
+    const config = {
+      verify: 'check all',
+      verifyTiers: [prose, { ...skills, paths: ['**'] }],
+      verifyCi: { workflow: 'verify.yml', jobs: ['Verify'] }
+    };
+    assert.equal(tier(touch('docs/a/b.md'), config, '.', true), 'prose');
+    assert.equal(tier(touch('docs/a/b.md'), config, '.', true, {}), '');
+    assert.equal(
+      tier(touch('docs/a/b.md'), { ...config, verifyCi: false }, '.', true),
+      ''
+    );
+    assert.equal(
+      tier(touch('.github/workflows/verify.yml'), config, '.', true),
+      ''
+    );
   });
 
   it('one path no tier covers is the full gate, both sides of a rename and a deletion included', () => {
@@ -5953,6 +6034,367 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
       }),
       'prose'
     );
+  });
+});
+
+describe('CI substitution proves the full suite on a bound request', () => {
+  const repo = 'acme/slugger';
+  const workflow = 'verify.yml';
+  const jobs = ['Verify (Linux)', 'Verify (Windows)'];
+  const pr = 95;
+
+  function proof(
+    alter: (data: {
+      request: Record<string, unknown>;
+      run: Record<string, unknown>;
+      otherRuns: Record<string, unknown>[];
+      jobRows: Record<string, unknown>[];
+      firstJob: Record<string, unknown>;
+    }) => void = () => {},
+    compare?: 'ci' | 'local'
+  ) {
+    const dir = mkdtempSync(join(tmpdir(), 'ci-proof-'));
+    const git = (...args: string[]) => {
+      const done = spawnSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        { cwd: dir, encoding: 'utf8' }
+      );
+      assert.equal(done.status, 0, done.stderr);
+      return done.stdout.trim();
+    };
+    try {
+      const approvedAt = performance.now();
+      const names = compare ? [jobs[0]] : jobs;
+      const full = './bin/check all';
+      const ciStep = `test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD" && ${full}`;
+      git('init', '-q', '-b', 'main');
+      mkdirSync(join(dir, 'bin'));
+      writeFileSync(
+        join(dir, 'bin/check'),
+        '#!/bin/sh\nset -e\ntest -f a.md\ncase $1 in all) git diff --check HEAD^ HEAD; echo full ;; prose) echo tier ;; *) exit 2 ;; esac\n',
+        { mode: 0o755 }
+      );
+      configured(dir, {
+        verify: full,
+        verifyTiers: [
+          { name: 'prose', paths: ['*.md'], verify: './bin/check prose' }
+        ],
+        verifyCi: compare === 'local' ? false : { workflow, jobs: names }
+      });
+      mkdirSync(join(dir, '.github/workflows'), { recursive: true });
+      writeFileSync(
+        join(dir, '.github/workflows', workflow),
+        `name: Verify
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+jobs:
+${names
+  .map(
+    (name, i) => `  verify-${i}:
+    name: ${name}
+    runs-on: ubuntu-latest
+    if: \${{ !github.event.pull_request.draft }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+      - name: Verify exact head
+        env:
+          EXPECTED_HEAD: \${{ github.event.pull_request.head.sha }}
+        run: |
+          ${ciStep}
+`
+  )
+  .join('')}`
+      );
+      git('add', '-A');
+      git('commit', '-qm', 'init');
+      const base = git('rev-parse', 'HEAD');
+      git('update-ref', 'refs/remotes/origin/main', base);
+      git('switch', '-qc', 'ai/42-prose');
+      writeFileSync(join(dir, 'a.md'), 'new\n');
+      git('add', '-A');
+      git('commit', '-qm', 'change');
+      const head = git('rev-parse', 'HEAD');
+      const actual: string[] = [];
+      const env = {
+        ...bare(dir),
+        PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+        EXPECTED_HEAD: head
+      };
+      const runCheck = (station: string, command: string) => {
+        const check = spawnSync('sh', ['-c', command], {
+          cwd: dir,
+          encoding: 'utf8',
+          env
+        });
+        assert.equal(check.status, 0, check.stderr);
+        actual.push(`${station}-${check.stdout.trim()}`);
+      };
+      const loop = (...args: string[]) => {
+        const done = spawnSync('sh', [join(ROOT, WORK_LOOP), ...args], {
+          cwd: dir,
+          encoding: 'utf8',
+          env
+        });
+        assert.equal(done.status, 0, done.stderr);
+        return done.stdout.trim();
+      };
+      const substitute = compare ? loop('tier', 'main', head, '--ci') : '';
+      if (substitute) {
+        const { verify } = JSON.parse(substitute);
+        runCheck('implement', verify);
+        runCheck('review', verify);
+      } else if (compare) {
+        runCheck('implement', full);
+        runCheck('review', JSON.parse(loop('tier', 'main', head)).verify);
+        runCheck('review', full);
+      }
+      const repository = { id: 33, full_name: repo };
+      const context = {
+        number: pr,
+        head: { sha: head, ref: 'ai/42-prose', repo: repository },
+        base: { sha: base, ref: 'main', repo: repository }
+      };
+      const request = { ...context, state: 'open', draft: false };
+      const run = {
+        id: 87,
+        run_number: 19,
+        run_attempt: 2,
+        path: `.github/workflows/${workflow}`,
+        event: 'pull_request',
+        status: 'completed',
+        conclusion: 'success',
+        created_at: '2026-12-20T01:00:02Z',
+        head_sha: head,
+        head_branch: context.head.ref,
+        head_repository: repository,
+        repository,
+        pull_requests: [context]
+      };
+      const jobRows = names.map((name, i) => ({
+        name,
+        id: 100 + i,
+        run_id: 87,
+        head_sha: head,
+        status: 'completed',
+        conclusion: 'success',
+        steps: [
+          {
+            name: 'Verify exact head',
+            status: 'completed',
+            conclusion: 'success'
+          }
+        ]
+      }));
+      const otherRuns: Record<string, unknown>[] = [];
+      const [firstJob] = jobRows;
+      assert.ok(firstJob);
+      alter({ request, run, jobRows, otherRuns, firstJob });
+      const workflowRuns = [run, ...otherRuns];
+      const jobPages = jobRows.map((job) => ({
+        total_count: jobRows.length,
+        jobs: [job]
+      }));
+      const gh = forge('gh', [
+        [`/pulls/${pr}`, [request]],
+        [
+          `/workflows/${workflow}/runs`,
+          [[{ total_count: workflowRuns.length, workflow_runs: workflowRuns }]]
+        ],
+        ['/runs/87/attempts/2/jobs', [jobPages]],
+        ['/runs/87', [run]],
+        ['/runs/88', otherRuns]
+      ]).gh;
+      assert.ok(gh);
+      const checks = names.map((name) => ({
+        name,
+        workflow: 'Verify',
+        event: 'pull_request',
+        bucket: 'pass',
+        link: `https://github.com/${repo}/actions/runs/87`,
+        startedAt: run.created_at
+      }));
+      const github = gh.replace(
+        '#!/bin/bash\n',
+        `#!/bin/bash
+cd "${dir}" || exit 1
+case "$1/$2" in
+  pr/view)
+    case "$*" in
+      *state,headRefOid*) echo "OPEN ${head}" ;;
+      *headRefOid*) echo "${head}" ;;
+      *isDraft*) if [ -f bin/ready ]; then echo false; else echo true; fi ;;
+    esac
+    exit ;;
+  pr/ready) touch bin/ready; exit ;;
+  pr/checks)
+    if [ -f bin/ci-complete ]; then
+      cat bin/checks.json
+    else
+      echo '[]'
+    fi
+    exit ;;
+  api/*/timeline) test ! -f bin/ready || echo '2026-12-20T01:00:01Z'; exit 0 ;;
+  api/*/commits/*) echo '2026-12-20T01:00:00Z'; exit ;;
+esac
+`
+      );
+      writeFileSync(join(dir, 'bin/gh'), github, { mode: 0o755 });
+      writeFileSync(join(dir, 'bin/checks.json'), JSON.stringify(checks));
+      const target = [String(pr), `github.com/${repo}`];
+      if (compare) assert.equal(loop('ready', ...target, head), 'ready');
+      const ciStarted = performance.now();
+      if (compare) {
+        assert.equal(JSON.parse(loop('ci', ...target, 'Verify')).ci, 'missing');
+        runCheck('ci', ciStep);
+        writeFileSync(join(dir, 'bin/ci-complete'), '');
+        const ordinary = JSON.parse(loop('ci', ...target, 'Verify'));
+        assert.equal(ordinary.ci, 'green');
+        assert.equal(ordinary.head, head);
+      }
+      const result =
+        compare === 'local'
+          ? null
+          : JSON.parse(loop('ci-proof', ...target, 'main', head));
+      const acceptedAt = performance.now();
+      return {
+        result,
+        head,
+        actual,
+        elapsed: acceptedAt - approvedAt,
+        ciWait: acceptedAt - ciStarted
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('counts executable verification across both loops with and without CI substitution', () => {
+    const ci = proof(undefined, 'ci');
+    const local = proof(undefined, 'local');
+    assert.equal(ci.result.ci, 'green');
+    assert.deepEqual(ci.actual, ['implement-tier', 'review-tier', 'ci-full']);
+    assert.deepEqual(local.actual, [
+      'implement-full',
+      'review-tier',
+      'review-full',
+      'ci-full'
+    ]);
+    assert.ok(ci.elapsed >= ci.ciWait && ci.ciWait > 0);
+    assert.ok(local.elapsed >= local.ciWait && local.ciWait > 0);
+    process.stderr.write(
+      `verification fixture: approval to acceptance CI ${Math.round(ci.elapsed)} ms (CI wait ${Math.round(ci.ciWait)} ms), local ${Math.round(local.elapsed)} ms (CI wait ${Math.round(local.ciWait)} ms)\n`
+    );
+  });
+
+  it('records the workflow, current attempt and independently proved head', () => {
+    const { result, head } = proof();
+    assert.deepEqual(result, {
+      ci: 'green',
+      head,
+      run: 87,
+      attempt: 2,
+      workflow,
+      url: `https://github.com/${repo}/actions/runs/87/attempts/2`,
+      jobs
+    });
+  });
+
+  it('uses the newest applicable run over a previous green attempt', () => {
+    const { result } = proof(({ run, otherRuns }) => {
+      otherRuns.push({ ...run, id: 88, run_number: 20, status: 'queued' });
+    });
+    assert.equal(result.ci, 'pending');
+  });
+
+  it('returns a failed job for attribution on the bound head', () => {
+    const { result, head } = proof(({ run, firstJob }) => {
+      run.conclusion = 'failure';
+      firstJob.conclusion = 'failure';
+    });
+    assert.deepEqual(result, {
+      ci: 'red',
+      head,
+      failures: [
+        {
+          workflow,
+          name: jobs[0],
+          link: `https://github.com/${repo}/actions/runs/87/job/100`
+        }
+      ]
+    });
+  });
+
+  it('rejects runs for another context and green runs without successful exact-head jobs', () => {
+    for (const [result, alter] of [
+      [
+        'missing',
+        ({ run }) => {
+          run.event = 'push';
+        }
+      ],
+      [
+        'missing',
+        ({ run }) => {
+          run.head_sha = '0'.repeat(40);
+        }
+      ],
+      [
+        'missing',
+        ({ run }) => {
+          run.pull_requests = [{ number: pr + 1 }];
+        }
+      ],
+      [
+        'pending',
+        ({ run }) => {
+          run.conclusion = 'cancelled';
+        }
+      ],
+      [
+        'invalid',
+        ({ jobRows }) => {
+          jobRows.pop();
+        }
+      ],
+      [
+        'invalid',
+        ({ firstJob }) => {
+          firstJob.conclusion = 'skipped';
+        }
+      ],
+      [
+        'invalid',
+        ({ firstJob }) => {
+          firstJob.head_sha = '0'.repeat(40);
+        }
+      ],
+      [
+        'invalid',
+        ({ firstJob }) => {
+          firstJob.run_attempt = 1;
+        }
+      ],
+      [
+        'invalid',
+        ({ firstJob }) => {
+          firstJob.steps = [];
+        }
+      ],
+      [
+        'moved',
+        ({ request }) => {
+          request.head = { ...(request.head as object), sha: '0'.repeat(40) };
+        }
+      ]
+    ] satisfies [string, NonNullable<Parameters<typeof proof>[0]>][]) {
+      assert.equal(proof(alter).result.ci, result);
+    }
   });
 });
 
