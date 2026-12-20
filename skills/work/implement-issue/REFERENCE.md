@@ -137,7 +137,7 @@ An absent key drives the default and is **not** an undecided feature, so nothing
 
 - `concurrency` defaults to `cap` and never raises it: the lower of the two applies.
 - It is inert when `parallel` is `false`.
-- Under `branch:<name>` + `parallel` it bounds the width of a [topological level](#parallel): a wider level runs in successive batches.
+- Under `parallel: true`, count starts and occupied slots by [rolling admission](#rolling-admission).
 
 ### The board has a second writer
 
@@ -717,7 +717,7 @@ sh "$skill/templates/work-loop.sh" worker-result --drain "$run" "$address" "$sta
 
 Use `--solo` for one pending worker when the tool can cover two 15-second waits. In Codex code mode, collect a yielded shell session in the same cell. Both modes cap waits at the drain's lock deadline.
 
-On `working`, refresh drain locks and pass `observation` back on that worker's next call. In `--drain`, a timeout with `observation.checkAt` means resume that worker before rotating. Check silence on the regular batch cadence. Committed history (viewport included) or issue-lock changes reset the silence window. The screen is the fallback. `indeterminate` names its reason. A failed read gives no verdict. `wait` preserves the witnessed exit status or signal for recovery.
+On `working`, refresh drain locks and pass `observation` back for that worker. For a single-worker wait, a `--drain` timeout with `observation.checkAt` resumes its current check. Parallel drains use [rolling admission](#rolling-admission). Committed history (viewport included) or issue-lock changes reset the silence window. The screen is the fallback. `indeterminate` names its reason. A failed read gives no verdict. `wait` preserves the witnessed exit status or signal for recovery.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 
@@ -1386,64 +1386,34 @@ An edge **A → B** is satisfied only when A's work is **on the base B will be b
 | :--------------------------------------------------------------------------------------------------------------------------- | :----------------------------- |
 | its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority                   | **yes**, under either strategy |
 | `branch:<name>`: A is past its push (`awaitingReview`, `reviewing` or `accepted`) **and its commits are on `origin/<name>`** | **yes**                        |
-| **worked earlier in this run**                                                                                               | **`branch:<name>` only**       |
+| **its own bound work pushed earlier this run and present on `origin/<name>`**                                                | **`branch:<name>` only**       |
 | **closed** with neither of the above                                                                                         | **no**                         |
 | anything else                                                                                                                | **no**                         |
 
-Look both up as [binding the pushed artifact](#binding-the-pushed-artifact) says. On **Linear**, first bind the prerequisite's immutable issue id, team and repo scope, and its [attached PR](trackers/linear.md#binding-an-attached-github-pr). Foreign or unverifiable evidence defers the dependent, without querying a foreign PR or changing the prerequisite.
+Use [artifact binding](#binding-the-pushed-artifact). On **Linear**, first bind the prerequisite's immutable issue id, team and repo scope, and its [attached PR](trackers/linear.md#binding-an-attached-github-pr). Foreign or unverifiable evidence defers the dependent, without querying a foreign PR or changing the prerequisite.
 
 **An unsatisfied edge defers B. Deferred is not `blocked`**: B is not leased, labelled or commented on, only named in the report, and becomes selectable by itself once A lands. Where A is **closed** with nothing on the base, say so ("prerequisite #A is closed and nothing of it is on `<base>`"): that never clears by itself, and a human removes the relation or reopens A.
 
 ### Building the order
 
-**`branch:<name>` only.** Under `worktree` the surviving candidates keep their priority order.
-
-1. **Candidates** — the [selection query](#selection-query), in priority order.
-2. **Fetch edges** per candidate.
-3. **Keep internal edges only**; the others are [cross-set](#cross-set-prerequisites).
-4. **Topological sort**, with the **priority order as the tiebreak**.
-5. **Then apply `work.cap`**, never before: capping first could strand a child without its parent.
-
-**The order is a plan, not a snapshot.** Each issue is re-checked before its lease and dropped if it went `implementing`, `blocked` or closed; its dependents then fall to cross-set handling. Only the edges may be reused within a run.
-
-### Cross-set prerequisites
-
-A prerequisite **not** in the candidate set is judged by [the same test](#when-an-edge-is-satisfied): satisfied → ignore the edge; unsatisfied → defer the dependent. Under `worktree` every prerequisite is cross-set, and that test is the whole gate.
-
-### Cycles
-
-A cycle (A → B → A) is a **tracker-data error a human must fix**. **Skip every issue in it** for this run, unleased and unlabelled, and report them **as a cycle**, not as a deferral, under `worktree` too. Never break one by guessing.
+Keep priority order under `worktree`. Under `branch:<name>`, topologically order internal edges with priority as tiebreaker, then apply the cap. A scheduled parent precedes its child; parallel children wait for their own scheduled parents to finish. Parent edges add no landing requirement. Recheck state before leasing. A prerequisite outside this set is judged by the same landing test (all prerequisites are cross-set under `worktree`). Name unsatisfied edges as deferrals. Skip and report cycles, under either strategy.
 
 ### Parallel
 
-`branch:<name>` + `parallel: true` — run the graph in **topological levels**: a level's independent issues may run together, and each level is [integrated](#branch-strategy) before the next starts. `work.concurrency` bounds a level's width, never the levels.
+Keep dependency order and recheck each candidate's own prerequisites at refill. A sibling hand-off can prove its work landed on the shared branch while it still occupies a slot. Apply [rolling admission](#rolling-admission) per dependency.
 
 ## Parallel-batch mutex
 
-Some issues carry **no order** and still must not run **at the same time**, such as two that rewrite one file. They are joined by an order-free relation, read as a **mutex**: joined issues never share a **parallel batch**, in either branch mode. It is symmetric and adds no edge to the topological sort. Never model it as `blockedBy`.
+Apply symmetric mutexes in parallel implementation under either branch strategy. GitHub and GitLab use `mutex: <group>` labels from selection; on Linear use `related` pairs from the prerequisite lookup. Every group member conflicts with the others; each Linear pair stands alone. Use distinct key namespaces for groups and pairs. Compare with starting and live attempts, including gate waiters. Keep the keys from launch and add any newly observed relations. Bypass a conflict until the peer releases its slot; make no tracker write.
 
-### The carrier
+## Rolling admission
 
-| Tracker            | Carrier                                   | Shape                                                                  |
-| :----------------- | :---------------------------------------- | :--------------------------------------------------------------------- |
-| **GitHub**, GitLab | the label convention **`mutex: <group>`** | a **group**: every issue carrying that label collides with every other |
-| **Linear**         | the native **`related`** relation         | a **pair**: judge each edge on its own, never as connected components  |
+Keep each drain's locks, claims, checkouts and branch gates.
 
-Any label with the `mutex: ` prefix is a group; the rows of the [selection query](#selection-query) already carry it. On Linear, read `related` from the same `get_issue` response that [dependency ordering](#dependency-ordering) fetches, under both branch strategies. An issue in several groups collides with their union. **These skills never write a carrier**: the human who knows the collision applies it.
-
-### What it changes
-
-**Only batch composition, and only under `parallel: true`:**
-
-| Mode                               | Effect                                                      |
-| :--------------------------------- | :---------------------------------------------------------- |
-| `parallel: false`                  | **inert**                                                   |
-| `worktree` + `parallel: true`      | joined issues land in **different waves** of the same run   |
-| `branch:<name>` + `parallel: true` | the same split, **within** a [topological level](#parallel) |
-
-**A mutex never removes an issue from the queue.** No label is written and nothing is deferred: the held-back issue runs **later in this same run**, once its partner's worker has finished. Walk the batch in priority order, place each issue in the current wave unless a partner is already in it, and open the next wave with what did not fit.
-
-It holds for what the composing drain controls, work on another machine under this clone's claims included. A direct run has no batch, and another clone is [unsupported](#the-single-flight-lock).
+1. **Scope.** A one-shot drain revalidates its initial authorized set, including temporary dependency deferrals. Admit new hand-offs and returned reviews only in authorized continuous operation and within the original issue list and filters. Keep late CI first. Recheck holds, contradictions, prerequisites, live leases and retry exclusions.
+2. **Refill.** On startup, hand-off, completion or bounded wake, process failures then run `printf '%s\n' "$admission" | sh "$skill/templates/work-loop.sh" admit`. Pass `cap`, `concurrency`, `scope` (initial refs, or null for a filtered continuous selection), ordered `candidates` and this drain's `attempts`. Candidate rows carry string `ref`, optional `mutex` keys and optional `wait: {reason, until}`. Repeat until no `start` remains. Report `waiting` reasons and clearing events, including work left at cap.
+3. **Account.** Before dispatching `start`, record its worker run id and attempt row (`ref`, optional `mutex`, `state: "starting"`). Update that row to `live` on confirmed start. Both reserve capacity and allowance. A hand-off keeps both. Confirmed completion or witnessed exit with recovery moves it to `ended`, freeing the slot while counting the start. Only proven no-start becomes `noStart` and frees both. Uncertain ownership keeps its reservation pending reconciliation. On launch failure, hard error or unavailable gate, retain `stopped` with the reason. Observe active peers and preserve unpublished work. Report unresolved reservations if recovery reaches its bound.
+4. **Wait.** On `action: "wait"`, heartbeat and bound the wait by 15 seconds or the next heartbeat or stall deadline. Under `hc`, run `hc wait --children any --json --timeout "$seconds"` once. Check signaled and pending workers with `worker-result --observe <run> <address> <station> <issue> <ref> [<observation>]`; keep observations and exit evidence per worker. Under `builtin`, launch independent tasks and use individual completion events or wait-for-any. A handle still occupies a slot; a host with only a batch barrier stops admissions and reports the missing capability. On hand-off, completion or timeout, refresh tracker evidence and refill. Once peers settle, use [queue state](#queue-state) and release the lock before between-drain waits.
 
 ## Setup
 

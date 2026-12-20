@@ -69,7 +69,7 @@ Issues in `awaitingReview` were pushed by the implement loop **for exactly this*
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
-For each issue, up to `work.cap`, start a **fresh worker** that runs `review-issue` on exactly that issue — through the configured `launcher`, running the worker `agents.review-issue` names, in the checkout this drain assigns it — the late CI results sweep (c) handed on first, each worker told it is one. **Sequential** re-fetches the next `awaitingReview` issue each iteration; **parallel** reviews up to **`work.concurrency`** at a time (review is read-only, so no integration race). `cap` bounds the **run**, `work.concurrency` how many reviewers are alive **at once** — it defaults to `cap`, never raises it, and is inert when `parallel` is `false`. **Cap and concurrency** in `implement-issue`'s REFERENCE.
+Start a fresh `review-issue` worker per issue, using the configured launcher, model and checkout. Hand on sweep (c)'s late CI first and tell each such worker. **Sequential** re-fetches after each worker. **Parallel** follows **Rolling admission** in `implement-issue`'s REFERENCE with this queue's `templates/work-loop.sh`. Report dispatch constraints and what clears them.
 
 **Per-issue lock, always.** Every worker takes its issue's review lock before anything else, lease or not. A worker that finds it held — a direct review got there first — returns without a verdict, and the drain takes the next issue.
 
