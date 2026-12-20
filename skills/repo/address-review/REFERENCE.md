@@ -281,7 +281,7 @@ A branch name alone does not say where a push lands: on an operator-owned fork, 
 | GitHub | `headRepositoryOwner.login` + `/` + `headRepository.name` from `gh pr view` | `gh api --hostname "$host" "repos/$head_repo" --jq '.clone_url, .ssh_url'`                                 |
 | GitLab | the request's `source_project_id`                                           | `glab api --hostname "$host" "projects/$source_project_id" \| jq -r '.http_url_to_repo, .ssh_url_to_repo'` |
 
-Both reads go to the host this run resolved ([Which host](#which-host)). The forge serves these URLs without credentials, and with the port its clients are meant to use.
+Send both reads to the resolved host ([The forge and its host](#the-forge-and-its-host)). The URLs carry the client port and omit credentials.
 
 ```sh
 # $head_qualified is the request head's verified host/path. Keep any explicit
