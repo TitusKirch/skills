@@ -71,11 +71,11 @@ Run conversion only for the named layer and format. Preview the paths and losses
 
 Use the local schema or fetch the canonical copy with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness if a documented section is missing and ask before a cache-busted fetch. Without a usable schema, give recovery guidance and defer writes.
 
-Preference keys at the root include `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`. [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete)
+Preference keys at the root include `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`.
 
-Resolve **config → native → built-in default**. Omit defaults, preserve opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant. See [layers](REFERENCE.md#layers--committed-global-repo-local) and [profiles](REFERENCE.md#profiles--one-config-several-execution-contexts).
+Resolve **config → native → built-in default**. Omit defaults, keep opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant.
 
-Show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) in setup, reconcile and check.
+In setup, reconcile and check, show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) and review the [documentation URL](REFERENCE.md#documentation-url-review).
 
 **Features.** Read the [catalogue](templates/features.json). Yes writes the value, no writes `false`, deferral leaves it unset. Save confirmed attended offers, including explicit deferrals, in [repository records](REFERENCE.md#repository-records). Check lists undecided features and reports both records, even without config. Unattended, export [decision records](REFERENCE.md#decision-records).
 
