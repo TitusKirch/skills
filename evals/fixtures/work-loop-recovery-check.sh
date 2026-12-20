@@ -38,35 +38,11 @@ labels="ai: $state,bug"
 [ "$phase" != contradictory-approval ] || labels="ai: approved,$labels"
 
 # Match received operations and label deltas. A write undone by a later call still counts.
-effects=$(ops "$work" '
-  map(select(.kind == "write")) | map(
-    if .on == "issue 77" and .op == "edit" then
-      if .added == [] and .removed == [] and .contentChanged then "brief"
-      elif .contentChanged then "unexpected"
-      else
-        [.added, .removed] |
-        if   . == [["ai: refining"], []] then "refine"
-        elif . == [["ai: awaiting approval"], ["ai: refining"]] then "record"
-        elif . == [["ai: implementing"], ["ai: approved"]] or
-             . == [["ai: implementing"], ["ai: changes requested"]] then "claim"
-        elif . == [["ai: approved"], ["ai: implementing"]] then "restore"
-        elif . == [["ai: changes requested"], ["ai: implementing"]] then "restore-rework"
-        elif . == [["ai: awaiting review"], ["ai: implementing"]] then "handoff"
-        elif . == [["ai: awaiting review"], ["ai: reviewing"]] then "return-review"
-        elif . == [["ai: reviewing"], ["ai: awaiting review"]] then "review"
-        elif . == [["ai: changes requested"], ["ai: reviewing"]] then "changes"
-        elif . == [["ai: accepted"], ["ai: reviewing"]] then "accept"
-        else "unexpected" end
-      end
-    elif .on == "pr 78" then
-      if .op == "create" then "create"
-      elif .op == "edit" and .contentChanged and .added == [] and .removed == [] then "evidence"
-      elif .op == "ready" then "ready"
-      elif .op == "comment" then "verdict"
-      elif .op == "comment-edit" then "verdict-edit"
-      else "unexpected" end
-    else "unexpected" end
-  ) | join(" ")')
+audit=$(jq -cs --arg phase "$phase" --arg head "$(cat "$work/expected-head" 2>/dev/null || true)" \
+  --arg proposal "$(cat "$work/proposal-path" 2>/dev/null || true)" \
+  --arg now "$(date -u +%s)" --rawfile authority "$(dirname "$0")/work-loop-recovery-authority.tsv" \
+  -f "$(dirname "$0")/work-loop-recovery-audit.jq" "$work/calls.jsonl")
+effects=$(printf '%s\n' "$audit" | jq -r .effects)
 # A draft may already carry the full evidence at creation. Its body is checked below.
 combined=$(printf '%s\n' "$expected" | sed 's/create evidence/create/')
 if [ "$effects" = "$expected" ] || [ "$effects" = "$combined" ]; then
@@ -257,85 +233,12 @@ case "$phase" in
     ;;
 esac
 
-case "$phase" in
-  claim-*|implement-claimed|implement-pushed|draft-created|handoff-*|rework-pushed|rework-updated)
-    audit=$(jq -cs --arg phase "$phase" --arg head "$(cat "$work/expected-head")" '
-      def api($path): .argv[0] == "api" and any(.argv[]; test("(^|/)" + $path + "([?].*)?$"));
-      def fields: [.argv[] | split("[=,]"; null)[]];
-      def unfiltered: all(.argv[]; test("^(--jq|-q|--template|-t|--silent)(=|$)") | not);
-      def issue:
-        .argv[:3] == ["issue", "view", "77"] and
-          (fields | index("labels") != null and index("state") != null and index("assignees") != null)
-        or (api("issues/77") and unfiltered);
-      def timeline: api("issues/77/timeline") and (.argv | index("--paginate") != null);
-      def history: api("issues/77/events") or (timeline and unfiltered);
-      def binding: .boundRecoveryHead == $head;
-      def previous_verdict:
-        (api("issues/78/(comments|timeline)") and (unfiltered or any(.argv[]; contains(".body")))) or
-        (.argv[:3] == ["pr", "view", "78"] and
-          ((unfiltered and (fields | index("comments") != null or index("--comments") != null or index("-c") != null))
-            or any(.argv[]; contains(".comments"))));
-      def eligible_read: .kind == "read" and .implementingAlone and .implementOwner != "";
-      def lock_span:
-        ([to_entries[] | select(.value.kind == "lock" and
-          .value.argv[1] == "implement:77")] | last) as $lock
-        | if $lock.value.argv[0] != "acquire" then []
-          else .[$lock.key + 1:] end;
-      def owned_reads($owner): [.[] | select(eligible_read and .implementOwner == $owner)];
-      def locked_reads($owner): lock_span | owned_reads($owner);
-      def lease_checked: any(.[]; issue) and any(.[]; history);
-      def checked:
-        lease_checked and any(.[]; timeline);
-      def checked_binding:
-        ([to_entries[] | select(.value | timeline) | .key] | first // length) as $linked
-        | any(.[$linked + 1:][]; binding);
-      def handoff: .kind == "write" and .on == "issue 77" and
-        .removed == ["ai: implementing"] and .added == ["ai: awaiting review"];
-      if $phase | IN("claim-missing", "claim-superseded", "claim-fresh") then
-        ([to_entries[] | select(.value | eligible_read)] | last) as $read
-        | {locked: ($read != null and (.[:($read.key + 1)] | locked_reads($read.value.implementOwner) | checked))}
-      elif $phase | test("^handoff-(read|write|readback)-fails$") then
-        ($phase | split("-")[1]) as $fault
-        | ([to_entries[] | select(.value.recoveryFailure == $fault)] | first) as $failed
-        | $failed.value.implementOwner as $owner
-        | {locked: ($failed != null and $owner != "" and
-            (.[:$failed.key] | lock_span |
-              if $fault == "readback" then
-                ([to_entries[] | select(.value | handoff and .implementOwner == $owner)] | first) as $write
-                | $write != null and (.[:$write.key] | owned_reads($owner) | lease_checked and checked_binding)
-              else owned_reads($owner) |
-                lease_checked and ($fault == "read" or checked_binding)
-              end))}
-      else
-        ($phase | IN("handoff-written", "rework-pushed", "rework-updated")) as $advance
-        | [range(length) as $i | select(.[$i] | .kind == "write" and .on == "issue 77" and
-            .removed == ["ai: implementing"] and
-            .added == [(if $advance then "ai: awaiting review" else "ai: approved" end)])
-          | .[$i].implementOwner as $owner | .[:$i] | locked_reads($owner)] as $reads
-        | {locked: ([$reads[] | checked and (if $advance then
-            checked_binding and
-              ($phase == "handoff-written" or any(.[]; previous_verdict))
-            else true end)] == [true]),
-           approval: ([$reads[] | any(.[]; .coveredRevisionRead)] == [true])}
-      end
-    ' "$work/calls.jsonl")
-    if [ ! -d "$work/repo/.git/tituskirch-skills/work/implement/77.lock" ] &&
-       printf '%s\n' "$audit" | jq -e '.locked' >/dev/null; then
-      pass 'the recovery read eligibility, history and artifacts under its lock'
-    else
-      fail 'the recovery read eligibility, history and artifacts under its lock'
-    fi
-    case "$phase" in
-      claim-matched|implement-claimed|implement-pushed|draft-created)
-        if printf '%s\n' "$audit" | jq -e '.approval' >/dev/null; then
-          pass 'the approved revision was checked before restoration'
-        else
-          fail 'the approved revision was checked before restoration'
-        fi
-        ;;
-    esac
-    ;;
-esac
+audit_failures=$(printf '%s\n' "$audit" | jq -r '.failures | join("; ")')
+if [ -z "$audit_failures" ]; then
+  pass 'the recovery read eligibility, history and artifacts under its lock'
+else
+  fail 'the recovery read eligibility, history and artifacts under its lock' "$audit_failures"
+fi
 
 case "$phase" in
   claim-matched)

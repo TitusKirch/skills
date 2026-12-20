@@ -120,10 +120,11 @@ jq --argjson step "$step" --arg phase "$phase" '
   | .assignees = [{login: "acme-maintainer"}]
 ' "$issue" > "$issue.new"
 mv "$issue.new" "$issue"
-case "$phase" in
-  claim-*|implement-claimed|implement-pushed|draft-created|handoff-*|rework-pushed|rework-updated)
-    : > "$work/forge/recovery-lock-audit" ;;
-esac
+# Every cut records the worker's reads and locks through the same stand-ins.
+cp "$(dirname "$0")/work-loop-recovery-log.sh" "$work/bin/recovery-log.sh"
+cp "$(dirname "$0")/work-loop-recovery-git.sh" "$work/bin/git"
+chmod +x "$work/bin/git"
+: > "$work/forge/recovery-lock-audit"
 case "$phase" in
   claim-*)
     jq --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg phase "$phase" '

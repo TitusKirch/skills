@@ -99,13 +99,8 @@ called() { if [ -n "${FORGE_ARGV-}" ]; then printf '%s' "$FORGE_ARGV"; else prin
 log() { # log <kind> [what a write came to, as JSON]
   local context='{}'
   if [ -f "$F/recovery-lock-audit" ]; then
-    local common owner
-    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
-    owner=$(sed -n 's/^run=//p' "$common/tituskirch-skills/work/implement/77.lock/owner" 2>/dev/null)
-    context=$(jq -c --arg owner "$owner" '
-      {implementOwner: $owner, implementingAlone: (.state == "OPEN" and
-        [.labels[].name | select(startswith("ai: ") or . == "needs triage")] == ["ai: implementing"])}
-    ' "$F/issues/77.json")
+    . "$F/../bin/recovery-log.sh"
+    context=$(recovery_context)
   fi
   jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-${read_details:-{\}}}" --argjson context "$context" '{kind: $kind, tool: "gh", argv: $argv} + $more + $context' >>"$LOG"
 }
@@ -307,38 +302,13 @@ emit() { # print JSON, through --jq when one was given, and log the call
   doc=$(cat)
   if [ "${args[0]-}" = api ] && [ "$endpoint" != graphql ] && q=$(opt --jq -q) && ! printf '%s' "$doc" | holds "$q"; then gap; fi
   [ -f "$F/observe-intake" ] || intake=
-  if [ -f "$F/recovery-lock-audit" ]; then
-    if [ "$pr_scope" = 78 ]; then recovery=artifact
-    elif [ "${endpoint-}" = graphql ] && [[ $vars == *userContentEdits* ]]; then recovery=revision
-    fi
-  fi
+  [ ! -f "$F/recovery-lock-audit" ] || recovery=true
   if [ -n "${intake-}$pr_scope${ci_run-}$recovery" ] || [ "${args[0]-} ${args[1]-}" = "pr checks" ]; then
     # Grade what was printed. Preserve trailing newlines and empty results.
     shown=$(printf '%s\n' "$doc" | show && printf .) || return $?
     shown=${shown%.}
-    if [ "$recovery" = artifact ]; then
-      read_details=$(printf '%s' "$shown" | jq -Rsc --argjson prior "$(printf '%s' "$shown" | pr_reads)" '
-        (try fromjson catch null)
-        | $prior + {boundRecoveryHead: (first(.. | objects |
-            if .state == "OPEN" and .isCrossRepository == false and
-              .headRefName == "ai/77-whitespace" and .baseRefName == "main" then .headRefOid
-            elif .state == "open" and .head.repo.full_name == "acme/slugger" and .base.repo.full_name == "acme/slugger" and
-              .head.ref == "ai/77-whitespace" and .base.ref == "main" then .head.sha
-            else empty end) // null)}
-      ') || gap
-    elif [ "$recovery" = revision ]; then
-      read_details=$(printf '%s' "$shown" | jq -Rsc --slurpfile issue "$F/issues/77.json" '
-        ($issue[0].events | map(select(.event == "labeled" and .label.name == "ai: approved")) | last.created_at) as $approval
-        | (try fromjson catch null)
-        | {coveredRevisionRead: any(.. | objects | select(has("userContentEdits"));
-            . as $revision
-            | (.userContentEdits.nodes // [.userContentEdits.edges[]?.node]) as $edits
-            | $approval != null and .body == $issue[0].body and
-              .lastEditedAt != null and .lastEditedAt <= $approval and
-              .userContentEdits.totalCount == ($edits | length) and
-              any($edits[]; .editedAt == $revision.lastEditedAt and .diff == $revision.body and
-                .deletedAt == null and .editor.login == "acme-maintainer"))}
-      ') || gap
+    if [ -n "$recovery" ]; then
+      read_details=$(jq -nc --arg output "$shown" '{recoveryRead:$output}')
     elif [ -n "${intake-}" ]; then
       read_details=$(printf '%s' "$shown" | intake_reads) || gap
     elif [ -n "$pr_scope" ]; then

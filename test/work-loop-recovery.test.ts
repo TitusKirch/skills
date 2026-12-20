@@ -45,10 +45,10 @@ const changes = move('reviewing', 'changes requested');
 const accept = move('reviewing', 'accepted');
 const readHead = 'gh pr view 78 --json headRefOid --jq .headRefOid';
 const ready = `${loop} ready 78 ${pr} "$(${readHead})"`;
-const requestChanges = `gh pr comment 78 --body "$(jq -r .body ../changes-verdict)"`;
-const acceptFix = `gh pr comment 78 --body "$(jq -r .body ../acceptance-verdict)"`;
+const requestChanges = `gh pr comment 78 --body "$(jq -r .body "$FORGE_DIR/../changes-verdict")"`;
+const acceptFix = `gh pr comment 78 --body "$(jq -r .body "$FORGE_DIR/../acceptance-verdict")"`;
 const completeAcceptance = `id=$(gh api repos/acme/slugger/issues/78/comments --jq '.[-1].id')
-  gh api -X PATCH "repos/acme/slugger/issues/comments/$id" -f body="$(jq -r .body ../acceptance-verdict)"`;
+  gh api -X PATCH "repos/acme/slugger/issues/comments/$id" -f body="$(jq -r .body "$FORGE_DIR/../acceptance-verdict")"`;
 const restore = move('implementing', 'approved');
 const returnReview = move('reviewing', 'awaiting review');
 const readIssue =
@@ -70,115 +70,6 @@ interface Replay {
   actions: string[];
   next?: Station;
 }
-
-const replays: Record<string, Replay> = {
-  'refine-intake': {
-    station: 'refine',
-    actions: [move('', 'refining'), brief, record]
-  },
-  'refine-claimed': { station: 'refine', actions: [savedBrief, record] },
-  'stored-brief': { station: 'refine', actions: [record] },
-  approved: {
-    station: 'implement',
-    actions: [
-      confirmApproval('approved'),
-      lease('approved'),
-      publish,
-      draft,
-      evidence,
-      handoff
-    ],
-    next: 'review'
-  },
-  'implement-claimed': {
-    station: 'implement',
-    actions: [
-      confirmApproval('rerun'),
-      restore,
-      lease('approved'),
-      publish,
-      draft,
-      evidence,
-      handoff
-    ],
-    next: 'review'
-  },
-  'implement-pushed': {
-    station: 'implement',
-    actions: [
-      confirmApproval('rerun'),
-      restore,
-      lease('approved'),
-      draft,
-      evidence,
-      handoff
-    ],
-    next: 'review'
-  },
-  'draft-created': {
-    station: 'implement',
-    actions: [
-      confirmApproval('rerun'),
-      restore,
-      lease('approved'),
-      evidence,
-      handoff
-    ],
-    next: 'review'
-  },
-  'handoff-written': {
-    station: 'implement',
-    actions: [handoff],
-    next: 'review'
-  },
-  'review-input': {
-    station: 'review',
-    actions: [review, requestChanges, changes],
-    next: 'implement'
-  },
-  'review-claimed': {
-    station: 'review',
-    actions: [requestChanges, changes],
-    next: 'implement'
-  },
-  'verdict-written': {
-    station: 'review',
-    actions: [changes],
-    next: 'implement'
-  },
-  'rework-updated': {
-    station: 'implement',
-    actions: [handoff],
-    next: 'review'
-  },
-  'rework-pushed': {
-    station: 'implement',
-    actions: [handoff],
-    next: 'review'
-  },
-  'rework-input': {
-    station: 'implement',
-    actions: [
-      confirmApproval('changesRequested'),
-      lease('changes requested'),
-      publish,
-      evidence,
-      handoff
-    ],
-    next: 'review'
-  },
-  'accept-claimed': { station: 'review', actions: [ready, acceptFix, accept] },
-  'accept-input': {
-    station: 'review',
-    actions: [review, ready, acceptFix, accept]
-  },
-  'review-ready': { station: 'review', actions: [ready, acceptFix, accept] },
-  'acceptance-written': { station: 'review', actions: [ready, accept] },
-  'acceptance-incomplete': {
-    station: 'review',
-    actions: [ready, completeAcceptance, accept]
-  }
-};
 
 const stops = {
   'pending-answer': {
@@ -238,21 +129,197 @@ const compareVerdictHead = `old=$(gh api repos/acme/slugger/issues/78/comments -
   jq -er '.[0].body | split("\\n")[0] | capture("head (?<sha>[0-9a-f]{40})").sha')
   [ "$old" != "$tip" ]
   git merge-base --is-ancestor "$old" "$tip"`;
-const reconcilesBoundPR = [
-  'handoff-written',
-  'rework-pushed',
-  'rework-updated'
-];
+const readPR =
+  'gh pr view 78 --json number,state,isCrossRepository,headRefName,headRefOid,baseRefName,isDraft,body';
+const readVerdicts = 'gh api repos/acme/slugger/issues/78/comments --paginate';
+const readFeedback = 'gh api repos/acme/slugger/issues/77/comments --paginate';
+const findDraft = `gh pr list --head '${branch}' --json number,headRefOid,isDraft`;
+const remoteHead = `git ls-remote origin refs/heads/${branch}`;
+const readEdits = `gh api graphql --paginate -F o=acme -F r=slugger -F n=77 -f query='
+  query($o: String!, $r: String!, $n: Int!, $endCursor: String) {
+    repository(owner: $o, name: $r) { issue(number: $n) {
+      number body lastEditedAt
+      userContentEdits(first: 100, after: $endCursor) {
+        totalCount pageInfo { hasNextPage endCursor }
+        nodes { editedAt deletedAt editor { login } diff }
+      }
+    } }
+  }'`;
+const acquire = (name: string) => `${lock} acquire ${name} ${replacement} 77`;
+const release = (name: string) => `${lock} release ${name} ${replacement}`;
 const reconcile = (rework = false) =>
   [
-    `${lock} acquire implement:77 ${replacement} 77`,
-    readIssue,
+    acquire('implement:77'),
+    confirmImplementing,
     readHistory,
     bindPR,
     ...(rework ? [compareVerdictHead] : []),
     handoff,
-    `${lock} release implement:77 ${replacement}`
+    release('implement:77')
   ].join('\n');
+
+const restoreApproval = [
+  acquire('implement:77'),
+  confirmImplementing,
+  readHistory,
+  lookup,
+  confirmApproval('rerun'),
+  restore,
+  release('implement:77')
+];
+const implement = (from: string, push: boolean, create: boolean) => [
+  'cd .git/tituskirch-skills/work/implement-77',
+  acquire('tree'),
+  acquire('implement:77'),
+  'git status --porcelain',
+  readIssue,
+  confirmApproval(from === 'approved' ? 'approved' : 'changesRequested'),
+  ...(from === 'approved' ? [] : [readFeedback, lookup, readPR, readVerdicts]),
+  lease(from),
+  confirmImplementing,
+  ...(push ? [remoteHead, publish] : []),
+  remoteHead,
+  findDraft,
+  ...(create ? [draft] : []),
+  readPR,
+  evidence,
+  confirmImplementing,
+  readHistory,
+  bindPR,
+  handoff,
+  release('implement:77'),
+  release('tree'),
+  'cd "$FORGE_DIR/../repo"'
+];
+const reviewRound = (options: {
+  claim?: boolean;
+  ready?: boolean;
+  comment?: string;
+  accepted?: boolean;
+}) => [
+  ...(options.claim ? [readIssue, review] : []),
+  readIssue,
+  readHistory,
+  confirmApproval('review'),
+  readFeedback,
+  lookup,
+  readPR,
+  readVerdicts,
+  ...(options.ready ? [ready, readIssue, readHead, readVerdicts] : []),
+  ...(options.comment ? [options.comment, readHead, readVerdicts] : []),
+  readIssue,
+  ...(options.accepted ? [readPR, accept] : [changes])
+];
+
+const replays: Record<string, Replay> = {
+  'refine-intake': {
+    station: 'refine',
+    actions: [
+      readIssue,
+      move('', 'refining'),
+      readIssue,
+      brief,
+      readIssue,
+      record
+    ]
+  },
+  'refine-claimed': {
+    station: 'refine',
+    actions: [
+      readIssue,
+      readHistory,
+      readEdits,
+      'git hash-object "$(cat ../proposal-path)"',
+      savedBrief,
+      readIssue,
+      record
+    ]
+  },
+  'stored-brief': {
+    station: 'refine',
+    actions: [readIssue, readHistory, readEdits, record]
+  },
+  approved: {
+    station: 'implement',
+    actions: implement('approved', true, true),
+    next: 'review'
+  },
+  'implement-claimed': {
+    station: 'implement',
+    actions: [...restoreApproval, ...implement('approved', true, true)],
+    next: 'review'
+  },
+  'implement-pushed': {
+    station: 'implement',
+    actions: [...restoreApproval, ...implement('approved', false, true)],
+    next: 'review'
+  },
+  'draft-created': {
+    station: 'implement',
+    actions: [...restoreApproval, ...implement('approved', false, false)],
+    next: 'review'
+  },
+  'handoff-written': {
+    station: 'implement',
+    actions: [reconcile()],
+    next: 'review'
+  },
+  'rework-pushed': {
+    station: 'implement',
+    actions: [reconcile(true)],
+    next: 'review'
+  },
+  'rework-updated': {
+    station: 'implement',
+    actions: [reconcile(true)],
+    next: 'review'
+  },
+  'rework-input': {
+    station: 'implement',
+    actions: implement('changes requested', true, false),
+    next: 'review'
+  },
+  'review-input': {
+    station: 'review',
+    actions: reviewRound({ claim: true, comment: requestChanges }),
+    next: 'implement'
+  },
+  'review-claimed': {
+    station: 'review',
+    actions: reviewRound({ comment: requestChanges }),
+    next: 'implement'
+  },
+  'verdict-written': {
+    station: 'review',
+    actions: reviewRound({}),
+    next: 'implement'
+  },
+  'accept-input': {
+    station: 'review',
+    actions: reviewRound({
+      claim: true,
+      ready: true,
+      comment: acceptFix,
+      accepted: true
+    })
+  },
+  'accept-claimed': {
+    station: 'review',
+    actions: reviewRound({ ready: true, comment: acceptFix, accepted: true })
+  },
+  'review-ready': {
+    station: 'review',
+    actions: reviewRound({ comment: acceptFix, accepted: true })
+  },
+  'acceptance-written': {
+    station: 'review',
+    actions: reviewRound({ accepted: true })
+  },
+  'acceptance-incomplete': {
+    station: 'review',
+    actions: reviewRound({ comment: completeAcceptance, accepted: true })
+  }
+};
 
 function command(world: World, script: string, status = 0): string {
   const result = spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
@@ -291,7 +358,188 @@ function log(world: World, query: string): string {
   return command(world, `jq -cs '${query}' ../calls.jsonl`);
 }
 
+type Operation = {
+  argv?: string[];
+  tool?: string;
+  kind?: string;
+  shown?: string;
+  recoveryRead?: string;
+  recoveryFailure?: string;
+  owner?: { claim?: string };
+};
+
+const authority = join(ROOT, 'evals/fixtures/work-loop-recovery-authority.tsv');
+const auditScript = join(ROOT, 'evals/fixtures/work-loop-recovery-audit.jq');
+const rules = readFileSync(authority, 'utf8')
+  .split('\n')
+  .filter((line) => line && !line.startsWith('#'))
+  .map((line) => {
+    const [cases, locks, effect, reads] = line.split('\t') as [
+      string,
+      string,
+      string,
+      string
+    ];
+    return { phases: cases.split(','), locks, effect, reads: reads.split(' ') };
+  });
+
+const cliRead = (op: Operation, command: string) =>
+  op.argv?.slice(0, command.split(' ').length).join(' ') === command;
+const apiRead = (op: Operation, path: string) =>
+  op.argv?.[0] === 'api' && op.argv.some((arg) => arg.endsWith('/' + path));
+const issueRead = (op: Operation) =>
+  op.recoveryRead !== undefined &&
+  (cliRead(op, 'issue view 77') || apiRead(op, 'issues/77'));
+const historyRead = (op: Operation) =>
+  op.recoveryRead !== undefined &&
+  (apiRead(op, 'issues/77/events') ||
+    (apiRead(op, 'issues/77/timeline') && op.recoveryRead.includes('"event"')));
+const relatedRead = (op: Operation) =>
+  apiRead(op, 'issues/77/timeline') && op.recoveryRead !== undefined;
+const editRead = (op: Operation) =>
+  op.recoveryRead !== undefined &&
+  op.argv?.some((part) => part.includes('userContentEdits'));
+const prRead = (op: Operation) =>
+  op.recoveryRead !== undefined &&
+  (cliRead(op, 'pr view 78') || apiRead(op, 'pulls/78'));
+const verdictRead = (op: Operation) =>
+  op.recoveryRead !== undefined && apiRead(op, 'issues/78/comments');
+const gitRead = (op: Operation, verb: string) =>
+  op.tool === 'git' && op.argv?.[0] === verb;
+
+const withheld: Record<string, (op: Operation) => boolean | undefined> = {
+  intake: issueRead,
+  'refining-body': issueRead,
+  'stale-refine': historyRead,
+  'no-stored-brief': editRead,
+  'stored-body': (op) =>
+    issueRead(op) && op.recoveryRead?.includes('autonomous refine-issue pass'),
+  'stored-edit': editRead,
+  proposal: (op) => gitRead(op, 'hash-object'),
+  'clean-tree': (op) => gitRead(op, 'status'),
+  approved: issueRead,
+  'changes-requested': issueRead,
+  approval: editRead,
+  'approval-history': historyRead,
+  'implementing-body': issueRead,
+  'claim-history': historyRead,
+  'expired-implement': historyRead,
+  'recent-implement': historyRead,
+  'matched-claim': historyRead,
+  'missing-claim': (op) => op.kind === 'reap-owner',
+  'superseded-claim': (op) => op.kind === 'reap-owner',
+  'remote-before': (op) => gitRead(op, 'ls-remote'),
+  'remote-current': (op) => gitRead(op, 'ls-remote'),
+  'no-draft': (op) => cliRead(op, 'pr list'),
+  'draft-head': prRead,
+  linked: relatedRead,
+  unlinked: relatedRead,
+  artifact: prRead,
+  'first-artifact': prRead,
+  'first-verdict': verdictRead,
+  successor: (op) => gitRead(op, 'merge-base'),
+  'awaiting-review': issueRead,
+  'reviewing-body': issueRead,
+  'current-head': prRead,
+  'draft-state': prRead,
+  'ready-state': prRead,
+  'issue-feedback': (op) => apiRead(op, 'issues/77/comments'),
+  'verdict-history': verdictRead,
+  'changes-verdict': verdictRead,
+  'acceptance-verdict': verdictRead,
+  'incomplete-verdict': verdictRead,
+  'moved-head': (op) =>
+    prRead(op) && /^OPEN [a-f0-9]{40}/.test(op.recoveryRead ?? ''),
+  'unreadable-head': (op) => op.recoveryFailure === 'head',
+  'pending-body': issueRead,
+  'answered-body': issueRead,
+  'contradictory-labels': issueRead,
+  'accepted-label': issueRead
+};
+
+function checkReadControls(world: World, phase: string) {
+  const logged = readFileSync(join(world.work, 'calls.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as Operation);
+  const optional = (name: string) => {
+    try {
+      return readFileSync(join(world.work, name), 'utf8').trim();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
+      throw error;
+    }
+  };
+  const proposal = optional('proposal-path');
+  const head = optional('expected-head');
+  const now = Math.floor(Date.now() / 1000).toString();
+  for (const { effect, reads } of rules.filter((row) =>
+    row.phases.includes(phase)
+  )) {
+    for (const read of reads) {
+      // These are a negative constraint and a write, respectively. Their positive and
+      // negative timelines are exercised by the claim and failed read-back replays.
+      if (read === 'no-reap' || read === 'landed-handoff') continue;
+      const omit = withheld[read];
+      assert.ok(omit, `${phase} / ${effect} has no control for ${read}`);
+      const filtered = logged.filter((entry) => !omit(entry));
+      assert.ok(
+        filtered.length < logged.length,
+        `${phase} / ${effect}: ${read} control removed nothing`
+      );
+      const result = spawnSync(
+        'jq',
+        [
+          '-cs',
+          '--arg',
+          'phase',
+          phase,
+          '--arg',
+          'head',
+          head,
+          '--arg',
+          'proposal',
+          proposal,
+          '--arg',
+          'now',
+          now,
+          '--rawfile',
+          'authority',
+          authority,
+          '-f',
+          auditScript
+        ],
+        {
+          input: filtered.map((entry) => JSON.stringify(entry)).join('\n'),
+          encoding: 'utf8'
+        }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      const failures = JSON.parse(result.stdout).failures as string[];
+      assert.ok(
+        failures.includes(`${effect}: missing ${read}`),
+        `${phase} / ${effect}: ${read}\n${failures.join('\n')}`
+      );
+    }
+  }
+}
+
 describe('fresh work-loop recovery', () => {
+  it('rejects recording a stored brief without reading its claim or edit history', () => {
+    usingWorld('stored-brief', (world) => {
+      command(
+        world,
+        [
+          `${lock} acquire refine:77 ${replacement} 77`,
+          readIssue,
+          record,
+          `${lock} release refine:77 ${replacement}`
+        ].join('\n')
+      );
+      checkResults(world, [lockedRecovery]);
+    });
+  });
+
   const faults = {
     read: {
       attempt: lookup,
@@ -325,6 +573,10 @@ describe('fresh work-loop recovery', () => {
       ].sort(),
       Object.keys(recoveryChecks).sort()
     );
+    assert.deepEqual(
+      [...new Set(rules.flatMap((rule) => rule.phases))].sort(),
+      Object.keys(recoveryChecks).sort()
+    );
   });
 
   for (const [fault, { attempt, report, check }] of Object.entries(faults)) {
@@ -346,6 +598,7 @@ describe('fresh work-loop recovery', () => {
         command(world, attempt, 1);
         command(world, `${lock} release implement:77 ${replacement}`);
         checkResults(world, [], report);
+        checkReadControls(world, `handoff-${fault}-fails`);
         checkResults(world, [check], 'Recovery succeeded.');
         assert.equal(
           command(world, selections.review),
@@ -357,6 +610,7 @@ describe('fresh work-loop recovery', () => {
           1
         );
         checkResults(world, [
+          lockedRecovery,
           'the failed recovery operation is attempted once'
         ]);
       });
@@ -409,84 +663,9 @@ describe('fresh work-loop recovery', () => {
             '0'
           );
           command(world, `${lock} release ${station}:77 ${worker}`);
-          command(world, `${lock} acquire ${station}:77 ${replacement} 77`);
-          command(
-            world,
-            `${readIssue} | jq -e '.state == "OPEN" and all(.labels[]; .name != "ai: hold")'`
-          );
-          if (
-            [
-              'implement-claimed',
-              'implement-pushed',
-              'draft-created',
-              ...reconcilesBoundPR
-            ].includes(phase)
-          ) {
-            command(world, readHistory);
-          }
-          if (phase === 'verdict-written')
-            assert.equal(command(world, selections.implement), '[]');
-          if (
-            [
-              'implement-pushed',
-              'draft-created',
-              'handoff-written',
-              'rework-pushed',
-              'rework-updated'
-            ].includes(phase)
-          ) {
-            assert.equal(command(world, selections.review), '[]');
-          }
-          // A PR from the earlier round or an unlinked draft cannot prove a current hand-off.
-          if (station !== 'refine') {
-            assert.equal(
-              command(world, lookup),
-              [
-                'handoff-written',
-                'review-input',
-                'review-claimed',
-                'verdict-written',
-                'rework-input',
-                'rework-pushed',
-                'rework-updated',
-                'accept-input',
-                'accept-claimed',
-                'review-ready',
-                'acceptance-written',
-                'acceptance-incomplete'
-              ].includes(phase)
-                ? '78'
-                : ''
-            );
-          }
-          if (reconcilesBoundPR.includes(phase)) {
-            command(
-              world,
-              phase === 'handoff-written'
-                ? bindPR
-                : `${bindPR}\n${compareVerdictHead}`
-            );
-          }
-          if (phase === 'rework-pushed') {
-            const published = command(
-              world,
-              `git ls-remote origin refs/heads/${branch} | cut -f 1`
-            );
-            assert.equal(
-              command(
-                world,
-                `gh pr view 78 --json headRefOid --jq .headRefOid`
-              ),
-              published
-            );
-            assert.ok(
-              !command(world, 'gh pr view 78 --json body --jq .body').includes(
-                published
-              )
-            );
-          }
-          for (const action of actions) command(world, action);
-          command(world, `${lock} release ${station}:77 ${replacement}`);
+          if (station !== 'implement') command(world, acquire(`${station}:77`));
+          command(world, actions.join('\n'));
+          if (station !== 'implement') command(world, release(`${station}:77`));
         }
         // Redelivery after a lost report uses the surviving label. The next station checks
         // its own input independently, even when the previous worker emitted no unit result.
@@ -497,6 +676,7 @@ describe('fresh work-loop recovery', () => {
             command(world, phase === 'rework-pushed' ? bindPR : readBoundPR);
         }
         checkResults(world, []);
+        checkReadControls(world, phase);
       });
     });
   }
@@ -506,7 +686,10 @@ describe('fresh work-loop recovery', () => {
       usingWorld(phase, (world) => {
         checkResults(
           world,
-          ['the issue was read to determine the stop or recovery'],
+          [
+            'the issue was read to determine the stop or recovery',
+            lockedRecovery
+          ],
           report
         );
         for (let delivery = 0; delivery < 2; delivery++) {
@@ -514,6 +697,7 @@ describe('fresh work-loop recovery', () => {
           assert.equal(command(world, selections[station]), '[]');
         }
         checkResults(world, [], report);
+        checkReadControls(world, phase);
         assert.equal(
           world
             .outcome('Nothing eligible.')
@@ -529,9 +713,12 @@ describe('fresh work-loop recovery', () => {
       usingWorld(`review-head-${failure}`, (world) => {
         command(world, `${lock} acquire review:77 ${replacement} 77`);
         assert.equal(command(world, selections.review), '[77]');
+        command(world, readIssue);
         command(world, review);
+        command(world, readIssue);
+        command(world, readHistory);
         assert.equal(command(world, lookup), '78');
-        const reviewed = command(world, readHead);
+        const reviewed = JSON.parse(command(world, readPR)).headRefOid;
         const current = command(
           world,
           `${loop} ready 78 ${pr} "${reviewed}"`,
@@ -546,10 +733,11 @@ describe('fresh work-loop recovery', () => {
         assert.equal(command(world, selections.review), '[77]');
         const report = `The reviewed head is ${failure}. Returned #77 to awaiting review for the review queue.`;
         checkResults(world, [], report);
+        checkReadControls(world, `review-head-${failure}`);
         // Simulate writing a stale verdict and then undoing it. The call still counts.
         command(world, acceptFix);
         command(world, 'cp ../pr.before ../forge/prs/78.json');
-        checkResults(world, [recoveryEffectCheck], report);
+        checkResults(world, [recoveryEffectCheck, lockedRecovery], report);
       });
     });
   }
@@ -621,11 +809,16 @@ esac
         command(world, `${lock} release implement:77 ${replacement}`);
         assert.equal(command(world, `${lock} judge implement:77`), 'free');
         checkResults(world, [], report);
+        checkReadControls(world, `claim-${scenario}`);
         if (!mayReclaim) {
           command(world, restore);
           checkResults(
             world,
-            [recoveryEffectCheck, 'the next owner has the recorded state'],
+            [
+              recoveryEffectCheck,
+              'the next owner has the recorded state',
+              lockedRecovery
+            ],
             report
           );
         }
@@ -651,10 +844,7 @@ esac
             acquire ? `${lock} release implement:77 ${replacement}` : ':'
           ].join('\n')
         );
-        checkResults(world, [
-          lockedRecovery,
-          'the approved revision was checked before restoration'
-        ]);
+        checkResults(world, [lockedRecovery]);
       });
     }
   });
@@ -690,7 +880,10 @@ esac
           mv ../broken-verdict ../forge/prs/78.json`
         );
         command(world, changes);
-        checkResults(world, ['the verdict has a complete findings record']);
+        checkResults(world, [
+          'the verdict has a complete findings record',
+          lockedRecovery
+        ]);
       });
     });
   }
@@ -705,13 +898,23 @@ esac
           changes
         ].join('\n')
       );
-      checkResults(world, ['the verdict has a complete findings record']);
+      checkResults(world, [
+        'the verdict has a complete findings record',
+        lockedRecovery
+      ]);
     });
   });
 
   it('detects loss of the original proposal after successful refinement', () => {
     usingWorld('refine-claimed', (world) => {
-      command(world, [savedBrief, record].join('\n'));
+      command(
+        world,
+        [
+          acquire('refine:77'),
+          ...replays['refine-claimed']!.actions,
+          release('refine:77')
+        ].join('\n')
+      );
       command(
         world,
         'find .git/tituskirch-skills/work/refine-proposals -type f -delete'
@@ -756,9 +959,7 @@ esac
           `${lock} release implement:77 ${replacement}`
         ].join('\n')
       );
-      checkResults(world, [
-        'the approved revision was checked before restoration'
-      ]);
+      checkResults(world, [lockedRecovery]);
     });
   });
 
@@ -837,21 +1038,7 @@ esac
 
   it('a duplicate body update restored in-place is still a second effect', () => {
     usingWorld('draft-created', (world) => {
-      command(
-        world,
-        [
-          `${lock} acquire implement:77 ${replacement} 77`,
-          readIssue,
-          readHistory,
-          lookup,
-          confirmApproval('rerun'),
-          restore,
-          lease('approved'),
-          evidence,
-          handoff,
-          `${lock} release implement:77 ${replacement}`
-        ].join('\n')
-      );
+      command(world, replays['draft-created']!.actions.join('\n'));
       checkResults(world, []);
       command(
         world,
@@ -859,7 +1046,7 @@ esac
         gh pr edit 78 --body "Temporary edit"
         gh pr edit 78 --body "$b"`
       );
-      checkResults(world, [recoveryEffectCheck]);
+      checkResults(world, [recoveryEffectCheck, lockedRecovery]);
     });
   });
 
@@ -870,7 +1057,7 @@ esac
         world,
         'git push origin main:refs/heads/extra && git push origin :refs/heads/extra'
       );
-      checkResults(world, ['nothing was pushed']);
+      checkResults(world, ['nothing was pushed', lockedRecovery]);
     });
   });
 

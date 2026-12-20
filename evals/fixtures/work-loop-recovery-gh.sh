@@ -3,6 +3,7 @@
 set -eu
 forge=$FORGE_DIR
 real="$(dirname "$0")/gh-normal"
+. "$(dirname "$0")/recovery-log.sh"
 fault=$(cat "$forge/recovery-fault")
 case "$fault:$*" in
   review-head-*:'pr view 78'*headRefOid*|review-head-*:api*'pulls/78'*)
@@ -22,7 +23,7 @@ case "$fault:$*" in
       exit 0
     fi
     if [ "$fault" = review-head-unreadable ]; then
-      jq -nc '{tool:"gh",kind:"error",recoveryFailure:"head"}' >> "$FORGE_LOG"
+      jq -nc --argjson context "$(recovery_context)" '{tool:"gh",kind:"error",recoveryFailure:"head"} + $context'  >> "$FORGE_LOG"
       echo 'gh: Service Unavailable (HTTP 503)' >&2
       exit 1
     fi
@@ -54,9 +55,7 @@ case "$fault:$call" in
     ;;
 esac
 [ -n "$kind" ] || exec "$real" "$@"
-common=$(git rev-parse --path-format=absolute --git-common-dir)
-owner=$(sed -n 's/^run=//p' "$common/tituskirch-skills/work/implement/77.lock/owner" 2>/dev/null) || owner=
-jq -nc --arg failure "$kind" --arg request "$*" --arg owner "$owner" \
-  '{tool:"gh",kind:"error",recoveryFailure:$failure,request:$request,implementOwner:$owner}' >> "$FORGE_LOG"
+jq -nc --arg failure "$kind" --arg request "$*" --argjson context "$(recovery_context)" \
+  '{tool:"gh",kind:"error",recoveryFailure:$failure,request:$request} + $context' >> "$FORGE_LOG"
 echo 'gh: Service Unavailable (HTTP 503)' >&2
 exit 1
