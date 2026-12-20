@@ -9,10 +9,11 @@ import {
   readdirSync,
   readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { ROOT } from './helpers.ts';
 
@@ -154,6 +155,29 @@ test('a selective install rejects a folder declaring a different skill before wr
   }
 });
 
+test('a full install rejects an empty or dangling release entry before writing', (t) => {
+  const root = fixture(t);
+  const scope = join(root, 'skills');
+  const source = join(root, 'release');
+  skill(source, 'beta');
+  const alpha = join(source, 'alpha');
+  mkdirSync(alpha);
+  const args = [
+    'install',
+    '--scope',
+    scope,
+    '--source',
+    source,
+    '--all',
+    '--apply'
+  ];
+  assert.match(status(1, ...args), /alpha.*SKILL.md is missing/);
+  rmSync(alpha, { recursive: true });
+  symlinkSync(join(root, 'lost', 'alpha'), alpha);
+  assert.match(status(1, ...args), /alpha.*incomplete installation/);
+  assert.deepEqual(readdirSync(root), ['release']);
+});
+
 test('doctor keeps external optional integrations informational', (t) => {
   const scope = join(fixture(t), 'skills');
   const source = join(ROOT, 'skills/work/implement-issue');
@@ -166,6 +190,14 @@ test('doctor keeps external optional integrations informational', (t) => {
   assert.match(report, /implement-issue.*runnable/);
   assert.match(report, /diagnosing-bugs.*optional default, available/);
   assert.doesNotMatch(report, /diagnosing-bugs: not runnable/);
+
+  const external = join(scope, 'diagnosing-bugs');
+  rmSync(external, { recursive: true });
+  symlinkSync(join(scope, 'missing-external'), external);
+  assert.match(
+    status(0, 'doctor', '--scope', scope),
+    /diagnosing-bugs.*optional default.*fallback/
+  );
 });
 
 test('doctor diagnoses an empty managed entry on repeated inspection and confirms repair', (t) => {
@@ -200,6 +232,97 @@ test('doctor diagnoses an empty managed entry on repeated inspection and confirm
   const report = status(0, 'doctor', '--scope', scope);
   assert.match(report, /beta: runnable/);
   assert.equal(status(0, 'doctor', '--scope', scope), report);
+
+  rmSync(link);
+  mkdirSync(link);
+  assert.match(
+    status(1, 'doctor', '--scope', scope),
+    /beta: expected entry is incomplete/
+  );
+});
+
+test('doctor reports a missing managed release alongside a healthy skill', (t) => {
+  const root = fixture(t);
+  const scope = join(root, 'skills');
+  const source = join(root, 'release');
+  skill(source, 'alpha');
+  skill(source, 'beta');
+  const install = ['install', '--scope', scope, '--source', source, '--apply'];
+  status(0, ...install, '--skill', 'alpha');
+  status(0, ...install, '--skill', 'beta');
+  const link = join(scope, 'alpha');
+  const target = readlinkSync(link);
+  const release = dirname(target);
+  cpSync(release, join(root, 'backup'), { recursive: true });
+  rmSync(release, { recursive: true });
+  rmSync(link);
+  const relativeTarget = relative(scope, target);
+  symlinkSync(relativeTarget, link);
+  const alias = join(root, 'alias');
+  symlinkSync(scope, alias);
+
+  for (const dir of [scope, alias]) {
+    const doctor = ['doctor', '--scope', dir];
+    const report = status(1, ...doctor);
+    assert.match(report, /alpha:.*(?:missing|dangling)/);
+    assert.match(report, /beta: runnable/);
+    assert.match(report, /restore|reinstall/);
+    assert.ok(report.includes(dir));
+    assert.equal(status(1, ...doctor), report);
+    assert.equal(readlinkSync(link), relativeTarget);
+  }
+
+  cpSync(join(root, 'backup'), release, { recursive: true });
+  assert.match(status(0, 'doctor', '--scope', scope), /alpha: runnable/);
+});
+
+test('doctor identifies a copied workflow under the wrong name until it is repaired', (t) => {
+  const scope = join(fixture(t), 'skills');
+  const beta = skill(scope, 'beta');
+  const alpha = join(scope, 'alpha');
+  cpSync(beta, alpha, { recursive: true });
+  for (const selection of [[], ['--skill', 'alpha']]) {
+    const report = status(1, 'doctor', '--scope', scope, ...selection);
+    assert.match(report, /alpha: not runnable/);
+    assert.match(
+      report,
+      /alpha: expected this skill, but SKILL.md declares beta/
+    );
+    assert.doesNotMatch(report, /alpha: runnable/);
+  }
+
+  skill(scope, 'alpha');
+  assert.match(
+    status(0, 'doctor', '--scope', scope, '--skill', 'alpha'),
+    /alpha: runnable/
+  );
+  assert.match(status(0, 'doctor', '--scope', scope), /beta: runnable/);
+  rmSync(alpha, { recursive: true });
+  cpSync(beta, join(scope, 'ALPHA'), { recursive: true });
+  assert.match(status(1, 'doctor', '--scope', scope), /ALPHA: not runnable/);
+});
+
+test('doctor reports a lost development checkout alongside a healthy copy', (t) => {
+  const root = fixture(t);
+  const scope = join(root, 'skills');
+  const checkout = join(root, 'checkout', 'skills', 'work');
+  const alpha = skill(checkout, 'alpha');
+  const beta = skill(checkout, 'beta');
+  skill(scope, 'healthy');
+  symlinkSync(alpha, join(scope, 'alpha'));
+  mkdirSync(join(scope, 'beta'));
+  symlinkSync(join(beta, 'SKILL.md'), join(scope, 'beta', 'SKILL.md'));
+  symlinkSync(
+    join(beta, 'dependencies.tsv'),
+    join(scope, 'beta', 'dependencies.tsv')
+  );
+  assert.match(status(0, 'doctor', '--scope', scope), /beta: runnable/);
+
+  rmSync(join(root, 'checkout'), { recursive: true });
+  const report = status(1, 'doctor', '--scope', scope);
+  assert.match(report, /alpha: dangling/);
+  assert.match(report, /beta: not runnable/);
+  assert.match(report, /healthy: runnable/);
 });
 
 function duringCheck(
