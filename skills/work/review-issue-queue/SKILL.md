@@ -81,7 +81,7 @@ Start a fresh `review-issue` worker per issue, using the configured launcher, mo
 
 **Per-issue lease.** With `labels.reviewing` on, the worker claims before review and clears the lease on exit by **Lease assignee** in `implement-issue`'s REFERENCE. Server labels narrow races across clones. Local leases only cover this checkout and default to off. With reviewing off or for late CI, workers take just the issue lock and preserve assignees.
 
-Use the configured model and effort, or the host's defaults under `builtin`. See **Worker effort** and **Launching a worker** in `implement-issue`'s REFERENCE. Record every dispatch, failed starts included, by **Worker usage records** there.
+Before dispatch apply **Task effort**, **Launching a worker** and **Worker usage records** in implement's REFERENCE. For hard limits apply **Effort stop** in review's REFERENCE. Reconcile unresolved work.
 
 On a capacity deferral, record the returned claim and intervals, exclude the issue this drain and continue. If only capacity deferrals remain, report backpressure and wait at least `work.loop.wait` before a new drain.
 

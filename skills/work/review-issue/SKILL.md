@@ -47,7 +47,7 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 ### 1. Load config & resolve tracker
 
 1. **Required** `implement-issue`. The reading map names its shared sections. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config, locks or tracker writes. Stop on failure.
-2. **Keep review independent.** After implementing the issue or writing and pushing its commits, pass only the issue reference to a fresh reviewer. If unavailable, stop before locks or writes and report why. The reviewer recovers the limit before acting.
+2. **Keep review independent.** If this session implemented or pushed its commits, apply **Task effort** before passing only the issue reference to a fresh reviewer. If unavailable, stop before locks or writes.
 3. **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or an unresolved config → stop as `error`, nothing locked or claimed (**Launching a worker** in `implement-issue`'s REFERENCE).
 4. **Resolve the config** via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); the `work.*` keys and defaults are in [Config](REFERENCE.md#config). The tracker is `work.tracker`, falling back to `issue.tracker`. Reuse the `issue` catalog cache.
 5. **Use the [reading map](REFERENCE.md#reading-this-file)** from config onward. Retrieve sections by workflow step and open the selected tracker recipe for [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md). The fixed procedures use [`templates/work-loop.sh`](templates/work-loop.sh).
@@ -75,9 +75,9 @@ An explicit request or caller can name an issue. A readiness remark alone merits
 - **Orphaned** → still held: report it with its owner, age, path and removal command, and never remove it unattended.
 - **Acquired** → re-read the labels, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
 
-For a native layer, revalidate its binding before the lease; see [Native stack review](REFERENCE.md#native-stack-review).
+Before leasing, revalidate native binding and apply **Task effort** in `implement-issue`'s REFERENCE ([effort stop](REFERENCE.md#effort-stop)).
 
-**Lease before the diff** on a regular review where [`reviewing` is on](REFERENCE.md#the-reviewing-lease). Flip `awaitingReview → reviewing`, record [any assignment added](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
+When [`reviewing` is on](REFERENCE.md#the-reviewing-lease), lease regular reviews before the diff. Move `awaitingReview → reviewing`, record [added assignment](REFERENCE.md#lease-assignee) and [bind it](REFERENCE.md#a-worker-seen-to-end).
 
 ### 5. Gather the work
 
@@ -128,7 +128,7 @@ Apply [full-gate capacity](REFERENCE.md#full-gate-capacity) to every full run. U
 **The verdict belongs to the head it judged.** Immediately before marking a PR ready, and again immediately before writing the verdict, re-read the head and compare it with the **full SHA** steps 5–6 reviewed, and re-read the body: a `Decided` block added since step 5 counts as if it had been there.
 
 - **Merged or closed**, read after any CI wait and immediately before the first write, hints included → [that act may decide](REFERENCE.md#a-request-no-longer-open) in place of the review.
-- **Moved, or unreadable** → **no** verdict and no un-draft for it: review the new head afresh, or inside a drain leave the issue in `awaitingReview` and report the move.
+- **Moved or unreadable** → keep the draft. Reserve before reviewing a new head or return to `awaitingReview`. [Escalate exhaustion](REFERENCE.md#effort-stop).
 - **Under `branch:<name>`** compare the **issue head** and the **gated tip**. A tip that only another issue's push moved, whatever files it touched, leaves the judgement standing: release the gate lock, take it again and re-run the gate. Every verdict needs the tip read just before it to be the one the gate **ran on**; only `accepted` needs that run green ([two SHAs](REFERENCE.md#two-shas-on-a-shared-branch)).
 
 **An `accepted` takes these steps, in this order:**
