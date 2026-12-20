@@ -147,7 +147,7 @@ inspect_extra() {
 }
 
 printf 'Skill link comparison v1\n'
-listing="$(skills_md_paths "$REPO")" || {
+listing="$(skill_install_dirs "$REPO")" || {
   for dest in "${SKILL_LINK_DESTS[@]}"; do incomplete 'skill discovery failed'; done
   exit 2
 }
@@ -156,8 +156,8 @@ if [ -z "$listing" ]; then
   exit 2
 fi
 skill_dirs=()
-while IFS= read -r skill_md; do
-  skill_dirs+=("$REPO/${skill_md%/SKILL.md}")
+while IFS= read -r skill_dir; do
+  skill_dirs+=("$REPO/$skill_dir")
 done <<< "$listing"
 
 for dest in "${SKILL_LINK_DESTS[@]}"; do

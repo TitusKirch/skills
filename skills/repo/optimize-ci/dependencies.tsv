@@ -3,3 +3,6 @@ core	resolve-config	1	standalone	templates/resolve-config.sh
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/verify-run.sh
+optional	coverage-report	coverage-report	external
+optional	kirchdev-workflows	kirchdev-workflows	external
+optional	upgrade-kirchdev-workflows	upgrade-kirchdev-workflows	external
