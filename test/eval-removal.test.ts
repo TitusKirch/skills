@@ -159,7 +159,8 @@ test('a cut to the CI opt-in notice reports the review queue as missing coverage
   writeFileSync(
     readerFile,
     readFileSync(readerFile, 'utf8') +
-      "\nRead **Renamed notice** in\nimplement's REFERENCE or [the old notice](../implement-issue/REFERENCE.md#old-notice).\n"
+      "\nRead **Renamed notice** in\nimplement's REFERENCE or [the old notice](../implement-issue/REFERENCE.md#old-notice).\n" +
+      "\nRead implement's **Retired notice**. Follow the implement loop's own **CI opt-in notice** and **Former opt-ins**.\n"
   );
   declared.paths.push({
     ...declared.paths[0]!,
@@ -178,6 +179,8 @@ test('a cut to the CI opt-in notice reports the review queue as missing coverage
   );
   assert.equal(unbound?.status, 'missing coverage');
   assert.match(unbound.gap, /Renamed notice/);
+  assert.match(unbound.gap, /Retired notice/);
+  assert.match(unbound.gap, /Former opt-ins/);
   assert.match(unbound.gap, /#old-notice/);
   assert.equal(report.recommendation, 'none');
 });
@@ -497,6 +500,51 @@ test('standalone readers agree with the inventory of cross-skill section citatio
     }
   }
   assert.deepEqual(missed, []);
+});
+
+test('ordinary possessives do not create unresolved reference readers', () => {
+  const prose = [
+    [
+      'work/implement-issue/DESIGN.md',
+      "the issue's **own commit range**",
+      'issue'
+    ],
+    [
+      'work/refine-issue-queue/SKILL.md',
+      "its issue's **refine issue** lock",
+      'issue'
+    ],
+    ['work/review-issue/REFERENCE.md', "the issue's **whole** range", 'issue'],
+    [
+      'work/implement-issue/REFERENCE.md',
+      "the review loop's **lease** label",
+      'review-issue'
+    ]
+  ] as const;
+  for (const [source, phrase, owner] of prose) {
+    const file = 'skills/' + source;
+    const entry = source.split('/').slice(0, 2).join('/');
+    const text = readFileSync(file, 'utf8')
+      .split('\n')
+      .find((line) => line.includes(phrase));
+    assert.ok(text, `${file} — ${phrase}`);
+    const skill = 'work/' + owner;
+    const target = `skills/${skill}/REFERENCE.md`;
+    const before = readFileSync(target, 'utf8');
+    const readers = standaloneReaders(
+      [{ file, entry, text }],
+      {
+        file: target,
+        skill,
+        name: 'REFERENCE.md',
+        before,
+        after: '',
+        removed: [{ from: 0, to: before.length }]
+      },
+      [entry, skill]
+    );
+    assert.equal(readers.get(entry), undefined, `${file} — ${phrase}`);
+  }
 });
 
 test('preflight accounts for the repository’s Markdown and prose citations', (t) => {

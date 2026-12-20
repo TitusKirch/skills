@@ -662,6 +662,7 @@ function proseCitations(
   );
   const possessiveParenthesis = new RegExp(owner + '\\s*\\(\\s*$', 'i');
   const possessiveSection = new RegExp('\\bits\\s+(' + list + ')', 'gi');
+  const determiner = /\b(?:a|an|the|its|this|that|our|your|their|each)\s+$/i;
 
   return (paragraph: string) => {
     const text = paragraph
@@ -671,14 +672,22 @@ function proseCitations(
       .replace(/\s+/g, ' ');
     let reads = false;
     const unresolved = new Set<string>();
-    const check = (sections: string) => {
-      const candidates = [...sections.matchAll(sectionsIn)];
-      if (!candidates.length) unresolved.add(sections.trim());
-      for (const [section] of candidates) {
+    const check = (sections: string, ambiguousOwner = false) => {
+      const candidates = [...sections.matchAll(sectionsIn)].map(([section]) => {
         const label = section.replace(/[⟦⟧]/g, '');
         const name = label.toLowerCase();
         const affected =
           titles.get(name) ?? titles.get(name.replace(/^the /, ''));
+        return { label, affected };
+      });
+      // A noun phrase like “the issue's” needs a known title to imply a citation.
+      if (
+        ambiguousOwner &&
+        !candidates.some(({ affected }) => affected !== undefined)
+      )
+        return;
+      if (!candidates.length) unresolved.add(sections.trim());
+      for (const { label, affected } of candidates) {
         if (affected === undefined) unresolved.add(label);
         else if (affected) reads = true;
       }
@@ -741,14 +750,16 @@ function proseCitations(
     if (cut.name.startsWith('trackers/') && tracker.test(text)) reads = true;
     if (cut.name === 'REFERENCE.md') {
       for (const match of text.matchAll(implied)) {
+        const prefix = text.slice(0, match.index);
         const suffix = text.slice(match.index + match[0].length);
-        const preceding = before.exec(text.slice(0, match.index))?.[1];
+        const preceding = before.exec(prefix)?.[1];
         // An implied reference must not steal an explicit file or recipe.
         if (match[0].endsWith("'s")) {
           const section = leading.exec(
             suffix.replace(/^\s+(?:own\s+)?/i, '')
           )?.[1];
-          if (section) check(section);
+          if (section)
+            check(section, !match[0].includes('-') && determiner.test(prefix));
           if (/^\s*(?:[.,;:)!?]|$)/.test(suffix) && preceding) check(preceding);
         } else if (preceding && !suffix.startsWith("'s")) {
           // A bare skill can also be an ordinary call; it needs a known title.
