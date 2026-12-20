@@ -293,9 +293,9 @@ work/implement-issue-queue/SKILL.md
   Follow **Reconcile** in \`implement-issue\`'s REFERENCE for : before : implement : Reconcile
   guard. Both exits apply **Lease assignee** : anaphora : implement : Lease assignee
   Run the **selection query** (\`implement-issue\`'s REFERENCE) : parenthetical-owner : implement : Selection query
-  wrong, not the work. **Contradictory labels** : before : implement : Contradictory labels
+  under implement's **Contradictory labels** rule : before : implement : Contradictory labels
   - **The hold.** Name held issues : before : implement : The hold
-  landing at parallel refill. **Dependency ordering** : before : implement : Dependency ordering
+  verified under **Native stack layers** in implement's REFERENCE : before : implement : Native stack layers
   itself under \`parallel: false\`. **Parallel-batch mutex** : before : implement : Parallel-batch mutex
   Follow **Progress updates** in \`implement-issue\`'s REFERENCE : before : implement : Progress updates
   - **parallel** — follow **Rolling admission** : before : implement : Rolling admission
@@ -321,7 +321,7 @@ work/implement-issue/REFERENCE.md
 work/implement-issue/trackers/local.md
   review's range and issue head (**Review-after-land** : before : review : Review-after-land (\`branch:<name>\`)
 work/issue/REFERENCE.md
-  reads (Dependency ordering in \`implement-issue\`'s REFERENCE). : before : implement : Dependency ordering
+  See **Dependency ordering** in \`implement-issue\`'s REFERENCE : before : implement : Dependency ordering
 work/issue/trackers/local.md
   them (**Which tree is the tracker** : before : implement-local : Which tree is the tracker
 work/refine-issue-queue/SKILL.md
@@ -366,7 +366,7 @@ work/review-issue-queue/SKILL.md
   **Lease assignee** rule as implement reconcile : before : implement : Reconcile
   same assignee/age guard and **Lease assignee** : anaphora : implement : Lease assignee
   — apply **A late CI result** : before : review : A late CI result
-  its answers mean, the **Selection query** : before : review : Selection query
+  The **Selection query** in review's REFERENCE : before : review : Selection query
   Follow **Progress updates** in \`implement-issue\`'s REFERENCE : before : implement : Progress updates
   each worker. **Parallel** follows **Rolling admission** : before : implement : Rolling admission
   that lock. **The shared-branch gate lock** : before : review : The shared-branch gate lock
@@ -397,7 +397,7 @@ work/review-issue/REFERENCE.md
   the implement loop's own **Selection query**. : implied-after : implement : Selection query
   was meant (**Body vs comment precedence** : before : implement : Body vs comment precedence
   its body, and that block **is : before : implement : A human's \`Decided\` block on an in-flight issue
-  merged it (**Binding the pushed artifact** : before : implement : Binding the pushed artifact
+  Use implement's **Native stack layers** : before : implement : Native stack layers
   key included: **AI-accepted is not shipped** : before : implement : AI-accepted is not shipped
   (**The board has a second writer** : before : implement : The board has a second writer
   \`review:<ref>\` and follow **Cleaning up worktrees** : before : implement : Cleaning up worktrees
@@ -411,7 +411,6 @@ work/review-issue/trackers/local.md
 work/supervise-repo/REFERENCE.md
   shape are **Binding the pushed artifact** : before : implement : Binding the pushed artifact
   in \`implement-issue\`'s REFERENCE, and **Author authority** : implied-before : review : Author authority | The findings record
-  host **The forge and its host** : before : review : The forge and its host
 `.trim();
 
 test('standalone readers agree with the inventory of cross-skill section citations', () => {
