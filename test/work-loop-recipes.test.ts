@@ -27,6 +27,31 @@ import { build } from './worlds.ts';
 const WORK_LOOP = 'scripts/work-loop.sh';
 const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
 
+it('keeps parallel refinement on the shared per-worker hc wait', () => {
+  const refinement = readFileSync(
+    join(ROOT, 'skills/work/refine-issue-queue/SKILL.md'),
+    'utf8'
+  );
+  const reference = readFileSync(join(IMPLEMENT, 'REFERENCE.md'), 'utf8');
+  const wait = reference
+    .split('### Under `hc`: run, wait, read, close\n')[1]
+    ?.split('\n### ')[0];
+  assert.ok(wait);
+  assert.match(refinement, /worker-result` as \*\*Launching a worker\*\*/);
+  assert.doesNotMatch(refinement, /rolling admission|worker-result --observe/i);
+  assert.match(wait, /worker-result --drain/);
+  assert.ok(
+    /`observation\.checkAt`[^.]*resume that worker before rotating/.test(wait),
+    'a heartbeat timeout must resume the same worker before rotating'
+  );
+  assert.ok(
+    /Only parallel implementation and review use \[rolling admission\]/.test(
+      wait
+    ),
+    'refinement must take the per-worker wait path'
+  );
+});
+
 describe('lease assignee on a successful implement and review', () => {
   it('routes both successful transitions through the same lease-exit rule', () => {
     const implement = readFileSync(join(IMPLEMENT, 'SKILL.md'), 'utf8');
@@ -180,7 +205,7 @@ describe('hc queue worker results', () => {
     );
 
   function timedPoll(
-    mode: 'legacy' | 'solo' | 'drain',
+    mode: 'legacy' | 'solo' | 'drain' | 'observe',
     now: number,
     eventAt: number,
     options: {
@@ -284,6 +309,16 @@ esac
       reads: (observed.stderr.match(/^read$/gm) ?? []).length
     };
   }
+
+  it('observes a long peer without waiting past a short peer’s completion', () => {
+    const long = timedPoll('observe', 12, 90);
+    const short = timedPoll('observe', 12, 12, { address: 't8' });
+    assert.deepEqual(long.waits, [12]);
+    assert.equal(long.verdict.state, 'working');
+    assert.deepEqual(short.waits, [12]);
+    assert.equal(short.verdict.state, 'result');
+    assert.deepEqual(short.verdict.result, result);
+  });
 
   it('observes a solo worker after each wait and returns its result in the same call', () => {
     const observed = timedPoll('solo', 0, 20);
@@ -5103,6 +5138,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     "run=r1 worker=w1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1 " +
     "address=t7 station=implement issue='github:o/r#7' ref=7 " +
     'worker_run=1700000000-1-abcd1234 boundary=complete event=none client=codex log=unrecorded.jsonl ' +
+    'admission=\'{"cap":2,"concurrency":2,"scope":["7"],"candidates":[{"ref":"7"}],"attempts":[]}\' ' +
     'evidence=\'{"start":1,"end":2,"populationComplete":true,"issues":[],"events":[]}\'';
   const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
   /** What a run puts into each blank; an optional argument stays out. */
