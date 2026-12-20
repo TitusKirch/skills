@@ -209,16 +209,14 @@ export function blindReport(
   comparison: Comparison,
   grades?: string
 ): string {
-  if (!existsSync(mappingPath(dir))) {
+  let mapping: Mapping;
+  try {
+    mapping = readMapping(dir, comparison);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     if (grades) throw new Error('Grades require the private packet mapping');
     return comparison.control ? controlGrades(comparison) : '';
   }
-  const mapping = JSON.parse(readFileSync(mappingPath(dir), 'utf8')) as Mapping;
-  if (
-    mapping.version !== 1 ||
-    mapping.comparisonDigest !== digestOf(comparison)
-  )
-    throw new Error('Private packet mapping does not match these observations');
   const lines = [
     '',
     '## Offline grading',
@@ -233,6 +231,38 @@ export function blindReport(
   for (const { trial, leaks } of mapping.excluded)
     lines.push(`- Trial ${trial} excluded before export. ${leaks.join('; ')}.`);
   if (!grades) return lines.join('\n') + '\n';
+  lines.push(...gradeComparison(comparison, mapping, grades).lines);
+  return lines.join('\n') + '\n';
+}
+
+function readMapping(dir: string, comparison: Comparison): Mapping {
+  const mapping = JSON.parse(readFileSync(mappingPath(dir), 'utf8')) as Mapping;
+  if (
+    mapping.version !== 1 ||
+    mapping.comparisonDigest !== digestOf(comparison)
+  )
+    throw new Error('Private packet mapping does not match these observations');
+  return mapping;
+}
+
+export function comparisonGrades(
+  dir: string,
+  comparison: Comparison,
+  grades: string
+) {
+  return gradeComparison(comparison, readMapping(dir, comparison), grades);
+}
+
+function gradeComparison(
+  comparison: Comparison,
+  mapping: Mapping,
+  grades: string
+) {
+  const lines: string[] = [];
+  const scoresByTrial = new Map<
+    number,
+    Partial<Record<ArmName, RubricScore>>
+  >();
   const submitted = readGrades(grades, LABELS);
   const seen = new Set<string>();
   const entries = submitted.flatMap((grade) => {
@@ -271,6 +301,7 @@ export function blindReport(
       );
       continue;
     }
+    const agreed: Partial<Record<ArmName, RubricScore>> = {};
     for (const { variant } of observations) {
       const scores = eligible.flatMap(({ grade, packet }) =>
         packet.answers
@@ -278,14 +309,16 @@ export function blindReport(
           .map(({ label }) => grade.scores[label])
       );
       const distinct = new Set(scores);
+      if (distinct.size === 1) agreed[variant] = scores[0];
       lines.push(
         distinct.size === 1
           ? `- Trial ${trial}, ${variant}: ${scores[0]} (${scores.length}).`
           : `- Trial ${trial}, ${variant}: disagreement (${scores.join(', ')}). Human review needed.`
       );
     }
+    scoresByTrial.set(trial, agreed);
   }
-  return lines.join('\n') + '\n';
+  return { lines, scoresByTrial };
 }
 
 function controlGrades(
