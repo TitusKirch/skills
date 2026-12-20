@@ -1119,85 +1119,49 @@ describe('the GitLab issue tracker', () => {
   });
 });
 
-// grillWith names the interview skill this repo's skills drive when they put a
-// question to a human, at the root because several of them do (issue, refine-issue
-// and decide) and an interview style is a property of the repo. It names a *skill*,
-// not a mode, so a round-based engine docks by having its name typed here — no
-// schema change, no release.
-describe('the interview engine', () => {
-  test('a skill name is what the key takes', () => {
-    accepts({ grillWith: 'grilling' }, 'the default engine, named explicitly');
-    accepts(
-      { grillWith: 'batch-grilling' },
-      'a second engine docks by name alone'
-    );
-  });
-
-  test('off is spelled either way, and absent is not off', () => {
-    accepts({ grillWith: null }, 'null — never grill');
-    accepts({ grillWith: false }, "false — the repo's other spelling for off");
-    accepts({ language: 'en' }, 'absent — drive grilling when installed');
-  });
-
-  test('a profile may switch the engine for its context', () => {
-    accepts(
-      { grillWith: 'grilling', profiles: { ci: { grillWith: null } } },
-      'an unattended context never grills'
-    );
-  });
-
-  test('rejects what cannot name a skill', () => {
-    rejects({ grillWith: '' }, 'empty skill name');
-    rejects({ grillWith: true }, 'true names no skill');
-    rejects({ grillWith: ['grilling'] }, 'one engine, not a list');
-    rejects({ grillWith: { skill: 'grilling' } }, 'a name, not an object');
-  });
-});
-
-// work.resolveConflictsWith and work.diagnoseWith name the two skills implement-issue
-// drives as optional calls. They sit in `work`, not at the root beside grillWith,
-// because only the work loop drives either one; their three states match grillWith's.
-describe('the work loop’s conflict and diagnosis skills', () => {
-  const KEYS = ['resolveConflictsWith', 'diagnoseWith'] as const;
-
-  for (const key of KEYS) {
-    test(`${key} takes a skill name`, () => {
-      accepts({ work: { [key]: 'some-skill' } }, `${key} names a skill`);
-    });
-
-    test(`${key} is switched off either way, and absent is not off`, () => {
-      accepts({ work: { [key]: null } }, `${key}: null — never drive one`);
-      accepts({ work: { [key]: false } }, `${key}: false — never drive one`);
-      accepts({ work: { cap: 3 } }, `${key} absent — today's skill`);
-    });
-
-    test(`${key} is writable inside a profile`, () => {
-      accepts(
-        { profiles: { ci: { work: { [key]: false } } } },
-        `a profile turns ${key} off`
+describe('fixed optional integrations', () => {
+  for (const [scope, control, legacy, provider] of [
+    ['root', 'grilling', 'grillWith', 'grilling'],
+    ['work', 'diagnosingBugs', 'diagnoseWith', 'diagnosing-bugs'],
+    [
+      'work',
+      'resolveConflicts',
+      'resolveConflictsWith',
+      'resolving-merge-conflicts'
+    ]
+  ] as const) {
+    const setting = (key: string, value: unknown) =>
+      scope === 'root' ? { [key]: value } : { work: { [key]: value } };
+    test(`${control} is boolean in the base and in profiles`, () => {
+      accepts(setting(control, false), 'explicit disable');
+      accepts({ profiles: { ci: setting(control, true) } }, 'explicit enable');
+      rejects(setting(control, provider), 'a control cannot name a provider');
+      rejects(
+        { profiles: { ci: setting(control, null) } },
+        'null is legacy only'
       );
     });
 
-    test(`${key} rejects what cannot name a skill`, () => {
-      rejects({ work: { [key]: '' } }, `${key}: empty skill name`);
-      rejects({ work: { [key]: true } }, `${key}: true names no skill`);
+    test(`${legacy} accepts the standard provider and legacy refusals`, () => {
+      for (const value of [provider, false, null]) {
+        accepts(setting(legacy, value), 'legacy base');
+        accepts({ profiles: { ci: setting(legacy, value) } }, 'legacy profile');
+      }
       rejects(
-        { work: { [key]: ['some-skill'] } },
-        `${key}: one skill, not a list`
+        setting(legacy, 'custom-provider'),
+        'requires an explicit migration'
       );
       rejects(
-        { work: { [key]: { skill: 'x' } } },
-        `${key}: a name, not an object`
+        { profiles: { ci: setting(legacy, 'custom-provider') } },
+        'inactive profiles must migrate too'
       );
     });
   }
 
-  test('neither key is a root key', () => {
-    rejects(
-      { resolveConflictsWith: 'some-skill' },
-      'root resolveConflictsWith'
-    );
-    rejects({ diagnoseWith: 'some-skill' }, 'root diagnoseWith');
+  test('diagnosis and conflict controls belong under work', () => {
+    rejects({ diagnosingBugs: true }, 'root diagnosis');
+    rejects({ resolveConflicts: false }, 'root conflict resolution');
+    rejects({ work: { grilling: false } }, 'grilling belongs at the root');
   });
 });
 

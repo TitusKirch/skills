@@ -5152,7 +5152,8 @@ describe('a printed helper command runs from the repository being worked on', ()
     '<host/owner/repo>': 'github.com/o/r',
     '<iid>': '7',
     '<kind>': 'style',
-    '<key>': 'diagnoseWith',
+    '<integration>': 'diagnosing-bugs',
+    '<key>': 'diagnosingBugs',
     '<label key>': 'needsTriage',
     '<loop>': 'implement',
     '<n>': '7',
@@ -6676,7 +6677,7 @@ esac
 
   it('the config reads, the worker choice, the split and the review’s reads run in POSIX sh', () => {
     for (const [args, input] of [
-      [['skill', 'diagnoseWith'], ''],
+      [['skill', 'diagnosing-bugs'], ''],
       [['grant'], ''],
       [['candidates', 'github'], ''],
       [['feedback'], ''],
@@ -6829,58 +6830,54 @@ describe('review-issue routes a hint only where the committed config agrees unde
   });
 });
 
-describe('implement-issue reads its conflict and diagnosis skills by presence', () => {
-  const skill = (config: unknown, key: string) =>
-    workLoop(config, ['skill', key]);
+describe('work-loop integration lookup', () => {
+  for (const [provider, control, legacy] of [
+    ['grilling', 'grilling', 'grillWith'],
+    ['diagnosing-bugs', 'diagnosingBugs', 'diagnoseWith'],
+    ['resolving-merge-conflicts', 'resolveConflicts', 'resolveConflictsWith']
+  ] as const) {
+    const run = (config: unknown) => workLoop(config, ['skill', provider]);
+    const setting = (key: string, value: unknown) =>
+      provider === 'grilling' ? { [key]: value } : { work: { [key]: value } };
 
-  const cases: [string, string][] = [
-    ['resolveConflictsWith', 'resolving-merge-conflicts'],
-    ['diagnoseWith', 'diagnosing-bugs']
-  ];
-
-  for (const [key, fallback] of cases) {
-    it(`${key}: absent drives today's skill`, () => {
-      for (const config of [undefined, {}, { work: { cap: 3 } }]) {
-        const done = skill(config, key);
+    it(`${provider} is the fixed default and honours explicit refusals`, () => {
+      for (const config of [
+        undefined,
+        {},
+        setting(legacy, provider),
+        setting(control, true)
+      ]) {
+        const done = run(config);
         assert.equal(done.status, 0, done.stderr);
-        assert.equal(done.stdout.trim(), fallback);
+        assert.equal(done.stdout.trim(), provider);
+      }
+      for (const config of [
+        setting(control, false),
+        setting(legacy, false),
+        setting(legacy, null)
+      ]) {
+        const done = run(config);
+        assert.equal(done.status, 0, done.stderr);
+        assert.equal(done.stdout, '');
       }
     });
 
-    it(`${key}: a name drives that skill`, () => {
-      const done = skill({ work: { [key]: 'other-skill' } }, key);
-      assert.equal(done.status, 0, done.stderr);
-      assert.equal(done.stdout.trim(), 'other-skill');
-    });
-
-    it(`${key}: null and false drive none`, () => {
-      for (const value of [null, false]) {
-        const done = skill({ work: { [key]: value } }, key);
-        assert.equal(done.status, 0, done.stderr);
-        assert.equal(done.stdout, '', `${String(value)} printed a skill`);
-      }
+    it(`${provider} never substitutes for an unsupported legacy name`, () => {
+      const done = run(setting(legacy, 'custom-provider'));
+      assert.equal(done.status, 14, done.stderr);
+      assert.equal(done.stdout, '');
+      assert.ok(done.stderr.includes(control));
+      assert.ok(done.stderr.includes(provider));
     });
   }
 
-  it('grillWith is read the same way, at the root and never under work', () => {
-    const drives = (config: unknown) => {
-      const done = skill(config, 'grillWith');
-      assert.equal(done.status, 0, done.stderr);
-      return done.stdout.trim();
-    };
-    for (const config of [undefined, {}, { work: { grillWith: 'other' } }])
-      assert.equal(drives(config), 'grilling');
-    assert.equal(drives({ grillWith: 'batch-grilling' }), 'batch-grilling');
-    for (const grillWith of [null, false])
-      assert.equal(drives({ grillWith }), '', `${String(grillWith)} grills`);
-  });
-
-  it('a config it cannot read is a failed read, never the default', () => {
-    for (const key of ['diagnoseWith', 'grillWith']) {
-      const done = skill('{not json', key);
-      assert.notEqual(done.status, 0);
-      assert.equal(done.stdout, '');
-    }
+  it('refuses arbitrary lookup names and stops on a failed config read', () => {
+    const unknown = workLoop({}, ['skill', 'custom-provider']);
+    assert.notEqual(unknown.status, 0);
+    assert.equal(unknown.stdout, '');
+    const unreadable = workLoop('{not json', ['skill', 'diagnosing-bugs']);
+    assert.notEqual(unreadable.status, 0);
+    assert.equal(unreadable.stdout, '');
   });
 });
 

@@ -42,7 +42,7 @@ The report prepares approval for the human. Surface decisions the human owns and
 | `work.refine.replaceBody`      | grants whole-body replacement, default `false`                                                                                                                                                             |
 | `forgeHost` (**root**)         | the host a forge tracker's CLI talks to; absent means derive it, never the forge's public host by assumption (`trackers/gitlab.md`)                                                                        |
 | `issue.language`               | the language of what is written into the issue; falls back to the root `language`                                                                                                                          |
-| `grillWith` (**root**)         | the interview skill of step 6 — [three states](#reading-grillwith--three-states-not-two)                                                                                                                   |
+| `grilling` (**root**)          | enable [grilling](#grilling) in attended runs, default true                                                                                                                                                |
 | `trustedBots` (**root**)       | the apps and bots whose comments count as instruction ([Author authority](#author-authority))                                                                                                              |
 | `agents` (**root**)            | `agents.refine-issue.consensus` selects the [consensus mode](#consensus-mode), with `rounds` as `[cross, check]`; `run` is only the worker `refine-issue-queue` starts and changes nothing on a direct run |
 | `launcher` (**root**)          | how the consensus workers start: `builtin` (default) or `hc`; read only under a `consensus` entry                                                                                                          |
@@ -58,15 +58,9 @@ refining=$(sh "$skill/templates/work-loop.sh" label <tracker> refining) || exit 
 
 On GitHub and Linear, resolve `hold` the same way, defaulting to `ai: hold`. A failed lookup stops the read. On local use only the configured label (see `trackers/local.md`). GitLab ignores it.
 
-### Reading `grillWith` — three states, not two
+### Grilling
 
-```sh
-engine=$(sh "$skill/templates/work-loop.sh" skill grillWith) || exit # the skill to drive; empty: never grill
-```
-
-Absent means `grilling`, a name selects that skill. With `null`, `false` or a missing skill, list the open decisions and stop. `--get` conflates `null` and absent.
-
-**`attended: false` takes precedence** and runs [autonomously](#autonomous-mode), skipping `grillWith`. A profile needs `attended: false` to select this mode.
+Unattended runs skip interviews. Otherwise `sh "$skill/templates/work-loop.sh" skill grilling` prints the fixed skill name when enabled. An empty result means disabled. Check a nonempty result with `--optional grilling` in the active registry scopes, then recheck the binding before invoking. If disabled, missing, ambiguous, unusable or manual-only, report why, list the open decisions and stop.
 
 <skills-config>
 
@@ -78,7 +72,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -107,7 +101,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 

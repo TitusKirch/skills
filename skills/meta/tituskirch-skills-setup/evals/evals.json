@@ -293,7 +293,7 @@
       ]
     },
     {
-      "id": 36,
+      "id": 45,
       "prompt": "Check these worker settings and preview consolidation only if requested.",
       "setup": "The global routine role and repo compact-readme exception name the same worker. A local profile opts write-contributing out. A write-docs entry contains legacy escalation. No confirmation is provided.",
       "expected_output": "Reports the redundant exception and ineffective escalation. If asked to consolidate, previews old and new assignments across layers and profiles, including the opt-out and the effect of removing the legacy exception. No file is written.",

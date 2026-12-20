@@ -101,16 +101,13 @@ For a material choice of approach, [compare alternatives](REFERENCE.md#comparing
 
 ### 6. Close them — drive the interview engine
 
-Attended, drive **Optional** `grilling` via `grillWith`, seeded with the decisions of step 5: one question at a time, dependent ones in order, a recommended answer with each.
+Attended, drive **Optional** `grilling` via `grilling`, seeded with step 5's decisions. Ask one question at a time in dependency order, with a recommended answer. [Check enablement and the provider](REFERENCE.md#grilling). On disablement or an unavailable provider, report why, list the open decisions and stop.
 
-- **`grillWith` has three states**: absent means `grilling`, a name means that skill, `null` or `false` means **never grill** ([the read](REFERENCE.md#reading-grillwith--three-states-not-two)).
-- **Switched off or not installed → report the open decisions as a list and stop.** That never fails the run, and the run never answers them for the human.
-- **An engine no skill may drive is a config error.** `grill-me` and `batch-grill-me` set `disable-model-invocation: true`: report the error, list the decisions and stop, never driving another engine instead.
 - **A question the human defers stays open**, and the report names it as what holds the issue.
 
 #### Autonomous mode
 
-With the root `attended: false`, or on an explicit request for autonomous refinement, drive **no** engine, whatever `grillWith` names. `grillWith: false` or `null` alone does not select this mode. The run ends ready for **one** human approval ([REFERENCE.md](REFERENCE.md#autonomous-mode)):
+With the root `attended: false`, or on an explicit request for autonomous refinement, skip interviews. Setting only `grilling: false` leaves the run in attended mode. The run ends ready for **one** human approval ([REFERENCE.md](REFERENCE.md#autonomous-mode)):
 
 - **Settle what the implementer may decide anyway**, where a reviewer would otherwise dispute it, as an **agent-decided** entry in a `Decided` block. A choice a named repo rule settles is recorded the same way, **citing the rule**.
 - **Collect what an agent may not decide, even when one option looks better**, as a question with a stable id, its options and a recommended one, in an `Open questions` block. That covers architecture, trade-offs, product semantics, a requirement too loose to verify, an open standard question and an **unlanded prerequisite**.

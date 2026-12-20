@@ -67,11 +67,11 @@ test('the bundled config capability checks its version before trying to read con
   const resolver = join(consumer, 'templates/resolve-config.sh');
   const document = readFileSync(resolver, 'utf8');
   assert.equal(preflight(consumer).status, 0);
-  assert.match(document, /^# skill-capability: resolve-config 1$/m);
+  assert.match(document, /^# skill-capability: resolve-config 1 2$/m);
   writeFileSync(
     resolver,
     document.replace(
-      '# skill-capability: resolve-config 1',
+      '# skill-capability: resolve-config 1 2',
       '# skill-capability: resolve-config 2 10'
     )
   );
@@ -101,6 +101,58 @@ test('config preflight accepts linked entries and detects a missing one', (t) =>
   );
 });
 
+test('standalone integration consumers stop before reading config through a v1-only resolver', (t) => {
+  const install = installation(t);
+  const config = join(install, '.tituskirch-skills.json');
+  writeFileSync(
+    config,
+    '{"grillWith":false,"work":{"diagnoseWith":false,"resolveConflictsWith":false}}'
+  );
+  const consumers = [
+    ['work', 'decide'],
+    ['work', 'implement-issue'],
+    ['work', 'issue'],
+    ['work', 'refine-issue'],
+    ['meta', 'tituskirch-skills-setup']
+  ] as const;
+  for (const [category, name] of consumers) {
+    const skill = copy(install, category, name);
+    const resolver = join(skill, 'templates/resolve-config.sh');
+    writeFileSync(
+      resolver,
+      `#!/bin/sh
+# skill-capability: resolve-config 1
+dir=$(dirname "$0")
+sh "$dir/check-dependencies.sh" "$dir/.." --core-only || exit 15
+if [ "$1" = --get ]; then
+  printf '%s\\n' "$4"
+else
+  cat .tituskirch-skills.json
+fi
+`
+    );
+    const entry =
+      name === 'implement-issue'
+        ? [
+            join(skill, 'templates/work-loop.sh'),
+            'skill',
+            'resolving-merge-conflicts'
+          ]
+        : [resolver];
+    const result = spawnSync('sh', entry, {
+      cwd: install,
+      encoding: 'utf8'
+    });
+    assert.equal(
+      result.status,
+      15,
+      `${name}: ${result.stdout}${result.stderr}`
+    );
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /resolve-config.*interface 2.*observed 1/);
+  }
+});
+
 test('setup preflight reports a missing conversion validator', (t) => {
   const setup = copy(installation(t), 'meta', 'tituskirch-skills-setup');
   const ready = preflight(setup);
@@ -114,19 +166,24 @@ test('setup preflight reports a missing conversion validator', (t) => {
   );
 });
 
-test('diagnosis uses its default when enabled, offers the fallback when missing, and stays quiet when off', (t) => {
+test('diagnosis preflight checks only the fixed provider and reports manual-only skills', (t) => {
   const install = installation(t);
   const consumer = copy(install, 'work', 'implement-issue');
-  const optional = ['--optional', 'work.diagnoseWith'];
+  const optional = ['--optional', 'work.diagnosingBugs'];
   const missing = preflight(consumer, ...optional);
   assert.equal(missing.status, 1, missing.stderr);
-  assert.match(missing.stderr, /implement-issue -> work.diagnoseWith.*missing/);
-  for (const off of ['false', 'null']) {
-    const disabled = preflight(consumer, ...optional, '--candidate', off);
-    assert.equal(disabled.status, 0, disabled.stderr);
-    assert.equal(disabled.stderr, '');
-    assert.doesNotMatch(disabled.stdout, /diagnosing-bugs/);
-  }
+  assert.match(
+    missing.stderr,
+    /implement-issue -> work.diagnosingBugs.*missing/
+  );
+  const substitute = preflight(
+    consumer,
+    ...optional,
+    '--candidate',
+    'another-skill'
+  );
+  assert.equal(substitute.status, 1, substitute.stderr);
+  assert.match(substitute.stderr, /fixed provider/);
   const diagnosis = join(install, 'diagnosing-bugs');
   mkdirSync(diagnosis);
   writeFileSync(
@@ -136,6 +193,13 @@ test('diagnosis uses its default when enabled, offers the fallback when missing,
   const available = preflight(consumer, ...optional);
   assert.equal(available.status, 0, available.stderr);
   assert.match(available.stdout, /skill\tdiagnosing-bugs\t/);
+  writeFileSync(
+    join(diagnosis, 'SKILL.md'),
+    '---\nname: diagnosing-bugs\ndisable-model-invocation: true\n---\n'
+  );
+  const manual = preflight(consumer, ...optional);
+  assert.equal(manual.status, 1, manual.stderr);
+  assert.match(manual.stderr, /skill disables model invocation/);
 });
 
 test('an optional call extends required bindings and rechecks its own provider', (t) => {
@@ -271,7 +335,7 @@ test('an optional provider with a required cycle takes the fallback; mutual opti
     manifest,
     'skill\tdiagnosing-bugs\noptional\timplement-issue\timplement-issue\tsibling\n'
   );
-  const optional = ['--optional', 'work.diagnoseWith'];
+  const optional = ['--optional', 'work.diagnosingBugs'];
   assert.equal(preflight(consumer, ...optional).status, 0);
   writeFileSync(
     manifest,
@@ -279,7 +343,7 @@ test('an optional provider with a required cycle takes the fallback; mutual opti
   );
   const result = preflight(consumer, ...optional);
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /work.diagnoseWith -> diagnosing-bugs.*cycle/);
+  assert.match(result.stderr, /work.diagnosingBugs -> diagnosing-bugs.*cycle/);
 });
 
 test('a shared capability binding checks exact versions and incomplete upgrades', (t) => {
@@ -303,14 +367,15 @@ test('a shared capability binding checks exact versions and incomplete upgrades'
   assert.equal(missing.status, 1, missing.stderr);
   assert.match(
     missing.stderr,
-    /issue -> resolve-config.*interface 1.*entry is missing/
+    /issue -> resolve-config.*interface 2.*entry is missing/
   );
 
   const entry = join(provider, 'resolve.sh');
   for (const [versions, status] of [
     ['1 2', 0],
-    ['2 10', 1],
-    ['1 malformed', 1]
+    ['2 10', 0],
+    ['1 10', 1],
+    ['2 malformed', 1]
   ] as const) {
     writeFileSync(
       entry,
@@ -345,14 +410,14 @@ test('conflicting shared bindings identify both chains and the capability', (t) 
     );
     writeFileSync(
       join(provider, 'resolve.sh'),
-      '#!/bin/sh\n# skill-capability: resolve-config 1\n'
+      '#!/bin/sh\n# skill-capability: resolve-config 1 2\n'
     );
   }
   const result = preflight(queue);
   assert.equal(result.status, 1, result.stderr);
   assert.match(
     result.stderr,
-    /implement-issue-queue -> resolve-config and implement-issue-queue -> implement-issue -> resolve-config.*interfaces 1 and 1/
+    /implement-issue-queue -> resolve-config and implement-issue-queue -> implement-issue -> resolve-config.*interfaces 1 and 2/
   );
 });
 

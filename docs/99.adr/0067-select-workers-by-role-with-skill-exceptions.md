@@ -5,7 +5,7 @@ status: 'accepted'
 date: '2026-12-20'
 ---
 
-# ADR-0066 — Select workers by role with skill exceptions
+# ADR-0067 — Select workers by role with skill exceptions
 
 Partly supersedes [ADR-0058](/adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config), which defined skill-specific assignments and the launcher contract. The launcher checks and operator control still apply.
 
