@@ -108,11 +108,13 @@ Inspect an obsolete copy before removing it. Remove only copies you own in the s
 ## Confirm and apply
 
 1. Show the plan and diff before any change, including the target, scope and consequence. Distinguish committed project config, clone-local config, global defaults and user-wide installation. Label private findings by file, profile or key without exposing values. Preview ignore rules or untracking private config as separate changes.
-2. Validate config against the schema and layer permissions. Preserve format and comments. Confirm each change. Dry-run and check stop at the report. Explain optional skill recommendations, and set a preference naming one only on an explicit answer. Product installs require their own consent.
+2. Validate config against the schema and layer permissions. Preserve format and comments. Confirm each change. Dry-run and check stop at the report. Set preferences for optional skills only on an explicit answer.
 3. Re-read affected config, layer state and installation facts before applying. If any relevant state changed, discard the affected preview and get fresh confirmation. Keep the revision checks on returned decision records.
 4. A failed prerequisite, invalid config, conflicting migration or declined confirmation stops the affected change. On a later failure, stop dependent operations and report what succeeded, failed or remains pending, with a safe next step. Read actual state again before retrying. Keep earlier confirmed changes in place and leave any installer recovery to its own procedure.
 
-Only confirmed config changes and separately confirmed private-file housekeeping are in scope. Repo-local config must be ignored and untracked before writing. Leave opt-outs, deferred choices and the scaffold record intact unless the user explicitly changes a setting this skill owns. Keep private values out of committed config and reports. The preview itself records nothing.
+Apply confirmed config changes and separately confirmed private-file housekeeping. In attended runs, also apply [product changes](REFERENCE.md#product-skills) within their confirmed scope: separately confirmed installations, explicitly requested and separately confirmed upgrades, and confirmed refusal or reopening records. Discovery, check and unattended runs are read-only for these actions.
+
+Write repo-local config only when ignored and untracked. Preserve opt-outs, deferrals and the scaffold record unless the user explicitly changes them. Keep private values out of commits and reports. Previews record nothing.
 
 Under `maintain-repo`, return the diff for its checks and commit. Standalone, commit project changes via **Optional** `atomic-commit` or the repo's style within the confirmed scope.
 
