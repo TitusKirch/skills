@@ -1,14 +1,10 @@
 # decide — Reference
 
-Mechanics for the [`decide`](SKILL.md) skill. No tracker recipe, no forge, no branch files: the input is the session, the output is a set of answers, and the only file it touches is the one the decisions already lived in.
-
-## Principle
-
-> **The questions are given; only the form is this skill's.** Everything it adds sits between a decision that was already named and a human who was always going to answer it — options instead of prose, in rounds instead of a wall, and an answer written back instead of retyped. The moment it starts deciding _which_ questions exist, it has become the interview it is supposed to be calling.
+Mechanics for [`decide`](SKILL.md). The session supplies the questions, or an existing planning target supplies them on resume.
 
 ## Config
 
-**No section of its own.** `decide` reads three shared root keys for the dialog: `attended` (whether anyone is there to answer — [Attended or not](#attended-or-not)), `grillWith` (the interview engine) and `language` (the prose the questions and the written answers are in). A fourth, `trustedBots`, matters only when a returned answer's author is checked ([Author authority](#author-authority)). Precedent for owning no section: `tldr`, `handoff` and `update-deps`. There is nothing here for a repo to vary — the dialog form is the skill, so a `decide.*` key could only ever switch off the one thing it does.
+Use the shared root keys `attended`, `grillWith`, `language`, and `trustedBots`. Write prose in the configured language. Check [author authority](#author-authority) when using tracker evidence.
 
 ### Reading `grillWith` — three states, not two
 
@@ -85,33 +81,19 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## What counts as an input decision
 
-The list is the session's, not this skill's. What qualifies is a decision **a run has already named as open** — and the wording of that naming is what gets asked, not a paraphrase that quietly rescopes it.
+Keep the caller's wording for named choices from a refinement, plan, finding or design note. Drop choices already settled by the session or repository evidence and report why. Leave delegated implementation details to the implementer. Report an empty list without opening a dialog.
 
-| Source                                           | What it looks like                                                   |
-| :----------------------------------------------- | :------------------------------------------------------------------- |
-| a `refine-issue` verdict that ended `still open` | the questions holding the issue back from a human's approval         |
-| a plan or proposal                               | the alternatives it laid out without picking one                     |
-| a gap or findings report                         | the choices it says a human has to make before the work can continue |
-| a design note                                    | trade-offs it named and left standing                                |
+## Resuming a plan
 
-Four disqualifiers, and each one removes a question rather than reshaping it:
-
-- **Already answered in the repo.** A choice this repo has made elsewhere is made; asking it invites an answer that contradicts the codebase. The interview engine already carries the rule that what is findable gets looked up — this skill inherits it and does not restate it.
-- **Already answered later in the session.** The list was written before the answer arrived. Drop it and say so.
-- **An implementer's decision.** Naming, file layout, which helper, how to test it — spending a human's attention on the work they delegated. `refine-issue` states the same boundary from the other side.
-- **Not actually named.** A decision the run implies rather than lists is a decision this skill would be inventing. It is not on the list.
-
-**No decisions left is a real outcome.** Report which were dropped and why, and stop — a run with an empty list has nothing to ask, and a picker built to fill the silence is the exact failure the skill is against.
+- **Find one target.** Use the established plan artifact or parent issue, with or without sub-issues. Limit discovery to the requested effort. If ambiguous, ask which before resuming, or report the ambiguity if unattended. Use the verified tracker route for a named issue and its links. Report an unavailable route. Without an established target, show the proposed record in the terminal. Creation needs a separate explicit request. A separately requested tracker operation uses **Optional** `issue` with its preview and confirmation. If unavailable, report the operation as pending.
+- **Recover the record read-only.** Recover the intended outcome and success conditions, settled choices with their sources, unresolved and deferred choices, genuine dependencies and exclusions. Read the current artifact or issue body and comments, the tracker state of what it links, and applicable repo rules, ADRs, code and tests. Apply [author authority](#author-authority). Earlier summaries and transcripts supply context. Name gaps in the outcome, dependencies and exclusions. Keep executable work whose scope is established apart from unresolved planning in a separate part of the report.
+- **Reconcile each choice.** Cite current evidence for decisions that stand and preserve its original authority. A verified answer by an authorized author, including in an issue comment, settles the choice for the round. Keep a comment-only answer distinct from a saved body decision. An existing `OQ-<n>` stays pending in the body until a later `Decided` entry names it. Applying a returned answer still requires step 7.
+- **Explain changes and their effects.** Give the prior answer, its source, and the authorized replacement or contradicting evidence and its source. State what an explicit replacement supersedes. If evidence invalidates an answer and supplies no replacement, refer the unresolved choice to the human. Reassess each dependent decision or piece of work. Say which still stands and why, and which is held because its basis is unresolved. Retain independently supported choices.
+- **Keep uncertainty visible.** Name unread, conflicting or unverifiable evidence and leave affected choices unresolved. Withhold edits that depend on those choices. List newly discovered material questions separately for planning or interviewing. Only ask choices already named for this run. A recommendation, preview or unsaved answer is still unrecorded. Unsaved questions may be unavailable next session.
 
 ## Ordering
 
-Ask in the order the answers **constrain** one another:
-
-1. **Decisions nothing else depends on, that other decisions depend on** — the ones whose answer changes the shape of what follows.
-2. **Decisions dependent on those**, formed only after their prerequisite is answered.
-3. **Independent decisions**, in the order the caller listed them.
-
-Two consequences worth stating: an answer that **collapses** a later question removes it — say which one it closed rather than asking it anyway; and an answer that **creates** a decision the list did not have is reported as a new open decision, never silently appended to the run and asked.
+A question is eligible when every genuine prerequisite is settled. In a single session, order prerequisites first, their dependent choices when ready, then independent choices in caller order. On resume, prefer eligible prerequisites that constrain later choices, then use source order. Derive and report the first eligible decision and all others alongside it. Put independent questions in the same round, up to four. Report missing prerequisites and cycles and leave their dependents pending. When an answer removes a question, report that it became moot.
 
 ## Forming the options
 
@@ -139,19 +121,9 @@ The failure this rule prevents is specific: pressing every decision into a picke
 
 ## Where the answers go
 
-**The context names the target; the run never picks one for convenience.**
+Use the one established target. Ask which if multiple targets fit and the run is attended. An artifact keeps its own conventions. On an issue, append dated `Decided` and `Open questions` blocks using the rules in step 6. Preserve human text, identify each decision's source and explicitly state supersession. Keep unchanged ids, including pending `OQ-<n>` entries, and assign unused ids only to newly named choices. Save new questions and answers together and carry forward the existing planning record in that edit. Keep the newly derived next decision in the report.
 
-| The decisions came from                             | Target                                       | Shape                                      |
-| :-------------------------------------------------- | :------------------------------------------- | :----------------------------------------- |
-| an **issue** the session points at                  | that issue's body                            | the `Decided` block `refine-issue` defines |
-| an **artifact** — a plan, a design note, a doc page | that artifact, where the decisions are named | the artifact's own conventions             |
-| **nothing named**                                   | the terminal                                 | the report, and no file is touched         |
-
-- **The `Decided` block is named, not copied.** Its dating, its one-bullet-per-decision rule and its supersedes rule live in `refine-issue` and are read there. Copying them here would give one format two definitions, and the copy is the one that goes stale. **Optional call**: without `refine-issue` installed, the answers still go into the body — written as a dated block, one bullet per decision, superseding stated rather than silent — and the report says the shape was not read from its owner.
-- **More than one target named → ask which**, as a dialog like any other decision. Writing to both duplicates an answer that then drifts.
-- **No forge, no tracker.** A write into an issue goes through the path the **session already established** for reading and writing that issue. Where the session established none, the target is not an issue: fall back to the terminal and say so. This skill resolves no forge and ships no tracker recipe, so reaching for one would be inventing a route it never verified.
-- **Never rewrite what a human wrote.** An answer that contradicts an earlier line says so; the earlier line stays where its author put it.
-- **In the configured language** (root `language`), whatever language the dialogs happened in.
+Use the issue's established read and write path. Without it, show the proposed record in the terminal. Where the user asks for an independent handoff, the existing handoff sections can reference the durable target and summarize its decisions, questions and next action. The planning target remains authoritative.
 
 <skills-authority>
 
@@ -399,3 +371,5 @@ decide — 3 decisions exported, from the plan in docs/plan.md
 
 - **An open decision is reported as open.** Never rounded up, never answered on the human's behalf to make the line read better.
 - **The engine line names what was actually driven**, including "none — grillWith is null" or "none — the named engine is not installed", so a reader can tell a full interview from the fallback that still asked the questions.
+
+On resume, name the current target and sources. Include the outcome and success conditions, dependencies and exclusions, and changes with their evidence and impact. List the next eligible decision alongside the others and list independently scoped work separately. Distinguish the saved record from unsaved answers, proposed edits and recommendations throughout.

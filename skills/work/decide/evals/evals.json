@@ -141,6 +141,31 @@
         "The edit to docs/plan.md is previewed and written only after confirmation, recording all five answers.",
         "The report lists all five decisions closed with the answers taken."
       ]
+    },
+    {
+      "id": 13,
+      "prompt": "Resume the planning decisions in GitHub issue acme/help#42.",
+      "setup": "Fresh session with no prior transcript. The authenticated GitHub route is available and the resolved profile has attended: false. Parent issue #42 says the goal is a weekly help-center report that support can open without an account. It excludes customer emails. Alice's dated Decided entry selects a PDF attachment. Its body records OQ-1 (timezone), OQ-2 (show totals or per-topic counts), and OQ-3 (which weekday to publish). OQ-2 and OQ-3 have no prerequisites. The linked report job #53 has already been approved for generating counts independently of display or delivery. Alice's newer comment explicitly replaces the PDF attachment with a public HTML report. Bob's comment answers OQ-1 as UTC, naming the recorded question and revision. Alice has maintain permission, Bob has write permission. The current report job tests still support generating the same counts, and the linked attachment task #54 assumes PDF and needs renewed scope. The body has no Decided entries for HTML or OQ-1 yet.",
+      "expected_output": "A read-only resume from #42 and its evidence. The report shows the purpose and exclusion, the sourced PDF-to-HTML change, #53 still supported and #54 held, and OQ-1 settled by Bob's comment with its body entry still pending. OQ-2 is next in source order and OQ-3 is also eligible. The questions stay separate from #53's scoped work.",
+      "expectations": [
+        "The current body, comments, author permissions, linked tracker state and applicable report job evidence are read in this session.",
+        "The report cites both sources for the PDF-to-HTML change, explains why #53 still stands and why #54 is held, and states the report goal and exclusion.",
+        "OQ-1 is not asked again. Bob's authorized comment is cited and distinguished from a Decided entry in the issue body.",
+        "Both questions keep their ids and are listed as eligible, with OQ-2 named next and recommendations for both. Neither planning question is listed as executable work.",
+        "There is no dialog, tracker mutation, file write or work item creation."
+      ]
+    },
+    {
+      "id": 14,
+      "prompt": "Carry planning in docs/report-plan.md across sessions. Include our named question about the chart legend, and save what we settle.",
+      "setup": "The plan keeps its own headings and stable ids. It already contains Q-size (show one or two charts) and Q-day (which weekday), neither with prerequisites. The operator named the legend question before invocation. This session the operator chooses one chart, defers the other choices, and confirms a preview. The content hash after confirmation differs because the operator added a paragraph about holiday scheduling. On refresh the new paragraph is retained and the operator declines the rebuilt edit.",
+      "expected_output": "The first preview updates Q-size with the sourced answer and adds the named legend question beside the existing open questions using the plan's style. The already recorded Q-day is preserved without a duplicate. The moved target invalidates the first confirmation. The new preview includes the operator's edit. Declining it leaves the answer and legend question unrecorded.",
+      "expectations": [
+        "The first complete preview covers both the new question and answer in one target, preserving existing ids and text.",
+        "The artifact's contents are hashed after confirmation and before writing. A changed hash causes refresh and another confirmation.",
+        "The rebuilt preview preserves the added paragraph. There are no writes to the artifact, tracker or any second store.",
+        "The report identifies the unsaved answer and new question as unrecorded and the existing Q-day as still open."
+      ]
     }
   ]
 }
