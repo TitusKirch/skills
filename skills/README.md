@@ -110,7 +110,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`write-readme`](docs/write-readme/REFERENCE.md#config) — `attended`, `docs.url`, `docs.render`
 - [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs`, `docs.url`, `docs.render`
 - [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `forge`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
-- [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`, `syncTemplate.*` (a record it writes, not a setting)
+- [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`
 - [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `work.*`, `pr.base`
 - [`implement-issue-queue`](work/implement-issue/REFERENCE.md#config) — shares `implement-issue`'s `work.*` config
 - [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `work.*`, `work.review.*`
@@ -125,6 +125,8 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language`, `attended` (owns no section of its own)
 
 `tituskirch-skills-setup` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
+
+`tituskirch-skills-setup` and `sync-template` share a separate records contract for the committed `.tituskirch-skills.records.json`. The two legacy keys remain valid in base config during migration. Operational records use the [records schema](../tituskirch-skills.records.schema.json) outside config resolution.
 
 Auto-detected data (commit conventions, issue catalogs) is cached separately under `tituskirch-skills/` in the git common dir — never committed, TTL-disposable.
 

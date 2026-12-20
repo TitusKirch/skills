@@ -63,6 +63,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0060](/adr/0060-let-the-work-loops-references-lose-repetition)                        | Let the work loop's references lose repetition                         | accepted   | 2026-12-07 |
 | [ADR-0061](/adr/0061-pilot-a-shared-core-for-standalone-skills)                            | Pilot a shared core for standalone skills                              | accepted   | 2026-12-19 |
 | [ADR-0062](/adr/0062-declare-skill-dependencies-beside-each-call)                          | Declare skill dependencies beside each call                            | accepted   | 2026-12-19 |
+| [ADR-0063](/adr/0063-commit-generated-records-beside-preferences)                          | Commit generated records beside preferences                            | accepted   | 2026-12-20 |
 
 ## Numbers without a record
 

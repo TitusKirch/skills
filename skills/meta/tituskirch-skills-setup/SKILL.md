@@ -40,16 +40,16 @@ The shortcuts are `/tituskirch-skills-setup setup`, `/tituskirch-skills-setup re
 ## Onboard or update
 
 - **Empty project.** Propose minimal config based on repo signals. Ask for the forge and tracker separately. Offer working choices and `none`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete).
-- **Existing installation.** Summarize skills known to be available, missing prerequisites supported by evidence, config drift and migration findings. After an update, use [Reconcile & check](REFERENCE.md#reconcile--check--config-exists) and [Features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) to distinguish newly offered features since `featuresOffered` from earlier deferred choices. Report-only requests end with findings.
+- **Existing installation.** Summarize skills known to be available, missing prerequisites supported by evidence, config drift and migration findings. After an update, use [Reconcile & check](REFERENCE.md#reconcile--check--config-exists) and [Features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) to distinguish newly offered features from earlier deferred choices. Report-only requests end with findings.
 - **Partially upgraded installation.** Say which workflows are affected, which incompatibilities are verified, what is still unknown and the next safe recovery or verification step. Follow [Recovery](#recovery) even when config resolution fails.
 
 Read the schema locally when available. Otherwise fetch [the canonical schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json` to get its exact keys, types, enums and defaults. If it lacks a documented section, confirm freshness before judging the section unsupported. Request permission for a cache-busted fetch. Without a usable schema, give recovery guidance and leave writes pending.
 
-Seventeen keys live at the repo root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete) for ownership and constraints.
+Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`. [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete)
 
 Resolution is **config → native → built-in default**. Omit defaults from proposals, preserve explicit opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant. [Layers](REFERENCE.md#layers--committed-global-repo-local) and [Profiles](REFERENCE.md#profiles--one-config-several-execution-contexts) cover where settings belong.
 
-**Features.** Offer applicable undecided entries in [the bundled catalogue](templates/features.json) after setup, reconcile or an explicit features run. Check names them without asking. Yes writes the agreed on-value, no records `false`, and not now leaves the key absent. An attended offer with answers records what it showed in `featuresOffered`. An unattended run exports [decision records](REFERENCE.md#decision-records) and records no answers.
+**Features.** Offer applicable undecided entries from [the catalogue](templates/features.json). Yes writes the agreed value, no writes `false` and deferral leaves the key absent. Record confirmed attended offers with answers in [repository records](REFERENCE.md#repository-records). Check reports both records, even without config. An unattended run exports [decision records](REFERENCE.md#decision-records) only.
 
 ## Recovery
 

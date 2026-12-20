@@ -82,6 +82,7 @@ export interface Paths {
   forgeBlock: string;
   decisionBlock: string;
   resultBlock: string;
+  recordsBlock: string;
   resolver: string;
   worklock: string;
   verifyRun: string;
@@ -108,6 +109,7 @@ export function paths(root: string): Paths {
     forgeBlock: join(root, 'scripts', 'forge-block.md'),
     decisionBlock: join(root, 'scripts', 'decision-block.md'),
     resultBlock: join(root, 'scripts', 'result-block.md'),
+    recordsBlock: join(root, 'scripts', 'records-block.md'),
     resolver: join(root, 'scripts', 'resolve-config.sh'),
     worklock: join(root, 'scripts', 'worklock.sh'),
     verifyRun: join(root, 'scripts', 'verify-run.sh'),
@@ -693,7 +695,8 @@ function contracts(p: Paths): Contract[] {
         ['plan', p.planBlock],
         ['tldr', p.tldrBlock],
         ['forge', p.forgeBlock],
-        ['decision', p.decisionBlock]
+        ['decision', p.decisionBlock],
+        ['records', p.recordsBlock]
       ] as const
     ).map(([label, file]) => ({
       label,
