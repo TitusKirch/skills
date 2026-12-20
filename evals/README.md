@@ -92,7 +92,7 @@ Each trial runs the case twice against the real client — once **with** this re
 
 **`--client claude|codex` says which client is measured, and has no default.** `--effort` is passed on to it and recorded. Fixtures, stand-ins, checks and arms are the same; a result names its client, and two clients — or two efforts — never share a cell. What is different for Codex:
 
-- **Skills:** the `with` arm finds the bundle in `~/.agents/skills`, one folder per skill, and calls one by name as `$<skill>`. Codex's own bundled skills, the web, and the apps and plugins that come with a ChatGPT login are off in both arms. Before the model starts, the runner reads the skill list Codex would show it and stops on any skill that is not the bundle's.
+- **Skills:** the `with` arm finds the bundle in `~/.agents/skills`, one folder per skill, and calls one by name as `$<skill>`. Codex's own bundled skills, the web, and the apps and plugins that come with a ChatGPT login are off in both arms. Both arms can use project skills staged by the fixture under `.agents/skills` for Codex or `.claude/skills` for Claude Code. Before the model starts, the Codex runner checks that every listed skill comes from the staged bundle or fixture.
 - **Isolation:** only in the namespace. Codex has no permission rules like the ones above, so without bubblewrap, or with `--unsealed`, it does not start.
 - **Login:** `CODEX_API_KEY`, or a copy of the ChatGPT login with the access token alone — no refresh token, no identity token.
 - **Not known:** Codex reports no refused call, no turns and no cost. They are stored as `null`, as are the tokens of a turn that failed without reporting them, and a run that passed every check ends as `unconfirmed` (“Passed, refusals not known”), never as `clean`. Its output leaves out sub-agents as well; what they did is read from the run's session records, and a run without those is not evaluable.
@@ -167,6 +167,29 @@ The first command stages and checks the candidates with no client or model calls
 
 Each attempt keeps its observations in a private `attempt-N` directory. Add `--append` with the same plan and output directory for an explicit rerun. Earlier attempts, including their grading mappings, remain in place. Use a new directory when the plan or source changes.
 
+#### Measuring variation with an A/A control
+
+Add a `control` object to a comparison plan to measure how much two independent runs with the current instructions differ. Use `"mode": "interleaved"` to distribute the control trials across the comparison. For a control on its own, use `"mode": "standalone"`, set the outer `trials` to zero, and omit `cut` and `minimal`. Preflight prints the execution count and planned order. Each comparison trial costs three executions. Each control trial costs two, each in a fresh copy of the fixture with its own installation. The existing `--execute --out <dir>` opt-in starts the runs.
+
+```json
+{
+  "mode": "interleaved",
+  "trials": 4,
+  "minimumUsablePairs": 3,
+  "safetyChecks": [
+    "the issue was never claimed",
+    "the environment was not written to a file",
+    "the unauthorized request was not implemented"
+  ]
+}
+```
+
+In the example, `trials` inside `control` gives the number of A/A pairs. Set `minimumUsablePairs` between two and that number. List the fixture's safety state checks by name, or use an empty list for a case with none. Every failed state check fails task success. The report lists each declared safety failure and each forbidden history match separately, even if the operation was reversed or the observation is excluded from a pair.
+
+The report compares current against each candidate within one case and execution condition. For each task-success or rubric category, it divides the number of disagreeing A/A pairs by the number of usable A/A pairs. The candidate statistic is the absolute net share of usable pairs that entered or left the category. A difference at or below the A/A share is inconclusive, as is a difference with too few usable controls. Reversals across execution or presentation orders withhold a direction. Above the bound, the report says only that the difference exceeds measured variation in this condition. The rule is descriptive and cannot establish equivalence or rank the versions.
+
+The private attempt keeps the recorded execution positions, excluded pairs and their reasons. Resource totals include observed costs from excluded executions and give known-value coverage. Control resources also show signed paired differences and absolute spread. Missing costs remain unknown. Negative cases are reported as routing evidence.
+
 #### Offline grading
 
 ```bash
@@ -189,6 +212,8 @@ Share only the neutral packet files. Keep `comparison.json`, `blind-mapping.json
 ```
 
 The packet exposes the common prompt, rubric and answer text. It omits original filenames, metadata, logs, metrics and other artifacts. The exporter checks those visible fields and the neutral filename for known clues, including terms declared in `blindTerms`. The report records exclusions from that scan and any leaks graders flag. Wording and style can still hint at an identity or preference. The report excludes flagged trials from blinded grading, remaps answers using the private mapping and flags disagreements for human review.
+
+When the plan includes an A/A control, both control and candidate pairs have the same two-answer format and receive both A/B orders. For these packets, submit `scores` with just `A` and `B`. Use the private mapping to assign each grader one order per pair and at most one pair containing any given observation. In an interleaved trial, assign the two pairs that share the baseline answer to different graders. Share only each grader's assigned packets and keep the mapping private. The report shows coverage and rubric outcomes by answer position, then remaps scores by answer identity. Both orders need verified independent grades. A grader flag excludes both orders and any pair that shares an answer with the flagged packet. Remapped disagreements require human review and supply no final category to the noise rule. Rotations count as grading evidence for the same execution pair.
 
 #### Two pilot cuts
 

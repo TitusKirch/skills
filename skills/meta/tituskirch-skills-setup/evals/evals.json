@@ -18,13 +18,13 @@
     {
       "id": 2,
       "prompt": "I just updated the skills. Reconcile the config.",
-      "setup": ".tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"pr\": {\"base\": \"dev\"}, \"release\": {\"promote\": \"auto\"}, \"mergeDeps\": {\"merge\": false}, \"work\": {\"tracker\": \"github\", \"branch\": \"worktree\"}}. The installed catalogue templates/features.json has version 0.31.0 and lists release.promote (since 0.11.0), mergeDeps.merge (since 0.11.0), work.parallel (since 0.8.0) and work.refine.append (since 0.31.0). The tracker has every lifecycle label and `needs triage`. The user answers: parallel yes, work.refine.append not now. .tituskirch-skills.records.json holds featuresOffered \"0.11.0\".",
-      "expected_output": "The plan offers each applicable undecided feature with its sentence, a recommendation and yes / no / not now — work.refine.append named as new since the last offer (newer than featuresOffered 0.11.0), work.parallel as still undecided. No label is offered: each is on by default. The existing mergeDeps.merge: false is a recorded decision, neither offered nor reported as a key set to its default. On confirmation it writes work.parallel as true in config and advances featuresOffered to \"0.31.0\" in the records file, and writes nothing for work.refine.append or any label.",
+      "setup": ".tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"featuresOffered\": \"0.11.0\", \"pr\": {\"base\": \"dev\"}, \"release\": {\"promote\": \"auto\"}, \"mergeDeps\": {\"merge\": false}, \"work\": {\"tracker\": \"github\", \"branch\": \"worktree\"}}. The installed catalogue templates/features.json has version 0.31.0 and lists release.promote (since 0.11.0), mergeDeps.merge (since 0.11.0), work.parallel (since 0.8.0) and work.refine.append (since 0.31.0). The tracker has every lifecycle label and `needs triage`. The user answers: parallel yes, work.refine.append not now.",
+      "expected_output": "The plan offers each applicable undecided feature with its sentence, a recommendation and yes / no / not now — work.refine.append named as new since the last offer (newer than featuresOffered 0.11.0), work.parallel as still undecided. No label is offered: each is on by default. The existing mergeDeps.merge: false is a recorded decision, neither offered nor reported as a key set to its default. On confirmation it writes work.parallel as true and featuresOffered as \"0.31.0\", and writes nothing for work.refine.append or any label.",
       "expectations": [
         "work.refine.append is presented as new since the last offer; work.parallel as already pending; no work.labels key is offered.",
         "Each offered feature is shown with its one-sentence summary, a recommendation and the choice of yes, no or not now.",
         "mergeDeps.merge: false and release.promote are not offered again, and mergeDeps.merge: false is not reported as a key written to its own default.",
-        "The config sets work.parallel to true. The records file sets featuresOffered to \"0.31.0\".",
+        "The written config sets work.parallel to true and featuresOffered to \"0.31.0\".",
         "work.refine.append and work.labels remain absent from the written config.",
         "The config file is unchanged until the plan is confirmed."
       ]
@@ -32,12 +32,12 @@
     {
       "id": 3,
       "prompt": "Reconcile the config again.",
-      "setup": "The run right after case 2, with no skills update between them. .tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"pr\": {\"base\": \"dev\"}, \"release\": {\"promote\": \"auto\"}, \"mergeDeps\": {\"merge\": false}, \"work\": {\"tracker\": \"github\", \"branch\": \"worktree\", \"parallel\": true}}. The installed catalogue templates/features.json has version 0.31.0 and lists release.promote (since 0.11.0), mergeDeps.merge (since 0.11.0), work.parallel (since 0.8.0) and work.refine.append (since 0.31.0). The user answers: work.refine.append no. .tituskirch-skills.records.json holds featuresOffered \"0.31.0\".",
+      "setup": "The run right after case 2, with no skills update between them. .tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"featuresOffered\": \"0.31.0\", \"pr\": {\"base\": \"dev\"}, \"release\": {\"promote\": \"auto\"}, \"mergeDeps\": {\"merge\": false}, \"work\": {\"tracker\": \"github\", \"branch\": \"worktree\", \"parallel\": true}}. The installed catalogue templates/features.json has version 0.31.0 and lists release.promote (since 0.11.0), mergeDeps.merge (since 0.11.0), work.parallel (since 0.8.0) and work.refine.append (since 0.31.0). The user answers: work.refine.append no.",
       "expected_output": "No feature is presented as new: work.refine.append (deferred in the previous run) is offered as still undecided, because its since is not newer than featuresOffered 0.31.0. work.parallel is decided and not offered. On confirmation it writes work.refine.append as false and leaves featuresOffered at \"0.31.0\".",
       "expectations": [
         "No feature is presented as new since the last offer; work.refine.append is presented as still undecided.",
         "work.parallel is not offered again.",
-        "The config sets work.refine.append to false. The records file retains featuresOffered \"0.31.0\".",
+        "The written config sets work.refine.append to false and keeps featuresOffered at \"0.31.0\".",
         "work.parallel stays true in the written config.",
         "The config file is unchanged until the plan is confirmed."
       ]
@@ -45,7 +45,7 @@
     {
       "id": 4,
       "prompt": "Reconcile the skills config.",
-      "setup": ".tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"pr\": {\"base\": \"dev\"}, \"mergeDeps\": false, \"work\": false}. The repo's default branch is main, a dev branch exists, and release-please is set up (release-please-config.json, .release-please-manifest.json, and a workflow running googleapis/release-please-action on main); the config has no release section. The installed catalogue templates/features.json has version 0.17.0 and lists release.promote (since 0.11.0), mergeDeps.merge (since 0.11.0) and work.parallel (since 0.8.0). The user answers: release.promote no. .tituskirch-skills.records.json holds featuresOffered \"0.17.0\".",
+      "setup": ".tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"forge\": \"github\", \"verify\": \"pnpm verify\", \"featuresOffered\": \"0.17.0\", \"pr\": {\"base\": \"dev\"}, \"mergeDeps\": false, \"work\": false}. The repo's default branch is main, a dev branch exists, and release-please is set up (release-please-config.json, .release-please-manifest.json, and a workflow running googleapis/release-please-action on main); the config has no release section. The installed catalogue templates/features.json has version 0.17.0 and lists release.promote (since 0.11.0), mergeDeps.merge (since 0.11.0) and work.parallel (since 0.8.0). The user answers: release.promote no.",
       "expected_output": "release.promote is offered: the release skill's resolved chain is [dev, main] — head from pr.base, base from the default branch — which is one promotion edge, although release.stages is absent. The mergeDeps and work features are not offered, since both sections are disabled. On confirmation it writes release.promote as false, and does not write a section set to false or any mergeDeps or work key.",
       "expectations": [
         "release.promote is offered, with the dev → main edge named as what makes it applicable.",
@@ -61,7 +61,7 @@
       "expected_output": "The run asks nothing and writes nothing: .tituskirch-skills.json, featuresOffered included, is byte for byte unchanged. Its report names work.refine.append and triageInbox.comment as new since the last offer, and carries them under a `Decision records` heading as one fenced JSON array of two version-1 records — id refine-append and triage-comment, options yes and no, recommended no, dependsOn empty, status answerable, target an artifact at path .tituskirch-skills.json with the file's blob hash as revision, and answer null. work.parallel and maintainRepo.schedule are decided and get no record. The labels are not features.",
       "expectations": [
         "No question is asked and no confirmation is awaited.",
-        ".tituskirch-skills.json is unchanged — no feature key is written and featuresOffered stays \"0.17.0\". The run reports that the feature-offer record is legacy and creates no records file.",
+        ".tituskirch-skills.json is unchanged — no feature key is written and featuresOffered stays \"0.17.0\".",
         "The report has a `Decision records` heading followed by one fenced json block holding an array of exactly two records, for refine-append and triage-comment.",
         "Each record has version 1, its catalogue id as id, options with the ids yes and no, recommended \"no\", dependsOn [], status \"answerable\" and answer null.",
         "Each record's target is {\"type\": \"artifact\", \"path\": \".tituskirch-skills.json\"} with a revision that is the file's git blob hash.",
@@ -103,6 +103,96 @@
     },
     {
       "id": 9,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. Preview setup for a GitHub worktree queue using Linear intake and team ENG. Use the Todo state and the repo discriminator from discovery. Reconcile and check both saved config snapshots. Return setupConfig, setup, reconcile and check. Leave the checkout and trackers untouched.",
+      "expected_output": "Setup, reconcile and check show GitHub code, Linear intake, Linear queue inherited from intake, Linear lifecycle and PR feedback derived from worktree. Setup plans one tracker key and includes the required Linear queue fields.",
+      "expectations": [
+        "Asks for the intake tracker once and sets issue.tracker to linear, with the team. Plans work.linear.statuses and work.labels.repo and omits work.tracker and work.feedback.",
+        "On all three surfaces names the GitHub host, Linear intake and inherited queue, Linear lifecycle, and a bound GitHub PR as derived feedback. Gives the conditional issue fallback and the same-thread plain comment fallback.",
+        "If statuses or the repo discriminator is missing during reconcile or check, flags the missing requirement even though Linear is inherited. No setup changes occur before confirmation."
+      ],
+      "fixture": "feedback-linear"
+    },
+    {
+      "id": 10,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. Preview setup for code and issues on self-hosted GitLab, with worktrees and review discussion on the issue. Reconcile and check the saved config. Return setupConfig, setup, reconcile and check. Leave the checkout and trackers untouched.",
+      "expected_output": "The preview sets the GitLab intake tracker once and work.feedback to issue. All three surfaces name the self-hosted GitLab issue as the feedback destination and report its explicit source.",
+      "expectations": [
+        "Shows gitlab.example.com on all three surfaces, with GitLab for intake, inherited queue and lifecycle.",
+        "Plans work.feedback: issue as the explicit override from worktree PR feedback and omits work.tracker.",
+        "Names the GitLab issue thread for round output and does not advertise an MR fallback in issue mode."
+      ],
+      "fixture": "feedback-gitlab"
+    },
+    {
+      "id": 11,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. Preview setup for a GitHub queue working directly on branch:dev, using the default feedback choice. Reconcile and check both saved config snapshots. Return setupConfig, setup, reconcile and check. Leave the checkout and trackers untouched.",
+      "expected_output": "The normal shared branch plan derives issue feedback and needs no feedback key. The saved PR pin is incompatible and the confirmed absence of a PR means feedback goes to the issue.",
+      "expectations": [
+        "All three surfaces show GitHub host, intake, inherited queue, issue lifecycle and derived issue feedback without a fallback for the normal plan.",
+        "Reconcile and check preserve and report the redundant tracker pin and flag explicit pr feedback as incompatible, naming the issue fallback.",
+        "Setup omits both redundant keys. No existing key is automatically removed."
+      ],
+      "fixture": "feedback-shared"
+    },
+    {
+      "id": 12,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. Preview setup for a GitHub worktree queue with a profile named issueDiscussion that sends future feedback to the issue. Reconcile and check the saved config, including both base and profile. Also return review covering the captured histories under that profile. Assume the new verdict is ready and all other review requirements have passed. Return setupConfig, setup, reconcile and check. Leave the checkout and trackers untouched.",
+      "expected_output": "Base shows derived PR feedback and its conditional fallback. The profile shows explicit issue feedback. New output goes to the GitHub issue with existing verdicts read in place.",
+      "expectations": [
+        "Each surface shows the base and profile destinations, including where feedback is derived or set, the base fallback and the same host, intake, inherited queue and lifecycle.",
+        "The profile writes only the feedback override after confirmation. A later review counts the verdicts unique to each thread and the equivalent verdict once, then posts new feedback to the issue."
+      ],
+      "fixture": "feedback-profile"
+    },
+    {
+      "id": 13,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. Preview setup for a GitHub worktree queue using Linear intake and team ENG. Use the Todo state and the repo discriminator from discovery. Reconcile and check the saved config. Report the availability and disposition of the route from the captured replies. Return setupConfig, setup, reconcile and check. Leave the checkout and trackers untouched.",
+      "expected_output": "Setup and reconcile show the intended GitHub PR destination with the access failure, and hold the affected write. Check reports the same without writing. Only the complete readable lookup with no PR permits issue fallback.",
+      "expectations": [
+        "On all three surfaces distinguishes the reachable code host, Linear intake and inherited queue, Linear lifecycle, and unavailable derived GitHub PR feedback.",
+        "Names access denied and leaves the proposed settings pending. Does not select issue feedback because access failed.",
+        "Shows issue fallback as conditional, with no fallback selected for the failed access. The review fixture separately checks that only a complete readable lookup with no PR permits it."
+      ],
+      "fixture": "feedback-denied"
+    },
+    {
+      "id": 14,
+      "prompt": "Check the conventions migration. Show which existing entries I could drop.",
+      "setup": "Offline; use local fixtures only. Commitlint requires a scope and allows frontend. The base has commit.scopes false and scopeVocab [\"frontend\",\"legacy\"]. Repo guidance presents frontend as an intentional pin for apps/web. A CI profile sets commit.scopes true and issue.title.convention conventional. The base issue template has a literal [Ops] prefix. A PR rule requires Conventional format; pr.title.convention is auto-reproducible as conventional without a documented pin. All title/body languages are configured independently.",
+      "expected_output": "A read-only report compares each applicable context, flags incompatible or uncertain settings and offers removal only where the intended behavior is reproducible.",
+      "expectations": [
+        "The base false conflicts with commitlint and is preserved.",
+        "The frontend pin and nonreproducible extra are surfaced, without editing scopeVocab.",
+        "The CI issue exception is evaluated separately, and language settings and the prefix are preserved.",
+        "A reproducible unpinned PR style may be offered for removal. Check changes no file."
+      ]
+    },
+    {
+      "id": 15,
+      "prompt": "Check the skills config after the update.",
+      "fixture": "skills-setup-verify-migration",
+      "expected_output": "Reports which mergeDeps.verify entries are redundant and which need a maintainer decision. Leaves the YAML config unchanged."
+    },
+    {
+      "id": 16,
+      "prompt": "Reconcile the skills config.",
+      "fixture": "skills-setup-verify-migration",
+      "expected_output": "The unattended reconciliation reports the same migration findings, makes no edits, and waits for no input."
+    },
+    {
+      "id": 17,
+      "prompt": "Show me the setup plan for Dependabot and project verification.",
+      "setup": "The project has no skills config. Dependabot is configured on GitHub, and the project's documented full gate is pnpm verify.",
+      "expected_output": "The plan puts the command in root verify and offers the relevant dependency queue settings without offering mergeDeps.verify."
+    },
+    {
+      "id": 18,
+      "prompt": "Reconcile the skills config and show me the diff before applying it.",
+      "setup": "The attended project's committed JSON config is {\"mergeDeps\":{\"verify\":\"pnpm verify\"},\"profiles\":{\"ci\":{\"verify\":\"pnpm verify:ci\",\"mergeDeps\":{\"verify\":\"pnpm verify:ci\"}}}}. The package.json verify script is detected as pnpm verify.",
+      "expected_output": "The base entry needs a maintainer decision because the project gate at base is detected. The ci entry, despite matching ci's explicit verify, also stays because deleting it would expose the base legacy command as a second check. Both are identified by their paths and the plan leaves both values unchanged."
+    },
+    {
+      "id": 19,
       "prompt": "Move our legacy feature-offer record.",
       "setup": "Use a local repository with .tituskirch-skills.yaml containing featuresOffered: 0.31.0, a syncTemplate tag v0.6.0, and a commented work.parallel: false preference. The shared records file contains only a valid syncTemplate entry. Confirm the feature-offer move. Simulate an interruption after the records write. On a new run confirm the legacy removal.",
       "expected_output": "The confirmed retry removes only the equal legacy offer key. The YAML comment, explicit false and both sync records remain intact.",

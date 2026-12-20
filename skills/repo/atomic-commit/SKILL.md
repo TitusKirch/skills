@@ -32,24 +32,17 @@ allowed-tools:
 
 Turn the uncommitted work from a session into a clean series of **atomic Conventional Commits**. It commits them after your confirmation — or, when you ask it not to, just shows exactly what would go where.
 
-**Opted out?** If the repo config sets `commit` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user the atomic-commit skill is turned off in `.tituskirch-skills.json`. An _absent_ `commit` block is **not** disabled (it falls back to detection/defaults). Check `.commit == false` on the resolved config before any action — and before indexing `.commit.*`.
+Follow [Reading the config](REFERENCE.md#reading-the-config) before work. If `commit: false`, report the opt-out and stop. An absent block uses detection and defaults.
 
 ## Workflow
 
-### 1. Detect conventions (read the repo — never assume)
+### 1. Detect conventions
 
-Conventions are **repo-wide, not branch-specific**, and change rarely — so cache them per-repo instead of re-detecting every run. The cache is **shared across TitusKirch skills** (e.g. `pull-request` reads the same convention for its PR title) at `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions`. Before sampling, check for a fresh cache there: **what the commitlint config says is reused on a config-hash match regardless of age; what was read off the history — scopes, types, scope words, language — is reused for three days, whatever the hash says**. Re-detect with the recipes below — and rewrite the cache — when it is missing, the config hash differs, the history sample is older than that, or the user asks to refresh ("neu prüfen", "refresh", "--refresh"). Cache mechanics, the shared namespace, and the one-time migration from the old `atomic-commit-cache`: [REFERENCE.md](REFERENCE.md#convention-cache).
+Use the [convention recipes](REFERENCE.md#detecting-conventions) in the active checkout. Apply enforceable rules and any applicable template first, compatible project guidance and configured exceptions next, then reliable history and names from the changed area. Default to Conventional Commits. Decide scope presence separately from legal names. Reuse an established legal alias or infer a bounded skill, package, app or feature directory, including a new one.
 
-Load the [resolved config](REFERENCE.md#reading-the-config). Each setting follows **config → detected/native → built-in default**. Read `commit.language` or the root `language`, `commit.scopes`, `commit.scopeVocab` and `commit.instructions`. Effective commitlint rules take precedence over config preferences.
+Check the shared [convention cache](REFERENCE.md#convention-cache) before reusing observations. On `--refresh` or an explicit refresh request, bypass the cache, detect conventions fresh and replace the saved observations.
 
-- **Scopes on/off** — `commit.scopes` wins when set (`true`/`false`); on `auto` (the default) sample `git log --pretty='%s' -n 80` and count subjects matching `type(scope):` vs `type:` (majority wins; ties or thin history fall back to a commitlint `scope-enum`, else off). A commitlint `scope-enum`/`scope-empty` rule overrides either way.
-- **Types & scopes in use** — collect the types and scope words already present and prefer them; union the scope words with `commit.scopeVocab` when set, dropping any the commitlint `scope-enum` forbids.
-- **Scope drift (soft signal)** — if a scope is absent from a configured `commit.scopeVocab`, note it once in the plan and point to `tituskirch-skills-setup` for updating the vocabulary. Commitlint's `scope-enum` still decides which scopes are legal.
-- **commitlint** — look for `commitlint.config.*`, `.commitlintrc*`, or a `commitlint` key in `package.json`. If found, treat its rules (`type-enum`, `scope-enum`, `header-max-length`, `subject-case`, `body-max-line-length`) as hard constraints — **the effective ones**, presets and overrides resolved by commitlint itself where it is installed ([recipe](REFERENCE.md#commitlint-config)); never a limit remembered from another tool.
-- **Language** — `.tituskirch-skills.json` `commit.language` (then root `language`) if set, else match the language of existing subjects; default to English.
-- **Instructions** — when `commit.instructions` is set, apply its free-text guidance to subject/body wording; it never overrides commitlint or the release-type rules below.
-
-Exact detection recipes: [REFERENCE.md](REFERENCE.md#detecting-conventions).
+Report evidence and conflicts in the plan. Drop forbidden candidates, omit optional scopes when needed and stop before staging if a required rule is unknown or no message complies. Resolve language independently from `commit.language`, root `language`, existing subjects or English.
 
 ### 2. Survey the changes
 
@@ -64,7 +57,8 @@ Exact detection recipes: [REFERENCE.md](REFERENCE.md#detecting-conventions).
 - **Order by dependency** — deps/config/scaffolding first, then the core change, then tests, then docs/chores. Each commit should ideally leave the tree building.
 - **Hunk-level when needed** — if one file mixes concerns, assign individual hunks to different commits ([REFERENCE.md](REFERENCE.md#hunk-level-staging)).
 - Pick `type(scope): subject` per group from the detected conventions. Subject = imperative, lowercase, no trailing period, within the max length. Add a body only when the _why_ isn't obvious; when you do, **hard-wrap every body line** to the repo's `body-max-line-length` (100 by default under config-conventional, unless disabled) — one long line is the most common `commit-msg` hook rejection.
-- **Changes that _could_ be release-relevant must be `feat`/`fix` — when in doubt, never `refactor`.** Under release-please (`release-please-config.json`, `.release-please-manifest.json`, or a release-please workflow), **only `feat:`/`fix:` cut a release and reach the changelog**; `refactor`/`chore`/`perf`/… ship nothing and stay invisible to users. The error is asymmetric: a change mis-typed `refactor` is silently dropped from the release, far worse than a noisy changelog. Reserve `refactor` for changes you are certain are effect-free and invisible to consumers; when the changed files _are_ the shipped product (a skills/library/template repo), improving them is a `feat`/`fix`, never a `refactor`. Details: [REFERENCE.md](REFERENCE.md#release-gated-repos).
+- **For release-please, use `feat`/`fix` for changes that should ship and when in doubt.** Use `refactor` only for changes known to have no consumer-visible effect. See [Release-gated repos](REFERENCE.md#release-gated-repos).
+- **For a release-impact request or a repo-defined check that applies to the planned commit**, use [Bumpthis commit impact](REFERENCE.md#bumpthis-commit-impact) in a Bumpthis project. Include the advisory in the plan, including plan-only runs.
 - **Reference the issue when in issue context.** If this session is clearly working on a specific issue (it came up, or the `issue` skill created/updated it), add a `Refs #N` footer to the commit(s) that relate to it — for an issue the forge does not hold, its tracker's own reference (`Refs ENG-42`, a local issue's `Refs <its file's path>`), since its number is another issue's on the forge. Reference only, not `Closes` (closing is the PR's job). Don't tag unrelated commits.
 
 ### 4. Present the plan (always, before any commit)

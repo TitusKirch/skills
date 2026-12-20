@@ -25,6 +25,8 @@
 # --revision REV reads the repository layer at that commit, with no output when absent.
 # --format names a snapshot's source format when its path does not carry the extension.
 # --document reads only the source mapping for editing, without resolving settings.
+# --comment-lines reads the line numbers of YAML comments in a document snapshot.
+# --replace-layer LAYER with --format and a snapshot previews one substituted layer.
 #
 # The layers accept one of .json, .yaml and .yml at each stem:
 #   global  $XDG_CONFIG_HOME/tituskirch-skills/config, else
@@ -115,14 +117,16 @@ case ${resolver_dir##*/} in
     ;;
 esac
 
-mode=config key= default= defaulted= repo= format= revision=
+mode=config key= default= defaulted= repo= format= revision= replacement=
+new_line='
+'
 only() {
   [ "$mode" = config ] || usage "--$1 and --$mode are two questions; ask one per call"
   mode=$1
 }
 while :; do
   case ${1:-} in
-  --explain | --with-provenance | --document | --attended)
+  --explain | --with-provenance | --document | --comment-lines | --attended)
     only "${1#--}"
     shift
     ;;
@@ -147,6 +151,10 @@ while :; do
     revision=$2
     shift 2
     ;;
+  --replace-layer)
+    case ${2:-} in global|repo|local) replacement=$2 ;; *) usage "--replace-layer needs global, repo or local" ;; esac
+    shift 2
+    ;;
   --format)
     case ${2:-} in json|yaml|yml) format=$2 ;; *) usage "--format needs json, yaml or yml" ;; esac
     shift 2
@@ -161,6 +169,15 @@ done
 
 [ -z "$format" ] || [ -n "${1:-}" ] || usage "--format goes with an explicit config path"
 
+# Conversion previews supply the selected layer as a snapshot while other layers
+# still use normal discovery. A snapshot never stands in for a tracked local file.
+document_mode() { [ "$mode" = document ] || [ "$mode" = comment-lines ]; }
+snapshot=${1:-}
+if [ -n "$replacement" ]; then
+  [ -z "$revision" ] && ! document_mode && [ -n "$format" ] && [ -f "$snapshot" ] || usage "--replace-layer needs a snapshot and --format"
+  shift
+fi
+
 unreadable() {
   stop 12 "a config file exists and cannot be read; a broken config is not an absent one."
 }
@@ -170,16 +187,40 @@ revision_error() {
   stop 1 "the repository revision could not be read."
 }
 
+# Retained receipts distinguish a missing layer from a scan across a switch.
+conversion_stamp() (
+  root=$(CDPATH= cd -- "${2%/*}" 2>/dev/null && pwd -P) || return 0
+  case $1 in
+    global) storage=${root%/*}/.tituskirch-skills-conversion ;;
+    *)
+      common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+      storage=$common/tituskirch-skills/config-conversion ;;
+  esac
+  [ -d "$storage" ] || return 0
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_DEFAULT_HASH
+  key=$(printf '%s\n' "$root/${2##*/}" | git -C / hash-object --stdin) || return 1
+  space=$storage/$key
+  if [ -f "$space/pending" ]; then printf 'pending\n'; fi
+  for receipt in "$space"/original.*/completed; do
+    if [ -f "$receipt" ]; then printf '%s\n' "$receipt"; fi
+  done
+)
+
 # Discover one source independently for each layer, before reading any values.
 discover() {
   layer=$1 stem=$2
   [ -n "$stem" ] || return 0
+  before=$(conversion_stamp "$layer" "$stem")
   set --
   for ext in json yaml yml; do
     [ ! -f "$stem.$ext" ] || set -- "$@" "$stem.$ext"
   done
   case $# in
-    0) ;;
+    0) after=$(conversion_stamp "$layer" "$stem")
+       if [ "$before" != "$after" ] || [ "${after%%"$new_line"*}" = pending ]; then
+         echo "resolve-config: $layer config at $stem is being switched; inspect its conversion status" >&2
+         unreadable
+       fi ;;
     1) printf '%s\n' "$1" ;;
     *) printf 'resolve-config: conflicting %s config files:\n' "$layer" >&2
        printf '  %s\n' "$@" >&2
@@ -187,7 +228,7 @@ discover() {
   esac
 }
 
-# Use an immutable Git tree for the discovery as well as the read.
+# Discover and read the repo layer in the same Git tree.
 if [ -n "$revision" ]; then
   dir=$repo
   if [ -z "$dir" ]; then dir=$(git rev-parse --show-toplevel 2>/dev/null) || dir=; fi
@@ -196,10 +237,10 @@ if [ -n "$revision" ]; then
   paths=$(git -C "${dir:-.}" ls-tree --full-tree --name-only "$commit" -- \
     "$REPO_STEM.json" "$REPO_STEM.yaml" "$REPO_STEM.yml") ||
     revision_error "cannot list repo config files at $revision"
-  # The only possible words are the three fixed root filenames above.
+  # Only the three fixed filenames can appear.
   set -- $paths
   case $# in
-    0) exit 0 ;;
+    0) [ "$mode" != document ] || exit 0 ;;
     1) config=$revision:$1
        blob=$commit:$1 ;;
     *) printf 'resolve-config: conflicting repo config files at %s:\n' "$revision" >&2
@@ -217,13 +258,16 @@ elif [ -n "${1:-}" ]; then
 else
   dir=$repo
   if [ -z "$dir" ]; then dir=$(git rev-parse --show-toplevel 2>/dev/null) || dir=; fi
-  config=$(discover repo "${dir:+$dir/$REPO_STEM}")
+  if [ "$replacement" = repo ]; then config=$snapshot
+  else config=$(discover repo "${dir:+$dir/$REPO_STEM}"); fi
 fi
 
-# The main worktree's root, so a linked worktree shares its clone's local file. A bare
-# main worktree has no working tree to hold one. Outside git, the file sits beside the config.
+# Linked trees share the main tree's local file. Bare repos have none.
+# Outside Git, it sits beside the config.
 localfile=
-if [ "$mode" != document ] && [ -n "$dir" ]; then
+if [ "$replacement" = local ]; then
+  localfile=$snapshot
+elif ! document_mode && [ -n "$dir" ]; then
   if list=$(git -C "$dir" worktree list --porcelain 2>/dev/null); then
     main=$(printf '%s\n' "$list" | sed -n '1s/^worktree //p')
     if [ -n "$main" ] && [ "$(printf '%s\n' "$list" | sed -n '2p')" != bare ]; then
@@ -234,7 +278,9 @@ if [ "$mode" != document ] && [ -n "$dir" ]; then
   fi
 fi
 
-if [ "$mode" = document ]; then
+if [ "$replacement" = global ]; then
+  global=$snapshot
+elif document_mode; then
   global=
 elif [ -n "${XDG_CONFIG_HOME:-}" ]; then
   global=$(discover global "$XDG_CONFIG_HOME/tituskirch-skills/config")
@@ -272,7 +318,14 @@ fi
 # Parse only the supported YAML styles. Expected syntax errors carry locations and
 # fixed messages; jq's own errors can include the private input and are suppressed.
 read_yaml() {
-  result=$(jq -Rsc '
+  comments=false
+  [ "$mode" != comment-lines ] || comments=true
+  if [ "$comments" = true ]; then diagnostics=1; else diagnostics=3; fi
+  result=$(jq -Rsc --argjson comments "$comments" '
+    def mark($at; $tail):
+      if $comments and ($tail | test("(^|[ \t])#")) then
+        . as $value | $at.line | debug | $value
+      else . end;
     def fail($line; $column; $reason):
       error({line: $line, column: $column, reason: $reason});
     def bad($at; $reason): fail($at.line; $at.indent + 1; $reason);
@@ -331,15 +384,15 @@ read_yaml() {
         (capture("^(?<value>" + quoted + ")(?<rest>.*)$") // null) as $part
         | if $part == null then bad($at; "unterminated or multi-line quoted scalar")
           elif ($part.rest | ended | not) then bad($at; "text after quoted scalar")
-          else $part.value | decode($at) end
-      else uncomment | plain($at) end;
+          else $part.value | decode($at) | mark($at; $part.rest) end
+      else mark($at; .) | uncomment | plain($at) end;
 
     # Consume one scalar at a time; separators inside quotes belong to the value.
     def flow($at):
       def items($values):
         space
         | if startswith("]") then
-            if (.[1:] | ended) then $values else bad($at; "text after flow sequence") end
+            if (.[1:] | ended) then .[1:] as $tail | $values | mark($at; $tail) else bad($at; "text after flow sequence") end
           else
             (capture("^(?<value>" + quoted + "|[^\\[\\]{},\"\u0027][^\\[\\]{},]*)(?<rest>.*)$") // null) as $part
             | if $part == null or ($part.value | test("(^|[ \t])#") and (test("^[\"\u0027]") | not))
@@ -355,7 +408,7 @@ read_yaml() {
 
     def value($at):
       if startswith("[") then flow($at)
-      elif test("^\\{\\}(?:[ \t]+#.*)?[ \t]*$") then {}
+      elif test("^\\{\\}(?:[ \t]+#.*)?[ \t]*$") then . as $tail | {} | mark($at; $tail)
       elif startswith("{") then bad($at; "non-empty or multi-line flow mapping")
       else atom($at)
       end;
@@ -375,7 +428,7 @@ read_yaml() {
           $lines[$idx] as $line
           | ($idx + 1) as $next
           | if $tail == "" or ($tail | startswith("#")) then
-              $lines[$next] as $child
+              mark($line; $tail) | $lines[$next] as $child
               | if $child != null and ($child.indent > $base
                     or ($key != null and $child.indent == $base and ($child.text | sequence)))
                 then block($lines; $next)
@@ -420,10 +473,11 @@ read_yaml() {
             fail($index + 1; 1; "invalid control character")
           elif $text | test("^ *\t") then fail($index + 1; 1; "tab in indentation")
           else ($text | capture("^(?<pad> *)(?<text>.*)$")) + {line: ($index + 1)}
+          | if .text | startswith("#") then mark(.; .text) else . end
           | select(.text | test("^(?:#.*)?$") | not)
           | {line, indent: (.pad | length), text} end)
-      | if .[0] != null and .[0].indent == 0 and (.[0].text | uncomment) == "---" then .[1:] else . end
-      | if .[-1] != null and .[-1].indent == 0 and (.[-1].text | uncomment) == "..." then .[:-1] else . end
+      | if .[0] != null and .[0].indent == 0 and (.[0].text | uncomment) == "---" then mark(.[0]; .[0].text) | .[1:] else . end
+      | if .[-1] != null and .[-1].indent == 0 and (.[-1].text | uncomment) == "..." then mark(.[-1]; .[-1].text) | .[:-1] else . end
       | if length == 0 then fail(1; 1; "empty document") else . end
       | (map(select(.text | test("^(?:---|\\.\\.\\.)(?:[ \t]|$)|^%"))) | first // null) as $marker
       | if $marker != null then bad($marker; "directive or additional document") else . end
@@ -435,7 +489,12 @@ read_yaml() {
     (select(contains("\ufffd")) // null) as $raw
     | try {value: (ltrimstr("\ufeff") | document), raw: $raw}
       catch if type == "object" and has("reason") then {error: .} else {error: null} end
-  ' "$3" 2>/dev/null) || result=
+  ' "$3" 3>/dev/null 2>&"$diagnostics") || result=
+  if [ "$comments" = true ]; then
+    # jq debug records contain line numbers only. The final object is the parse result.
+    comment_lines=$(printf '%s\n' "$result" | jq -sr 'map(arrays | .[1] | numbers) | unique[]' 2>/dev/null) || unreadable
+    result=$(printf '%s\n' "$result" | jq -sc 'last' 2>/dev/null) || unreadable
+  fi
   if [ -n "$result" ] && printf '%s\n' "$result" | jq -e 'has("value")' >/dev/null; then
     # jq substitutes U+FFFD for invalid UTF-8. A literal U+FFFD must round-trip byte for byte.
     if printf '%s\n' "$result" | jq -e '.raw != null' >/dev/null &&
@@ -443,7 +502,9 @@ read_yaml() {
       echo "resolve-config: $1 config $2:1:1: invalid UTF-8" >&2
       unreadable
     fi
-    printf '%s\n' "$result" | jq -c '.value'
+    if [ "$comments" = true ]; then
+      [ -z "$comment_lines" ] || printf '%s\n' "$comment_lines"
+    else printf '%s\n' "$result" | jq -c '.value'; fi
   else
     issue=$(printf '%s\n' "$result" | jq -r '.error | if . == null then empty else "\(.line):\(.column): \(.reason)" end')
     echo "resolve-config: $1 config $2:${issue:-1:1: unreadable YAML document}" >&2
@@ -455,7 +516,7 @@ read_layer() {
   layer=$1 file=$2 input=$3
   [ -n "$file" ] || return 0
   ext=${file##*.}
-  if [ "$layer" = repo ] && [ -n "$format" ]; then ext=$format; fi
+  if [ "${replacement:-repo}" = "$layer" ] && [ -n "$format" ]; then ext=$format; fi
   case $ext in
     yaml|yml) read_yaml "$layer" "$file" "$input"; return ;;
   esac
@@ -466,7 +527,7 @@ read_layer() {
 }
 
 repo_input=$config
-if [ -n "$revision" ]; then
+if [ -n "$revision" ] && [ -n "$config" ]; then
   umask 077
   snapshot=$(mktemp) || revision_error "cannot stage a private snapshot of repo config $config"
   repo_input=$snapshot
@@ -478,6 +539,10 @@ fi
 global_data=$(read_layer global "$global" "$global")
 repo_data=$(read_layer repo "$config" "$repo_input")
 local_data=$(read_layer local "$localfile" "$localfile")
+if [ "$mode" = comment-lines ]; then
+  [ -z "$repo_data" ] || printf '%s\n' "$repo_data"
+  exit
+fi
 if [ "$mode" = document ]; then
   if [ -n "$repo_data" ]; then printf '%s\n' "$repo_data"; else jq -c . "$repo_input"; fi
   exit
@@ -514,12 +579,13 @@ for pair in "global:$global" "local:$localfile"; do
   [ -n "$file" ] || continue
   local_keys='[]'
   [ "$layer" != local ] || local_keys=$LOCAL_KEYS
-  refused=$(layer_jq -c --argjson keys "$PRIVATE_KEYS" --argjson localKeys "$local_keys" '
+  refused=$(layer_jq -c --argjson keys "$PRIVATE_KEYS" --argjson localKeys "$local_keys" --arg layer "$layer" '
     def leaves($path):
+      if $path == ["fullGate"] then $path else
       (if $path[0] == "profiles" then $path[2:] else $path end) as $key
       | if any($localKeys[]; . == $key) then $path
         elif (type == "object" or type == "array") and length > 0
-        then to_entries[] | .key as $k | .value | leaves($path + [$k]) else $path end;
+        then to_entries[] | .key as $k | .value | leaves($path + [$k]) else $path end end;
     # agents.<skill>.<mode>, or one entry of the pair such a mode lists.
     def worker($p): ($p[1:3] | length == 2 and all(type == "string"))
       and (($p | length) == 3 or (($p | length) == 4 and ($p[3] | type) == "number"));
@@ -527,7 +593,8 @@ for pair in "global:$global" "local:$localfile"; do
     . as $c
     | [ leaves([]) | select(length > 0) as $p
       | select(
-          if $p[0] == "$schema" then $p != ["$schema"]
+          if $p == ["fullGate"] then $layer != "global"
+          elif $p[0] == "$schema" then $p != ["$schema"]
           elif $p[0] == "profiles" then
             if ($p[1] | type) != "string" then true
             elif ($p | length) == 2 then ($c | getpath($p)) != {}
@@ -572,6 +639,18 @@ for pair in "global:$global" "repo:$config" "local:$localfile"; do
   layer=${pair%%:*}
   file=${pair#*:}
   [ -n "$file" ] || continue
+  reserved=$(layer_jq -r --arg layer "$layer" '
+    (($layer != "global" and has("fullGate")) or
+      any(.profiles | objects | .[] | objects; has("fullGate")))')
+  [ "$reserved" != true ] || stop 13 "fullGate belongs in the global base config only."
+  if [ "$layer" = global ]; then
+    valid=$(layer_jq -r '
+      def positive: type == "number" and . > 0 and . == floor;
+      if has("fullGate") | not then true
+      else .fullGate | . == false or
+        (type == "object" and keys == ["slots", "wait"] and all(.[]; positive)) end')
+    [ "$valid" = true ] || stop 12 "fullGate requires false or positive integer slots and wait."
+  fi
   renamed=$(layer_jq -r --argjson m "$RENAMED_LABEL_KEYS" '
     [ {at: "work.labels", v: (objects | .work | objects | .labels | objects)},
       (objects | .profiles | objects | to_entries[]

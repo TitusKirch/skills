@@ -88,15 +88,15 @@ One **round** runs the loops that take part, in the order review, implement, ref
 | `quiescent`                              | Quiet.                                                                                                                                                                                                                                                    |
 | nothing, a preview or a refusal to start | The loop does not take part any more; the report carries its reason.                                                                                                                                                                                      |
 
-**Another round needs a reason and progress.** The reason is a row above that says so, or an issue this round moved into another loop's input — an implementation handed to review, a review handed back. Progress is at least one issue that the round moved to another state, or that reached a worker of that loop for the first time in this run. **A round without progress ends the loops**, whatever the states say.
+**Another round needs a reason and progress.** Follow the table or run again when an issue moved into another loop's input. Progress means an issue changed state this round or first reached a worker of that loop in this run. **End the loops after a round without progress.**
 
-**Refinement runs in the first round, and again only while it reports `work remaining` itself.** Neither other loop feeds it.
+Refine in the first round and again only while refinement reports `work remaining`.
 
 Keep worker visits, issue observations and upkeep commits in memory. Report totals never drive rounds.
 
 ### A loop another session holds
 
-A queue that finds its drain lock held returns at once — and so does a sequential implement drain that finds the **tree** lock held. Run the other loops of the round first. Then, while that lock is the only thing left to go on with, wait for it — one blocking call per turn, `$maxWait` from `work.loop.maxWait`:
+A held drain lock, or held tree lock in sequential implementation, returns control at once. Run other loops first. Wait only when that lock is all that remains, one blocking call per turn using `work.loop.maxWait`:
 
 ```sh
 # loop-wait:begin
@@ -266,18 +266,20 @@ printf '%s' "$body" | jq -Rsr --arg head "$head" '
 
 A close that fails leaves that issue open and is reported; only a tracker that is down stops the run.
 
+## Progress updates
+
+Report nested queue and worker changes before another launch or wait. Give one short update with the issue, outcome, impact, next action if any, and the PR, hand-off, verdict, head, brief revision or proposal hash. Report new blockers, failures, verdicts and decision requests even at the same head and label.
+
+Remember progress per tracker-qualified issue for this run. Compare the latest supported hand-off or revision, outcome, material checks, blockers, decisions and next action, regardless of arrival order. Suppress proven repeats across observers and rounds. Surface gaps, conflicts, stalls and their resolutions. Keep pending, unpublished, unconfirmed and conflicting results distinct. Read fresh on restart. Answer status requests from fresh tracker and lock reads without altering progress memory.
+
 ## The report
 
-Use the drains' existing per-issue reports. Implementation reports handoffs, returns and reconciliation. Review reports verdicts and reconciliation, including authorized merges. Refinement reports recorded briefs separately from pending proposals. Unit result v2 is the unit-to-queue handoff. Drain reports may omit revision or CI evidence.
+Lead with **TL;DR** totals by outcome. Keep one entry per tracker-qualified issue with station, outcome, reason and proof pointer. Use obsolete reports as context and mark unsupported outcomes unknown. Queues reconcile indeterminate workers. Use read-only tracker and Git evidence for reports and closing. Keep launch and exit identification and full verification, outcome, tracker, decision, unit result, ownership and recovery records.
 
-Keep one entry per tracker-qualified issue. Show the station, supported outcome and reason, with the PR, head, brief revision or proposal hash where supplied. Resolve repeats by the latest supported tracker and artifact state, regardless of report order. Duplicate observations count once. Obsolete observations provide context only. If evidence conflicts or is missing, mark the affected result unknown. Let the queue reconcile indeterminate workers. The supervisor uses read-only tracker and Git evidence and runs no verification for reporting or closing.
-
-Lead with **TL;DR** counts of unique issues by outcome and the total. Show these groups with their evidence.
-
-- **Finished** — only this run's confirmed acceptances still supported by the current tracker state and matching issue revision. Confirm the full head against the bound PR or latest issue commit, or the authorized merge into the configured base. Keep the close status and any reason the issue stayed open. Report upkeep outcomes and commit publication separately.
+- **Finished** — acceptances from this run still matching tracker state and revision. Confirm the full head against the bound PR, latest issue commit or authorized merge into base. Give close status and any reason for staying open. Report upkeep and its publication separately.
 - **Other confirmed outcomes** — handoffs, returns and other supported transitions. An `awaitingReview` handoff leaves CI unknown unless the queue supplied check evidence for that head.
 - **Awaiting checks** — explicit pending checks for the current revision, with the check and head where available.
 - **Skipped or held** — skips, holds, withholds and deferrals with reasons.
 - **Unresolved** — stale, failed or indeterminate results, with the gap, mismatch or worker terminal where known.
-- **Needs you** — blocked and escalated reasons, decision questions, briefs to approve and pending proposals in full. Include held merges and majors, local upkeep commits and orphaned locks with removal commands. For an unchanged proposal from an earlier run, give its date and the direct `refine-issue` route to print it again. Keep each issue in one outcome count.
+- **Needs you** — blocker and escalation reasons, decisions, briefs to approve and full pending proposals. Include held merges and majors, local upkeep commits and orphaned lock removal commands. For unchanged older proposals give the date and direct `refine-issue` route to print them again. Count each issue in one outcome.
 - **Not run** — one line per omitted part with its reason. Previews and unavailable optional queues contribute zero completions.

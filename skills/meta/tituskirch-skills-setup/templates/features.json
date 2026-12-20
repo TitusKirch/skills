@@ -1,5 +1,5 @@
 {
-  "version": "0.31.0",
+  "version": "0.45.0",
   "features": [
     {
       "id": "maintenance-schedule",
@@ -42,6 +42,13 @@
       "summary": "triage-inbox posts its assessment as one marked comment on each issue it assesses, updated in place, instead of keeping it in the run report only.",
       "recommend": "no",
       "since": "0.31.0"
+    },
+    {
+      "id": "ci-verification",
+      "key": "verifyCi",
+      "summary": "The work loops use local verification tiers and require proof of the equivalent full suite from CI on an eligible pull request head.",
+      "recommend": "no",
+      "since": "0.45.0"
     },
     {
       "id": "parallel-workers",

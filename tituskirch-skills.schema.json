@@ -29,7 +29,7 @@
     "verify": {
       "type": ["string", "null"],
       "minLength": 1,
-      "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+      "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency request's own head, followed by any distinct deprecated mergeDeps.verify command. Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
     },
     "verifyRefs": {
       "$ref": "#/$defs/verifyRefs",
@@ -38,7 +38,32 @@
     },
     "verifyTiers": {
       "$ref": "#/$defs/verifyTiers",
-      "description": "Narrower gates beside the root verify key, which review-issue may run in place of the full gate when every path a pull request changes falls inside one tier. The repo declares them and the review infers none. Read only by review-issue, and only under work.branch worktree, where CI runs the full gate once the pull request leaves draft; under branch:<name> the review always runs the full gate, and implement-issue always runs it before it pushes. A tier can return a change but never accept one: before a done the review runs the full gate too. Absent or null → no tiers, the full gate every time. It lives at the root, beside verify, because it describes the same repo-level fact at a finer grain."
+      "description": "Ordered narrower gates for worktree requests. Review runs the first tier covering the whole diff, then the full local gate before acceptance unless verifyCi applies. With verifyCi, implement also runs the tier for an eligible bound request. Shared branches keep the full local gate. Absent or null means no tiers."
+    },
+    "fullGate": {
+      "description": "Machine-local shared verification budget. Set only in the global base config. Wait is the admission deadline in seconds.",
+      "oneOf": [
+        { "const": false },
+        {
+          "type": "object",
+          "required": ["slots", "wait"],
+          "additionalProperties": false,
+          "properties": {
+            "slots": { "type": "integer", "minimum": 1 },
+            "wait": { "type": "integer", "minimum": 1 }
+          }
+        }
+      ]
+    },
+    "verifyCi": {
+      "$ref": "#/$defs/verifyCi",
+      "default": false,
+      "x-feature": {
+        "id": "ci-verification",
+        "summary": "The work loops use local verification tiers and require proof of the equivalent full suite from CI on an eligible pull request head.",
+        "recommend": "no",
+        "since": "0.45.0"
+      }
     },
     "trustedBots": {
       "$ref": "#/$defs/trustedBots",
@@ -690,6 +715,31 @@
         }
       }
     },
+    "verifyCi": {
+      "description": "Committed opt-in for worktree pull requests on GitHub Actions. Declare the equivalent full-suite workflow and its complete list of job names. Each job must assert the checked-out pull request head and run its share of verify in a step named Verify exact head. False or absent keeps existing local verification.",
+      "oneOf": [
+        { "const": false },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["workflow", "jobs"],
+          "properties": {
+            "workflow": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*\\.ya?ml$",
+              "description": "Filename in .github/workflows."
+            },
+            "jobs": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 },
+              "description": "All displayed job names, including expanded matrix jobs."
+            }
+          }
+        }
+      ]
+    },
     "trustedBots": {
       "type": "array",
       "default": [],
@@ -765,7 +815,7 @@
         "scopes": {
           "enum": [true, false, "auto"],
           "default": "auto",
-          "description": "Force Conventional-Commit scope usage: true = always, false = never, \"auto\" = detect from history/commitlint. Default: \"auto\". A commitlint scope-enum / scope-empty rule still wins (hard constraint)."
+          "description": "Optional scope preference. Use true or false to request or omit a scope within enforced rules, or \"auto\" for inference (the default). Scope presence and allowed names are separate."
         },
         "scopeVocab": {
           "type": "array",
@@ -774,7 +824,7 @@
             "minLength": 1
           },
           "uniqueItems": true,
-          "description": "Preferred scope vocabulary, unioned with scopes detected from the git log; filtered against a commitlint scope-enum when one exists. Use when the intended scopes (e.g. monorepo packages or not-yet-committed areas) aren't all in the history yet."
+          "description": "Extra scope names that project structure or reliable history cannot supply. Active rules still govern allowed names."
         },
         "instructions": {
           "$ref": "#/$defs/instructions",
@@ -877,7 +927,8 @@
         "verify": {
           "type": "string",
           "minLength": 1,
-          "description": "Command run against the PR's own head before merging, in a throwaway worktree whose dependencies the skill installs from that head's own lockfile first. The primary safety gate, not a fallback: a Dependabot PR into an integration branch often triggers no relevant CI at all, and an empty check list is never read as green. Set this only for a genuinely different command (an audit, a narrower suite) — never to prepend an install, which is the skill's job and silently reports green when forgotten. Default: the root verify key, else detected."
+          "deprecated": true,
+          "description": "Deprecated. A distinct command runs after the project check on the same isolated dependency request head. Move any check you want to keep into the root verify command. The skill installs the head's committed lockfile before either check."
         },
         "cap": {
           "type": "integer",
@@ -1628,7 +1679,7 @@
         "verify": {
           "type": ["string", "null"],
           "minLength": 1,
-          "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency PR's own head (overridable via mergeDeps.verify). Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
+          "description": "The command this repo runs to check itself (tests / lint / build) — a repo-level fact, shared by every skill that needs to know the repo still passes. implement-issue runs it before pushing, review-issue against the pushed head it is reviewing (establishing green rather than inheriting the implementer's; under work.branch worktree it may run a narrower tier from verifyTiers instead), update-deps after updating, merge-deps against a dependency request's own head, followed by any distinct deprecated mergeDeps.verify command. Write the check command only: a skill checking a head that is not the working tree installs that head's lockfile itself. null or absent → each skill detects it from the repo, and a command that cannot be detected is reported as unrun, never treated as green. It lives at the root, not inside a skill section, so disabling a skill never withdraws it."
         },
         "verifyRefs": {
           "$ref": "#/$defs/verifyRefs",
@@ -1637,7 +1688,10 @@
         },
         "verifyTiers": {
           "$ref": "#/$defs/verifyTiers",
-          "description": "Narrower gates for the review, overlaid for this execution context — null clears them, so the review runs the full gate every time. Same shape and meaning as the root key; the array replaces the base one wholesale."
+          "description": "Narrower gates for this execution context. Null clears them. The array replaces the base one wholesale."
+        },
+        "verifyCi": {
+          "$ref": "#/$defs/verifyCi"
         },
         "trustedBots": {
           "$ref": "#/$defs/trustedBots",

@@ -3,11 +3,13 @@ core	resolve-config	1	standalone	templates/resolve-config.sh
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 optional	grillWith	grilling	external
+optional	issue	issue	sibling
 optional	refine-issue	refine-issue	sibling
 candidate	address-review
 candidate	atomic-commit
 candidate	build-brand
 candidate	compact-readme
+candidate	create-verification-skill
 candidate	decide
 candidate	design-brand
 candidate	explain-why

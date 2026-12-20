@@ -17,6 +17,7 @@
 //   node scripts/gen-skills.ts           # rewrite whichever have drifted
 //   node scripts/gen-skills.ts --check   # exit 1 if any is stale (CI)
 //   node scripts/gen-skills.ts --paths   # list SKILL.md paths (for scripts)
+//   node scripts/gen-skills.ts --shared-config <new-directory>   # export the pilot
 
 import {
   readFileSync,
@@ -30,6 +31,16 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { syncDependencies } from './skill-dependencies.ts';
+import { exportSharedConfig } from './shared-config-pilot.ts';
+import {
+  SKILL_MD_LIMIT,
+  parseSizes,
+  sizeApprovals,
+  sizeBaseline,
+  sumSizes,
+  type ReadApprovalComment,
+  type Sizes
+} from './skill-size-baseline.ts';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -76,6 +87,7 @@ export interface Paths {
   configBlock: string;
   authorityBlock: string;
   verifyBlock: string;
+  journeyBlock: string;
   worklockBlock: string;
   planBlock: string;
   tldrBlock: string;
@@ -103,6 +115,7 @@ export function paths(root: string): Paths {
     configBlock: join(root, 'scripts', 'config-block.md'),
     authorityBlock: join(root, 'scripts', 'authority-block.md'),
     verifyBlock: join(root, 'scripts', 'verify-block.md'),
+    journeyBlock: join(root, 'scripts', 'journey-block.md'),
     worklockBlock: join(root, 'scripts', 'worklock-block.md'),
     planBlock: join(root, 'scripts', 'plan-block.md'),
     tldrBlock: join(root, 'scripts', 'tldr-block.md'),
@@ -692,6 +705,7 @@ function contracts(p: Paths): Contract[] {
     ...(
       [
         ['worklock', p.worklockBlock],
+        ['journey', p.journeyBlock],
         ['plan', p.planBlock],
         ['tldr', p.tldrBlock],
         ['forge', p.forgeBlock],
@@ -955,18 +969,6 @@ function syncFeatures(
 
 // The spec recommends a SKILL.md under 5,000 tokens, because it is loaded whole on every
 // trigger. Four bytes per token is the estimate.
-const SKILL_MD_LIMIT = 20_000;
-
-// What scripts/skill-sizes.json holds. `aboveLimit` is the ceiling of each SKILL.md that was
-// over the limit when the sizes were first recorded: kept apart from `skills`, so raising a
-// recorded size by hand does not raise that ceiling too.
-interface Sizes {
-  total: number;
-  aboveLimit: Record<string, number>;
-  blocks: Record<string, number>;
-  skills: Record<string, { skillMd: number; markdown: number }>;
-}
-
 const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
 
 // The text a skill is charged for: its own, without the blocks mirrored into it, which are
@@ -1018,18 +1020,20 @@ function measure(
 function syncSizes(
   p: Paths,
   skills: Skill[],
-  check: boolean
+  check: boolean,
+  baseline: ReturnType<typeof sizeBaseline>,
+  recorded: Sizes,
+  readApprovalComment: ReadApprovalComment | undefined
 ): { stale: string[]; problems: string[] } {
-  const recorded = JSON.parse(readText(p.sizes)) as Sizes;
   const actual = measure(p, skills, new Documents());
   const problems: string[] = [];
+  const grants = sizeApprovals(p.root, baseline.revision, readApprovalComment);
   const settle = (what: string, now: number, was: number = now): number => {
     if (now > was)
       problems.push(`${what} is ${now} bytes, recorded ${was} (+${now - was})`);
     return Math.min(now, was);
   };
   const next: Sizes = {
-    total: recorded.total,
     aboveLimit: {},
     blocks: {},
     skills: {}
@@ -1047,9 +1051,17 @@ function syncSizes(
       )
     };
     if (now.skillMd < SKILL_MD_LIMIT) continue;
-    const ceiling = recorded.aboveLimit[path];
+    const trusted = baseline.ledger.aboveLimit[path];
+    const increase = now.skillMd - (trusted ?? SKILL_MD_LIMIT - 1);
+    const approved =
+      increase > 0 && increase === grants.get(`aboveLimit/${path}`);
+    const ceiling = approved ? now.skillMd : trusted;
     if (ceiling !== undefined)
-      next.aboveLimit[path] = Math.min(now.skillMd, ceiling);
+      next.aboveLimit[path] = settle(
+        `aboveLimit/${path}`,
+        Math.min(now.skillMd, ceiling),
+        recorded.aboveLimit[path]
+      );
     if (ceiling === undefined || now.skillMd > ceiling)
       problems.push(
         `skills/${path}/SKILL.md is ${now.skillMd} counted bytes — ${
@@ -1059,15 +1071,10 @@ function syncSizes(
         }`
       );
   }
-  const sum = [
-    ...Object.values(actual.blocks),
-    ...Object.values(actual.skills).map((size) => size.markdown)
-  ].reduce((a, b) => a + b, 0);
-  // While a growth still waits for its raise, the total keeps the room the cuts made for it.
-  if (!problems.length) next.total = Math.min(next.total, sum);
-  if (sum > recorded.total)
+  const sum = sumSizes(actual);
+  if (sum > baseline.total && sum - baseline.total !== grants.get('total'))
     problems.push(
-      `the sizes add up to ${sum} bytes, ${sum - recorded.total} over the total of ${recorded.total}`
+      `the sizes add up to ${sum} bytes, ${sum - baseline.total} over the total of ${baseline.total} at ${baseline.revision}`
     );
   const drift = JSON.stringify(next) !== JSON.stringify(recorded);
   if (drift && !check)
@@ -1128,8 +1135,31 @@ export interface RunResult {
   stderr: string;
 }
 
-export function main(argv: string[], root: string = ROOT): RunResult {
+export function main(
+  argv: string[],
+  root: string = ROOT,
+  env: Readonly<Record<string, string | undefined>> = {},
+  readApprovalComment?: ReadApprovalComment
+): RunResult {
   const mode = argv[0] ?? '--write';
+  if (mode === '--shared-config') {
+    const output = argv[1];
+    if (!output || argv.length !== 2)
+      return {
+        code: 2,
+        stdout: '',
+        stderr: 'usage: --shared-config <new-directory>\n'
+      };
+    const checked = main(['--check'], root, env, readApprovalComment);
+    if (checked.code !== 0) return checked;
+    const p = paths(root);
+    exportSharedConfig(p, discoverSkills(p), output);
+    return {
+      code: 0,
+      stdout: `Shared config pilot exported to ${output}\n`,
+      stderr: ''
+    };
+  }
   if (mode !== '--paths' && mode !== '--check' && mode !== '--write') {
     return { code: 2, stdout: '', stderr: `unknown mode: ${mode}\n` };
   }
@@ -1155,6 +1185,15 @@ export function main(argv: string[], root: string = ROOT): RunResult {
     };
   }
 
+  let baseline: ReturnType<typeof sizeBaseline>;
+  let recorded: Sizes;
+  try {
+    baseline = sizeBaseline(root, env);
+    recorded = parseSizes(readText(p.sizes));
+  } catch (error) {
+    return { code: 1, stdout: '', stderr: `${(error as Error).message}\n` };
+  }
+
   const stale: string[] = [];
   if (syncReadme(p, groups, check)) stale.push('README.md table');
   if (syncPlugin(p, skills, check)) stale.push('plugin.json skills array');
@@ -1166,7 +1205,14 @@ export function main(argv: string[], root: string = ROOT): RunResult {
   );
   stale.push(...syncFeatures(p, check, documents));
 
-  const sizes = syncSizes(p, skills, check);
+  const sizes = syncSizes(
+    p,
+    skills,
+    check,
+    baseline,
+    recorded,
+    readApprovalComment
+  );
   stale.push(...sizes.stale);
   const overSize = sizes.problems.length
     ? `skill sizes over budget:\n${sizes.problems.map((x) => `  - ${x}`).join('\n')}\ncut as much in the same change — skills/README.md, "Size", says how\n`
@@ -1192,7 +1238,7 @@ export function main(argv: string[], root: string = ROOT): RunResult {
 
 // The process boundary, and the whole of it. Importing this file runs no I/O.
 if (import.meta.main) {
-  const result = main(process.argv.slice(2));
+  const result = main(process.argv.slice(2), ROOT, process.env);
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   process.exit(result.code);

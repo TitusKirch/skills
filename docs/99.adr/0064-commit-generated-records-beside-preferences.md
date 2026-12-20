@@ -5,7 +5,7 @@ status: 'accepted'
 date: '2026-12-20'
 ---
 
-# ADR-0063 — Commit generated records beside preferences
+# ADR-0064 — Commit generated records beside preferences
 
 ## Context
 
