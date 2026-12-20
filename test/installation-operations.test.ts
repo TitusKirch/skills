@@ -73,12 +73,18 @@ test('doctor reads a copied skill with no core, then reports exactly the bound i
     join(root, '.tituskirch-skills.json'),
     '{"token":"fixture-private-value"}\n'
   );
+  core(scope, 'core-two', '1');
   const broken = status(1, 'doctor', '--scope', scope);
   assert.match(broken, /app.*not runnable/);
   assert.match(broken, /resolve-config interface 1.*provider is missing/);
+  assert.match(
+    broken,
+    /resolve-config interface 1.*core-one.*provider is missing/
+  );
+  assert.ok(broken.includes(scope));
   assert.match(broken, /extra.*optional.*fallback/);
   assert.doesNotMatch(broken, /fixture-private-value/);
-  assert.deepEqual(readdirSync(scope), ['app']);
+  assert.deepEqual(readdirSync(scope).sort(), ['app', 'core-two']);
   assert.deepEqual(readdirSync(app).sort(), ['SKILL.md', 'dependencies.tsv']);
 
   core(scope, 'core-one', '1 2');
@@ -122,6 +128,159 @@ test('a selective plan installs its required closure and core on explicit apply'
   assert.match(status(0, 'doctor', '--scope', scope), /app.*runnable/);
   assert.match(status(0, ...args, '--apply'), /No changes/);
   assert.equal(readlinkSync(join(scope, 'app')), location);
+});
+
+test('a selective install rejects a folder declaring a different skill before writing', (t) => {
+  const root = fixture(t);
+  const scope = join(root, 'skills');
+  const source = join(root, 'release');
+  cpSync(skill(source, 'beta'), join(source, 'alpha'), { recursive: true });
+  const args = [
+    'install',
+    '--scope',
+    scope,
+    '--source',
+    source,
+    '--skill',
+    'alpha',
+    '--apply'
+  ];
+  for (const otherExists of [true, false]) {
+    if (!otherExists) rmSync(join(source, 'beta'), { recursive: true });
+    const report = status(1, ...args);
+    assert.match(report, /alpha.*beta/);
+    assert.equal(existsSync(scope), false);
+    assert.deepEqual(readdirSync(root), ['release']);
+  }
+});
+
+test('doctor keeps external optional integrations informational', (t) => {
+  const scope = join(fixture(t), 'skills');
+  const source = join(ROOT, 'skills/work/implement-issue');
+  cpSync(source, join(scope, 'implement-issue'), { recursive: true });
+  write(
+    join(scope, 'diagnosing-bugs/SKILL.md'),
+    '---\nname: diagnosing-bugs\n---\n'
+  );
+  const report = status(0, 'doctor', '--scope', scope);
+  assert.match(report, /implement-issue.*runnable/);
+  assert.match(report, /diagnosing-bugs.*optional default, available/);
+  assert.doesNotMatch(report, /diagnosing-bugs: not runnable/);
+});
+
+test('doctor diagnoses an empty managed entry on repeated inspection and confirms repair', (t) => {
+  const root = fixture(t);
+  const scope = join(root, 'skills');
+  const source = join(root, 'release');
+  skill(source, 'alpha');
+  skill(source, 'beta');
+  const install = [
+    'install',
+    '--scope',
+    scope,
+    '--source',
+    source,
+    '--all',
+    '--apply'
+  ];
+  status(0, ...install);
+  const link = join(scope, 'beta');
+  const installed = readlinkSync(link);
+  rmSync(join(installed, 'SKILL.md'));
+  rmSync(join(installed, 'dependencies.tsv'));
+  for (const selection of [[], ['--skill', 'beta']]) {
+    const doctor = ['doctor', '--scope', scope, ...selection];
+    const report = status(1, ...doctor);
+    assert.match(report, /beta:.*(?:damaged|incomplete)/);
+    assert.match(report, /restore|reinstall/);
+    assert.equal(status(1, ...doctor), report);
+    assert.equal(readlinkSync(link), installed);
+  }
+  cpSync(join(source, 'beta'), installed, { recursive: true });
+  const report = status(0, 'doctor', '--scope', scope);
+  assert.match(report, /beta: runnable/);
+  assert.equal(status(0, 'doctor', '--scope', scope), report);
+});
+
+function duringCheck(
+  root: string,
+  match: string,
+  action: string,
+  ...args: string[]
+) {
+  const bin = join(root, 'bin');
+  const shim = join(bin, 'sh');
+  mkdirSync(bin);
+  writeFileSync(
+    shim,
+    `#!/bin/sh
+/bin/sh "$@"
+result=$?
+case "$2" in
+  ${match}) ${action} ;;
+esac
+exit "$result"
+`,
+    { mode: 0o755 }
+  );
+  const result = spawnSync('python3', [tool, ...args], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH ?? ''}`,
+      TKS_FIXTURE: root
+    }
+  });
+  assert.ifError(result.error);
+  return { status: result.status, report: result.stdout + result.stderr };
+}
+
+test('apply stops when a staged skill or core disappears before activation', (t) => {
+  for (const pending of ['app', 'core-one']) {
+    const root = fixture(t);
+    const scope = join(root, 'skills');
+    const source = join(root, 'release');
+    skill(source, 'app');
+    core(source, 'core-one', '1');
+    const result = duringCheck(
+      root,
+      '*/.tituskirch-skills-*/app',
+      `rm -rf -- "${'$'}{2%/*}/${pending}"`,
+      'install',
+      '--scope',
+      scope,
+      '--source',
+      source,
+      '--all',
+      '--apply'
+    );
+    assert.equal(result.status, 1, result.report);
+    assert.match(result.report, /Apply stopped.*staged/);
+    assert.match(result.report, new RegExp(`Pending: .*\\b${pending}\\b`));
+    assert.deepEqual(readdirSync(scope), pending === 'app' ? [] : ['app']);
+  }
+});
+
+test('doctor withholds stale bindings and keeps reliable findings after a capability changes', (t) => {
+  const root = fixture(t);
+  const scope = join(root, 'skills');
+  skill(scope, 'app', 'core\tresolve-config\t1\tshared\tcore-one\n');
+  core(scope, 'core-one', '1');
+  skill(scope, 'independent');
+  const report = duringCheck(
+    root,
+    '*/skills/app',
+    `printf '%s\\n' '# skill-capability: resolve-config 2' > "$TKS_FIXTURE/skills/core-one/resolver.sh"`,
+    'doctor',
+    '--scope',
+    scope
+  );
+  assert.equal(report.status, 2, report.report);
+  assert.match(report.report, /inspection incomplete.*changed/);
+  assert.match(report.report, /independent: runnable/);
+  assert.doesNotMatch(report.report, /app: runnable/);
+  assert.doesNotMatch(report.report, /core-one: resolve-config offers 1\b/);
+  assert.match(status(1, 'doctor', '--scope', scope), /app: not runnable/);
 });
 
 test('preflight leaves both a foreign entry and a locally modified owned entry intact', (t) => {

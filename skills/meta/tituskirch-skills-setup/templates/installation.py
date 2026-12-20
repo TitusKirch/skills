@@ -77,28 +77,28 @@ def versions(path, capability):
     return "unknown"
 
 
-def show_bindings(plan):
+def binding_report(plan):
     for row in plan.splitlines():
         kind, capability, path, _, chain, version = row.split("\t")
         if kind in ("shared", "standalone"):
-            print(f"  {chain}: requires {version}, offers {versions(Path(path), capability)} "
-                  f"at {path} ({kind})")
+            yield (f"  {chain}: requires {version}, offers {versions(Path(path), capability)} "
+                   f"at {path} ({kind})")
 
 
 def inspect_skill(path, scopes):
     healthy, result = check(path, scopes)
     origin = path / "SKILL.md" if (path / "SKILL.md").is_symlink() else path
-    print(f"{path.name}: {'runnable' if healthy else 'not runnable'} ({path})"
-          + (f" -> {origin.resolve()}" if origin.is_symlink() else ""))
-    if healthy:
-        show_bindings(result)
-    else:
-        print(f"  {result}")
+    report = [f"{path.name}: {'runnable' if healthy else 'not runnable'} ({path})"
+              + (f" -> {origin.resolve()}" if origin.is_symlink() else "")]
+    report.extend(binding_report(result) if healthy else [f"  {result}"])
+    evidence = [result]
     for row in rows(path / "dependencies.tsv"):
         if len(row) == 4 and row[0] == "optional" and NAME.fullmatch(row[2]):
-            available = healthy and check(path, scopes, ("--optional", row[1]))[0]
-            print(f"  {row[2]}: optional default, {'available' if available else 'use the documented fallback if enabled'}")
-    return healthy
+            available, optional = check(path, scopes, ("--optional", row[1])) if healthy else (False, "")
+            evidence.append(optional)
+            report.append(f"  {row[2]}: optional default, "
+                          + ("available" if available else "use the documented fallback if enabled"))
+    return healthy, report, evidence
 
 
 def doctor(args):
@@ -112,39 +112,51 @@ def doctor(args):
         except (InspectionError, OSError) as error:
             print(f"{scope}: inspection incomplete ({error})")
             incomplete = True
-    installed = [path for view in visible.values() for path in view if is_skill(path)]
-    if args.skill:
-        installed = [path for path in installed if path.name == args.skill]
-    healthy = bool(installed)
-    if not installed:
-        print(f"{args.skill or 'Skills'} missing. Install the selected distribution into the intended scope.")
-    for scope, view in visible.items():
-        for path in view:
-            if (path / "capabilities.tsv").is_file() and not is_skill(path):
-                try:
-                    show_provider(path)
-                except (InspectionError, OSError, UnicodeError) as error:
-                    print(f"{path.name}: core inventory unavailable ({error})")
-                    incomplete = True
-    for path in installed:
+    paths = [path for view in visible.values() for path in view]
+    providers = [path for path in paths if present(path / "capabilities.tsv") and not is_skill(path)]
+    installed = [path for path in paths if (not args.skill or path.name == args.skill)
+                 and (present(path / "dependencies.tsv") or present(path / "templates/check-dependencies.sh"))]
+    healthy = True
+    inspected = {}
+
+    def probe(path):
+        if path in providers:
+            return True, provider_report(path), []
+        return inspect_skill(path, scopes)
+
+    for path in [*providers, *installed]:
         try:
-            healthy = inspect_skill(path, scopes) and healthy
-        except (InspectionError, OSError, UnicodeError) as error:
+            inspected[path] = probe(path)
+        except (InspectionError, OSError, ValueError) as error:
             print(f"{path.name}: inspection incomplete ({error})")
             incomplete = True
+    # Compare complete checker plans, including checksums of the files they bind.
+    for path, observation in inspected.items():
+        try:
+            if probe(path) != observation:
+                raise InspectionError("dependency evidence changed")
+            runnable, report, _ = observation
+            print(*report, sep="\n")
+            healthy = healthy and runnable
+        except (InspectionError, OSError, ValueError) as error:
+            print(f"{path.name}: inspection incomplete ({error}). Run doctor again.")
+            incomplete = True
+    problems = []
     for scope, view in visible.items():
         try:
-            for problem in generation_issues(scope, args.skill):
-                print(problem)
-                healthy = False
+            problems.extend(generation_issues(scope, args.skill))
             if registry_view([scope]) != view:
                 raise InspectionError("the registry changed while it was inspected")
         except (InspectionError, OSError, ValueError) as error:
             print(f"{scope}: inspection incomplete ({error}). Run doctor again.")
             incomplete = True
-    if not healthy:
+    if problems:
+        print(*problems, sep="\n")
+    elif not installed:
+        print(f"{args.skill or 'Skills'} missing. Install the selected distribution into the intended scope.")
+    if not healthy or problems:
         print("Repair the named scope with a compatible distribution, or restore a complete standalone installation.")
-    return 2 if incomplete else int(not healthy)
+    return 2 if incomplete else int(not healthy or bool(problems) or not installed)
 
 
 def release_entries(roots):
@@ -161,13 +173,12 @@ def release_entries(roots):
     return found
 
 
-def show_provider(path):
+def provider_report(path):
     healthy, result = check(path, (), ("--provider-index",))
     if not healthy:
         raise InspectionError(result)
-    for row in result.splitlines():
-        capability, offered, entry = row.split("\t")
-        print(f"  {path.name}: {capability} offers {offered} at {entry}")
+    return [f"  {path.name}: {capability} offers {offered} at {entry}"
+            for capability, offered, entry in (row.split("\t") for row in result.splitlines())]
 
 
 def snapshot(path, omit_evals=False):
@@ -218,6 +229,12 @@ def receipt(generation, scope):
     return None
 
 
+def link_destination(path):
+    if path.is_symlink():
+        return Path(os.path.abspath(path.parent / os.readlink(path)))
+    return None
+
+
 def entry_state(target, scope):
     if not present(target):
         return None, None
@@ -242,13 +259,8 @@ def generation_issues(scope, selected):
         if not data:
             continue
         names = [name for name in data["entries"] if NAME.fullmatch(name)]
-        if (generation / ".complete").is_file():
-            active = True
-        else:
-            active = any((scope / name).is_symlink()
-                         and os.readlink(scope / name) == str(generation / name)
-                         for name in names)
-        if not active:
+        complete = (generation / ".complete").is_file()
+        if not complete and not any(link_destination(scope / name) == generation / name for name in names):
             continue
         for name in names:
             if selected and name != selected:
@@ -256,7 +268,14 @@ def generation_issues(scope, selected):
             target = scope / name
             if not present(target):
                 yield f"{name}: missing from {scope}; rerun the installation for {generation} or the original release."
-            elif not (generation / ".complete").is_file():
+            elif complete:
+                if link_destination(target) == generation / name:
+                    try:
+                        entry_state(target, scope)
+                    except InspectionError:
+                        yield (f"{name}: damaged managed entry in {scope}; restore it from the original release "
+                               "or move the confirmed owned link aside and reinstall.")
+            else:
                 # An active incomplete release can be repaired from the original release.
                 # Its completed successors count as a deliberate replacement.
                 try:
@@ -279,8 +298,12 @@ def closure(selected, source, roots):
         healthy, result = check(source[name], roots, ("--scope-only",))
         if not healthy:
             raise InspectionError(result)
+        actual = result.split("\t", 2)[1]
+        if actual != name:
+            raise InspectionError(f"{name}: release folder declares {actual}")
         print(f"Workflow {name}")
-        show_bindings(result)
+        for line in binding_report(result):
+            print(line)
         for row in result.splitlines():
             kind, key, file, *_ = row.split("\t")
             path = Path(file)
@@ -369,7 +392,8 @@ def affected_workflows(scopes, changes):
             if names.intersection(changes):
                 affected[path] = names
                 print(f"Current workflow {path.name} ({path})")
-                show_bindings(result)
+                for line in binding_report(result):
+                    print(line)
     return affected
 
 
@@ -421,7 +445,7 @@ def apply(scope, changes, scopes, workflows, protected, registry):
         (generation / RECEIPT).write_text(json.dumps({
             "version": 1, "scope": str(scope), "entries": expected
         }))
-        for name, (_, before, _) in changes.items():
+        for name, (_, before, manifest) in changes.items():
             target = scope / name
             staged = generation / name
             temporary = generation / ".activate"
@@ -433,6 +457,8 @@ def apply(scope, changes, scopes, workflows, protected, registry):
                     or registry_view(scopes) != registry
                     or entry_state(target, scope)[0] != before):
                 raise InspectionError(f"{target}: preconditions changed")
+            if not staged.is_dir() or snapshot(staged) != manifest:
+                raise InspectionError(f"{name}: staged entry changed before activation")
             if before is None:
                 target.symlink_to(staged)
             else:
@@ -462,7 +488,7 @@ def install(args):
         if args.all:
             for name, path in sorted(source.items()):
                 if not is_skill(path):
-                    show_provider(path)
+                    print(*provider_report(path), sep="\n")
                     desired.setdefault(name, path)
         registry = registry_view(scopes)
         changes = preflight(scope, desired)

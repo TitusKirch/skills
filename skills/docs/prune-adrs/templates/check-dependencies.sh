@@ -23,7 +23,7 @@ while [ "$#" -gt 0 ]; do
       scopes="$scopes
 $2"
       shift 2 ;;
-    # The installer can check a proposed registry against this same resolver without copying it.
+    # Check a proposed registry without copying it.
     --scope-only) scopes=; shift ;;
     --substitute)
       [ "$#" -ge 3 ] || usage
@@ -122,6 +122,7 @@ capability() (
   wanted="requires $capability interface $version"
   if [ "$binding" != standalone ]; then
     if [ "$binding" = shared ]; then
+      wanted="$wanted from $entry"
       directory=$(provider "$entry" "$chain ($wanted)") || exit "$?"
     fi
     index=$(provider_file "$directory" capabilities.tsv capabilities.tsv) ||
