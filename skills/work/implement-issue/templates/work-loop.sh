@@ -1795,7 +1795,8 @@ worker-result)
     def time: type == "number" and . >= 0 and floor == .;
     def deadline: . == null or (time and . <= 9007199254740991);
     if length == 1 and (.[0] | . == null or (type == "object" and
-      (.hash | type == "string") and (.since | time)
+      (if .hash == null then .since == null and .checkAt != null
+       else (.hash | type == "string") and (.since | time) end)
       and (.checkAt | deadline) and (.silentAt | deadline)))
     then .[0] else error("invalid previous observation") end
   ') || exit 2
@@ -1809,9 +1810,11 @@ worker-result)
     left=$((deadline - started - 1))
     until_check=$((check_at - started))
     if [ "$until_check" -lt "$left" ]; then left=$until_check; fi
-    silent_at=$(printf '%s\n' "$previous" | jq -r '.silentAt // empty') || exit 1
-    if [ -n "$silent_at" ] && [ "$((silent_at - started))" -lt "$left" ]; then
-      left=$((silent_at - started))
+    if [ "$mode" = --solo ]; then
+      silent_at=$(printf '%s\n' "$previous" | jq -r '.silentAt // empty') || exit 1
+      if [ -n "$silent_at" ] && [ "$((silent_at - started))" -lt "$left" ]; then
+        left=$((silent_at - started))
+      fi
     fi
     if [ "$left" -lt "$timeout" ]; then timeout=$((left > 0 ? left : 0)); fi
   fi
@@ -1827,7 +1830,12 @@ worker-result)
     reason=$(printf '%s\n' "$waited" | jq -r .reason) || exit 1
     status=$(printf '%s\n' "$waited" | jq -r .status) || exit 1
     case $reason:$status in
-      message:*) observation=$previous report_worker working; exit ;;
+      message:*)
+        observation=$previous
+        if [ "$mode" = --drain ]; then
+          observation=$(printf '%s\n' "$previous" | jq -c 'del(.checkAt) | if . == {} then null else . end') || exit 1
+        fi
+        report_worker working; exit ;;
       exit:* | status:done) break ;;
       *:blocked) report_worker indeterminate waiting-for-input; exit ;;
       *:error) report_worker indeterminate worker-error; exit ;;
@@ -1835,6 +1843,14 @@ worker-result)
       timeout:* | not_started:* | status:working) ;;
       *) echo "unsupported hc wait response: $reason/$status" >&2; exit 1 ;;
     esac
+    if [ "$mode" = --drain ]; then
+      # Refresh the drain without moving the batch's progress check or rotating its workers.
+      if [ "$reason" = timeout ] && [ "$timeout" -lt "$until_check" ]; then
+        observation=$(printf '%s\n' "$previous" | jq -c --argjson at "$check_at" '. + {checkAt: $at}') || exit 1
+        report_worker working; exit
+      fi
+      check_at=
+    fi
     observe_working_worker || exit "$?"
     if [ -n "$silent_at" ] && [ "$now" -ge "$silent_at" ]; then
       report_worker indeterminate silent; exit

@@ -187,6 +187,7 @@ describe('hc queue worker results', () => {
       previous?: unknown;
       progressAt?: number;
       lockSince?: number;
+      workerLockSince?: number;
       address?: string;
       event?: object;
       transcript?: string;
@@ -197,6 +198,7 @@ describe('hc queue worker results', () => {
       previous,
       progressAt = 9999,
       lockSince = now,
+      workerLockSince,
       address = 't7',
       event = wait,
       transcript = `• Finished.\n${block(result)}`,
@@ -256,6 +258,20 @@ esac
           { cwd: dir, env, encoding: 'utf8' }
         );
         assert.equal(lock.status, 0, lock.stderr);
+        if (workerLockSince !== undefined) {
+          writeFileSync(join(dir, 'clock'), String(workerLockSince));
+          const workerLock = spawnSync(
+            'sh',
+            [
+              join(ROOT, 'scripts/worklock.sh'),
+              'acquire',
+              'review:42',
+              'test-worker'
+            ],
+            { cwd: dir, env, encoding: 'utf8' }
+          );
+          assert.equal(workerLock.status, 0, workerLock.stderr);
+        }
         writeFileSync(join(dir, 'clock'), String(now));
       }
     );
@@ -342,6 +358,38 @@ esac
     assert.deepEqual(run('drain'), expected);
   });
 
+  it('notices a completion within one interval of the baseline after an early refresh', () => {
+    function notice(mode: 'legacy' | 'drain', peers: number) {
+      const eventAt = 62;
+      const first = timedPoll(mode, 50, eventAt, { lockSince: 0 });
+      let now = first.waits.at(-1)!;
+      if (first.verdict.state === 'result') return now;
+      assert.equal(now, 59, 'the drain must return before its lock is stale');
+
+      if (first.verdict.observation?.checkAt === undefined) {
+        for (let peer = 0; peer < peers; peer++) {
+          const other = timedPoll(mode, now, 9999, { address: `t${8 + peer}` });
+          now = other.waits.at(-1)!;
+        }
+      }
+      const next = timedPoll(mode, now, eventAt, {
+        previous: first.verdict.observation
+      });
+      assert.equal(next.verdict.state, 'result');
+      return next.waits.at(-1)!;
+    }
+
+    for (const peers of [1, 2]) {
+      const baseline = notice('legacy', peers);
+      const observed = notice('drain', peers);
+      assert.equal(baseline, 62);
+      assert.ok(
+        observed - baseline <= 15,
+        `completed at ${baseline}s, noticed at ${observed}s`
+      );
+    }
+  });
+
   it('gives the drain time to refresh its lock before it goes stale', () => {
     assert.deepEqual(timedPoll('solo', 40, 100, { lockSince: 0 }).waits, [55]);
     for (const mode of ['solo', 'drain'] as const) {
@@ -369,8 +417,11 @@ esac
     }
   });
 
-  it('rechecks progress at the silence deadline after a message', () => {
-    for (const mode of ['solo', 'drain'] as const) {
+  it('rechecks progress after a message within the baseline silence cadence', () => {
+    for (const [mode, checkAt] of [
+      ['solo', 75],
+      ['drain', 89]
+    ] as const) {
       const first = timedPoll(mode, 0, 9999);
       const message = timedPoll(mode, 60, 74, {
         previous: first.verdict.observation,
@@ -381,14 +432,103 @@ esac
 
       const previous = message.verdict.observation;
       const stalled = timedPoll(mode, 74, 9999, { previous });
-      assert.deepEqual(stalled.waits, [75]);
+      assert.deepEqual(stalled.waits, [checkAt]);
       assert.equal(stalled.verdict.reason, 'silent');
 
       const resumed = timedPoll(mode, 74, 9999, { previous, progressAt: 75 });
-      assert.deepEqual(resumed.waits, [75]);
+      assert.deepEqual(resumed.waits, [checkAt]);
       assert.equal(resumed.verdict.state, 'working');
-      assert.equal(resumed.verdict.observation.since, 75);
+      assert.equal(resumed.verdict.observation.since, checkAt);
     }
+  });
+
+  it('detects silence after a message that arrives while the last worker-lock observation is live', () => {
+    const workerLockSince = 5;
+    const first = timedPoll('legacy', 0, 9999, { workerLockSince });
+    const lastLive = timedPoll('legacy', 45, 9999, {
+      workerLockSince,
+      previous: first.verdict.observation
+    });
+    assert.deepEqual(lastLive.waits, [60]);
+    assert.equal(lastLive.verdict.observation.since, 15);
+    for (const mode of ['legacy', 'solo', 'drain'] as const) {
+      const message = timedPoll(mode, 60, 74, {
+        workerLockSince,
+        previous: lastLive.verdict.observation,
+        event: { ...wait, reason: 'message', status: 'working', ended: false }
+      });
+      assert.deepEqual(message.waits, [74]);
+      assert.equal(message.verdict.wait.reason, 'message');
+      const stalled = timedPoll(mode, 74, 9999, {
+        workerLockSince,
+        previous: message.verdict.observation
+      });
+      assert.equal(stalled.verdict.reason, 'silent');
+      assert.deepEqual(stalled.waits, [89]);
+    }
+  });
+
+  it('keeps a stall and peer completion observable across a refresh and message', () => {
+    function notice(mode: 'legacy' | 'drain') {
+      const workerLockSince = 5;
+      const first = timedPoll('legacy', 0, 9999, { workerLockSince });
+      let stalled = timedPoll(mode, 50, 9999, {
+        lockSince: 0,
+        workerLockSince,
+        previous: first.verdict.observation
+      });
+      if (stalled.verdict.observation.checkAt !== undefined) {
+        assert.deepEqual(stalled.waits, [59]);
+        stalled = timedPoll(mode, 59, 9999, {
+          workerLockSince,
+          previous: stalled.verdict.observation
+        });
+      }
+      const message = timedPoll(mode, stalled.waits.at(-1)!, 74, {
+        address: 't8',
+        event: { ...wait, reason: 'message', status: 'working', ended: false }
+      });
+      assert.equal(message.verdict.wait.reason, 'message');
+      const silent = timedPoll(mode, message.waits.at(-1)!, 9999, {
+        workerLockSince,
+        previous: stalled.verdict.observation
+      });
+      assert.equal(silent.verdict.reason, 'silent');
+      const peer = timedPoll(mode, silent.waits.at(-1)!, 92, { address: 't8' });
+      assert.equal(peer.verdict.state, 'result');
+      return [message.waits.at(-1), silent.waits.at(-1), peer.waits.at(-1)];
+    }
+
+    assert.deepEqual(notice('legacy'), [74, 89, 92]);
+    assert.deepEqual(notice('drain'), [74, 89, 92]);
+  });
+
+  it('keeps peers on the baseline cadence when an early silence check could rotate the batch', () => {
+    function notice(mode: 'legacy' | 'drain') {
+      const first = timedPoll(mode, 0, 9999);
+      const stalled = timedPoll(mode, 74, 9999, {
+        previous: first.verdict.observation
+      });
+      assert.equal(stalled.verdict.reason, 'silent');
+      let now = stalled.waits.at(-1)!;
+      for (let calls = 0; calls < 2; calls++) {
+        const target = timedPoll(mode, now, 92, { address: 't8' });
+        now = target.waits.at(-1)!;
+        if (target.verdict.state === 'result') return now;
+        for (const peer of ['t9', 'ta']) {
+          now = timedPoll(mode, now, 9999, { address: peer }).waits.at(-1)!;
+        }
+      }
+      assert.fail('the finishing peer was never detected');
+    }
+
+    const baseline = notice('legacy');
+    const observed = notice('drain');
+    assert.equal(baseline, 92);
+    assert.ok(
+      observed - baseline <= 15,
+      `completed at ${baseline}s, noticed at ${observed}s`
+    );
   });
 
   it('returns immediately from a second wait on actionable events', () => {

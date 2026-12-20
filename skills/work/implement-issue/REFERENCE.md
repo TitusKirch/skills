@@ -727,9 +727,9 @@ Use the launch table for units and refine coordinators. Wait in the drain's chec
 sh "$skill/templates/work-loop.sh" worker-result --drain "$run" "$address" "$station" "$issue" "$ref"
 ```
 
-With one pending worker and a foreground tool call that can cover two 15-second waits, use `--solo` in place of `--drain`. In Codex code mode, collect the shell session in the same cell if it yields. Use `--drain` while peers need polling or the tool yields to the model sooner. Both options cap waits at the drain's lock deadline.
+Use `--solo` for one pending worker when the tool can cover two 15-second waits. In Codex code mode, collect a yielded shell session in the same cell. Both modes cap waits at the drain's lock deadline.
 
-Each wait checks progress. An event or due maintenance returns control. On `working`, refresh drain locks and append `observation` to the next call. Committed history (viewport included) or issue-lock changes reset the silence window. The screen is the fallback. `indeterminate` names its reason. A failed read gives no verdict. `wait` preserves the full witnessed exit for recovery, which needs a status or signal.
+On `working`, refresh drain locks and pass `observation` back on that worker's next call. In `--drain`, a timeout with `observation.checkAt` means resume that worker before rotating. Check silence on the regular batch cadence. Committed history (viewport included) or issue-lock changes reset the silence window. The screen is the fallback. `indeterminate` names its reason. A failed read gives no verdict. `wait` preserves the witnessed exit status or signal for recovery.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 
