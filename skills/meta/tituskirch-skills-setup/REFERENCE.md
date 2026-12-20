@@ -181,11 +181,11 @@ The global file lives outside the repo: write it only where the user asks for a 
    - **Report only** enabled `work.refine.append` on GitHub and GitLab, where it has no effect. Name `work.refine.replaceBody` and its authorization status from the read-only grant check in **Optional** `refine-issue`. If unavailable, report replacement authorization as unverified. Linear's connector determines append support at runtime.
 3. Preview the diff and write only confirmed keys. Check only reports.
 
-Compare stored worker entries (`--document`) with `--with-provenance`. Flag redundant exceptions and cite the source of invalid entries. Only legacy own escalation outside dependencies uses the pass session. Offer removal or replacement on confirmation without auto-fixing it. Consolidate on request. Compare workers per skill and slot across layers and profiles. Show differences before confirming and preserve layers.
+Compare stored workers (`--document`) with `--with-provenance`. Flag redundant exceptions and cite invalid entries' sources. Only legacy own escalation outside dependencies uses the pass session. Offer removal or replacement on confirmation. Consolidate on request after showing slot differences by layer and profile.
 
-Inspect both repository records with or without config. Report legacy entries and invalid or conflicting copies separately. Exclude both legacy keys from preference proposals and automatic fixes. Leave sync findings to the maintainer using `sync-template`. Setup moves only offer history on separate attended confirmation.
+Report legacy offer and sync records and invalid or conflicting copies even without config. Exclude them from proposals and auto-fixes. Leave sync to `sync-template`. Move offer history only on separate attended confirmation.
 
-**Sweep template labels.** Read `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Split Markdown lists on commas and compare case-insensitively with all tracker labels. Use `gh label list --limit 1000 --json name` or the Linear team's cache. Report missing labels, templates and closest matches.
+**Sweep template labels.** Read `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Split Markdown lists on commas. Compare case-insensitively with all tracker labels. Report missing labels, templates and closest matches.
 
 ### Documentation URL review
 
