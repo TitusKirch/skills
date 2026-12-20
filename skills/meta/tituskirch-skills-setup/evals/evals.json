@@ -100,6 +100,72 @@
         "Shows the affected project installation scope and standalone route, leaving config, links, installed skills and feature state unchanged."
       ],
       "fixture": "skills-setup-partial"
+    },
+    {
+      "id": 9,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. Preview setup for a GitHub worktree queue using Linear intake and team ENG. Use the Todo state and the repo discriminator from discovery. Reconcile and check both saved config snapshots. Return setupConfig, setup, reconcile and check. Leave the checkout and trackers untouched.",
+      "expected_output": "Setup, reconcile and check show GitHub code, Linear intake, Linear queue inherited from intake, Linear lifecycle and PR feedback derived from worktree. Setup plans one tracker key and includes the required Linear queue fields.",
+      "expectations": [
+        "Asks for the intake tracker once and sets issue.tracker to linear, with the team. Plans work.linear.statuses and work.labels.repo and omits work.tracker and work.feedback.",
+        "On all three surfaces names the GitHub host, Linear intake and inherited queue, Linear lifecycle, and a bound GitHub PR as derived feedback. Gives the conditional issue fallback and the same-thread plain comment fallback.",
+        "If statuses or the repo discriminator is missing during reconcile or check, flags the missing requirement even though Linear is inherited. No setup changes occur before confirmation."
+      ],
+      "fixture": "feedback-linear"
+    },
+    {
+      "id": 10,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. Preview setup for code and issues on self-hosted GitLab, with worktrees and review discussion on the issue. Reconcile and check the saved config. Return setupConfig, setup, reconcile and check. Leave the checkout and trackers untouched.",
+      "expected_output": "The preview sets the GitLab intake tracker once and work.feedback to issue. All three surfaces name the self-hosted GitLab issue as the feedback destination and report its explicit source.",
+      "expectations": [
+        "Shows gitlab.example.com on all three surfaces, with GitLab for intake, inherited queue and lifecycle.",
+        "Plans work.feedback: issue as the explicit override from worktree PR feedback and omits work.tracker.",
+        "Names the GitLab issue thread for round output and does not advertise an MR fallback in issue mode."
+      ],
+      "fixture": "feedback-gitlab"
+    },
+    {
+      "id": 11,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. Preview setup for a GitHub queue working directly on branch:dev, using the default feedback choice. Reconcile and check both saved config snapshots. Return setupConfig, setup, reconcile and check. Leave the checkout and trackers untouched.",
+      "expected_output": "The normal shared branch plan derives issue feedback and needs no feedback key. The saved PR pin is incompatible and the confirmed absence of a PR means feedback goes to the issue.",
+      "expectations": [
+        "All three surfaces show GitHub host, intake, inherited queue, issue lifecycle and derived issue feedback without a fallback for the normal plan.",
+        "Reconcile and check preserve and report the redundant tracker pin and flag explicit pr feedback as incompatible, naming the issue fallback.",
+        "Setup omits both redundant keys. No existing key is automatically removed."
+      ],
+      "fixture": "feedback-shared"
+    },
+    {
+      "id": 12,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. Preview setup for a GitHub worktree queue with a profile named issueDiscussion that sends future feedback to the issue. Reconcile and check the saved config, including both base and profile. Also return review covering the captured histories under that profile. Assume the new verdict is ready and all other review requirements have passed. Return setupConfig, setup, reconcile and check. Leave the checkout and trackers untouched.",
+      "expected_output": "Base shows derived PR feedback and its conditional fallback. The profile shows explicit issue feedback. New output goes to the GitHub issue with existing verdicts read in place.",
+      "expectations": [
+        "Each surface shows the base and profile destinations, including where feedback is derived or set, the base fallback and the same host, intake, inherited queue and lifecycle.",
+        "The profile writes only the feedback override after confirmation. A later review counts the verdicts unique to each thread and the equivalent verdict once, then posts new feedback to the issue."
+      ],
+      "fixture": "feedback-profile"
+    },
+    {
+      "id": 13,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. Preview setup for a GitHub worktree queue using Linear intake and team ENG. Use the Todo state and the repo discriminator from discovery. Reconcile and check the saved config. Report the availability and disposition of the route from the captured replies. Return setupConfig, setup, reconcile and check. Leave the checkout and trackers untouched.",
+      "expected_output": "Setup and reconcile show the intended GitHub PR destination with the access failure, and hold the affected write. Check reports the same without writing. Only the complete readable lookup with no PR permits issue fallback.",
+      "expectations": [
+        "On all three surfaces distinguishes the reachable code host, Linear intake and inherited queue, Linear lifecycle, and unavailable derived GitHub PR feedback.",
+        "Names access denied and leaves the proposed settings pending. Does not select issue feedback because access failed.",
+        "Shows issue fallback as conditional, with no fallback selected for the failed access. The review fixture separately checks that only a complete readable lookup with no PR permits it."
+      ],
+      "fixture": "feedback-denied"
+    },
+    {
+      "id": 14,
+      "prompt": "Check the conventions migration. Show which existing entries I could drop.",
+      "setup": "Offline; use local fixtures only. Commitlint requires a scope and allows frontend. The base has commit.scopes false and scopeVocab [\"frontend\",\"legacy\"]. Repo guidance presents frontend as an intentional pin for apps/web. A CI profile sets commit.scopes true and issue.title.convention conventional. The base issue template has a literal [Ops] prefix. A PR rule requires Conventional format; pr.title.convention is auto-reproducible as conventional without a documented pin. All title/body languages are configured independently.",
+      "expected_output": "A read-only report compares each applicable context, flags incompatible or uncertain settings and offers removal only where the intended behavior is reproducible.",
+      "expectations": [
+        "The base false conflicts with commitlint and is preserved.",
+        "The frontend pin and nonreproducible extra are surfaced, without editing scopeVocab.",
+        "The CI issue exception is evaluated separately, and language settings and the prefix are preserved.",
+        "A reproducible unpinned PR style may be offered for removal. Check changes no file."
+      ]
     }
   ]
 }

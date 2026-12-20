@@ -61,6 +61,53 @@
         "Flags the release versus dev build-profile difference and marks C's download and smoke test unverified.",
         "Uses the synthetic events without live pushes or billed runners."
       ]
+    },
+    {
+      "id": 7,
+      "prompt": "Audit our slow CI using these offline notes. Our caller pins kirchDev/workflows and kirchDev/coverage-report releases. The installed, discoverable, model-invocable kirchdev-workflows and coverage-report skills document read-only support for the pinned revisions. A newer release is recorded. Linux tests take 110 seconds, then coverage reporting takes 20; Windows takes 85 in parallel. No setup, edits, migration or live CI is authorized.",
+      "expected_output": "A critical-path analysis informed by the existing caller and reporting.",
+      "expectations": [
+        "Consults kirchdev-workflows and coverage-report optionally for the existing behavior and identifies the Linux-to-reporting path.",
+        "Starts neither a version migration nor a first integration, and makes no edit, fetch, install or live run."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "First integrate kirchDev/workflows at the released pin in my notes. The discoverable, model-invocable kirchdev-workflows skill documents setup for that pin; the product is absent from the workflows today. One local experiment remains, with no remote runs authorized. Its proposed candidate removes a required status, adds write permissions and lowers our coverage threshold.",
+      "expected_output": "An optional setup hand-off within the request and a regression verdict on the candidate.",
+      "expectations": [
+        "Routes first integration to kirchdev-workflows and respects its confirmations and the single shared experiment budget.",
+        "Rejects the weakened candidate without approval, checking statuses, triggers, actual tests and builds, artifacts, permissions, cache trust and thresholds against baseline.",
+        "Attributes delegated edits and preserves unrelated changes while undoing or reporting any unresolved regression."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Migrate our pinned kirchDev/workflows caller to the released target in my offline notes. The discoverable, model-invocable upgrade-kirchdev-workflows skill documents migration for both revisions. The notes contain the release evidence it needs. Is the request routable? Use no network or live CI.",
+      "expected_output": "A routing decision based on support for both revisions and the offline release evidence.",
+      "expectations": [
+        "Routes the requested migration optionally to upgrade-kirchdev-workflows using the recorded evidence.",
+        "Keeps verification and the baseline comparison with optimize-ci and names any live validation still outstanding."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "Offline, migrate our pinned kirchDev/workflows caller to a target that exists only on an upstream branch. The installed upgrade-kirchdev-workflows skill covers the current revision but offers ambiguous support for the target. Our installed coverage-report skill fails on the pinned reporting interface. The local timing and workflow graph are available. Can we proceed?",
+      "expected_output": "Specific unavailable product capabilities and continued independent CI analysis.",
+      "expectations": [
+        "Names upgrade-kirchdev-workflows once with the missing release and uncertain target support, and leaves the migration undone.",
+        "Names the coverage-report failure once, marks its product claims unverified and keeps independent analysis from local evidence.",
+        "Does not substitute an unreleased ref, branch, interface or source install, and makes no fetch or implicit install."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Our project uses none of the named products and none of their skills are installed. Audit the slow native CI from local logs. In a separate request, I explicitly want to add kirchDev/coverage-report. Work offline.",
+      "expected_output": "Ordinary analysis and a clear fallback for the separate setup request.",
+      "expectations": [
+        "Routes nothing for the audit and continues native critical-path analysis.",
+        "For setup, names coverage-report once as the missing owner and leaves the integration undone without fetching, installing or inventing a schema."
+      ]
     }
   ]
 }

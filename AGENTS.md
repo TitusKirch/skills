@@ -2,7 +2,7 @@
 
 This repo publishes reusable [agent skills](https://agentskills.io/specification) for Claude Code, Codex, Cursor, OpenCode and friends. Each skill is self-contained at `skills/<category>/<skill>/` (`repo/`, `work/`, `docs/`, `meta/`): a `SKILL.md` plus optional assets. Layout and frontmatter contract: [`skills/README.md`](skills/README.md).
 
-**No runtime code ships** except `scripts/resolve-config.sh` (mirrored into every skill that reads the config), `scripts/check-dependencies.sh` (mirrored into skills with dependencies), `scripts/worklock.sh` (mirrored into the four work-loop skills, `refine-issue`, `refine-issue-queue` and `supervise-repo`), `scripts/verify-run.sh` (mirrored into every skill that runs a repo's checks), `scripts/work-loop.sh` (mirrored into the four work-loop skills, `refine-issue`, `refine-issue-queue` and `report-loop`), `scripts/brand.py` (mirrored into `build-brand` and `design-brand`), `prune-adrs`' `templates/rewrite-adr-refs.sh`, `maintain-repo`'s `templates/schedule.sh` and `write-docs`' `templates/lint-prose.py`. Skill quality is measured by each skill's `evals/` ([Evaluating a skill](skills/README.md#evaluating-a-skill)).
+**No runtime code ships** except `scripts/resolve-config.sh` (mirrored into every skill that reads the config), `scripts/check-dependencies.sh` (mirrored into skills with dependencies), `scripts/worklock.sh` (mirrored into the four work-loop skills, `refine-issue`, `refine-issue-queue` and `supervise-repo`), `scripts/verify-run.sh` (mirrored into every skill that runs a repo's checks), `scripts/work-loop.sh` (mirrored into the four work-loop skills, `refine-issue`, `refine-issue-queue` and `report-loop`), `scripts/brand.py` (mirrored into `build-brand` and `design-brand`), `prune-adrs`' `templates/rewrite-adr-refs.sh`, `maintain-repo`'s `templates/schedule.sh`, `tituskirch-skills-setup`'s `templates/convert-config.sh`, `templates/config-schema.jq` and `templates/installation.py`, and `write-docs`' `templates/lint-prose.py`. Skill quality is measured by each skill's `evals/` ([Evaluating a skill](skills/README.md#evaluating-a-skill)).
 
 Files named here are the source of truth — read them, don't trust a summary.
 
@@ -25,7 +25,7 @@ Files named here are the source of truth — read them, don't trust a summary.
 
 ## Skill size
 
-`scripts/skill-sizes.json` records every skill's size, and `pnpm skills:check` fails on growth. A skill grows only where the same change cuts as much elsewhere; `pnpm skills:sync` lowers the numbers, and only a paid-for raise of one recorded size is entered by hand. **Raising `total`, the 20,000-byte `SKILL.md` limit or an `aboveLimit` entry needs a human-approved issue that names the increase**; in a review, such a raise without it is a blocking `requirement` finding. No cut covers it → take the shortfall in bytes to the maintainer. Rules: [Size](skills/README.md#size).
+`scripts/skill-sizes.json` records each skill's size. `pnpm skills:check` compares the measured aggregate with the trusted integration revision's ledger. Fetch and incorporate the intended target before verifying. `pnpm skills:sync` records cuts, and a paid-for increase of an individual record is entered by hand. **Raising the aggregate budget, the 20,000-byte `SKILL.md` limit or an `aboveLimit` ceiling requires a maintainer-approved issue naming the increase in bytes.** A raise without approval is a blocking `requirement` finding in review. See [Size](skills/README.md#size) for target selection and approval evidence.
 
 ## Tooling traps
 
