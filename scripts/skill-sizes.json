@@ -1,5 +1,5 @@
 {
-  "total": 2053574,
+  "total": 2053521,
   "aboveLimit": {
     "repo/merge-deps": 23794,
     "repo/update-deps": 25361,
@@ -11,7 +11,7 @@
     "config-block.md": 5052,
     "decision-block.md": 15647,
     "forge-block.md": 5649,
-    "journey-block.md": 1788,
+    "journey-block.md": 1765,
     "plan-block.md": 1818,
     "result-block.md": 14364,
     "tldr-block.md": 2199,
@@ -97,7 +97,7 @@
     },
     "repo/verify-behavior": {
       "skillMd": 3381,
-      "markdown": 4567
+      "markdown": 4537
     },
     "repo/write-devcontainer": {
       "skillMd": 16097,

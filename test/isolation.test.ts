@@ -113,6 +113,15 @@ test('both journey skills ship the shared journey contract', () => {
   ]);
 });
 
+test('only the journey reader forbids creating or repairing maps', () => {
+  const mapWriteProhibition = /create or repair/;
+  assert.doesNotMatch(
+    shippedText('repo/create-verification-skill'),
+    mapWriteProhibition
+  );
+  assert.match(shippedText('repo/verify-behavior'), mapWriteProhibition);
+});
+
 /**
  * Which skills run the repo's gate, and in which tree.
  *

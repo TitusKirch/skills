@@ -2,11 +2,11 @@
 
 ## Journey maps
 
-Use the request's named map inside the selected project first. Otherwise look in the project's
-skill directories (`.agents/skills/` and client-specific equivalents) for a single verification
-skill carrying this contract. Read its `SKILL.md` or the project-local Markdown map it explicitly
-references. Resolve aliases to one source. Exclude global installations and paths that resolve
-outside the project. Report competing sources instead of silently choosing one.
+Use the named map inside the selected project first. Otherwise find one verification skill with
+this contract in the project's skill directories (`.agents/skills/` and client-specific equivalents).
+Read its `SKILL.md` or its explicitly referenced project-local Markdown map. Resolve aliases to one
+source. Exclude global installs and paths resolving outside the project. Report competing sources.
+Never create or repair journey maps.
 
 Select only requested IDs or unambiguous claim matches. Report missing, unreadable, malformed,
 incomplete or ambiguous selections and never substitute another journey. With no map or no
@@ -32,7 +32,7 @@ entry supplies these labels with a value.
 
 Require explicit `None` when setup or cleanup is unnecessary. Maps describe expectations only,
 with no runner dependency. Never write verdicts, observations, timestamps or verification marks
-to a map, create or repair one, or adjust an expectation to fit observations.
+to a map or adjust an expectation to fit observations.
 
 ## Probe execution
 

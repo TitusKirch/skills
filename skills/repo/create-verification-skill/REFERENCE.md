@@ -19,7 +19,7 @@ entry supplies these labels with a value.
 
 Require explicit `None` when setup or cleanup is unnecessary. Maps describe expectations only,
 with no runner dependency. Never write verdicts, observations, timestamps or verification marks
-to a map, create or repair one, or adjust an expectation to fit observations.
+to a map or adjust an expectation to fit observations.
 
 ## Probe execution
 
