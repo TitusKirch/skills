@@ -27,6 +27,31 @@ import { build } from './worlds.ts';
 const WORK_LOOP = 'scripts/work-loop.sh';
 const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
 
+it('keeps parallel refinement on the shared per-worker hc wait', () => {
+  const refinement = readFileSync(
+    join(ROOT, 'skills/work/refine-issue-queue/SKILL.md'),
+    'utf8'
+  );
+  const reference = readFileSync(join(IMPLEMENT, 'REFERENCE.md'), 'utf8');
+  const wait = reference
+    .split('### Under `hc`: run, wait, read, close\n')[1]
+    ?.split('\n### ')[0];
+  assert.ok(wait);
+  assert.match(refinement, /worker-result` as \*\*Launching a worker\*\*/);
+  assert.doesNotMatch(refinement, /rolling admission|worker-result --observe/i);
+  assert.match(wait, /worker-result --drain/);
+  assert.ok(
+    /`observation\.checkAt`[^.]*resume that worker before rotating/.test(wait),
+    'a heartbeat timeout must resume the same worker before rotating'
+  );
+  assert.ok(
+    /Only parallel implementation and review use \[rolling admission\]/.test(
+      wait
+    ),
+    'refinement must take the per-worker wait path'
+  );
+});
+
 describe('lease assignee on a successful implement and review', () => {
   it('routes both successful transitions through the same lease-exit rule', () => {
     const implement = readFileSync(join(IMPLEMENT, 'SKILL.md'), 'utf8');
@@ -180,7 +205,7 @@ describe('hc queue worker results', () => {
     );
 
   function timedPoll(
-    mode: 'legacy' | 'solo' | 'drain',
+    mode: 'legacy' | 'solo' | 'drain' | 'observe',
     now: number,
     eventAt: number,
     options: {
@@ -284,6 +309,16 @@ esac
       reads: (observed.stderr.match(/^read$/gm) ?? []).length
     };
   }
+
+  it('observes a long peer without waiting past a short peer’s completion', () => {
+    const long = timedPoll('observe', 12, 90);
+    const short = timedPoll('observe', 12, 12, { address: 't8' });
+    assert.deepEqual(long.waits, [12]);
+    assert.equal(long.verdict.state, 'working');
+    assert.deepEqual(short.waits, [12]);
+    assert.equal(short.verdict.state, 'result');
+    assert.deepEqual(short.verdict.result, result);
+  });
 
   it('observes a solo worker after each wait and returns its result in the same call', () => {
     const observed = timedPoll('solo', 0, 20);
@@ -5103,6 +5138,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     "run=r1 worker=w1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1 " +
     "address=t7 station=implement issue='github:o/r#7' ref=7 " +
     'worker_run=1700000000-1-abcd1234 boundary=complete event=none client=codex log=unrecorded.jsonl ' +
+    'admission=\'{"cap":2,"concurrency":2,"scope":["7"],"candidates":[{"ref":"7"}],"attempts":[]}\' ' +
     'evidence=\'{"start":1,"end":2,"populationComplete":true,"issues":[],"events":[]}\'';
   const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
   /** What a run puts into each blank; an optional argument stays out. */
@@ -5295,6 +5331,7 @@ trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EX
               `skill='${join(skills, skill)}' ${VARS}
 main='${dir}' f='${issue}' snapshot='${issue}' block=Decided runner='${join(dir, 'bin/verify')}'
 read_commit=$(git rev-parse HEAD)
+governing=$read_commit
 read=$(git hash-object --no-filters "$snapshot")
 issue=local:0007-a fingerprint=$read append=hint.txt
 after=$read
@@ -5584,17 +5621,30 @@ for (const [what, args, path] of [
   });
 
 describe('the two round limits', () => {
-  const limits = (review?: unknown) =>
-    workLoop(review === undefined ? undefined : { work: { review } }, [
-      'limits'
-    ]);
+  const limits = (review?: unknown, profile?: unknown) =>
+    workLoop(
+      review === undefined
+        ? undefined
+        : {
+            work: { review },
+            ...(profile
+              ? {
+                  profiles: { ci: { work: { review: profile } } }
+                }
+              : {})
+          },
+      ['limits'],
+      '',
+      {},
+      (_, env) => {
+        if (profile) env.TITUSKIRCH_SKILLS_PROFILE = 'ci';
+      }
+    );
 
-  it('default to 3 and 5, and the cap follows a higher maxRounds', () => {
+  it('allows six entries and has no default ceiling on blocking verdicts', () => {
     for (const [review, want] of [
-      [undefined, '3 5'],
-      [{}, '3 5'],
-      [{ maxRounds: 8 }, '8 8'],
-      [{ maxRounds: 2, hardCap: 2 }, '2 2']
+      [undefined, '- 6'],
+      [{}, '- 6']
     ] as const) {
       const done = limits(review);
       assert.equal(done.status, 0, done.stderr);
@@ -5602,15 +5652,34 @@ describe('the two round limits', () => {
     }
   });
 
-  it('a cap below maxRounds is rejected with both values, the default one included', () => {
-    for (const review of [{ maxRounds: 5, hardCap: 4 }, { hardCap: 2 }]) {
+  it('keeps explicit blocking ceilings and lets entry ceilings only tighten', () => {
+    for (const [review, want] of [
+      [{ maxRounds: 2 }, '2 6'],
+      [{ hardCap: 2 }, '- 2'],
+      [{ maxRounds: 6 }, '6 6'],
+      [{ maxRounds: 8, hardCap: 9 }, '8 6']
+    ] as const) {
       const done = limits(review);
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(done.stdout.trim(), want);
+    }
+  });
+
+  it('applies the selected profile before comparing the two ceilings', () => {
+    const done = limits({ maxRounds: 2, hardCap: 9 }, { hardCap: 4 });
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(done.stdout.trim(), '2 4');
+  });
+
+  it('rejects an explicit incompatible pair before applying the internal bound', () => {
+    const base = { maxRounds: 8, hardCap: 9 };
+    for (const done of [
+      limits({ maxRounds: 8, hardCap: 7 }),
+      limits(base, { hardCap: 7 })
+    ]) {
       assert.equal(done.status, 3);
       assert.equal(done.stdout, '');
-      assert.match(
-        done.stderr,
-        /hardCap \d is below work\.review\.maxRounds \d/
-      );
+      assert.match(done.stderr, /hardCap 7 is below work\.review\.maxRounds 8/);
     }
   });
 });
@@ -6667,7 +6736,8 @@ describe('review-issue routes a hint only where the committed config agrees unde
   function routed(
     committed: object,
     working: object,
-    local: object | null = null
+    local: object | null = null,
+    global?: object
   ): string {
     const dir = mkdtempSync(join(tmpdir(), 'hint-route-'));
     const env = {
@@ -6698,6 +6768,11 @@ describe('review-issue routes a hint only where the committed config agrees unde
           join(dir, '.tituskirch-skills.local.json'),
           JSON.stringify(local)
         );
+      if (global) {
+        const folder = join(env.XDG_CONFIG_HOME, 'tituskirch-skills');
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(join(folder, 'config.json'), JSON.stringify(global));
+      }
       const done = spawnSync(
         'sh',
         [join(ROOT, WORK_LOOP), 'hint-route', 'style'],
@@ -6716,6 +6791,15 @@ describe('review-issue routes a hint only where the committed config agrees unde
 
   it('lists a value only the working tree carries', () => {
     assert.equal(routed({}, on), '"list"');
+  });
+
+  it('lists a committed route when a global value supplies its tracker destination', () => {
+    const github = { ...on, issue: { tracker: 'github' } };
+    assert.equal(routed(on, on, null, { issue: github.issue }), '"list"');
+    assert.equal(
+      routed(github, github, null, { forgeHost: 'git.example.com' }),
+      '"list"'
+    );
   });
 
   it('keeps a committed false and a collection as they are', () => {

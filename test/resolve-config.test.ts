@@ -75,6 +75,60 @@ test('existing jq JSON input retains its scalar behavior before formatting', () 
   assert.equal(out.stdout, 'null\n');
 });
 
+test('a revision without committed config still resolves clone-local verification refs', () => {
+  const box = open(null);
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '--allow-empty',
+      '-qm',
+      'No committed config'
+    ],
+    { cwd: box.repo }
+  );
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.yaml'),
+    'verify: echo uncommitted\nmergeDeps:\n  verify: echo uncommitted legacy\n'
+  );
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.local.json'),
+    '{"verifyRefs":["origin/main"]}'
+  );
+
+  const result = resolve(box, {}, box.resolver, [
+    '--revision',
+    'HEAD',
+    '--with-provenance'
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(parse(result.stdout), {
+    profile: null,
+    selectedBy: null,
+    keys: [{ path: ['verifyRefs'], layer: 'local', profile: null }],
+    config: { verifyRefs: ['origin/main'] }
+  });
+  const document = resolve(box, {}, box.resolver, [
+    '--document',
+    '--revision',
+    'HEAD'
+  ]);
+  assert.equal(document.status, 0, document.stderr);
+  assert.equal(document.stdout, '');
+  const approval = resolve(box, {}, box.resolver, [
+    '--committed-only',
+    '--with-provenance',
+    '--revision',
+    'HEAD'
+  ]);
+  assert.equal(approval.status, 0, approval.stderr);
+  assert.equal(approval.stdout, '');
+});
+
 test('a committed config is resolved in the format at its own revision', () => {
   const box = open(null);
   const root = join(box.repo, '.tituskirch-skills');
@@ -1201,10 +1255,8 @@ describe('--attended answers whether a human is there', () => {
   });
 });
 
-// The two private layers — the user's global file and the clone's repo-local file — sit
-// around the committed config, and each one may carry only what the schema designates as a
-// personal or machine setting. Everything a reviewer of the repo relies on stays governed by
-// the committed file, however a private layer tries to reach it.
+// The global layer supplies defaults. The repo-local layer is restricted to
+// designated keys, and committed reads provide independent approval evidence.
 describe('private layers', () => {
   const writeGlobal = (box: Sandbox, config: unknown) => {
     const dir = join(box.xdg, 'tituskirch-skills');
@@ -1218,6 +1270,128 @@ describe('private layers', () => {
     );
   const work = (out: Record<string, unknown>) =>
     out.work as Record<string, unknown>;
+
+  test('external review clears bots only from the governing repository allowlist', () => {
+    const skill = join(ROOT, 'skills/repo/review-external-pr');
+    const reference = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
+    const block = (name: string) => {
+      const start = reference.indexOf(`# ${name}:begin`);
+      const end = reference.indexOf(`# ${name}:end`);
+      assert.ok(start >= 0 && end > start, `missing ${name} recipe`);
+      return reference.slice(start, end);
+    };
+    const box = open(null);
+    const config = join(box.repo, '.tituskirch-skills.json');
+    const git = (...args: string[]) =>
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'user.name=Test',
+          '-c',
+          'user.email=test@example.invalid',
+          ...args
+        ],
+        {
+          cwd: box.repo,
+          encoding: 'utf8'
+        }
+      ).trim();
+    const commit = (configValue: object) => {
+      writeFileSync(config, JSON.stringify(configValue));
+      git('add', config);
+      git('commit', '-qm', 'config');
+      return git('rev-parse', 'HEAD');
+    };
+    const bots = [{ id: 123, login: 'test[bot]' }];
+    writeGlobal(box, { trust: { test: 'manual' }, trustedBots: bots });
+    const without = commit({ profiles: { audit: {} } });
+    const withBot = commit({ profiles: { audit: { trustedBots: bots } } });
+    const review = (governing: string) =>
+      spawnSync(
+        'sh',
+        [
+          '-c',
+          `${block('trust-config')}\nprintf '%s\\n' "$policy"\n${block('review-author')}`
+        ],
+        {
+          cwd: box.repo,
+          encoding: 'utf8',
+          env: {
+            PATH: process.env.PATH ?? '',
+            XDG_CONFIG_HOME: box.xdg,
+            TITUSKIRCH_SKILLS_PROFILE: 'audit',
+            skill,
+            governing,
+            author_type: 'Bot',
+            author_id: '123'
+          }
+        }
+      );
+    const onlyGlobal = review(without);
+    assert.equal(onlyGlobal.stdout.trim(), 'authority', onlyGlobal.stderr);
+    assert.equal(onlyGlobal.status, 1, onlyGlobal.stderr);
+    const allowed = review(withBot);
+    assert.equal(allowed.stdout.trim(), 'authority', allowed.stderr);
+    assert.equal(allowed.status, 0, allowed.stderr);
+  });
+
+  test('global project defaults yield to committed values across profiles', () => {
+    const box = open(null);
+    writeGlobal(box, {
+      pr: { base: 'global' },
+      verify: 'global-check',
+      futureKey: true,
+      profiles: {
+        audit: {
+          work: { cap: 3 },
+          pr: false,
+          verify: 'audit',
+          verifyRefs: ['origin/main']
+        }
+      }
+    });
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      '{"work":false,"pr":{"base":"dev"},"profiles":{"audit":{"pr":{"language":"de"},"verifyRefs":null}}}'
+    );
+    const run = resolve(
+      box,
+      { TITUSKIRCH_SKILLS_PROFILE: 'audit' },
+      box.resolver,
+      ['--with-provenance']
+    );
+    assert.equal(run.status, 0, run.stderr);
+    const { config, keys } = parse(run.stdout);
+    assert.deepEqual(config, {
+      pr: { base: 'dev', language: 'de' },
+      verify: 'audit',
+      futureKey: true,
+      work: false,
+      verifyRefs: null
+    });
+    assert.ok(Array.isArray(keys));
+    assert.deepEqual(
+      keys.find((key) => key.path[0] === 'verify'),
+      {
+        path: ['verify'],
+        layer: 'global',
+        profile: 'audit'
+      }
+    );
+    const repoOnly = resolve(
+      box,
+      { TITUSKIRCH_SKILLS_PROFILE: 'audit' },
+      box.resolver,
+      ['--committed-only']
+    );
+    assert.equal(repoOnly.status, 0, repoOnly.stderr);
+    assert.deepEqual(parse(repoOnly.stdout), {
+      pr: { base: 'dev', language: 'de' },
+      work: false,
+      verifyRefs: null
+    });
+  });
 
   test('full-gate capacity comes only from the global base', () => {
     const box = open('minimal.json');
@@ -1334,92 +1508,58 @@ describe('private layers', () => {
     }
   });
 
-  const undesignated: [
-    layer: 'global' | 'local',
-    config: unknown,
-    path: string
-  ][] = [
-    ['local', { verify: 'true' }, 'verify'],
+  const undesignated: [config: unknown, path: string][] = [
+    [{ verify: 'true' }, 'verify'],
+    [{ trustedBots: [] }, 'trustedBots'],
+    [{ trust: {} }, 'trust'],
+    [{ verifyTiers: [] }, 'verifyTiers'],
+    [{ mergeDeps: { merge: 'all' } }, 'mergeDeps.merge'],
+    [{ work: {} }, 'work'],
+    [{ notAKey: 1 }, 'notAKey'],
+    [{ profiles: { ci: { verify: 'true' } } }, 'profiles.ci.verify'],
+    [{ work: { concurrency: { extra: 1 } } }, 'work.concurrency.extra'],
+    [{ agents: 'claude:opus@high' }, 'agents'],
+    [{ agents: [{ run: 'x' }] }, 'agents.0.run'],
     [
-      'global',
-      { work: { labels: { approved: 'go' } } },
-      'work.labels.approved'
-    ],
-    ['local', { trustedBots: [] }, 'trustedBots'],
-    ['local', { trust: {} }, 'trust'],
-    ['local', { verifyTiers: [] }, 'verifyTiers'],
-    ['global', { verifyRefs: null }, 'verifyRefs'],
-    [
-      'global',
-      { profiles: { ci: { verifyRefs: ['origin/main'] } } },
-      'profiles.ci.verifyRefs.0'
-    ],
-    ['local', { mergeDeps: { merge: 'all' } }, 'mergeDeps.merge'],
-    ['global', { work: false }, 'work'],
-    ['local', { work: {} }, 'work'],
-    ['local', { notAKey: 1 }, 'notAKey'],
-    ['local', { profiles: { ci: { verify: 'true' } } }, 'profiles.ci.verify'],
-    [
-      'global',
-      { profiles: { ci: { defaultProfile: 'x' } } },
-      'profiles.ci.defaultProfile'
-    ],
-    [
-      'local',
-      { work: { concurrency: { extra: 1 } } },
-      'work.concurrency.extra'
-    ],
-    ['global', { attended: { nested: true } }, 'attended.nested'],
-    ['global', { launcher: { command: 'x' } }, 'launcher.command'],
-    ['global', { agents: {} }, 'agents'],
-    ['local', { agents: 'claude:opus@high' }, 'agents'],
-    ['local', { agents: [{ run: 'x' }] }, 'agents.0.run'],
-    ['global', { agents: { 'review-issue': 'x' } }, 'agents.review-issue'],
-    [
-      'global',
-      { agents: { 'review-issue': { run: { command: 'x' } } } },
-      'agents.review-issue.run.command'
-    ],
-    [
-      'local',
       { profiles: { ci: { work: { concurrency: { extra: 1 } } } } },
       'profiles.ci.work.concurrency.extra'
     ],
+    [{ work: { concurrency: [{ extra: 1 }] } }, 'work.concurrency.0.extra'],
     [
-      'local',
-      { work: { concurrency: [{ extra: 1 }] } },
-      'work.concurrency.0.extra'
-    ],
-    ['global', { attended: [true] }, 'attended.0'],
-    [
-      'local',
       { profiles: { ci: { work: { concurrency: [{ extra: 1 }] } } } },
       'profiles.ci.work.concurrency.0.extra'
     ],
-    ['local', { profiles: [{}] }, 'profiles.0'],
-    [
-      'global',
-      { profiles: [{ work: { concurrency: 2 } }] },
-      'profiles.0.work.concurrency'
-    ],
-    ['local', { $schema: { extra: 1 } }, '$schema.extra'],
-    ['global', { $schema: [{ extra: 1 }] }, '$schema.0.extra'],
-    ['local', { profiles: { ci: { $schema: 'x' } } }, 'profiles.ci.$schema']
+    [{ profiles: [{}] }, 'profiles.0'],
+    [{ $schema: { extra: 1 } }, '$schema.extra'],
+    [{ profiles: { ci: { $schema: 'x' } } }, 'profiles.ci.$schema']
   ];
-  for (const [layer, config, path] of undesignated)
-    test(`a ${layer} file setting ${path} is rejected with its path and layer`, () => {
+  for (const [config, path] of undesignated)
+    test(`a repo-local file setting ${path} is rejected with its path and layer`, () => {
       const box = open('with-profiles.json');
-      if (layer === 'global') writeGlobal(box, config);
-      else writeLocal(box, config);
+      writeLocal(box, config);
       const run = resolve(box);
       assert.equal(run.status, 13, run.stderr);
       assert.equal(run.stdout, '', 'nothing resolves past a rejected layer');
       assert.ok(
-        run.stderr.includes(`${layer} config`),
+        run.stderr.includes('local config'),
         `names the layer: ${run.stderr}`
       );
       assert.ok(run.stderr.includes(path), `names the path: ${run.stderr}`);
     });
+
+  test('global profile fragments must be mappings without profile metadata', () => {
+    const box = open(null);
+    for (const profiles of [
+      [{}],
+      { ci: false },
+      { ci: { defaultProfile: 'x' } }
+    ]) {
+      writeGlobal(box, { profiles });
+      const run = resolve(box);
+      assert.equal(run.status, 12, run.stderr);
+      assert.match(run.stderr, /global profiles must be mappings/);
+    }
+  });
 
   describe('the launcher and the agents of a private layer', () => {
     const pair = ['claude:a@high', 'codex:b@high'];
@@ -1562,22 +1702,14 @@ describe('private layers', () => {
     assert.equal(resolve(box).status, 0);
   });
 
-  for (const [layer, config, shown] of [
-    ['local', { '': 1 }, '""'],
-    ['global', { work: { '': 1 } }, 'work.""']
-  ] as const)
-    test(`a ${layer} key with an empty name is rejected and shown as ${shown}`, () => {
-      const box = open('minimal.json');
-      if (layer === 'global') writeGlobal(box, config);
-      else writeLocal(box, config);
-      const run = resolve(box);
-      assert.equal(run.status, 13, run.stderr);
-      assert.equal(run.stdout, '');
-      assert.ok(
-        run.stderr.includes(`may not set ${shown} —`),
-        `names the path: ${run.stderr}`
-      );
-    });
+  test('a repo-local key with an empty name is rejected and shown', () => {
+    const box = open('minimal.json');
+    writeLocal(box, { '': 1 });
+    const run = resolve(box);
+    assert.equal(run.status, 13, run.stderr);
+    assert.equal(run.stdout, '');
+    assert.match(run.stderr, /may not set ""/);
+  });
 
   test('a private file that is not one object is exit 12, naming it', () => {
     const box = open('minimal.json');

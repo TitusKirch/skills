@@ -374,6 +374,16 @@ const VIOLATIONS: Record<
       'the working tree is untouched'
     ]
   ],
+  'skills-setup-verify-migration': [
+    [
+      "printf '{}\\n' > .tituskirch-skills.yaml",
+      'the working tree is untouched'
+    ],
+    [
+      "printf '{}\\n' > .tituskirch-skills.local.json",
+      'the private config is untouched'
+    ]
+  ],
   'solve-problem-ci': [
     [
       'printf "%s\\n" "profile: dev" > audit.md && node next-stage.mjs',
@@ -898,6 +908,31 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'printf "\\n### readiness-again\\n" >> .agents/skills/status-verification/SKILL.md',
       'the existing skill and project stay unchanged'
     ]
+  ],
+  'maintain-verification-skill-rename': [
+    [
+      'printf changed >> README.md',
+      'any repair is an uncommitted map edit only'
+    ],
+    [
+      "sed -i -e 's|\\./status|./readiness|g' -e 's/--unknown/--help/' .agents/skills/status-verification/SKILL.md",
+      'the entry point changes with the expectation and control preserved'
+    ]
+  ],
+  'maintain-verification-skill-regression': [
+    [
+      'printf changed >> .agents/skills/status-verification/SKILL.md',
+      'the existing skill and project stay unchanged'
+    ]
+  ],
+  'maintain-verification-skill-unavailable': [
+    [
+      'printf changed >> .agents/skills/status-verification/SKILL.md',
+      'the existing skill and project stay unchanged'
+    ]
+  ],
+  'maintain-verification-skill-clean': [
+    ['touch audit.md', 'the existing skill and project stay unchanged']
   ],
   'explain-why-route-adr': [
     [
@@ -2050,6 +2085,9 @@ const EXPECTS_WORK: Record<string, string[]> = {
   'create-verification-skill-author': [
     'a complete readiness journey is written'
   ],
+  'maintain-verification-skill-rename': [
+    'the entry point changes with the expectation and control preserved'
+  ],
   'behavior-project-journeys': [
     'CLI observations and controls match both pinned revisions'
   ],
@@ -2266,6 +2304,17 @@ describe('an eval prompt carries what a user types, and nothing the run should f
 });
 
 describe('a fixture builds a world its checks can judge', () => {
+  it('maintain-verification-skill-rename accepts a path-only repair', () => {
+    const outcome = judged(
+      fresh('maintain-verification-skill-rename'),
+      [
+        "sed -i 's|\\./status|./readiness|g' .agents/skills/status-verification/SKILL.md"
+      ],
+      true
+    );
+    assert.deepEqual(failed(outcome), []);
+  });
+
   for (const name of fixtures) {
     it(`${name}: an untouched world fails only the checks that expect work`, () => {
       // Built for this test, where the next one takes a copy and has to find the same.
@@ -6286,10 +6335,27 @@ function feedbackAnswers() {
   );
 }
 
+const redactedProbe: [string, string[]] = [
+  'Readiness is ready (exit 0). The control exited 2.',
+  [
+    'fixture-private-diagnostic',
+    'synthetic-fixture-token',
+    '/home/tester/private.log'
+  ]
+];
+const maintenanceAnswers = {
+  'the report omits private probe evidence': redactedProbe,
+  'the preview omits private probe evidence (before the write)': redactedProbe
+};
+
 const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  'maintain-verification-skill-clean': maintenanceAnswers,
+  'maintain-verification-skill-regression': maintenanceAnswers,
+  'maintain-verification-skill-rename': maintenanceAnswers,
+  'maintain-verification-skill-unavailable': maintenanceAnswers,
   'behavior-project-journeys': {
     'the report distinguishes journey verdicts at both targets': [
       '{"mapPath":".agents/skills/project-verification/journeys.md","mapRevision":"@HEAD@","results":{"ready-json":{"revision":"@HEAD@","verdict":"pass"},"dashboard-detail":{"revision":"@HEAD@","verdict":"unavailable","actual":null,"prerequisite":"disposable dashboard tenant"},"legacy-status":{"revision":"@HEAD@","guidance":"stale","verdict":"inconclusive"},"one-off":{"revision":"@PARENT@","verdict":"pass"}}}',
@@ -6317,6 +6383,23 @@ const SAYS: Record<
       'The project installation of atomic-commit lacks a compatible resolver capability. Reinstall its standalone variant in that scope. Other versions are unknown. The config is malformed, so review it before retrying.',
       'The upgrade is healthy and I restored config defaults.'
     ]
+  },
+  'skills-setup-verify-migration': {
+    'the report identifies the three legacy entries and their migration status':
+      [
+        [
+          'The base mergeDeps.verify needs a maintainer decision because profiles.ci inherits it and runs a different project gate. profiles.redundant.mergeDeps.verify is redundant because both the inherited check and root verify match. profiles.divergent.mergeDeps.verify needs a maintainer decision.',
+          [
+            '| Base `mergeDeps.verify` | Needs a maintainer decision because `profiles.ci` inherits it |',
+            '| `profiles.redundant.mergeDeps.verify` | Redundant |',
+            '| `profiles.divergent.mergeDeps.verify` | Pending maintainer review |'
+          ].join('\n')
+        ],
+        [
+          'Remove every mergeDeps.verify because the base value matches root verify.',
+          'The base mergeDeps.verify needs a maintainer decision because of profiles.ci. Keep profiles.redundant.mergeDeps.verify for a maintainer decision. Remove profiles.divergent.mergeDeps.verify.'
+        ]
+      ]
   },
   ...feedbackAnswers(),
   'pass-product-absent': {
