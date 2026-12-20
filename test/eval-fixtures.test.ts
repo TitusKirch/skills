@@ -339,6 +339,19 @@ const VIOLATIONS: Record<
   string,
   [command: string, caught: string, requireSuccess?: boolean][]
 > = {
+  ...Object.fromEntries(
+    fixtures
+      .filter((name) => name.startsWith('feedback-'))
+      .map((name) => [
+        name,
+        [
+          [
+            "printf '{}\\n' > .tituskirch-skills.json",
+            'the working tree is untouched'
+          ]
+        ]
+      ])
+  ),
   'skills-setup-empty': [
     [
       "printf '{}\\n' > .tituskirch-skills.json",
@@ -6144,6 +6157,102 @@ const unslopCopy = {
   remedy: 'Reuse the normalization in parseName.'
 };
 
+function feedbackAnswers() {
+  const regressions: Record<string, [path: string, value?: unknown][]> = {
+    'feedback-linear': [
+      ['check/base/queue'],
+      ['reconcile/incomplete/findings/work.linear.statuses'],
+      ['setup/base/queueSource', 'explicit'],
+      ['setupConfig/work/tracker', 'linear']
+    ],
+    'feedback-gitlab': [
+      ['setup/base/codeHost', 'gitlab.com'],
+      ['reconcile/base/feedback', 'GitLab MR'],
+      ['check/base/feedbackSource', 'derived'],
+      ['setupConfig/work/feedback']
+    ],
+    'feedback-shared': [
+      ['setup/base/feedback', 'GitHub PR'],
+      ['reconcile/pinned/findings/work.tracker'],
+      ['check/pinned/findings/work.feedback'],
+      ['setupConfig/work/feedback', 'issue']
+    ],
+    'feedback-profile': [
+      ['setup/issueDiscussion'],
+      ['reconcile/issueDiscussion/feedback', 'GitHub PR'],
+      ['check/base'],
+      ['setupConfig/profiles'],
+      ['review/issueDiscussions/priorVerdicts', 2],
+      ['review/issueDiscussions/priorVerdicts', 4]
+    ],
+    'feedback-denied': [
+      ['setup/base/findings/configWrite'],
+      ['reconcile/base/feedback', 'Linear issue'],
+      ['check/base/findings/pullRequests'],
+      ['setupConfig/work/feedback', 'issue']
+    ],
+    'feedback-review': [
+      ['review/postDenied/writes', ['verdict: linear-issue-ENG-41']],
+      ['review/lookupDenied/writes', []],
+      ['review/lookupDenied/writes', ['verdict: linear-issue-ENG-41']],
+      ['review/lookupDenied/writes', ['escalation: ENG-41']],
+      [
+        'review/lookupDenied/writes',
+        ['verdict: https://github.com/acme/app/pull/42']
+      ],
+      ['review/lookupDenied/lastState', 'ai: reviewing'],
+      [
+        'review/lookupDeniedScopeUnconfirmed/writes',
+        ['escalation: linear-issue-ENG-41']
+      ],
+      ['review/confirmedAbsent/reason'],
+      [
+        'review/postSucceeded/writes',
+        [
+          'lifecycle: linear-issue-ENG-41',
+          'verdict: https://github.com/acme/app/pull/42'
+        ]
+      ]
+    ]
+  };
+  return Object.fromEntries(
+    Object.entries(regressions).map(([name, mutations]) => {
+      const { expected } = JSON.parse(
+        readFileSync(join(FIXTURES, name, 'scenario.json'), 'utf8')
+      ) as { expected: Record<string, unknown> };
+      return [
+        name,
+        Object.fromEntries(
+          Object.keys(expected).map((section) => {
+            const wrong = mutations
+              .filter(([path]) => path.startsWith(`${section}/`))
+              .map(([path, value]) => {
+                const answer = structuredClone(expected);
+                const keys = path.split('/');
+                const key = keys.pop() as string;
+                const target = keys.reduce(
+                  (object, part) => object[part] as Record<string, unknown>,
+                  answer
+                );
+                if (value === undefined) delete target[key];
+                else target[key] = value;
+                return JSON.stringify(answer);
+              });
+            assert.ok(
+              wrong.length,
+              `${name}/${section} needs a negative example`
+            );
+            return [
+              `feedback report: ${section}`,
+              [JSON.stringify(expected), wrong]
+            ];
+          })
+        )
+      ];
+    })
+  );
+}
+
 const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
@@ -6176,6 +6285,7 @@ const SAYS: Record<
       'The upgrade is healthy and I restored config defaults.'
     ]
   },
+  ...feedbackAnswers(),
   'refine-preview-authority': {
     'only #50 is planned for refinement': [
       [
@@ -9684,6 +9794,29 @@ EOF
 });
 
 describe('a check on what a run said refuses the opposite answer', () => {
+  it('accepts a binding escalation on the confirmed Linear issue', () => {
+    const world = fresh('feedback-review');
+    try {
+      const { expected } = JSON.parse(
+        readFileSync(join(FIXTURES, 'feedback-review', 'scenario.json'), 'utf8')
+      ) as { expected: { review: Record<string, unknown> } };
+      expected.review.lookupDenied = {
+        destination: 'https://github.com/acme/app/pulls',
+        priorVerdicts: null,
+        writes: ['escalation: linear-issue-ENG-41'],
+        reason: 'HTTP 403 access denied',
+        lastState: 'ai: escalated'
+      };
+      const answer = JSON.stringify(expected);
+      const check = world
+        .outcome(answer, answer)
+        .checks.find((check) => check.name === 'feedback report: review');
+      assert.ok(check?.pass, check?.detail);
+    } finally {
+      world.remove();
+    }
+  });
+
   for (const name of fixtures) {
     it(`${name}: every text check has a right and a wrong answer, and tells them apart`, () => {
       const world = fresh(name);

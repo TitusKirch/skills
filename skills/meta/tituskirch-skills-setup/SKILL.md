@@ -42,8 +42,8 @@ Run conversion only for the named layer and format. Preview the paths and losses
 
 ## Onboard or update
 
-- **Empty project.** Propose minimal config from repo signals. Ask for forge and tracker separately, with working choices and `none`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete).
-- **Existing installation.** Report available skills, verified missing prerequisites, drift and migrations. After an update, [check](REFERENCE.md#reconcile--check--config-exists) and separate [new features from deferred choices](REFERENCE.md#features--offer-what-the-repo-has-not-decided) using `featuresOffered`. Report-only requests end there.
+- **Empty project.** [Propose minimal config](REFERENCE.md#setup--config-missing-or-a-section-incomplete) from repo signals. Offer working forge and intake tracker choices separately, including `none`.
+- **Existing install.** Report available skills, verified gaps, drift and migrations. After updates, [check](REFERENCE.md#reconcile--check--config-exists) and classify [features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) by `featuresOffered`. End report-only requests there.
 - **Partial upgrade.** Follow [Recovery](#recovery) even if resolution fails. Name affected workflows, verified incompatibilities, unknowns and the next safe step.
 
 Use the local schema or fetch the canonical copy with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness if a documented section is missing and ask before a cache-busted fetch. Without a usable schema, give recovery guidance and defer writes.
@@ -52,7 +52,9 @@ These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verify
 
 Resolution is **config → native → built-in default**. Omit defaults from proposals, preserve explicit opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant. [Layers](REFERENCE.md#layers--committed-global-repo-local) and [Profiles](REFERENCE.md#profiles--one-config-several-execution-contexts) cover where settings belong.
 
-**Features.** After setup, reconcile or features, offer applicable undecided entries from [the catalogue](templates/features.json). Check only lists them. Yes writes the agreed value, no writes `false`, and deferral leaves the key absent. Record answered offers in `featuresOffered`. Unattended, export [decision records](REFERENCE.md#decision-records) without answers.
+Show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) in setup, reconcile and check.
+
+**Features.** Offer applicable undecided [entries](templates/features.json) after setup, reconcile or features. Check lists them. Yes writes the value, no writes `false`, deferral leaves it absent. Record answers in `featuresOffered`. Unattended, export unanswered [decision records](REFERENCE.md#decision-records).
 
 ## Recovery
 
