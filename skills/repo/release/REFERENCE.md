@@ -75,8 +75,8 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 
 - **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
-- **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
+- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
+- **`--revision REV`** pins the repo layer. `--committed-only` reads that layer under the selected profile. Without repo config, layered reads can still use private settings. `--repo DIR` supplies clone context.
 - **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
@@ -95,7 +95,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 **Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
 
-**Unattended, an action that leaves the machine** needs a **standing approval** covering that action, its target and its scope; `attended: false` is none. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly those. A merge into the default branch and a release are **never** covered, even where a config key would make them without asking, so read the target an action actually has — a request's own base, not the expected one — before taking it.
+**Unattended outward actions require standing approval for the actual action, target and scope.** The `approved` label covers that issue's implementation push and hand-off. For config-based approval, verify the action and destination in the governing pushed repo config with `--committed-only`. Only refinement grants can also come from the global layer, within their explicit scope. Merging into the default branch and releasing always require a human.
 
 **Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
 
@@ -167,7 +167,7 @@ If the matching skill is unavailable, name it and explain that migration is outs
 
 **Detect before promotion.** On the fetched release branch, require exactly one regular committed root `bumpthis.toml`, `bumpthis.yaml` or `bumpthis.json`. List competing files and stop. Trace the post-promotion trigger, resolving reusable workflows and composite actions at their refs and evaluating their inputs and conditions. Verify the job opens and refreshes the branch’s PR from its current target via `bumpthis release-pr --write`, including via the setup action’s `command` input. A forecast, dry run, install, publication-only job or `--direct` does not qualify. Report the file, job and resolved target or the evidence gap. Validate the native config offline with the workflow-matched CLI before promotion.
 
-**Find and bind the PR.** Use the [same-repository search](#gh-recipes), with exact head `bumpthis/release/<base>` into that base. Require one open candidate on that head, title `chore: release <base>`, and a full marker line in the body accepted by the workflow’s bumpthis version. The current line is `Managed by [bumpthis](https://github.com/kirchDev/bumpthis).` and legacy forms are `Managed by bumpthis for <base>.` and `Managed by [bumpthis](https://github.com/kirchDev/bumpthis) for <base>.`. Any legacy target must match. No pending label is needed. Verify the opener’s `user.id` against `trustedBots` or the last merged release into this base from this exact same-repository head with the managed identity. The first release needs a trusted entry. Use paginated history and keep the latest by merge time. Reject an identity mismatch or ambiguity and name the evidence.
+**Find and bind the PR.** Use the [same-repository search](#gh-recipes) for the sole open `bumpthis/release/<base>` into that base, titled `chore: release <base>`. Require a full marker line accepted by the workflow’s version. The current line is `Managed by [bumpthis](https://github.com/kirchDev/bumpthis).` Legacy forms are `Managed by bumpthis for <base>.` and `Managed by [bumpthis](https://github.com/kirchDev/bumpthis) for <base>.` with the matching target. Check `user.id` against the pushed base's committed `trustedBots` as in [GitHub recipes](#gh-recipes), or the last managed release merged from this exact same-repository head. Use paginated history and the latest merge time. Stop on mismatch or ambiguity and name the evidence.
 
 **Pin the prediction’s input.** Fetch full history and tags from the release repository. Record the live base SHA and fetch the exact PR head. Its single managed commit must have that base as its parent, and the base must contain this run’s promotion merge, if any. Allow a stale parent to refresh within the bounded wait. Read the commit message and full parent-to-head diff. Stop on a `Bumpthis-Prerelease` trailer or a channel label from the pinned config’s `prerelease-labels` (defaults `release: alpha`, `release: beta`, `release: rc`).
 
@@ -542,7 +542,7 @@ gh pr view "$n" --json files --jq '.files[].path'
 | **opened by the release identity** | its `user.id` is a trusted one (below)                                                    |
 | **nothing but a release**          | every changed path is one the tool writes here (below). Any other path → stop and name it |
 
-**A trusted `user.id`** is on the config's `trustedBots`, or is the `user.id` that opened the last merged release into this base. Neither → stop and name the author; a login alone proves nothing.
+**A trusted `user.id`** is in `trustedBots` read with `--revision <pushed release base SHA> --committed-only` under the selected profile, or opened the last merged release into this base. Otherwise stop and name the author.
 
 **What the tool writes here** — [release tools](#release-tools): for release-please the manifest, a changelog, a version file or an `extra-files` entry of `release-please-config.json`; for release-me a component’s changelog or a `files` entry of `release-me.yaml`. For bumpthis, use the [effective plan](#bumpthis).
 

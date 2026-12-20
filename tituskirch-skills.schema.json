@@ -256,7 +256,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/profile"
       },
-      "description": "Named execution-context overlays. Definitions merge by name in global, committed, then repo-local order. Private profile fragments follow their file's layer rules: x-privateLayer in either private file, and x-repoLocalLayer in the repo-local file. Selected by TITUSKIRCH_SKILLS_PROFILE, then truthy CI for \"ci\", then the repo-local defaultProfile, then the global one. The selected profile overlays the merged layers once and last: objects merge recursively, arrays and scalars replace, and explicit null sets null. With no selected profile or an undefined implicit profile, the base config applies. An explicit undefined TITUSKIRCH_SKILLS_PROFILE is an error (exit 11). Profiles do not nest or appear in resolved output."
+      "description": "Named execution-context overlays. The global file accepts the same settings as the repo. Its project settings default both repo base and profile values. The machine keys marked x-privateLayer and the repo-local layer retain their usual profile-over-base precedence. Repo-local fragments may set x-privateLayer and x-repoLocalLayer keys. Selection uses TITUSKIRCH_SKILLS_PROFILE, truthy CI for ci, repo-local defaultProfile, then global defaultProfile. With no selected profile or an undefined implicit profile, the base applies. An explicit unknown profile exits 11. Profiles do not nest or appear in resolved output."
     },
     "defaultProfile": {
       "type": "string",
@@ -1421,14 +1421,15 @@
             "maxRounds": {
               "type": "integer",
               "minimum": 1,
-              "default": 3,
-              "description": "Max blocking review rounds before the reviewer moves the issue to escalated instead of changesRequested. Counts the review verdicts that carried at least one blocking finding, read from the verdicts themselves at the feedback destination, earlier destinations included — not a stored counter; a duplicate report of one verdict counts once, and a round with hints only counts zero. A blocking round that makes no progress — a blocker of the previous blocking round persists or returns, or the number of blockers does not drop — escalates before this limit. Default: 3."
+              "deprecated": true,
+              "description": "Deprecated. An explicit ceiling on historical blocking verdicts, including the current one. The review counts authorized verdicts across destinations and retries, deduplicated by head and blocker ids. No default. A recurring or unverified blocker escalates sooner. This ceiling cannot extend the six-entry emergency bound."
             },
             "hardCap": {
               "type": "integer",
               "minimum": 1,
-              "description": "The emergency brake beside maxRounds: max entries into review, blocking or not, before unresolved work moves to escalated. Counts every entry with the existing round count, derived from the issue's `awaitingReview` label-transition events, its over-count after an orphan reclaim included. A head that passes is still accepted at the cap. Default: the larger of 5 and maxRounds. A value below maxRounds is rejected by the review with a diagnostic, and the cap then cannot be established, so unresolved work escalates.",
-              "$comment": "No static default: it follows maxRounds. The relation to maxRounds is checked at run time, since a profile overlay can set either key alone."
+              "deprecated": true,
+              "description": "Deprecated. Lowers the six-entry emergency bound; higher values do not extend it. Every review entry counts, including reclaims. A clean head meeting every acceptance condition can still pass at the bound. If both keys are explicitly set, hardCap below maxRounds is rejected after profile resolution.",
+              "$comment": "The runtime checks the relationship after resolving all layers and the selected profile."
             },
             "timeout": {
               "type": "integer",
@@ -1472,14 +1473,14 @@
                 "duringRound": {
                   "type": "string",
                   "enum": ["optional", "required", "ignore"],
-                  "default": "optional",
-                  "description": "What the re-work does with the hints of a round that a blocking finding already opened. \"optional\" — the implementer may address a hint, with the smallest change that removes it, or leave it. \"required\" — it addresses every hint the round's feedback lists. \"ignore\" — it leaves every hint alone. Inside that round only: a hint left unaddressed never blocks the next review, \"required\" included — a kind that should block belongs in blockOn. Default: \"optional\"."
+                  "deprecated": true,
+                  "description": "Deprecated. An existing setting still applies during rework opened by a blocker. optional permits the smallest in-scope fix, required asks for each listed hint to be addressed, and ignore leaves them alone. A hint never blocks rework or the next review. Removing this key restores optional rework."
                 },
                 "onDone": {
                   "type": "string",
                   "enum": ["list", "drop"],
-                  "default": "list",
-                  "description": "What an accepting review does with the hints still left. \"list\" — lists them in the verdict and, where there is one, in the bound pull request's body, each with its id and any follow-up it went to. \"drop\" — lists none. A destination that holds a hint's id more than once is named — the id and every match — where these lists go: in the verdict under \"list\", in the run's report under \"drop\"; the matches are kept and the source is accepted either way. There is no nit pass: a hint worth fixing becomes a follow-up, and any new commit goes through implementation and review on its own head. Default: \"list\"."
+                  "deprecated": true,
+                  "description": "Deprecated. list includes outstanding hints in the verdict and bound request with id, kind, severity, location and destination. drop suppresses both listings while preserving committed follow-up routes and duplicate reporting. Removing this key restores listing."
                 },
                 "followUp": {
                   "type": "object",
@@ -1559,7 +1560,62 @@
             "replaceBody": {
               "type": "boolean",
               "default": false,
-              "description": "Separate committed and pushed approval for autonomous refinement to replace an issue body on GitHub, GitLab, or Linear without native append. It permits sending the exact revision read followed by the proposed blocks and accepts the risk of overwriting an edit made between the last read and the write. The pass checks and reads back the revision, reports detected overwritten text, and never retries or rolls back an unconfirmed write. The append grant cannot authorize a replacement."
+              "description": "Separate approval for autonomous whole-body replacement on GitHub, GitLab, or Linear without native append. Like append, it requires pushed repository approval or a global grant with matching scope. It allows sending the exact revision read plus the blocks, accepting the race between the last compare and replacement. The pass reads back the revision, reports replaced edits it detects, and leaves unconfirmed writes to the operator."
+            },
+            "scope": {
+              "type": "array",
+              "description": "Destinations covered by global refinement grants. Read from the same global file and selected profile as the grant. An empty or missing list grants nothing. Forge matches bind origin's host and full project or namespace. Linear binds the workspace, team and any configured repo label. Local binds the physical absolute path of the issue store.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["tracker", "host"],
+                    "oneOf": [
+                      { "required": ["project"] },
+                      { "required": ["namespace"] }
+                    ],
+                    "properties": {
+                      "tracker": { "enum": ["github", "gitlab"] },
+                      "host": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9.-]+$"
+                      },
+                      "project": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)+$"
+                      },
+                      "namespace": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*$"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["tracker", "workspace", "team"],
+                    "properties": {
+                      "tracker": { "const": "linear" },
+                      "workspace": { "type": "string", "minLength": 1 },
+                      "team": { "type": "string", "minLength": 1 },
+                      "repo": { "type": ["string", "boolean"] }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["tracker", "store"],
+                    "properties": {
+                      "tracker": { "const": "local" },
+                      "store": {
+                        "type": "string",
+                        "pattern": "^(/|[A-Za-z]:/).+"
+                      }
+                    }
+                  }
+                ]
+              }
             }
           }
         },

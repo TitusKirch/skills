@@ -18,6 +18,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync
@@ -140,6 +141,136 @@ const local = {
   issue: { tracker: 'local' },
   work: { refine: { append: true } }
 };
+
+it('global replacement approval binds the origin and respects a pushed refusal', () => {
+  const r = repo({ work: { tracker: 'github' } });
+  const xdg = join(r.base, 'config');
+  const dir = join(xdg, 'tituskirch-skills');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'config.json'),
+    JSON.stringify({
+      work: {
+        refine: {
+          append: true,
+          replaceBody: true,
+          scope: [{ tracker: 'github', host: 'github.com', namespace: 'octo' }]
+        }
+      }
+    })
+  );
+  const grant = (mode: string[]) =>
+    run(r.main, ['grant', ...mode], '', { XDG_CONFIG_HOME: xdg });
+  git(r.main, 'remote', 'set-url', 'origin', 'git@github.com:octo/project.git');
+  const allowed = grant(['replace']);
+  assert.equal(allowed.status, 0, allowed.stderr);
+  assert.equal(allowed.stdout, 'true\n');
+  assert.match(
+    allowed.stderr,
+    /work\.refine\.append.*github.*work\.refine\.replaceBody.*authorized/
+  );
+  assert.equal(grant([]).stdout, 'false\n', 'GitHub cannot append');
+  const firstProof = grant(['replace', '--proof']);
+  assert.equal(firstProof.status, 0, firstProof.stderr);
+  assert.match(firstProof.stdout, /"source":"global","binding":"[a-f0-9]+"/);
+  git(r.main, 'remote', 'set-url', 'origin', 'git@github.com:octo/other.git');
+  const otherProof = grant(['replace', '--proof']);
+  assert.match(otherProof.stdout, /"source":"global"/);
+  assert.notEqual(otherProof.stdout, firstProof.stdout);
+  r.write(r.main, { work: { tracker: 'github', refine: { scope: [] } } });
+  assert.equal(
+    grant(['replace']).stdout,
+    'false\n',
+    'clearing scope denies the grant'
+  );
+  r.write(r.main, { work: { tracker: 'github' } });
+
+  git(
+    r.main,
+    'remote',
+    'set-url',
+    'origin',
+    'https://github.com/octopus/project'
+  );
+  assert.equal(grant(['replace']).stdout, 'false\n');
+  git(
+    r.main,
+    'remote',
+    'set-url',
+    'origin',
+    'https://github.example/octo/project'
+  );
+  assert.equal(grant(['replace']).stdout, 'false\n');
+
+  git(r.main, 'remote', 'set-url', 'origin', r.origin);
+  r.write(r.main, {
+    work: { tracker: 'github', refine: { replaceBody: false } }
+  });
+  r.commit(r.main, 'chore: refuse replacement');
+  git(r.main, 'push', '-q');
+  git(r.main, 'remote', 'set-url', 'origin', 'git@github.com:octo/project.git');
+  r.write(r.main, { work: { tracker: 'github' } });
+  const refused = grant(['replace']);
+  assert.equal(refused.status, 0, refused.stderr);
+  assert.equal(refused.stdout, 'false\n');
+  assert.match(refused.stderr, /refus/);
+});
+
+it('global append approval binds the actual store or Linear workspace and team', () => {
+  const contexts = [
+    { work: { tracker: 'local' } },
+    { work: { tracker: 'linear', linear: { workspace: 'octo', team: 'ENG' } } }
+  ];
+  for (const context of contexts) {
+    const r = repo(context);
+    const xdg = join(r.base, 'config');
+    const dir = join(xdg, 'tituskirch-skills');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'config.json'),
+      JSON.stringify({
+        defaultProfile: 'refine',
+        profiles: {
+          refine: {
+            work: {
+              refine: {
+                append: true,
+                scope: [
+                  {
+                    tracker: 'local',
+                    store: realpathSync(join(r.main, '.agents/issues'))
+                  },
+                  { tracker: 'linear', workspace: 'octo', team: 'ENG' }
+                ]
+              }
+            }
+          }
+        }
+      })
+    );
+    const grant = (...args: string[]) =>
+      run(r.main, ['grant', ...args], '', { XDG_CONFIG_HOME: xdg });
+    const allowed = grant();
+    assert.equal(allowed.status, 0, allowed.stderr);
+    assert.equal(allowed.stdout, 'true\n', allowed.stderr);
+    assert.match(
+      grant('--proof').stdout,
+      /"source":"global","binding":"[a-f0-9]+"/
+    );
+    r.write(r.main, {
+      work: {
+        ...context.work,
+        local: { dir: '.agents/elsewhere' },
+        linear: { workspace: 'octo', team: 'OTHER' }
+      }
+    });
+    assert.equal(
+      grant().stdout,
+      'false\n',
+      'working edits cannot redirect a grant'
+    );
+  }
+});
 
 it('a pushed whole-body grant is separate from the native append grant', () => {
   const config = {

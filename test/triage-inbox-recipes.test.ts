@@ -28,6 +28,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -434,16 +435,22 @@ describe('posting is approved by the committed config only', () => {
   const approval = (
     committed: object | null,
     working: object,
-    env: Record<string, string> = {}
+    env: Record<string, string> = {},
+    global?: object
   ) => {
     const r = repo();
     const cfg = join(r.dir, '.tituskirch-skills.json');
     if (committed) writeFileSync(cfg, JSON.stringify(committed));
     r.commit('chore: config');
     writeFileSync(cfg, JSON.stringify(working));
+    if (global) {
+      const dir = join(r.dir, '.config', 'tituskirch-skills');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'config.json'), JSON.stringify(global));
+    }
     const out = r.run(
       [recipe('REFERENCE.md', 'post-approval')],
-      `post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})"`,
+      `post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})" HEAD`,
       [SKILL],
       env
     );
@@ -460,6 +467,18 @@ describe('posting is approved by the committed config only', () => {
 
   it('grants a committed opt-in', () => {
     assert.equal(approval(on, on), 'true');
+  });
+
+  it('refuses a global opt-in or a global destination', () => {
+    const target = { issue: { tracker: 'github' } };
+    assert.equal(
+      approval(target, target, {}, { triageInbox: on.triageInbox }),
+      'false'
+    );
+    assert.equal(
+      approval(on, on, {}, { forgeHost: 'git.example.com' }),
+      'false'
+    );
   });
 
   it('lets an uncommitted opt-out withdraw it', () => {
@@ -521,7 +540,7 @@ describe('posting is approved by the committed config only', () => {
     );
     const out = r.run(
       [recipe('REFERENCE.md', 'post-approval')],
-      `post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})"`,
+      `post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})" HEAD`,
       [SKILL],
       { XDG_CONFIG_HOME: join(r.dir, '.xdg') }
     );
@@ -542,7 +561,7 @@ describe('posting is approved by the committed config only', () => {
     );
     const out = r.run(
       [recipe('REFERENCE.md', 'post-approval')],
-      `post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})"`,
+      `post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})" HEAD`,
       [SKILL],
       { XDG_CONFIG_HOME: join(r.dir, '.xdg') }
     );

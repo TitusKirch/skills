@@ -721,24 +721,17 @@ describe('the review blocking policy', () => {
   });
 });
 
-// work.review.hardCap is the emergency brake beside maxRounds: maxRounds counts only the
-// verdicts that carried a blocking finding, hardCap every entry into review. Its default
-// follows maxRounds, so the schema carries none; a value below maxRounds is a relation the
-// schema cannot express across a profile overlay, so the review rejects it at run time.
-describe('the review hard cap', () => {
+describe('deprecated review ceilings', () => {
   test('accepts it alone, beside maxRounds, and inside a profile', () => {
     accepts({ work: { review: { hardCap: 5 } } }, 'hardCap alone');
     accepts(
       { work: { review: { maxRounds: 3, hardCap: 8 } } },
       'beside maxRounds'
     );
-    accepts(
-      { work: { review: { maxRounds: 3 } } },
-      'omitting it stays valid — it follows maxRounds'
-    );
+    accepts({ work: { review: { maxRounds: 3 } } }, 'a blocking ceiling alone');
     accepts(
       { profiles: { ci: { work: { review: { hardCap: 10 } } } } },
-      'a profile may raise it for itself'
+      'a profile may retain a value above the internal bound'
     );
   });
 
@@ -804,11 +797,19 @@ describe('the review hint routing', () => {
       {
         profiles: {
           unattended: {
-            work: { review: { hints: { followUp: { hardening: 'list' } } } }
+            work: {
+              review: {
+                hints: {
+                  duringRound: 'ignore',
+                  onDone: 'drop',
+                  followUp: { hardening: 'issue' }
+                }
+              }
+            }
           }
         }
       },
-      'a profile may narrow it for itself'
+      'a profile can retain legacy modes alongside an independent route'
     );
   });
 
@@ -1723,6 +1724,31 @@ describe('verify refs — the Git history the gate needs', () => {
 // blocks to an issue body. Off by default: an autonomous run without it returns the
 // proposal and the pending write in its report and writes nothing.
 describe("refine-issue's standing approval to append refinement blocks", () => {
+  test('global scope names exact forge, workspace or store destinations', () => {
+    const config = (scope: unknown[]) => ({ work: { refine: { scope } } });
+    accepts(
+      config([
+        { tracker: 'github', host: 'github.com', namespace: 'octo' },
+        {
+          tracker: 'gitlab',
+          host: 'git.example.org',
+          project: 'group/sub/repo'
+        },
+        { tracker: 'linear', workspace: 'octo', team: 'ENG', repo: false },
+        { tracker: 'local', store: '/checkout/.agents/issues' }
+      ]),
+      'one scope can list multiple explicit destinations'
+    );
+    for (const scope of [
+      { tracker: 'github', namespace: 'octo' },
+      { tracker: 'github', host: 'github.com', namespace: '*' },
+      { tracker: 'github', host: 'github.com', project: 'a/b', namespace: 'a' },
+      { tracker: 'linear', workspace: 'octo' },
+      { tracker: 'local', store: '.agents/issues' }
+    ])
+      rejects(config([scope]), 'an incomplete or ambiguous scope');
+  });
+
   test('a boolean under work.refine, off by default, sayable in a profile', () => {
     accepts({ work: { refine: { append: true } } }, 'the approval granted');
     accepts(
