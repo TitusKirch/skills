@@ -36,6 +36,8 @@
 #       Read the clone's aggregate usage records. Never reads a client log.
 #   work-loop.sh usage-report [--drill-down]
 #       Join clone usage to resolved period, issue and event evidence from JSON on stdin.
+#   work-loop.sh effort help | <reserve | finish | check | status> <issue>
+#       Reserve issue work, record an outcome, or read existing reservations.
 #   work-loop.sh issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
 #       The issue's own commits on origin/<branch>, oldest first. <since> may be empty.
 #   work-loop.sh keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
@@ -834,6 +836,228 @@ CANDIDATES
 verb=${1-}
 [ $# -eq 0 ] || shift
 case $verb in
+effort)
+  if [ "$#" -eq 1 ] && [ "$1" = help ]; then
+    cat <<'EFFORT_HELP'
+Run effort reserve|check|finish ISSUE in the coordinating clone. Pass one JSON object
+on stdin. Use the same tracker-qualified issue as in the unit result. The private
+record is shared by linked worktrees and survives batches, new heads and profiles.
+Run effort status ISSUE without stdin for the current record. When only an issue
+reference was passed, verify the single matching reserved action before work.
+
+reserve: Pass actions, an array of {id, station, kind, worker}. Mint each id with
+worklock.sh id. station is implement, review or refine. Use start for a worker launch
+and attempt for work in the current session, including consequential retries. worker
+is the exact client:model@effort to be used, or null if unknown. For discretionary
+existing work add extra: true and question with the named risk or disputed question.
+Reserve initial consensus work together with coordinator set to the id of the
+coordinating action in the array. Later phases pass that ongoing id as parent. Launch each action
+only once. The result must say reserved before work starts. A stop or error defers
+the affected issue until its reason clears. Never relaunch to resolve uncertainty.
+
+Use only authorized constraints. Pass limits as a map from units to ceilings, using
+starts, attempts, or rounds for review entries. For a round ceiling pass rounds as
+{used, next, evidence} with the fresh tracker count, entries this action could add,
+and its evidence pointer. Recheck these counts before any review entry or return
+for changes. Unknown consumption or action cost under any hard ceiling stops work.
+For worker restrictions pass models as the exact allowed worker strings. Omit
+absent constraints. Tighter values and model intersections persist. Where the run
+can prove counts before the record opened, pass baseline: {counts, evidence} for
+starts and/or attempts. The absence of logs is not proof of zero. Use openedAt and
+the evidence pointers when reconciling history. Existing usage and tracker records
+can prove a count only if coverage is complete. Keep unknown units in their own
+units. If a shared limit cannot be proved for the plan, stop without launching.
+
+Use renewal: {id, limits?, models?} only for a fresh authorized human decision with
+a stable evidence id. It replaces only named constraints (models: null clears the
+model restriction), never usage or stricter repo rules. An already seen id cannot
+renew again. Pass retry as the ids of failed actions only with authority to retry.
+
+check: Queue units check their existing {id, station, worker} before work and do
+not reserve it again. The launcher owns finish for those units. Direct runs own
+their attempt and finish it themselves. Check actual client, model and effort.
+Before a review entry or return for changes, check again with fresh rounds evidence
+and the upcoming entry as next when an explicit round limit applies.
+
+finish: Pass {id, state, proof}. State is complete, failed, indeterminate, or
+noStart for a reservation proved unused before invocation. Keep a nonsecret
+evidence pointer. Failed and indeterminate actions remain charged. An unresolved
+reservation defers other work. Reconcile under existing locks from witnessed
+evidence, then finish the same id. An error is never evidence of a zero count.
+
+Report entries and proof, limits, remaining counts and unknowns. Keep required
+checks, independent judgment, findings, unpublished work and pending writes in
+their existing hand-off records. Do not copy prompts, credentials or logs here.
+EFFORT_HELP
+    exit 0
+  fi
+  [ "$#" -eq 2 ] || usage
+  case $1 in reserve | finish | check | status) ;; *) usage ;; esac
+  jq -en --arg issue "$2" '$issue | test("^(?:(?:github|gitlab):[^#]+#[1-9][0-9]*|linear:[^:]+|local:.+)$")' >/dev/null || usage
+  issue=$2
+  case $issue in github:* | gitlab:*) issue=$(printf '%s' "$issue" | LC_ALL=C tr 'A-Z' 'a-z') ;; esac
+  if [ "$1" = status ]; then
+    request='{}'
+  else
+    request=$(jq -sec 'if length == 1 and (.[0] | type) == "object" then .[0] else error("invalid effort request") end') || exit 1
+  fi
+  key=$(printf '%s\n' "$issue" | git hash-object --stdin) || exit 1
+  ref=refs/tituskirch-skills/effort/$key
+  previous=$(git rev-parse --verify --quiet "$ref") || previous=
+  if [ -n "$previous" ]; then
+    record=$(git cat-file blob "$previous") || exit 1
+  else
+    record=null
+  fi
+  if [ "$1" = status ] && [ "$record" = null ]; then
+    printf '%s\n' '{"decision":"unrecorded"}'
+    exit 0
+  fi
+  result=$(printf '%s\n' "$record" | jq -sec --arg issue "$issue" --arg operation "$1" --argjson request "$request" '
+    def word: type == "string" and length > 0;
+    def words: type == "array" and all(.[]; word);
+    def number: type == "number" and isfinite and . >= 0 and . <= 9007199254740991;
+    def count: number and . == floor;
+    def units: ["starts", "attempts"];
+    def prior: type == "object" and (keys - units | length == 0) and all(.[]; count);
+    def ceilings: type == "object" and all(to_entries[]; (.key | word) and (.value | number)
+      and (if (.key == "starts" or .key == "attempts") then (.value | count) else true end));
+    def id: type == "string" and test("^[0-9]+-[0-9]+-[a-f0-9]{8}$");
+    def station: IN("implement", "review", "refine");
+    def kind: IN("start", "attempt");
+    def action: (.id | id) and (.station | station) and (.kind | kind)
+      and (.worker == null or (.worker | word)) and (.question == null or (.question | word))
+      and (.extra == null or (.extra | type == "boolean"));
+    def actions: type == "array" and all(.[]; action)
+      and (map(.id) | length == (unique | length));
+    def outcome: IN("complete", "failed", "indeterminate", "noStart");
+    def stop($reason): {decision: "stop", reason: $reason, record: .};
+    def entry($id): first(.entries[] | select(.id == $id));
+    def model_allowed($models): . as $worker | $models == null or ($models | index($worker) != null);
+    def used($unit):
+      if $unit == "rounds" then .rounds.used
+      elif .prior[$unit] == null then null
+      else .prior[$unit] + ([.entries[] | select(.state != "noStart" and ($unit == "attempts" or .kind == "start"))] | length) end;
+    def remaining:
+      reduce (.limits | keys_unsorted[]) as $unit ({}; .[$unit] = null) as $units
+      | . as $record | $units | with_entries(.key as $unit | ($record | used($unit)) as $used
+        | .value = (if $used == null then null else $record.limits[$unit] - $used end));
+    def round_evidence:
+      if ($request.rounds | (.used | count) and (.next | count) and (.evidence | word))
+      then .rounds = $request.rounds else error("invalid review round evidence") end;
+    def constraints:
+      ($request.baseline // {counts: {}}) as $baseline
+      | ($request.renewal // {}) as $renewal
+      | ($request.limits // {}) as $limits
+      | if ($baseline.counts | prior | not) or ($request.baseline != null and ($baseline.evidence | word | not))
+        or ($limits | ceilings | not) or ($request.models != null and ($request.models | words | not))
+        or ($request.retry != null and ($request.retry | type != "array" or any(.[]; id | not)))
+        or ($request.renewal != null and (($renewal.id | word | not) or (($renewal.limits // {}) | ceilings | not)
+          or ($renewal.models != null and ($renewal.models | words | not))))
+      then error("invalid effort constraints or evidence") else . end
+      | reduce ($baseline.counts | to_entries[]) as $fact (.;
+          if .prior[$fact.key] != null and .prior[$fact.key] != $fact.value then error("prior effort evidence changed")
+          elif .prior[$fact.key] == null then .prior[$fact.key] = $fact.value | .evidence[$fact.key] = $baseline.evidence
+          else . end)
+      | if $renewal.id != null and (.renewals | index($renewal.id) == null) then
+          .renewals += [$renewal.id] | .limits += ($renewal.limits // {})
+          | if $renewal | has("models") then .models = $renewal.models else . end
+        else . end
+      | reduce ($limits | to_entries[]) as $limit (.;
+          .limits[$limit.key] = ([.limits[$limit.key], $limit.value] | map(numbers) | min))
+      | if $request.models == null then .
+        elif .models == null then .models = $request.models
+        else .models |= map(select(model_allowed($request.models))) end
+      | if $request.rounds == null then .rounds = null else round_evidence end;
+    if length != 1 then error("invalid effort history") else .[0] end
+    | if . == null then {version: 1, issue: $issue, openedAt: (now | floor), entries: [],
+        prior: {}, evidence: {}, limits: {}, models: null, renewals: [], retried: []}
+      elif .version == 1 and .issue == $issue and (.entries | actions
+        and all(.[]; .state == "reserved" or (.state | outcome))) and (.prior | prior)
+        and (.limits | ceilings) and (.models == null or (.models | words)) and (.renewals | words)
+        and (.retried | type == "array" and all(.[]; id)) then .
+      else error("invalid effort history") end
+    | if $operation == "status" then {decision: "recorded", record: .}
+      elif $operation == "reserve" then
+        if ($request.actions | actions and length > 0 | not) then error("invalid planned actions") else . end
+        | constraints
+        | .models as $models | remaining as $remaining
+        | ($request.parent // null) as $parent
+        | ($request.coordinator // null) as $coordinator
+        | if $parent != null and ((entry($parent) | .station == "refine" and .state == "reserved" and .parent == null) // false | not)
+          then error("no matching refinement coordinator reservation") else . end
+        | if $coordinator != null and ($parent != null or all($request.actions[]; .id != $coordinator))
+          then error("coordinator must be a planned action") else . end
+        | if ($parent != null or $coordinator != null) and any($request.actions[]; .station != "refine")
+          then error("only refinement phases may use a coordinator reservation") else . end
+        | ($request.actions | map(select(.kind == "start")) | length) as $starts
+        | [$request.actions[].id] as $ids
+        | (first($remaining | to_entries[] | select(.value == null) | .key) // null) as $unknown
+        | .rounds.next as $next
+        | (first($remaining | to_entries[] | select(.value < (if .key == "starts" then $starts
+            elif .key == "rounds" then $next else ($ids | length) end)) | .key) // null) as $short
+        | (first(.entries[] | select(.id != $parent and (.state == "reserved" or .state == "indeterminate"))) // null) as $pending
+        | . as $record
+        | if any(($request.retry // [])[]; . as $id | ([$record.entries[] | select(.id == $id and .state == "failed")] | length) != 1)
+          then error("retry must name an observed failed action") else . end
+        | (.retried + ($request.retry // []) | unique) as $retried
+        | ([.entries[] | select(.state == "failed" and (.id as $id | $retried | index($id) == null))]
+            | map(.station) | unique) as $failed
+        | if any(.entries[]; .id as $id | $ids | index($id) != null) then stop("action already recorded")
+          elif any($request.actions[]; .station == "review" and .extra == true) or
+            ([$request.actions[] | select(.station == "review")] | length) > 1
+          then stop("review uses one independent reviewer")
+          elif any($request.actions[]; .extra == true and .question == null)
+          then stop("additional work needs a named risk or disputed question")
+          elif any($request.actions[]; .worker | model_allowed($models) | not)
+          then stop("planned worker does not meet the authorized client, model and effort")
+          elif $unknown then stop("prior consumption or action cost in \($unknown) is unknown")
+          elif $short then stop("issue allowance in \($short) is exhausted for the planned work")
+          elif $pending then stop("reconcile outstanding or indeterminate action \($pending.id)")
+          elif any($request.actions[]; .station as $station | $failed | index($station) != null)
+          then stop("earlier failed action needs authorized retry")
+          else .retried = $retried
+          | .entries += ($request.actions | map({id, station, kind, worker}
+            + (with_entries(select(.key == "extra" or .key == "question"))) + {state: "reserved"}
+            + if $parent != null then {parent: $parent}
+              elif $coordinator != null and .id != $coordinator then {parent: $coordinator}
+              else {} end))
+          | {decision: "reserved", record: .} end
+      elif ($request.id | id | not) then error("invalid effort action id")
+      else (entry($request.id) // null) as $entry
+        | if $entry == null then stop("no reservation for this action")
+          elif $operation == "check" then
+            (if $request.rounds == null then . else round_evidence end)
+            | .models as $models | .rounds.next as $next | remaining as $remaining
+            | if $entry.state != "reserved" or $entry.station != $request.station or $entry.worker != $request.worker
+              or ($request.worker | model_allowed($models) | not) then stop("reservation does not match this worker")
+              elif any($remaining | to_entries[]; .value == null or .value < (if .key == "rounds" then $next else 0 end))
+              then stop("remaining authorization does not cover this action")
+              else {decision: "reserved", entry: $entry, record: .} end
+          elif ($request.state | outcome | not) or ($request.proof | word | not) then error("invalid effort outcome or proof")
+          elif $request.state == "complete" and any(.entries[]; .parent == $entry.id and (.state == "reserved" or .state == "indeterminate"))
+          then stop("refinement phases still need reconciliation")
+          elif $entry.state == "reserved" or $entry.state == "indeterminate" then
+            .entries |= map(if .id == $request.id then . + {state: $request.state, proof: $request.proof} else . end)
+            | {decision: "recorded", record: .}
+          else stop("action already settled") end
+      end
+    | if .record then .record as $record | . + ($record | {issue, openedAt, entries, prior, evidence, models, limits, rounds,
+        remaining: remaining, unknown: ([units[], (.limits | keys[])] | unique
+          | map(select(. as $unit | ($record | used($unit)) == null)))}) else . end') || exit 1
+  updated=$(printf '%s\n' "$result" | jq -c --arg operation "$1" \
+    'select($operation == "reserve" or ($operation == "finish" and .decision == "recorded")) | .record // empty') || exit 1
+  if [ -n "$updated" ]; then
+    # The ref compare-and-swap is shared by all stations and linked worktrees.
+    object=$(printf '%s\n' "$updated" | git hash-object -w --stdin) || exit 1
+    if ! git update-ref "$ref" "$object" "$previous"; then
+      echo 'work-loop: effort history changed or could not be saved; stop before acting' >&2
+      exit 1
+    fi
+  fi
+  printf '%s\n' "$result" | jq -c 'del(.record)'
+  ;;
+
 usage-start)
   [ "$#" -eq 3 ] || usage
   case $2 in implement | review) ;; *) usage ;; esac

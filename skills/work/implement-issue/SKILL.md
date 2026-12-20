@@ -96,9 +96,9 @@ In this order:
 
 **On a stop after claiming**, return to the opening label or set `blocked` or `escalated`. Apply [lease cleanup](REFERENCE.md#lease-assignee) before releasing the locks. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**. Uncovered edits or unreadable approval take step 3's authority stop.
 
-**A human takes the issue out by closing it or moving its label**; a changed assignee alone stops nothing. Right before the push, the hand-off and any way back, read from the tracker itself (`local`: [the store's branch](trackers/local.md#which-tree-is-the-tracker)) whether the issue is open and still in the state this run put it in — `implementing`, with that label off the one it was claimed from — and no other lifecycle state was added. If not, **it stays as it is**: no push, no tracker write, no way back. Keep the work as for `brief changed`, release the locks and report `skipped`, naming where the work is, or the head already pushed.
+Before pushing, handing off or returning a lease, re-read the tracker (`local`: [store branch](trackers/local.md#which-tree-is-the-tracker)). Require an open issue with `implementing` as its sole lifecycle state. A changed assignee alone is fine. If state changed, preserve it, keep work as for `brief changed`, release locks and report `skipped` with the kept work or published head.
 
-Heartbeat both locks at each step. After hand-off or blocking, release the issue lock first.
+Apply [Task effort](REFERENCE.md#task-effort) before the lease and recheck before hand-off. A refusal after leasing uses the return or block above with work kept. Heartbeat both locks each step and release issue lock first.
 
 ### 5. Prepare the branch
 

@@ -780,15 +780,19 @@ It compares the route and destination with `HEAD` under the same profile. A mism
 The reviewer escalates on **judgment**, guided by the repo's own signals:
 
 - **CODEOWNERS** — the change touches paths a human owner is required to review (`.github/CODEOWNERS`, the repo root or `docs/`).
-- **Branch protection / required reviews** — where the base enforces a human review, the AI never self-approves. GitHub **mechanically** refusing a formal review on a self-authored PR is not this case ([feedback recipes](#feedback-recipes)).
-- **Ambiguous intent** — the diff is plausible, but you cannot confirm it matches what the issue wants. A body disagreeing with a comment does not escalate by itself: a newer body edit supersedes an older comment, _unless_ that comment explicitly revised a named earlier decision and the body never mentions it. Say in the verdict which statement the run followed and why. Escalate only where each explicitly revises the other, or where the choice changes the work materially and nothing settles which was meant (**Body vs comment precedence** in `implement-issue`'s REFERENCE).
-- **No approval found, or an approved text that cannot be read** — the recipe's **Approved revision** answers `none` or `unreadable`. Say which; never review against the current text instead. With `labels.approved: false`, `none` is normal and escalates nothing.
+- **Branch protection / required reviews** — escalate if the base requires human review. GitHub blocking the PR author's review is separate ([feedback recipes](#feedback-recipes)).
+- **Ambiguous intent** — apply implement's **Body vs comment precedence** and explain which text governs. Escalate if each text explicitly revises the other or a material choice remains unresolved.
+- **Unreadable or missing approval** — report `unreadable` or `none` from **Approved revision**. `none` is expected with `labels.approved: false`.
 - **Size / risk** — too large or consequential to sign off confidently.
-- **Red without a clear cause, or a gate that could not be run at all** (`blocked` where something is clearly broken). A red forge check is [attributed](#attributing-a-red-check) first. A red on a shared branch that this issue's diff does not explain escalates too ([attribution](#verifying-the-pushed-head)).
+- **Red without a clear cause, or a gate that could not run** — `blocked` where clearly broken. Attribute [forge failures](#attributing-a-red-check) and escalate unexplained shared-branch failures.
 - **A [round limit](#round-limits) reached** with a blocking finding left.
-- **Explicit marker** — a per-issue label of the repo's own that forces escalation; a repo convention, not a config key.
+- **Explicit marker** — a repo label that forces escalation.
 
 When none applies and no finding [blocks](#what-blocks) → `accepted`.
+
+### Effort stop
+
+A proven hard limit or unresolved material doubt that needs unavailable review escalates without marking ready or accepting. Name the limit, planned review, remaining and unknown allowance, findings and checks still owed, and required authorization or evidence. Use the existing feedback destination and lifecycle, preserving the bound head and lease cleanup. A queue unable to launch may write this stop under `review:<ref>` after re-reading the open issue, hold, lifecycle and artifact. It judges no head and never reopens an escalation. Pending ownership or an indeterminate attempt goes to reconciliation first.
 
 ## A `Decided` block after the push
 

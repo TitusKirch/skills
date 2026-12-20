@@ -572,11 +572,15 @@ Lead with blockers and decisions. Give tracker, state, prior-work checks, four s
 
 **The revision to name**: after a write the one it produced, with nothing proposed the current one. On a forge or Linear that is the body's edit time. On `local` it is the record's commit where `awaitingApproval` committed the brief, otherwise the file's path, its content hash (`git hash-object --no-filters <path>`) as the run left it, and that the append is **uncommitted**. A later approved label approves that revision and nothing after it.
 
+## Task effort
+
+Use `sh "$skill/templates/work-loop.sh" effort help` before dispatch or direct work, including each consensus phase. Announce both workers, limits, evidence and stopping conditions. Reserve the initial pair together (queue launches worker 1, coordinator launches worker 2). A direct pass reserves itself and both starts before claiming. Check reservations at entry and before deferred launches. The launcher finishes its actions from witnessed evidence. Reserve later phases under the coordinator. Keep both workers and configured round ceilings. On refusal, failure or uncertainty, return the claim, save eligible pending writes and report outstanding work and what permits resumption.
+
 ## Consensus mode
 
-**Two workers** refine the same issue independently, cross-check each other, and only what **both** state they agree on is written as settled. The human gets what is still disputed and what both hold open.
+Two workers refine independently. Only points both explicitly agree on are settled. Report disputes and questions both hold open.
 
-**Selected by the resolved root `agents` key, never by a request**, and nothing in a request leaves the mode:
+The resolved `agents` key selects the mode.
 
 ```json
 {
@@ -599,7 +603,7 @@ Lead with blockers and decisions. Give tracker, state, prior-work checks, four s
 
 `consensus` names exactly two workers, `client:model@effort` each; both may be one provider's. `rounds` is `[cross, check]`, at most that many of each, default `[2, 2]`.
 
-**The resolved entry has to hold exactly one of `run` or `consensus`, with `rounds` only beside `consensus`.** A profile over a base can merge into both, although each layer passed the schema. Such an entry is reported at step 1 — the key, what it holds, the profile it resolved under — and ends the run as `error` with nothing read, locked or claimed. Neither mode is chosen.
+A resolved entry with both `run` and `consensus`, or with `rounds` outside consensus, ends `error` before any read, lock or claim. Name the key, value and profile.
 
 ### Who does what
 
@@ -609,21 +613,21 @@ Lead with blockers and decisions. Give tracker, state, prior-work checks, four s
 | **worker 1** (`consensus[0]`) | the first configured worker                                             | refines on its own, answers worker 2's points, **drafts** the blocks                                                                                                                        |
 | **worker 2** (`consensus[1]`) | the second configured worker                                            | refines on its own, answers worker 1's points, **checks** the draft before anything is written                                                                                              |
 
-**The run decides no point itself**: an answer always comes from a worker. **The workers write nothing**, no lock, claim, tracker write or file; the run's claim covers them.
+The run alone holds the lock and claim and writes. The workers supply all answers.
 
 ### Starting the pair
 
-Use the root `launcher` and the launch table from **Optional** `implement-issue`. If unavailable, consensus stops. Check the exact configured pair, models, efforts and launcher. Both workers' valid results are required before writing.
+Use `launcher` and the checks from **Optional** `implement-issue`. If unavailable, consensus stops. Both configured workers must produce valid results before writing.
 
-**Check before reading or claiming.** Direct runs resolve absolute paths for `hc`, `env` and both clients in the launch check. `builtin` requires both workers to match the host spawn's client, model and effort capabilities. Cross-client pairs need an external launcher.
+Before reading or claiming, resolve absolute `hc`, `env` and client paths. `builtin` needs matching client, model and effort support for both workers. Cross-client work needs an external launcher.
 
-**Start each phase afresh** via the launch table. Pass issue, revision, role, phase, checkout, profile and prior results as prompt data, with the sorted set from draft onward. Under `hc`, run, wait, read and close each valid result, even in an incomplete pass. Before each start, recheck executables, launch and checkout trust. An unusable path, failed check, worker failure, wait for input or missing or invalid result ends `error` without writing. Name the executable or worker, phase and reason, and give back any claim.
+Start each phase afresh. Pass issue, revision, role, phase, checkout, profile, prior results and the sorted set from draft onward. Recheck executables, launcher and trust each time. Under `hc` wait, read and close valid results. On launch failure, input wait or missing or invalid results, give back any claim and report `error` with the phase, worker or executable and reason.
 
 ### Under the queue
 
-The drain hands over its absolute paths for `hc`, `env` and both clients as data. The coordinator uses exactly those paths for the launch check and each worker 2 start, checking that they still point to executable files.
+Use only the queue's checked absolute paths for `hc`, `env` and both clients. Recheck executability for each launch.
 
-The coordinator counts only as `consensus[0]`. It checks the profile, takes the refine lock and claim, and owns the write, record and unit result. In its own session it finishes refining before reading worker 2's result, states on worker 2's points and drafts. It starts worker 2 with the same profile. A queue using `builtin` stops before its lock because the coordinator has no spawn of its own.
+The coordinator counts as worker 1. It checks profile, takes the refine lock and claim, and owns writes and unit result. It refines before reading worker 2, then answers its points and drafts. Worker 2 gets the same profile. A `builtin` queue stops before locking because its coordinator cannot spawn.
 
 ### The rounds
 
