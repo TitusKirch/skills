@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  closeSync,
   existsSync,
+  fstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -581,8 +584,13 @@ exec "$real" "$@"`
   assert.equal(result.status, 1, result.stdout);
   const saved = /^Retained file: (.+)$/m.exec(result.stderr)?.[1];
   assert.ok(saved, result.stderr);
-  assert.equal(statSync(saved, { bigint: true }).ino, inode);
-  assert.equal(readFileSync(saved, 'utf8'), published);
+  const savedFile = openSync(saved, 'r');
+  try {
+    assert.equal(fstatSync(savedFile, { bigint: true }).ino, inode);
+    assert.equal(readFileSync(savedFile, 'utf8'), published);
+  } finally {
+    closeSync(savedFile);
+  }
   assert.equal(readFileSync(source, 'utf8'), original);
 });
 
