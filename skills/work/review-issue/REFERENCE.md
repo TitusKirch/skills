@@ -6,13 +6,13 @@ Mechanics for [`review-issue`](SKILL.md) (the unit) and `review-issue-queue` (th
 
 Check for required `implement-issue` before config or any write. Follow [SKILL.md](SKILL.md) and read each step's sections together. Bold headings with a named skill point to its REFERENCE or tracker recipe.
 
-- **Resolve config and target (steps 1–2).** [Config](#config), [Reading the config](#reading-the-config) and **Config** in `implement-issue` for shared defaults. Open the recipe linked from step 1 for the resolved tracker. Read [The forge and its host](#the-forge-and-its-host) for GitHub or GitLab operations. For a queue hand-off use **Launching a worker** in `implement-issue` before locks. For self-selection use [Selection query](#selection-query).
-- **Check state and claim (steps 3–4).** Read **Lifecycle state machine** and **The hold** in `implement-issue`. Use [The single-flight lock](#the-single-flight-lock), [The `reviewing` lease](#the-reviewing-lease), [Lease assignee](#lease-assignee), [bind the claim](#a-worker-seen-to-end) and [What the review writes](#what-the-review-writes). On resume recheck state and assignee before the same review. For a late CI result, use [A late CI result](#a-late-ci-result) and the recipe's **Late CI assignee removal** where applicable before any write. For a human's verdict on escalation use **Lifecycle state machine** and [Feedback recipes](#feedback-recipes).
-- **Establish requirements and scope the diff (step 5).** Read [Author authority](#author-authority), **Approved revision** in the GitHub or GitLab recipe (or in `implement-issue`'s Linear or local recipe), and **Which revision the label approved**, **Body vs comment precedence**, **Binding the pushed artifact** and **Feedback destination** in `implement-issue`. Use [Fetching the diff](#fetching-the-diff) for a request or [Review-after-land](#review-after-land-branchname) for a shared branch. The Linear recipe's [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr) applies before any PR-dependent read or write. For a merged/closed request use [A request no longer open](#a-request-no-longer-open). For confirmation use [A confirmation round](#a-confirmation-round). For a changed brief use [A `Decided` block after the push](#a-decided-block-after-the-push).
-- **Check and decide (steps 5–7).** [Verifying the pushed head](#verifying-the-pushed-head), [Running the repo's checks](#running-the-repos-checks), [What blocks](#what-blocks), [Round count](#round-count), [Round limits](#round-limits) and [Escalation to `escalated`](#escalation-to-escalated). Select [Sizing the gate to the change](#sizing-the-gate-to-the-change) if `verifyTiers` applies, [The shared-branch gate lock](#the-shared-branch-gate-lock) for a shared branch, and [Attributing a red check](#attributing-a-red-check) for red CI.
-- **Write or return (step 7).** Before writes use [Feedback recipes](#feedback-recipes), [Lease assignee](#lease-assignee) and **Feedback destination** in `implement-issue`. Before accepting a draft, add **The draft gate** in `implement-issue` and [Marking ready, then waiting for CI](#marking-ready-then-waiting-for-ci). For hints use [Where hints go](#where-hints-go) and the tracker recipe. For an unavailable gate or failed read follow [Verifying the pushed head](#verifying-the-pushed-head) and the workflow's return rules. See [Cleaning up a runner checkout](#cleaning-up-a-runner-checkout) and end with [Unit result](#unit-result).
+- Steps 1–2: [Config](#config), [Reading the config](#reading-the-config), the tracker recipe and [forge and host](#the-forge-and-its-host). For queues, read implement's **Launching a worker**.
+- Steps 3–4: implement's **Lifecycle state machine**, **The hold**, [lock](#the-single-flight-lock), [lease](#the-reviewing-lease), [assignee](#lease-assignee) and [claim proof](#a-worker-seen-to-end). Recheck state and assignee on resume.
+- Step 5: [Author authority](#author-authority), tracker approval and implement's brief, comments and artifact binding. For Linear use the [attached PR recipe](trackers/linear.md#binding-an-attached-github-pr). Fetch the [diff](#fetching-the-diff) or [shared range](#review-after-land-branchname). Check [confirmation](#a-confirmation-round) or [changed brief](#a-decided-block-after-the-push) where applicable.
+- Steps 5–7: [gate](#verifying-the-pushed-head), [tier](#sizing-the-gate-to-the-change), [capacity](#full-gate-capacity), [blocking](#what-blocks), [round count](#round-count), [limits](#round-limits) and [escalation](#escalation-to-escalated). Follow [request closure](#a-request-no-longer-open) and [late CI](#a-late-ci-result) where applicable.
+- Step 7: [feedback](#feedback-recipes), [assignee](#lease-assignee), [readiness and CI](#marking-ready-then-waiting-for-ci), [hint routing](#where-hints-go), [cleanup](#cleaning-up-a-runner-checkout) and [unit result](#unit-result).
 
-For drain recovery, read **Reconcile** in `implement-issue` and [the worker-exit proof](#a-worker-seen-to-end). For `local`, the review recipe names the **Which tree is the tracker** and **Writing a transition** sections in `implement-issue`'s local tracker recipe. Every section still applies when the run reaches what it governs.
+For recovery use implement's **Reconcile** and the worker-exit proof above. Local tracker writes follow implement's local recipe.
 
 ## Principle
 
@@ -29,7 +29,7 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 - `work.review.timeout` bounds CI after un-drafting (600 seconds by default). `work.feedback` sends [verdicts](#feedback-recipes) to `pr` or `issue`, defaulting by `work.branch`.
 - `work.labels` uses the lifecycle defaults from `implement-issue`. The [review lease](#the-reviewing-lease) is off on `local` unless set. See [Accepted is not shipped](#accepted-is-not-shipped) for the terminal state.
 - `work.loop.*` defaults to `auto`, 120 and 600 for backpressure and per-wait bounds. See **Queue state** in `implement-issue`'s REFERENCE.
-- Root `verify` defaults to the detected [repo gate](#running-the-repos-checks). Root `verifyRefs` supplies gate refs including for tiers. Root `verifyTiers` supplies [narrower gates](#sizing-the-gate-to-the-change) under `worktree`. Both lists default to none.
+- Root `verify` defaults to the detected [repo gate](#running-the-repos-checks). Root `verifyRefs` supplies gate refs including for tiers. Root `verifyTiers` sizes [worktree gates](#sizing-the-gate-to-the-change). Root `verifyCi` opts into [equivalent CI](#substituting-ci-for-the-full-local-gate).
 - `work.review.githubLabelMirror` identifies the [GitHub late CI mirror account](trackers/github.md#late-ci-label-mirror), off by default.
 
 **Reasoning effort is not among these keys**: it comes from the **session**, or from the worker the operator names under the root `agents` key, which only a queue reads (**Worker effort** and **Launching a worker** in `implement-issue`'s REFERENCE).
@@ -934,45 +934,31 @@ On drain startup, find the authorized verdict in issue and bound PR history or t
 
 ## Sizing the gate to the change
 
-**The full gate is the default; a narrower one is the repo's to declare.** `verifyTiers`, at the root beside `verify`, is an **ordered list, narrowest first**, each with a `name`, the `paths` it covers (globs as in a git `:(glob)` pathspec: `*` stays inside one directory, `**` crosses them) and the `verify` command it runs instead:
+For a bound request, `sh "$skill/templates/work-loop.sh" tier origin/<base> <head sha>` returns the first `verifyTiers` entry covering the merge-base diff, including deletions, both sides of renames and submodules. Each entry has `name`, Git glob `paths` and `verify`. Config changes, empty or unreadable diffs, missing tiers, unbound requests and shared branches use the full gate. Keep the runner, snapshot and install.
 
-```json
-{
-  "verify": "pnpm verify",
-  "verifyTiers": [
-    { "name": "prose", "paths": ["docs/**/*.md"], "verify": "pnpm check" },
-    {
-      "name": "skills",
-      "paths": ["skills/**", "scripts/*-block.md"],
-      "verify": "pnpm check && pnpm skills:check"
-    }
-  ]
-}
-```
+Without `verifyCi`, keep the existing tier then full-local sequence before acceptance. With it, pass `--ci` to `tier`; a missing result or unproven applicability means run the full local gate. Name the tier or fallback reason and its result in the verdict.
 
-**The review matches paths and nothing else**: no estimate of risk, diff size, file kind or dependencies. Only under `worktree`, and only for a bound pull/merge request:
+### Full-gate capacity
+
+Use implement's **Full local gate capacity** with station `review`, including fallback and retry. With capacity enabled, pass `--branch <name>` for shared branches. After admission, fetch and bind the tip in the trusted launcher before starting the isolated check. Keep branch protection until the verdict or exit. With capacity off, use the usual branch lock recipe and time its waits. A capacity deferral returns the claim to `awaitingReview` and reports `skipped` without a verdict. Every attempt records phases per implement's **Outcome evidence**.
+
+### Substituting CI for the full local gate
+
+`"verifyCi": {"workflow":"verify.yml","jobs":["Verify"]}` opts in for same-repo GitHub worktree PRs. `verify`, `verifyTiers` and `verifyCi` must match the committed base. Root config or `.github/` changes keep local verification. Confirm the trusted workflow is active for this PR and diff, including `ready_for_review` if draft-gated and `synchronize` for later pushes. Honor stricter repo rules.
+
+Match every displayed job. Together they run full `verify` with equivalent toolchain and inputs. Each checks out `github.event.pull_request.head.sha` and asserts `git rev-parse HEAD` equals it in the same `Verify exact head` step as its required command. A mismatch or command failure must fail the job. Inspect the workflow and pinned dependencies for this contract. Without proof of applicability or equivalence, run the full local gate.
+
+Only the reviewer marks ready, after independent review, a green isolated tier and fresh binding, brief, base and head. Add the workflow's display name to ordinary CI expectations. Require ordinary CI and this proof green:
 
 ```sh
-# The PR's base branch, fetched, and the full SHA step 5 recorded.
-sh "$skill/templates/work-loop.sh" tier origin/<base> <head sha>     # the tier as JSON, or nothing: the full gate
+sh "$skill/templates/work-loop.sh" ci-proof <pr> <host/owner/repo> <base> <head sha>
 ```
 
-The first row that applies decides:
+The proof checks the newest bound run, current attempt and all jobs and verification steps. Record workflow, URL, attempt, jobs, SHA and tier. Refresh both CI reads after a wait and before the first verdict write, including hints. A moved binding invalidates evidence. Attribute red, wait for missing or pending, and escalate unreadable or invalid proof. Local success cannot override expected CI. Keep [timeout evidence](#a-late-ci-result).
 
-| The review finds …                                                                    | Gate                 |
-| :------------------------------------------------------------------------------------ | :------------------- |
-| `branch:<name>`, or no bound pull/merge request                                       | the full gate        |
-| no `verifyTiers` (absent or `null`)                                                   | the full gate        |
-| a diff it cannot read, or one that changes no path                                    | the full gate        |
-| a changed root config path, in any supported format                                   | the full gate        |
-| a tier whose patterns cover **every** changed path — the first such tier in the order | that tier's `verify` |
-| changed paths no single tier covers                                                   | the full gate        |
+### Protected landing hand-off
 
-- **The changed paths are the pull request's whole diff since the merge base**, both sides of a rename, deletions and submodule revisions included, never only the latest round's commits.
-- **The tiers come from the config this review resolved in its own checkout**, never from the head under review.
-- **A tier changes the command and nothing else**: same runner, same snapshot, same install, same meaning of green, red and unavailable.
-- **A tier can send a change back; it never accepts one.** Where the review would land on `accepted` after a narrowed run, the **full gate runs before the pull request is marked ready**, on the same head in the same runner, and its result decides. CI after the un-draft does not replace it.
-- **Every verdict comment names the gate it rests on**: the full gate or the tier by name, and why — the tier that covered every changed path, or the row that led to the full gate, with a path no tier covers where that was the reason. An `accepted` after a tier names both runs.
+A separate human-confirmed operation takes ready, open, bound requests with current accepted SHAs and a common base. Present the exact set for confirmation. Re-read state, SHAs, base, required checks and effective protections before submission. Use GitHub’s native merge queue. For other forges, use a queue, train or integration that gates the candidate with the latest base and predecessors. Submit without serial CI waits. Read each queued, merged, refused or unresolved outcome. Reconcile before retrying only eligible failures; changed heads need fresh acceptance. Otherwise leave requests for manual protected landing. Neither loop submits merges. Record acceptance, submission and landing times per SHA. See the [operator procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
 
 ## Marking ready, then waiting for CI
 
@@ -1058,7 +1044,7 @@ Check all four conditions in the read-only sweep, under the issue lock and immed
 
 Use only the issue lock. Keep the issue, assignee and escalation marker until the verdict.
 
-Read [CI](#marking-ready-then-waiting-for-ci) once with fresh workflow expectations, ignoring `left`. Check [round limits](#round-limits) before settling.
+Read [CI](#marking-ready-then-waiting-for-ci) with fresh expectations, ignoring `left`. A substitution timeout also records `CI substitution: <base SHA> <workflow>` on its own line. On late CI, recover the authorized marker and local tier result, confirm the same committed policy and applicability, and repeat `ci-proof` at each of the three checks above. Only ordinary green plus proof green permits late acceptance. Missing or invalid proof keeps the escalation. Apply red attribution and check [round limits](#round-limits).
 
 | Reading now                            | Action                                                                                    |
 | :------------------------------------- | :---------------------------------------------------------------------------------------- |
