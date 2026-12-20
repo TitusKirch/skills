@@ -69,6 +69,8 @@ Announce the ordered queue and cap, then drain without fresh confirmation. A pre
 
 ### 5. Drain
 
+Follow **Requested outcome** in the reviewer's SKILL.md. Pass endpoint, limits, gates and progress where allowed and relay any narrowing.
+
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
 Start a fresh `review-issue` worker per issue, using the configured launcher, model and checkout. Hand on sweep (c)'s late CI first and tell each such worker. **Sequential** re-fetches after each worker. **Parallel** follows **Rolling admission** in `implement-issue`'s REFERENCE with this queue's `templates/work-loop.sh`. Report dispatch constraints and what clears them.
@@ -83,9 +85,9 @@ Use the configured model and effort, or the host's defaults under `builtin`. See
 
 On a capacity deferral, record the returned claim and intervals, exclude the issue this drain and continue. If only capacity deferrals remain, report backpressure and wait at least `work.loop.wait` before a new drain.
 
-**Confirm the reviewer's unit result against the tracker.** Under `hc`, use `templates/work-loop.sh worker-result` as **Launching a worker** in `implement-issue`'s REFERENCE specifies. A null head conflicts with an authorized verdict comment naming a judged head. Reconcile indeterminate results in step 2 and never relaunch on that alone. A witnessed exit with no result allows reaping by worker run id and returning a verified `reviewing` lease without the usual wait. `gateUnavailable` and `error` stop the drain even without tracker confirmation. The worker checks this drain's profile before claiming.
+**Confirm unit results against the tracker.** Under `hc`, use `templates/work-loop.sh worker-result` (**Launching a worker** in `implement-issue`'s REFERENCE). A null head conflicts with an authorized verdict naming a head. Reconcile indeterminate results in step 2 without relaunching on that basis. A witnessed exit without a result permits immediate reap by worker id and return of a verified `reviewing` lease. `gateUnavailable` and `error` stop even without tracker confirmation.
 
-**Heartbeat the lock each iteration.** The re-stamp is what keeps a **live** drain from being misread as a crashed one (**The single-flight lock** in `review-issue`'s REFERENCE). The lock is released **explicitly** at step 6, not by a shell-lifetime trap.
+**Heartbeat the drain lock each iteration** and release it explicitly at step 6 (**The single-flight lock** in `review-issue`'s REFERENCE).
 
 Each worker returns a verdict — `accepted`, `changes-requested`, `escalated`, or `blocked` — or `gate unavailable`, or an error. Any verdict → **continue**. **`gate unavailable` stops the drain**: the checks could not be run as required on this machine, no verdict was written, the issue is back on `awaitingReview`, and every further issue would meet the same runner — release the lock and report the missing capability. A **hard error** (git broken, tracker down) stops the drain the same way.
 

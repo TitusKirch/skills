@@ -300,9 +300,9 @@ work/implement-issue-queue/SKILL.md
   Follow **Progress updates** in \`implement-issue\`'s REFERENCE : before : implement : Progress updates
   - **parallel** — follow **Rolling admission** : before : implement : Rolling admission
   worktrees and apply **Cleaning up worktrees** : anaphora : implement : Cleaning up worktrees
-  \`run\`. **Which worker an issue gets** : before : implement : Which worker an issue gets
+  with a reason and no write. See **Which worker an issue gets** : before : implement : Which worker an issue gets
   or \`builtin\` defaults. Follow **Worker effort**, : before : implement : Worker effort | Launching a worker | Worker usage records
-  use \`worker-result\` as **Launching a worker** : before : implement : Launching a worker
+  use \`worker-result\` (**Launching a worker** : before : implement : Launching a worker
   waits. See **The shared-branch gate lock** : before-short : implement : The shared-branch gate lock
   on the **review** lock: **Queue state** : before : implement : Queue state
   and \`agents\` keys (**Launching a worker** : before : implement : Launching a worker
@@ -373,8 +373,8 @@ work/review-issue-queue/SKILL.md
   lease on exit by **Lease assignee** : before : implement : Lease assignee
   defaults under \`builtin\`. See **Worker effort** : before : implement : Worker effort | Launching a worker
   starts included, by **Worker usage records** : anaphora : implement : Worker usage records
-  \`templates/work-loop.sh worker-result\` as **Launching a worker** : before : implement : Launching a worker
-  a crashed one (**The single-flight lock** : before : review : The single-flight lock
+  \`templates/work-loop.sh worker-result\` (**Launching a worker** : before : implement : Launching a worker
+  release it explicitly at step 6 (**The single-flight lock** : before : review : The single-flight lock
   one more follow-up (**Where hints go** : before : review : Where hints go
   the **implement** lock, are **Queue state** : before : implement : Queue state
   and \`agents\` keys (**Launching a worker** : before : implement : Launching a worker

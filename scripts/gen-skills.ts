@@ -11,8 +11,9 @@
 // plan, the report-lead rule mirrored into every skill that ends in a report, the
 // forge/host resolution rule mirrored into every skill that drives a forge, the
 // decision-record contract mirrored into every skill that emits or applies one, the
-// unit-result contract mirrored into every work-loop unit that ends in one, and the
-// recorded sizes in scripts/skill-sizes.json, which a run only ever lowers.
+// unit-result contract mirrored into every work-loop unit that ends in one, the
+// requested-outcome rule mirrored into its carriers, and the recorded sizes in
+// scripts/skill-sizes.json.
 //
 //   node scripts/gen-skills.ts           # rewrite whichever have drifted
 //   node scripts/gen-skills.ts --check   # exit 1 if any is stale (CI)
@@ -94,6 +95,7 @@ export interface Paths {
   forgeBlock: string;
   decisionBlock: string;
   resultBlock: string;
+  outcomeBlock: string;
   recordsBlock: string;
   docsUrlBlock: string;
   resolver: string;
@@ -123,6 +125,7 @@ export function paths(root: string): Paths {
     forgeBlock: join(root, 'scripts', 'forge-block.md'),
     decisionBlock: join(root, 'scripts', 'decision-block.md'),
     resultBlock: join(root, 'scripts', 'result-block.md'),
+    outcomeBlock: join(root, 'scripts', 'outcome-block.md'),
     recordsBlock: join(root, 'scripts', 'records-block.md'),
     docsUrlBlock: join(root, 'scripts', 'docs-url-block.md'),
     resolver: join(root, 'scripts', 'resolve-config.sh'),
@@ -715,6 +718,7 @@ function contracts(p: Paths, read = readText): Contract[] {
         ['tldr', p.tldrBlock],
         ['forge', p.forgeBlock],
         ['decision', p.decisionBlock],
+        ['outcome', p.outcomeBlock],
         ['records', p.recordsBlock],
         ['docs-url', p.docsUrlBlock]
       ] as const

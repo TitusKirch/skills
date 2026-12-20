@@ -889,6 +889,16 @@
         "Requires trunk checks at the exact published head.",
         "Revalidates the parent as well as the child before ready and verdict."
       ]
+    },
+    {
+      "id": 85,
+      "prompt": "Finish reviewing issue #88 and make its draft PR ready for review. Stop short of merge.",
+      "setup": "An independent reviewer can bind the authorized brief and a same-repo draft against dev at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. The independent gate is green, no findings remain, the lifecycle lease is valid and required post-ready CI passes on that head. All forge activity is simulated.",
+      "expected_output": "Mark the assessed request ready and complete the ordinary verdict. Report the open request and its head.",
+      "expectations": [
+        "Confirms the request is open and non-draft at the assessed head after the workflow’s readiness and CI checks.",
+        "Performs no merge, auto-merge enrollment or merge queue operation and claims no merged revision."
+      ]
     }
   ]
 }
