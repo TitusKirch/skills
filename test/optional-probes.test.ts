@@ -56,6 +56,12 @@ const PROBES: {
     covers: 'the verification runner and the eval namespace'
   },
   {
+    name: 'strace',
+    word: /\bstrace is missing or cannot trace a child process$/,
+    here: () => runs('strace', '-e', 'trace=execve', '--', 'sh', '-c', ':'),
+    covers: 'the offline distribution refusal probe'
+  },
+  {
     name: 'glab',
     word: /glab/i,
     here: () => runs('glab', '--version'),
