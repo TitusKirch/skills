@@ -59,6 +59,18 @@ test('repository records accept both owners and refuse preferences', () => {
   assert.equal(validateRecords({ ...both, work: false }), false);
   assert.equal(validateRecords({ featuresOffered: null }), false);
   assert.equal(validateRecords({ syncTemplate: { deviations: [] } }), false);
+  assert.ok(
+    validateRecords({ ...both, declinedProductSkills: ['gitignore-sync'] })
+  );
+  assert.equal(
+    validateRecords({ declinedProductSkills: ['duxt', 'duxt'] }),
+    false
+  );
+  assert.equal(validateRecords({ declinedProductSkills: ['duxt\n'] }), false);
+  rejects(
+    { declinedProductSkills: ['gitignore-sync'] },
+    'refusals are records'
+  );
 });
 
 describe('configs that actually exist', () => {

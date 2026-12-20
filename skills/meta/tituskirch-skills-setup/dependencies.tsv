@@ -6,5 +6,7 @@ file	templates/config-schema.jq
 file	templates/convert-config.sh
 file	templates/features.json
 file	templates/installation.py
+file	templates/product-skills.json
 optional	atomic-commit	atomic-commit	sibling
+optional	gitignore-sync	gitignore-sync	external
 optional	refine-issue	refine-issue	sibling

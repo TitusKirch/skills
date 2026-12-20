@@ -177,11 +177,7 @@ Configure the skills themselves, per repo.
 
 ### Maintained elsewhere
 
-For a repo's `.gitignore`, install the `/gitignore-sync` skill, which ships with the [gitignore-sync](https://github.com/kirchDev/gitignore-sync) CLI and replaces the former `write-gitignore`:
-
-```bash
-npx skills add kirchDev/gitignore-sync
-```
+For a repo's `.gitignore`, use the `gitignore-sync` skill once installed. It ships with the gitignore-sync CLI and replaces the former `write-gitignore`. To review a compatible release before installing, ask `tituskirch-skills-setup` about gitignore-sync. [Product installation guide](https://github.com/kirchDev/gitignore-sync/blob/v0.13.0/docs/3.manage/4.use-a-coding-agent.md)
 
 ## 🧪 What is verified, per client
 

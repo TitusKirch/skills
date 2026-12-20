@@ -172,7 +172,7 @@ The global file lives outside the repo: write it only where the user asks for a 
    - **Report only** enabled `work.refine.append` on GitHub and GitLab, where it has no effect. Name `work.refine.replaceBody` and its authorization status from the read-only grant check in **Optional** `refine-issue`. If unavailable, report replacement authorization as unverified. Linear's connector determines append support at runtime.
 3. Preview the diff and write only confirmed config keys. Check only reports, separating new and pending feature offers.
 
-Check and reconcile report legacy entries and invalid or conflicting copies. Inspect both records, even with no base config. Exclude both legacy keys from preference proposals and automatic fixes. Give sync findings to the maintainer to resolve with `sync-template`. Setup owns only the offer history and can move it on separate attended confirmation.
+Check and reconcile report all records even without config, including invalid or conflicting legacy copies. Keep legacy keys out of preference fixes. Refer scaffold findings to `sync-template`. Move legacy offer history only on separate attended confirmation.
 
 **Sweep template labels.** Read `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Split comma-separated Markdown lists. Compare case-insensitively with all labels from GitHub (`gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate`) or the configured Linear team's cache. Report missing labels, templates and closest matches. GitHub forms drop unknown labels and the CLI rejects them.
 
@@ -234,14 +234,14 @@ Offer removal only for reproducible intent without a known pin. Report conflicts
 
 ## Conversion
 
-From the target checkout, use the canonical schema with the bundled [validator](templates/config-schema.jq). Choose `global`, `repo` or `local` and `json`, `yaml` (default for YAML) or `yml`.
+Use the canonical schema and bundled [validator](templates/config-schema.jq) in the target checkout. Convert only the requested layer (`global`, `repo`, `local`) and format (`json`, `yaml`, `yml`).
 
 ```sh
 sh "$skill/templates/convert-config.sh" plan "$layer" "$format" "$schema"
 sh "$skill/templates/convert-config.sh" apply "$layer" "$format" "$token" "$schema"
 ```
 
-Show the plan and use its token only after confirmation. Private previews disclose comment line numbers only. Global recovery storage must be outside Git worktrees. A global or local destination inside Git must be ignored and untracked. Confirm ignore rules separately and preview again.
+Show paths and losses. Use the token only on explicit confirmation, with unattended and preview runs stopping at the plan. Private previews show comment line numbers only. Keep global recovery outside Git worktrees. Global or local targets inside Git must be ignored and untracked. Confirm ignore rules separately and replan.
 
 After interruption or a resolver conflict, show the result of `sh "$skill/templates/convert-config.sh" status "$layer"`. With fresh confirmation, run `complete "$layer" "$token" "$schema"` or `restore "$layer" "$token" "$schema"`. Follow the manual steps if the report names intervening work, including any file retained during retirement.
 
@@ -251,9 +251,9 @@ Report the retained original's path and hash. To restore after success, confirm 
 
 ## Repository records
 
-`.tituskirch-skills.records.json` lives at the root of the current worktree. Commit it with the history it describes. Read it outside preference resolution and fall back only to the unmerged base config. The [records schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.records.schema.json) shares both legacy value shapes. A profile or private layer cannot supply a record.
+`.tituskirch-skills.records.json` is committed at the worktree root. [Records schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.records.schema.json)
 
-Set `resolver=$skill/templates/resolve-config.sh`. Read the owning key with the recipe below. Setup check reads both and reports findings only. Pass the preview's snapshot directory for a write plan. A read error names the affected file and entry. For recovery show both copies where readable, or the parse error and the intended source.
+Read outside preference resolution. Only the two legacy keys fall back to the unmerged base config. Set `resolver=$skill/templates/resolve-config.sh` and pass the preview's snapshot directory for plans. Setup check reads every entry. For recovery show readable copies or the error and proposed source.
 
 ```sh
 # records-read:begin
@@ -261,7 +261,10 @@ read_record() (
   key=$1
   root=${2:-$(git rev-parse --show-toplevel)} || exit
   file=$root/.tituskirch-skills.records.json
-  legacy=$(sh "$resolver" --document --repo "$root") || exit
+  legacy='{}'
+  if [ "$key" != declinedProductSkills ]; then
+    legacy=$(sh "$resolver" --document --repo "$root") || exit
+  fi
   stored='{}'
   if [ -e "$file" ] || [ -L "$file" ]; then
     [ -f "$file" ] && [ ! -L "$file" ] ||
@@ -282,9 +285,14 @@ read_record() (
           and (.item | text) and (.reason | text) and (.revision | tag)
           and (.verdict == "skip" or .verdict == "keep"))
       else true end);
-    def valid: if $key == "featuresOffered" then version else sync end;
+    def refusals: type == "array" and (unique | length) == length
+      and all(.[]; type == "string" and test("^[a-z0-9]+(-[a-z0-9]+)*\\z"));
+    def valid:
+      if $key == "featuresOffered" then version
+      elif $key == "declinedProductSkills" then refusals
+      else sync end;
     .[0] as $base | .[1] as $new
-    | ($new | keys - ["$schema", "featuresOffered", "syncTemplate"]) as $unknown
+    | ($new | keys - ["$schema", "declinedProductSkills", "featuresOffered", "syncTemplate"]) as $unknown
     | if $unknown != [] then error("\($file): unknown fields \($unknown)")
       elif ($new | has("$schema") and (.["$schema"] | type != "string"))
       then error("\($file): invalid $schema")
@@ -304,9 +312,9 @@ read_record() (
 # records-read:end
 ```
 
-**Move only the owner's entry.** Show both file diffs in a separate attended plan before changing the value. Validate and read back the destination before removing the legacy key. Confirm the source removal alone for equal copies. Preserve corrupt or unequal copies until the maintainer confirms which valid copy or Git revision to restore. Then start a fresh plan. Check and unattended runs only report the legacy entry and owner. Unrelated preference operations may proceed.
+**Move only the owner's entry.** Confirm both diffs separately in an attended plan. Validate and read back the destination before removing the legacy key. Confirm only removal for equal copies. Keep corrupt or unequal copies until the maintainer confirms the copy or Git revision to restore, then replan. Check and unattended runs report the legacy entry and owner. Unrelated preferences can proceed.
 
-**Apply against the preview.** Both owners run the confirmed apply, from its fresh comparison through read-back, under this worktree lock. A busy lock stops the write. After interruption, inspect both files and verify the writer ended before clearing its lock.
+**Apply against the preview.** Hold this worktree lock from fresh comparison through read-back. If busy, stop. After interruption, inspect both files and verify the writer ended before clearing its lock.
 
 ```sh
 # records-lock:begin
@@ -321,71 +329,63 @@ with_records_lock() (
 # records-lock:end
 ```
 
-Under the lock, recheck the worktree revision, file discovery, kinds, modes, bytes and relevant preferences captured for the plan. Compare each live file against its expected state again just before replacing it. On drift, preserve the edit and require fresh confirmation.
+Under the lock, recheck revision, path discovery, kinds, modes, bytes and relevant preferences. Compare each live file again just before replacing it. On drift preserve the edit and reconfirm.
 
-Before normal dependent writes, validate the full records file and proposed replacement. Both key checks in the reader implement the schema shape for offline use. A confirmed recovery can replace the damaged entry using the selected source. Preserve the other owner and any schema pointer. Stage replacements in their destination directories, preserve existing access bits and rename after validation. A legacy edit preserves config format, comments and other keys. Validate and decode that candidate too. Read back each replacement, compare to the validated candidate and stop on failure. Report exactly what landed and reconcile before retrying.
+Validate the full records file and replacement with the schema or the reader's offline checks. Confirm recovery of a damaged entry from the selected source. Preserve other entries and the schema pointer. Stage replacements beside their destinations, preserve modes and rename after validation. Preserve legacy config format, comments and unrelated keys and validate and decode that candidate too. Compare each read-back to its validated candidate. On failure report what landed and reconcile before retrying.
 
 **Restore for an older client.** With the same lock and checks, confirm the inverse diff from the current record. Validate and read back the base config before removing the entry from the records file. Reverting the migration commit also restores the legacy layout at that revision.
 
 </skills-records>
 
+## Product skills
+
+Read the [roster](templates/product-skills.json). Match only its signals in this project or an explicit request naming the product. A generic stack, plain ignore file or mention elsewhere is insufficient. With no match, skip the offer.
+
+Check active client scopes for the named skill. Reuse a compatible installation regardless of owner. Report incompatible, ambiguous, incomplete or unknown installations and leave them alone. Upgrade only on explicit request with the same verification and consent as an install.
+
+Show the match, official source, exact release and skill path, observed product version and that skill's requirements. Distinguish compatible, incompatible, missing release and unverifiable. Use `gitignore-sync info --json` for the CLI version and managed region status. The v0.13.0 skill requires CLI 0.8.0 or later and stops on a newer region. Check other tags individually. If the CLI is absent, show the prerequisite and its documented recovery without provisioning it.
+
+Verify that the stable tag contains the skill and bind it to its commit. Use offline evidence where available, including a locally verified release and installed CLI. Offline, make no network calls. An unreachable source leaves unresolved facts unchecked. Defer if the artifact or evidence is missing. A verified absence of a published skill is a missing release. Keep Duxt gated until #663 verifies a stable release newer than `duxt@v0.26.0` that ships the public skill. Branch heads, merged PRs and unrelated package releases are insufficient.
+
+Discovery, check and unattended runs are read-only for installations, upgrades and refusal or reopening records. These actions always require attended confirmation. Check reports matches. Unattended, report what an attended run would ask.
+
+In attended setup or reconcile, or on explicit request, ask yes, no or not now per eligible product. Read `declinedProductSkills` with the [records reader](#repository-records). Suppress recorded refusals until explicitly reopened. A confirmed **no for this repository** adds its ID to that array; confirmed reopening removes it. Preview the shared-file diff and apply under the records lock. An unreadable record defers the affected offer or write. Silence, deferral and a displayed list record nothing.
+
+**Yes** selects a verified compatible artifact. Separately confirm release, exact command and destination, client, project or user scope and installer side effects. For gitignore-sync use its [documented skills CLI](https://github.com/kirchDev/gitignore-sync/blob/v0.13.0/docs/3.manage/4.use-a-coding-agent.md). With a CLI that supports pinning, use `skills add kirchDev/gitignore-sync@<verified-commit> --skill gitignore-sync --agent <client>`, adding `--global` only for user scope. A verified local release path can supply the source offline with a local installer. Defer if the CLI cannot select the artifact and destination or avoid unrelated writes. Config approval grants no installation, upgrade or ignore edit.
+
+Recheck artifact, target, scope, installed state and refusals immediately before applying. Reuse an equivalent install that appeared meanwhile; reconfirm conflicts. Verify client discovery and report the outcome per product. Preserve successful work and usable installs when another product fails. Give the product installer's recovery route for an incomplete install. Setup does no automatic retry, repair or cleanup.
+
+### Ignore-rule hand-off
+
+When a suite run is already active and the user explicitly asks to create or maintain ignore rules (for example “Schreib eine Gitignore”), use **Optional** `gitignore-sync` if installed and usable. Its confirmation and custom-rule protections apply. If unavailable, explain the missing prerequisite and offer a separately confirmed recovery or installation via the checks above. Explanation requests are read-only. General ignore requests route directly to the product skill. The separately confirmed repo-local config rule above still applies.
+
 ## Features — offer what the repo has not decided
 
-A **feature** is a config key that switches on something a skill otherwise does not do, answerable with yes or no. Which keys are features is marked in the schema — an `x-feature` annotation beside the key — and [`templates/features.json`](templates/features.json) is the catalogue generated from those marks for this installed version. Each entry carries:
+Offer only keys in the installed [feature catalogue](templates/features.json), generated from schema `x-feature` annotations. Each entry has a stable `id` across renames, answer path `key`, displayed `summary`, default `recommend` (yes or no) and introduction release `since`. The newest `since` is the catalogue version.
 
-| Field       | Meaning                                                                                      |
-| :---------- | :------------------------------------------------------------------------------------------- |
-| `id`        | the stable identity — it survives a key's rename, so a decision is never asked twice for one |
-| `key`       | the dotted config path the answer is written to                                              |
-| `summary`   | the one sentence shown to the human                                                          |
-| `recommend` | `yes` or `no` — the default recommendation, before the repo's own signals                    |
-| `since`     | the release that introduced the feature                                                      |
+Read the unmerged base. A set key, including `false`, is decided and stays out of offers and drift reports. An absent key is undecided. A disabled section makes its features inapplicable.
 
-The catalogue's `version` is the newest `since` it lists. **Offer only what the catalogue lists** — a schema fetched from `main` may mark a feature the installed skills cannot read yet, and a yes to it would switch on nothing.
+Apply the consuming skill's rules and leave inapplicable keys unset:
 
-**Decided or not is read off the key, nothing else.** Look in the **base** config, not the resolved one — a profile's overlay is a context's value, not the repo's decision:
-
-- **Set to any value, `false` included** → decided. Never offered again, never reported as drift. `false` is the **recorded decline**, so this one default is written although resolution would supply it: an unset key is the only other state, and it already means "not asked yet".
-- **Absent** → not decided yet, and offered.
-- **A section set to `false`** keeps its old meaning — the skill is disabled for the repo. Its features are **not applicable**, not declined; a section `false` is never written to record a decline.
-
-**Applicable** means the skill that reads the key can run here and the key does something in this repo's setup, as its schema description states. No section may be disabled, and per feature:
-
-| Feature                       | Applicable only where                                                                                                                                      |
-| :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `release.promote`             | `release` detects release-please, release-me or bumpthis and **its resolved chain has an edge** (below)                                                    |
-| `mergeDeps.merge`             | a dependency bot opens requests                                                                                                                            |
-| `mergeDeps.zeroMinorIsMajor`  | `mergeDeps.merge` is `"grouped"` or `"all"` — the only ceilings that let a minor through, so the only ones where tiering it as a major changes what merges |
-| `maintainRepo.schedule`       | `maintainRepo` is not `false`                                                                                                                              |
-| `verifyCi`                    | GitHub worktree PRs use an equivalent exact-head workflow and declared tiers                                                                               |
-| `work.*`                      | the repo runs the work loop                                                                                                                                |
-| `work.refine.append`          | `refine-issue` can run — `work` is not `false` — and has a tracker to write to, `work.tracker` else `issue.tracker`; the work loop itself need not run     |
-| `triageInbox.comment`         | `triage-inbox` has a tracker to post to — `work.tracker`, else `issue.tracker` — and `triageInbox` is not `false`                                          |
-| `superviseRepo.closeAccepted` | A tracker that has a close (below), and neither `work`, `superviseRepo` nor `superviseRepo.review` is `false`                                              |
+- `release.promote` needs release-please, release-me or bumpthis and a promotion edge.
+- `mergeDeps.merge` needs a bot opening requests. `mergeDeps.zeroMinorIsMajor` needs a `"grouped"` or `"all"` merge ceiling.
+- `maintainRepo.schedule` needs an enabled `maintainRepo`.
+- `verifyCi` needs GitHub worktree PRs, equivalent exact-head CI and declared tiers.
+- `work.*` needs the work loop, except `work.refine.append`, which needs enabled `work` and a writable `work.tracker` or `issue.tracker`.
+- `triageInbox.comment` needs an enabled inbox and a tracker to post to, `work.tracker` then `issue.tracker`.
+- `superviseRepo.closeAccepted` needs a tracker that can close and enabled `work`, `superviseRepo` and `superviseRepo.review`.
 
 **The release chain** is explicit `release.stages` or the current `[pr.base, default branch]`, reduced to `[default branch]` when the integration target is absent or equal. A single stage has no promotion edge. **A tracker has a close** where `work.tracker`, else `issue.tracker`, is not `local`, and on Linear `work.linear.states.done` is mapped.
 
-Use the consuming skill's applicability rules. Leave inapplicable keys unset.
+Read `featuresOffered` via [repository records](#repository-records). List _new since the last offer_ (`since` above the record) before _still undecided_ (including deferrals). Without a record all are pending. With an unreadable or conflicting record report the cause and defer offers and history writes. Unrelated preferences can proceed.
 
-**New against pending.** Read `featuresOffered` with [the records reader](#repository-records). An applicable undecided feature whose `since` exceeds that version is _new since the last offer_; the rest are _still undecided_. List _"new since the last offer"_ before _"still undecided"_, which includes prior deferrals. Without history, all are pending. With unreadable or conflicting history, report the cause and stop the feature offer and history write. Keep unrelated preference operations available.
+Offer after setup or reconcile, on `features` or on a new applicable feature. A deferral alone triggers no offer. Maintenance reaches offers via reconcile. Check reports only. Show each feature's summary and recommendation, adjusting the latter with evidence.
 
-**A confirmed attended offer records its catalogue version**, including offers whose only answers are explicit deferrals. Compare version components numerically and keep the higher version. Preview the actual answer edits and record diff together. After a confirmed legacy move, use a fresh offer plan. Under the shared lock, recheck both files, write and verify the preference answers, then write and verify the history. Check, unattended runs, empty offers and applying returned decision records leave history alone.
+- **Yes** writes the on-value: `true`, an enum (ask if several fit), or the repo's label. For `verifyCi`, confirm `{workflow, jobs}` using the active workflow filename and complete job names. Jobs must check out, assert and fully verify the exact head after readiness and updates. Omit an unproven offer. Name missing prerequisites without creating labels or workflows.
+- **No** writes `false` on the key, never the entire section.
+- **Not now** or silence leaves the key unset.
 
-For example, after a confirmed offer advances history from `0.11.0` to `0.31.0`, a feature introduced at `0.31.0` and deferred there is pending on the next run.
-
-Offer after setup or reconcile, on `features`, or when a run sees a new applicable feature (any unset applicable feature without a baseline). A deferral alone triggers no offer. `maintain-repo` reaches it via reconcile. **check** reports without asking.
-
-**Each feature gets its own answer**, shown with its sentence and its recommendation — the catalogue's, adjusted where the repo's signals say otherwise, with the signal named (a `dev` branch and a promotion workflow make `release.promote` a yes):
-
-| Answer      | Writes                                                                    |
-| :---------- | :------------------------------------------------------------------------ |
-| **yes**     | the key's on-value (below)                                                |
-| **no**      | `false`, on the feature key itself — `schedule: false`, never the section |
-| **not now** | nothing — the feature stays unset and is offered again next run           |
-
-Use `true` for a boolean, the proposed enum option (ask if several fit), and the repo's label string. For `verifyCi`, confirm the filename and complete job names, then write `{workflow, jobs}`. Offer for GitHub worktree PRs with declared tiers and an active workflow whose listed jobs check out, assert and fully verify the exact PR head. Confirm it runs after readiness and updates. If unproven, omit the offer.
-
-Setup and reconcile may present the features as one list, but **a list shown records nothing**: a feature the human did not answer is _not now_. A yes never creates the label or workflow the feature relies on — it names what is missing, and creating it stays the human's.
+A confirmed attended offer records the greater catalogue version numerically, even for an explicit deferral. Preview answers and history together. Replan after any legacy move. Under the records lock recheck both files, write and verify answers, then write and verify history. An empty or displayed-only offer, check, unattended runs and returned answers leave history intact.
 
 **Unattended (`attended: false`), nothing is recorded.** The run asks nothing and writes neither feature answers nor history. Its report names each applicable undecided feature under _"new since the last offer"_ or _"still undecided"_, and then carries every one of them as a **decision record** ([Decision records](#decision-records)) — returned directly, one JSON array under a `Decision records` heading, the way a terminal export is. One feature is one record:
 
@@ -423,9 +423,9 @@ _Not now_ is the record's own `{ "deferred": true }`, never an option.
 }
 ```
 
-The config file is untouched by the export. **A returned answer is applied by an attended run of this skill**, under the rules for applying one below, and written exactly as the same answer given in the offer: yes the key's on-value, no `false`, deferred nothing. Applying returned answers leaves offer history alone. Delivery to an inbox waits until an inbox consumer exists; there is none today.
+Only an attended run applies a returned answer under [these rules](#applying-a-returned-answer). Map yes to the on-value, no to `false` and deferral to no write. The export leaves config untouched and has no inbox delivery.
 
-**Other skills point, they do not ask.** A skill that reads a feature key and finds it unset prints **one line** on its first use in a run, naming the feature and `tituskirch-skills-setup`, and goes on with the default. It writes nothing, asks nothing, and a decided feature — `false` included — keeps it quiet, as does one this skill would not offer here because it is inapplicable. **Once per run, whoever reads the key:** a queue's line covers the keys its workers read, so a worker a queue started prints none of its own, and a worker run directly prints its own.
+**Other skills point once per run.** On first use of an applicable unset feature, print one line naming it and `tituskirch-skills-setup`, then use the default. Do not write or ask. Decided and inapplicable features stay quiet. A queue covers its workers' keys; workers it starts print nothing, and direct runs print their own.
 
 | Key                           | Pointed at by                                                       |
 | :---------------------------- | :------------------------------------------------------------------ |

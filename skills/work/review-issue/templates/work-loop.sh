@@ -21,6 +21,8 @@
 #       GitLab: {withheld, queue}, from the issue lists (JSON arrays) on stdin.
 #   work-loop.sh stack-check <start | bind | landing>
 #       Verify a GitHub worktree snapshot from stdin. Prints a native binding or a reason to stop.
+#   work-loop.sh landing <preview | submit | reconcile>
+#       Protected GitHub landing, invoked separately by the operator. Reads JSON on stdin.
 #   work-loop.sh admit
 #       One parallel dispatch decision from a scoped queue and worker snapshot on stdin.
 #   work-loop.sh worker
@@ -2334,6 +2336,183 @@ stack-check)
         then stop("stack evidence changed; refresh the parent-to-layer diff, gate and CI")
         else $current + {action: $action} end
         end'
+  ;;
+
+landing)
+  [ "$#" -eq 1 ] || usage
+  case $1 in preview | submit | reconcile) ;; *) usage ;; esac
+  plan=$(jq -sec --arg mode "$1" '
+    def word: type == "string" and length > 0;
+    def number_id: type == "number" and . > 0 and floor == .;
+    def sha: type == "string" and test("\\A[0-9a-f]{40}\\z");
+    def matches($pattern): type == "string" and test($pattern);
+    def identity: {issue, pr, node, branch, base, sha, verdict, stack};
+    if length != 1 then error("expected one landing snapshot") else first end
+    | . as $s
+    | def distinct: length == (unique | length);
+      def reconcile:
+        $s.confirmed as $confirmed
+        | if ($s.now | number_id | not) or ($s.attempts | type) != "array"
+            or ($confirmed.members | type) != "array" or ($confirmed.protection.queue | word | not)
+            or ([$s.attempts[] | [.pr, .startedAt]] | distinct | not)
+          then error("invalid landing attempts or confirmed scope") else . end
+        | [$s.attempts[] | . as $attempt
+          | [$confirmed.members[] | select(.pr == $attempt.pr)] as $members
+          | if ($members | length) != 1 or (.startedAt | number_id | not)
+              or .startedAt > $s.now
+            then error("attempt does not identify a confirmed pull request and start time") else . end
+          | $members[0] as $member
+          | def observed($at): ($at | number_id) and $at >= .startedAt and $at <= .observedAt;
+            def bound: .sha == $member.sha and .queue == $confirmed.protection.queue
+              and (.observedAt | number_id) and .observedAt >= .startedAt and .observedAt <= $s.now;
+          (if bound and (.admission.id | word) and observed(.admission.at)
+            then .admission.at else null end) as $admitted
+          | {pr, sha: $member.sha, startedAt, observedAt, acceptedAt: $member.verdict.at,
+             admittedAt: $admitted, terminalAt: null, outcome: "unknown", recheck: false, queueSeconds: null}
+          | if ($attempt | bound | not) then .
+            elif ($attempt.merge.oid | sha) and ($attempt | observed(.merge.at))
+              and ($admitted == null or $attempt.merge.at >= $admitted) and $attempt.active == false
+            then .outcome = "merged" | .terminalAt = $attempt.merge.at | .merge = $attempt.merge.oid
+            elif $admitted != null and $attempt.active == false and ($attempt.removal.id | word)
+              and ($attempt | observed(.removal.at)) and $attempt.removal.at >= $admitted
+            then .outcome = "ejected" | .terminalAt = $attempt.removal.at
+            elif $admitted != null and $attempt.active == true and $attempt.removal == null and $attempt.merge == null
+            then .outcome = "queued"
+            elif $admitted == null and $attempt.admission == null and $attempt.active == false
+              and ($attempt.refusal | word) and $attempt.merge == null and $attempt.removal == null
+            then .outcome = "refused" | .reason = $attempt.refusal
+            else . end
+          ] as $records
+        | [$records[] | . as $record
+          | ($confirmed.members[] | select(.pr == $record.pr)) as $member
+          | if any($records[];
+              . as $lower | .outcome == "ejected" and .pr != $record.pr
+              and $lower.terminalAt >= $record.startedAt
+              and any($member.stack.layers[]?; .pr == $lower.pr)
+              and ($record.outcome == "unknown"
+                or ($record.outcome == "queued" and $record.observedAt <= $lower.terminalAt)))
+            then .recheck = true | .outcome = "unknown" | .terminalAt = null else . end
+          | .queueSeconds = (if .admittedAt == null then null
+              elif .terminalAt != null then .terminalAt - .admittedAt
+              elif .outcome == "queued" then $s.now - .admittedAt
+              else null end)];
+      if $mode == "reconcile" then {action: "reconciled", scope: $s.confirmed, records: reconcile}
+      else {target, protection, tip, members: (.members | map(identity))} as $scope
+    | def manual($reason): {action: "manual", scope: $scope, reason: $reason};
+      def valid_member:
+        (.issue | number_id) and (.pr | number_id) and (.node | word)
+        and (.issue as $issue | .branch | word and startswith("ai/\($issue)-"))
+        and (.base | word) and (.sha | sha)
+        and (.verdict.id | word) and (.verdict.at | number_id) and .verdict.sha == .sha
+        and has("stack");
+      def layer: {issue, pr, branch, sha, base};
+      def stack_bound:
+        . as $member | .stack as $binding
+        | $binding.action == "bound" and $binding.issue == .issue
+          and $binding.repoId == $s.target.repoId and $binding.trunk == $s.target.trunk
+          and ($binding.stack.id | number_id) and ($binding.stack.number | number_id)
+          and ($binding.layers | type) == "array" and ($binding.layers[-1] | layer) == ($member | layer)
+          and ([$scope.members[] | select(.stack.stack == $binding.stack) | layer]
+            [:($binding.layers | length)]) == ($binding.layers | map(layer))
+          and all(range(0; $binding.layers | length);
+            . as $i | $binding.layers[$i].base ==
+              (if $i == 0 then $s.target.trunk else $binding.layers[$i - 1].branch end));
+      if ($s.target.host | matches("\\A[a-zA-Z0-9][a-zA-Z0-9.-]*\\z") | not)
+        or ($s.target.repo | matches("\\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z") | not)
+        or ($s.target.repoId | number_id | not) or ($s.target.trunk | word | not)
+        or ($s.tip | sha | not) or ($scope.members | length) == 0
+        or any($s.members[]; valid_member | not)
+        or ($scope.members | map(.pr)) != $s.requests
+        or any([$scope.members | map(.pr), map(.issue), map(.node), map(.branch)][]; distinct | not)
+      then manual("incomplete or ambiguous landing scope or acceptance")
+      elif any($scope.members[]; .stack == null and .base != $s.target.trunk)
+      then manual("independent PR does not target trunk")
+      elif any($scope.members[]; .stack != null and (stack_bound | not))
+      then manual("unverified native binding or unconfirmed lower layer")
+      elif ($s.protection.queue | word | not) or ($s.protection.required | type) != "array"
+        or ($s.protection.required | length) == 0
+        or $s.candidate != {tip: $s.tip, protected: true}
+      then manual("queue or combined candidate protections are unverified")
+      elif $mode == "preview" then
+        if any($s.members[]; .eligible != true or .requirementsMet != true)
+        then manual("a pull request is ineligible or has an unmet requirement")
+        else {action: "confirm", scope: $scope} end
+      elif ($scope | del(.tip)) != ($s.confirmed | del(.tip))
+        or ($s.confirmed.tip | sha | not)
+        or ($s.tip != $s.confirmed.tip and $s.advancedFrom != $s.confirmed.tip)
+      then manual("landing scope changed; confirm again")
+      else
+        ([$s.members[] | select(.pr == $s.pr)] | first) as $member
+        | if $member == null or $member.eligible != true or $member.requirementsMet != true
+          then manual("pull request is ineligible or has an unmet requirement")
+          elif $member.stack != null then manual("native stack guards are unavailable")
+          elif $s.clear != true or ($s.attempts | type) != "array" or ($s.now | number_id | not)
+            or (reconcile | any(.[]; .pr == $member.pr
+              and (.startedAt >= $s.now or (.outcome | IN("ejected", "refused") | not))))
+            or (any($s.attempts[]; .pr == $member.pr) and $s.retry != true)
+          then manual("reconcile this pull request before submitting")
+          else {action: "enqueue", scope: $scope, member: ($member | identity), startedAt: $s.now}
+          end
+      end end') || exit $?
+  if [ "$(printf '%s\n' "$plan" | jq -r '.action')" != enqueue ]; then
+    printf '%s\n' "$plan"
+    exit 0
+  fi
+
+  host=$(printf '%s\n' "$plan" | jq -er '.scope.target.host') || exit $?
+  read_query='query($owner:String!,$repo:String!,$trunk:String!,$ref:String!,$pr:Int!) {
+    repository(owner:$owner,name:$repo) {
+      databaseId ref(qualifiedName:$ref) { target { oid } } mergeQueue(branch:$trunk) { id }
+      pullRequest(number:$pr) {
+        id state isDraft mergeable headRefName headRefOid baseRefName headRepository { databaseId }
+        stack { id } mergeQueueEntry { id } autoMergeRequest { enabledAt }
+      }
+    }
+  }'
+  read_request=$(printf '%s\n' "$plan" | jq -c --arg query "$read_query" '
+    .scope.target as $target | ($target.repo | split("/")) as $repo
+    | {query: $query, variables: {owner: $repo[0], repo: $repo[1],
+        trunk: $target.trunk, ref: ("refs/heads/" + $target.trunk), pr: .member.pr}}') || exit $?
+  if ! fresh=$(printf '%s\n' "$read_request" | gh api --hostname "$host" --method POST graphql --input -) ||
+     ! printf '%s\n%s\n' "$plan" "$fresh" | jq -se '
+       .[0] as $plan | .[1] | (.errors // []) == [] and (.data.repository |
+         .databaseId == $plan.scope.target.repoId and .ref.target.oid == $plan.scope.tip
+         and .mergeQueue.id == $plan.scope.protection.queue and (.pullRequest |
+           .id == $plan.member.node and .state == "OPEN" and .isDraft == false and .mergeable == "MERGEABLE"
+           and .headRefName == $plan.member.branch
+           and .headRefOid == $plan.member.sha and .baseRefName == $plan.scope.target.trunk
+           and .headRepository.databaseId == $plan.scope.target.repoId
+           and has("stack") and .stack == null and has("mergeQueueEntry") and .mergeQueueEntry == null
+           and has("autoMergeRequest") and .autoMergeRequest == null))' >/dev/null; then
+    printf '%s\n' "$plan" | jq -c '{action: "manual", scope, reason: "live GitHub identity, head, trunk or queue changed or is unreadable"}'
+    exit $?
+  fi
+
+  mutation='mutation($input:EnqueuePullRequestInput!) {
+    enqueuePullRequest(input:$input) {
+      mergeQueueEntry { id enqueuedAt headCommit { oid } mergeQueue { id } pullRequest { id } }
+    }
+  }'
+  request=$(printf '%s\n' "$plan" | jq -c --arg query "$mutation" '
+    {query: $query, variables: {input: {pullRequestId: .member.node, expectedHeadOid: .member.sha}}}') || exit $?
+  # gh can exit nonzero with a GraphQL error body. A transport failure proves no outcome.
+  response=$(printf '%s\n' "$request" | gh api --hostname "$host" --method POST graphql --input -) || :
+  printf '%s\n' "$response" | jq -Rsc --argjson plan "$plan" '
+    (try fromjson catch null | if type == "object" then . else {} end) as $reply
+    | $reply.data.enqueuePullRequest as $result | $result.mergeQueueEntry as $entry
+    | (try ($entry.enqueuedAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null) as $at
+    | {action: "submitted", member: $plan.member, queue: $plan.scope.protection.queue, startedAt: $plan.startedAt,
+       outcome: "unknown", admission: null}
+    | if ($reply.errors // []) == [] and ($entry.id | type) == "string"
+        and ($entry.id | length) > 0 and $entry.headCommit.oid == .member.sha
+        and $entry.pullRequest.id == .member.node and $entry.mergeQueue.id == $plan.scope.protection.queue
+        and $at >= .startedAt
+      then .outcome = "queued" | .admission = {id: $entry.id, at: $at}
+      elif $result == null and ($reply.errors | type) == "array" and ($reply.errors | length) == 1
+        and ($reply.errors[0] | .path == ["enqueuePullRequest"] and (.type | IN("UNPROCESSABLE", "FORBIDDEN"))
+          and (.message | type) == "string" and (.message | length) > 0)
+      then .outcome = "refused" | .reason = $reply.errors[0].message
+      else . end'
   ;;
 
 admit)
