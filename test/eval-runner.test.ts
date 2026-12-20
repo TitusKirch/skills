@@ -701,6 +701,42 @@ function codexHome(dir: string, minutes = 600) {
 }
 
 describe('which client a run is started with', () => {
+  it('lets Codex list a project skill supplied by the fixture', () => {
+    inTemp((work) => {
+      const path = process.env.PATH;
+      process.env.PATH = installed(work, 'codex');
+      try {
+        const directory = join(work, 'repo', '.agents', 'skills');
+        const skill = join(directory, 'fixture-orbit', 'SKILL.md');
+        mkdirSync(dirname(skill), { recursive: true });
+        writeFileSync(skill, '---\nname: fixture-orbit\n---\n');
+        const look = (file: string) =>
+          CLIENTS.codex.look(work, 'm', (argv) => ({
+            status: 0,
+            stdout: argv.includes('--version')
+              ? 'codex 1.0'
+              : JSON.stringify([
+                  {
+                    content: [
+                      {
+                        text: `<skills_instructions>\n- fixture-orbit: Orbit maintenance (file: ${file})`
+                      }
+                    ]
+                  }
+                ])
+          }));
+        assert.deepEqual(look(skill).skills, ['fixture-orbit']);
+        assert.throws(
+          () => look('/other/fixture-orbit/SKILL.md'),
+          /fixture-orbit/
+        );
+      } finally {
+        if (path === undefined) delete process.env.PATH;
+        else process.env.PATH = path;
+      }
+    });
+  });
+
   /** The runner with clients on the PATH that leave a mark when anything starts them. */
   const start = (args: string[], env: Record<string, string> = {}) =>
     inTemp((dir) => {

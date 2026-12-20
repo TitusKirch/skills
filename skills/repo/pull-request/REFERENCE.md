@@ -29,9 +29,15 @@ Each forge keeps its templates in its own directory, and a repo migrated between
 
 Use the chosen file verbatim as the body skeleton: fill its sections, keep its checklists and comments-as-prompts. No template on either → fall back to `## Summary`, `## Changes`, `## Related issues`.
 
-### Title convention (shared convention cache)
+### Title convention
 
-The commit convention **is** the PR-title convention, so reuse the cache that `atomic-commit` already writes — validated exactly as `atomic-commit` validates it, so both skills agree. It lives at `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions` and holds only the shared convention block:
+Read the active checkout's request-title rules (such as semantic-title CI), then the selected template's title requirements. Preserve a literal prefix once and draft the remainder. Apply compatible project guidance and `pr.title.convention` next, then infer from commit conventions. Default to Conventional. Existing PR and MR title samples play no part.
+
+For commit conventions, resolve applicable commitlint rules including presets and overrides (`node_modules/.bin/commitlint --print-config json` when available). Check release rules and the effective header length when the title serves as the squash subject. When the CLI is unavailable, inspect applicable config and presets. If the requirements cannot be established or satisfied, show the conflict and stop before writing the title.
+
+When using Conventional format, decide scope presence first. Enforced `scope-empty` outranks compatible project guidance and `commit.scopes`. With about 10 conventional subjects in the last 80, use scopes at ≥ ~60% scoped and omit at ≤ ~40%. Thin, unavailable or mixed history leaves the choice open. Otherwise omit unless a bounded area or an active enum guides the choice. Filter names through active rules. An enum restricts names without requiring a scope. Prefer a legal established alias, then a fitting configured extra or current skill, package, app or other bounded area. Drop forbidden candidates and omit optional scopes when needed. Report unresolved requirements before writing.
+
+Use these freshness checks for shared advisory observations.
 
 ```bash
 # convention-cache:begin
@@ -67,25 +73,20 @@ from_history=miss
 if [ -f "$cache" ]; then
   detected_at=$(grep '^detected_at=' "$cache" | cut -d= -f2)
   cached_hash=$(grep '^commitlint_hash=' "$cache" | cut -d= -f2)
-  age=$((now - ${detected_at:-0}))
-  # What the commitlint config says stays true while that file does: reuse it at any age.
+  case $detected_at in
+    '' | *[!0-9]*) detected_at=0 ;;
+  esac
+  age=$((now - detected_at))
+  # A matching hash is a freshness hint, including for old samples.
   if [ "$hash" != none ] && [ "$hash" = "$cached_hash" ]; then from_config=hit; fi
-  # What was read off the history — scopes on or off, the types and scope words in use,
-  # the language — is as old as the sample, whatever the config's hash says: three days.
-  if [ "$hash" = "$cached_hash" ] && [ "$age" -lt 259200 ]; then from_history=hit; fi
+  # History observations expire after three days.
+  if [ "$hash" = "$cached_hash" ] && [ "$age" -ge 0 ] && [ "$age" -lt 259200 ]; then from_history=hit; fi
 fi
 echo "rules=$from_config history=$from_history"
 # convention-cache:end
-if [ "$from_config" = hit ]; then header_max=$(grep '^header_max_length=' "$cache" | cut -d= -f2-); fi
-if [ "$from_history" = hit ]; then is_conventional=$(grep '^types=' "$cache" > /dev/null && echo yes); fi
 ```
 
-- **Cache hit** → use `types`/`scopes`/`language`/`header_max_length` for the title; skip detection. The cache has two halves with two rules, the same ones `atomic-commit` applies: what the commitlint config says (`header_max_length`) is reused on a config-hash match **regardless of age**; what was read off the history (`types`, `scopes`, `scope_vocab`, `language`) is reused for three days (259200 s), whatever the hash says.
-- **Miss/stale** → detect the stale half (commitlint config, history, or both — exactly as `atomic-commit` does) and **write the same block** back (`detected_at`, `commitlint_hash`, `commitlint`, `header_max_length`, `body_max_line_length`, `scopes`, `scope_count`, `types`, `scope_vocab`, `language`), so the next run of either skill reuses it.
-- A commitlint config (or a Conventional-Commits history) means the PR title is Conventional too — many repos lint it with actions like `amannn/action-semantic-pull-request`, and templates often say so outright. Honor the cached `header_max_length`.
-- `pr.title.convention: plain` in `.tituskirch-skills.json` overrides this to a non-Conventional title.
-
-`base` and `template` are **not** cached: the forge's repo view already runs every time (the availability check), and the template is a local glob — both are cheap to read fresh.
+A hash hit still requires checking current rules. Reuse complete history observations only with matching `history_head` and an unexpired sample. On fresh detection, either consumer may atomically refresh the same fields: `detected_at`, `history_head`, `commitlint_hash`, `commitlint`, `header_max_length`, `body_max_line_length`, `scopes`, `scope_count`, `types`, `scope_vocab`, `language`. Read title rules, templates and preferences fresh. Resolve title and body languages independently.
 
 ### Existing PR / MR (and who owns it)
 
@@ -364,13 +365,10 @@ fi
 
 ## Title derivation (umbrella)
 
-- **One commit** → use its subject verbatim.
-- **Multiple commits** → one Conventional summary covering the branch:
-  - **type** = the most significant present: `feat` > `fix` > `refactor`/`perf` > `docs`/`test`/`build`/`ci`/`chore`.
-  - **scope** = the shared scope if every commit shares one; otherwise omit.
-  - **subject** = imperative summary of the branch's net change, within the header limit.
-  - any breaking commit (`!` or a `BREAKING CHANGE:` footer) → mark the title with `!`.
-- Example: `feat(x): …` + `test(x): …` + `docs(x): …` → `feat(x): <summary>`.
+- Reuse a commit subject that fits the rules and language, or summarize the net change. Apply the selected style after any literal prefix.
+- For a Conventional title, use the most significant legal type, typically `feat` > `fix` > others. When using scopes, prefer a legal shared scope or one for the net change.
+- Include `!` in a Conventional PR or MR title if any commit has a header bang or `BREAKING CHANGE:` footer and the title rules allow it.
+- Validate the full title against title rules and any squash commit and release constraints. Report conflicts and their resolution in the plan. Stop before writing if no title complies.
 
 ## Body — filling the template
 

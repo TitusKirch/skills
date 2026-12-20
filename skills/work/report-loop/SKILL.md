@@ -36,7 +36,7 @@ Include issues with an in-period lifecycle event (label addition or removal, ver
 
 - Lifecycle label changes, with times and actors.
 - Verdicts and findings from the issue **and** its bound request, whatever `work.feedback` says today ([Where verdicts are read](REFERENCE.md#where-verdicts-are-read)).
-- Shipping closes and run records carrying runtime, model, cost or token usage.
+- Shipping closes, hand-off timing and runtime, model, cost or token records.
 
 Apply [Coverage](REFERENCE.md#coverage) and [Author authority](REFERENCE.md#author-authority) to each source.
 
