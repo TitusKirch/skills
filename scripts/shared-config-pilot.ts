@@ -79,12 +79,14 @@ export function exportSharedConfig(
     const rows = readFileSync(join(source, 'dependencies.tsv'), 'utf8').split(
       '\n'
     );
-    const binding = rows.indexOf(
-      `core\tresolve-config\t1\tstandalone\t${bundledEntry}`
+    const binding = rows.findIndex((row) =>
+      row.startsWith('core\tresolve-config\t')
     );
-    if (binding < 0)
+    const standalone = rows[binding]?.split('\t');
+    if (standalone?.[3] !== 'standalone' || standalone[4] !== bundledEntry)
       throw new Error(`${name}: missing standalone resolve-config binding`);
-    rows[binding] = `core\tresolve-config\t1\tshared\t${core}`;
+    const version = standalone[2];
+    rows[binding] = `core\tresolve-config\t${version}\tshared\t${core}`;
     return { name, source, reference, dependencies: rows.join('\n') };
   });
 

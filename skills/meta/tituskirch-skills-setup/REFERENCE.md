@@ -1,9 +1,5 @@
 # tituskirch-skills-setup — reference
 
-Section-by-section setup detail, the profile rules, the reconcile sweeps and the feature offer. `SKILL.md` routes;
-this is what each job actually does. The schema itself stays the single source of truth for keys,
-types and defaults — nothing here restates it.
-
 ## Setup — config missing, or a section incomplete
 
 Walk the sections; per section, propose from detection, ask only the **essentials**, and leave everything else an editable key. `false` for a whole section disables its skill outright.
@@ -26,7 +22,7 @@ Report an unsupported forge rather than proposing a section it cannot serve. Set
 for a non-public host. Use a bare hostname with optional port, including for GitHub Enterprise and
 self-hosted GitLab.
 
-Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `taskAllowance`, `trustedBots`, `trust` and `defaultProfile`. Propose `verify` from the repository's check command and `verifyRefs` only for Git history it needs. Offer `verifyTiers`, `launcher`, `agents` and `preview` only on request.
+Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `taskAllowance`, `trustedBots`, `trust` and `defaultProfile`. Propose `verify` from the repo's check command and `verifyRefs` for Git history it needs. Offer `verifyTiers`, `launcher`, `agents` and `preview` only on request.
 
 The legacy root records `featuresOffered` and `syncTemplate` follow the [records migration](#repository-records).
 
@@ -52,19 +48,16 @@ The legacy root records `featuresOffered` and `syncTemplate` follow the [records
 - **`trust`** — omit it for most repos: `trust.refine` and `trust.test` both default to `authority`, the author-authority rule as written. Propose `"manual"` for `refine` only when the user wants every issue, the maintainers' own included, to wait for an explicit adoption before refinement, and for `test` only when every pull request's head, the maintainers' own included, should wait for an approval naming its SHA before `review-external-pr` runs its checks. It can only tighten — there is no value that lets an author below the authority rule through — and it is never written into a profile, which the schema refuses.
 - **`triageInbox`** — offer `comment` only for repos triaging new issues. It defaults to report-only. Posting needs express opt-in.
 - **`superviseRepo`** — only when the repo wants something other than the defaults: `refine`, `implement`, `review` and `maintain` are all `true`, so write one only to switch that part off. `closeAccepted` is the key worth asking about: it defaults to `false` (accepted issues stay open), and `true` is the repo's standing approval for closing the issues a supervised run accepted.
-- **`attended`** — never written to the base config. It defaults to `true`, and the base is what a local session reads, so `false` there would tell an attended human's skills that nobody is listening. It belongs in the profile an unattended runner selects — the next bullet — or in the repo-local file of a machine that only ever runs unattended ([Layers](#layers--committed-global-repo-local)).
-- **`profiles`** — never propose one during setup. A profile answers "this context wants different values", which a fresh repo has no evidence for; write one only when the user names the context and what should differ in it. **The one exception is an offer, not a proposal:** the documented [`unattended` profile](#the-unattended-profile), offered when the repo runs a work loop (a `work` section other than `false`) or the user names an unattended runner, and no profile already sets `attended: false`. A declined offer writes nothing.
+- **`attended`** — defaults to `true`. Set `false` in the selected unattended profile or in the [repo-local file](#layers--committed-global-repo-local) for a machine used only unattended.
+- **`profiles`** — write one only when the user names the context and changes. Offer the [unattended profile](#the-unattended-profile) for a work loop or named unattended runner when no profile sets `attended: false`. A decline writes nothing.
 
-**Features close the setup.** After the sections, every applicable feature in the catalogue is offered with yes, no or not now ([Features](#features--offer-what-the-repo-has-not-decided)); the section bullets above say how to propose a feature's value where a yes needs one (`release.promote`, `mergeDeps.merge`, `maintainRepo.schedule`, the two labels).
-
-**Fast-path** — after detection, ask only about non-default choices that still need an answer.
+After the sections, use [Features](#features--offer-what-the-repo-has-not-decided) to offer applicable features. Use the section rules above when a yes needs a value.
 
 ### Tracker and feedback destinations
 
-Use this review in the setup and reconcile plans before confirmation, and in the read-only check.
-Use the proposed effective values for a plan and the current resolved values for check. Cover the
-base and each profile that changes a destination or fallback. Reuse forge host resolution and the
-capability checks above. Show these independently:
+Before confirmation, review proposed destinations for setup and reconcile. In check, review current
+destinations. Cover the base and each profile changing a destination or fallback. Reuse the forge
+host and capability checks above.
 
 - **Code host** — resolved forge and hostname. A forge-native tracker must match the code forge and
   instance. Linear and local are independent choices.
@@ -94,7 +87,7 @@ feedback changes future writes only. Earlier verdicts stay on both threads and a
 
 ## Profiles — one config, several execution contexts
 
-`profiles` holds named overlays, each a **partial** config deep-merged onto the base when selected. It exists for the case where the same repo wants different behaviour depending on who is running: a remote runner that should open pull requests where a local session commits straight onto the integration branch.
+`profiles` holds partial configs merged onto the base when selected. Here CI opens worktree pull requests and local sessions commit directly to `dev`.
 
 ```json
 {
@@ -105,11 +98,9 @@ feedback changes future writes only. Earlier verdicts stay on both threads and a
 }
 ```
 
-Four rules govern what may go in one:
-
 - **Write only the delta.** The overlay merges recursively, so a profile changing `work.branch` inherits other `work` keys. Repeating base values pins them.
-- **A fragment need not be valid alone, but the merged result must be.** The schema references section _shapes_ inside `profiles` — no required keys, no cross-key rules — precisely so `{"tracker": "linear"}` is writable. The constraints still apply to what the merge produces, so check the merged config, never the fragment.
-- **Arrays and scalars replace; they do not merge.** A profile setting `commit.scopeVocab` replaces the whole list. Where the intent is "the base plus one more", the base is the wrong place for the shared part.
+- **Validate the merged result.** Profile fragments use partial section shapes, allowing e.g. `{"tracker": "linear"}`. Required keys and cross-key rules apply after merging.
+- **Arrays and scalars replace.** A profile setting `commit.scopeVocab` supplies the whole list.
 - **Profiles do not nest**, and a profile may not contain `profiles` or `$schema`.
 
 Selection order is `TITUSKIRCH_SKILLS_PROFILE`, truthy `CI` for `ci`, repo-local `defaultProfile`, then global `defaultProfile`. Missing detected or private profiles fall back to the base with a notice. An unknown environment selection exits 11. When renaming a profile, update its launchers and schedulers in the same change. Name the selector in any new profile plan.
@@ -126,7 +117,7 @@ Offer this optional profile to unattended runners. It uses the same selection ru
 }
 ```
 
-`attended: false` disables interviews regardless of `grillWith`. Outward actions still need standing approval. Set `TITUSKIRCH_SKILLS_PROFILE=unattended` in the launcher. A private default selects the profile even for interactive sessions. If the same runner already selects `ci`, offer the setting there instead.
+`attended: false` disables interviews regardless of `grilling`. Outward actions still need standing approval. Set `TITUSKIRCH_SKILLS_PROFILE=unattended` in the launcher. A private default selects the profile even for interactive sessions. If the same runner already selects `ci`, offer the setting there instead.
 
 Check every profile for stale branches, labels and templates and report overlays that duplicate the base. For a work loop without an unattended profile, offer one in reconcile. Flag base-level `attended: false` because it also affects local sessions.
 
@@ -142,7 +133,7 @@ Append `.json`, `.yaml` or `.yml` to each stem. Discover each layer independentl
 | Repo       | `.tituskirch-skills` at the repository root                                                |
 | Repo-local | `.tituskirch-skills.local` in the main worktree                                            |
 
-Use the discovered file. Default new files to JSON unless YAML is requested. Preserve format, layer, unrelated settings and comments. Decode YAML with `sh "$skill/templates/resolve-config.sh" --document --format yaml "$snapshot"`. Validate against the schema and layer rules, then compare decoded keys and the diff. After confirmation, recheck revision and discovery. Resolve again after writing.
+Edit the discovered file, preserving format, layer, unrelated keys and comments. Default new files to JSON unless YAML is requested. Decode YAML with `sh "$skill/templates/resolve-config.sh" --document --format yaml "$snapshot"`. Validate the layer and schema, review decoded keys and diff, recheck source after confirmation, then resolve after writing.
 
 The global file accepts every schema setting. Set `fullGate` only in its base. Global project values default repo base and profile values. The usual profile precedence applies to `x-privateLayer` keys. Repo-local allows `$schema`, `x-privateLayer` and `x-repoLocalLayer` keys, including `verifyRefs`. Each `agents` entry comes whole from its winning layer.
 
@@ -170,7 +161,7 @@ The global file lives outside the repo: write it only where the user asks for a 
 
 ## Reconcile & check — config exists
 
-1. For a removed release endpoint, start at [Migrate legacy release routes](#migrate-legacy-release-routes). Otherwise validate base, profiles, each layer and their resolved result against schema and repo. Use `--document` for raw global keys and exit 14 diagnostics. Report renamed keys without private values. Leave coexisting keys for the owner.
+1. Run the [integration migration check](#migrate-optional-integration-controls) before validation or auto-fix. For removed endpoints, see [release migration](#migrate-legacy-release-routes). Validate layers, base, profiles and resolved settings against schema and repo. Use `--document` for raw keys and exit 14 diagnostics. Report renames without private values. Leave coexisting keys for the owner.
 2. Apply the [legacy dependency check](#legacy-dependency-check), then group the findings.
    - **Retired docs preset** — use `--document` to report `docs.preset` in the base and all profiles. It still resolves and has no effect on sections. Preview removal for confirmed reconcile. Check and unattended reconcile only report. Preserve format, comments and other keys, including `docs: false`.
    - **Legacy review settings** — report `work.review.maxRounds`, `hardCap`, `hints.duringRound` and `hints.onDone` wherever set, including base layers and profiles. Setup leaves them as written and offers none for new config. See **Round limits** and **Where hints go** in `review-issue`'s REFERENCE for effective behaviour and the effects of removal.
@@ -209,7 +200,21 @@ Offer no batch allowance or legacy assessment cap. Write `taskAllowance` only on
 
 ### Legacy dependency check
 
-Read committed `mergeDeps.verify` via `--document` in the base and every profile. Propose removal only if it exactly matches explicit root `verify` in every context it affects and all proposed removals preserve effective checks, including inherited checks. Report other entries by path and context for maintainer decision: fold into root `verify`, retire, or keep. Detected gates do not prove equivalence. Only confirmed, attended reconciliation removes proven redundancies. Check and unattended reconcile report the migration without editing config.
+Read committed `mergeDeps.verify` via `--document` in the base and every profile. Offer removal only if explicit root `verify` matches in every affected context after all removals, including inheritance. Report other entries for the owner to fold into root `verify`, retire or keep. Apply only after attended confirmation.
+
+### Migrate optional integration controls
+
+Use `--document` on global and repo layers, including inactive profiles. Exclude these keys from auto-fix. Map each old key to its fixed skill and new control:
+
+- `grillWith` → `grilling` (skill and control).
+- `work.diagnoseWith` → `diagnosing-bugs` → `work.diagnosingBugs`.
+- `work.resolveConflictsWith` → `resolving-merge-conflicts` → `work.resolveConflicts`.
+
+The fixed name maps to `true`. Legacy `false` and `null` map to `false`. A custom name requires an explicit choice between the fixed skill and disabling it. Report contradictory pairs and resolve them explicitly.
+
+Keep legacy settings in their layers and profiles until all readers and any shared resolver are upgraded. Then compare effective controls before and after the edit across layers, base and all profiles. Omit explicit `true` only if every context stays equivalent. Keep it where it overrides inherited `false`. Defer global edits with unknown effects. Preview and confirm the diff. Preserve format and comments. Check and unattended reconcile only report.
+
+Before rolling back any reader, restore equivalent legacy keys in the base and profiles. Use the fixed names for enabled controls and `false` for refusals. Validate effective settings with the older resolver before restoring readers. An absent legacy conflict key defaults to allowing conflict edits.
 
 ### Migrate legacy release routes
 
@@ -623,7 +628,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -652,7 +657,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 

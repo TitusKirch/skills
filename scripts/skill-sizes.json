@@ -2,11 +2,11 @@
   "aboveLimit": {
     "repo/merge-deps": 21604,
     "repo/update-deps": 24648,
-    "work/refine-issue-queue": 28351
+    "work/refine-issue-queue": 27846
   },
   "blocks": {
     "authority-block.md": 9370,
-    "config-block.md": 4880,
+    "config-block.md": 4869,
     "decision-block.md": 15647,
     "docs-url-block.md": 929,
     "forge-block.md": 5649,
@@ -109,52 +109,52 @@
       "markdown": 54347
     },
     "work/decide": {
-      "skillMd": 12280,
-      "markdown": 22704
+      "skillMd": 11600,
+      "markdown": 20269
     },
     "work/handoff": {
       "skillMd": 10425,
       "markdown": 31448
     },
     "work/implement-issue": {
-      "skillMd": 18340,
-      "markdown": 213511
+      "skillMd": 18074,
+      "markdown": 210701
     },
     "work/implement-issue-queue": {
-      "skillMd": 19319,
-      "markdown": 19896
+      "skillMd": 19180,
+      "markdown": 19757
     },
     "work/issue": {
-      "skillMd": 12019,
-      "markdown": 66580
+      "skillMd": 11192,
+      "markdown": 64259
     },
     "work/refine-issue": {
-      "skillMd": 17465,
-      "markdown": 104744
+      "skillMd": 16949,
+      "markdown": 103933
     },
     "work/refine-issue-queue": {
-      "skillMd": 28351,
-      "markdown": 28792
+      "skillMd": 27846,
+      "markdown": 28287
     },
     "work/report-loop": {
       "skillMd": 4994,
       "markdown": 52603
     },
     "work/review-issue": {
-      "skillMd": 16733,
-      "markdown": 110591
+      "skillMd": 16681,
+      "markdown": 110445
     },
     "work/review-issue-queue": {
-      "skillMd": 17811,
-      "markdown": 18216
+      "skillMd": 17774,
+      "markdown": 18179
     },
     "work/solve-problem": {
       "skillMd": 3408,
       "markdown": 3979
     },
     "work/supervise-repo": {
-      "skillMd": 6438,
-      "markdown": 25903
+      "skillMd": 6397,
+      "markdown": 25862
     },
     "work/tldr": {
       "skillMd": 6603,
@@ -209,8 +209,8 @@
       "markdown": 8368
     },
     "meta/tituskirch-skills-setup": {
-      "skillMd": 9043,
-      "markdown": 47245
+      "skillMd": 8978,
+      "markdown": 46700
     },
     "meta/validate-skills": {
       "skillMd": 17239,

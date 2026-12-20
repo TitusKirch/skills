@@ -69,32 +69,32 @@ Implement owns `{approved | changesRequested} → implementing → awaitingRevie
 }
 ```
 
-| Key                                       | Effect                                                                                                                                                                            |
-| :---------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work.tracker`                            | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                            |
-| `work.cap`                                | deprecated per-loop ceiling across a task when explicit (otherwise 10 per drain) — [Cap and concurrency](#cap-and-concurrency)                                                    |
-| `work.concurrency`                        | max workers running **at once** under `parallel: true`; defaults to `work.cap`, inert when `parallel` is `false`                                                                  |
-| `work.branch`                             | `worktree` (own branch + PR per issue) or `branch:<name>` (all issues on one shared branch, e.g. `branch:dev`)                                                                    |
-| `work.parallel`                           | `false` sequential / `true` concurrent — independent of `branch` ([Branch strategy](#branch-strategy))                                                                            |
-| `work.feedback`                           | where both loops write their round-by-round output: `pr` or `issue`; **no fixed default** — [it follows `branch`](#feedback-destination)                                          |
-| `work.resolveConflictsWith`               | the skill a [rebase conflict](#rebase-conflicts) drives; absent `resolving-merge-conflicts`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two)  |
-| `work.diagnoseWith`                       | the skill the [diagnosis discipline](#diagnosis-discipline) drives; absent `diagnosing-bugs`, `null`/`false` none — [three states](#reading-the-skill-keys--three-states-not-two) |
-| `work.labels.*`                           | lifecycle label names; each is a **string** or **`false`** (mechanic off, below)                                                                                                  |
-| `work.labels.reviewing`                   | the review loop's **lease** label; default `ai: reviewing`                                                                                                                        |
-| `work.labels.needsTriage`                 | the "nobody has assessed this yet" label, read and never written by the loops; default `needs triage` — [contradictory labels](#contradictory-labels)                             |
-| `work.labels.{refining,awaitingApproval}` | the two states before `approved`, written only by `refine-issue`; never an input here — [contradictory labels](#contradictory-labels)                                             |
-| `work.labels.repo`                        | Linear repo-scope label or `false` (`trackers/linear.md`)                                                                                                                         |
-| `work.review.maxRounds`                   | deprecated explicit ceiling on blocking verdicts. See **Round limits** in `review-issue`'s REFERENCE                                                                              |
-| `work.review.hardCap`                     | deprecated ceiling that can tighten the six-entry bound. See **Round limits** in `review-issue`'s REFERENCE                                                                       |
-| `work.review.blockOn`                     | finding kinds (`hardening`, `style`) that send work back beside the fixed floor; default `[]` — **What blocks** in `review-issue`'s REFERENCE                                     |
-| `work.review.hints`                       | optional rework and listing by default, deprecated mode overrides and per-kind `followUp`. See **Where hints go** in `review-issue`'s REFERENCE                                   |
-| `work.lock.staleAfter`                    | seconds without a heartbeat before a lock reads as orphaned; default 14400 — [the single-flight lock](#the-single-flight-lock)                                                    |
-| `work.loop.{mode,wait,maxWait}`           | how a [backpressure](#queue-state) wait is paced; defaults `auto`, 120, 600 — [how long to wait](#how-long-to-wait--workloopmode)                                                 |
-| `work.priorityLabels`                     | GitHub and GitLab priority labels, highest first; the `local` tracker matches its `priority` field against the same ladder; Linear ignores them (native priority field)           |
-| `work.local.dir`                          | `local` issue directory; falls back to `issue.local.dir`, then `.agents/issues` — `trackers/local.md`                                                                             |
-| `work.linear.team`                        | Linear team name/key/id, resolved via the cache; falls back to `issue.linear.team`                                                                                                |
-| `work.linear.statuses`                    | Linear workflow states an eligible issue may sit in; must cover what `states` writes — below                                                                                      |
-| `work.linear.states`                      | Linear workflow state names; **no default**, and a [best-effort write](#the-board-has-a-second-writer) — below                                                                    |
+| Key                                       | Effect                                                                                                                                                                  |
+| :---------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `work.tracker`                            | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                  |
+| `work.cap`                                | deprecated per-loop ceiling across a task when explicit (otherwise 10 per drain) — [Cap and concurrency](#cap-and-concurrency)                                          |
+| `work.concurrency`                        | max workers running **at once** under `parallel: true`; defaults to `work.cap`, inert when `parallel` is `false`                                                        |
+| `work.branch`                             | `worktree` (own branch + PR per issue) or `branch:<name>` (all issues on one shared branch, e.g. `branch:dev`)                                                          |
+| `work.parallel`                           | `false` sequential / `true` concurrent — independent of `branch` ([Branch strategy](#branch-strategy))                                                                  |
+| `work.feedback`                           | where both loops write their round-by-round output: `pr` or `issue`; **no fixed default** — [it follows `branch`](#feedback-destination)                                |
+| `work.resolveConflicts`                   | enables [shared-branch conflict resolution](#rebase-conflicts), default true                                                                                            |
+| `work.diagnosingBugs`                     | enables [diagnosis](#diagnosis-discipline), default true                                                                                                                |
+| `work.labels.*`                           | lifecycle label names; each is a **string** or **`false`** (mechanic off, below)                                                                                        |
+| `work.labels.reviewing`                   | the review loop's **lease** label; default `ai: reviewing`                                                                                                              |
+| `work.labels.needsTriage`                 | the "nobody has assessed this yet" label, read and never written by the loops; default `needs triage` — [contradictory labels](#contradictory-labels)                   |
+| `work.labels.{refining,awaitingApproval}` | the two states before `approved`, written only by `refine-issue`; never an input here — [contradictory labels](#contradictory-labels)                                   |
+| `work.labels.repo`                        | Linear repo-scope label or `false` (`trackers/linear.md`)                                                                                                               |
+| `work.review.maxRounds`                   | deprecated explicit ceiling on blocking verdicts. See **Round limits** in `review-issue`'s REFERENCE                                                                    |
+| `work.review.hardCap`                     | deprecated ceiling that can tighten the six-entry bound. See **Round limits** in `review-issue`'s REFERENCE                                                             |
+| `work.review.blockOn`                     | finding kinds (`hardening`, `style`) that send work back beside the fixed floor; default `[]` — **What blocks** in `review-issue`'s REFERENCE                           |
+| `work.review.hints`                       | optional rework and listing by default, deprecated mode overrides and per-kind `followUp`. See **Where hints go** in `review-issue`'s REFERENCE                         |
+| `work.lock.staleAfter`                    | seconds without a heartbeat before a lock reads as orphaned; default 14400 — [the single-flight lock](#the-single-flight-lock)                                          |
+| `work.loop.{mode,wait,maxWait}`           | how a [backpressure](#queue-state) wait is paced; defaults `auto`, 120, 600 — [how long to wait](#how-long-to-wait--workloopmode)                                       |
+| `work.priorityLabels`                     | GitHub and GitLab priority labels, highest first; the `local` tracker matches its `priority` field against the same ladder; Linear ignores them (native priority field) |
+| `work.local.dir`                          | `local` issue directory; falls back to `issue.local.dir`, then `.agents/issues` — `trackers/local.md`                                                                   |
+| `work.linear.team`                        | Linear team name/key/id, resolved via the cache; falls back to `issue.linear.team`                                                                                      |
+| `work.linear.statuses`                    | Linear workflow states an eligible issue may sit in; must cover what `states` writes — below                                                                            |
+| `work.linear.states`                      | Linear workflow state names; **no default**, and a [best-effort write](#the-board-has-a-second-writer) — below                                                          |
 
 Reads `pr.base` (branch base) and the shared root `language` from the same file. Schema: the repo-root `tituskirch-skills.schema.json`.
 
@@ -117,18 +117,9 @@ Reads `pr.base` (branch base) and the shared root `language` from the same file.
 
 **Every state an eligible issue can sit in belongs in `statuses`**: what `states.ready` and `states.changesRequested` name, where `awaitingReview` or an escalation leaves an issue a human may hand back, and `states.accepted`, from where a human hands back accepted work. `states` is what the loop writes and `statuses` what it selects, ANDed with the label, so a state missing there takes the issue out of the queue silently. Be generous: the label filter is what gates eligibility.
 
-### Reading the skill keys — three states, not two
+### Integration discovery
 
-`work.resolveConflictsWith` and `work.diagnoseWith` name the skill two [optional calls](#optional-skill-calls) drive. `sh "$skill/templates/work-loop.sh" skill <key>` prints it, and prints nothing for an explicit `null` or `false`:
-
-| What it prints                                                      | The call                                                                                                                          |
-| :------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------- |
-| a skill that is installed and model-invocable                       | drive it                                                                                                                          |
-| nothing                                                             | drive none and take that call's **off** outcome ([conflicts](#rebase-conflicts), [diagnosis](#diagnosis-discipline))              |
-| a skill that is not installed                                       | take that call's stated fallback                                                                                                  |
-| a skill whose frontmatter declares `disable-model-invocation: true` | a **config error**: report it with the key and the name, then take the same fallback — never swap in the default or another skill |
-
-An absent key drives the default and is **not** an undecided feature, so nothing points at `tituskirch-skills-setup` for it.
+Run `sh "$skill/templates/work-loop.sh" skill <integration>` with `diagnosing-bugs` or `resolving-merge-conflicts`. The output is empty when disabled. Otherwise run the dependency check in the active client scopes with `--optional work.diagnosingBugs` or `--optional work.resolveConflicts`, respectively. Recheck the selected binding before invocation. Report missing, ambiguous, unusable and manual-only providers and follow the call's fallback. A provider lost before invocation takes the same fallback. Unattended, skip any step requiring a person.
 
 ### Cap and concurrency
 
@@ -164,7 +155,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -193,7 +184,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 
@@ -508,9 +499,9 @@ On `full-gate: deferred`, use the template’s `keep-pending <ref> <run>` to sav
 
 ## Diagnosis discipline
 
-Diagnose an issue that is itself a bug (step 6) or a failed gate or required probe (step 7). Drive `work.diagnoseWith` ([three states](#reading-the-skill-keys--three-states-not-two), default `diagnosing-bugs`). Try its loop constructions in order, get red before any hypothesis, and tighten the loop.
+Diagnose an issue that is itself a bug (step 6) or a failed gate or required probe (step 7). Use [integration discovery](#integration-discovery) for `diagnosing-bugs`. With a usable provider, try its loop constructions in order, get red before hypothesising, and tighten the loop. Stop if a required decision needs a human.
 
-- Absent or not model-invocable (report the config error) → step 6 implements and step 7 blocks without diagnosis. With `null` or `false`, the block comment says diagnosis is off in `work.diagnoseWith` and lists no loops.
+- Disabled or unavailable → step 6 implements and step 7 blocks without diagnosis. Say why in the report and any block comment.
 - Ambiguity or a human decision blocks at once. The terminal rung needs a human. Unattended, stop there and report it, without improvising or hypothesising without a loop.
 - Comment which loops were tried, how each failed, and any cause shown to be outside scope. An outside cause blocks. Send `blocked` to a human, never review.
 
@@ -587,13 +578,13 @@ Invoke installed, model-invocable skills. Report the fallback when unavailable o
 - Commit directly in the repo's Conventional Commits style with the issue footer if `atomic-commit` is unavailable.
 - Use the forge CLI with the same base and head if `pull-request` is unavailable.
 - On a [rebase conflict](#rebase-conflicts) without the resolver, block with work unpushed.
-- Without the configured [diagnosis skill](#diagnosis-discipline), implement or block without a loop.
+- Without the [diagnosis integration](#diagnosis-discipline), implement or block without a loop.
 
 ## Worker effort
 
-**No skill pins a worker's reasoning effort.** It is the caller's: the session the worker runs in, or the worker named under the root `agents` key ([launching a worker](#launching-a-worker)). As a starting point, **implement above review**: `high` or above for `implement-issue` and its queue, `medium` for `review-issue` and its queue. A weak implementation costs a whole review round.
+The caller chooses reasoning effort through the session or root `agents` key. Start with `high` or above for implementation and `medium` for review. A weak implementation costs a review round.
 
-The loops run in separate sessions, so set the client's own control before each drain (Claude Code: `/effort`, `--effort`, `CLAUDE_CODE_EFFORT_LEVEL`; OpenCode: `--variant`), or name each loop's worker under `agents`. One session running both keeps the implement figure. Without an `agents` entry a queue passes no effort on a spawn. Why it is not pinned: [ADR-0027](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0027-leave-reasoning-effort-to-the-caller.md).
+Use separate sessions to set effort per drain (Claude Code `/effort`, `--effort`, `CLAUDE_CODE_EFFORT_LEVEL`; OpenCode `--variant`) or set `agents`. A combined session keeps the implement setting. Without an `agents` entry a spawn inherits effort. See [ADR-0027](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0027-leave-reasoning-effort-to-the-caller.md).
 
 ## Launching a worker
 
@@ -647,9 +638,9 @@ Build each hc start from this table. Re-check the row when the client changes.
 
 An entry naming another client, a value the host's spawn does not carry, or any entry in a host this table lacks cannot be honoured.
 
-**The prompt carries data, not commands.** It asks the client to run the skill by name on one issue and hands over the **issue reference**, the **skill**, the **checkout**, the drain's **run id**, the **worker run id** it minted for this start ([why](#a-worker-seen-to-end)) and the **profile** the drain's config resolved under (or none), plus that a queue started it, so the worker prints no undecided-feature lines. It is one argv element, never part of a shell string.
+Pass one argv element with the skill, issue, checkout, drain and worker run ids, profile or none, authorized constraints and queue context suppressing undecided-feature lines. Use prompt data outside shell strings. See [worker identity](#a-worker-seen-to-end).
 
-**The worker checks the drain's profile before claiming.** With `hc`, start with one `env` and add `TITUSKIRCH_SKILLS_PROFILE=<profile>` alongside any assignment in the row. A `builtin` worker inherits the drain's environment. Before any lock, a mismatched `--explain` profile or failed config resolution stops the worker as `error`.
+Use one `env` for `hc`, adding `TITUSKIRCH_SKILLS_PROFILE=<profile>` and any row assignments. `builtin` inherits the environment. The worker checks `--explain` before locking and returns `error` on mismatch or a failed resolution.
 
 ### Before any issue is claimed
 
@@ -665,13 +656,13 @@ The queue checks the launch at step 1, after the config resolves and **before th
 - **`claude`** (Claude Code 2.1.337): if `CLAUDE_CODE_IGNORE_PERSISTED_TRUST` is enabled, stop and ask the operator for a launch environment that honours saved trust. Otherwise `.claude.json` must show `hasTrustDialogAccepted: true` for the git root (the main checkout for a worktree) or, outside Git, for the folder or a parent. Accept the dialog in Claude to save trust. For the home directory, assign and trust a checkout in a subfolder, where acceptance persists.
 - **`codex`** (codex-cli 0.173.0): none where the first `[projects."<path>"]` entry in `config.toml` — the folder's, else its project root's (a linked worktree's own), else its git root's (the main checkout) — sets `trust_level = "trusted"`. Remedy: trust the folder in Codex, or set its entry.
 
-**Only the operator grants trust**, in the client's own configuration (ADR-0058): no run answers a trust dialog, writes trust, overrides an `untrusted` setting or passes a trust flag.
+Only the operator grants trust via client config. Leave dialogs and overrides to the operator (ADR-0058).
 
-Any failure is **reported and ends the run**, naming the key, the value and what is missing. Nothing is ever substituted: no other model, no default effort, no `builtin` spawn for a missing launcher.
+Report failure with key, value and missing capability. End without substituting a worker, effort or launcher.
 
 ### Which worker an issue gets
 
-**The implement queue picks the worker per issue, immediately before it starts it.** Read the approved text ([which revision](#which-revision-the-label-approved), authorized later changes included) into a variable and check that read: piped on directly, a failed one is an empty brief and starts `run`. Then `printf '%s\n' "$text" | sh "$skill/templates/work-loop.sh" worker`:
+Immediately before dispatch, pass the verified [approved text](#which-revision-the-label-approved), including authorized edits, to `sh "$skill/templates/work-loop.sh" worker` on stdin. Check the read separately so an empty result from a failed read cannot select `run`.
 
 | It prints                     | The queue                                                                                                                                          |
 | :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -680,7 +671,7 @@ Any failure is **reported and ends the run**, naming the key, the value and what
 | `{"start":"hard","worker":…}` | starts the `hard` worker: the brief carries one `- **agent-decided: Implement: hard.** <reason>` entry, as `refine-issue` writes it                |
 | `{"hold":…}`                  | **holds** the issue: the brief asks for `hard` and none is configured, or it carries the entry more than once — also as an example in a code fence |
 
-**A held issue is not worked, and nothing is written for it**: no lock, lease, label, assignee or comment. It leaves this run's queue, is not eligible for the [queue state](#queue-state), and is reported with the reason and what clears it — a `hard` worker in the config, or the brief corrected and approved again. Nothing falls back to `run`.
+`hold` leaves the issue untouched and out of the actionable queue. Report the reason and remedy: configure `hard`, or correct and approve the brief again.
 
 **An approval that comes back `unreadable` starts `run`**: the worker's own step 3 stops the issue for a human. A failed read of the config or the tracker leaves the issue as it is and stops the drain as a hard error.
 
@@ -698,7 +689,7 @@ sh "$skill/templates/work-loop.sh" worker-result --drain "$run" "$address" "$sta
 
 Use `--solo` for one pending worker when the tool can cover two 15-second waits. In Codex code mode, collect a yielded shell session in the same cell. Both modes cap waits at the drain's lock deadline.
 
-On `working`, refresh drain locks and pass back that worker's `observation`. In `--drain`, if a timeout includes `observation.checkAt`, resume that worker before rotating. Check silence on the regular batch cadence. Committed history (viewport included) or issue-lock changes reset the silence window. Fall back to the screen. `indeterminate` names its reason. Failed reads give no verdict. `wait` preserves the witnessed exit status or signal.
+On `working`, heartbeat drain locks and retain the observation. In `--drain`, on timeout with `observation.checkAt`, resume that worker before rotating. History or lock changes reset silence, with screen as fallback. `indeterminate` gives a reason. `wait` retains the exit or signal.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 
@@ -707,32 +698,41 @@ On `state: result`, use the validated `result` only after a re-read of the track
 - **`gateUnavailable`** — no lease, and the opening state or the state set by [the check](#setting-approved-back).
 - **`error`** confirms nothing: reconcile that issue.
 
-Reconcile unconfirmed or indeterminate results and failed reads before moving on. `gateUnavailable` and `error` always stop the drain. A missing reply alone never warrants a restart. Under `builtin`, the host confirms whether the worker ended.
+Reconcile unconfirmed, indeterminate or unreadable results before moving on. `gateUnavailable` and `error` stop the drain. A missing reply grants no retry. Under `builtin`, the host confirms exits.
 
-**The three queues and `refine-issue`'s consensus coordinator close their own terminals**. This always applies under `hc` and excludes `maintain-repo`'s step workers.
+**The queues and consensus coordinator close their own `hc` terminals.** Exclude `maintain-repo`.
 
-- **Closed**: a worker whose final unit result the tracker confirmed, any outcome but `error`, once the drain holds what its report needs from it: a pending write, decision records, why the gate could not run. A consensus phase closes on its own valid result, even in an incomplete pass (Starting the pair in `refine-issue`'s REFERENCE).
-- **Kept**: `error`, an incomplete pass's coordinator too, a worker waiting for input, an indeterminate or unconfirmed result (`gateUnavailable` too), a phase with no valid result.
-- **How**: `hc kill`, then `hc rm`, by the address this run's own `hc run` returned; an exited worker is just removed. Never by name or label, never one another run or the operator started.
-- **A failed close changes no outcome** and is not retried.
-- **The report**, in prose, names each terminal the run started — address, name, issue or phase — and whether it was closed, kept, already gone, unverified or failed. The drain copies the coordinator's entries for worker 2's terminals before closing it.
+- **Close** confirmed results, including `gateUnavailable` with a confirmed return, once evidence is saved. Close valid phases even in an incomplete pass (Starting the pair in `refine-issue`'s REFERENCE).
+- **Keep** `error`, pending, indeterminate or unconfirmed workers, incomplete coordinators and phases lacking a valid result.
+- Use `hc kill` then `hc rm` by the returned address. Remove an exited worker directly. Leave other runs' terminals alone. A close failure changes no outcome and gets no retry.
+- Report address, name, issue or phase and close disposition. Save the worker 2 entries before closing the coordinator.
 
-**Recovery stays with the reconcile**, which gives a crashed worker's issue to a fresh one; `handoff` does not resume it.
+Reconcile recovers crashes. An authorized fresh worker takes kept work. `handoff` resumes no worker.
+
+### Task effort
+
+Authorization and consumption follow the unresolved issue across attempts, heads and drains. Only a fresh human decision extends request limits. Preserve stricter repo rules for review history, no-progress, consensus rounds, required checks and independent review.
+
+Use `sh "$skill/templates/work-loop.sh" effort help`. Announce plan, checks, reviewer, limits, remaining allowance, unknowns and stops. Carry limits across restarts. Reserve the first action by worker run id. Under its live issue lock reserve and settle each authorized retry with that action as `parent`. The launcher settles queued starts. On refusal or failed write take the station's stop with evidence.
+
+Routine review has one independent worker. Use only existing configured mechanisms for extra work on a named risk or disputed question. Reassess need and limits before starting any further attempt. Preserve the configured consensus pair. A model or effort restriction grants no fallback. Unresolved uncertainty goes through each station's existing stop, even with passing checks.
+
+At the hand-off report ran and outstanding attempts, known costs in their own units, unknowns, limits, required checks still owed, findings, unpublished work and what permits resumption. Never derive money from tokens. Indeterminate work keeps its reservation and evidence until reconciled. Implementation returns or blocks with kept work, review escalates, and refinement keeps any eligible pending write and returns the claim. Before using kept evidence, revalidate its revision and assumptions.
 
 ### Worker usage records
 
-The implement and review queues run these commands from the coordinating clone:
+For implement and review, from the coordinating clone:
 
 ```sh
 sh "$skill/templates/work-loop.sh" usage-start "$worker_run" "$station" "$issue"
 sh "$skill/templates/work-loop.sh" usage-end "$worker_run" "$boundary" "$event" "$client" "$log"
 ```
 
-Record each dispatch before launch. Put `Worker run id: <id>` on its own line in the first prompt. Use `complete` at a witnessed final turn, exit or launch failure, before closing the terminal. Use `partial` for an indeterminate result.
+Record before launch. Put `Worker run id: <id>` on its own first-prompt line. Before closing, use `complete` for witnessed final turn, exit or launch failure, `partial` for indeterminate.
 
-Use the start event id from the confirmed result or the part before `:` in a joined lock proof. With the review lease off, use the bound authorized verdict's id. Pass `none` for proven absence or `-` for unknown. Pass a native JSONL file or the log directory (`projects` or `sessions`). The first prompt must bind one unambiguous worker stream. Omit client and log without evidence.
+Use the confirmed start event id (before `:` in lock proof) or the authorized verdict id with no review lease. Use `none` for proven absence, `-` for unknown. Bind one unambiguous native stream by first prompt. Pass its JSONL file or `projects` / `sessions` directory. Omit client and log without evidence.
 
-Save only aggregates in the common Git directory. Report collection failures as uncovered. Keep transcripts private.
+Keep aggregates in common Git, transcripts private. Report collection gaps.
 
 ### What a worker needs
 
@@ -1315,7 +1315,7 @@ Keep dirty, uncheckable, unpublished or Git-refused trees. `git worktree remove`
 
 `push → rebase → retry` answers the **race**: give back the push's turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)), rebase onto the new tip, **re-run the gate** (step 4 below), take the turn again, retry. It cannot answer a **conflict**. This is the rule for a rebase that stops with conflicted files, on any shared branch and at either `parallel` setting. Under `worktree`, conflicts surface at PR merge, outside this run.
 
-Drive the skill `work.resolveConflictsWith` names ([three states](#reading-the-skill-keys--three-states-not-two)). **Off (`null` / `false`), not installed, or not model-invocable (a config error, reported) → `blocked`** at the first conflicted file, commenting the conflicted files, and where it is off that conflict resolution is turned off in `work.resolveConflictsWith`. The work stays unpushed.
+Use [integration discovery](#integration-discovery) for `resolving-merge-conflicts`. If disabled or unavailable, **block at the conflict without making resolution edits**. Report the reason, conflicted files and recovery path. Keep the work unpushed.
 
 1. **Recover both intents from the issues, not from the diff**, and **hand the sources in**: this side is the issue being worked, the other a **sibling issue of the same drain**, whose number and body the run holds. Where it is not a sibling (a human's commit, a dependency PR), hand in the commit and its PR and say that is all there was.
 2. **Resolve preserving both intents.** Where they are incompatible, keep the side matching the goal of the branch; never invent behaviour that was in neither.

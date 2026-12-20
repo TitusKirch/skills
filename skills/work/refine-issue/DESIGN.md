@@ -7,7 +7,7 @@ Why refinement works the way `REFERENCE.md` says. No run needs this file. Decisi
 - **The skill never sets the approved label.** A human's hand on it is the only checkpoint the unattended loop has. A command printed for a label the issue has not earned would invite the very approval the run refuses to give.
 - **The four standard questions come from the loop's own escalations.** Issues left these four open without noticing, the implementer settled them silently, and the reviewer disputed the choice.
 - **The answers go into the body.** The loop reads it as its brief, and a worker never sees an answer in a comment.
-- **An interview, not a batch of judgements to approve.** The second question usually depends on the answer to the first. `grillWith` sits at the root because the `issue` skill drives the engine too.
+- **An interview, not a batch of judgements to approve.** The second question usually depends on the answer to the first. The root `grilling` control is shared by drafting, refinement and decision sessions. [ADR-0066](/adr/0066-use-fixed-optional-integrations).
 - **Agent-decided entries are recorded at all** because the implementer makes these choices either way. Recorded, the review reads a choice instead of a slip.
 - **One choice keeps one id.** Asked twice, as `OQ-1` and `OQ-2`, it would stay pending after a human answered one of them.
 

@@ -52,27 +52,27 @@ Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config
 | 3 refine    | **Optional** `refine-issue-queue`    | `superviseRepo.refine` is `false`, or `work` is; or `work.labels.awaitingApproval` is off: `false`, or the tracker lacks the label           |
 | 4 upkeep    | **Optional** `maintain-repo`         | `superviseRepo.maintain` is `false`, or `maintainRepo` is; or the repo has not set it up: no `maintainRepo.schedule`, so nothing is ever due |
 
-Report uninstalled parts as skipped. Stop if none remains.
+Skip uninstalled skills without taking over their work. Report and stop if all parts are skipped.
 
 - If `superviseRepo.closeAccepted` is unset, say once _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 
 ### 2. Announce, then start
 
-Announce the parts, upkeep push under `branch:<pr.base>` and opt-in closing. The request authorizes this plan.
+Announce parts, upkeep push, opt-in closing, checks, review, remaining allowance, unknowns and stops. Defer work if shared limits cannot be enforced.
 
-**Plan only** asks the available queues for previews and maintenance for status, then reports without locks, workers or writes.
+**Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen"): ask queues for previews and `maintain-repo` for status once. Report without locks, workers, completions or writes.
 
 ### 3. Run the loops until they are quiet
 
 **One drain at a time: review, implement, refine.**
 
-- Call queues by name in this session. Use `sh "$skill/templates/work-loop.sh" task help` to begin a newly authorized task or continue its ID. Announce limits. Pass that ID and applicable request limits to every queue, round, upkeep call and driver continuation. Each queue manages locks and workers.
+- Call queues by name. Use `sh "$skill/templates/work-loop.sh" task help` to begin or continue the authorized task. Carry its ID, limits and evidence through queues, rounds, upkeep and restarts, including [effort stops and recovery](REFERENCE.md#progress-updates).
 - **Ask the refine queue to skip briefs awaiting a write or answer** until the issue title or body changes.
-- **Use the drain's queue state** for [rounds](REFERENCE.md#rounds) and its per-issue evidence for [the report](REFERENCE.md#the-report).
+- Use queue state for [rounds](REFERENCE.md#rounds) and issue evidence for the [report](REFERENCE.md#the-report).
 - **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).
 - **Follow the [failure rules](REFERENCE.md#what-a-failure-stops).** A globally unavailable gate or hard tracker or Git failure sends the run straight to the report.
 
-End on quiet or shared exhaustion. Skip a stage with scoped exhaustion in later rounds. A repeating driver carries the same task ID and honors its stops.
+End on quiet or shared exhaustion. Skip exhausted stages in later rounds. Drivers keep the task ID and stops.
 
 ### 4. Close accepted issues — only where the repo says so
 
@@ -85,11 +85,11 @@ Ask `maintain-repo` for **due-only** upkeep within the current limits. [Hold the
 - **Attended** → upkeep presents its plan and confirms each step. Forward questions to the human unchanged. If the question tool is missing, end the turn with the question.
 - **`attended: false`** → it runs under its own unattended limits: merges and major updates are held for a human, whatever the config would otherwise permit.
 
-Then **push the commits it made**, under the shared branch's push lock ([the push](REFERENCE.md#pushing-the-upkeep-commits)). Where `work.branch` does not name the base branch, or the push is refused, they stay local and the report says so.
+Push upkeep under the shared push lock. Leave commits local and report a mismatched `work.branch` or refused push ([procedure](REFERENCE.md#pushing-the-upkeep-commits)).
 
 ### 6. Report
 
-Use [the report rules](REFERENCE.md#the-report) to count each issue once and show the evidence, unknowns and human decisions.
+Count each issue once and report evidence, unknowns and human decisions ([report rules](REFERENCE.md#the-report)).
 
 <skills-authority-reduced>
 

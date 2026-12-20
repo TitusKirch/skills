@@ -287,8 +287,8 @@ work/implement-issue-queue/SKILL.md
   — **The forge and its host** : anaphora : implement : The forge and its host
   written (**Which tree is the tracker** : before : implement-local : Which tree is the tracker
   naming \`tituskirch-skills-setup\`. See **CI opt-in notice** : before-short : implement : CI opt-in notice
-  and check, by **Launching a worker** : before : implement : Launching a worker
-  and the boundary: **The single-flight lock** : before : implement : The single-flight lock
+  including \`hard\`, by **Launching a worker** : before : implement : Launching a worker
+  See **The single-flight lock** in implement's REFERENCE for heartbeats : before : implement : The single-flight lock
   implement worktrees by **Cleaning up worktrees** : before : implement : Cleaning up worktrees
   Follow **Reconcile** in \`implement-issue\`'s REFERENCE for : before : implement : Reconcile
   guard. Both exits apply **Lease assignee** : anaphora : implement : Lease assignee
@@ -301,7 +301,7 @@ work/implement-issue-queue/SKILL.md
   - **parallel** — follow **Rolling admission** : before : implement : Rolling admission
   worktrees and apply **Cleaning up worktrees** : anaphora : implement : Cleaning up worktrees
   with a reason and no write. See **Which worker an issue gets** : before : implement : Which worker an issue gets
-  or \`builtin\` defaults. Follow **Worker effort**, : before : implement : Worker effort | Launching a worker | Worker usage records
+  defaults. Apply **Task effort**, : before : implement : Task effort | Launching a worker | Worker usage records
   use \`worker-result\` (**Launching a worker** : before : implement : Launching a worker
   waits. See **The shared-branch gate lock** : before-short : implement : The shared-branch gate lock
   on the **review** lock: **Queue state** : before : implement : Queue state
@@ -335,6 +335,7 @@ work/refine-issue-queue/SKILL.md
   - **An author without authority.** : before : refine : Author authority
   \`refine-issue\`'s step 3 defines it || A new edit needs a fresh adoption. : step : refine-skill : 3. Read the issue, and read its label
   Follow **Progress updates** in \`refine-issue\`'s REFERENCE : before : refine : Progress updates
+  **Before dispatch**, apply **Task effort** : before : refine : Task effort
   **Per-issue lock, always.** Every worker takes : step : refine-skill : 3. Read the issue, and read its label
   \`templates/work-loop.sh worker-result\` as **Launching a worker** : before : implement : Launching a worker
   **Under \`hc\`: run, wait, read, close** : before : implement : Under \`hc\`: run, wait, read, close
@@ -357,8 +358,8 @@ work/review-issue-queue/SKILL.md
   documented one: \`TITUSKIRCH_SKILLS_PROFILE=unattended\`): **Attended or not** : before : review : Attended or not
   with this skill's [\`templates/resolve-config.sh\`](templates/resolve-config.sh). Follow **Config**, : before : review : Config | Round limits | The forge and its host
   naming \`tituskirch-skills-setup\`. See **CI opt-in notice** : before-short : implement : CI opt-in notice
-  and check, by **Launching a worker** : before : implement : Launching a worker
-  rule and boundary: **The single-flight lock** : before : review : The single-flight lock
+  Preflight \`launcher\` and \`agents.review-issue\` by **Launching a worker** : before : implement : Launching a worker
+  See **The single-flight lock** in review's REFERENCE. : before : review : The single-flight lock
   review worktrees by **Cleaning up worktrees** : before : implement : Cleaning up worktrees
   Each tracker sweep respects **The hold** : before : implement : The hold
   exactly one (**Binding the pushed artifact** : before : implement : Binding the pushed artifact
@@ -371,8 +372,8 @@ work/review-issue-queue/SKILL.md
   each worker. **Parallel** follows **Rolling admission** : before : implement : Rolling admission
   that lock. **The shared-branch gate lock** : before : review : The shared-branch gate lock
   lease on exit by **Lease assignee** : before : implement : Lease assignee
-  defaults under \`builtin\`. See **Worker effort** : before : implement : Worker effort | Launching a worker
-  starts included, by **Worker usage records** : anaphora : implement : Worker usage records
+  Before dispatch apply **Task effort**, : before : implement : Task effort | Launching a worker | Worker usage records
+  For hard limits apply **Effort stop** : before : review : Effort stop
   \`templates/work-loop.sh worker-result\` (**Launching a worker** : before : implement : Launching a worker
   release it explicitly at step 6 (**The single-flight lock** : before : review : The single-flight lock
   one more follow-up (**Where hints go** : before : review : Where hints go
@@ -384,6 +385,7 @@ work/review-issue/SKILL.md
   locked or claimed (**Launching a worker** : before : implement : Launching a worker
   runs follow implement's **CI opt-in notice**. : implied-after : implement : CI opt-in notice
   → \`skipped\`, nothing written (**The hold** : before : implement : The hold
+  revalidate native binding and apply **Task effort** : before : implement : Task effort
 work/review-issue/REFERENCE.md
   queues, read implement's **Launching a worker**. : implied-after : implement : Launching a worker
   Steps 3–4: implement's **Lifecycle state machine**, : implied-after : implement : Lifecycle state machine | The hold
@@ -395,7 +397,7 @@ work/review-issue/REFERENCE.md
   both locks. See **Cleaning up worktrees** : before : implement : Cleaning up worktrees
   and skip held issues (**The hold** : before : implement : The hold
   the implement loop's own **Selection query**. : implied-after : implement : Selection query
-  was meant (**Body vs comment precedence** : before : implement : Body vs comment precedence
+  apply implement's **Body vs comment precedence** : implied-after : implement : Body vs comment precedence
   its body, and that block **is : before : implement : A human's \`Decided\` block on an in-flight issue
   Use implement's **Native stack layers** : before : implement : Native stack layers
   key included: **AI-accepted is not shipped** : before : implement : AI-accepted is not shipped
