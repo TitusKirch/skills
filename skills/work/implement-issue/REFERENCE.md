@@ -1039,12 +1039,17 @@ The **lifecycle label** always stays on the issue. The **round-by-round output**
 | `pr`    | the **pull request's** thread     | its requirement, its lifecycle label, and a link to the thread |
 | `issue` | the **issue's** comments          | everything                                                     |
 
-**Only writing is routed.** A re-work and a re-review read feedback from **both** places, whatever the mode: it may have changed between rounds, and existing comments are not migrated.
+A re-work and re-review read both threads, regardless of current mode. Earlier comments stay in
+place and equivalent verdicts count once.
 
-**The destination routes feedback, it never gates it.** Two fallbacks, each named in the run report:
-
-- **`pr` mode with no pull request → the issue.** A fresh `worktree` run that blocks before its push has none yet; a re-work that blocks has one and uses it. On a `branch:<name>` loop, which opens none, the report names the mode as the thing to fix.
-- **The formal review is refused → the same body as a plain comment.** GitHub refuses `gh pr review --request-changes` and `--approve` on a pull request the caller authored, the normal case where both loops run as one account. `gh pr comment` is the primitive; use the formal review only where the reviewer's identity differs from the author's.
+- **Confirmed no PR/MR in `pr` mode** → use the issue and name the fallback. This includes a
+  fresh worktree before its first push and a shared branch. On a shared branch flag explicit
+  `pr` as incompatible.
+- **Formal review refused** → use a plain comment on the same request and report the fallback.
+  Use a formal GitHub review only where the reviewer differs from the author.
+- **Required read or post fails** → stop and report the intended destination, reason and last
+  confirmed state. Keep landed writes. Inaccessible evidence or a failed binding cannot trigger
+  the no-request fallback or license an ordinary lifecycle advance.
 
 **Finding the thread** — only ever the [bound](#binding-the-pushed-artifact) request of **this** repository:
 

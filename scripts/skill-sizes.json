@@ -1,5 +1,5 @@
 {
-  "total": 2045108,
+  "total": 2044328,
   "aboveLimit": {
     "repo/merge-deps": 23794,
     "repo/update-deps": 25361,
@@ -108,7 +108,7 @@
     },
     "work/implement-issue": {
       "skillMd": 18740,
-      "markdown": 217948
+      "markdown": 217847
     },
     "work/implement-issue-queue": {
       "skillMd": 22704,
@@ -132,7 +132,7 @@
     },
     "work/review-issue": {
       "skillMd": 17625,
-      "markdown": 112667
+      "markdown": 112577
     },
     "work/review-issue-queue": {
       "skillMd": 19211,
@@ -199,8 +199,8 @@
       "markdown": 8475
     },
     "meta/tituskirch-skills-setup": {
-      "skillMd": 9569,
-      "markdown": 50314
+      "skillMd": 9567,
+      "markdown": 49725
     },
     "meta/validate-skills": {
       "skillMd": 17239,
