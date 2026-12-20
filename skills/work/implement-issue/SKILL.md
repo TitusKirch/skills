@@ -96,7 +96,7 @@ In this order:
 
 **On a stop after claiming**, return to the opening label or set `blocked` or `escalated`. Apply [lease cleanup](REFERENCE.md#lease-assignee) before releasing the locks. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**. Uncovered edits or unreadable approval take step 3's authority stop.
 
-Before push, hand-off or return, re-read tracker (`local`: [store branch](trackers/local.md#which-tree-is-the-tracker)). Require open, unheld and only `implementing`, or the opening lifecycle with lease off. Ignore assignee changes. On intervention leave the issue alone, keep work as for `brief changed`, unlock and report `skipped` with work location or head.
+Before push, hand-off or return, re-read tracker (`local`: [store branch](trackers/local.md#which-tree-is-the-tracker)). Require open with only `implementing`, or the opening lifecycle with lease off. Ignore assignee changes. On intervention leave the issue alone, keep work as for `brief changed`, unlock and report `skipped` with work location or head.
 
 Apply [Task effort](REFERENCE.md#task-effort) before the lease and recheck before hand-off. A refusal after leasing uses the return or block above with work kept. Heartbeat both locks each step and release issue lock first.
 
