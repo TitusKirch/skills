@@ -5,7 +5,7 @@ status: 'accepted'
 date: '2026-12-20'
 ---
 
-# ADR-0066 — Verify the code destination per operation
+# ADR-0068 — Verify the code destination per operation
 
 ## Context
 

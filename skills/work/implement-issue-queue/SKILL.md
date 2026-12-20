@@ -58,7 +58,7 @@ Run the **selection query** (`implement-issue`'s REFERENCE) for every eligible i
 
 ### 4. Announce the batch — then drain
 
-**`ai: approved` is already the human's approval** — "scoped + approved for an AI agent to pick up" — so the drain does **not** gate on a fresh confirmation. **Announce** the ordered queue, the cap, the branch strategy, the parallel mode and (when parallel) the **concurrency**, calling out the **dependency order**, **mutexes**, and issues **deferred**, **withheld** or under the hold. Then drain — unattended only in a runner that cannot ask questions.
+With approval in place, announce queue and dependency order, cap, branch strategy, parallel mode and concurrency, mutexes, and deferred, withheld and held issues. Drain without reconfirming. Unattended needs a runner that cannot ask questions.
 
 - **A preview stops here** — after the plan, with no lock taken and nothing written (step 1).
 - With the approval gate **widened** (`labels.approved: false`) the run is already a preview (step 1) unless the request named its issues: its plan lists the candidates in order and says that naming them has them worked.
@@ -76,7 +76,7 @@ For each issue, up to `work.cap`, start a **fresh worker** that runs `implement-
 
 **Pick the worker just before dispatch.** With `agents.implement-issue`, pass verified approved text on stdin to `sh "$skill/templates/work-loop.sh" worker`. It selects `run` by default or a configured `hard` for one agent-decided `Implement: hard`. Duplicate markers or missing `hard` hold the issue for this run with a reason and no write. See **Which worker an issue gets** in `implement-issue`'s REFERENCE.
 
-Use the configured model and effort or `builtin` defaults. Follow **Worker effort**, **Launching a worker** and **Worker usage records** in `implement-issue`'s REFERENCE, including failed starts.
+Use the configured worker or `builtin` defaults. Apply **Task effort**, **Launching a worker** and **Worker usage records** in `implement-issue`'s REFERENCE before each dispatch, including retries. Treat a refusal as an issue deferral, out of this drain's actionable queue.
 
 On a capacity deferral, record the returned claim and intervals, exclude the issue this drain and continue. If only capacity deferrals remain, report backpressure and wait at least `work.loop.wait` before a new drain.
 

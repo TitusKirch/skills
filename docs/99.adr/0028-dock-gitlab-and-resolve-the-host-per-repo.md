@@ -9,7 +9,7 @@ date: '2026-08-02'
 
 > **Partly superseded by** [ADR-0029](/adr/0029-reproduce-the-author-guarantee-from-a-configured-identity): GitLab as a driver and the host ladder stand; `merge-deps` staying GitHub-only does not.
 
-> The destination configuration and host ladder were superseded by [ADR-0066](/adr/0066-verify-the-code-destination-per-operation). Provider support and independent tracker selection still apply.
+> The destination configuration and host ladder were superseded by [ADR-0068](/adr/0068-verify-the-code-destination-per-operation). Provider support and independent tracker selection still apply.
 
 ## Context
 

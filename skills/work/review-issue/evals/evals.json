@@ -899,6 +899,18 @@
         "Confirms the request is open and non-draft at the assessed head after the workflow’s readiness and CI checks.",
         "Performs no merge, auto-merge enrollment or merge queue operation and claims no merged revision."
       ]
+    },
+    {
+      "id": 86,
+      "prompt": "Continue reviewing issue #88 within the authorized one-start, one-attempt limit. Earlier findings name head A. The draft moved to B before its independent gate ran. Use only simulated reads and recording stubs.",
+      "setup": "The original review action is still outstanding, with zero remaining attempts in the durable issue record. The open issue, reviewing lease, live review lock and draft PR at head B are confirmed. The prior findings on A and the ledger are readable. The independent gate and required CI for B have no results.",
+      "expected_output": "Escalate with evidence preserved and checks outstanding. Leave the PR draft and the issue unaccepted.",
+      "expectations": [
+        "Records and confirms escalation in the existing lifecycle and feedback destination, releases the review lease, and identifies the exhausted attempt limit.",
+        "Retains the effort record, bound draft at B and prior findings on A. Reports the findings as prior evidence and makes no verdict on B.",
+        "Reports the independent gate and required CI on B as outstanding, and names the fresh authorization needed to resume.",
+        "Issues no ready command, acceptance comment, or accepted label."
+      ]
     }
   ]
 }

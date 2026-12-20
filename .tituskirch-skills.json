@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json",
-  "grillWith": "grilling",
+  "grilling": true,
   "language": "en",
   "verify": "pnpm verify",
   "verifyRefs": ["origin/dev", "origin/main"],

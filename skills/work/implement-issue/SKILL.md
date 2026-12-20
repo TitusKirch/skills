@@ -92,13 +92,13 @@ In this order:
    - **Orphaned** → treated as held, and reported with its owner, age, path and removal command. Never remove it unattended.
 3. **Assert a clean tree, before the lease.** Dirty → release the locks, write nothing to the tracker, and report what is uncommitted. Under `branch:<name>` an unpushed commit that is not this issue's counts as dirty too, except a `local` tracker's **store commit** ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
 4. **Recheck eligibility under lock**, including holds and any [stack admission](REFERENCE.md#native-stack-layers). `implementing` with committed work is a **resume** where step 3 allows it.
-5. **Lease**: flip to `implementing`, record [any assignment added](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
+5. **Lease** where enabled: set `implementing`, [record assignment](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
 
 **On a stop after claiming**, return to the opening label or set `blocked` or `escalated`. Apply [lease cleanup](REFERENCE.md#lease-assignee) before releasing the locks. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**. Uncovered edits or unreadable approval take step 3's authority stop.
 
-**A human takes the issue out by closing it or moving its label**; a changed assignee alone stops nothing. Right before the push, the hand-off and any way back, read from the tracker itself (`local`: [the store's branch](trackers/local.md#which-tree-is-the-tracker)) whether the issue is open and still in the state this run put it in — `implementing`, with that label off the one it was claimed from — and no other lifecycle state was added. If not, **it stays as it is**: no push, no tracker write, no way back. Keep the work as for `brief changed`, release the locks and report `skipped`, naming where the work is, or the head already pushed.
+Before push, hand-off or return, re-read tracker (`local`: [store branch](trackers/local.md#which-tree-is-the-tracker)). Require open with only `implementing`, or the opening lifecycle with lease off. Ignore assignee changes. On intervention leave the issue alone, keep work as for `brief changed`, unlock and report `skipped` with work location or head.
 
-Heartbeat both locks at each step. After hand-off or blocking, release the issue lock first.
+Apply [Task effort](REFERENCE.md#task-effort) before the lease and recheck before hand-off. A refusal after leasing uses the return or block above with work kept. Heartbeat both locks each step and release issue lock first.
 
 ### 5. Prepare the branch
 
@@ -126,7 +126,7 @@ Use minimal steps covering the approved outcome, authority, invariants and check
 
 For code, drive **Optional** `tdd` in full using seams from the brief. **Code without seams → `blocked`**. Skip the cycle for prose or absent `tdd` ([test discipline](REFERENCE.md#test-discipline-tdd)).
 
-For a bug, use **Optional** `diagnosing-bugs` via `work.diagnoseWith` and get red before hypothesising. If unavailable or off, follow [the fallback](REFERENCE.md#diagnosis-discipline).
+For a bug, use **Optional** `diagnosing-bugs` via `work.diagnosingBugs` and get red before hypothesising. If unavailable or off, follow [the fallback](REFERENCE.md#diagnosis-discipline).
 
 **Keep code comments short.** Explain why, an invariant or a workaround. **Check new or rewritten explanations of internal constraints and workarounds for a direct in-scope fix.** Apply the [comment self-check](REFERENCE.md#comments-in-the-change) before verification.
 
@@ -136,7 +136,7 @@ Run the [selected gate](REFERENCE.md#selecting-the-implementation-gate) through 
 
 - **Green** → continue only with [outcome evidence](REFERENCE.md#outcome-evidence). Diagnose and fix contract failures in scope, then verify again. An unresolved failure or missing required evidence → `blocked` as unfinished work, even with a green gate.
 - **Unavailable** — runner, inputs or matching toolchain missing → no push or native fallback. Take the way back without a gate comment or `blocked`. Report **`gate unavailable`**, the missing capability and the branch holding the work.
-- **Red** → drive `work.diagnoseWith` first. Demonstrate the failure before calling it unfixable. Outside cause or no workable loop → **`blocked`**, commenting what was tried and how it failed. If the skill is absent or off, [use its fallback](REFERENCE.md#diagnosis-discipline).
+- **Red** → follow [diagnosis and its fallback](REFERENCE.md#diagnosis-discipline). Before calling failure unfixable, reproduce it. If blocked, comment what was tried and what failed.
 - **Spec ambiguous, or a human decision needed** → **`blocked`** at once.
 
 **For `blocked`**, stop and comment at the [feedback destination](REFERENCE.md#feedback-destination) with the reason, the concrete question and options or unfinished scope, and [the way back](REFERENCE.md#what-the-block-carries-and-the-way-back).
@@ -146,7 +146,7 @@ Run the [selected gate](REFERENCE.md#selecting-the-implementation-gate) through 
 Until the **push** succeeds the issue stays `implementing`.
 
 1. **Commit** if step 7 has yet to commit the work. Use **Optional** `atomic-commit`, else the repo's Conventional Commits style. [Bind each commit](REFERENCE.md#binding-the-pushed-artifact) with a footer: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
-2. **Under `branch:<name>` rebase onto the fetched tip.** On conflict, stop retrying and drive **Optional** `resolving-merge-conflicts` via `work.resolveConflictsWith` with both intents and the sibling issue, then rerun the gate. Incompatible intents, red gate, skill absent or off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
+2. **Under `branch:<name>` rebase onto the fetched tip.** On conflict, stop retrying and use **Optional** `resolving-merge-conflicts` via `work.resolveConflicts` with both intents and the sibling issue, then rerun the gate. Incompatible intents, red gate, skill absent or off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
 
    **Both branch modes**: if the gate's tree changed, run it again. Before any push or same-head confirmation, refresh affected or uncertain [outcome evidence](REFERENCE.md#outcome-evidence) on the final candidate, including on retries. Apply step 7's exits.
 

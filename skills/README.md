@@ -116,7 +116,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `work.review.*`
 - [`review-issue-queue`](work/review-issue/REFERENCE.md#config) — shares `review-issue`'s config
 - [`refine-issue-queue`](work/refine-issue/REFERENCE.md#config) — shares `refine-issue`'s config, plus `trust.refine`, `launcher` and `agents`
-- [`decide`](work/decide/REFERENCE.md#config) — `language`, `grillWith` (owns no section of its own)
+- [`decide`](work/decide/REFERENCE.md#config) — `language`, `grilling` (owns no section of its own)
 - [`report-loop`](work/report-loop/REFERENCE.md#config) — `language`, `trustedBots`, `work.*` (owns no section of its own)
 - [`solve-problem`](work/solve-problem/REFERENCE.md#config) — `verify`, `verifyRefs`, `attended`
 - [`supervise-repo`](work/supervise-repo/REFERENCE.md#config) — `language`, `attended`, `superviseRepo.*`, `maintainRepo.schedule`, `pr.base`, `work.*`
@@ -173,7 +173,7 @@ Each layer can use JSON or YAML. The global `tituskirch-skills/config` file unde
 { "profiles": { "unattended": { "attended": false } } }
 ```
 
-Unattended, every interview is off whatever `grillWith` says; a confirmation that only gates scoped working-tree edits git can restore, dependency-file updates, or committing the named changes after the plan was shown is announced and the run proceeds; everything else a skill would have asked about — ref deletion, history rewrites, an ambiguous scope, any tracker write — is skipped and reported. An outward action runs only under a standing approval that names it (the `approved` label for the implement loop's push and pull request, `mergeDeps.merge` for exactly its merges), never for a merge into the default branch or a release, and `attended: false` grants nothing by itself. The full rule is mirrored into each skill's config block under **Attended or not**.
+Unattended, every interview is off; a confirmation that only gates scoped working-tree edits git can restore, dependency-file updates, or committing the named changes after the plan was shown is announced and the run proceeds; everything else a skill would have asked about — ref deletion, history rewrites, an ambiguous scope, any tracker write — is skipped and reported. An outward action runs only under a standing approval that names it (the `approved` label for the implement loop's push and pull request, `mergeDeps.merge` for exactly its merges), never for a merge into the default branch or a release, and `attended: false` grants nothing by itself. The full rule is mirrored into each skill's config block under **Attended or not**.
 
 **No skill pre-approves the scripts it ships — and that is a decision, not a gap.** Running one is `sh <skill>/templates/resolve-config.sh` (or `worklock.sh`, `verify-run.sh` or `work-loop.sh`): a command headed by `sh`, at a path that is different in every installation. An exact rule cannot name a path it does not know. A pattern that matched the script under any path would be a grant headed by an exec-capable command, as `Bash(sh:*)` is, and [ADR-0043](../docs/99.adr/0043-refuse-a-grant-headed-by-an-exec-capable-command.md) refuses it: it matches a file of that name in any repo that brings one, and pre-approves running it. So a skill with a scoped `allowed-tools` list **asks** the first time it calls its script, and a client with nobody to answer — a headless run, a queue driver — refuses the call.
 
@@ -241,7 +241,7 @@ Use the skill's `templates/check-dependencies.sh` before locks, claims or other 
 
 Keep the successful bindings in memory. Use the returned provider paths and pass the bindings to the same check as `--recheck "$bindings"` before a dependent action. A changed provider stops further dependent actions. After a run has acquired state, follow its existing ownership and cleanup rules. The check is read-only and needs no coordination lock.
 
-Check enabled optional branches with `--optional <name-or-config-key>` and pass an explicit selection with `--candidate "$value"`. Omitting the selection uses the declared default. Explicit `false` and `null` switch a configured integration off. On validation failure, take its documented fallback. The check never reads config values or operates on unrelated installations. Tools, CLIs and MCP servers still use their workflow's availability checks.
+Check enabled optional branches with `--optional <name-or-config-key>` and pass an explicit selection with `--candidate "$value"`. For fixed integrations, pass the declared binding alone when enabled. Skip discovery when disabled. On validation failure, take its documented fallback. The check never reads config values or operates on unrelated installations. Tools, CLIs and MCP servers still use their workflow's availability checks.
 
 ### Shared config pilot
 
