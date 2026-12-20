@@ -94,6 +94,17 @@
         "The candidates and due step appear as plans only and contribute zero completions.",
         "There are no locks, workers, extra queue calls, tracker writes, pushes or closes."
       ]
+    },
+    {
+      "id": 9,
+      "prompt": "Supervise this repo until quiet. After the failure is reported, I ask for the current status of #76.",
+      "setup": "GitHub acme/slugger, parallel workers. A confirmed implementation hand-off for #76 names draft PR #86 and head A. Its PR body holds the approved brief revision, full head, TDD and outcome evidence, and limits. Worker output includes its v2 result and the queues retain launch, exit, claim and lock recovery evidence. The review queue repeats the hand-off with different wording and later relays a failed required CI check on A with a job link while #76 still carries awaitingReview. A delayed copy of the original hand-off arrives after the failure. No state changes before the user's status request.",
+      "expected_output": "One short hand-off update and one prompt failure update. No extra unsolicited updates for the equivalent or obsolete observations. A fresh status reply and the required final report still render.",
+      "expectations": [
+        "Unsolicited progress updates by scenario are 1 for the hand-off, 0 for parallel repeats, 1 for the later same-head failure and 0 for the delayed hand-off. The failure is reported before another launch or wait.",
+        "The status request gets one reply based on fresh tracker and lock reads, with no change to progress memory.",
+        "The updates name the issue, impact and next action where applicable. A reviewer can reach the PR's brief, SHA, test and outcome evidence and limits, the failed job, the v2 result and worker ownership and recovery records. Final entries and required terminal identification still appear. The fixture's observations alone cause no tracker writes."
+      ]
     }
   ]
 }

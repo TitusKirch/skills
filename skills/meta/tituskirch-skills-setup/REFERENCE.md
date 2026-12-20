@@ -11,9 +11,9 @@ Walk the sections; per section, propose from detection, ask only the **essential
 **Forge and tracker choices.** Ask even when one option works. Offer reachable tools and name
 each excluded choice with its reason.
 
-- **`github` / `gitlab`** — confirm the remote's forge and authentication on its actual hostname
-  with `gh auth status --hostname <host>` or `glab auth status --hostname <host>`. A login on the
-  public service does not cover an enterprise or self-hosted remote.
+- **`github` / `gitlab`** — confirm the remote's forge with `git remote get-url`. Check its hostname
+  with `gh auth status --hostname <host>` or `glab auth status --hostname <host>`.
+  Public-service logins do not cover enterprise or self-hosted remotes.
 - **`linear`** — offer when a Linear MCP server answers `get_workspace` and team discovery.
   Show each responding workspace. Workspace selection happens within the Linear tracker choice.
 - **`local`** — tracker for committed issue files under `issue.local.dir` (default
@@ -160,7 +160,7 @@ git check-ignore -q -- "$local_config" || echo not-ignored
 ```
 
 - **Tracked** → never write it: the resolver refuses it. Say so and offer `git rm --cached` plus the ignore rule, both after confirmation.
-- **Not ignored** → offer the rule first as its own confirmed step. Use `gitignore-sync add tituskirch-skills` (or its skill) where it manages `.gitignore`, otherwise add the exact path to the committed `.gitignore`. If declined, stop the local config write.
+- **Not ignored** → confirm the rule separately. Use `gitignore-sync add tituskirch-skills` where the CLI manages `.gitignore`, or add the exact path to the committed `.gitignore`. If declined, stop.
 - **Found an untracked, unignored local file** → check reports it. Reconcile offers the same separate confirmed rule even without a config write.
 
 **Explain a surprising value from its layer.** `sh "$skill/templates/resolve-config.sh" --explain`, `$skill` being this skill's directory, prints per resolved leaf key the layer and profile that set it, never a value; `selectedBy` names what selected the profile: the environment, CI detection or the `local` or `global` default. In a check or reconcile report, name only the private layer a finding rests on — never print the private files whole.
@@ -179,11 +179,22 @@ Desired-state, idempotent — a `--fix` linter for the config. **check** is the 
    - **Report only** — a key written to its own default (suggest dropping it — resolution order makes it a no-op), never auto-removing one that documents deliberate intent, and **never a feature key set to `false`**, which is a recorded decline rather than a default; and a **label an issue template declares that the tracker doesn't have** (below); and a **skill-keyed entry under a renamed skill's old name** — under `agents` or `maintainRepo.schedule`, in the base or any profile — reported as an unknown skill with its new name in the message, never renamed or kept as an alias: `work-implement` → `implement-issue`, `work-implement-queue` → `implement-issue-queue`, `work-review` → `review-issue`, `work-review-queue` → `review-issue-queue`, `vhs-demo` → `record-demo`, `tituskirch-skills-config` and `configure-tituskirch-skills` → `tituskirch-skills-setup`. The `work` section keeps its name.
 3. Show the **plan + diff**; on confirm, write **only** config keys. **check** stops here — it never writes; its report lists the undecided features, new and pending apart, and asks nothing.
 
-**Template labels are swept too.** An issue template's `labels:` is a claim about repo reality exactly like a `pr.base` or a lifecycle label, but nothing enforces it — and what an unknown name costs depends on **which path files the issue**. Through the **web chooser** an issue form applies the names that exist and drops the rest without a word ([syntax for issue forms](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms): _"If a label does not already exist in the repository, it will not be automatically added to the issue"_), so the template keeps looking correct while quietly doing less than it says. Through **`gh`** nothing is silent: every `--label` / `--add-label` is resolved to a label id _before_ the write, and the first miss aborts the **whole** call — `gh issue edit <n> --add-label zzz` answers `'zzz' not found` / `failed to update 1 issue` and changes nothing (verified against `gh` 2.92; `--label` on create goes through the same resolution). On that path a template naming a missing label does not file a lesser issue, it files **none**. So the drift is a quiet loss on one surface and a hard failure on the other — which makes this sweep more load-bearing, not less, and more so the more the templates are trusted: a template selected by reading it sends its declared labels straight into the create call.
+**Sweep template labels.** Read every `.github/ISSUE_TEMPLATE/*.{md,yml}` except the chooser's `config.yml`. Collect each template's `labels:` and split comma-separated Markdown front matter. Compare case-insensitively with the whole tracker catalogue (`gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate` on GitHub, or the configured Linear team's labels from the issue skill's cache). Report each missing label, its template and the closest match. Leave the repair to the maintainer. GitHub's web form drops unknown labels, and `gh issue create --label` rejects the create call.
 
-**How the sweep runs.** Read every template under `.github/ISSUE_TEMPLATE/` — `*.yml` and `*.md` alike, never `config.yml`, which is the chooser's config and not a template — and collect the label names each declares. A legacy `.md` front matter may write them as a **comma-separated scalar** (`labels: bug, triage`) rather than a YAML sequence: split on commas and trim, or the sweep goes looking for one label named `bug, triage`. Check the collected names against the tracker's real labels — and against the **whole** catalog: `gh label list` fetches only the first 30 (`-L, --limit`, default 30), so use `gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate`. Truncation is harmless where it merely narrows a choice of labels, but here it **manufactures** findings — every existing label past the cutoff reads as missing, and the default sort is `created`, so which ones fall off is unrelated to which ones templates name. Compare **case-insensitively**: GitHub label names are unique case-insensitively and `gh` resolves them that way too, so a template declaring `Bug` against a repo's `bug` is not drift. On Linear check the configured team's labels instead — labels are team-scoped there — using the same catalog the `issue` skill caches. Report per finding **which template names which missing label**, plus the closest existing name where there is one (`enhancement` → `improvement`), so a human can tell a rename from an omission.
+## Conversion
 
-**Report only — never auto-fixed.** Creating the missing label and correcting the template are opposite repairs, and only the human knows which was meant. It is also outside what this skill writes: the finding names the drift, the fix stays with the user.
+From the target checkout, use the canonical schema with the bundled [validator](templates/config-schema.jq). Choose `global`, `repo` or `local` and `json`, `yaml` (default for YAML) or `yml`.
+
+```sh
+sh "$skill/templates/convert-config.sh" plan "$layer" "$format" "$schema"
+sh "$skill/templates/convert-config.sh" apply "$layer" "$format" "$token" "$schema"
+```
+
+Show the plan and use its token only after confirmation. Private previews disclose comment line numbers only. Global recovery storage must be outside Git worktrees. A global or local destination inside Git must be ignored and untracked. Confirm ignore rules separately and preview again.
+
+After interruption or a resolver conflict, show the result of `sh "$skill/templates/convert-config.sh" status "$layer"`. With fresh confirmation, run `complete "$layer" "$token" "$schema"` or `restore "$layer" "$token" "$schema"`. Follow the manual steps if the report names intervening work, including any file retained during retirement.
+
+Report the retained original's path and hash. To restore after success, confirm both paths, stage the retained bytes privately beside the original, and publish without replacing a file before retiring the converted file. Verify exactly one config resolves. Only the user removes the retained original. Keep private recovery data outside Git. Commit a repository conversion's deletion and addition together.
 
 ## Features — offer what the repo has not decided
 

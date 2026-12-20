@@ -2,7 +2,7 @@
 name: tituskirch-skills-setup
 metadata:
   summary: Sets up the TitusKirch skills, reconciles shared config, and guides upgrades and recovery.
-description: Sets up TitusKirch skills and creates, reconciles or checks shared config in .tituskirch-skills.json, .tituskirch-skills.yaml or .tituskirch-skills.yml. Guides onboarding, migration, updates and recovery from partial upgrades, including without a shared core. Previews and confirms config edits and preserves the existing format and comments. Use for onboarding a repo, checking or fixing config, finding what's new, or requests like "skills config einrichten" or "config reparieren". Also checks for drift after a skill, scope, branch, template or label changes.
+description: Sets up TitusKirch skills and creates, reconciles or checks shared config in .tituskirch-skills.json, .tituskirch-skills.yaml or .tituskirch-skills.yml. Guides onboarding, migration, updates and recovery from partial upgrades, including without a shared core. Previews and confirms config edits, preserves format and comments on ordinary edits, and converts one layer between JSON and YAML on explicit request. Use for onboarding, checking or fixing config, finding what's new, "skills config einrichten" or "config reparieren". Also checks for drift after a skill, scope, branch, template or label changes.
 allowed-tools:
   - Read
   - Write
@@ -33,25 +33,28 @@ Run the [config preflight](REFERENCE.md#reading-the-config) before resolving or 
 | Validate, align, fix or migrate existing config                                  | **reconcile**                                     |
 | Check config drift or explain diagnostic findings                                | **check**, report-only                            |
 | What's new, an update, or another skill's feature hint                           | **features**, with reconcile findings for updates |
+| Explicit conversion naming one layer and target format                           | [Conversion](REFERENCE.md#conversion)             |
 | Missing, broken or incompatible prerequisites, including after a partial upgrade | [Recovery](#recovery), then the applicable job    |
 
-The shortcuts are `/tituskirch-skills-setup setup`, `/tituskirch-skills-setup reconcile`, `/tituskirch-skills-setup check` and `/tituskirch-skills-setup features`. Plain-language requests work too. Use **check** proactively after a structural change to a skill, scope, package, integration branch, template or lifecycle label. Offer to reconcile any drift found.
+Use plain language or `/tituskirch-skills-setup` with `setup`, `reconcile`, `check` or `features`. Check proactively after a structural change to a skill, scope, package, integration branch, template or lifecycle label. Offer to reconcile drift.
+
+Run conversion only for the named layer and format. Preview the paths and losses, then require explicit confirmation. Unattended and preview-only runs stop at the plan.
 
 ## Onboard or update
 
-- **Empty project.** Use [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete) to propose minimal config and ask for the forge and intake tracker.
-- **Existing installation.** Summarize skills known to be available, missing prerequisites supported by evidence, config drift and migration findings. After an update, use [Reconcile & check](REFERENCE.md#reconcile--check--config-exists) and [Features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) to distinguish newly offered features since `featuresOffered` from earlier deferred choices. Report-only requests end with findings.
-- **Partially upgraded installation.** Say which workflows are affected, which incompatibilities are verified, what is still unknown and the next safe recovery or verification step. Follow [Recovery](#recovery) even when config resolution fails.
+- **Empty project.** [Propose minimal config](REFERENCE.md#setup--config-missing-or-a-section-incomplete) from repo signals. Offer working forge and intake tracker choices separately, including `none`.
+- **Existing install.** Report available skills, verified gaps, drift and migrations. After updates, [check](REFERENCE.md#reconcile--check--config-exists) and classify [features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) by `featuresOffered`. End report-only requests there.
+- **Partial upgrade.** Follow [Recovery](#recovery) even if resolution fails. Name affected workflows, verified incompatibilities, unknowns and the next safe step.
 
-Read the schema locally when available. Otherwise fetch [the canonical schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json` to get its exact keys, types, enums and defaults. If it lacks a documented section, confirm freshness before judging the section unsupported. Request permission for a cache-busted fetch. Without a usable schema, give recovery guidance and leave writes pending.
+Use the local schema or fetch the canonical copy with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness if a documented section is missing and ask before a cache-busted fetch. Without a usable schema, give recovery guidance and defer writes.
 
-Seventeen keys live at the repo root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete) for ownership and constraints.
+These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete) for their owners.
 
 Resolution is **config → native → built-in default**. Omit defaults from proposals, preserve explicit opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant. [Layers](REFERENCE.md#layers--committed-global-repo-local) and [Profiles](REFERENCE.md#profiles--one-config-several-execution-contexts) cover where settings belong.
 
 Show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) in setup, reconcile and check.
 
-**Features.** Offer applicable undecided [catalogue entries](templates/features.json) in setup, reconcile or features. Check lists them without asking. Yes writes the agreed value, no writes `false`, and not now leaves the key absent. An attended offer with answers records `featuresOffered`. An unattended run exports [decision records](REFERENCE.md#decision-records) without answers.
+**Features.** Offer applicable undecided [entries](templates/features.json) after setup, reconcile or features. Check lists them. Yes writes the value, no writes `false`, deferral leaves it absent. Record answers in `featuresOffered`. Unattended, export unanswered [decision records](REFERENCE.md#decision-records).
 
 ## Recovery
 
