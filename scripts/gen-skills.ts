@@ -1200,7 +1200,8 @@ export function main(
         stdout: '',
         stderr: 'usage: --shared-config <new-directory>\n'
       };
-    const checked = main(['--check'], root, env, readApprovalComment);
+    // Export needs a synced source tree. CI checks the integration budget on the candidate.
+    const checked = main(['--check-tree'], root, env);
     if (checked.code !== 0) return checked;
     const p = paths(root);
     exportSharedConfig(p, discoverSkills(p), output);
