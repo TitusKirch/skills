@@ -1,5 +1,5 @@
 skill	implement-issue
-core	resolve-config	1	standalone	templates/resolve-config.sh
+core	resolve-config	2	standalone	templates/resolve-config.sh
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/claude-worker-settings.json
@@ -15,8 +15,8 @@ optional	forgemap	forgemap	external
 optional	pull-request	pull-request	sibling
 optional	tdd	tdd	external
 optional	verify-behavior	verify-behavior	sibling
-optional	work.diagnoseWith	diagnosing-bugs	external
-optional	work.resolveConflictsWith	resolving-merge-conflicts	external
+optional	work.diagnosingBugs	diagnosing-bugs	external
+optional	work.resolveConflicts	resolving-merge-conflicts	external
 candidate	address-review
 candidate	atomic-commit
 candidate	build-brand

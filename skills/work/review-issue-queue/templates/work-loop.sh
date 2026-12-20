@@ -2,8 +2,8 @@
 # The work loops' fixed procedures, one command each. It reads the config through the
 # resolve-config.sh beside it; run it inside the repository being worked on.
 #
-#   work-loop.sh skill <resolveConflictsWith | diagnoseWith | grillWith>
-#       The skill that call drives; nothing where the repo switched the call off.
+#   work-loop.sh skill <resolving-merge-conflicts | diagnosing-bugs | grilling>
+#       The fixed integration name when enabled; nothing when disabled.
 #   work-loop.sh feedback
 #       pr | issue: where the loops write their round-by-round output.
 #   work-loop.sh approved <github | gitlab> <issue> <approved | changesRequested | rerun | review>
@@ -2172,18 +2172,15 @@ worker-result)
   ;;
 
 skill)
+  [ "$#" -eq 1 ] || usage
   case ${1-} in
-  resolveConflictsWith) default=resolving-merge-conflicts ;;
-  diagnoseWith) default=diagnosing-bugs ;;
-  grillWith) default=grilling ;;
+  resolving-merge-conflicts) key=work.resolveConflicts ;;
+  diagnosing-bugs) key=work.diagnosingBugs ;;
+  grilling) key=grilling ;;
   *) usage ;;
   esac
-  config
-  # Asked by presence: an explicit null switches the call off, an absent key does not.
-  [ "$resolved" != '{}' ] || { echo "$default"; exit 0; }
-  printf '%s' "$resolved" | jq -r --arg k "$1" --arg d "$default" '
-    (if $k == "grillWith" then . else .work end)
-    | if type == "object" and has($k) then .[$k] | select(. != null and . != false) else $d end'
+  enabled=$(sh "$(dirname "$0")/resolve-config.sh" --get "$key" --default true) || exit "$?"
+  [ "$enabled" = false ] || printf '%s\n' "$1"
   ;;
 
 feedback)

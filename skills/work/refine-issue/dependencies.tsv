@@ -1,5 +1,5 @@
 skill	refine-issue
-core	resolve-config	1	standalone	templates/resolve-config.sh
+core	resolve-config	2	standalone	templates/resolve-config.sh
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/work-loop.sh
@@ -8,54 +8,5 @@ file	trackers/github.md
 file	trackers/gitlab.md
 file	trackers/linear.md
 file	trackers/local.md
-optional	grillWith	grilling	external
+optional	grilling	grilling	external
 optional	implement-issue	implement-issue	sibling
-candidate	address-review
-candidate	atomic-commit
-candidate	build-brand
-candidate	compact-readme
-candidate	create-verification-skill
-candidate	decide
-candidate	design-brand
-candidate	explain-why
-candidate	handoff
-candidate	implement-issue
-candidate	implement-issue-queue
-candidate	issue
-candidate	maintain-repo
-candidate	maintain-verification-skill
-candidate	merge-deps
-candidate	modernize-pr
-candidate	optimize
-candidate	optimize-ci
-candidate	prevent-regressions
-candidate	prune-adrs
-candidate	prune-branches
-candidate	prune-comments
-candidate	pull-request
-candidate	record-demo
-candidate	refine-issue
-candidate	refine-issue-queue
-candidate	release
-candidate	report-loop
-candidate	report-skill-friction
-candidate	review-external-pr
-candidate	review-issue
-candidate	review-issue-queue
-candidate	solve-problem
-candidate	supervise-repo
-candidate	sync-manifest-links
-candidate	sync-template
-candidate	tituskirch-skills-setup
-candidate	tldr
-candidate	triage-inbox
-candidate	unslop
-candidate	update-deps
-candidate	validate-skills
-candidate	verify-behavior
-candidate	write-adr
-candidate	write-agent-instructions
-candidate	write-contributing
-candidate	write-devcontainer
-candidate	write-docs
-candidate	write-readme

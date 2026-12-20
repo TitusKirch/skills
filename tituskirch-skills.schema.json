@@ -69,9 +69,12 @@
       "$ref": "#/$defs/trustedBots",
       "description": "Allowlist of automated authors (apps and bots) the third-party-reading skills may treat as authoritative — a repo-level trust fact, empty by default. Lives at the root, not in a skill section, because several skills share it and it must not be withdrawn by disabling one of them."
     },
+    "grilling": {
+      "$ref": "#/$defs/grilling"
+    },
     "grillWith": {
       "$ref": "#/$defs/grillWith",
-      "description": "The interview engine this repo's skills drive when they put questions to a human — the drafting skills before a draft hardens (issue on a thin request, refine-issue on an issue's open decisions), and decide when it closes the decisions a run has already named. It lives at the root, not in a skill section, because several skills drive it and an interview style is a property of the repo: a per-skill key would duplicate the same value and let the copies drift apart. It applies to attended runs only: attended: false turns every interview off whatever this key says."
+      "deprecated": true
     },
     "featuresOffered": {
       "$ref": "#/$defs/featureOfferRecord",
@@ -81,7 +84,7 @@
     "attended": {
       "type": "boolean",
       "default": true,
-      "description": "Whether a human is at the terminal to answer. true or absent → every skill asks where it always has. false → nobody answers, and the skills behave the same in every client because the switch comes from config rather than from client frontmatter: every interview is off whatever grillWith says; a confirmation that only gates a local write on a fixed list — scoped working-tree edits git can restore, dependency-file updates, staging and committing the named changes once the plan was shown, each only where the request covers it — is announced and the run proceeds; every other confirmation (ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, any tracker write) is skipped and reported. An action that leaves the machine runs only under a standing approval that covers that action, target and scope — the approved label for the implement loop's push, pull request and hand-off, a committed key such as mergeDeps.merge for exactly its action and destination — and never for a merge into the default branch or a release. false grants no permission by itself. Set it in a profile the unattended runner selects (the documented one is named unattended), not in the base config, which local sessions read too. A machine setting: the global and repo-local files may set it as well as the committed one.",
+      "description": "Whether a human is at the terminal to answer. true or absent → every skill asks where it always has. false → nobody answers, and the skills behave the same in every client because the switch comes from config rather than from client frontmatter: every interview is off regardless of grilling; a confirmation that only gates a local write on a fixed list — scoped working-tree edits git can restore, dependency-file updates, staging and committing the named changes once the plan was shown, each only where the request covers it — is announced and the run proceeds; every other confirmation (ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, any tracker write) is skipped and reported. An action that leaves the machine runs only under a standing approval that covers that action, target and scope — the approved label for the implement loop's push, pull request and hand-off, a committed key such as mergeDeps.merge for exactly its action and destination — and never for a merge into the default branch or a release. false grants no permission by itself. Set it in a profile the unattended runner selects (the documented one is named unattended), not in the base config, which local sessions read too. A machine setting: the global and repo-local files may set it as well as the committed one.",
       "x-privateLayer": true
     },
     "launcher": {
@@ -615,20 +618,15 @@
       "minLength": 1,
       "description": "Free-text, repo-wide guidance appended to a skill's prompt (committed, so it applies for every agent). Additive preference only: it steers wording and emphasis but never overrides hard constraints — commitlint rules, schema values, forge/tracker rules, templates, or the skill's built-in guardrails."
     },
+    "grilling": {
+      "type": "boolean",
+      "default": true,
+      "description": "Enable the optional grilling integration in attended issue drafting, refinement and decision sessions. An unattended run skips interviews regardless of this control."
+    },
     "grillWith": {
-      "description": "The name of a model-invocable interview skill, or null/false to never grill. It names a SKILL, not an interview mode: a round-based engine docks by having its name typed here, with no schema change and no release. Absent → drive grilling. What no drivable engine means is the consumer's to state rather than this key's, because it differs: with null/false, or with a named skill that is not installed, the drafting skills (issue, refine-issue) skip the pass, draft as today and say so, while decide still asks — it forms the questions from the context itself and puts them in dialogs, since the dialog rather than the engine is its own contribution. A named skill that declares disable-model-invocation (grill-me and batch-grill-me both do, so neither is a valid value) → report it as a config error and take that same per-consumer no-engine path; never silently fall back to another engine, which would run a different interview than the one configured and report success.",
-      "oneOf": [
-        {
-          "type": "string",
-          "minLength": 1
-        },
-        {
-          "type": "null"
-        },
-        {
-          "const": false
-        }
-      ]
+      "deprecated": true,
+      "description": "Legacy interview setting. Migrate grilling to grilling: true, and false or null to grilling: false.",
+      "enum": ["grilling", false, null]
     },
     "labelOrOff": {
       "description": "A label name, or false to switch the mechanic off.",
@@ -1291,35 +1289,25 @@
           "enum": ["pr", "issue"],
           "description": "Where the two loops write their round-by-round output — review verdicts and their rationale, the implementer's blocked reason, a surfaced label/body conflict. \"pr\" puts it on the pull request, leaving the issue its requirement, its lifecycle label and a link to the thread; \"issue\" puts it in the issue's comments, for a loop that opens no pull request. No fixed default: it follows work.branch, so worktree defaults to \"pr\" and branch:<name> to \"issue\". In \"pr\" mode with no pull request to post to, the feedback falls back to the issue rather than being dropped, and a formal review the forge refuses on a self-authored pull request falls back to a plain pull-request comment."
         },
+        "resolveConflicts": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the optional resolving-merge-conflicts integration for shared-branch rebases. When disabled or unavailable, the implementer blocks at the conflict without making resolution edits."
+        },
         "resolveConflictsWith": {
-          "description": "The skill implement-issue drives when a rebase onto a shared branch (branch:<name>) halts on conflicted files, or null/false to never resolve a conflict by an agent. Read by presence, like the root grillWith: absent → drive resolving-merge-conflicts; a name → drive that skill; null/false → drive none, and the conflict ends the run blocked with the work unpushed. A named skill that is not installed takes the same fallback, blocked. A named skill that declares disable-model-invocation is a config error: the run reports it and ends blocked, never swapping in another skill. Absent is today's behaviour, not an undecided feature. In work, not at the root, because only the work loop drives it. The called skill governs only the method: whether the intents carry, and so whether the run stops blocked, stays implement-issue's decision.",
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1
-            },
-            {
-              "type": "null"
-            },
-            {
-              "const": false
-            }
-          ]
+          "deprecated": true,
+          "description": "Legacy setting. Migrate resolving-merge-conflicts to work.resolveConflicts: true, and false or null to work.resolveConflicts: false.",
+          "enum": ["resolving-merge-conflicts", false, null]
+        },
+        "diagnosingBugs": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the optional diagnosing-bugs integration for bug reports and failed checks. When disabled or unavailable, a bug proceeds without the helper and a failed check blocks."
         },
         "diagnoseWith": {
-          "description": "The skill implement-issue drives to build a feedback loop before hypothesising — when the issue itself is a bug, and when the gate is red before the run may call it unfixable — or null/false to never drive one. Read by presence, like the root grillWith: absent → drive diagnosing-bugs; a name → drive that skill; null/false → drive none: a bug issue is implemented without the loop, and a red gate ends blocked with a comment saying diagnosis is turned off instead of listing loop constructions. A named skill that is not installed takes today's fallback — implement as without it, block as without it. A named skill that declares disable-model-invocation is a config error: the run reports it and takes that same fallback, never swapping in another skill. Absent is today's behaviour, not an undecided feature. In work, not at the root, because only the work loop drives it.",
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1
-            },
-            {
-              "type": "null"
-            },
-            {
-              "const": false
-            }
-          ]
+          "deprecated": true,
+          "description": "Legacy setting. Migrate diagnosing-bugs to work.diagnosingBugs: true, and false or null to work.diagnosingBugs: false.",
+          "enum": ["diagnosing-bugs", false, null]
         },
         "labels": {
           "type": "object",
@@ -1738,9 +1726,11 @@
           "$ref": "#/$defs/trustedBots",
           "description": "Allowlist of automated authors the third-party-reading skills may treat as authoritative, overlaid for this execution context. Replaces the base array wholesale (arrays are replaced, not concatenated, on profile merge)."
         },
+        "grilling": {
+          "$ref": "#/$defs/grilling"
+        },
         "grillWith": {
-          "$ref": "#/$defs/grillWith",
-          "description": "The interview engine for this execution context. Where nobody is at the terminal, set attended: false instead — it turns every interview off whatever this key says, while grillWith keeps its three-state meaning for attended runs."
+          "$ref": "#/$defs/grillWith"
         },
         "attended": {
           "type": "boolean",

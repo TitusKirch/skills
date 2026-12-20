@@ -71,9 +71,9 @@ Use plain language or `/tituskirch-skills-setup` with `setup`, `reconcile`, `che
 
 Use the local schema or fetch it with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness for missing sections and ask before bypassing cache. Offline, use local evidence and skip remote probes. Without a usable schema, report recovery and defer config writes.
 
-Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`.
+Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`.
 
-Resolve **config → native → built-in default**. Omit defaults, keep opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant.
+Resolve **config → native → default**. Omit defaults, preserve opt-outs and offer an [unattended profile](REFERENCE.md#the-unattended-profile) where relevant.
 
 In setup, reconcile and check, show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) and review the [documentation URL](REFERENCE.md#documentation-url-review).
 
@@ -85,7 +85,7 @@ In setup, reconcile and check, show [effective destinations](REFERENCE.md#tracke
 
 Diagnose installation health before config preflight. Run the bundled [installation script](templates/installation.py) with `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>`. Add each other active registry root with `--additional-scope`. Report affected workflows, compatible core interfaces and scope. Use the client's fresh-session check for discovery.
 
-For incompatible or partial installs, preview the matching release and give its repair or standalone recovery command. Applying an installation plan requires separate explicit consent. Restore the complete standalone setup folder if the diagnostic script or its checker is missing. On resolver failure, report its reason. For removed release endpoints, use the [release migration](REFERENCE.md#migrate-legacy-release-routes). Other failures use read-only reconcile or check.
+For a partial install, preview the matching release and repair or standalone command. Installation requires separate consent. Restore the complete setup folder if its doctor or checker is missing. Report resolver failures. See migration for [release routes](REFERENCE.md#migrate-legacy-release-routes) or [integration controls](REFERENCE.md#migrate-optional-integration-controls). Other failures use read-only check.
 
 ## Upgrade from a former name
 
