@@ -156,6 +156,7 @@ test('the skill prose command names every required cross-skill test', () => {
   for (const file of [
     'allowed-tools',
     'anchors',
+    'eval-removal',
     'gate-command-recipes',
     'gen-skills',
     'install',

@@ -35,7 +35,7 @@
     "check:fix": "pnpm lint:fix && pnpm format:fix",
     "typecheck": "tsc",
     "test": "node test/run.ts",
-    "test:skill-prose": "node --test test/allowed-tools.test.ts test/anchors.test.ts test/gate-command-recipes.test.ts test/gen-skills.test.ts test/install.test.ts test/isolation.test.ts test/line-endings.test.ts test/skill-dependencies.test.ts test/skill-sizes.test.ts test/skill-statements.test.ts test/work-loop-recipes.test.ts",
+    "test:skill-prose": "node --test test/allowed-tools.test.ts test/anchors.test.ts test/eval-removal.test.ts test/gate-command-recipes.test.ts test/gen-skills.test.ts test/install.test.ts test/isolation.test.ts test/line-endings.test.ts test/skill-dependencies.test.ts test/skill-sizes.test.ts test/skill-statements.test.ts test/work-loop-recipes.test.ts",
     "test:ci-evidence": "node --test test/ci-evidence.test.ts",
     "verify": "pnpm check && pnpm skills:check && pnpm typecheck && pnpm test",
     "taze": "taze",
