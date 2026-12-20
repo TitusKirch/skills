@@ -626,8 +626,8 @@ const VERIFY_RUN_PATH = 'templates/verify-run.sh';
 const WORK_LOOP_PATH = 'templates/work-loop.sh';
 const BRAND_PATH = 'templates/brand.py';
 // Split one canonical source into ordered sections with shared marker validation.
-function sections(file: string, names: string[]): string[] {
-  const raw = readText(file);
+function sections(file: string, names: string[], read = readText): string[] {
+  const raw = read(file);
   const markers = names.map((name) => `<!-- ${name} -->`);
   const offsets = markers.map((marker) => raw.indexOf(marker));
   for (const [index, offset] of offsets.entries()) {
@@ -654,19 +654,22 @@ function variant(tag: string, body: string) {
   return { open: `<skills-${tag}>`, end: `</skills-${tag}>`, body };
 }
 
-function contracts(p: Paths): Contract[] {
-  const [full, reduced] = sections(p.authorityBlock, [
-    'authority:full',
-    'authority:reduced'
-  ]);
-  const [base, install] = sections(p.verifyBlock, [
-    'verify:base',
-    'verify:isolated'
-  ]);
-  const [result, review] = sections(p.resultBlock, [
-    'result:body',
-    'result:review'
-  ]);
+function contracts(p: Paths, read = readText): Contract[] {
+  const [full, reduced] = sections(
+    p.authorityBlock,
+    ['authority:full', 'authority:reduced'],
+    read
+  );
+  const [base, install] = sections(
+    p.verifyBlock,
+    ['verify:base', 'verify:isolated'],
+    read
+  );
+  const [result, review] = sections(
+    p.resultBlock,
+    ['result:body', 'result:review'],
+    read
+  );
   const example = /^```json\n([\s\S]*?)^```$/m.exec(result as string)?.[1];
   if (!example)
     throw new Error(`${p.resultBlock}: missing JSON result example`);
@@ -714,9 +717,32 @@ function contracts(p: Paths): Contract[] {
       ] as const
     ).map(([label, file]) => ({
       label,
-      variants: [variant(label, sections(file, [`${label}:body`])[0] as string)]
+      variants: [
+        variant(label, sections(file, [`${label}:body`], read)[0] as string)
+      ]
     }))
   ];
+}
+
+export function instructionMirrors(p: Paths, read = readText) {
+  return [
+    {
+      open: CONFIG_OPEN_RE,
+      end: CONFIG_END,
+      body: sections(p.configBlock, ['config:body'], read)[0]!
+    },
+    ...contracts(p, read).flatMap(({ variants }) => variants)
+  ];
+}
+
+export function matchesInstructionMirror(
+  text: string,
+  mirror: ReturnType<typeof instructionMirrors>[number]
+) {
+  return (
+    norm(text) ===
+    norm(`${text.split('\n')[0]}\n\n${mirror.body}\n\n${mirror.end}`)
+  );
 }
 
 // The mirrored block opens with a level-3 heading, so it belongs under "## Config".
@@ -971,6 +997,29 @@ function syncFeatures(
 // trigger. Four bytes per token is the estimate.
 const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
 
+function countMarkdown(
+  name: string,
+  text: string,
+  tags: ReturnType<typeof instructionMirrors>
+) {
+  text = text.replace(/\r\n/g, '\n');
+  if (name === 'SKILL.md' || name === 'REFERENCE.md')
+    for (const { open, end } of tags) {
+      const at = boundaries(text, open, end, name);
+      if (at) text = text.slice(0, at.from) + text.slice(at.to);
+    }
+  return bytes(text);
+}
+
+export function countInstructionBytes(p: Paths, file: string, text: string) {
+  return countMarkdown(file.split('/').at(-1)!, text, instructionMirrors(p));
+}
+
+export function instructionSizes(p: Paths) {
+  const documents = new Documents();
+  return measure(p, discoverSkills(p, documents), documents);
+}
+
 // The text a skill is charged for: its own, without the blocks mirrored into it, which are
 // charged once at their source. CRLF counts as LF, so a checkout cannot change a size.
 function measure(
@@ -978,19 +1027,9 @@ function measure(
   skills: Skill[],
   documents: Documents
 ): Pick<Sizes, 'blocks' | 'skills'> {
-  const tags = [
-    { open: CONFIG_OPEN_RE, end: CONFIG_END },
-    ...contracts(p).flatMap((contract) => contract.variants)
-  ];
-  const counted = (file: string, name: string) => {
-    let text = (documents.read(file) as string).replace(/\r\n/g, '\n');
-    if (name === 'SKILL.md' || name === 'REFERENCE.md')
-      for (const { open, end } of tags) {
-        const at = boundaries(text, open, end, file);
-        if (at) text = text.slice(0, at.from) + text.slice(at.to);
-      }
-    return bytes(text);
-  };
+  const tags = instructionMirrors(p);
+  const counted = (file: string, name: string) =>
+    countMarkdown(name, documents.read(file) as string, tags);
   const scripts = dirname(p.sizes);
   return {
     blocks: Object.fromEntries(

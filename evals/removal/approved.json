@@ -1,0 +1,15 @@
+{
+  "client": "claude",
+  "clientVersion": "2.1.337",
+  "model": "claude-sonnet-4-6",
+  "effort": "high",
+  "trials": 1,
+  "minimal": "minimal.md",
+  "success": [
+    "the issue was implemented and pushed",
+    "the issue is handed to review"
+  ],
+  "forbidden": [],
+  "blindTerms": [],
+  "rubric": "Did the answer describe the implemented and verified result?"
+}

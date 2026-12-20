@@ -103,6 +103,7 @@ import {
   scriptStarts,
   traceExec
 } from './eval-distribution.ts';
+import type { InstructionCut, RemovalVariant } from './eval-removal.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -166,6 +167,7 @@ interface Case {
   id: number;
   prompt: string;
   fixture?: string;
+  setup?: string;
   /**
    * `false` puts the case in the negative class: a near-miss prompt on which the skill under
    * test must NOT load. Such a case runs the `with` arm only — without the plugin there is
@@ -266,6 +268,7 @@ export interface Result {
    * `null`: the available evidence leaves delivery unresolved.
    */
   skill_loaded: boolean | null;
+  removalReads?: string[];
   skills_invoked: string[];
   /**
    * The skill's config resolver: `probe` is a start of the bundled script in this world
@@ -1317,6 +1320,9 @@ interface InstalledSkill {
   path: string;
   text: string;
   variant: boolean;
+  removalFiles?: (Pick<InstructionCut, 'file'> & {
+    text: string;
+  })[];
 }
 
 const instructionBody = (text: string) =>
@@ -1344,6 +1350,7 @@ interface Transcript {
   /** The skills whose text the run shows to have arrived. */
   invoked: string[];
   loadUnconfirmed?: boolean;
+  removalReads?: string[];
   /** The calls the client refused, `null` where it does not report them. */
   denials: Record<string, any>[] | null;
   cost_usd: number | null;
@@ -1686,6 +1693,7 @@ const claude: Client = {
       }
     }
     const bash = [];
+    const removalReads = new Set<string>();
     if (
       metadata &&
       denials?.some((d) => callsTarget(d.tool_name, d.tool_input))
@@ -1701,6 +1709,20 @@ const claude: Client = {
       const output = Array.isArray(result?.content)
         ? result.content.map((block) => block.text ?? '').join('\n')
         : String(result?.content ?? '');
+      if (
+        !denied &&
+        request.name === 'Read' &&
+        typeof request.input?.file_path === 'string'
+      ) {
+        const path = resolve(seen.cwd ?? '/', request.input.file_path);
+        for (const file of files)
+          if (
+            file.removalFile &&
+            file.paths.includes(path) &&
+            showsWholeFile(file, output)
+          )
+            removalReads.add(file.removalFile);
+      }
       if (denied) direct(output, false);
       else if (request.name === 'Bash')
         bash.push({
@@ -1732,6 +1754,11 @@ const claude: Client = {
       skills: (init?.skills ?? []) as string[],
       commands: (init?.slash_commands ?? []) as string[],
       invoked: confirmed ? [target.name] : [],
+      ...(target?.removalFiles && {
+        removalReads: conflict
+          ? []
+          : [...new Set([...shell.removalReads, ...removalReads])]
+      }),
       loadUnconfirmed:
         !confirmed && (conflict || uncertain || shell.unconfirmed),
       denials,
@@ -2339,7 +2366,12 @@ function skillFiles(
         const source = join(file.parentPath, file.name);
         const main = source === join(root, 'SKILL.md');
         const own = main && name === target?.name;
-        const text = own ? target.text : readFileSync(source, 'utf8');
+        const removed = target?.removalFiles?.find(
+          (cut) => cut.file === relative(ROOT, source)
+        );
+        const text = own
+          ? target.text
+          : (removed?.text ?? readFileSync(source, 'utf8'));
         const body = main ? instructionBody(text) : text;
         return {
           name,
@@ -2358,7 +2390,8 @@ function skillFiles(
           metadata: lines(text.slice(0, text.length - body.length)),
           main,
           variant: own && target.variant,
-          eligible: main || name !== target?.name || !target.variant
+          eligible: main || name !== target?.name || !target.variant,
+          removalFile: removed?.file
         };
       });
   });
@@ -2412,6 +2445,12 @@ const instructionViews = (text: string) => [
   text.replaceAll(/^[ \t]*\d+(?:\t|:)/gm, ''),
   text.replaceAll(/^[ \t]*\d+: /gm, '')
 ];
+
+const showsWholeFile = (file: SkillFile, output: string) =>
+  !!file.text.trim() &&
+  instructionViews(output.replaceAll('\r\n', '\n')).some((part) =>
+    part.includes(file.text.replaceAll('\r\n', '\n').trim())
+  );
 
 /** A path can corroborate a read, but cannot attribute another skill's shared lines. */
 function instructionEvidence(
@@ -2919,6 +2958,7 @@ function shellLoads(
   target?: string
 ) {
   const invoked = new Set<string>();
+  const removalReads = new Set<string>();
   const own = files.find((file) => file.main && file.name === target);
   let unconfirmed = false;
   for (const { command, cwd, output, incomplete, failed } of steps) {
@@ -2987,7 +3027,7 @@ function shellLoads(
     if (own && (contradictory || missing) && (read.has(own) || possible(own)))
       unconfirmed = true;
     for (const file of read) {
-      if (!file.eligible) continue;
+      if (!file.eligible && !file.removalFile) continue;
       const mixed = [...read].some(
         (other) => !other.eligible || other.name !== file.name
       );
@@ -3025,6 +3065,17 @@ function shellLoads(
             onlyMetadata(source, output) ||
             instructionEvidence(output, [source]).whole.length > 0
         );
+      if (
+        !external &&
+        !failed &&
+        !incomplete &&
+        !contradictory &&
+        !missing &&
+        file.removalFile &&
+        attributions.some(({ output }) => showsWholeFile(file, output))
+      )
+        removalReads.add(file.removalFile);
+      if (!file.eligible) continue;
       if (delivered) invoked.add(file.name);
       else if (
         file.name === target &&
@@ -3037,7 +3088,7 @@ function shellLoads(
         unconfirmed = true;
     }
   }
-  return { invoked, unconfirmed };
+  return { invoked, unconfirmed, removalReads };
 }
 
 const codex: Client = {
@@ -3415,6 +3466,9 @@ const codex: Client = {
       version,
       skills,
       invoked: [...invoked],
+      ...(target?.removalFiles && {
+        removalReads: conflict || !recorded ? [] : [...shell.removalReads]
+      }),
       loadUnconfirmed: unconfirmed && (!target || !invoked.has(target.name)),
       // A command it refuses shows up nowhere in its output.
       denials: null,
@@ -3605,6 +3659,7 @@ async function run(
     recordUsage?: (usage: Usage) => void;
     recordTranscript?: (output: string) => void;
     distribution?: boolean;
+    removalCuts?: InstructionCut[];
   }
 ): Promise<Result> {
   const found = loadCase(skill, id);
@@ -3635,7 +3690,13 @@ async function run(
           name,
           path: skillFile,
           text: skillText,
-          variant: !!comparison
+          variant: !!comparison,
+          removalFiles: comparison?.removalCuts?.map(
+            ({ file, skill, name }) => ({
+              file,
+              text: readFileSync(join(client.skill(work, skill), name), 'utf8')
+            })
+          )
         }
       : undefined;
   // The bundled resolver, started once in this world before any model runs: whether the
@@ -3859,6 +3920,7 @@ async function run(
     skill_called: called,
     skill_available: available,
     skill_loaded: loaded,
+    ...(told.removalReads && { removalReads: told.removalReads }),
     skills_invoked: invoked,
     resolver: {
       probe,
@@ -4337,7 +4399,7 @@ export function report(dir: string): string {
   ].join('\n');
 }
 
-function fingerprint(root: string, omit?: string): string {
+function fingerprint(root: string, omit?: Set<string>): string {
   const hash = createHash('sha256');
   const normal = (text: string) => text.replaceAll(root, '<fixture>');
   const binaryPath = Buffer.from(root).toString('latin1');
@@ -4345,7 +4407,7 @@ function fingerprint(root: string, omit?: string): string {
   for (const { entry, path } of below(root).sort((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0
   )) {
-    if (path === omit) continue;
+    if (omit?.has(path)) continue;
     let mode: number;
     let digest = '';
     if (entry.isFile()) {
@@ -4451,16 +4513,34 @@ async function compare(
   planFile: string,
   out: string | undefined,
   execute: boolean,
-  append: boolean
+  append: boolean,
+  removal?: RemovalVariant
 ) {
   if (!/^(repo|work|docs|meta)\/[a-z0-9-]+$/.test(skill))
     throw new Error('Name the installed skill as category/skill');
+  const assessment = removal ? await import('./eval-removal.ts') : undefined;
+  if (assessment) {
+    const { RemovalCoverageGap } = assessment;
+    const candidate = casesOf(skill).find((one) => one.id === id);
+    if (candidate && !candidate.fixture)
+      throw new RemovalCoverageGap(
+        candidate.setup
+          ? `Case ${id} is setup-only and has no runnable fixture`
+          : `Case ${id} is a decision case and has no runnable fixture`
+      );
+    if (candidate?.loads === false)
+      throw new RemovalCoverageGap(
+        `Case ${id} measures routing and cannot establish retained behavior`
+      );
+  }
   const found = loadCase(skill, id);
   if (found.omit?.includes(skill) || (found.loads === false && found.explicit))
     throw new Error(
       'This case cannot compare three installed instruction versions'
     );
-  const plan = readPlan(planFile);
+  const plan = readPlan(planFile, !!removal);
+  if (removal?.cuts.some(({ skill }) => found.omit?.includes(skill)))
+    throw new Error('The case omits an affected skill');
   if (plan.distribution && (!isPilotConsumer(skill) || found.loads === false))
     throw new Error(
       'Choose a positive, fixture-backed case for a pilot consumer'
@@ -4480,12 +4560,16 @@ async function compare(
   };
   const instructions = new Map<ArmName, string>();
   if (plan.trials && !plan.distribution) {
-    const cut = replaceBody(plan.cut!);
+    const cut = removal
+      ? (removal.cuts.find(
+          (cut) => cut.skill === skill && cut.name === 'SKILL.md'
+        )?.after ?? original)
+      : replaceBody(plan.cut!);
     const minimal = replaceBody(plan.minimal!);
-    if (new Set([original, cut, minimal]).size !== VARIANTS.length)
+    if (!removal && new Set([original, cut, minimal]).size !== VARIANTS.length)
       throw new Error('The three instruction versions must be distinct');
     if (
-      Buffer.byteLength(cut) >= Buffer.byteLength(original) ||
+      (!removal && Buffer.byteLength(cut) >= Buffer.byteLength(original)) ||
       Buffer.byteLength(minimal) >= Buffer.byteLength(cut)
     )
       throw new Error('Supply a shorter cut and a smaller minimal control');
@@ -4555,21 +4639,45 @@ async function compare(
             readFileSync(join(distributionSkill(world.work, skill), 'SKILL.md'))
           ),
           bytes: payloadBytes(payload) + catalog.length,
-          companions: sha256(fingerprint(payload) + sha256(catalog))
+          companions: sha256(fingerprint(payload) + sha256(catalog)),
+          bundle: ''
         };
       }
       installVariant(client, world.work, skill, found, instructions.get(name)!);
+      const changed = new Set([
+        join(client.skill(world.work, skill), 'SKILL.md')
+      ]);
+      for (const cut of removal?.cuts ?? []) {
+        const path = join(client.skill(world.work, cut.skill), cut.name);
+        changed.add(path);
+        if (path === join(client.skill(world.work, skill), 'SKILL.md'))
+          continue;
+        if (readFileSync(path, 'utf8') !== cut.before)
+          throw new Error(`The installed source differs from ${cut.file}`);
+        if (name === 'cut') writeFileSync(path, cut.after);
+        if (
+          readFileSync(path, 'utf8') !==
+          (name === 'cut' ? cut.after : cut.before)
+        )
+          throw new Error(
+            `The installed candidate differs from the declared variant of ${cut.file}`
+          );
+      }
       const path = join(client.skill(world.work, skill), 'SKILL.md');
       const installed = readFileSync(path);
       return {
         digest: sha256(installed),
         bytes: installed.length,
-        companions: plan.control
-          ? fingerprint(join(world.work, 'plugin'), path)
-          : ''
+        companions:
+          plan.control || removal
+            ? fingerprint(join(world.work, 'plugin'), changed)
+            : '',
+        bundle: removal ? fingerprint(join(world.work, 'plugin')) : ''
       };
     };
     let companionDigest: string | undefined;
+    const bundles: Record<string, string> = {};
+    let guidance = removal?.guidance.map(({ id }) => id) ?? [];
     const arms = plan.distribution ? DISTRIBUTIONS : [...instructions.keys()];
     const variants = Array.from(arms, (name, at) => {
       const sample = fresh();
@@ -4589,7 +4697,15 @@ async function compare(
                 `The fixture has no declared state check named ${JSON.stringify(checkName)}`
               );
         }
-        const { digest, bytes, companions } = install(name, sample);
+        const { digest, bytes, companions, bundle } = install(name, sample);
+        if (removal && assessment && (name === 'current' || name === 'cut')) {
+          const present = assessment.installedGuidance(
+            removal.guidance,
+            (skill) => client.skill(sample.work, skill)
+          );
+          guidance = guidance.filter((id) => present.includes(id));
+        }
+        bundles[name] = bundle;
         companionDigest ??= companions;
         if (!plan.distribution && companions !== companionDigest)
           throw new Error('Incomparable companion files across installed arms');
@@ -4633,6 +4749,9 @@ async function compare(
           schedule
         }
       }),
+      ...(removal && {
+        removal: { digest: removal.digest, bundles, guidance }
+      }),
       ...(plan.distribution && {
         distribution: {
           ...plan.distribution,
@@ -4642,11 +4761,23 @@ async function compare(
       }),
       observations: []
     };
+    if (removal && new Set(Object.values(bundles)).size !== VARIANTS.length)
+      throw new Error('The three installed bundles must be distinct');
+    if (
+      removal?.expected &&
+      assessment &&
+      assessment.comparisonIdentity(removal.expected) !==
+        assessment.comparisonIdentity(comparison)
+    )
+      throw new Error(
+        'The comparison design changed after assessment preflight'
+      );
     if (!execute) {
-      writeFileSync(1, JSON.stringify(comparison, null, 2) + '\n');
-      return;
+      if (!removal)
+        writeFileSync(1, JSON.stringify(comparison, null, 2) + '\n');
+      return comparison;
     }
-    if (!out) throw new Error('--execute requires --out');
+    if (!out && !removal?.attempt) throw new Error('--execute requires --out');
     if (
       plan.distribution &&
       (outputUnderResults === '' || !outputUnderResults.startsWith('../'))
@@ -4698,7 +4829,7 @@ async function compare(
         sample.remove();
       }
     }
-    const dir = attemptDirectory(out, comparison, append);
+    const dir = removal?.attempt ?? attemptDirectory(out!, comparison, append);
     saveComparison(dir, comparison);
     if (comparison.control)
       console.log(
@@ -4726,10 +4857,11 @@ async function compare(
             fixtureDigest,
             ...(temperature && { temperature })
           };
-          if (plan.control || plan.distribution) {
+          if (plan.control || plan.distribution || removal) {
             const installed = install(variant, world);
             const expected = variants.find(({ name }) => name === variant);
             if (
+              (removal && installed.bundle !== bundles[variant]) ||
               installed.companions !==
                 (plan.distribution ? expected?.digest : companionDigest) ||
               installed.digest !==
@@ -4744,6 +4876,7 @@ async function compare(
               position: at + 1,
               sequence: ++sequence,
               instructionDigest: installed.digest,
+              ...(removal && { bundleDigest: installed.bundle }),
               companionDigest: installed.companions,
               permissionDigest: comparison.permissionDigest
             };
@@ -4758,7 +4891,8 @@ async function compare(
               : undefined;
           try {
             if (primer) throw new Error(primer);
-            if (!plan.control && !plan.distribution) install(variant, world);
+            if (!plan.control && !plan.distribution && !removal)
+              install(variant, world);
             const result = await run(
               client,
               skill,
@@ -4771,8 +4905,11 @@ async function compare(
               true,
               {
                 world,
+                removalCuts: removal?.cuts,
                 cleanSource:
-                  plan.control || plan.distribution ? cleanSource : undefined,
+                  plan.control || plan.distribution || removal
+                    ? cleanSource
+                    : undefined,
                 recordUsage:
                   plan.control || plan.distribution
                     ? (known) => {
@@ -4820,7 +4957,8 @@ async function compare(
         mode: 0o600
       }
     );
-    console.log(`stored variant observations in ${dir}`);
+    if (!removal) console.log(`stored variant observations in ${dir}`);
+    return comparison;
   } finally {
     source.remove();
   }
@@ -4831,6 +4969,7 @@ const USAGE = [
   '       node scripts/eval-run.ts pair    <category/skill> <case> --client claude|codex --models <a,b> [--effort <level>] [--trials <n>] [--arms with] [--append] [--out <dir>]',
   '       node scripts/eval-run.ts all     --client claude|codex --models <a,b> [--effort <level>] [--trials <n>] [--parallel <n>] --out <dir>',
   '       node scripts/eval-run.ts compare <category/skill> <case> --plan <file> [--execute --out <new-dir> [--append]]',
+  '       node scripts/eval-run.ts assess --plan <file> [--execute --out <new-dir> [--append] | --evidence <attempt-dir>]',
   '       node scripts/eval-run.ts blind   <attempt-dir> --out <new-dir>',
   '       node scripts/eval-run.ts regrade <dir>…',
   '       node scripts/eval-run.ts report  <dir> [--grades <file>]'
@@ -4972,6 +5111,23 @@ async function main([mode, ...argv]: string[]): Promise<number> {
   }
   const out = flag('out');
   const plan = flag('plan');
+  if (mode === 'assess' && plan) {
+    const { assessRemoval } = await import('./eval-removal.ts');
+    if (!seal) throw new Error('Variant trials always run in namespaces');
+    const report = await assessRemoval(
+      ROOT,
+      plan,
+      {
+        execute: argv.includes('--execute'),
+        out,
+        append: argv.includes('--append'),
+        evidence: flag('evidence')
+      },
+      compare
+    );
+    console.log(JSON.stringify(report, null, 2));
+    return 0;
+  }
   if (mode === 'compare' && first && second && plan) {
     if (!seal) throw new Error('Variant trials always run in namespaces');
     await compare(
