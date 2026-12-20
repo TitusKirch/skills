@@ -8,8 +8,6 @@ Mechanics for the [`merge-deps`](SKILL.md) skill. Two forges are implemented —
 
 ```json
 {
-  "forge": "gitlab",
-  "forgeHost": "gitlab.example.com",
   "mergeDeps": {
     "merge": "grouped",
     "confirm": "major",
@@ -21,8 +19,6 @@ Mechanics for the [`merge-deps`](SKILL.md) skill. Two forges are implemented —
 
 | Key                             | Effect                                                                    |
 | ------------------------------- | ------------------------------------------------------------------------- |
-| `forge` _(root)_                | `github` (default) or `gitlab`.                                           |
-| `forgeHost` _(root)_            | [Forge host](#the-forge-and-its-host), derived if absent.                 |
 | `verify`, `verifyRefs` _(root)_ | [Project check and Git refs](#running-the-repos-checks).                  |
 | `mergeDeps.verify`              | Deprecated additional check. See [migration](#migrate-mergedepsverify).   |
 | `mergeDeps.merge`               | [Merge ceiling](#merge-modes). Default: `false`.                          |
@@ -336,54 +332,13 @@ even on an empty queue. Detection can deduplicate checks for a head. Removal req
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
+Verify the operation's remote with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep the authenticated result as `destination`. Bind `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl`, `remote` and GitLab's encoded `project` from it. Show forks using `fork`.
 
-### Which forge
+Resolve base, head and push separately where they differ. Add `--role push` for pushes and `--single-url` where required. Keep the operation's remote rule and stricter checks. Pass `--provider` for a native tracker or provider-specific operation. Linear and local need forge evidence only for code-host operations.
 
-The root `forge` key, resolved from the config, defaulting to `github`:
+Report missing or ambiguous evidence. Ask the operator for a remote, qualified repository or URL, or stop unattended. An SSH endpoint with a different web address needs a verified explicit web target. Use `--no-remote` only for explicit operations needing no remote. Carry the selection into rechecks and worker hand-offs. For `work-loop.sh` pass it before the verb as `--forge-target`.
 
-```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge=
-[ -n "$forge" ] || forge=github
-```
-
-| `forge`  | CLI    | Availability check | The thing it opens       |
-| :------- | :----- | :----------------- | :----------------------- |
-| `github` | `gh`   | `gh auth status`   | a **pull request** (PR)  |
-| `gitlab` | `glab` | `glab auth status` | a **merge request** (MR) |
-
-**Speak the forge's own vocabulary in everything a human reads.** On GitLab it is a merge request, a source branch and a target branch, and the templates live under `.gitlab/merge_request_templates/`; calling it a pull request in a plan, a title or a comment is how a reader stops trusting that the run knows where it is. The skills' own trigger phrases stay bilingual — a user asking for "a PR" on a GitLab repo means the MR — but the **output** follows the forge.
-
-**A forge a skill does not implement is a stop, never a degrade.** Say which forge the config names, that this skill does not drive it, and stop. Never fall back to raw `git` plumbing, and never assume `github` because it is the default — a repo that wrote `gitlab` said something, and quietly serving it GitHub is worse than refusing.
-
-**A CLI that is absent or unauthenticated is the same kind of stop.** Report which CLI was looked for and which host it was asked about, so the fix is one command (`gh auth login`, `glab auth login --hostname <host>`) rather than a hunt.
-
-### Which host
-
-Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
-
-1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
-
-```sh
-host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
-if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
-  url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
-  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
-fi
-# Still empty → let the CLI use whatever it is already configured for, and say so.
-```
-
-**Authentication is never duplicated.** The ladder resolves a _name_; the CLI holds the credentials. Pass the resolved host to the CLI rather than re-implementing login — `GH_HOST=<host> gh …`, `GITLAB_HOST=<host> glab …` — and where the host came from rung 3, pass nothing and let the CLI keep its own default.
-
-**Name the host in the plan whenever it is not the forge's public one.** `gitlab.example.com` in the `base ← head` line, the candidate list or the run report is the one signal a reader has that the run is pointed at their instance and not at `gitlab.com`. Where the host came from rung 2 or 3 rather than the config, say which — a derived host is a guess that happened to be right, and it is worth one clause.
-
-**Two repos in one session are two resolutions.** Re-run the ladder per repo, and treat a cached host the way a cached config is treated: keyed by the checkout it was read in, never by the session.
+Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. API calls use `--hostname "$host"` and the bound path or verified IDs. Preview the provider, host, full path, remote and resource before each write or approved batch, including source and target roles. Repeat the resolver call with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` for a target derived from operation data. Stop on changed evidence or a conflicting active legacy value for an implicit write. Keep permission and confirmation checks. Read uncertain writes back at the original destination.
 
 </skills-forge>
 
@@ -407,9 +362,9 @@ The two forges reach that guarantee differently, and the difference is a fact ab
 
 - **It names an identity, never a selector _type_.** There is no `mergeDeps.gitlab.selector`, no branch-prefix key, no label key. A repo can say _which_ account, and cannot say _how_ authorship is decided — because "how" is the axis along which `label:dependencies` or `branch:renovate/*` becomes writable by any contributor.
 - **It names exactly one.** An object, not an array. A list would be an allowlist, and an allowlist of authors is a queue that grows by editing config.
-- **The match is on the immutable id.** `login` exists so the entry is readable and so `glab mr list --author` can narrow the list cheaply; the assertion made before touching any MR reads `author.id`. This is `trustedBots`' split exactly, for the same reason: a username is reusable once an account is renamed or deleted, so an **id/login disagreement is itself the rename signal** — report it, never silently trust it, and never touch the request.
+- **The match is on the immutable id.** `login` exists so the entry is readable and so `glab mr list --repo "$webUrl" --author` can narrow the list cheaply; the assertion made before touching any MR reads `author.id`. This is `trustedBots`' split exactly, for the same reason: a username is reusable once an account is renamed or deleted, so an **id/login disagreement is itself the rename signal** — report it, never silently trust it, and never touch the request.
 
-**No identity configured under `forge: gitlab` → stop.** Not "select nothing and report an empty queue", which reads as a healthy run, and not a guess from a branch prefix. Say that `mergeDeps.gitlab.bot` is unset, that the queue cannot be identified without it, and stop. The schema does **not** enforce the pairing — a profile fragment has to stay valid alone, and a `forge: gitlab` repo need not use this skill — so this runtime stop is the whole enforcement.
+**No identity configured on a verified GitLab project → stop.** Not "select nothing and report an empty queue", which reads as a healthy run, and not a guess from a branch prefix. Say that `mergeDeps.gitlab.bot` is unset, that the queue cannot be identified without it, and stop. The schema does **not** enforce the pairing — a profile fragment has to stay valid alone, and a GitLab repo need not use this skill — so this runtime stop is the whole enforcement.
 
 ## Merge modes
 
@@ -490,14 +445,14 @@ Two forges, one shape per step: **narrow the list, re-assert the author, read th
 **Select the queue** — author, never label or title:
 
 ```bash
-gh pr list --state open --search "author:app/dependabot" --limit 1000 \
+gh pr list --repo "$qualified" --state open --search "author:app/dependabot" --limit 1000 \
   --json number,title,headRefName,baseRefName,isDraft,mergeable,mergeStateStatus
 ```
 
 **Re-assert authorship** before touching any PR:
 
 ```bash
-test "$(gh pr view "$n" --json author --jq '.author | select(.is_bot) | .login')" = "app/dependabot"
+test "$(gh pr view --repo "$qualified" "$n" --json author --jq '.author | select(.is_bot) | .login')" = "app/dependabot"
 ```
 
 **One account, three spellings — compare the field this recipe reads, nothing else.** `gh … --json author` reports the bot as `{"is_bot": true, "login": "app/dependabot"}`; the REST API reports the same account as `user.login` `dependabot[bot]` with `user.type` `Bot`, and on github.com its `user.id` is `49699333`. The id never changes on a host, but it is the host's own — a GitHub Enterprise Server instance numbers the account differently — which is why the recipe compares the login `gh` reports, a name only an app can carry, and hard-codes no id. A string taken from a title, a commit trailer or a web page is never the proof.
@@ -505,9 +460,9 @@ test "$(gh pr view "$n" --json author --jq '.author | select(.is_bot) | .login')
 **Which checks does this base even trigger?** Compare the workflows' PR triggers against the PR's base before reading `gh pr checks`:
 
 ```bash
-gh pr view "$n" --json baseRefName --jq '.baseRefName'
+gh pr view --repo "$qualified" "$n" --json baseRefName --jq '.baseRefName'
 grep -A3 'pull_request' .github/workflows/*.yml   # read on.pull_request.branches
-gh pr checks "$n"
+gh pr checks --repo "$qualified" "$n"
 ```
 
 **Verify the PR's head without touching the user's tree** — a throwaway worktree, removed whatever happens:
@@ -519,7 +474,7 @@ gh pr checks "$n"
 git worktree remove "$(git rev-parse --git-common-dir)/tituskirch-skills/merge-deps/$n" 2>/dev/null
 # One command on purpose — see below; FETCH_HEAD does not survive another fetch.
 # The tree's path is derived from the PR number, never carried in a variable — also below.
-git fetch origin "pull/$n/head" \
+git fetch "$remote" "pull/$n/head" \
   && git worktree add --detach \
        "$(git rev-parse --git-common-dir)/tituskirch-skills/merge-deps/$n" \
        "$(git rev-parse FETCH_HEAD)"
@@ -552,34 +507,34 @@ git worktree remove "$(git rev-parse --git-common-dir)/tituskirch-skills/merge-d
 **Merge — directly, with the method the PR's own base allows:**
 
 ```bash
-base=$(gh pr view "$n" --json baseRefName --jq '.baseRefName')
-methods=$(gh api "repos/{owner}/{repo}/rules/branches/$base" \
+base=$(gh pr view --repo "$qualified" "$n" --json baseRefName --jq '.baseRefName')
+methods=$(gh api --hostname "$host" "repos/$repository/rules/branches/$base" \
   --jq '[.[] | select(.type == "pull_request") | .parameters.allowed_merge_methods] | add')
 # ["squash"] → --squash   ["merge"] → --merge   empty/null → unrestricted, prefer --squash
 
 # $assessed_head is the full SHA recorded by this run's successful assessment.
 test -n "$assessed_head" || exit 1
-gh pr merge "$n" --squash --delete-branch --match-head-commit "$assessed_head"
+gh pr merge --repo "$qualified" "$n" --squash --delete-branch --match-head-commit "$assessed_head"
 # Unattended (attended: false) the same call WITHOUT --delete-branch: deleting a ref stays a
 # human's, and the report lists the branch under Branch cleanup — after the read-back below.
 
 # What the command said is not what happened: a merge queue takes the request and returns
 # success, and so does an armed auto-merge. Read the state back.
-gh pr view "$n" --json state,mergedAt,mergeCommit,mergeStateStatus
+gh pr view --repo "$qualified" "$n" --json state,mergedAt,mergeCommit,mergeStateStatus
 # state == "MERGED" with a mergeCommit → merged. Still "OPEN" → QUEUED: report it as that.
 
 # Unattended and MERGED only: is the source branch still the head this run assessed? Only
 # `standing` earns a deletion command in the report; every other answer is reported without one.
 # branch-cleanup-github:begin
 # The request's own head repository is the source: the read-back and the deletion both go there.
-pr=$(gh api "repos/{owner}/{repo}/pulls/$n") || pr=
+pr=$(gh api --hostname "$host" "repos/$repository/pulls/$n") || pr=
 branch=$(printf '%s' "$pr" | jq -r '.head.ref // empty' 2>/dev/null)
 src=$(printf '%s' "$pr" | jq -r '.head.repo.full_name // empty' 2>/dev/null)
 url=$(printf '%s' "$pr" | jq -r '.head.repo.clone_url // empty' 2>/dev/null)
 command=
 if [ -z "$branch" ] || [ -z "$src" ] || [ -z "$url" ]; then
   cleanup=unreadable
-elif now=$(gh api "repos/$src/git/ref/heads/$branch" --jq '.object.sha' 2>&1); then
+elif now=$(gh api --hostname "$host" "repos/$src/git/ref/heads/$branch" --jq '.object.sha' 2>&1); then
   if [ "$now" = "$assessed_head" ]; then cleanup=standing; else cleanup="moved to $now"; fi
 else
   # gh writes a response's status as "(HTTP 404)". A failed connection has no status, and no
@@ -602,13 +557,13 @@ fi
 **Rebase — the one comment command that still exists:**
 
 ```bash
-gh pr comment "$n" --body "@dependabot rebase"   # on conflict, and after every merge (see below)
+gh pr comment --repo "$qualified" "$n" --body "@dependabot rebase"   # on conflict, and after every merge (see below)
 ```
 
 **Open alerts, and which have no PR:**
 
 ```bash
-gh api "repos/$owner/$repo/dependabot/alerts" --paginate \
+gh api --hostname "$host" "repos/$repository/dependabot/alerts" --paginate \
   --jq '.[] | select(.state=="open") | {number, pkg: .dependency.package.name, sev: .security_advisory.severity, fix: .security_vulnerability.first_patched_version}'
 ```
 
@@ -621,20 +576,20 @@ gh api "repos/$owner/$repo/dependabot/alerts" --paginate \
 ```bash
 # --author narrows readably; the API filter is author_id, and the two are
 # mutually exclusive, so pick one. Pages cap at 100 — follow them.
-glab mr list --per-page 100 --output json --author "$bot_login" \
+glab mr list --repo "$webUrl" --per-page 100 --output json --author "$bot_login" \
   | jq '[.[] | {number: .iid, title, headRefName: .source_branch,
                 baseRefName: .target_branch, isDraft: .draft,
                 mergeStatus: .detailed_merge_status, authorId: .author.id}]'
 ```
 
-> **Do not reach for `--all` here, and do not copy it in from a sibling skill's recipe.** On `glab` it is a **state** widener, not a paging one — _"defaults to open merge requests; use `--all` to include closed and merged requests"_ — so it is the opposite of `gh pr list --state open` one recipe above, not its counterpart. `glab mr list` is already open-only; there is no `--opened` flag to say so explicitly (`-c/--closed` and `-M/--merged` are the openers). A branch-pruning skill passes `--all` **correctly**, because closed and merged requests are exactly what it is hunting — which makes the two recipes look copy-pasteable when they are not. Here it would put already-merged and closed requests into assessment, the report and, eventually, `glab mr merge`. The author guarantee still holds — the author narrows either way — but "select strictly by author" never meant "and whatever state".
+> **Do not reach for `--all` here, and do not copy it in from a sibling skill's recipe.** On `glab` it is a **state** widener, not a paging one — _"defaults to open merge requests; use `--all` to include closed and merged requests"_ — so it is the opposite of `gh pr list --repo "$qualified" --state open` one recipe above, not its counterpart. `glab mr list` is already open-only; there is no `--opened` flag to say so explicitly (`-c/--closed` and `-M/--merged` are the openers). A branch-pruning skill passes `--all` **correctly**, because closed and merged requests are exactly what it is hunting — which makes the two recipes look copy-pasteable when they are not. Here it would put already-merged and closed requests into assessment, the report and, eventually, `glab mr merge`. The author guarantee still holds — the author narrows either way — but "select strictly by author" never meant "and whatever state".
 
 **Re-assert authorship** before touching any MR — on the **id**, which is what the narrowing above did not prove:
 
 ```bash
 # `glab api` has no `--jq`: its output goes through `jq`. Read first and filter second, so a
 # read that failed stops here instead of feeding an empty string into the comparison.
-mr=$(glab api "projects/:id/merge_requests/$n") || { echo "could not read !$n" >&2; exit 1; }
+mr=$(glab api --hostname "$host" "projects/$project/merge_requests/$n") || { echo "could not read !$n" >&2; exit 1; }
 test "$(printf '%s' "$mr" | jq -r '.author.id')" = "$bot_id"
 ```
 
@@ -645,13 +600,13 @@ test "$(printf '%s' "$mr" | jq -r '.author.id')" = "$bot_id"
 ```bash
 printf '%s' "$mr" | jq -r '.target_branch'   # $mr: the MR as read above
 grep -nE 'merge_request_event|CI_MERGE_REQUEST_TARGET_BRANCH_NAME|^ *only:|^ *except:' .gitlab-ci.yml
-glab api "projects/:id/merge_requests/$n/pipelines"   # empty list → no pipeline ran
+glab api --hostname "$host" "projects/$project/merge_requests/$n/pipelines"   # empty list → no pipeline ran
 ```
 
 **Verify the MR's head** — the same throwaway worktree, and every paragraph above it applies verbatim; only the ref differs:
 
 ```bash
-git fetch origin "refs/merge-requests/$n/head" \
+git fetch "$remote" "refs/merge-requests/$n/head" \
   && git worktree add --detach \
        "$(git rev-parse --git-common-dir)/tituskirch-skills/merge-deps/$n" \
        "$(git rev-parse FETCH_HEAD)"
@@ -660,8 +615,8 @@ git fetch origin "refs/merge-requests/$n/head" \
 **Merge — with the method the _project_ allows.** GitLab binds the method to the project, not to the target branch, so this is one read per run rather than one per request:
 
 ```bash
-project=$(glab api "projects/:id") || { echo "could not read the project" >&2; exit 1; }
-printf '%s' "$project" | jq '{merge_method, squash_option, remove_source_branch_after_merge}'
+project_info=$(glab api --hostname "$host" "projects/$project") || { echo "could not read the project" >&2; exit 1; }
+printf '%s' "$project_info" | jq '{merge_method, squash_option, remove_source_branch_after_merge}'
 # merge_method: "merge" → merge commit · "rebase_merge" → semi-linear · "ff" → head must already fast-forward
 # squash_option: "always"/"default_on" → --squash · "never" → never pass it · "default_off" → caller's choice
 
@@ -669,18 +624,18 @@ printf '%s' "$project" | jq '{merge_method, squash_option, remove_source_branch_
 test -n "$assessed_head" || exit 1
 # `glab mr merge` sets AUTO-MERGE by default: it returns success and merges later, or never.
 # This skill merges now or not at all.
-glab mr merge "$n" --auto-merge=false --squash --remove-source-branch --yes --sha "$assessed_head"
+glab mr merge --repo "$webUrl" "$n" --auto-merge=false --squash --remove-source-branch --yes --sha "$assessed_head"
 # Unattended (attended: false) the same call WITHOUT --remove-source-branch, for the same reason.
 
 # …and what the command said is not what happened. Read the state back.
-after=$(glab api "projects/:id/merge_requests/$n") || { echo "could not read !$n after the merge" >&2; exit 1; }
+after=$(glab api --hostname "$host" "projects/$project/merge_requests/$n") || { echo "could not read !$n after the merge" >&2; exit 1; }
 printf '%s' "$after" | jq '{state, merge_commit_sha, merged_at}'   # only state == "merged" is a merge
 
 # Unattended and merged only — the same question as on GitHub, asked of the source project.
 # branch-cleanup-gitlab:begin
 src=$(printf '%s' "$after" | jq -r '.source_project_id // empty')
 branch=$(printf '%s' "$after" | jq -r '.source_branch // empty')
-url=; [ -z "$src" ] || url=$(glab api "projects/$src" 2>/dev/null | jq -r '.http_url_to_repo // empty' 2>/dev/null)
+url=; [ -z "$src" ] || url=$(glab api --hostname "$host" "projects/$src" 2>/dev/null | jq -r '.http_url_to_repo // empty' 2>/dev/null)
 command=
 if [ -z "$src" ] || [ -z "$branch" ] || [ -z "$url" ]; then
   cleanup=unreadable
@@ -689,7 +644,7 @@ else
   # The status comes from the response's own status line (--include), never from glab's error
   # text: a failed connection prints the request URL, and a project id like 40442 puts "404"
   # in it. No status line means no response.
-  resp=$(glab api --include "projects/$src/repository/branches/$enc" 2>/dev/null | tr -d '\r')
+  resp=$(glab api --hostname "$host" --include "projects/$src/repository/branches/$enc" 2>/dev/null | tr -d '\r')
   status=$(printf '%s\n' "$resp" | sed -n '1s/^HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p')
   body=$(printf '%s\n' "$resp" | sed '1,/^$/d')
   case $status in
@@ -725,9 +680,9 @@ fi
 **Hand back a stale or conflicted MR — Renovate's checkbox, never GitLab's rebase:**
 
 ```bash
-mr=$(glab api "projects/:id/merge_requests/$n") || { echo "could not read !$n" >&2; exit 1; }
+mr=$(glab api --hostname "$host" "projects/$project/merge_requests/$n") || { echo "could not read !$n" >&2; exit 1; }
 body=$(printf '%s' "$mr" | jq -r '.description')
-glab mr update "$n" --description "$(printf '%s' "$body" \
+glab mr update --repo "$webUrl" "$n" --description "$(printf '%s' "$body" \
   | sed 's/- \[ \] <!-- rebase-check -->/- [x] <!-- rebase-check -->/')"
 ```
 
@@ -738,8 +693,8 @@ The substitution stays in the pipeline rather than going through a temp file —
 ```bash
 # GraphQL, since the REST vulnerability_findings endpoint is deprecated.
 # `graphql` — no leading slash. It is a keyword glab special-cases, not a path.
-glab api --method POST graphql -f query='
-  { project(fullPath: "GROUP/REPO") {
+glab api --hostname "$host" --method POST graphql -f "project=$repository" -f query='
+  query($project: ID!) { project(fullPath: $project) {
       vulnerabilities(state: DETECTED) { nodes { title severity } } } }'
 # errors / null on anything below Ultimate → say the tier does not expose them
 ```
@@ -761,11 +716,11 @@ The tier a request lands in — patch / minor / grouped / major — is **establi
 
 ```bash
 # What the assessed head changes against its base, by file. $assessed_head is the recorded SHA.
-git diff --stat "$(git merge-base "origin/$base" "$assessed_head")" "$assessed_head"
+git diff --stat "$(git merge-base "refs/remotes/$remote/$base" "$assessed_head")" "$assessed_head"
 
 # The versions that moved, from the manifest — here for a package.json; a lockfile-only
 # update is read from the lockfile's own version lines the same way.
-git diff "$(git merge-base "origin/$base" "$assessed_head")" "$assessed_head" -- '*package.json' \
+git diff "$(git merge-base "refs/remotes/$remote/$base" "$assessed_head")" "$assessed_head" -- '*package.json' \
   | grep -E '^[-+] +"[^"]+": "[^"]+"'
 ```
 
@@ -781,14 +736,14 @@ git diff "$(git merge-base "origin/$base" "$assessed_head")" "$assessed_head" --
 
 ```bash
 # GitHub — the account behind each commit of the pull request. Dependabot's id is 49699333.
-gh api "repos/{owner}/{repo}/pulls/$n/commits" --paginate \
+gh api --hostname "$host" "repos/$repository/pulls/$n/commits" --paginate \
   --jq '.[] | {sha, id: .author.id, login: .author.login, verified: .commit.verification.verified}'
 
 # GitHub — and who pushed $branch (headRefName), newest first. Entries before the newest
 # branch_creation belong to an older branch of that name. Only pushes=bot passes.
 # github-pushes:begin
-bot=$(gh api 'users/dependabot[bot]' --jq .id) &&
-  activity=$(gh api --method GET "repos/{owner}/{repo}/activity" --paginate \
+bot=$(gh api --hostname "$host" 'users/dependabot[bot]' --jq .id) &&
+  activity=$(gh api --hostname "$host" --method GET "repos/$repository/activity" --paginate \
     -f ref="refs/heads/$branch" -f per_page=100) &&
   pushes=$(printf '%s' "$activity" | jq -rs --argjson bot "$bot" --arg head "$assessed_head" '
     add // [] | .[:(map(.activity_type) | index("branch_creation") // -1) + 1]
@@ -799,7 +754,7 @@ echo "pushes=$pushes"
 # github-pushes:end
 
 # GitLab — who pushed to the source branch. $bot_id is mergeDeps.gitlab.bot.id.
-events=$(glab api "projects/:id/events?action=pushed" --paginate) || { echo "could not read the push events" >&2; exit 1; }
+events=$(glab api --hostname "$host" "projects/$project/events?action=pushed" --paginate) || { echo "could not read the push events" >&2; exit 1; }
 printf '%s' "$events" | jq -s --arg ref "$source_branch" 'add // [] | map(select(.push_data.ref == $ref) | {author_id, at: .created_at})'
 ```
 

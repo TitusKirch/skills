@@ -7,7 +7,7 @@ allowed-tools:
   - Read
   - Grep
   - Glob
-  - Bash(gh api user)
+  - Bash(git rev-parse --verify:*)
 ---
 
 # modernize-pr

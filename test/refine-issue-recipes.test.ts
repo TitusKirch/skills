@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { after, describe, it } from './farm.ts';
-import { belowFirstLine, ROOT } from './helpers.ts';
+import { belowFirstLine, forgeIdentity, ROOT } from './helpers.ts';
 
 const skill = join(ROOT, 'skills/work/refine-issue');
 const dirs: string[] = [];
@@ -52,6 +52,7 @@ const run = (
       GIT_CONFIG_NOSYSTEM: '1',
       TITUSKIRCH_SKILLS_PROFILE: '',
       CI: '',
+      PATH: `${join(dirname(cwd), 'forge-bin')}:${process.env.PATH}`,
       ...env
     }
   });
@@ -98,6 +99,38 @@ function repo(config: Record<string, unknown>) {
   dirs.push(base);
   const origin = join(base, 'origin.git');
   const main = join(base, 'main');
+  const forgeBin = join(base, 'forge-bin');
+  mkdirSync(forgeBin);
+  writeFileSync(
+    join(forgeBin, 'gh'),
+    `#!/bin/sh\n${forgeIdentity('github', [
+      'github.com/octo/project',
+      'github.com/octo/other',
+      'github.com/octo/unpublished',
+      'github.com/octopus/project',
+      'github.example/octo/project',
+      'github.example/octo/app',
+      'elsewhere.example/octo/app'
+    ])}\nexit 1\n`,
+    { mode: 0o755 }
+  );
+  writeFileSync(
+    join(forgeBin, 'git'),
+    `#!/bin/sh
+if [ "$1" = ls-remote ]; then
+  case $(PATH=\${PATH#*:} git remote get-url origin) in
+    git@github.com:octo/project.git | git@github.com:octo/other.git | git@github.example:octo/app.git)
+      set -- "$1" "$2" "$3" "${origin}" ;;
+    git@github.com:octo/unpublished.git) exit 0 ;;
+    *) exit 1 ;;
+  esac
+fi
+PATH=\${PATH#*:}
+export PATH
+exec git "$@"
+`,
+    { mode: 0o755 }
+  );
   git(base, 'init', '-q', '--bare', '-b', 'main', origin);
   git(base, 'clone', '-q', origin, main);
   for (const [key, value] of [
@@ -318,7 +351,40 @@ it('binds a GitHub replacement grant to the forge of origin', () => {
   );
   const result = replacement();
   assert.equal(result.stdout, 'false\n');
-  assert.match(result.stderr, /configured forge host differs from origin/);
+  assert.match(result.stderr, /forgeHost conflicts with verified destination/);
+});
+
+it('requires published grant and hint config from the current origin despite cached refs', () => {
+  const r = repo({
+    work: {
+      tracker: 'github',
+      refine: { replaceBody: true },
+      review: { hints: { followUp: { style: 'issue' } } }
+    }
+  });
+  const grant = () => run(r.main, ['grant', 'replace']).stdout.trim();
+  const route = () => run(r.main, ['hint-route', 'style']).stdout.trim();
+  git(
+    r.main,
+    'config',
+    'remote.origin.fetch',
+    '+refs/heads/main:refs/remotes/origin/published'
+  );
+  git(r.main, 'update-ref', 'refs/remotes/origin/published', 'HEAD');
+  git(r.main, 'remote', 'set-url', 'origin', 'git@github.com:octo/project.git');
+  assert.equal(grant(), 'true');
+  assert.equal(route(), '"issue"');
+  const cached = git(r.main, 'rev-parse', 'origin/main');
+  git(
+    r.main,
+    'remote',
+    'set-url',
+    'origin',
+    'git@github.com:octo/unpublished.git'
+  );
+  assert.equal(git(r.main, 'rev-parse', 'origin/main'), cached);
+  assert.equal(grant(), 'false');
+  assert.equal(route(), '"list"');
 });
 
 it('keeps exact pending append bytes under the common directory across passes', () => {
@@ -1991,9 +2057,15 @@ describe('the candidate list is the whole list or none', () => {
       )
     );
     const tool = tracker === 'github' ? 'gh' : 'glab';
+    const target =
+      tracker === 'github'
+        ? 'github.com/octo/project'
+        : 'gitlab.example.test/octo/project';
+    git(dir, 'remote', 'add', 'origin', `https://${target}.git`);
     writeFileSync(
       join(dir, tool),
       `#!/bin/sh
+${forgeIdentity(tracker, [target])}
 echo "$*" >> "${dir}/calls"
 case $0:$* in
 *glab:*--paginate*) cat "${dir}"/page-*.json; exit ${status} ;;
@@ -2039,7 +2111,10 @@ exit ${status}
       [issue(3, [], true), issue(4)]
     ]);
     assert.deepEqual(numbers(out), [1, 4]);
-    assert.match(out.calls, /issues\?state=open&per_page=100 --paginate/);
+    assert.match(
+      out.calls,
+      /issues\?state=open&per_page=100 --hostname github\.com --paginate/
+    );
     assert.deepEqual(JSON.parse(out.stdout)[0], {
       number: 1,
       title: '#1',
@@ -2167,6 +2242,9 @@ describe('the attended write is printed behind a re-read that has to succeed', (
     env: Record<string, string> = {}
   ) => {
     const { tool, view } = trackers[tracker];
+    const webUrl = 'https://code.example.test:8443/group/kit';
+    const qualified = 'ghe.example.test/octo/kit';
+    const target = tracker === 'github' ? qualified : webUrl;
     const text = readFileSync(join(skill, `trackers/${tracker}.md`), 'utf8');
     const block = [...text.matchAll(/^```sh\n([\s\S]*?)^```$/gm)]
       .map((m) => m[1] ?? '')
@@ -2181,12 +2259,12 @@ describe('the attended write is printed behind a re-read that has to succeed', (
     writeFileSync(
       join(dir, 'bin', tool),
       `#!/bin/sh
-case "$*" in '${view} 7 '*) ${answer}
+case "$*" in '${view} --repo ${target} 7 '*) ${answer}
 exit ;; esac
 for last; do :; done
 case "$*" in
-'issue edit 7 --body-file '*) cp "$last" '${dir}/sent' ;;
-'api --method PUT projects/:id/issues/7 --field description=@'*) cp "\${last#description=@}" '${dir}/sent' ;;
+'issue edit --repo ${qualified} 7 --body-file '*) cp "$last" '${dir}/sent' ;;
+'api --hostname code.example.test:8443 --method PUT projects/group%2Fkit/issues/7 --field description=@'*) cp "\${last#description=@}" '${dir}/sent' ;;
 *) echo "unexpected call: $*" >&2; touch '${dir}/sent'; exit 1 ;;
 esac
 `,
@@ -2201,6 +2279,12 @@ esac
         env: {
           ...process.env,
           PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+          GH_REPO: 'github.com/other/default',
+          GITLAB_HOST: 'other.example.test',
+          qualified,
+          webUrl,
+          host: 'code.example.test:8443',
+          project: 'group%2Fkit',
           ...env
         }
       }

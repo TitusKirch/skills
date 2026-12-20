@@ -32,7 +32,7 @@ jobs:
       - uses: googleapis/release-please-action@v4
 YAML
 printf '# Changelog\n\n## 1.2.0\n\n- feat: trim input\n' > CHANGELOG.md
-printf '{\n  "forge": "github",\n  "forgeHost": "github.com",\n  "verify": "npm run verify",\n  "release": { "timeout": 15 }\n}\n' > .tituskirch-skills.json
+printf '{\n  "verify": "npm run verify",\n  "release": { "timeout": 15 }\n}\n' > .tituskirch-skills.json
 commit "$work/repo" 'chore(main): release 1.2.0'
 git tag v1.2.0
 

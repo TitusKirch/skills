@@ -15,7 +15,6 @@ allowed-tools:
   - Bash(git log:*)
   - Bash(git hash-object:*)
   - Bash(gh issue view:*)
-  - Bash(gh search issues:*)
   - Bash(gh pr list:*)
   - Bash(gh label list:*)
   - Bash(gh repo view:*)

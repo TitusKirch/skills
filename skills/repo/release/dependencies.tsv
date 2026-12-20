@@ -6,3 +6,4 @@ optional	bumpthis	bumpthis	external
 optional	bumpthis-migrate-release-me	bumpthis-migrate-release-me	external
 optional	bumpthis-migrate-release-please	bumpthis-migrate-release-please	external
 optional	pull-request	pull-request	sibling
+optional	review-issue	review-issue	sibling

@@ -168,7 +168,6 @@ export default defineAppConfig({
                 name: '.tituskirch-skills.json',
                 language: 'json',
                 code: `{
-  "forge": "github",
   "language": "en",
   "verify": "pnpm verify",
   "pr": { "base": "dev" },

@@ -66,7 +66,7 @@ Announce parts, upkeep push, opt-in closing, checks, review, remaining allowance
 
 **One drain at a time: review, implement, refine.**
 
-- Call queues by name. Use `sh "$skill/templates/work-loop.sh" task help` to begin or continue the authorized task. Carry its ID, limits and evidence through queues, rounds, upkeep and restarts, including [effort stops and recovery](REFERENCE.md#progress-updates).
+- Call queues by name. Use `sh "$skill/templates/work-loop.sh" task help` to begin or continue the authorized task. Carry its ID, limits, evidence and any explicit forge target through queues, rounds, upkeep and restarts, including [effort stops and recovery](REFERENCE.md#progress-updates).
 - **Ask the refine queue to skip briefs awaiting a write or answer** until the issue title or body changes.
 - Use queue state for [rounds](REFERENCE.md#rounds) and issue evidence for the [report](REFERENCE.md#the-report).
 - **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).

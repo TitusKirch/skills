@@ -202,54 +202,13 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
+Verify the operation's remote with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep the authenticated result as `destination`. Bind `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl`, `remote` and GitLab's encoded `project` from it. Show forks using `fork`.
 
-### Which forge
+Resolve base, head and push separately where they differ. Add `--role push` for pushes and `--single-url` where required. Keep the operation's remote rule and stricter checks. Pass `--provider` for a native tracker or provider-specific operation. Linear and local need forge evidence only for code-host operations.
 
-The root `forge` key, resolved from the config, defaulting to `github`:
+Report missing or ambiguous evidence. Ask the operator for a remote, qualified repository or URL, or stop unattended. An SSH endpoint with a different web address needs a verified explicit web target. Use `--no-remote` only for explicit operations needing no remote. Carry the selection into rechecks and worker hand-offs. For `work-loop.sh` pass it before the verb as `--forge-target`.
 
-```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge=
-[ -n "$forge" ] || forge=github
-```
-
-| `forge`  | CLI    | Availability check | The thing it opens       |
-| :------- | :----- | :----------------- | :----------------------- |
-| `github` | `gh`   | `gh auth status`   | a **pull request** (PR)  |
-| `gitlab` | `glab` | `glab auth status` | a **merge request** (MR) |
-
-**Speak the forge's own vocabulary in everything a human reads.** On GitLab it is a merge request, a source branch and a target branch, and the templates live under `.gitlab/merge_request_templates/`; calling it a pull request in a plan, a title or a comment is how a reader stops trusting that the run knows where it is. The skills' own trigger phrases stay bilingual — a user asking for "a PR" on a GitLab repo means the MR — but the **output** follows the forge.
-
-**A forge a skill does not implement is a stop, never a degrade.** Say which forge the config names, that this skill does not drive it, and stop. Never fall back to raw `git` plumbing, and never assume `github` because it is the default — a repo that wrote `gitlab` said something, and quietly serving it GitHub is worse than refusing.
-
-**A CLI that is absent or unauthenticated is the same kind of stop.** Report which CLI was looked for and which host it was asked about, so the fix is one command (`gh auth login`, `glab auth login --hostname <host>`) rather than a hunt.
-
-### Which host
-
-Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
-
-1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
-
-```sh
-host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
-if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
-  url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
-  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
-fi
-# Still empty → let the CLI use whatever it is already configured for, and say so.
-```
-
-**Authentication is never duplicated.** The ladder resolves a _name_; the CLI holds the credentials. Pass the resolved host to the CLI rather than re-implementing login — `GH_HOST=<host> gh …`, `GITLAB_HOST=<host> glab …` — and where the host came from rung 3, pass nothing and let the CLI keep its own default.
-
-**Name the host in the plan whenever it is not the forge's public one.** `gitlab.example.com` in the `base ← head` line, the candidate list or the run report is the one signal a reader has that the run is pointed at their instance and not at `gitlab.com`. Where the host came from rung 2 or 3 rather than the config, say which — a derived host is a guess that happened to be right, and it is worth one clause.
-
-**Two repos in one session are two resolutions.** Re-run the ladder per repo, and treat a cached host the way a cached config is treated: keyed by the checkout it was read in, never by the session.
+Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. API calls use `--hostname "$host"` and the bound path or verified IDs. Preview the provider, host, full path, remote and resource before each write or approved batch, including source and target roles. Repeat the resolver call with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` for a target derived from operation data. Stop on changed evidence or a conflicting active legacy value for an implicit write. Keep permission and confirmation checks. Read uncertain writes back at the original destination.
 
 </skills-forge>
 
@@ -750,7 +709,7 @@ Checked on Claude Code 2.1.337, against its [permission modes](https://code.clau
 
 ## Catalog cache
 
-Reuses the `issue` cache — `$(git rev-parse --git-common-dir)/tituskirch-skills/issue` (labels, teams, projects, states) — with its TTL (~3 days) and `--refresh`. On Linear the cached `workspace` must be the id of the workspace this run's server is connected to; a mismatch refetches. **`local` caches nothing**: the issue directory is the catalog, and `--refresh` is inert there.
+Reuse the `issue` cache at `$(git rev-parse --git-common-dir)/tituskirch-skills/issue` for about three days or until `--refresh`. Match the verified provider, host and project ID on native trackers, or the connected workspace and team on Linear. Refetch missing or mismatched bindings. The local issue directory is read directly.
 
 ## Lifecycle state machine
 
@@ -843,18 +802,18 @@ Before selection, each drain reconciles its own orphans. Reconcile is idempotent
 ```bash
 # linked-prs:begin
 # GitHub — every pull request of THIS repo that mentions the issue, whatever its base.
-repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || exit
-prs=$(gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
+repo=$(gh repo view "$qualified" --json nameWithOwner --jq .nameWithOwner) || exit
+prs=$(gh api --hostname "$host" "repos/$repository/issues/$n/timeline" --paginate \
   --jq ".[] | select(.event == \"cross-referenced\" and .source.issue.pull_request != null
               and .source.issue.repository.full_name == \"$repo\") | .source.issue.number") || exit
 printf '%s' "$prs" | sort -un
 # linked-prs:end
 
 # then each candidate against the four conditions
-gh pr view "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,baseRefName,mergedAt,mergedBy
+gh pr view --repo "$qualified" "$pr" --json number,state,isCrossRepository,headRefName,headRefOid,baseRefName,mergedAt,mergedBy
 ```
 
-- **GitLab** — `glab api projects/:id/issues/:iid/related_merge_requests --paginate`: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and `state` / `merged_at` / `merged_by`.
+- **GitLab** — `glab api --hostname "$host" "projects/$project/issues/:iid/related_merge_requests" --paginate`: `source_project_id` equal to `target_project_id`, `source_branch`, `target_branch`, and `state` / `merged_at` / `merged_by`.
 - **Linear** — [bind the attachment](trackers/linear.md#binding-an-attached-github-pr) first, then query only its validated number in the bound repository (`gh pr view "$pr" --repo "$pr_repo" --json state,mergedAt,mergedBy,baseRefName,headRefName,headRefOid,isCrossRepository`) and apply the four conditions.
 - **`local`** — where the repo has a forge, bind the pull request from the issue’s branch using the same four conditions. Otherwise use the issue’s commits.
 
@@ -1011,8 +970,8 @@ place and equivalent verdicts count once.
 
 **Finding the thread** — only ever the [bound](#binding-the-pushed-artifact) request of **this** repository:
 
-- **GitHub** — `gh pr list --head <branch>`, or the pull request the reconcile found; write with `gh pr comment <pr>`.
-- **GitLab** — `glab mr list --source-branch <branch>`, or `related_merge_requests`; write with `glab mr note <iid> --message <text>`.
+- **GitHub** — `gh pr list --repo "$qualified" --head <branch>`, or the pull request the reconcile found; write with `gh pr comment --repo "$qualified" <pr>`.
+- **GitLab** — `glab mr list --repo "$webUrl" --source-branch <branch>`, or `related_merge_requests`; write with `glab mr note --repo "$webUrl" <iid> --message <text>`.
 - **Linear** — the code PR is a **GitHub** PR: [bind it](trackers/linear.md#binding-an-attached-github-pr), then `gh pr comment "$pr" --repo "$pr_repo" …`. Never Linear's own diff threads. Only a complete, readable attachment set with no PR candidate is the no-pull-request case. A foreign, ambiguous, malformed or unreadable PR attachment stops this issue, and the failure is reported on the Linear issue's immutable id, never on the candidate PR.
 
 **The issue links to the thread.** On GitHub the PR body's `Refs #<n>` / `Closes #<n>` already does, so post nothing extra. Where no automatic link exists, post the PR url **once**, not once per round.
@@ -1063,7 +1022,7 @@ pages=
 for label; do
   n=1
   while
-    page=$(glab issue list ${label:+"--label=$label"} --per-page 100 --page "$n" --output json) || exit 1
+    page=$(glab issue list ${label:+"--label=$label"} --per-page 100 --page "$n" --output json --repo "$webUrl") || exit 1
     pages="$pages $page"
     [ "$(printf '%s' "$page" | jq length)" = 100 ]
   do n=$((n + 1)); done
@@ -1329,7 +1288,7 @@ Use [integration discovery](#integration-discovery) for `resolving-merge-conflic
 
 ### Native stack layers
 
-GitHub worktrees only. Build fresh JSON per **Stack snapshot** in [work-loop.sh](templates/work-loop.sh). At selection, refill and before leasing, use `stack-check start` for new linkage or `bind` for existing membership. An unreadable edge defers the dependent. Re-read native binding at hand-off and after retargeting to trunk.
+GitHub worktrees only. Use verified origin for [Stack snapshot](templates/work-loop.sh), including its qualified name and ID. Run `stack-check start` or `bind` at selection, refill and before leasing. Defer unreadable edges and re-read binding at hand-off and after retargeting.
 
 Acquire `implement:stack-<repoId>` after the issue lock for publication through hand-off. Defer on contention. Re-read before each write. Use **Optional** `pull-request` for native planning, ownership and recovery. If unavailable, defer linkage. Keep and report partial artifacts using claim-return or blocked recovery. Release the topology lock first.
 
@@ -1339,10 +1298,10 @@ Record the binding at hand-off. Reconcile drift from fresh GitHub reads and the 
 
 A prerequisite must land before its dependent unless the authorized stack exception applies. Read GitHub `blockedBy` and `parent`, Linear blocked-by and sub-issue relations, and local `blockedBy:` and `parent:` fields. Parent edges order shared-branch work only.
 
-**GitHub** — through the API, per candidate; `gh issue list` and `gh issue view --json` do not carry them. `blockedBy` may cross repos: keep only same-repo ends.
+**GitHub** — through the API, per candidate; `gh issue list` and `gh issue view --repo "$qualified" --json` do not carry them. `blockedBy` may cross repos: keep only same-repo ends.
 
 ```bash
-gh api graphql -f query='
+gh api --hostname "$host" graphql -f query='
   query($owner:String!,$repo:String!,$n:Int!){
     repository(owner:$owner,name:$repo){
       issue(number:$n){
@@ -1351,7 +1310,7 @@ gh api graphql -f query='
         blockedBy(first:50){nodes{number repository{nameWithOwner}}}
       }
     }
-  }' -F owner=<owner> -F repo=<repo> -F n=<n>
+  }' -F owner="${repository%%/*}" -F repo="${repository#*/}" -F n="$n"
 ```
 
 **Linear** — `get_issue(id, includeRelations: true)` per candidate; `list_issues` returns no relations. **GitLab** — `trackers/gitlab.md`. **`local`** — the frontmatter the selection already read. An edge naming a number no file has is a **tracker-data error**: report it and treat the prerequisite as unsatisfied.

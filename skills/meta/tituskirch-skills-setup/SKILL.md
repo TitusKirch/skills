@@ -10,15 +10,12 @@ allowed-tools:
   - Edit
   - WebFetch
   - Bash(curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json)
-  - Bash(git remote get-url:*)
   - Bash(git rev-parse:*)
   - Bash(git worktree list:*)
   - Bash(git ls-files:*)
   - Bash(git check-ignore:*)
-  - Bash(gh auth status:*)
   - Bash(gh label list:*)
   - Bash(gh issue list:*)
-  - Bash(gh api repos/{owner}/{repo}/labels --paginate)
 ---
 
 # tituskirch-skills-setup
@@ -62,17 +59,17 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 | Explicit conversion naming one layer and target format                           | [Conversion](REFERENCE.md#conversion)             |
 | Missing, broken or incompatible prerequisites, including after a partial upgrade | [Recovery](#recovery), then the applicable job    |
 
-Use plain language or `/tituskirch-skills-setup` with `setup`, `reconcile`, `check` or `features`. Check proactively after a structural change to a skill, scope, package, integration branch, template or lifecycle label. Offer to reconcile drift.
+Use plain language or `/tituskirch-skills-setup` with the job above. Check after skill, scope, package, integration branch, template or lifecycle label changes. Offer to reconcile drift.
 
 ## Onboard or update
 
-- **Empty project.** [Propose minimal config](REFERENCE.md#setup--config-missing-or-a-section-incomplete).
-- **Existing install.** Report skills, gaps, drift and migrations. After updates, [check](REFERENCE.md#reconcile--check--config-exists) and classify [features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) by offer history.
+- **Empty project.** [Propose minimal config](REFERENCE.md#setup--config-missing-or-a-section-incomplete) using verified Git evidence. Offer trackers, including `none`.
+- **Existing install.** Report skills, verified gaps, drift and migrations. [Check](REFERENCE.md#reconcile--check--config-exists) after updates and use the offer history below.
 - **Partial upgrade.** Follow [Recovery](#recovery) even if resolution fails. Name affected workflows, verified incompatibilities, unknowns and the next safe step.
 
 Use the local schema or fetch it with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness for missing sections. Ask before bypassing cache. Offline, use only local evidence. Without a usable schema, report recovery and defer writes.
 
-Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `taskAllowance`, `trustedBots`, `trust` and `defaultProfile`.
+Preference keys at the root include `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `taskAllowance`, `trustedBots`, `trust` and `defaultProfile`.
 
 Resolve **config → native → default**. Omit defaults, preserve opt-outs and offer an [unattended profile](REFERENCE.md#the-unattended-profile) where relevant.
 

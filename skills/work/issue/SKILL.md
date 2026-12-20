@@ -13,7 +13,6 @@ allowed-tools:
   - Bash(git rev-parse:*)
   - Bash(gh issue list:*)
   - Bash(gh issue view:*)
-  - Bash(gh search issues:*)
   - Bash(gh label list:*)
   - Bash(gh project list:*)
   - Bash(gh repo view:*)
@@ -25,7 +24,7 @@ allowed-tools:
 
 # issue
 
-Create, update, and search issues without caring which tracker the repo uses. One skill, four trackers — **GitHub** (via `gh`), **GitLab** (via `glab`), **Linear** (via its MCP server) or **local files** — picked per-repo by a small committed config, which also settles **which host** a forge-native tracker talks to. The skill drafts the issue from your free-text description plus the session context, shows it once, and writes it only after you confirm — or just prints the command when you ask for a plan.
+Create, update, and search issues without caring which tracker the repo uses. One skill, four trackers — **GitHub** (via `gh`), **GitLab** (via `glab`), **Linear** (via its MCP server) or **local files** — picked per-repo by a small committed config. The skill drafts the issue from your free-text description plus the session context, shows it once, and writes it only after you confirm — or just prints the command when you ask for a plan.
 
 **Opted out?** If the repo config sets `issue` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user the issue skill is turned off in `.tituskirch-skills.json`. An _absent_ `issue` block is **not** disabled (it falls back to detection/defaults). Check `.issue == false` on the resolved config before any action — and before indexing `.issue.tracker`.
 
@@ -41,7 +40,7 @@ Config/cache schema, the full setup flow and everything a run needs whatever its
 
 ### 2. Determine the tracker
 
-From `issue.tracker` (`github` | `gitlab` | `linear` | `local`). A forge-native tracker also needs its **host**, resolved per repo — config, then the `origin` remote, then whatever the CLI is already authenticated against ([REFERENCE.md](REFERENCE.md#the-forge-and-its-host)); never resolve it once and reuse it across repos. Then check availability: GitHub → `gh repo view --json nameWithOwner`; GitLab → `glab repo view` against the resolved host; Linear → confirm the Linear MCP tools are present and authenticated, on the server connected to the configured workspace (`issue.linear.workspace`, [trackers/linear.md](trackers/linear.md)); `local` → the issue directory (nothing to authenticate). Unavailable/unauthenticated → say so, **naming the host that was tried**, and point to the fix (`glab auth login --hostname …`, authenticate the Linear MCP); don't guess another tracker.
+Read `issue.tracker`. For GitHub and GitLab [verify the repository](REFERENCE.md#the-forge-and-its-host) and require the same provider. For Linear confirm workspace access; for local confirm the issue directory. Report unavailable evidence and keep the selected tracker.
 
 ### 3. Detect the action
 

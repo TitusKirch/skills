@@ -29,7 +29,7 @@ Drain the repo's queue of issues **awaiting review** — every issue in `awaitin
 
 - **Required** `review-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
 - **Required** `implement-issue` for reconcile, feedback and artifact binding. The same check validates both.
-- Resolve config with this skill's [`templates/resolve-config.sh`](templates/resolve-config.sh). Follow **Config**, **Round limits** and **The forge and its host** in `review-issue`'s REFERENCE for defaults, tracker and host.
+- Resolve config with this skill's [`templates/resolve-config.sh`](templates/resolve-config.sh). Follow **Config**, **Round limits** and **The forge and its host** in `review-issue`'s REFERENCE and pass the verified identity and any explicit target to workers.
 - Once per drain, report each applicable unset opt-in (`work.parallel`, `verifyCi`) on its own line naming `tituskirch-skills-setup`. See **CI opt-in notice** in implement's REFERENCE. Include notices in unattended reports. Proceed on defaults without questions or config writes. Tell workers to stay quiet.
 - **A drain needs a request that names this loop.** "review the queue", "review what was pushed" is one. "Start the driver", "run the loop" or "work the queue" names no loop, and a remark about the queue's state — "three issues are waiting" — asks for nothing. Neither starts a drain: the run is a **preview** as below, and its report says which loop it would have been, what a drain would do, and how to ask for it.
 - Plan-only requests preview the queue and planned reconcile without locks or writes. A live run re-reads state before acting.
@@ -180,4 +180,4 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Reference
 
-Everything shared lives with the unit, in `review-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **The forge and its host**, the review unit, the selection query, the round count, the escalation policy and the feedback recipes. **Named, never linked**: a skill folder may not point out of itself, and this loop never runs without that skill installed. The implement half: `implement-issue-queue`. Lifecycle and design: `implement-issue`'s DESIGN.
+Shared contracts are in `review-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **The forge and its host**, the review unit, the selection query, the round count, the escalation policy and the feedback recipes. **Named, never linked**: a skill folder may not point out of itself, and this loop never runs without that skill installed. The implement half: `implement-issue-queue`. Lifecycle and design: `implement-issue`'s DESIGN.

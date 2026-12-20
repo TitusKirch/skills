@@ -56,8 +56,13 @@ Enough to read each owner without guessing. All are reads; nothing here writes.
 base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
 [ -n "$base" ] || base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
 # …and where the forge CLI is available and origin/HEAD is unset:
-[ -n "$base" ] || base=$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name' 2>/dev/null)
+if [ -z "$base" ] && destination=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin --provider github ${forge_target:+--target "$forge_target"}); then
+  qualified=$(printf '%s\n' "$destination" | jq -er .qualified) &&
+    base=$(gh repo view "$qualified" --json defaultBranchRef --jq '.defaultBranchRef.name')
+fi
+```
 
+```sh
 # Package manager of package.json — its lockfile, else its pin. Each other manifest has its
 # own: composer.json → composer, Cargo.toml → cargo.
 pm=

@@ -21,7 +21,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { describe, it } from './farm.ts';
-import { belowFirstLine, ROOT } from './helpers.ts';
+import { belowFirstLine, forgeIdentity, ROOT } from './helpers.ts';
 import { build } from './worlds.ts';
 
 const WORK_LOOP = 'scripts/work-loop.sh';
@@ -88,6 +88,30 @@ const bare = (dir: string): NodeJS.ProcessEnv => ({
   XDG_CONFIG_HOME: join(dir, 'xdg')
 });
 
+function addForge(
+  dir: string,
+  bin: string,
+  target: string,
+  provider: 'github' | 'gitlab',
+  client: string,
+  addRemote = true
+) {
+  const tool = provider === 'github' ? 'gh' : 'glab';
+  if (addRemote)
+    spawnSync('git', ['remote', 'add', 'origin', `https://${target}.git`], {
+      cwd: dir
+    });
+  writeFileSync(
+    join(bin, tool),
+    [
+      /^#![^\n]*/.exec(client)?.[0] ?? '#!/bin/sh',
+      forgeIdentity(provider, [target]),
+      client.replace(/^#![^\n]*\n/, '')
+    ].join('\n'),
+    { mode: 0o755 }
+  );
+}
+
 /** Run a work-loop command in a throwaway repository with `config` committed to disk. */
 function workLoop(
   config: unknown,
@@ -108,6 +132,32 @@ function workLoop(
       PATH: `${join(dir, 'bin')}:${process.env.PATH}`
     };
     setup?.(dir, env);
+    if (tools.gh || tools.glab) {
+      const request = ['ready', 'ci', 'ci-proof'].includes(args[0] ?? '')
+        ? args[2]
+        : undefined;
+      const provider =
+        request?.startsWith('gitlab.') ||
+        args.includes('gitlab') ||
+        ['notes', 'open-issues'].includes(args[0] ?? '')
+          ? 'gitlab'
+          : 'github';
+      const target =
+        request ||
+        (provider === 'gitlab'
+          ? 'gitlab.example.invalid/group/sub/app'
+          : 'github.com/o/r');
+      const body = tools[provider === 'github' ? 'gh' : 'glab'] ?? 'exit 1';
+      const tool = provider === 'github' ? 'gh' : 'glab';
+      writeFileSync(join(dir, 'bin', `${tool}-calls`), body, { mode: 0o755 });
+      addForge(
+        dir,
+        join(dir, 'bin'),
+        target,
+        provider,
+        `exec "$(dirname "$0")/${tool}-calls" "$@"`
+      );
+    }
     return spawnSync('sh', [join(ROOT, WORK_LOOP), ...args], {
       cwd: dir,
       input,
@@ -1648,6 +1698,55 @@ describe('review-issue reads CI against what was expected, never the first green
 });
 
 describe('review-issue marks ready only the head it reviewed', () => {
+  it('returns one unreadable CI verdict when the request lacks a matching Git remote', () => {
+    const done = workLoop(
+      {},
+      ['ci', '96', 'github.com/o/r'],
+      '',
+      forge('gh', [['pr view', null]]),
+      (dir) => {
+        spawnSync(
+          'git',
+          ['remote', 'add', 'origin', 'https://github.com/fork/r.git'],
+          { cwd: dir }
+        );
+      }
+    );
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(JSON.parse(done.stdout).ci, 'unreadable');
+    assert.match(done.stderr, /needs one verified repository/);
+  });
+
+  it('marks a request in the verified upstream repository when origin is a fork', () => {
+    const done = workLoop(
+      {},
+      ['ready', '96', 'github.com/o/r', 'aaa'],
+      '',
+      forge('gh', [
+        ['pr view 96', [{ state: 'OPEN', headRefOid: 'aaa', isDraft: true }]],
+        ['pr ready 96 --repo github.com/o/r', 'exit 0']
+      ]),
+      (dir) => {
+        spawnSync(
+          'git',
+          ['remote', 'add', 'origin', 'https://github.com/fork/r.git'],
+          { cwd: dir }
+        );
+        spawnSync(
+          'git',
+          ['remote', 'add', 'upstream', 'https://github.com/o/r.git'],
+          { cwd: dir }
+        );
+      }
+    );
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(done.stdout, 'ready\n');
+    assert.match(
+      done.stderr,
+      /Destination: github github\.com\/o\/r \(upstream\)/
+    );
+  });
+
   /** What `ready` said, and whether it flipped the draft. */
   function flip(
     view: Record<string, unknown> | null,
@@ -1734,11 +1833,30 @@ describe('review-issue marks ready only the head it reviewed', () => {
 });
 
 describe('on GitLab the merge request is marked ready and its pipeline is the CI', () => {
-  const config = { forge: 'gitlab', work: { review: { timeout: 600 } } };
+  const config = { work: { review: { timeout: 600 } } };
   const at = 'gitlab.example.invalid/group/sub/app';
   const path = 'api projects/group%2Fsub%2Fapp';
   const host = '--hostname gitlab.example.invalid';
   const flipped = `mr update 5 --repo https://${at} --ready`;
+
+  it('holds a ready mutation if the effective push URL changed after the request read', () => {
+    const done = workLoop(
+      config,
+      ['ready', '5', at, 'aaa'],
+      '',
+      forge('glab', [
+        [
+          `${path}/merge_requests/5 ${host}`,
+          'git remote set-url --push origin https://different.example.invalid/group/sub/app.git; echo \'{"state":"opened","sha":"aaa","draft":true}\''
+        ],
+        [flipped, 'echo flipped >&2']
+      ])
+    );
+    assert.equal(done.status, 1, done.stderr);
+    assert.equal(done.stdout, 'unreadable\n');
+    assert.match(done.stderr, /effective Git destination changed/);
+    assert.doesNotMatch(done.stderr, /flipped/);
+  });
 
   it('a draft at the reviewed head is marked, and no other', () => {
     const flip = (mr: unknown[] | null, update = 'exit 0') => {
@@ -2036,6 +2154,9 @@ function against(
     writeFileSync(
       join(dir, tool),
       `#!/bin/bash
+if [ "${tool}" = glab ]; then
+  [[ "$*" == *" --hostname gitlab.example.test" ]] || exit 1
+fi
 q=
 for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j}; }; done
 case "$*" in
@@ -2135,12 +2256,19 @@ describe('the pull requests that mention an issue are read in full or not at all
     try {
       writeFileSync(
         join(dir, 'gh'),
-        `#!/bin/sh\nfor q; do :; done\ncase "$*" in\n'repo view'*) ${repo} ;;\n*/issues/42/timeline*) ${timeline} ;;\nesac\n`,
+        `#!/bin/sh\nfor q; do :; done\ncase "$*" in\n'repo view'*) ${repo} ;;\n'api --hostname ghe.example.test repos/acme/app/issues/42/timeline '*) ${timeline} ;;\nesac\n`,
         { mode: 0o755 }
       );
       return spawnSync('sh', ['-c', `n=42\n${recipe}`], {
         encoding: 'utf8',
-        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+        env: {
+          ...process.env,
+          PATH: `${dir}:${process.env.PATH}`,
+          host: 'ghe.example.test',
+          qualified: 'ghe.example.test/acme/app',
+          repository: 'acme/app',
+          GH_REPO: 'github.com/other/default'
+        }
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -2517,8 +2645,9 @@ describe('GitHub: which revision the label approved', () => {
 
 describe('GitLab: who set the label is read from the label events', () => {
   const recipe = `${between(WORK_LOOP, 'gitlab-rows')}\n${between(WORK_LOOP, 'approved-label')}`;
+  const context = 'iid=7; host=gitlab.example.test; api=projects/o%2Fr';
   const run = (pages: Record<string, unknown>) =>
-    against(recipe, 'glab', pages, `iid=7; ${CLAIM}`);
+    against(recipe, 'glab', pages, `${context}; ${CLAIM}`);
   const event = (
     at: string,
     action: 'add' | 'remove',
@@ -2596,7 +2725,7 @@ describe('GitLab: who set the label is read from the label events', () => {
       recipe,
       'glab',
       pages,
-      `iid=7; ${RERUN}`
+      `${context}; ${RERUN}`
     );
     assert.deepEqual(approval, {
       approved: 'label',
@@ -2993,11 +3122,10 @@ describe('only the approved label moves the approved text forward', () => {
 });
 
 describe('the fixtures answer the approved-revision recipe the way the forge would', () => {
-  const recipe = between(WORK_LOOP, 'approved-revision');
   const verdict = (
     fixture: string,
     n: number,
-    script = `${CLAIM}\n${recipe}`
+    script = `sh '${join(ROOT, WORK_LOOP)}' approved github "$n" approved`
   ) => {
     const world = build(fixture);
     try {
@@ -3161,20 +3289,34 @@ describe('GitLab recipes use what the CLI has', () => {
       'utf8'
     );
     const recipe =
-      /mr=\$\(glab api "projects\/:id\/merge_requests\/\$n"\) \|\| \{[^\n]+\ntest "\$\(printf '%s' "\$mr" \| jq -r '\.author\.id'\)" = "\$bot_id"/.exec(
+      /mr=\$\(glab api --hostname "\$host" "projects\/\$project\/merge_requests\/\$n"\) \|\| \{[^\n]+\ntest "\$\(printf '%s' "\$mr" \| jq -r '\.author\.id'\)" = "\$bot_id"/.exec(
         reference
       )?.[0];
     assert.ok(recipe, 'the authorship recipe changed shape');
     const run = (answer: string) => {
       const dir = mkdtempSync(join(tmpdir(), 'glab-read-'));
       try {
-        writeFileSync(join(dir, 'glab'), `#!/bin/sh\n${answer}\n`, {
-          mode: 0o755
-        });
-        return spawnSync('sh', ['-c', `n=7; bot_id=4242\n${recipe}`], {
-          encoding: 'utf8',
-          env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
-        });
+        writeFileSync(
+          join(dir, 'glab'),
+          `#!/bin/sh
+[ "$*" = "api --hostname gitlab.example.test:8443 projects/group%2Fapp/merge_requests/7" ] || exit 2
+${answer}
+`,
+          {
+            mode: 0o755
+          }
+        );
+        return spawnSync(
+          'sh',
+          [
+            '-c',
+            `n=7; bot_id=4242; host=gitlab.example.test:8443; project=group%2Fapp\n${recipe}`
+          ],
+          {
+            encoding: 'utf8',
+            env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+          }
+        );
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -4445,7 +4587,7 @@ function routeHint(
     if (forge.afterIssues) put('after-issues.json', forge.afterIssues);
     if (forge.afterComments) put('after-comments.json', forge.afterComments);
     writeFileSync(
-      join(dir, 'gh'),
+      join(dir, 'gh-calls'),
       `#!/bin/bash
 d=${dir}
 echo "$*" >> "$d/calls"
@@ -4471,6 +4613,13 @@ esac
 jq -r "$q" "$d/$f.json"
 `,
       { mode: 0o755 }
+    );
+    addForge(
+      dir,
+      dir,
+      'github.com/o/r',
+      'github',
+      'exec "$(dirname "$0")/gh-calls" "$@"'
     );
     const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
     const args =
@@ -4583,7 +4732,7 @@ describe('a hint whose destination holds it more than once is routed, never held
     assert.equal(r.said, 'created #300');
     assert.ok(
       r.calls.includes(
-        'issue create --title Terse errors --body - **style · low · hint** `docs/terse-errors` — terse\n\nFrom #42 at 3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21\n\nHint id: docs/terse-errors --label needs triage\n'
+        'issue create --repo github.com/o/r --title Terse errors --body - **style · low · hint** `docs/terse-errors` — terse\n\nFrom #42 at 3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21\n\nHint id: docs/terse-errors --label needs triage\n'
       ),
       r.calls
     );
@@ -4596,7 +4745,7 @@ describe('a hint whose destination holds it more than once is routed, never held
     assert.equal(r.said, 'added #95');
     assert.ok(
       r.calls.includes(
-        'issue comment 95 --body - [ ] `docs/terse-errors` — style · low — terse · from #42 at 3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21\n'
+        'issue comment 95 --repo github.com/o/r --body - [ ] `docs/terse-errors` — style · low — terse · from #42 at 3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21\n'
       ),
       r.calls
     );
@@ -4828,7 +4977,7 @@ describe('the implement loop selects what its labels say, in working order', () 
         : catalog(...(names ? [names] : []))
     ];
     if (ready === false) {
-      answers.push(['-F r={repo} -f query=', [githubIssuePage(rows)]]);
+      answers.push(['-F r=r -f query=', [githubIssuePage(rows)]]);
     } else {
       for (const label of [ready, changes]) {
         if (label === false) continue;
@@ -5135,7 +5284,7 @@ describe('a printed helper command runs from the repository being worked on', ()
   const RUN = ['resolve-config', 'work-loop', 'worklock'];
   /** What a run has set before it, beside `$skill`. */
   const VARS =
-    "run=r1 worker=w1 text=brief base=dev resolved='{}' kind=style lock=review maxWait=1 " +
+    "run=r1 worker=w1 text=brief base=dev remote=origin resolved='{}' kind=style lock=review maxWait=1 " +
     "address=t7 station=implement issue='github:o/r#7' ref=7 " +
     'worker_run=1700000000-1-abcd1234 boundary=complete event=none client=codex log=unrecorded.jsonl ' +
     'admission=\'{"cap":2,"concurrency":2,"scope":["7"],"candidates":[{"ref":"7"}],"attempts":[]}\' ' +
@@ -5174,7 +5323,7 @@ describe('a printed helper command runs from the repository being worked on', ()
   /** A forge with nothing on it but what the commands themselves write. */
   const wrote = (what: string, rows: unknown[]) =>
     `if [ -e "$0.${what}" ]; then echo '${JSON.stringify(rows)}'; else echo '[]'; fi | page`;
-  const empty = {
+  const empty: Record<string, string> = {
     ...forge('gh', [
       [
         'issue create',
@@ -5195,6 +5344,7 @@ describe('a printed helper command runs from the repository being worked on', ()
         ])
       ],
       ['issues/95', [{ state: 'open', body: '' }]],
+      ['repo view', [{ defaultBranchRef: { name: 'dev' } }]],
       ['pr view', [{ state: 'OPEN', headRefOid: sha, isDraft: true }]],
       ['pr ready', ':'],
       ['hasIssuesEnabled', [githubIssuePage([])]],
@@ -5281,6 +5431,21 @@ esac
         mkdirSync(join(dir, 'bin'));
         for (const [tool, body] of Object.entries(empty))
           writeFileSync(join(dir, 'bin', tool), body, { mode: 0o755 });
+        addForge(
+          dir,
+          join(dir, 'bin'),
+          'github.com/o/r',
+          'github',
+          empty.gh ?? 'exit 1'
+        );
+        addForge(
+          dir,
+          join(dir, 'bin'),
+          'gitlab.example.test/o/r',
+          'gitlab',
+          empty.glab ?? 'exit 1',
+          false
+        );
         writeFileSync(join(dir, 'bin/verify'), '#!/bin/sh\nexit 0\n', {
           mode: 0o755
         });
@@ -5306,6 +5471,11 @@ esac
         for (const { file, command } of commands) {
           // Each starts from the claimed store, not from what the one before it wrote there.
           git('reset', '-q', '--hard', 'origin/dev');
+          const target =
+            file === 'trackers/gitlab.md'
+              ? 'gitlab.example.test/o/r'
+              : 'github.com/o/r';
+          git('remote', 'set-url', 'origin', `https://${target}.git`);
           const filled = command
             .replace('/absolute/path/to/this/skill', join(skills, skill))
             .replace(/ \[<[^\]]*\]/g, '')
@@ -5331,6 +5501,7 @@ trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EX
               '-c',
               `skill='${join(skills, skill)}' ${VARS}
 main='${dir}' f='${issue}' snapshot='${issue}' block=Decided runner='${join(dir, 'bin/verify')}'
+provider=github head_qualified=github.com/o/r endpoints=https://github.com/o/r.git
 read_commit=$(git rev-parse HEAD)
 governing=$read_commit
 read=$(git hash-object --no-filters "$snapshot")
@@ -5491,6 +5662,7 @@ describe('review-issue gates the head on the toolchain that head pins', () => {
           skill: dir,
           scratch: dir,
           assessed_head: head,
+          remote: 'origin',
           sha: head,
           source_ref: 'refs/heads/dev',
           ...(options === 'unset' ? {} : { options }),
@@ -6282,7 +6454,14 @@ case "$1/$2" in
 esac
 `
       );
-      writeFileSync(join(dir, 'bin/gh'), github, { mode: 0o755 });
+      writeFileSync(join(dir, 'bin/gh-calls'), github, { mode: 0o755 });
+      addForge(
+        dir,
+        join(dir, 'bin'),
+        `github.com/${repo}`,
+        'github',
+        'exec "$(dirname "$0")/gh-calls" "$@"'
+      );
       writeFileSync(join(dir, 'bin/checks.json'), JSON.stringify(checks));
       const target = [String(pr), `github.com/${repo}`];
       if (compare) assert.equal(loop('ready', ...target, head), 'ready');
@@ -6576,7 +6755,7 @@ esac
       ['approved', 'gitlab', '7', 'rerun'],
       '',
       {
-        glab: `#!/bin/sh\ncase "$*" in *resource_label_events*page=1) cat <<'DATA'\n${JSON.stringify(events)}\nDATA\n;; *) echo '[]' ;; esac\n`
+        glab: `#!/bin/sh\ncase "$*" in *resource_label_events*page=1' --hostname '*) cat <<'DATA'\n${JSON.stringify(events)}\nDATA\n;; *) echo '[]' ;; esac\n`
       }
     );
     assert.equal(done.status, 0, done.stderr);
@@ -6638,8 +6817,11 @@ describe('only the approved revision needs bash', () => {
       for (const tool of ['cmp', 'wc'])
         symlinkSync(which(tool), join(dir, 'bin', tool));
       // Answers as --jq would leave them.
-      writeFileSync(
-        join(dir, 'bin', 'gh'),
+      addForge(
+        dir,
+        join(dir, 'bin'),
+        'github.com/o/r',
+        'github',
         `#!/bin/sh
 case "$*" in
 *ready_for_review*) ;;
@@ -6651,8 +6833,7 @@ case "$*" in
 *issues?state=open*) ;;
 *) exit 1 ;;
 esac
-`,
-        { mode: 0o755 }
+`
       );
       const done = spawnSync(which('sh'), [join(ROOT, WORK_LOOP), ...args], {
         cwd: dir,

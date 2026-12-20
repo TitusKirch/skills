@@ -95,12 +95,12 @@ Use **Optional** `atomic-commit` for the work, handoff and deletion commits. If 
 | No id, several handoffs    | **List them and ask.** Never guess.                                                         |
 | No id, none at all         | Say so and stop.                                                                            |
 
-**The document is on the branch that carries the work**, whatever its name. Search every branch of the remote, an asked id too, and read the table above over the tree's notes and what that lists:
+**Search the branches of the selected handoff remote** even for a named id. Carry its name as `handoff_remote` into branch restoration.
 
 ```sh
 # remote-notes
 # Refs of its own: pruning origin's would lose ids the next one is counted from.
-git fetch -q --prune --refmap= origin '+refs/heads/*:refs/handoff-search/*' || exit 2
+git fetch -q --prune --refmap= "${handoff_remote:-origin}" '+refs/heads/*:refs/handoff-search/*' || exit 2
 git grep -l --full-name '' $(git for-each-ref --format='%(refname)' refs/handoff-search) -- ':(top).agents/handoffs/'
 ```
 
@@ -116,16 +116,19 @@ Read the whole note and validate [its authority](REFERENCE.md#author-authority) 
 # resume-branch
 if [ -z "$branch" ]; then : # local note: stay here
 elif git show-ref -q --verify "refs/heads/$branch"; then
-  remote=$(git config "branch.$branch.pushRemote" || git config remote.pushDefault || {
+  remote=${handoff_remote:-$(git config "branch.$branch.pushRemote" || git config remote.pushDefault || {
     [ "$(git config "branch.$branch.merge")" = "refs/heads/$branch" ] && # else it tracks its base
       git config "branch.$branch.remote"
-  } || git remote | grep -x origin || git remote)
-  git fetch -q && git checkout -q --no-overwrite-ignore "$branch" -- &&
+  } || git remote | grep -x origin || git remote)}
+  git checkout -q --no-overwrite-ignore "$branch" -- &&
     if git fetch -q "$remote" "refs/heads/$branch" 2> /dev/null; then
       git merge-base --is-ancestor FETCH_HEAD HEAD || echo "parked again since: $(git rev-parse FETCH_HEAD)"
     fi
-else git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" &&
-  git checkout -q --no-overwrite-ignore -b "$branch" "refs/remotes/origin/$branch"; fi
+else
+  remote=${handoff_remote:-origin}
+  git fetch -q "$remote" "+refs/heads/$branch:refs/remotes/$remote/$branch" &&
+    git checkout -q --no-overwrite-ignore -b "$branch" "refs/remotes/$remote/$branch"
+fi
 ```
 
 If checkout refuses to overwrite files, including ignored ones, leave them and ask. On `parked again since: <sha>`, run `git merge --ff-only --no-overwrite-ignore <sha>` only on a clean tree. If dirty or refused, leave it and ask.

@@ -2,7 +2,7 @@
 
 Use when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Shared rules are in `REFERENCE.md`.
 
-**Label moves** use one `gh api -X PATCH repos/<owner>/<repo>/issues/<n> --input <json-file>`. Preserve unrelated labels and other assignees. Include `assignees` only for a [lease assignment change](../REFERENCE.md#lease-assignee). Read both fields back and check paginated history. Separate events alone cannot prove a common write on resume or reconcile.
+**Label moves** use one `gh api --hostname "$host" -X PATCH "repos/$repository/issues/<n>" --input <json-file>`. Preserve unrelated labels and other assignees. Include `assignees` only for a [lease assignment change](../REFERENCE.md#lease-assignee). Read both fields back and check paginated history. Separate events alone cannot prove a common write on resume or reconcile.
 
 **Approved revision** — what the requirements are when the body was edited after the label (**Author authority** in `REFERENCE.md`), on a first review and a re-review alike:
 
@@ -21,13 +21,13 @@ The claim took the label off, so this reads the last time `approved` was added, 
 
 A non-zero exit is a failed read, not a verdict: nothing is escalated as `none`.
 
-**Hint follow-ups** — only on a verdict settled as `accepted`, before its label, and **only the one command the kind's checked route names** (**The committed value is the approval** in `REFERENCE.md`), never both. The text comes from a file, so that the shell runs none of its backticks; `<sha>` is the full reviewed SHA:
+**Hint follow-ups** — only on a verdict settled as `accepted`, before its label, and **only the one command the kind's checked route names** (**The committed value is the approval** in `REFERENCE.md`), never both. Recheck the committed route and the original tracker destination immediately before running the authorized command. Carry the original explicit selection, if any, and use the full reviewed SHA.
 
 ```sh
 # issue: the file holds the hint's own verdict line, <title> is the hint in a few words.
-sh "$skill/templates/work-loop.sh" hint-issue <hint id> <n> <sha> "<title>" < <file>
+sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} hint-issue <hint id> <n> <sha> "<title>" < <file>
 # collect: the file holds one line, `<kind> · <severity> — <what and where>`.
-sh "$skill/templates/work-loop.sh" hint-collect <collection> <hint id> <n> <sha> < <file>
+sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} hint-collect <collection> <hint id> <n> <sha> < <file>
 ```
 
 Both follow [Concurrent reviews](../REFERENCE.md#concurrent-reviews) and print one line:

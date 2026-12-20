@@ -12,7 +12,6 @@ allowed-tools:
   - Bash(git rev-parse:*)
   - Bash(gh issue list:*)
   - Bash(gh issue view:*)
-  - Bash(gh search issues:*)
   - Bash(gh pr list:*)
   - Bash(glab issue list:*)
   - Bash(glab issue view:*)
@@ -29,9 +28,9 @@ Give every new issue one marked advisory assessment on the configured tracker (*
 
 ### 1. Load config & resolve tracker
 
-Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). Resolution per setting: **config → default**. Read:
+Resolve [config](REFERENCE.md#reading-the-config) first. Read:
 
-- **the tracker** — `work.tracker`, falling back to `issue.tracker` — and confirm it is available and authenticated against the host this repo resolves;
+- **the tracker** — `work.tracker`, falling back to `issue.tracker` — and verify the selected tracker;
 - **`triageInbox.comment`** — whether the assessment is posted at all ([step 5](#5-post-the-assessment--only-where-the-repo-says-so)), default `false`. Read it **as committed**, never from the working tree alone: [posting approval](REFERENCE.md#posting-approval);
 - **Batch limits** — see [the inbox](REFERENCE.md#the-inbox).
 - **the root `trust.refine`** — the repo's [trust policy](REFERENCE.md#the-trust-policy), default `authority`;

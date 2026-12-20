@@ -51,7 +51,7 @@ entry_hash() { sed -n "$2,$3p" "$1" | hash256 | cut -c1-12; }
 own_region() {
   or_r=$(entry_region "$1") || return 3
   [ -n "$or_r" ] || return 0
-  l=$(ledger_file) && [ -f "$l" ] || return 3
+  l=$(ledger_file local) && [ -f "$l" ] || return 3
   # "<first> <last>" splits into the two line numbers on purpose.
   or_h=$(entry_hash "$1" $or_r)
   awk -F '\t' -v r="${2:-$1}" -v h="$or_h" '

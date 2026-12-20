@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { ROOT } from './helpers.ts';
+import { forgeIdentity, ROOT } from './helpers.ts';
 
 const resolver = join(ROOT, 'scripts/resolve-config.sh');
 
@@ -483,6 +483,11 @@ test('a default drain ceiling can renew without renewing the task', async () => 
 
 test('tracker-held candidates leave the next admission available', async () => {
   await inClone((dir) => {
+    execFileSync(
+      'git',
+      ['remote', 'add', 'origin', 'https://github.com/org/repo.git'],
+      { cwd: dir }
+    );
     writeFileSync(
       join(dir, '.tituskirch-skills.json'),
       JSON.stringify({
@@ -508,6 +513,7 @@ test('tracker-held candidates leave the next admission available', async () => {
     writeFileSync(
       join(dir, 'gh'),
       `#!/bin/sh
+${forgeIdentity('github', ['github.com/org/repo'])}
 [ "$#" -gt 1 ] && [ "$1" = api ] && [ "$2" = graphql ] || exit 99
 cat <<'PAGE'
 ${page}

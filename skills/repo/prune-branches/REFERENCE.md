@@ -8,7 +8,6 @@ Mechanics for the [`prune-branches`](SKILL.md) skill: what makes a branch stale,
 
 ```json
 {
-  "forge": "github",
   "pr": { "base": "dev" },
   "pruneBranches": {
     "age": 90,
@@ -19,8 +18,6 @@ Mechanics for the [`prune-branches`](SKILL.md) skill: what makes a branch stale,
 
 | Key                     | Effect                                                                                                        |
 | :---------------------- | :------------------------------------------------------------------------------------------------------------ |
-| `forge` _(root)_        | Forge, a shared root key read by all forge-aware skills — `github` or `gitlab`. Default: `github`.            |
-| `forgeHost` _(root)_    | The host that forge lives on; absent → derived ([The forge and its host](#the-forge-and-its-host)).           |
 | `pr.base` _(shared)_    | The integration branch every merge check runs against, and the protected branch. Default: the repo's default. |
 | `pruneBranches.age`     | Days without a commit before a branch is stale by age (category 4). Default: 90.                              |
 | `pruneBranches.protect` | Extra protected-branch globs, **added to** the built-in set. Default: `[]`.                                   |
@@ -121,12 +118,12 @@ Categories 1 and 2 are the **default deletion set**; 3 and 4 are listed and **ne
 
 ```sh
 # GitHub — one call for the whole repo, not one per branch. --limit defaults to 30.
-gh pr list --repo "$project" --state all --limit 1000 \
+gh pr list --repo "$qualified" --state all --limit 1000 \
   --json number,state,mergedAt,baseRefName,headRefName,headRefOid,isCrossRepository
 
 # GitLab — the same one call, paged. iid is the number a human writes as !42, and
 # merged_at is null for anything that closed without merging, exactly as on GitHub.
-glab mr list --repo "$project" --all --per-page 100 --output json \
+glab mr list --repo "$webUrl" --all --per-page 100 --output json \
   | jq '[.[] | {number: .iid, state, mergedAt: .merged_at, baseRefName: .target_branch,
                 headRefName: .source_branch, headRefOid: .sha,
                 isCrossRepository: (.source_project_id != .target_project_id)}]'
@@ -203,16 +200,16 @@ fi
 
 Apply every protection source on both sides. Count each protected side and ref once in the total, and once under each matching source. For worktree-held branches, show each tip, path, status and merge evidence in the protected section. These rows are outside the branch confirmation tiers.
 
-| Source                  | GitHub                                                                                             | GitLab                                                             |
-| :---------------------- | :------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------- |
-| Forge default branch    | `gh repo view "$project" --json defaultBranchRef --jq .defaultBranchRef.name`                      | `glab repo view "$project" --output json \| jq -r .default_branch` |
-| Integration branch      | `pr.base`, else the default branch                                                                 | same                                                               |
-| Worktree checkouts      | `git worktree list --porcelain -z` — every `branch refs/heads/…`, current HEAD too                 | same                                                               |
-| Forge branch protection | `gh api "repos/$project/branches?protected=true" --paginate --jq '.[].name'`                       | `$protected`, read below                                           |
-| Open requests' heads    | `gh pr list --repo "$project" --state open --limit 1000 --json headRefName --jq '.[].headRefName'` | `$open`, read below                                                |
-| Name fallback           | `main`, `master`, `dev`, `develop`, `stage`, `staging`, `prod`, `production`, `next`               | same                                                               |
+| Source                  | GitHub                                                                                               | GitLab                                                            |
+| :---------------------- | :--------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------- |
+| Forge default branch    | `gh repo view "$qualified" --json defaultBranchRef --jq .defaultBranchRef.name`                      | `glab repo view "$webUrl" --output json \| jq -r .default_branch` |
+| Integration branch      | `pr.base`, else the default branch                                                                   | same                                                              |
+| Worktree checkouts      | `git worktree list --porcelain -z` — every `branch refs/heads/…`, current HEAD too                   | same                                                              |
+| Forge branch protection | `gh api --hostname "$host" "repos/$repository/branches?protected=true" --paginate --jq '.[].name'`   | `$protected`, read below                                          |
+| Open requests' heads    | `gh pr list --repo "$qualified" --state open --limit 1000 --json headRefName --jq '.[].headRefName'` | `$open`, read below                                               |
+| Name fallback           | `main`, `master`, `dev`, `develop`, `stage`, `staging`, `prod`, `production`, `next`                 | same                                                              |
 
-Plus `pruneBranches.protect`, which is added to the union — never subtracted from it. `$project` is the repository [named below](#git--forge-recipes), `$id` the same URL-encoded for GitLab's API (`grp%2Frepo`).
+Plus `pruneBranches.protect`, which is added to the union — never subtracted from it. Use the verified repository fields below.
 
 ```sh
 # gitlab-names:begin
@@ -222,9 +219,9 @@ names() {
     'if length > 0 and all(type == "array") then .[][][$f] else error("no list") end'
 }
 # Each call's status first: piped into jq, a failure reads as no rules.
-rows=$(glab api --paginate "projects/$id/protected_branches") && protected=$(names name "$rows") ||
+rows=$(glab api --hostname "$host" --paginate "projects/$project/protected_branches") && protected=$(names name "$rows") ||
   echo "report only — protected branches unread"
-rows=$(glab mr list --repo "$project" --per-page 100 --output json) && # follow the pages
+rows=$(glab mr list --repo "$webUrl" --per-page 100 --output json) && # follow the pages
   open=$(names source_branch "$rows") ||
   echo "report only — open merge requests unread"
 # gitlab-names:end
@@ -238,54 +235,13 @@ rows=$(glab mr list --repo "$project" --per-page 100 --output json) && # follow 
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
+Verify the operation's remote with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep the authenticated result as `destination`. Bind `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl`, `remote` and GitLab's encoded `project` from it. Show forks using `fork`.
 
-### Which forge
+Resolve base, head and push separately where they differ. Add `--role push` for pushes and `--single-url` where required. Keep the operation's remote rule and stricter checks. Pass `--provider` for a native tracker or provider-specific operation. Linear and local need forge evidence only for code-host operations.
 
-The root `forge` key, resolved from the config, defaulting to `github`:
+Report missing or ambiguous evidence. Ask the operator for a remote, qualified repository or URL, or stop unattended. An SSH endpoint with a different web address needs a verified explicit web target. Use `--no-remote` only for explicit operations needing no remote. Carry the selection into rechecks and worker hand-offs. For `work-loop.sh` pass it before the verb as `--forge-target`.
 
-```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge=
-[ -n "$forge" ] || forge=github
-```
-
-| `forge`  | CLI    | Availability check | The thing it opens       |
-| :------- | :----- | :----------------- | :----------------------- |
-| `github` | `gh`   | `gh auth status`   | a **pull request** (PR)  |
-| `gitlab` | `glab` | `glab auth status` | a **merge request** (MR) |
-
-**Speak the forge's own vocabulary in everything a human reads.** On GitLab it is a merge request, a source branch and a target branch, and the templates live under `.gitlab/merge_request_templates/`; calling it a pull request in a plan, a title or a comment is how a reader stops trusting that the run knows where it is. The skills' own trigger phrases stay bilingual — a user asking for "a PR" on a GitLab repo means the MR — but the **output** follows the forge.
-
-**A forge a skill does not implement is a stop, never a degrade.** Say which forge the config names, that this skill does not drive it, and stop. Never fall back to raw `git` plumbing, and never assume `github` because it is the default — a repo that wrote `gitlab` said something, and quietly serving it GitHub is worse than refusing.
-
-**A CLI that is absent or unauthenticated is the same kind of stop.** Report which CLI was looked for and which host it was asked about, so the fix is one command (`gh auth login`, `glab auth login --hostname <host>`) rather than a hunt.
-
-### Which host
-
-Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
-
-1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
-
-```sh
-host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
-if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
-  url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
-  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
-fi
-# Still empty → let the CLI use whatever it is already configured for, and say so.
-```
-
-**Authentication is never duplicated.** The ladder resolves a _name_; the CLI holds the credentials. Pass the resolved host to the CLI rather than re-implementing login — `GH_HOST=<host> gh …`, `GITLAB_HOST=<host> glab …` — and where the host came from rung 3, pass nothing and let the CLI keep its own default.
-
-**Name the host in the plan whenever it is not the forge's public one.** `gitlab.example.com` in the `base ← head` line, the candidate list or the run report is the one signal a reader has that the run is pointed at their instance and not at `gitlab.com`. Where the host came from rung 2 or 3 rather than the config, say which — a derived host is a guess that happened to be right, and it is worth one clause.
-
-**Two repos in one session are two resolutions.** Re-run the ladder per repo, and treat a cached host the way a cached config is treated: keyed by the checkout it was read in, never by the session.
+Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. API calls use `--hostname "$host"` and the bound path or verified IDs. Preview the provider, host, full path, remote and resource before each write or approved batch, including source and target roles. Repeat the resolver call with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` for a target derived from operation data. Stop on changed evidence or a conflicting active legacy value for an implicit write. Keep permission and confirmation checks. Read uncertain writes back at the original destination.
 
 </skills-forge>
 
@@ -297,28 +253,38 @@ fi
 git fetch --prune "$remote" "+refs/heads/*:refs/remotes/$remote/*"   # refresh
 ```
 
-**Name the repository before the first forge read.** It is the one the run's remote **fetches** from, and every forge read names it: the CLI's own pick for a checkout can be a fork, whose requests and rules say nothing about these branches.
+**Pin forge reads to the verified fetch repository.**
 
 ```sh
 # repository:begin
-# $forge as resolved, its CLI pointed at the resolved host.
-# One spelling per endpoint: scp form is ssh; scheme, port and path stay. The user information
-# goes, since it can be a token: never print a URL whole.
-url() { printf '%s\n' "$1" | sed -E -e 's#^([a-z+]+://)([^/]*@)?#\1#' -e t -e 's#^([^/]*@)?([^/:]+):#ssh://\2/#' | sed -E 's#/+$##; s#\.git$##'; }
+# $forge, $qualified and $webUrl come from the verified fetch destination.
+# Compare advertised endpoints by scheme, host, port and case-sensitive path.
+url() { printf '%s\n' "$1" |
+  sed -E 's#^([A-Za-z+]+)://([^@/]*@)?([^/:]+)(:([0-9]+))?/+#\1|\3|\5|#; t
+          \#://#d
+          s#^([^@/:]*@)?([^/:]+):/*#ssh|\2||#' |
+  awk -F'|' 'NF == 4 { s = tolower($1); p = $3
+    if (s ~ /^(git\+ssh|ssh\+git)$/) s = "ssh"
+    if (s != "http" && s != "https" && s != "ssh") next
+    p = (p == "") ? ((s == "https") ? 443 : (s == "http") ? 80 : 22) : p + 0
+    print s "://" tolower($2) ":" p "/" $4; next } NF == 1 { print }' |
+  sed -E 's#/+$##; s#\.git$##'; }
 # Is $1 one URL, and one the forge lists for the project?
-listed() { [ -n "$1" ] && [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] && url "$urls" | grep -Fixq -- "$(url "$1")"; }
-project=$(url "$(git remote get-url "$remote")" | sed -E 's#^[a-z+]+://[^/]*/##')
+listed() {
+  [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] &&
+    endpoint=$(url "$1") && [ -n "$endpoint" ] && url "$urls" | grep -Fxq -- "$endpoint"
+}
 case $forge in
-github) urls=$(gh repo view "$project" --json url,sshUrl --jq '.url, .sshUrl') ;;
-gitlab) urls=$(glab repo view "$project" --output json | jq -r '.http_url_to_repo, .ssh_url_to_repo') ;;
+github) urls=$(gh repo view "$qualified" --json url,sshUrl --jq '.url, .sshUrl') ;;
+gitlab) urls=$(glab repo view "$webUrl" --output json | jq -r '.http_url_to_repo, .ssh_url_to_repo') ;;
 esac
 # repository:end
-listed "$(git remote get-url "$remote")" || echo "report only — $project is not proven to be what $remote fetches"
+listed "$(git remote get-url "$remote")" || echo "report only — $repository is not proven to be what $remote fetches"
 listed "$(git remote get-url --push --all "$remote")" || echo "remote side held — $remote pushes elsewhere"
 ```
 
-- **The fetch URL is not listed** (an ssh host alias, a renamed project) → **no forge evidence for either side**: no request counts, and the protected list is [unknown](#protection). Branches are classified on git's own evidence, and the run ends at the report.
-- **The push URL is not listed, or there are several** (`pushurl`, `pushInsteadOf`) → a deletion would hit a repository nobody read: the remote branches are listed with that reason and none is offered.
+- **Unlisted fetch URL** → classify with Git evidence alone and report. Request and [protection](#protection) evidence is unavailable.
+- **Unlisted or multiple push URLs** → list the remote branches with that reason and offer no remote deletion.
 
 **Then prove the integration branch resolves, before classifying anything:**
 

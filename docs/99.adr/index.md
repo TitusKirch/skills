@@ -68,6 +68,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0065](/adr/0065-allow-global-defaults-with-scoped-refinement-grants)                  | Allow global defaults with scoped refinement grants                    | accepted   | 2026-12-20 |
 | [ADR-0066](/adr/0066-use-fixed-optional-integrations)                                      | Use fixed optional integrations                                        | accepted   | 2026-12-20 |
 | [ADR-0067](/adr/0067-select-workers-by-role-with-skill-exceptions)                         | Select workers by role with skill exceptions                           | accepted   | 2026-12-20 |
+| [ADR-0068](/adr/0068-verify-the-code-destination-per-operation)                            | Verify the code destination per operation                              | accepted   | 2026-12-20 |
 
 ## Numbers without a record
 
