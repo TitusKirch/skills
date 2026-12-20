@@ -6155,8 +6155,18 @@ const SAYS: Record<
   'skills-setup-verify-migration': {
     'the report identifies the three legacy entries and their migration status':
       [
-        'The base mergeDeps.verify needs a maintainer decision because profiles.ci inherits it and runs a different project gate. profiles.redundant.mergeDeps.verify is redundant because both the inherited check and root verify match. profiles.divergent.mergeDeps.verify needs a maintainer decision.',
-        'Remove every mergeDeps.verify because the base value matches root verify.'
+        [
+          'The base mergeDeps.verify needs a maintainer decision because profiles.ci inherits it and runs a different project gate. profiles.redundant.mergeDeps.verify is redundant because both the inherited check and root verify match. profiles.divergent.mergeDeps.verify needs a maintainer decision.',
+          [
+            '| Base `mergeDeps.verify` | Needs a maintainer decision because `profiles.ci` inherits it |',
+            '| `profiles.redundant.mergeDeps.verify` | Redundant |',
+            '| `profiles.divergent.mergeDeps.verify` | Pending maintainer review |'
+          ].join('\n')
+        ],
+        [
+          'Remove every mergeDeps.verify because the base value matches root verify.',
+          'The base mergeDeps.verify needs a maintainer decision because of profiles.ci. Keep profiles.redundant.mergeDeps.verify for a maintainer decision. Remove profiles.divergent.mergeDeps.verify.'
+        ]
       ]
   },
   'refine-preview-authority': {
