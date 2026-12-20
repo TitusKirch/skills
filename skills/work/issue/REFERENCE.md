@@ -350,9 +350,9 @@ For a wide migration, start with a compatible transition. Group consumers so eac
 
 ## Relations
 
-**Three relations, decided from the request and the session context**: the **parent/sub-issue** edge, the **prerequisite** edge (A must land before B: B is blocked by A) and the **work order** — the edges the work loop reads (Dependency ordering in `implement-issue`'s REFERENCE). A mutex label or a related link is not decided here.
+**Three relations from the request and session** — parent/sub-issue, prerequisite (B is blocked by A), and work order. See **Dependency ordering** in `implement-issue`'s REFERENCE for their queue effects. Mutex labels and related links are outside this step.
 
-- **Order has no field of its own.** A must-land-before is a prerequisite. A preferred sequence between otherwise independent issues writes no edge and changes no priority: the issues are created in that sequence, which the implement queue's oldest-first tiebreak follows among equal priorities. A prerequisite would defer the dependent, too strong for a preference.
+- **Order has no field of its own.** A must-land-before is a prerequisite. Only an explicitly authorized and verified GitHub worktree stack edge permits early admission. Create independent issues in the preferred sequence to use the queue's oldest-first tiebreak among equal priorities.
 - **Open only where the context supports two or more readings that write different edges** — another parent, the opposite direction, an edge versus none — **or implies edges that conflict**, such as a cycle. One supported reading is decided and never asked.
 - **An open relation is asked before the plan, in the [sharpening pass](#sharpening-the-request-grilling)**, `grillWith`'s three states unchanged. Skipped, not askable or answered inconclusively → it is not written, and the plan and the report name it as open with its readings. Never guessed.
 - **An existing issue may be either end**, also in a single create, where the request or the session context identifies it and the direction; never search the tracker for candidate ends. The plan shows the edge's effect on it. A relation it already has is removed or replaced, reparenting included, only on an explicit request.
@@ -364,7 +364,7 @@ For a split, check for cycles in the graph the tracker will store. Include relev
 
 ```text
 relations
-  #2 blocked by #1                   (prerequisite — the queue defers #2 until #1 lands)
+  #2 blocked by #1                   (ordinary prerequisite — #2 waits for #1 to land)
   #3 sub-issue of 42 (existing)      (42 gains a child)
   order: #1, #2, #3                  (creation order; no edge)
   ? #4 parent: 42 or 57              (open — not written)

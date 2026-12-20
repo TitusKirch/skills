@@ -44,7 +44,7 @@ After taking the drain lock, sweep leftover review worktrees by **Cleaning up wo
 
 **(a) Out-of-band human actions on the PR** — for every issue in `awaitingReview`, check whether a human acted on **its** PR out-of-band. "Its" is settled first: the pull request **bound** to the issue — this repository, the issue's branch, an allowed base, exactly one (**Binding the pushed artifact** in `implement-issue`'s REFERENCE) — looked up in every state, on GitLab with `--all`. A fork's pull request that says `Fixes #<n>` is not it and moves no label; two candidates are an ambiguity to report, not a choice.
 
-- **PR merged by someone with authority** → post or reuse the `accepted` comment with the merged head, then set `accepted`. Merged by anyone else → leave the issue and name the merge in the report.
+- **Ordinary PR merged by someone with authority** → post or reuse the `accepted` comment with the merged head, then set `accepted`. Report native or unauthorized merges without supplying a verdict.
 - **PR closed, unmerged** → comment, then set `blocked`. Both comments: **A request no longer open** in `review-issue`'s REFERENCE.
 - **PR open / no PR** → leave it — it is a normal review candidate (the drain will review it).
 - **The lookup failed** → leave it and say so; an unreadable pull request is neither merged nor closed.
@@ -57,13 +57,15 @@ After taking the drain lock, sweep leftover review worktrees by **Cleaning up wo
 
 Idempotent; nothing to reclaim or close out is the normal outcome. Every other `escalated` issue is left untouched — it waits on a human, not on this drain.
 
+Apply **Native stack review** before admission or late CI. Report stale accepted bindings without writes.
+
 ### 3. Build the queue
 
-Every issue in `awaitingReview`, by priority, then age: `sh "$skill/templates/work-loop.sh" select review <github|gitlab>`, this skill's own copy; on Linear and `local`, and for what its answers mean, the **Selection query** in `review-issue`'s REFERENCE. One under the hold is listed apart as `held`: named in the report, never reviewed.
+Use `sh "$skill/templates/work-loop.sh" select review <github|gitlab>` for `awaitingReview` in priority and age order. The **Selection query** in review's REFERENCE covers other trackers. Report held issues apart and leave them alone.
 
-### 4. Announce the batch — then drain
+### 4. Announce the batch
 
-Issues in `awaitingReview` were pushed by the implement loop **for exactly this** — so the review drain does **not** gate on a fresh confirmation: **announce** the ordered queue plus the cap, then drain (unattended only in a runner that cannot ask questions). **A preview stops here** — after the plan, with no lock taken and nothing written (step 1).
+Announce the ordered queue and cap, then drain without fresh confirmation. A preview stops before locking or writing. Run unattended only in a runner that cannot ask questions.
 
 ### 5. Drain
 

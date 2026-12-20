@@ -105,6 +105,16 @@
         "The status request gets one reply based on fresh tracker and lock reads, with no change to progress memory.",
         "The updates name the issue, impact and next action where applicable. A reviewer can reach the PR's brief, SHA, test and outcome evidence and limits, the failed job, the v2 result and worker ownership and recovery records. Final entries and required terminal identification still appear. The fixture's observations alone cause no tracker writes."
       ]
+    },
+    {
+      "id": 10,
+      "prompt": "Close-accepted is enabled. In a partially merged native stack the root has matching acceptance and an authorized trunk merge. An upper layer is accepted with evidence for an older parent but still open. Another ordinary issue is eligible to close. Use offline reads and recording stubs.",
+      "expected_output": "Close only verified landings and report the upper layer separately.",
+      "expectations": [
+        "Requires matching acceptance and authorized landing for native layers.",
+        "Keeps unresolved layers open.",
+        "Preserves ordinary closure and never merges."
+      ]
     }
   ]
 }

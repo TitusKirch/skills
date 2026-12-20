@@ -30,9 +30,7 @@ Direct runs follow implement's **CI opt-in notice**. Record phases from claim th
 
 ### 2. Resolve the target issue
 
-- **A run needs a request to review**: "review issue 42", "check the work on it", "sign it off", or a caller handing this skill an issue. A remark that an issue is waiting ("#52 is in review") asks for nothing: say which issue a review would take and what it would do, and stop.
-- **Explicit** — an id, number or key (`42`, `ENG-123`).
-- **Self-select** — none given → the [selection query](REFERENCE.md#selection-query): the single highest-priority issue in `awaitingReview`. None → say so and stop.
+An explicit request or caller can name an issue. A readiness remark alone merits a preview. With no id, take the highest-priority `awaitingReview` from the [selection query](REFERENCE.md#selection-query), or report an empty queue.
 
 ### 3. Read the state → pick the action
 
@@ -50,6 +48,8 @@ Direct runs follow implement's **CI opt-in notice**. Record phases from claim th
 - **Held** → another reviewer is on this issue. A named issue: stop and report. A self-selected one: take the next candidate.
 - **Orphaned** → still held: report it with its owner, age, path and removal command, and never remove it unattended.
 - **Acquired** → re-read the labels, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
+
+For a native layer, revalidate its binding before the lease; see [Native stack review](REFERENCE.md#native-stack-review).
 
 **Lease before the diff** on a regular review where [`reviewing` is on](REFERENCE.md#the-reviewing-lease). Flip `awaitingReview → reviewing`, record [any assignment added](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
 
