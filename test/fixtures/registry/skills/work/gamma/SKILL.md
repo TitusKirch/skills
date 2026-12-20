@@ -45,6 +45,12 @@ stale result body
 
 </skills-result>
 
+<skills-journey>
+
+stale journey body
+
+</skills-journey>
+
 <skills-outcome>
 
 Stale outcome body.

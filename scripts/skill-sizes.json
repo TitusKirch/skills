@@ -1,5 +1,5 @@
 {
-  "total": 2040479,
+  "total": 2039357,
   "aboveLimit": {
     "repo/merge-deps": 23167,
     "repo/update-deps": 24648,
@@ -11,11 +11,12 @@
     "config-block.md": 5052,
     "decision-block.md": 15647,
     "forge-block.md": 5649,
+    "journey-block.md": 1765,
     "outcome-block.md": 2899,
     "plan-block.md": 1818,
     "result-block.md": 14364,
     "tldr-block.md": 2199,
-    "verify-block.md": 14588,
+    "verify-block.md": 8912,
     "worklock-block.md": 17261
   },
   "skills": {
@@ -26,6 +27,10 @@
     "repo/atomic-commit": {
       "skillMd": 11007,
       "markdown": 33684
+    },
+    "repo/create-verification-skill": {
+      "skillMd": 2576,
+      "markdown": 4567
     },
     "repo/explain-why": {
       "skillMd": 3469,
@@ -93,7 +98,7 @@
     },
     "repo/verify-behavior": {
       "skillMd": 3381,
-      "markdown": 6315
+      "markdown": 4537
     },
     "repo/write-devcontainer": {
       "skillMd": 16097,

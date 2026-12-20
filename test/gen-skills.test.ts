@@ -257,6 +257,8 @@ describe('what a write actually puts on disk', () => {
     assert.ok(!gamma.includes('stale decision body'));
     assert.ok(gamma.includes('Fixture result body.'));
     assert.ok(!gamma.includes('stale result body'));
+    assert.ok(gamma.includes('Fixture journey contract.'));
+    assert.ok(!gamma.includes('stale journey body'));
   });
 
   test('sync renders the review unit result and check detects template drift', () => {
