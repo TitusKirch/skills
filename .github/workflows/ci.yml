@@ -58,9 +58,12 @@ jobs:
           verify_shard() {
             pnpm install --frozen-lockfile
             if [[ "$CI_TEST_SHARD" == 1/* ]]; then
-              if [[ "$1" == head && -f scripts/skill-size-baseline.ts ]]; then
-                # The event-bound size check requires the merge candidate.
+              if [[ "$1" == head ]]; then
                 pnpm check
+                # Only identical trees can share the candidate's registry result.
+                if [[ "$head_tree" != "$candidate_tree" ]]; then
+                  node scripts/gen-skills.ts --check-tree
+                fi
                 pnpm typecheck
                 pnpm test
               else
@@ -82,7 +85,7 @@ jobs:
             ! git merge-base --is-ancestor "$PR_BASE" "$PR_HEAD"; then
             checkout_candidate
             verify_shard candidate
-          elif [[ "$CI_TEST_SHARD" == 1/* && -f scripts/skill-size-baseline.ts ]]; then
+          elif [[ "$CI_TEST_SHARD" == 1/* ]]; then
             checkout_candidate
             pnpm skills:check
           fi

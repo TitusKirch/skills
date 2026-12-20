@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { ROOT } from './helpers.ts';
+import { main as generateSkills } from '../scripts/gen-skills.ts';
 
 const standaloneGate = 'pnpm check && node --test test/line-endings.test.ts';
 
@@ -218,8 +219,21 @@ test('every configured CI job is bound to the exact head on every ready PR', () 
   ]);
 });
 
-test('CI checks the integration tree when it differs and fails a mismatched or red head', (t) => {
-  const { base, git, write, commit, cwd } = history(t);
+test('CI requires clean checks on the reviewed head and the integration candidate', (t) => {
+  const { git, write, commit, cwd } = history(t);
+  cpSync(join(ROOT, 'test/fixtures/registry'), cwd, { recursive: true });
+  git('update-ref', 'refs/remotes/origin/dev', commit());
+  const generated = generateSkills(['--write'], cwd);
+  assert.equal(generated.code, 0, generated.stderr);
+  for (const script of [
+    'gen-skills.ts',
+    'shared-config-pilot.ts',
+    'skill-dependencies.ts',
+    'skill-size-baseline.ts'
+  ])
+    copyFileSync(join(ROOT, 'scripts', script), join(cwd, 'scripts', script));
+  const base = commit();
+  git('config', 'remote.origin.url', '.');
   git('switch', '-qc', 'topic');
   write('SECURITY.md', 'Updated prose');
   const head = commit();
@@ -232,31 +246,65 @@ test('CI checks the integration tree when it differs and fails a mismatched or r
   git('merge', '--no-ff', '-qm', 'Integration', head);
   const different = git('rev-parse', 'HEAD');
   write(
-    'bin/pnpm',
-    '#!/bin/sh\nhead=$(git rev-parse HEAD)\nprintf "%s %s\\n" "$head" "$*"\n' +
-      '[ "$*" != "${FAIL_COMMAND:-}" ] || [ "$head" != "$FAIL_HEAD" ]\n'
+    '.git/bin/pnpm',
+    `#!/bin/sh
+head=$(git rev-parse HEAD)
+printf '%s %s\\n' "$head" "$*"
+[ "$*" != "$FAIL_COMMAND" ] || [ "$head" != "$FAIL_HEAD" ] || exit 1
+case "$1" in
+  verify|skills:check) exec node scripts/gen-skills.ts --check ;;
+esac
+exit 0
+`
   );
-  chmodSync(join(cwd, 'bin/pnpm'), 0o755);
+  chmodSync(join(cwd, '.git/bin/pnpm'), 0o755);
 
+  const eventEnv = (integration: string, prBase: string, reviewed: string) => {
+    const eventPath = '.git/event.json';
+    write(
+      eventPath,
+      JSON.stringify({
+        pull_request: {
+          base: { ref: 'dev', sha: prBase },
+          head: { sha: reviewed }
+        }
+      })
+    );
+    return {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_EVENT_NAME: 'pull_request',
+      GITHUB_EVENT_PATH: join(cwd, eventPath),
+      GITHUB_SHA: integration
+    };
+  };
   const run = (
     integration: string,
     prBase: string,
     shard: string,
-    fail = '',
-    expectedHead = head,
-    failHead = head
+    {
+      reviewed = head,
+      expectedHead = reviewed,
+      fail = '',
+      failHead = reviewed
+    }: {
+      reviewed?: string;
+      expectedHead?: string;
+      fail?: string;
+      failHead?: string;
+    } = {}
   ) => {
-    git('switch', '-q', '--detach', head);
+    git('update-ref', 'refs/heads/dev', prBase);
+    git('switch', '-q', '--detach', reviewed);
     const step = steps[0];
     assert.ok(step);
     return spawnSync('bash', ['-c', step], {
       cwd,
       env: {
         ...process.env,
-        PATH: `${join(cwd, 'bin')}:${process.env.PATH}`,
+        PATH: `${join(cwd, '.git/bin')}:${process.env.PATH}`,
         PR_HEAD: expectedHead,
         PR_BASE: prBase,
-        GITHUB_SHA: integration,
+        ...eventEnv(integration, prBase, reviewed),
         CI_TEST_SHARD: shard,
         FAIL_COMMAND: fail,
         FAIL_HEAD: failHead
@@ -264,12 +312,30 @@ test('CI checks the integration tree when it differs and fails a mismatched or r
       encoding: 'utf8'
     });
   };
-  const same = run(equivalent, base, '1/19');
-  assert.equal(same.status, 0, same.stderr);
-  assert.deepEqual(same.stdout.trim().split('\n'), [
-    `${head} install --frozen-lockfile`,
-    `${head} verify`
-  ]);
+  const gate = (checks: ReturnType<typeof run>, reviewed = head) => {
+    git('switch', '-q', '--detach', reviewed);
+    const step = steps[1];
+    assert.ok(step);
+    return spawnSync('bash', ['-c', step], {
+      cwd,
+      env: {
+        ...process.env,
+        PR_HEAD: reviewed,
+        SHARDS_RESULT: checks.status === 0 ? 'success' : 'failure'
+      }
+    }).status;
+  };
+  for (const [candidate, target] of [
+    [equivalent, base],
+    [different, movedBase]
+  ] as const) {
+    const clean = run(candidate, target, '1/19');
+    assert.equal(clean.status, 0, clean.stderr);
+    assert.equal(gate(clean), 0);
+    assert.ok(clean.stdout.includes(`${head} check\n`));
+    assert.ok(clean.stdout.includes(`${head} typecheck\n`));
+    assert.ok(clean.stdout.includes(`${head} test\n`));
+  }
   const changed = run(different, movedBase, '2/19');
   assert.equal(changed.status, 0, changed.stderr);
   assert.deepEqual(changed.stdout.trim().split('\n'), [
@@ -278,13 +344,71 @@ test('CI checks the integration tree when it differs and fails a mismatched or r
     `${different} install --frozen-lockfile`,
     `${different} test`
   ]);
-  assert.equal(run(different, movedBase, '1/19', 'verify').status, 1);
+  assert.equal(run(different, movedBase, '1/19', { fail: 'check' }).status, 1);
   assert.equal(
-    run(different, movedBase, '2/19', 'test', head, different).status,
+    run(different, movedBase, '2/19', { fail: 'test', failHead: different })
+      .status,
     1
   );
   assert.equal(run(different, base, '1/19').status, 1);
-  assert.equal(run(equivalent, base, '1/19', '', movedBase).status, 1);
+  assert.equal(
+    run(equivalent, base, '1/19', { expectedHead: movedBase }).status,
+    1
+  );
+
+  for (const [file, drift, diagnostic] of [
+    [
+      '.claude-plugin/plugin.json',
+      '{"skills":[]}\n',
+      /plugin\.json skills array/
+    ],
+    [
+      'scripts/skill-sizes.json',
+      '{"aboveLimit":{},"blocks":{"retired-block.md":100000},"skills":{}}\n',
+      /scripts\/skill-sizes\.json/
+    ]
+  ] as const) {
+    const correct = readFileSync(join(cwd, file), 'utf8');
+    git('switch', '-q', '--detach', base);
+    write(file, drift);
+    const staleBase = commit();
+    write('SECURITY.md', 'Updated prose');
+    const staleHead = commit();
+    git('switch', '-q', '--detach', staleBase);
+    write(file, correct);
+    write('main.txt', 'Changed base');
+    const fixedBase = commit();
+    git('merge', '--no-ff', '-qm', 'Integration', staleHead);
+    const cleanCandidate = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/heads/dev', fixedBase);
+    const candidateCheck = generateSkills(
+      ['--check'],
+      cwd,
+      eventEnv(cleanCandidate, fixedBase, staleHead)
+    );
+    assert.equal(candidateCheck.code, 0, candidateCheck.stderr);
+    const redHead = run(cleanCandidate, fixedBase, '1/19', {
+      reviewed: staleHead
+    });
+    assert.equal(redHead.status, 1, redHead.stdout + redHead.stderr);
+    assert.match(redHead.stderr, diagnostic);
+    assert.equal(gate(redHead, staleHead), 1);
+
+    git('switch', '-q', '--detach', movedBase);
+    write(file, drift);
+    const badBase = commit();
+    git('merge', '--no-ff', '-qm', 'Integration', head);
+    const badCandidate = git('rev-parse', 'HEAD');
+    const redCandidate = run(badCandidate, badBase, '1/19');
+    assert.equal(
+      redCandidate.status,
+      1,
+      redCandidate.stdout + redCandidate.stderr
+    );
+    assert.match(redCandidate.stderr, diagnostic);
+    assert.ok(redCandidate.stdout.includes(`${badCandidate} verify\n`));
+    assert.equal(gate(redCandidate), 1);
+  }
 });
 
 test('the required Gate rejects missing or skipped shard results', (t) => {
