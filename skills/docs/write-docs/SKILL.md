@@ -45,7 +45,7 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 - After a short introduction, show the smallest runnable example before the first task heading. Show each released command once, except for the [agent landing line](REFERENCE.md#agent-installation). Group equivalent variants and give distinct workflows their own task headings. Carry one realistic example and consistent names across related pages.
 - Verify defaults, flags, commands and keys against current code, their shipped schema, help or config. Omit unverifiable claims and name them in the plan and final report. Link each fact's canonical page, and link to the schema, `--help` or config. Show options by example and keep generated tables with their generator.
 - Follow [Google's documentation style](https://developers.google.com/style/), the glossary, product spelling and `docs.instructions`. Use Note and Warning in portable Markdown and verified callouts in duxt. Omit internal symbols, release history, checklists and stock counts. Keep or offer a [comparison page](REFERENCE.md#comparison-pages) where it helps readers choose by capability and behavior. Omit version numbers from comparisons.
-- Follow the [media contract](REFERENCE.md#media) for `docs/_assets/` and reproducible captures. Use **Optional** `record-demo` for requested captures, or report the gap. Scan generated docs for secrets. Omit emojis and authoring attribution.
+- Follow the [media contract](REFERENCE.md#media) for `docs/_assets/` and reproducible captures. Use **Optional** `record-demo` on request or report gaps. Scan generated docs and exclude secrets. Omit emojis and authoring attribution.
 
 ## Scaffold
 

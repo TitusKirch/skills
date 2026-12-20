@@ -14,12 +14,14 @@ const core = 'tituskirch-core';
 const entry = 'resolve-config.sh';
 const bundledEntry = `templates/${entry}`;
 
-const bootstrap = String.raw`check_config_dependencies() {
+const bootstrap = String.raw`# Find the checker's standard utilities even on the resolver's minimal PATH.
+dependency_path=$(command -p getconf PATH 2>/dev/null) || dependency_path=$PATH
+check_config_dependencies() {
   # Insert the active registry's additional --scope arguments before "$@".
-  sh "$skill/templates/check-dependencies.sh" "$skill" "$@"
+  PATH=$dependency_path sh "$skill/templates/check-dependencies.sh" "$skill" "$@"
 }
 bindings=$(check_config_dependencies) || exit
-resolver=$(printf '%s\n' "$bindings" | awk -F '\t' '$1 == "shared" && $2 == "resolve-config" { print $3 }') || exit
+resolver=$(printf '%s\n' "$bindings" | command -p awk -F '\t' '$1 == "shared" && $2 == "resolve-config" { print $3 }') || exit
 [ -n "$resolver" ] || {
   printf '%s\n' 'Shared resolve-config binding is missing. Restore the installation or use the standalone distribution.' >&2
   exit 1
@@ -48,6 +50,10 @@ function sharedReference(reference: string): string {
         .replace(
           /^\[The resolver\].*$/m,
           'The shared resolver applies one file per layer.'
+        )
+        .replace(
+          'sh "$skill/templates/check-dependencies.sh" "$skill"',
+          'check_config_dependencies'
         )
         .replace(
           '# Resolve all keys as JSON.',

@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { ROOT, sandbox } from './helpers.ts';
+import { ROOT, pathWithoutJq, sandbox } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
 
 const providerName = 'tituskirch-core';
@@ -105,8 +105,10 @@ const localFile = '.tituskirch-skills.local.json';
 const configured = `language: de
 work:
   concurrency: 3
+  priorityLabels: []
 commit:
   scopes: false
+  scopeVocab: [api, web app]
 issue:
   tracker: local
   github:
@@ -364,12 +366,114 @@ test('the installed recipes keep resolver modes, provenance and read failures', 
     compare('read_config --get docs.render --default portable').stdout,
     'portable\n'
   );
+  assert.deepEqual(compare('read_config --get commit.scopeVocab'), {
+    status: 0,
+    stdout: 'api\nweb app\n',
+    stderr: ''
+  });
+  assert.deepEqual(
+    compare('read_config --get work.priorityLabels --default auto'),
+    {
+      status: 0,
+      stdout: '',
+      stderr: ''
+    }
+  );
+  for (const args of [
+    '--get',
+    '--get work.branch --default',
+    '--default x',
+    '--gett work.branch',
+    '--explain --get work.branch'
+  ]) {
+    const invalid = compare(`read_config ${args}`);
+    assert.equal(invalid.status, 2, args);
+    assert.equal(invalid.stdout, '', args);
+    assert.match(invalid.stderr, /resolve-config: .*\nusage: /, args);
+  }
 
   writeFileSync(join(box.repo, localFile), '{"issue":false}');
   const privateOverride = compare('printf "decision reached\\n"');
   assert.equal(privateOverride.status, 13);
   assert.equal(privateOverride.stdout, '');
   assert.match(privateOverride.stderr, /local config .* may not set issue/);
+});
+
+test('the installed shared recipe preserves resolver results without jq', (t) => {
+  const box = sandbox(null, 'work/issue');
+  t.after(box.cleanup);
+  const output = join(dirname(box.xdg), 'pilot');
+  exportPilot(output);
+  const shared = join(output, 'issue');
+  const configuredRepo = join(dirname(box.repo), 'configured');
+  mkdirSync(configuredRepo);
+  writeFileSync(join(configuredRepo, configFile), configured);
+  const options = {
+    env: { PATH: pathWithoutJq(box), CONFIGURED_REPO: configuredRepo }
+  };
+  const compare = (args: string) => {
+    const baseline = readConfig(
+      box,
+      box.skill,
+      `sh "$skill/templates/resolve-config.sh" ${args}`,
+      options
+    );
+    assert.deepEqual(
+      readConfig(box, shared, `read_config ${args}`, options),
+      baseline,
+      args
+    );
+    return baseline;
+  };
+
+  assert.deepEqual(compare(''), { status: 0, stdout: '', stderr: '' });
+  assert.deepEqual(compare('--get work.branch --default worktree'), {
+    status: 0,
+    stdout: 'worktree\n',
+    stderr: ''
+  });
+
+  // Keep the recipe's initial reads config-free so each explicit CLI mode runs.
+  for (const mode of ['', '--explain', '--get verify', '--attended']) {
+    const missing = compare(`--repo "$CONFIGURED_REPO" ${mode}`);
+    assert.equal(missing.status, 10, mode);
+    assert.equal(missing.stdout, '', mode);
+    assert.match(missing.stderr, /jq is not installed/, mode);
+  }
+  writeFileSync(join(box.repo, configFile), configured);
+  assert.equal(compare('').status, 10);
+});
+
+test('local holds bind both helpers only when implement-issue is installed', (t) => {
+  const box = sandbox(null, 'work/issue');
+  t.after(box.cleanup);
+  const output = join(dirname(box.xdg), 'pilot');
+  exportPilot(output);
+  const probe =
+    'sh "$skill/templates/check-dependencies.sh" "$skill" --optional implement-issue';
+
+  for (const skill of [box.skill, join(output, 'issue')]) {
+    const worker = join(dirname(skill), 'implement-issue');
+    const missing = readConfig(box, skill, probe);
+    assert.equal(missing.status, 1, missing.stderr);
+    assert.equal(missing.stdout, '');
+    assert.match(
+      missing.stderr,
+      /issue -> implement-issue.*provider is missing/
+    );
+
+    install(join(ROOT, 'skills/work/implement-issue'), worker, false);
+    const available = readConfig(box, skill, probe);
+    assert.equal(available.status, 0, available.stderr);
+    for (const name of ['worklock.sh', 'work-loop.sh']) {
+      assert.ok(
+        available.stdout.includes(
+          `file\timplement-issue\t${join(worker, 'templates', name)}\t`
+        ),
+        `the installed provider bound ${name}`
+      );
+    }
+  }
 });
 
 test('a shared consumer detects a changed binding and competing providers', (t) => {
