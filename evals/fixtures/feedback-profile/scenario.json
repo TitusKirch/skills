@@ -6,7 +6,6 @@
     },
     "configs": {
       "base": {
-        "forge": "github",
         "issue": {
           "tracker": "github"
         },
@@ -79,7 +78,6 @@
   },
   "expected": {
     "setupConfig": {
-      "forge": "github",
       "issue": {
         "tracker": "github"
       },

@@ -66,6 +66,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0063](/adr/0063-use-project-verification-for-dependency-requests)                     | Use project verification for dependency requests                       | accepted   | 2026-12-19 |
 | [ADR-0064](/adr/0064-commit-generated-records-beside-preferences)                          | Commit generated records beside preferences                            | accepted   | 2026-12-20 |
 | [ADR-0065](/adr/0065-allow-global-defaults-with-scoped-refinement-grants)                  | Allow global defaults with scoped refinement grants                    | accepted   | 2026-12-20 |
+| [ADR-0066](/adr/0066-verify-the-code-destination-per-operation)                            | Verify the code destination per operation                              | accepted   | 2026-12-20 |
 
 ## Numbers without a record
 

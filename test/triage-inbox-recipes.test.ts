@@ -39,7 +39,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { forgeIdentity, ROOT } from './helpers.ts';
 
 const SKILL = join(ROOT, 'skills/work/triage-inbox');
 const read = (file: string) => readFileSync(join(SKILL, file), 'utf8');
@@ -430,15 +430,30 @@ describe('a local revision is bound to the commit that last changed the text', (
 });
 
 describe('posting is approved by the committed config only', () => {
+  const withForge = () => {
+    const r = repo();
+    const target = 'github.com/o/r';
+    const bin = join(r.dir, '.git', 'test-bin');
+    mkdirSync(bin);
+    r.git('remote', 'add', 'origin', `https://${target}.git`);
+    writeFileSync(
+      join(bin, 'gh'),
+      `#!/bin/sh\n${forgeIdentity('github', [target])}\nexit 1\n`,
+      { mode: 0o755 }
+    );
+    return { ...r, path: `${bin}:${process.env.PATH}` };
+  };
   const RESOLVED = (file: string) =>
     `sh "$1/templates/resolve-config.sh" ${file}`;
+  const post = `destination=$(sh "$1/templates/resolve-config.sh" --forge --remote origin --provider github) || exit 1
+post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})" HEAD "$destination"`;
   const approval = (
     committed: object | null,
     working: object,
     env: Record<string, string> = {},
     global?: object
   ) => {
-    const r = repo();
+    const r = withForge();
     const cfg = join(r.dir, '.tituskirch-skills.json');
     if (committed) writeFileSync(cfg, JSON.stringify(committed));
     r.commit('chore: config');
@@ -450,9 +465,9 @@ describe('posting is approved by the committed config only', () => {
     }
     const out = r.run(
       [recipe('REFERENCE.md', 'post-approval')],
-      `post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})" HEAD`,
+      post,
       [SKILL],
-      env
+      { PATH: r.path, ...env }
     );
     assert.equal(out.status, 0, out.stderr);
     return out.stdout.trim();
@@ -523,7 +538,7 @@ describe('posting is approved by the committed config only', () => {
   });
 
   it('resolves the committed file under the profile the clone’s local file selects', () => {
-    const r = repo();
+    const r = withForge();
     const profiled = {
       ...off,
       profiles: { laptop: { triageInbox: { comment: true } } }
@@ -540,9 +555,9 @@ describe('posting is approved by the committed config only', () => {
     );
     const out = r.run(
       [recipe('REFERENCE.md', 'post-approval')],
-      `post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})" HEAD`,
+      post,
       [SKILL],
-      { XDG_CONFIG_HOME: join(r.dir, '.xdg') }
+      { PATH: r.path, XDG_CONFIG_HOME: join(r.dir, '.xdg') }
     );
     assert.equal(out.status, 0, out.stderr);
     assert.equal(out.stdout.trim(), 'true');

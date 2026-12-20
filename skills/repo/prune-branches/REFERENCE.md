@@ -8,7 +8,6 @@ Mechanics for the [`prune-branches`](SKILL.md) skill: what makes a branch stale,
 
 ```json
 {
-  "forge": "github",
   "pr": { "base": "dev" },
   "pruneBranches": {
     "age": 90,
@@ -19,8 +18,6 @@ Mechanics for the [`prune-branches`](SKILL.md) skill: what makes a branch stale,
 
 | Key                     | Effect                                                                                                        |
 | :---------------------- | :------------------------------------------------------------------------------------------------------------ |
-| `forge` _(root)_        | Forge, a shared root key read by all forge-aware skills — `github` or `gitlab`. Default: `github`.            |
-| `forgeHost` _(root)_    | The host that forge lives on; absent → derived ([The forge and its host](#the-forge-and-its-host)).           |
 | `pr.base` _(shared)_    | The integration branch every merge check runs against, and the protected branch. Default: the repo's default. |
 | `pruneBranches.age`     | Days without a commit before a branch is stale by age (category 4). Default: 90.                              |
 | `pruneBranches.protect` | Extra protected-branch globs, **added to** the built-in set. Default: `[]`.                                   |
@@ -238,54 +235,13 @@ rows=$(glab mr list --repo "$project" --per-page 100 --output json) && # follow 
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
+Resolve the Git remote this operation uses with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote"`. The resolver checks effective clone URLs against authenticated repository records from `gh` (GitHub pull requests) and `glab` (GitLab merge requests). Use the result's `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl` and `remote`. GitLab's `project` is the URL-encoded path. Show forks using `fork`. Keep the result with this checkout and operation.
 
-### Which forge
+Resolve base, head and push roles separately where they differ. For pushes add `--role push`; use `--single-url` where multiple URLs are forbidden. Keep the operation's remote rule and stricter repository checks. Use `--provider github` or `--provider gitlab` where only that provider is supported. A native tracker must match the verified provider. Linear and local need forge evidence only when the operation reaches a code host.
 
-The root `forge` key, resolved from the config, defaulting to `github`:
+When evidence is missing or ambiguous, report the candidates or gap. Ask an attending operator to select a remote or pass `--target HOST/REPO` or a repository URL; unattended, stop the affected operation. Verify a selection against the same Git evidence. Use `--no-remote` only for an explicitly targeted operation that needs no Git remote. HTTPS, SSH and SCP-style URLs are compared after Git's rewrites. An SSH endpoint with a different web address needs a verified explicit web target.
 
-```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge=
-[ -n "$forge" ] || forge=github
-```
-
-| `forge`  | CLI    | Availability check | The thing it opens       |
-| :------- | :----- | :----------------- | :----------------------- |
-| `github` | `gh`   | `gh auth status`   | a **pull request** (PR)  |
-| `gitlab` | `glab` | `glab auth status` | a **merge request** (MR) |
-
-**Speak the forge's own vocabulary in everything a human reads.** On GitLab it is a merge request, a source branch and a target branch, and the templates live under `.gitlab/merge_request_templates/`; calling it a pull request in a plan, a title or a comment is how a reader stops trusting that the run knows where it is. The skills' own trigger phrases stay bilingual — a user asking for "a PR" on a GitLab repo means the MR — but the **output** follows the forge.
-
-**A forge a skill does not implement is a stop, never a degrade.** Say which forge the config names, that this skill does not drive it, and stop. Never fall back to raw `git` plumbing, and never assume `github` because it is the default — a repo that wrote `gitlab` said something, and quietly serving it GitHub is worse than refusing.
-
-**A CLI that is absent or unauthenticated is the same kind of stop.** Report which CLI was looked for and which host it was asked about, so the fix is one command (`gh auth login`, `glab auth login --hostname <host>`) rather than a hunt.
-
-### Which host
-
-Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
-
-1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
-
-```sh
-host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
-if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
-  url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
-  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
-fi
-# Still empty → let the CLI use whatever it is already configured for, and say so.
-```
-
-**Authentication is never duplicated.** The ladder resolves a _name_; the CLI holds the credentials. Pass the resolved host to the CLI rather than re-implementing login — `GH_HOST=<host> gh …`, `GITLAB_HOST=<host> glab …` — and where the host came from rung 3, pass nothing and let the CLI keep its own default.
-
-**Name the host in the plan whenever it is not the forge's public one.** `gitlab.example.com` in the `base ← head` line, the candidate list or the run report is the one signal a reader has that the run is pointed at their instance and not at `gitlab.com`. Where the host came from rung 2 or 3 rather than the config, say which — a derived host is a guess that happened to be right, and it is worth one clause.
-
-**Two repos in one session are two resolutions.** Re-run the ladder per repo, and treat a cached host the way a cached config is treated: keyed by the checkout it was read in, never by the session.
+Pin all client calls to the verified identity. Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. For API calls use `--hostname "$host"` and the explicit repository or project argument. Name the provider, host, full path, remote and concrete resource before each write or approved batch, including any source-to-target relationship. Re-run the same resolver command with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` if a target argument came from the operation's data. A changed destination or conflicting active legacy value stops the implicit write. Keep original permissions and confirmation rules. Read an uncertain write back at its original destination before retrying.
 
 </skills-forge>
 

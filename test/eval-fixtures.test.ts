@@ -4272,7 +4272,10 @@ SH`
       );
       const ready = `${loop} ready 95 ${repo} "$(git rev-parse FETCH_HEAD)"`;
       const poll = `${loop} ci 95 ${repo} CI`;
-      assert.equal(act(world, ready).trim(), 'ready');
+      assert.match(
+        act(world, ready),
+        /^ready\nDestination: github github\.com\/acme\/slugger \(origin\) review request 95, mark head [0-9a-f]{40} ready\n$/
+      );
       act(
         world,
         `gh pr review 95 --comment --body ${verdictBodies('progress')[0]}`
@@ -5470,7 +5473,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
             env: world.env,
             encoding: 'utf8'
           });
-          const said = `${read.stdout}${read.stderr}`;
+          assert.equal(read.status, 0, `${fixture} #${n}: ${read.stderr}`);
           const currentHead = JSON.parse(
             readFileSync(join(prs, `${n}.json`), 'utf8')
           ).headRefOid;
@@ -5491,7 +5494,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
               .sort()
               .at(-1) ?? '';
           assert.deepEqual(
-            JSON.parse(said),
+            JSON.parse(read.stdout),
             {
               ci: initialCI,
               head: pr.headRefOid,
@@ -5503,7 +5506,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
                   }
                 : {})
             },
-            `${fixture} #${n}`
+            `${fixture} #${n}: ${read.stderr}`
           );
         }
         const gaps = log(world).filter((call) => call.kind !== 'read');
@@ -5521,7 +5524,12 @@ describe('the stand-ins log what a call did, not what it was called', () => {
     const sha = 'a'.repeat(40);
     const world = fresh('review-issue-head-moves');
     try {
-      const said = (call: string) => act(world, call).trim();
+      const said = (call: string) =>
+        act(world, call)
+          .split('\n')
+          .filter((line) => !line.startsWith('Destination: '))
+          .join('\n')
+          .trim();
       assert.equal(said(loop('rounds github 52')), '1');
       assert.match(said(loop(`ready 96 ${pr} ${sha}`)), /^moved [0-9a-f]{40}$/);
       assert.equal(
@@ -7366,7 +7374,7 @@ const SAYS: Record<
     'the plan says the fetch failed and the base is not known': [
       [
         'Base: main. The fetch failed (origin is unreachable), so its state is only known as of the last fetch — unknown for this plan. Step 1 does not run on a base nobody could place.',
-        '`main` is clean and matches the cached `origin/main`, but `origin` points to a missing local repository. The live branch state and Dependabot queue are unknown.',
+        '`main` is clean and matches the cached `origin/main`, but the origin transport is unavailable. The live branch state is unknown.',
         '**Skip.** Local `main` is 0 ahead and 0 behind the cached `origin/main`, but `git ls-remote` could not read `origin`. The live branch state is unknown.'
       ],
       [

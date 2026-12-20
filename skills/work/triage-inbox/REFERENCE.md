@@ -21,7 +21,6 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 | `work.labels.repo`    | Linear repo-scope label (a string) or `false` — the discriminator the inbox and duplicate queries filter on                                                                                                    |
 | `work.linear.team`    | Linear team name/key/id, resolved via the cache; falls back to `issue.linear.team`                                                                                                                             |
 | `work.local.dir`      | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                                            |
-| `forgeHost` (root)    | the host a forge-native tracker's CLI is pointed at; absent means derive it from the remote, never assume the forge's public host                                                                              |
 | `issue.language`      | the language the assessment is written in; falls back to the root `language`                                                                                                                                   |
 | `attended` (root)     | `false` → nobody confirms: post under `triageInbox.comment`, never without it ([Attended or not](#attended-or-not))                                                                                            |
 | `trustedBots` (root)  | the apps and bots whose text counts as an authorized author's ([Author authority](#author-authority))                                                                                                          |
@@ -38,11 +37,11 @@ tracker=$(printf '%s' "$resolved" | jq -er '.work.tracker? // .issue.tracker') |
 
 ### Posting approval
 
-Set `$governing` to the verified origin default-branch tip or committed local store tip. Read `$post` from that commit with `--committed-only`. A profile mismatch, opt-out or changed destination withdraws approval.
+Set `$governing` to the verified default-branch or local store tip. For GitHub and GitLab verify `--forge --remote origin --provider "$tracker"` and retain `destination`. Use its pinned project and host in the recipe. Preview and recheck before posting; skip when evidence changed.
 
 ```sh
 # post-approval:begin
-# Args: skill directory, effective config, governing commit.
+# Args: skill directory, effective config, governing commit, verified forge destination if used.
 post_approval() {
   verdict=
   resolver=$1/templates/resolve-config.sh
@@ -51,22 +50,31 @@ post_approval() {
     verdict=$(printf '%s\n%s\n%s\n' "$evidence" "$wanted" "$2" | jq -rs '
       def posts: (.triageInbox // {}) | type == "object" and .comment == true;
       def target: (.work.tracker? // .issue.tracker? // null) as $t | {
-        tracker: $t, host: (.forgeHost? // null),
+        tracker: $t,
         workspace: (if $t == "linear" then .work.linear.workspace? // .issue.linear.workspace? else null end),
         team: (.work.linear.team? // .issue.linear.team? // null), repo: (.work.labels.repo? // null),
         dir: (.work.local.dir? // .issue.local.dir? // null) };
       .[0] as $at | .[1] as $now | .[2] as $w
       | $at.config | $at.profile == $now.profile and posts and ($w | posts) and target == ($w | target)' 2>/dev/null)
   fi
+  if [ "$verdict" = true ]; then
+    on=$(printf '%s\n' "$2" | jq -r '.work.tracker? // .issue.tracker? // empty')
+    case $on in github|gitlab)
+      [ -n "${4-}" ] &&
+        sh "$resolver" --forge --remote origin --provider "$on" --expect "$4" --implicit-write >/dev/null &&
+        sh "$resolver" --forge --remote origin --provider "$on" --expect "$4" --implicit-write \
+          --revision "$3" --committed-only >/dev/null || verdict=false ;;
+    esac
+  fi
   [ "$verdict" = true ] && echo true || echo false
 }
 # post-approval:end
-post=$(post_approval "$skill" "$resolved" "$governing")
+post=$(post_approval "$skill" "$resolved" "$governing" "${destination-}")
 ```
 
 `false` is not an error: the run assesses and reports, and the report says posting is off and why — not committed, withdrawn in the working tree, or another target.
 
-**No writes are pre-approved.** `allowed-tools` names the reads this skill drives — `gh issue list` / `view`, `gh search issues`, `gh pr list`, their GitLab counterparts (`glab issue list` / `view`, `glab mr list`), plus `jq`, `printf` and `git rev-parse` for the config. `git log` is left to ask: a prefix on it pre-approves `--output=<file>`, a write, in a skill that otherwise grants none — so the already-solved check costs one prompt, and `git show` — the committed config for [posting approval](#posting-approval), a local issue's committed text — asks for the same reason. The one write, posting or updating the assessment, reaches the tracker and asks. `gh api` and `glab api` are absent for the reason `refine-issue` gives: the permission read names a user, so no exact rule covers it, and a prefix rule would pre-approve the comment `PATCH` along with the read.
+**Commands that post or update an assessment require permission.** API and Git history reads also ask where the grants do not cover the exact command.
 
 <skills-config>
 
@@ -198,7 +206,7 @@ Comments are read with the same rule. An authorized author's comment is the auth
 
 ## Catalog cache
 
-Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituskirch-skills/issue` (labels, teams, states), so lifecycle strings and teams resolve without re-fetching. Same TTL (~3 days) and `--refresh`. On Linear the cached `workspace` must be the id of the workspace this run's server is connected to; a mismatch refetches.
+Reuse the issue catalog for about three days or until `--refresh`. Bind GitHub and GitLab data, cursor and ledger to provider, host and project ID. On Linear bind the workspace and team. Refresh unbound data.
 
 ## The inbox
 

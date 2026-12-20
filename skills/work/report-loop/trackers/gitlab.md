@@ -1,6 +1,6 @@
 # Tracker — GitLab (`glab`)
 
-The **GitLab** branch of `report-loop` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `gitlab`. Everything a run needs whatever its tracker stays in `REFERENCE.md`. Every call goes to the host this repo resolves (`forgeHost`, else the remote), never `gitlab.com` by assumption — a self-hosted instance is the normal deployment.
+The **GitLab** branch of `report-loop` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `gitlab`. Everything a run needs whatever its tracker stays in `REFERENCE.md`. Every call goes to the verified repository and host, never `gitlab.com` by assumption — a self-hosted instance is the normal deployment.
 
 The same three rules as every read in this skill: capture before filtering, filter in a local `jq -se` with the label as an `--arg` value, and accept only page arrays — an error body on stdout is never zero events. A read that fails makes that issue **unreadable** for the metrics that rest on it (**Coverage** in `REFERENCE.md`).
 

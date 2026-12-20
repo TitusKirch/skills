@@ -4,7 +4,7 @@ Mechanics for [release](SKILL.md). Detect release-please, release-me or bumpthis
 
 ## GitHub-only, and why the release tool binds it
 
-The root `forge` accepts `github` and `gitlab` ([ADR-0028](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0028-dock-gitlab-and-resolve-the-host-per-repo.md)). This skill supports GitHub only. Stop on any other value and state the limitation without promising a future driver.
+Verify the recipe’s fetch and push targets with `--forge --provider github`. Keep single-endpoint checks, pin `gh` calls, preview the destination and recheck with `--expect` before writes.
 
 The workflow depends on a managed release PR. Promote, wait for that PR, validate and merge it, then let the tool tag.
 
@@ -293,7 +293,7 @@ Validate an explicit chain before use: require at least one literal name, distin
 
 ```bash
 # release-sync:begin
-# $repo is the repository the release PR was merged in, as `gh repo view --json url --jq .url`
+# $repo is the verified web URL of the release repository
 # gives it; $base the release branch; $stages the earlier stages, nearest $base first, one per
 # line (dev → staging → main gives "staging" then "dev"). One verdict per line:
 #   destination <remote> <repo>    where every read and push goes, as host and path — shown in
@@ -448,7 +448,7 @@ The AI work loop stops at `pr.base`. Its terminal label means **AI-accepted**, n
 **Then ask git whether each one actually shipped.** The review's verdict names the head it accepted: the issue's newest verdict, read from its comments **and** its pull request's thread as `review-issue` reads them (**Reading the blocking verdicts** in its REFERENCE, author authority included), has to open `AI review — accepted (head <sha>)` or `(commit <sha>)`. The issue is shipped when that head, or the merge commit of the pull request merged at it, is on the default branch:
 
 ```sh
-repo=$(gh repo view --json url --jq .url)   # the repository the edge was merged in
+repo=$(printf '%s' "$destination" | jq -er .webUrl) || exit 1
 default=$(gh repo view "$repo" --json defaultBranchRef --jq '.defaultBranchRef.name')
 ```
 

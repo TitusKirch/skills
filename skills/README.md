@@ -87,7 +87,7 @@ Some skills read an optional, committed `.tituskirch-skills.json` at the **consu
 }
 ```
 
-Resolution per setting: **config → native/detected → built-in default** — absent config means today's behavior. Five keys sit at the root because they are facts about the **repo**, not about one skill — `forge`, `forgeHost`, `language`, `verify` and `verifyRefs`; everything else lives under a skill section (`pr.*`, `issue.*`). Each skill documents only the keys it reads, in its own `REFERENCE.md`:
+Resolution per setting: **config → native/detected → built-in default** — absent config means today's behavior. Shared preferences include `language`, `verify` and `verifyRefs`. Forge operations verify the code destination from Git and the authenticated provider client. Each skill documents only the keys it reads, in its own `REFERENCE.md`:
 
 - [`atomic-commit`](repo/atomic-commit/REFERENCE.md#config) — `language`, `commit.language`
 - [`pull-request`](repo/pull-request/REFERENCE.md#config) — `language`, `pr.*`
@@ -109,7 +109,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`write-docs`](docs/write-docs/REFERENCE.md#config) — `language`, `docs.*`
 - [`write-readme`](docs/write-readme/REFERENCE.md#config) — `attended`, `docs.url`, `docs.render`
 - [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs`, `docs.url`, `docs.render`
-- [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `forge`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
+- [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
 - [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`
 - [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `pr.base`
 - [`implement-issue-queue`](work/implement-issue/REFERENCE.md#config) — shares `implement-issue`'s `work.*` config
@@ -121,7 +121,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`solve-problem`](work/solve-problem/REFERENCE.md#config) — `verify`, `verifyRefs`, `attended`
 - [`supervise-repo`](work/supervise-repo/REFERENCE.md#config) — `language`, `attended`, `superviseRepo.*`, `maintainRepo.schedule`, `pr.base`, `work.*`
 - [`triage-inbox`](work/triage-inbox/REFERENCE.md#config) — `language`, `issue.language`, `attended`, `trust`, `triageInbox.*`, `work.*`
-- [`address-review`](repo/address-review/REFERENCE.md#config) — `language`, `forge`, `forgeHost`, `verify`, `verifyRefs`, `trustedBots`, `attended` (owns no section of its own)
+- [`address-review`](repo/address-review/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `trustedBots`, `attended` (owns no section of its own)
 - [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language`, `attended` (owns no section of its own)
 
 `tituskirch-skills-setup` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.

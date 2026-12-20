@@ -9,7 +9,6 @@ Mechanics for the [`write-devcontainer`](SKILL.md) skill: the keys it reads, the
 | Key          | Use                                                                                    |
 | :----------- | :------------------------------------------------------------------------------------- |
 | `language`   | report wording (shared root key).                                                      |
-| `forge`      | which forge CLI the container installs — `github` → `gh`, `gitlab` → `glab`.           |
 | `verify`     | the gate the probe runs inside the container ([the probe](#the-probe)).                |
 | `verifyRefs` | the Git refs that gate reads, carried into its runner ([the probe](#the-probe)).       |
 | `attended`   | `false` → plan only, nothing written ([plan only](#unattended-plan-only)).             |
@@ -204,7 +203,7 @@ The first release supports **Node with pnpm**, and nothing else. A repo is on th
 | the stack     | `package.json` and `pnpm-lock.yaml` at the root, and no other ecosystem's manifest  | —                                            |
 | Node          | `.node-version` · `.nvmrc` · `.tool-versions` (`nodejs`) · `engines.node`, in order | `MAJOR.MINOR.PATCH`, an optional leading `v` |
 | pnpm          | `packageManager` in `package.json`                                                  | `pnpm@MAJOR.MINOR.PATCH`, an optional hash   |
-| the forge CLI | the root `forge` key, `github` when unset                                           | `github` or `gitlab`                         |
+| the forge CLI | provider from the verified code repository                                          | `github` or `gitlab`                         |
 
 Stop before writing if a second ecosystem or Node lockfile is present (`composer.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, `Gemfile`, `package-lock.json`, `yarn.lock`, `bun.lock` or `bun.lockb`). Name the file. For a Node range or alias, report its file, value and required exact form.
 
@@ -261,7 +260,7 @@ RUN mkdir -p /home/node/.claude /home/node/.codex /home/node/.local/share/openco
 USER node
 ```
 
-Install only the selected clients and create only their directories. Under `forge: gitlab` add the `glab` stage before `USER node`:
+Install only the selected clients and create only their directories. For GitLab add the `glab` stage before `USER node`:
 
 ```dockerfile
 ARG GLAB_VERSION=<x.y.z>
@@ -282,7 +281,7 @@ RUN set -eu; \
   "name": "<repo>",
   "build": { "dockerfile": "Dockerfile" },
   "features": {
-    // forge: github only
+    // For GitHub only
     "ghcr.io/devcontainers/features/github-cli:<x.y.z>": { "version": "<gh>" }
   },
   "remoteUser": "node",

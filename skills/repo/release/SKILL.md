@@ -52,7 +52,7 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 
 ### 1. Detect
 
-- **Forge** — require [GitHub](REFERENCE.md#github-only-and-why-the-release-tool-binds-it) and a successful `gh repo view --json nameWithOwner,defaultBranchRef`. Otherwise explain the stop.
+- **Forge** — require [GitHub](REFERENCE.md#github-only-and-why-the-release-tool-binds-it) with a verified repository. Read its default branch from the pinned project.
 - **Explicit migration request** — follow the [migration handoff](REFERENCE.md#migration-requests) and end the release workflow.
 - **Branches** — resolve and validate the [promotion chain](REFERENCE.md#promotion-chains). Show the chain before any promotion or release.
 - **Release tool** — check the release branch’s committed config and workflows for [release-please, release-me and bumpthis](REFERENCE.md#release-tools). On zero or multiple detections, report the evidence and stop. For Bumpthis, [verify the managed workflow and config](REFERENCE.md#bumpthis).

@@ -297,10 +297,13 @@ optional_label() {
   absent=$(printf '%s' "$resolved" | jq -r --arg k "$2" '
     (if (.work | type) == "object" then .work.labels[$k] else null end) == null') || return 1
   [ "$absent" = true ] || { label "$2"; return; }
+  case $1 in github|gitlab)
+    [ "${forge-}" = "$1" ] || tracker_context "$1" || return 1 ;;
+  esac
   case $1 in
   local) return ;;
-  github) names=$(gh api 'repos/{owner}/{repo}/labels?per_page=100' --paginate --jq '.[] | {name}') ;;
-  gitlab) names=$(gitlab_rows 'projects/:id/labels?per_page=100') && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
+  github) names=$(gh api "repos/$repo/labels?per_page=100" --hostname "$host" --paginate --jq '.[] | {name}') ;;
+  gitlab) names=$(gitlab_rows "$api/labels?per_page=100" "$host") && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
   *) return 2 ;;
   esac || { echo "work-loop: the tracker's labels could not be read" >&2; return 1; }
   found=$(printf '%s\n' "$names" | jq -s --arg d "$default" --arg tracker "$1" '
@@ -312,8 +315,49 @@ optional_label() {
   fi
 }
 
-# The forge, which picks the CLI.
-forge() { printf '%s' "$resolved" | jq -r '.forge // "github"'; }
+# Tracker commands bind origin. Request commands can use the remote matching their bound project.
+forge_context() {
+  forge_resolver=$(dirname "$0")/resolve-config.sh
+  capability=$1
+  request_target=${2-}
+  forge_remote=${3-origin}
+  target_arg=${requested_target:-$request_target}
+  target_proof=$(forge_resolve) || return 1
+  forge=$(printf '%s\n' "$target_proof" | jq -er .provider) &&
+    host=$(printf '%s\n' "$target_proof" | jq -er .host) &&
+    repo=$(printf '%s\n' "$target_proof" | jq -er .repository) &&
+    pr_repo=$(printf '%s\n' "$target_proof" | jq -er .qualified) &&
+    web_url=$(printf '%s\n' "$target_proof" | jq -er .webUrl) &&
+    api=projects/$(printf '%s\n' "$target_proof" | jq -er .project) || return 1
+  if [ -n "$request_target" ] && [ "$pr_repo" != "$request_target" ]; then
+    echo "work-loop: the verified target and request destination differ" >&2
+    return 1
+  fi
+}
+
+forge_resolve() {
+  sh "$forge_resolver" --forge ${forge_remote:+--remote "$forge_remote"} ${capability:+--provider "$capability"} \
+    ${target_arg:+--target "$target_arg"} "$@"
+}
+
+tracker_context() {
+  configured_tracker=$(printf '%s\n' "$resolved" | jq -r '
+    (.work | objects | .tracker) // (.issue | objects | .tracker) // empty') || return 1
+  if [ -n "$configured_tracker" ] && [ "$configured_tracker" != "$1" ]; then
+    echo "work-loop: the requested tracker differs from the configured tracker" >&2
+    return 1
+  fi
+  forge_context "$1"
+}
+
+forge_write() {
+  # A bound request argument is evidence, not an operator's explicit choice to bypass migration.
+  implicit=--implicit-write
+  [ -z "$requested_target" ] || implicit=
+  forge_resolve --expect "$target_proof" $implicit >/dev/null || return 1
+  printf '%s\n' "$target_proof" | jq -r --arg resource "$1" '
+    "Destination: \(.provider) \(.qualified) (\(.remote)\(if .fork then ", fork" else "" end)) \($resource)"' >&2
+}
 
 # gitlab-rows:begin
 # Every row of a GitLab list as one array. $1 is the endpoint with its per_page, $2 the host where
@@ -335,7 +379,7 @@ gitlab_rows() {
 # GitHub's search stops at 1,000 matches. The repository's issue connection pages past them.
 github_issue_pages() {
   if [ -n "${1-}" ]; then set -- -f "labels[]=$1"; else set --; fi
-  pages=$(gh api graphql --paginate -F o='{owner}' -F r='{repo}' "$@" -f query='
+  pages=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" "$@" -f query='
     query($o: String!, $r: String!, $labels: [String!], $endCursor: String) {
       repository(owner: $o, name: $r) {
         hasIssuesEnabled
@@ -450,10 +494,8 @@ review_label() {
   [ -n "$review" ] || { echo "work-loop: labels.awaitingReview is off, so the pull request is the signal" >&2; exit 3; }
 }
 
-# The merge request $pr of $pr_repo as $mr, with its $host and API path $api. Not read: $mr is empty.
+# The merge request at the pinned project. Not read: $mr is empty.
 merge_request() {
-  host=${pr_repo%%/*}
-  api=projects/$(jq -nr --arg p "${pr_repo#*/}" '$p | @uri') || exit 1
   mr=$(glab api "$api/merge_requests/$pr" --hostname "$host") || mr=
 }
 
@@ -832,6 +874,13 @@ CANDIDATES
 )
 
 verb=${1-}
+requested_target=
+[ "$verb" != --forge-target ] || {
+  [ -n "${2-}" ] && [ -n "${3-}" ] || usage
+  requested_target=$2
+  shift 2
+  verb=$1
+}
 [ $# -eq 0 ] || shift
 case $verb in
 usage-start)
@@ -1979,7 +2028,7 @@ worktree-remove)
 
 approved)
   # A read piped into jq has to fail with the read, which takes pipefail. Nothing else here does.
-  [ -n "${BASH_VERSION-}" ] || exec bash "$0" approved "$@"
+  [ -n "${BASH_VERSION-}" ] || exec bash "$0" ${requested_target:+--forge-target "$requested_target"} approved "$@"
   tracker=${1-} n=${2-} iid=${2-} label=
   [ -n "$n" ] || usage
   config
@@ -1997,6 +2046,7 @@ approved)
     ;;
   *) usage ;;
   esac
+  case $tracker in github|gitlab) tracker_context "$tracker" || exit 1 ;; esac
   case $tracker in
   github)
 # approved-revision:begin
@@ -2010,7 +2060,7 @@ approved_revision() {
   #    are merged over ALL pages first — with --paginate a filter runs once per page, so a
   #    `last` inside it is the last of each page, not of the issue. `opened` is who set the
   #    $changes a re-work is claimed from: no approval of the text, but of the work going on.
-  approval=$(gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
+  approval=$(gh api "repos/$repo/issues/$n/timeline" --hostname "$host" --paginate \
     --jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
           | {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
     jq -sc --arg from "$label" --arg ready "$ready" --arg changes "$changes" --arg claim "$claim" '
@@ -2024,7 +2074,7 @@ approved_revision() {
   [ -n "$approval" ] || { echo '{"approved":"none","why":"no standing label event for this label"}'; return 0; }
 
   # 2. Every revision of the body, over all pages. 100 is the page size, not the limit.
-  history=$(gh api graphql --paginate -F o='{owner}' -F r='{repo}' -F n="$n" -f query='
+  history=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" -F n="$n" -f query='
     query($o: String!, $r: String!, $n: Int!, $endCursor: String) {
       repository(owner: $o, name: $r) { issue(number: $n) {
         body lastEditedAt
@@ -2072,7 +2122,7 @@ approved_revision
 #
 # Label events are not notes. They have an endpoint of their own, which says who added or
 # removed which label and when.
-approval=$(gitlab_rows "projects/:id/issues/$iid/resource_label_events?per_page=100" |
+approval=$(gitlab_rows "$api/issues/$iid/resource_label_events?per_page=100" "$host" |
   jq -c --arg from "$label" --arg ready "$ready" --arg changes "$changes" --arg claim "$claim" '
     def of($l): map(select($l != "" and .label.name == $l));
     def added($l): of($l) | map(select(.action == "add"));
@@ -2087,7 +2137,7 @@ printf '%s\n' "$approval"
 # Who changed the description after that, and when — these ARE system notes. A checklist toggle
 # is such a change, under a note of its own (`edit_kind` in triage-inbox's GitLab recipe).
 at=$(printf '%s' "$approval" | jq -r '.at // empty')
-[ -z "$at" ] || gitlab_rows "projects/:id/issues/$iid/notes?sort=asc&per_page=100" |
+[ -z "$at" ] || gitlab_rows "$api/issues/$iid/notes?sort=asc&per_page=100" "$host" |
   jq -c --arg at "$at" '
     def edited: .body // "" | gsub("<[^>]*>"; "") | sub("^\\s+"; "")
       | test("^changed the description") or test("^marked the (checklist item|task table item|task) ");
@@ -2103,6 +2153,7 @@ select)
   if [ "${1-}" = review ]; then
     case ${2-} in github | gitlab) ;; *) usage ;; esac
     config
+    tracker_context "$2" || exit 1
     review_label
     # partition reads these: in flight, parked, held, and nothing to withhold.
     ready=$review triage= refining= awaiting= theirs=
@@ -2113,7 +2164,7 @@ select)
     else
       issues= page=1
       while
-        rows=$(glab issue list "--label=$review" --per-page 100 --page "$page" --output json) || exit 1
+        rows=$(glab issue list "--label=$review" --per-page 100 --page "$page" --output json --repo "$web_url") || exit 1
         issues="$issues $rows"
         count=$(printf '%s' "$rows" | jq -s 'if length == 1 then .[0] | length else error("no issue list") end') || exit 1
         [ "$count" = 100 ]
@@ -2124,6 +2175,8 @@ select)
     exit
   fi
   [ $# -eq 0 ] || usage
+  config
+  tracker_context github || exit 1
   inputs github
   issues=$(github_issue_pages "$ready") || exit 1
   if [ -n "$ready" ] && [ -n "$chreq" ]; then
@@ -2143,8 +2196,8 @@ partition)
 # Stack snapshot (GitHub worktree only)
 #
 # Supply facts from one fresh read, never from a proposal or a PR's description alone:
-# - repoId and trunk: numeric repository identity and configured pr.base. Use this same
-#   GitHub host/repo and matching origin for all reads. issue is the selected issue number.
+# - forgeRepository and repoId: verified GitHub qualified name and numeric ID from
+#   resolve-config.sh --forge for origin. trunk is pr.base; issue is the selected number.
 # - issues: {number,state,held,lifecycle,handoff,prerequisites,approval} for the selected
 #   issue and each predecessor. Read open/closed and the full label set, using configured
 #   labels and normal eligibility and authority rules. Contradictions fail the read.
@@ -2258,7 +2311,8 @@ stack-check)
         if $s.history == null then .
         else
           $s.history as $old | prefix_removed($chain) as $removed
-          | if $old.repoId != $s.repoId or $old.trunk != $s.trunk or $old.issue != $s.issue
+          | if $old.repoId != $s.repoId or $old.forgeRepository != $s.forgeRepository
+              or $old.trunk != $s.trunk or $old.issue != $s.issue
               or ($old.stack.id | positive | not) or ($old.stack.number | positive | not)
               or ($s.native != null and ($old.stack != ($s.native | {id, number})))
             then stop("native stack identity changed while reconciling")
@@ -2276,7 +2330,7 @@ stack-check)
             then identity else stop("existing child PR does not match the unpublished layer plan") end
         else null end;
       def binding($chain):
-        {repoId: $s.repoId, trunk: $s.trunk, issue: $s.issue,
+        {repoId: $s.repoId, forgeRepository: $s.forgeRepository, trunk: $s.trunk, issue: $s.issue,
          revision: (ticket($s.issue) | .approval.revision // null),
          stack: (if $s.native == null then $s.history.stack else ($s.native | {id, number}) end),
          diffBase: (if $mode == "start" then $chain[-1].sha
@@ -2290,7 +2344,8 @@ stack-check)
       def landing:
         $s.previous as $accepted
         | if ($accepted | type) != "object" or $accepted.action != "bound"
-            or $accepted.repoId != $s.repoId or $accepted.trunk != $s.trunk or $accepted.issue != $s.issue
+            or $accepted.repoId != $s.repoId or $accepted.forgeRepository != $s.forgeRepository
+            or $accepted.trunk != $s.trunk or $accepted.issue != $s.issue
             or ($accepted.stack.id | positive | not) or ($accepted.stack.number | positive | not)
             or ($accepted.layers | type) != "array" or $accepted.layers[-1].issue != $s.issue
             or (ticket($s.issue) |
@@ -2323,7 +2378,9 @@ stack-check)
             elif $mode == "start" then "append" else "bound" end
         end;
 
-      if ($s.repoId | positive | not) or ($s.trunk | branch | not) or ($s.issue | positive | not)
+      if ($s.repoId | positive | not) or ($s.forgeRepository | type != "string" or
+        (test("^[a-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z") | not))
+        or ($s.trunk | branch | not) or ($s.issue | positive | not)
         or ($s | any(.issues, .pulls, .ancestry; type != "array"))
         or ($s.refs | type) != "object" or ($s.refs[$s.trunk] | sha | not)
         or ($s.landed | type) != "array" or ($s | has("native") | not)
@@ -2518,12 +2575,13 @@ rounds)
   [ -n "${2-}" ] || usage
   case $1 in github | gitlab) ;; *) usage ;; esac
   config
+  tracker_context "$1" || exit 1
   review_label
   # Captured first: a failed request prints its error body on stdout, which must not count as 0.
   if [ "$1" = github ]; then
-    events=$(gh api "repos/{owner}/{repo}/issues/$2/timeline" --paginate) || exit 1
+    events=$(gh api "repos/$repo/issues/$2/timeline" --paginate --hostname "$host") || exit 1
   else
-    events=$(gitlab_rows "projects/:id/issues/$2/resource_label_events?per_page=100") || exit 1
+    events=$(gitlab_rows "$api/issues/$2/resource_label_events?per_page=100" "$host") || exit 1
   fi
   count=$(printf '%s' "$events" | jq -s --arg l "$review" --arg on "$1" '
     if length == 0 or any(type != "array") then error("no event list") else add end
@@ -2535,7 +2593,9 @@ rounds)
 
 notes)
   [ $# -eq 1 ] && [ -n "$1" ] || usage
-  notes=$(gitlab_rows "projects/:id/issues/$1/notes?per_page=100") ||
+  config
+  tracker_context gitlab || exit 1
+  notes=$(gitlab_rows "$api/issues/$1/notes?per_page=100" "$host") ||
     { echo "work-loop: the notes could not be read to the last page" >&2; exit 1; }
   printf '%s\n' "$notes" | jq -c 'map({id, body, system, internal, created_at, updated_at,
     author: (.author | if . == null then null else {id, username} end)})'
@@ -2543,7 +2603,9 @@ notes)
 
 open-issues)
   [ $# -eq 0 ] || usage
-  issues=$(gitlab_rows "projects/:id/issues?state=opened&per_page=100") ||
+  config
+  tracker_context gitlab || exit 1
+  issues=$(gitlab_rows "$api/issues?state=opened&per_page=100" "$host") ||
     { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
   printf '%s\n' "$issues" | jq -c 'map({id, iid, title, description, web_url})'
   ;;
@@ -2793,7 +2855,7 @@ tier)
   --ci)
     trusted=$(sh "$(dirname "$0")/resolve-config.sh" --revision "$base_rev") || exit 0
     ci=$(printf '%s' "$trusted" | jq -ce --argjson live "$resolved" '
-      select(.work != false and (.forge // "github") == "github")
+      select(.work != false)
       | select(.verify | type == "string" and test("\\S"))
       | select([.verify, .verifyTiers, .verifyCi] == [$live.verify, $live.verifyTiers, $live.verifyCi])
       | .verifyCi | select(type == "object" and (keys == ["jobs","workflow"])
@@ -2869,6 +2931,7 @@ ci-proof)
     exit
   }
   base=$(git rev-parse --verify "$base_rev^{commit}") || answer unreadable base-ref
+  forge_context github "$pr_repo" || answer unreadable destination
   tier=$(sh "$0" tier "$base" "$reviewed" --ci) || answer unreadable tier
   [ -n "$tier" ] || answer ineligible tier
   workflow=$(printf '%s' "$tier" | jq -er '.ci.workflow') || answer unreadable
@@ -2967,7 +3030,7 @@ ready)
   pr=${1-} pr_repo=${2-} reviewed=${3-}
   [ -n "$pr" ] && [ -n "$pr_repo" ] && [ -n "$reviewed" ] || usage
   config
-  forge=$(forge) || exit 1
+  forge_context "" "$pr_repo" "" || exit 1
   # The flip says "this is finished" about the reviewed head and no other.
   if [ "$forge" = gitlab ]; then
     merge_request
@@ -2982,13 +3045,14 @@ ready)
   [ "$now" = "$reviewed" ] || { echo "moved${now:+ $now}"; exit 1; }
   if [ "$forge" = gitlab ]; then
     draft=$(printf '%s' "$mr" | jq -r .draft) || draft=
-    flip() { glab mr update "$pr" --repo "https://$pr_repo" --ready --yes; }
+    flip() { glab mr update "$pr" --repo "$web_url" --ready --yes; }
   else
     draft=$(gh pr view "$pr" --repo "$pr_repo" --json isDraft --jq .isDraft) || draft=
     flip() { gh pr ready "$pr" --repo "$pr_repo"; }
   fi
   case $draft in
-  true) flip >&2 || { echo unreadable; exit 1; } ;;
+  true) forge_write "review request $pr, mark head $reviewed ready" &&
+    flip >&2 || { echo unreadable; exit 1; } ;;
   false) ;;
   *) echo unreadable; exit 1 ;; # never "already ready"
   esac
@@ -3018,7 +3082,10 @@ ci)
       + (if $evidence == "" then {} else {evidence: $evidence} end)
       + (if $failures == null then {} else {failures: $failures} end) + $details'
   }
-  forge=$(forge) || exit 1
+  if ! forge_context "" "$pr_repo" ""; then
+    answer
+    exit
+  fi
   if [ "$forge" = gitlab ]; then
     merge_request
     # GitLab's times have milliseconds and an offset; `fromdateiso8601` takes neither.
@@ -3188,8 +3255,17 @@ same_target() {
         .work.linear.team? // .issue.linear.team?, .work.labels.repo?]
         elif $tracker == "local" then [
           .work.local.dir? // .issue.local.dir? // ".agents/issues", .pr.base?]
-        else [.forgeHost?] end);
-    (.[0] | destination) == (.[1] | destination)' >/dev/null
+        else [] end);
+    (.[0] | destination) == (.[1] | destination)' >/dev/null || return 1
+  forgewriter=$(printf '%s\n' "$resolved" | jq -r '
+    (.work | objects | .tracker) // (.issue | objects | .tracker) // empty') || return 1
+  case $forgewriter in
+    github|gitlab)
+      tracker_context "$forgewriter" &&
+        forge_resolve --expect "$target_proof" --implicit-write >/dev/null &&
+        forge_resolve --revision HEAD --committed-only --expect "$target_proof" --implicit-write >/dev/null ;;
+    *) return 0 ;;
+  esac
 }
 if [ "$effective" = "$pinned" ] && same_target; then
   echo "$effective"
@@ -3205,13 +3281,14 @@ hint-issue)
   [ -n "$title" ] || usage
   hint_input
   config
+  tracker_context github || exit 1
 # hint-followup-issue:begin
 # Every OPEN issue whose body carries the id line, lowest number first, over every page, one JSON
 # object per line. The REST list pages through all of them (gh issue list stops at its --limit)
 # and carries pull requests too, which are dropped. The id is matched as a whole line of data,
 # never as search text.
 carrying() {
-  raw=$(gh api "repos/{owner}/{repo}/issues?state=open&per_page=100" --paginate \
+  raw=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
     --jq '.[] | select(.pull_request == null) | {number, body: (.body // "")}') || return 1
   printf '%s\n' "$raw" | jq -s -c --arg want "Hint id: $id" '
     map(select(.body | split("\n") | map(rtrimstr("\r")) | any(. == $want)))
@@ -3231,7 +3308,8 @@ case $(printf '%s\n' "$found" | jq -s length) in
 *) duplicate ;;
 esac
 triage=$(optional_label github needsTriage) || exit 1
-url=$(gh issue create --title "$title" \
+forge_write "create issue titled $title" || exit 1
+url=$(gh issue create --repo "$pr_repo" --title "$title" \
   --body "$(printf '%s\n\nFrom #%s at %s\n\nHint id: %s\n' "$text" "$n" "$sha" "$id")" \
   ${triage:+--label "$triage"}) || exit 1
 mine=${url##*/}
@@ -3256,8 +3334,10 @@ hint-collect)
 # reference; a read that failed for another reason says nothing about it. What is no issue
 # number (`#95`, a URL) never gets into the path, where it would address something else.
 case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue number" >&2; exit 3 ;; esac
+config
+tracker_context github || exit 1
 log=$(mktemp) || exit 1
-state=$(gh api "repos/{owner}/{repo}/issues/$c" --jq 'if .pull_request then "a pull request" else .state end' 2>"$log") ||
+state=$(gh api "repos/$repo/issues/$c" --hostname "$host" --jq 'if .pull_request then "a pull request" else .state end' 2>"$log") ||
   state="unread $(cat "$log")"
 rm -f "$log"
 case $state in
@@ -3274,8 +3354,8 @@ entry=$(printf -- '- [ ] `%s` — %s · from #%s at %s' "$id" "$text" "$n" "$sha
 # "description line <k>", then each comment, oldest first, over every page. Each read's status is
 # checked before its output is used.
 holding() {
-  desc=$(gh api "repos/{owner}/{repo}/issues/$c" --jq '.body // ""') || return 1
-  raw=$(gh api "repos/{owner}/{repo}/issues/$c/comments?per_page=100" --paginate \
+  desc=$(gh api "repos/$repo/issues/$c" --hostname "$host" --jq '.body // ""') || return 1
+  raw=$(gh api "repos/$repo/issues/$c/comments?per_page=100" --hostname "$host" --paginate \
     --jq '.[] | {id, created_at, body: (.body // "")}') || return 1
   printf '%s\n' "$raw" | jq -s -c --arg id "$id" --arg desc "$desc" '
     def entries: split("\n") | map(rtrimstr("\r")) | to_entries
@@ -3310,7 +3390,8 @@ case $(printf '%s\n' "$found" | jq -s length) in
 1) echo "linked #$c $(printf '%s\n' "$found" | jq -r 'if .checked then "checked" else "unchecked" end')"; exit 0 ;;
 *) duplicate ;;
 esac
-url=$(gh issue comment "$c" --body "$entry") || exit 1
+forge_write "comment on issue #$c" || exit 1
+url=$(gh issue comment "$c" --repo "$pr_repo" --body "$entry") || exit 1
 mine=${url##*issuecomment-}
 # A concurrent review may have added the same id meanwhile. A second look that failed, or that
 # does not show this run's own comment, settles nothing; one that shows a second entry is a duplicate.
@@ -3333,6 +3414,7 @@ label)
 candidates)
   case ${1-} in github | gitlab) ;; *) usage ;; esac
   config
+  tracker_context "$1" || exit 1
   # Every state the config enables, the two refinement states with them.
   lifecycle=$(printf '%s' "$resolved" | jq -c '
     ((if (.work | type) == "object" then .work.labels else null end) // {}) as $l
@@ -3345,11 +3427,11 @@ candidates)
   # checked before any row is used.
   if [ "$1" = github ]; then
     # The endpoint lists pull requests too; they carry a `pull_request` key.
-    issues=$(gh api 'repos/{owner}/{repo}/issues?state=open&per_page=100' --paginate \
+    issues=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
       --jq '.[] | select(.pull_request == null)
             | {number, title, labels: [.labels[].name], createdAt: .created_at}') || issues=unread
   else
-    issues=$(gitlab_rows 'projects/:id/issues?state=opened&per_page=100') &&
+    issues=$(gitlab_rows "$api/issues?state=opened&per_page=100" "$host") &&
       issues=$(printf '%s' "$issues" | jq -c '.[] | {number: .iid, title, labels, createdAt: .created_at}') || issues=unread
   fi
   [ "$issues" != unread ] || { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
@@ -3402,16 +3484,10 @@ grant)
   case $key:$tracker in
     append:local | append:linear | replaceBody:linear) ;;
     replaceBody:github | replaceBody:gitlab)
-      origin=$(git remote get-url origin) || unread "the origin remote"
-      address=$(printf '%s' "$origin" | sed -E 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||; s|^[^@/]*@||')
-      case $origin in
-        http://* | https://*) host=${address%%/*}; project=${address#*/} ;;
-        ssh://* | git://*) host=${address%%/*}; host=${host%%:*}; project=${address#*/} ;;
-        *:*) host=${address%%:*}; project=${address#*:} ;;
-        *) refuse "origin does not name a forge project" ;;
-      esac
-      case $host:$project in ?*:?*/?*) ;; *) refuse "origin does not name a forge project" ;; esac
-      dest="$dest"' + {host: (.forgeHost // $host)}'
+      forge_context "$tracker" || refuse "origin does not name a verified $tracker project"
+      forge_resolve --expect "$target_proof" --implicit-write >/dev/null ||
+        refuse "the effective origin destination has not been reconciled"
+      project=$repo
       ;;
     append:*) refuse "the tracker takes no append" ;;
     *) refuse "the tracker takes no whole-body replacement" ;;
@@ -3420,8 +3496,6 @@ grant)
   case $tracker in
     linear) printf '%s' "$want" | jq -e '.workspace | strings | length > 0' >/dev/null ||
       refuse "the config names no Linear workspace" ;;
-    github | gitlab) printf '%s' "$want" | jq -e --arg host "$host" '.host == $host' >/dev/null ||
-      refuse "the configured forge host differs from origin" ;;
   esac
   # The tree whose commit governs the destination: on local the main working tree, which
   # holds the store (`git worktree list` prints it first, from inside any worktree).
@@ -3433,14 +3507,12 @@ grant)
       ;;
     *) gov=$(git rev-parse --show-toplevel) ;;
   esac && [ -n "$gov" ] || unread "no tree governs the write"
-  # Scope uses the actual destination, independent of any configured forge alias.
+  # Scope uses the clone's verified web identity, including its web port.
   scope_target=$want
   case $tracker in
     github | gitlab)
-      scope_target=$(jq -cn --arg tracker "$tracker" --arg host "$host" --arg project "${project%.git}" '
-        {tracker: $tracker, host: ($host | ascii_downcase), project: $project}
-        | select(.project | test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$") and
-          (split("/") | all(. != "." and . != "..")))') || unread "the origin project"
+      scope_target=$(jq -cn --arg tracker "$tracker" --arg host "$host" --arg project "$project" '
+        {tracker: $tracker, host: $host, project: $project}') || unread "the origin project"
       ;;
     local)
       store_path=$(CDPATH= cd -- "$gov/$(printf '%s' "$want" | jq -r .dir)" 2>/dev/null && pwd -P) || store_path=
@@ -3542,6 +3614,10 @@ grant)
     [ -n "$evidence" ] || refuse "no config resolves at $rev"
     [ "$(printf '%s' "$evidence" | jq -c .profile)" = "$profile" ] ||
       refuse "another profile is selected at $rev"
+    case $tracker in github|gitlab)
+      forge_resolve --repo "$gov" --revision "$rev" --expect "$target_proof" --implicit-write >/dev/null ||
+        refuse "the destination at $rev has not been reconciled" ;;
+    esac
     standing=$(printf '%s' "$evidence" | jq -r --arg key "$key" '
       .committed | (.work // {}) as $work
       | if (has("work") and (.work | type) != "object") or
@@ -3583,7 +3659,8 @@ grant)
     scopes=
   fi
   if [ -n "$proof" ]; then
-    binding=$(printf '%s\n' "$key" "$source" "$profile" "$want" "$scope_target" "$project" "${base-}" "$scopes" |
+    artifact=$(printf '%s\n' "${target_proof:-null}" | jq -c 'if . == null then null else {id, fingerprint} end')
+    binding=$(printf '%s\n' "$key" "$source" "$profile" "$want" "$scope_target" "$artifact" "${base-}" "$scopes" |
       git hash-object --stdin) || unread "the grant binding"
     jq -cn --arg source "$source" --arg binding "$binding" '{source:$source,binding:$binding}'
   else

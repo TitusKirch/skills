@@ -8,7 +8,9 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 
 ## Config
 
-The tracker settings under `work.*` / `issue.*` and the root `language` in the repo-root `.tituskirch-skills.json`. This skill owns **no section of its own**: what it reads is the loop's config, and the report has nothing a repo needs to vary. Resolution per setting: **config → default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
+Bind native reads with `--forge --remote origin --provider "$tracker"`.
+
+Read [resolved config](#reading-the-config) for tracker selection and report language.
 
 | Key                  | Effect                                                                                                                                                                                   |
 | :------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,7 +21,6 @@ The tracker settings under `work.*` / `issue.*` and the root `language` in the r
 | `work.review`        | report current ceilings beside historical rounds via `templates/work-loop.sh limits`. Flag unreadable or rejected limits.                                                                |
 | `work.linear.*`      | the Linear team, the repo-scope label `work.labels.repo` and the state mapping (`states.accepted`, `states.done`)                                                                        |
 | `work.local.dir`     | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                      |
-| `forgeHost` (root)   | the host a forge-native tracker's CLI is pointed at; absent means derive it from the remote                                                                                              |
 | `language` (root)    | the language the report is written in                                                                                                                                                    |
 | `trustedBots` (root) | the apps and bots whose verdicts count as an authorized author's ([Author authority](#author-authority))                                                                                 |
 

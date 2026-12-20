@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import {
   ROOT,
+  forgeIdentity,
   sandbox,
   resolve,
   pathWithoutJq,
@@ -24,6 +25,205 @@ const open = (fixture: string | null, skill?: string) => {
 after(() => boxes.forEach((b) => b.cleanup()));
 
 const parse = (stdout: string) => JSON.parse(stdout) as Record<string, unknown>;
+
+test('forge resolution verifies an effective SSH remote against an authenticated project', () => {
+  const box = open(null);
+  const bin = join(box.repo, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'glab'),
+    `#!/bin/sh
+case "$*" in
+  'auth status --hostname code.example.test:8443') exit 0 ;;
+  'api projects/group%2Ftools%2Fkit --hostname code.example.test:8443')
+    printf '%s\\n' '{"id":42,"path_with_namespace":"group/tools/kit","web_url":"https://code.example.test:8443/group/tools/kit","http_url_to_repo":"https://code.example.test:8443/group/tools/kit.git","ssh_url_to_repo":"ssh://git@ssh.example.test:2222/group/tools/kit.git"}' ;;
+  *) exit 1 ;;
+esac
+`,
+    { mode: 0o755 }
+  );
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: box.repo });
+  git('remote', 'add', 'upstream', 'kit:group/tools/kit.git');
+  git('config', 'url.ssh://git@ssh.example.test:2222/.insteadOf', 'kit:');
+  const run = resolve(
+    box,
+    { PATH: `${bin}:${process.env.PATH}` },
+    join(ROOT, 'scripts/resolve-config.sh'),
+    [
+      '--forge',
+      '--remote',
+      'upstream',
+      '--target',
+      'code.example.test:8443/group/tools/kit'
+    ]
+  );
+  assert.equal(run.status, 0, run.stderr);
+  const { provider, host, repository, remote } = parse(run.stdout);
+  assert.deepEqual(
+    { provider, host, repository, remote },
+    {
+      provider: 'gitlab',
+      host: 'code.example.test:8443',
+      repository: 'group/tools/kit',
+      remote: 'upstream'
+    }
+  );
+});
+
+describe('operation-scoped forge verification', () => {
+  const fixture = () => {
+    const box = open(null);
+    const bin = join(box.repo, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'glab'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    writeFileSync(
+      join(bin, 'gh'),
+      `#!/bin/sh\n${forgeIdentity(
+        'github',
+        ['github.com/octo/base', 'ghe.example.test:8443/octo/fork'],
+        ['ghe.example.test:8443/octo/fork']
+      )}\nexit 1\n`,
+      { mode: 0o755 }
+    );
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: box.repo });
+    const run = (...args: string[]) =>
+      resolve(
+        box,
+        {
+          PATH: `${bin}:${process.env.PATH}`,
+          TITUSKIRCH_SKILLS_PROFILE: ''
+        },
+        join(ROOT, 'scripts/resolve-config.sh'),
+        args
+      );
+    return { box, git, run };
+  };
+
+  test('fetch and push target different verified projects and recheck both URLs', () => {
+    const { git, run } = fixture();
+    git('remote', 'add', 'origin', 'git@github.com:octo/base.git');
+    git(
+      'remote',
+      'set-url',
+      '--push',
+      'origin',
+      'https://user:secret@ghe.example.test:8443/octo/fork.git'
+    );
+    const fetch = run('--forge', '--remote', 'origin');
+    assert.equal(fetch.status, 0, fetch.stderr);
+    assert.equal(parse(fetch.stdout).qualified, 'github.com/octo/base');
+    const args = ['--forge', '--remote', 'origin', '--role', 'push'];
+    const push = run(...args);
+    assert.equal(push.status, 0, push.stderr);
+    assert.equal(
+      parse(push.stdout).qualified,
+      'ghe.example.test:8443/octo/fork'
+    );
+    assert.equal(parse(push.stdout).fork, true);
+    assert.doesNotMatch(push.stdout + push.stderr, /secret/);
+    assert.equal(run(...args, '--expect', push.stdout).status, 0);
+    git(
+      'remote',
+      'set-url',
+      '--add',
+      '--push',
+      'origin',
+      'https://ghe.example.test:8443/octo/fork.git'
+    );
+    assert.equal(run(...args).status, 0);
+    assert.equal(run(...args, '--single-url').status, 16);
+    assert.equal(run(...args, '--expect', push.stdout).status, 16);
+    assert.equal(
+      run('--forge', '--remote', 'origin', '--expect', fetch.stdout).status,
+      16
+    );
+  });
+
+  test('requires explicit selection for two remotes or for a remote-free operation', () => {
+    const { git, run } = fixture();
+    assert.equal(run('--forge').status, 16);
+    assert.equal(run('--forge', '--target', 'github.com/octo/base').status, 16);
+    assert.equal(
+      run('--forge', '--no-remote', '--target', 'github.com/octo/base').status,
+      0
+    );
+    git('remote', 'add', 'origin', 'https://github.com/octo/base.git');
+    git('remote', 'add', 'upstream', 'https://ghe.example.test:8443/octo/fork');
+    assert.match(run('--forge').stderr, /origin.*upstream/);
+    const selected = run(
+      '--forge',
+      '--target',
+      'ghe.example.test:8443/octo/fork'
+    );
+    assert.equal(selected.status, 0, selected.stderr);
+    assert.equal(parse(selected.stdout).remote, 'upstream');
+    assert.equal(
+      run(
+        '--forge',
+        '--remote',
+        'origin',
+        '--target',
+        'ghe.example.test:8443/octo/fork'
+      ).status,
+      16
+    );
+    assert.equal(
+      run('--forge', '--remote', 'origin', '--provider', 'gitlab').status,
+      16
+    );
+    git('remote', 'set-url', 'origin', '/srv/git/unverified');
+    assert.equal(run('--forge', '--remote', 'origin').status, 16);
+  });
+
+  test('legacy defaults and profiles are diagnosed without selecting a host or tracker', () => {
+    const { box, git, run } = fixture();
+    git('remote', 'add', 'origin', 'https://github.com/octo/base.git');
+    const file = join(box.repo, '.tituskirch-skills.yaml');
+    writeFileSync(
+      file,
+      'forge: github\nforgeHost: null\nissue:\n  tracker: linear\nprofiles:\n  ci:\n    forgeHost: another.example.test\n'
+    );
+    assert.deepEqual(parse(run().stdout), { issue: { tracker: 'linear' } });
+    const resolved = run('--forge', '--remote', 'origin');
+    assert.equal(resolved.status, 0, resolved.stderr);
+    assert.match(resolved.stderr, /forge matches; removable/);
+    assert.match(resolved.stderr, /forgeHost previously unset/);
+    assert.match(resolved.stderr, /profiles.ci.forgeHost conflicts/);
+    assert.equal(
+      run('--forge', '--remote', 'origin', '--expect', resolved.stdout).status,
+      0
+    );
+    writeFileSync(file, 'forgeHost: another.example.test\n');
+    const checked = run(
+      '--forge',
+      '--remote',
+      'origin',
+      '--expect',
+      resolved.stdout
+    );
+    assert.match(checked.stderr, /forgeHost conflicts/);
+    assert.equal(checked.status, 16);
+    assert.equal(checked.stdout, '');
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.local.json'),
+      '{"forge":"github"}'
+    );
+    assert.equal(run().status, 13);
+  });
+
+  test('rejects a repository proof from another checkout', () => {
+    const left = fixture();
+    const right = fixture();
+    const args = ['--forge', '--remote', 'origin'];
+    for (const { git } of [left, right])
+      git('remote', 'add', 'origin', 'https://github.com/octo/base.git');
+    const proof = left.run(...args);
+    assert.equal(proof.status, 0, proof.stderr);
+    assert.equal(right.run(...args, '--expect', proof.stdout).status, 16);
+  });
+});
 
 test('a standalone resolver applies the same profile to JSON or YAML', () => {
   const json = open(null);
@@ -1185,56 +1385,6 @@ describe('the gate recipe reads verifyRefs', () => {
     const cleared = gate(config, true, 'v22.14.0', '{"verifyRefs":[]}');
     assert.equal(cleared.status, 0, cleared.stderr);
     assert.equal(cleared.stdout, 'ran\nrepo-local\n');
-  });
-});
-
-describe('the host recipe in the forge block', () => {
-  const block = readFileSync(join(ROOT, 'scripts', 'forge-block.md'), 'utf8');
-  const recipe = [...block.matchAll(/```sh\n([\s\S]*?)```/g)]
-    .map((m) => m[1] ?? '')
-    .find((body) => body.includes('.forgeHost'));
-
-  const host = (origin: string | null, resolved = '{}') => {
-    assert.ok(recipe, 'the block shows no host recipe');
-    const { repo } = open(null);
-    if (origin !== null)
-      execFileSync('git', ['config', 'remote.origin.url', origin], {
-        cwd: repo
-      });
-    return execFileSync(
-      '/bin/sh',
-      ['-c', `resolved=$1\n${recipe}\nprintf %s "$host"`, 'sh', resolved],
-      { cwd: repo, encoding: 'utf8' }
-    );
-  };
-
-  test('keeps the port of a web origin, and never takes an SSH port or a path for one', () => {
-    for (const [origin, expected] of [
-      [
-        'https://git.example.test:8443/team/product.git',
-        'git.example.test:8443'
-      ],
-      [
-        'http://me:pw@git.example.test:8080/team/product',
-        'git.example.test:8080'
-      ],
-      ['https://git.example.test/team/product.git', 'git.example.test'],
-      ['https://me@git.example.test/team/product.git', 'git.example.test'],
-      ['ssh://git@git.example.test:2222/team/product.git', 'git.example.test'],
-      ['git@git.example.test:team/product.git', 'git.example.test'],
-      ['git@git.example.test:product.git', 'git.example.test'],
-      ['git.example.test:2222/product.git', 'git.example.test'],
-      ['/srv/git/product.git', ''],
-      [null, '']
-    ] as const)
-      assert.equal(host(origin), expected, String(origin));
-  });
-
-  test('takes the configured host before the origin', () => {
-    assert.equal(
-      host('https://git.example.test:8443/a/b', '{"forgeHost":"own.test:444"}'),
-      'own.test:444'
-    );
   });
 });
 

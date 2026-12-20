@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { after, describe, it } from './farm.ts';
-import { belowFirstLine, ROOT } from './helpers.ts';
+import { belowFirstLine, forgeIdentity, ROOT } from './helpers.ts';
 
 const skill = join(ROOT, 'skills/work/refine-issue');
 const dirs: string[] = [];
@@ -52,6 +52,7 @@ const run = (
       GIT_CONFIG_NOSYSTEM: '1',
       TITUSKIRCH_SKILLS_PROFILE: '',
       CI: '',
+      PATH: `${join(dirname(cwd), 'forge-bin')}:${process.env.PATH}`,
       ...env
     }
   });
@@ -98,6 +99,20 @@ function repo(config: Record<string, unknown>) {
   dirs.push(base);
   const origin = join(base, 'origin.git');
   const main = join(base, 'main');
+  const forgeBin = join(base, 'forge-bin');
+  mkdirSync(forgeBin);
+  writeFileSync(
+    join(forgeBin, 'gh'),
+    `#!/bin/sh\n${forgeIdentity('github', [
+      'github.com/octo/project',
+      'github.com/octo/other',
+      'github.com/octopus/project',
+      'github.example/octo/project',
+      'github.example/octo/app',
+      'elsewhere.example/octo/app'
+    ])}\nexit 1\n`,
+    { mode: 0o755 }
+  );
   git(base, 'init', '-q', '--bare', '-b', 'main', origin);
   git(base, 'clone', '-q', origin, main);
   for (const [key, value] of [
@@ -318,7 +333,7 @@ it('binds a GitHub replacement grant to the forge of origin', () => {
   );
   const result = replacement();
   assert.equal(result.stdout, 'false\n');
-  assert.match(result.stderr, /configured forge host differs from origin/);
+  assert.match(result.stderr, /forgeHost conflicts with verified destination/);
 });
 
 it('keeps exact pending append bytes under the common directory across passes', () => {
@@ -1991,9 +2006,15 @@ describe('the candidate list is the whole list or none', () => {
       )
     );
     const tool = tracker === 'github' ? 'gh' : 'glab';
+    const target =
+      tracker === 'github'
+        ? 'github.com/octo/project'
+        : 'gitlab.example.test/octo/project';
+    git(dir, 'remote', 'add', 'origin', `https://${target}.git`);
     writeFileSync(
       join(dir, tool),
       `#!/bin/sh
+${forgeIdentity(tracker, [target])}
 echo "$*" >> "${dir}/calls"
 case $0:$* in
 *glab:*--paginate*) cat "${dir}"/page-*.json; exit ${status} ;;
@@ -2039,7 +2060,10 @@ exit ${status}
       [issue(3, [], true), issue(4)]
     ]);
     assert.deepEqual(numbers(out), [1, 4]);
-    assert.match(out.calls, /issues\?state=open&per_page=100 --paginate/);
+    assert.match(
+      out.calls,
+      /issues\?state=open&per_page=100 --hostname github\.com --paginate/
+    );
     assert.deepEqual(JSON.parse(out.stdout)[0], {
       number: 1,
       title: '#1',

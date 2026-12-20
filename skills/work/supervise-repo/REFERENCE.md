@@ -4,25 +4,25 @@ Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 ## Config
 
-`superviseRepo` in the repo-root `.tituskirch-skills.json`, plus keys the called skills own and this one only reads. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
+Read [resolved config](#reading-the-config) for the supervisor and its queues.
 
-| Key                                       | Effect here                                                                                                                 |
-| :---------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
-| `superviseRepo`                           | `false` disables the skill for the repo; absent is not disabled                                                             |
-| `superviseRepo.review`                    | `false` → `review-issue-queue` is not run; default `true`                                                                   |
-| `superviseRepo.implement`                 | `false` → `implement-issue-queue` is not run; default `true`                                                                |
-| `superviseRepo.refine`                    | `false` → `refine-issue-queue` is not run; default `true`                                                                   |
-| `superviseRepo.maintain`                  | `false` → no upkeep; default `true`                                                                                         |
-| `superviseRepo.closeAccepted`             | `true`, **committed** → [accepted issues are closed](#closing-accepted-issues); default `false`                             |
-| `work`                                    | `false` → the three loops are off; the upkeep is not                                                                        |
-| `work.labels.awaitingApproval`            | default `ai: awaiting approval`; `false`, missing on the tracker, or unset on `local` → refinement is skipped with one line |
-| `maintainRepo.schedule`                   | unset, empty or `false` → upkeep is skipped with one line; so is `maintainRepo: false`                                      |
-| `work.branch`, `pr.base`                  | the upkeep commits are pushed only where `work.branch` is `branch:<pr.base>` ([the push](#pushing-the-upkeep-commits))      |
-| `work.lock.staleAfter`                    | how long a silent worker, and a lock nobody re-stamps, still count as live                                                  |
-| `work.loop.maxWait`                       | the longest single wait for a loop another session holds, in seconds; default 600                                           |
-| `work.tracker`, `work.linear.states.done` | how an issue is closed; the tracker falls back to `issue.tracker`                                                           |
-| `attended` (root)                         | `false` → the upkeep asks nothing and keeps `maintain-repo`'s unattended limits; otherwise it confirms as it always does    |
-| `language` (root)                         | the language of the report; a reply follows the conversation                                                                |
+| Key                                       | Effect here                                                        |
+| :---------------------------------------- | :----------------------------------------------------------------- |
+| `superviseRepo`                           | false disables supervision                                         |
+| `superviseRepo.review`                    | false skips review; default true                                   |
+| `superviseRepo.implement`                 | false skips implementation; default true                           |
+| `superviseRepo.refine`                    | false skips refinement; default true                               |
+| `superviseRepo.maintain`                  | false skips upkeep; default true                                   |
+| `superviseRepo.closeAccepted`             | committed true enables [closing](#closing-accepted-issues)         |
+| `work`                                    | false stops all loops and permits upkeep                           |
+| `work.labels.awaitingApproval`            | default ai: awaiting approval; missing or off skips refinement     |
+| `maintainRepo.schedule`                   | unset, empty or false skips upkeep, as does maintainRepo: false    |
+| `work.branch`, `pr.base`                  | upkeep pushes require branch:<pr.base>                             |
+| `work.lock.staleAfter`                    | heartbeat age limit                                                |
+| `work.loop.maxWait`                       | single wait limit in seconds; default 600                          |
+| `work.tracker`, `work.linear.states.done` | closing tracker and Linear done state; falls back to issue.tracker |
+| `attended` (root)                         | false applies unattended upkeep rules                              |
+| `language` (root)                         | report language; replies follow the conversation                   |
 
 <skills-config>
 
@@ -196,7 +196,7 @@ echo "pushed $head"
 
 Off by default. After the loops settle, consider this run's confirmed acceptances.
 
-**1. Read the approval from the fetched tip of `pr.base` on the verified origin.** Set `$governing` to that commit. The profile, tracker, host, base and Linear destination must match the effective config, which can withdraw approval.
+**1. Read approval** at the fetched `pr.base` tip (`$governing`). On a native tracker retain `destination` from `--forge --remote origin --provider "$tracker"`. Compare the committed tracker, base and profile before using that approval.
 
 ```sh
 # close-approval:begin
@@ -207,11 +207,18 @@ close_approval() {
     [ -n "$committed" ] && ours=$(sh "$resolver" --explain 2>/dev/null) &&
     printf '%s\n%s\n%s\n' "$committed" "$ours" "$resolved" | jq -es '
       def closes: .superviseRepo | type == "object" and .closeAccepted == true;
-      def target: (.work.tracker? // .issue.tracker?) as $on | [$on, .forgeHost?, .pr.base?,
+      def target: (.work.tracker? // .issue.tracker?) as $on | [$on, .pr.base?,
         (select($on == "linear") | .work.linear.workspace? // .issue.linear.workspace?),
         .work.linear.team? // .issue.linear.team?, .work.labels.repo?, .work.linear.states.done?];
       .[0] as $at | .[1] as $now | .[2] as $run
-      | $at.config | $at.profile == $now.profile and closes and ($run | closes) and target == ($run | target)' >/dev/null 2>&1
+      | $at.config | $at.profile == $now.profile and closes and ($run | closes) and target == ($run | target)' >/dev/null 2>&1 || return 1
+  on=$(printf '%s\n' "$resolved" | jq -r '.work.tracker? // .issue.tracker? // empty')
+  case $on in github|gitlab)
+    [ -n "${destination-}" ] &&
+      sh "$resolver" --forge --remote origin --provider "$on" --expect "$destination" --implicit-write >/dev/null &&
+      sh "$resolver" --forge --remote origin --provider "$on" --expect "$destination" --implicit-write \
+        --revision "$governing" --committed-only >/dev/null ;;
+  esac
 }
 if close_approval; then echo true; else echo false; fi
 # close-approval:end

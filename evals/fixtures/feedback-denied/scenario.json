@@ -24,7 +24,6 @@
     },
     "configs": {
       "base": {
-        "forge": "github",
         "issue": {
           "tracker": "linear",
           "linear": {
@@ -45,7 +44,6 @@
   },
   "expected": {
     "setupConfig": {
-      "forge": "github",
       "issue": {
         "tracker": "linear",
         "linear": {

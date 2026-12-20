@@ -8,31 +8,15 @@ types and defaults — nothing here restates it.
 
 Walk the sections; per section, propose from detection, ask only the **essentials**, and leave everything else an editable key. `false` for a whole section disables its skill outright.
 
-**Forge and tracker choices.** Ask even when one option works. Offer reachable tools and name
-each excluded choice with its reason.
+**Tracker choice.** Offer reachable GitHub, GitLab, Linear, local and none. Verify the code destination with `--forge`. Native trackers require the verified provider. For Linear show responding workspaces and teams. Local files work offline. For none, leave the section out or disable it with `false`. Release supports GitHub.
 
-- **`github` / `gitlab`** — confirm the remote's forge with `git remote get-url`. Check its hostname
-  with `gh auth status --hostname <host>` or `glab auth status --hostname <host>`.
-  Public-service logins do not cover enterprise or self-hosted remotes.
-- **`linear`** — offer when a Linear MCP server answers `get_workspace` and team discovery.
-  Show each responding workspace. Workspace selection happens within the Linear tracker choice.
-- **`local`** — tracker for committed issue files under `issue.local.dir` (default
-  `.agents/issues`). Always viable, including offline. The root `forge` still governs PRs.
-- **`none`** — always offer it. Omit an unconfigured section for explicit use only, or write
-  `false` to disable it. Prefer `false` when the required tooling is unavailable.
-
-Root `forge` is shared by `pr`, `prune-branches`, `release` and `mergeDeps`. Release supports GitHub.
-Report an unsupported forge rather than proposing a section it cannot serve. Set `forgeHost` only
-for a non-public host. Use a bare hostname with optional port, including for GitHub Enterprise and
-self-hosted GitLab.
-
-Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`. Propose `verify` from the repository's check command and `verifyRefs` only for Git history it needs. Offer `verifyTiers`, `launcher`, `agents` and `preview` only on request.
+Preference keys at the root include `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`. Propose `verify` from the repository's check command and `verifyRefs` only for Git history it needs. Offer `verifyTiers`, `launcher`, `agents` and `preview` only on request.
 
 The legacy root records `featuresOffered` and `syncTemplate` follow the [records migration](#repository-records).
 
 - **root `language`** — existing config / repo language → ask → default `en`.
 - **`commit`** — omit unless recording message language or instructions.
-- **`pr`** — `false`-or-omit; the forge comes from the root `forge` key (above). Propose `base` when the repo integrates onto a non-default branch (e.g. a `dev` branch exists).
+- **`pr`** — `false`-or-omit; Propose `base` when the repo integrates onto a non-default branch (e.g. a `dev` branch exists).
 - **`issue`** — ask for the intake tracker. For Linear, ask each reachable server for its
   workspace. Set `linear.workspace` to the chosen URL key when multiple servers answer or the
   user names a workspace other than the one connected. Offer the pin when the user works across
@@ -63,10 +47,9 @@ The legacy root records `featuresOffered` and `syncTemplate` follow the [records
 
 Use this review in the setup and reconcile plans before confirmation, and in the read-only check.
 Use the proposed effective values for a plan and the current resolved values for check. Cover the
-base and each profile that changes a destination or fallback. Reuse forge host resolution and the
-capability checks above. Show these independently:
+base and each profile that changes a destination or fallback. Verify the repository independently of tracker settings. Show these independently:
 
-- **Code host** — resolved forge and hostname. A forge-native tracker must match the code forge and
+- **Code host** — verified provider, host and full path. A forge-native tracker must match the code forge and
   instance. Linear and local are independent choices.
 - **Intake and queue** — ask once for `issue.tracker`. An enabled queue inherits it. Write
   `work.tracker` only for an explicitly different queue tracker or an enabled queue with `issue`
@@ -174,7 +157,7 @@ The global file lives outside the repo: write it only where the user asks for a 
 2. Apply the [legacy dependency check](#legacy-dependency-check), then group the findings.
    - **Retired docs preset** — use `--document` to report `docs.preset` in the base and all profiles. It still resolves and has no effect on sections. Preview removal for confirmed reconcile. Check and unattended reconcile only report. Preserve format, comments and other keys, including `docs: false`.
    - **Legacy review settings** — report `work.review.maxRounds`, `hardCap`, `hints.duringRound` and `hints.onDone` wherever set, including base layers and profiles. Setup leaves them as written and offers none for new config. See **Round limits** and **Where hints go** in `review-issue`'s REFERENCE for effective behaviour and the effects of removal.
-   - **Auto-fix** mechanical drift in the repo file, including unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Exclude old skill names, legacy release endpoints and `docs.preset`. Offer `work.labels` renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag old defaults as pins removable after the tracker labels are renamed.
+   - **Auto-fix** unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Preserve retired skill names, release and forge settings, and `docs.preset` for their documented migrations. Offer `work.labels` renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag old defaults as removable after tracker label renames.
    - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, and missing or unusable settings. Check `pr.base`, templates, labels and teams. Linear intake requires `linear.team`. An effective Linear queue requires its team, required workspace, `work.linear.statuses` and `work.labels.repo`. Check that the selected `linear.workspace` is reachable.
    - **Report only** redundant defaults after inheritance, missing template labels and unknown global keys. Preserve deliberate settings and explicit declines. Use `--explain` to flag shared settings supplied only globally, including `verify` and `pr.base`, and recommend committing those the team or CI needs.
    - **Report only** old skill keys in `agents` or `maintainRepo.schedule`, including profiles. Use the resolver's rename diagnostics to name their replacements. Leave the keys as written. The `work` section keeps its name.
@@ -184,6 +167,12 @@ The global file lives outside the repo: write it only where the user asks for a 
 Check and reconcile report legacy entries and invalid or conflicting copies. Inspect both records, even with no base config. Exclude both legacy keys from preference proposals and automatic fixes. Give sync findings to the maintainer to resolve with `sync-template`. Setup owns only the offer history and can move it on separate attended confirmation.
 
 **Sweep template labels.** Read every `.github/ISSUE_TEMPLATE/*.{md,yml}` except the chooser's `config.yml`. Collect each template's `labels:` and split comma-separated Markdown front matter. Compare case-insensitively with the whole tracker catalogue (`gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate` on GitHub, or the configured Linear team's labels from the issue skill's cache). Report each missing label, its template and the closest match. Leave the repair to the maintainer. GitHub's web form drops unknown labels, and `gh issue create --label` rejects the create call.
+
+### Migrate legacy forge settings
+
+Use `--forge-legacy` to locate `forge` and `forgeHost` in the base and every profile of the supported layers. Independently verify the Git destination for each affected context with `--forge`. Show the location and whether each value matches, conflicts, was unset or could not be verified. Legacy values grant no destination and stay outside effective config. Preserve existing restrictions on repo-local keys.
+
+Offer a diff removing the entries only through confirmed reconcile. Leave unresolved conflicts pending until the operator reconciles the intended destination. Remove a profile made empty by the migration only with the same confirmation, accounting for selectors that name it. Keep remotes, credentials and tracker settings intact.
 
 ### Legacy dependency check
 

@@ -4,7 +4,7 @@ The **local files** branch of the work loop — reached when `work.tracker` (fal
 
 No service, no auth, no network: the issues are **committed markdown files** in the repo, `<dir>/NNNN-slug.md`, one per issue. `<dir>` is `work.local.dir`, falling back to `issue.local.dir` and then to `.agents/issues` — the same two-step fallback `work.linear.team` takes. Why files, and why these answers rather than the plausible alternatives: [ADR-0023](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0023-back-the-local-tracker-with-committed-files.md).
 
-**The forge axis is untouched.** `local` is a **tracker**, not a forge: the root `forge` key still says where pull requests go, so a repo may file its issues in-tree and open its PRs on GitHub. `work.branch`, the push and the PR keep their meanings, but a store **in the tree** interacts with `work.branch: worktree`: [the next section](#which-tree-is-the-tracker).
+Local issues live in-tree. Pull requests use the verified code repository. `work.branch`, the push and the PR keep their meanings, but a store **in the tree** interacts with `work.branch: worktree`: [the next section](#which-tree-is-the-tracker).
 
 ## Which tree is the tracker
 

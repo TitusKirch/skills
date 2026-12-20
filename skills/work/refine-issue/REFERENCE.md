@@ -1,6 +1,6 @@
 # refine-issue — Reference
 
-[`refine-issue`](SKILL.md) reuses the `issue` config and catalog cache. Run [`templates/work-loop.sh`](templates/work-loop.sh) from the repo with [`$skill` set](#reading-the-config). A failed read exits non-zero and gives no verdict.
+Run [`templates/work-loop.sh`](templates/work-loop.sh) from the repo. A failed read gives no verdict.
 
 ## Reading this file
 
@@ -23,6 +23,8 @@ The report prepares approval for the human. Surface decisions the human owns and
 
 ## Config
 
+Verify native trackers with `--forge --remote origin --provider "$tracker"`. Pin API calls and preview the resource. Recheck with `--expect` before writing.
+
 `work.*` and `issue.*` in the repo-root `.tituskirch-skills.json`, plus root keys. Each setting is **config → default**, read as [Reading the config](#reading-the-config) says.
 
 | Key                            | Effect                                                                                                                                                                                                     |
@@ -40,7 +42,6 @@ The report prepares approval for the human. Surface decisions the human owns and
 | `work.local.dir`               | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                                        |
 | `work.refine.append`           | grants native append, default `false` ([the grant](#the-write-and-its-approval))                                                                                                                           |
 | `work.refine.replaceBody`      | grants whole-body replacement, default `false`                                                                                                                                                             |
-| `forgeHost` (**root**)         | the host a forge tracker's CLI talks to; absent means derive it, never the forge's public host by assumption (`trackers/gitlab.md`)                                                                        |
 | `issue.language`               | the language of what is written into the issue; falls back to the root `language`                                                                                                                          |
 | `grillWith` (**root**)         | the interview skill of step 6 — [three states](#reading-grillwith--three-states-not-two)                                                                                                                   |
 | `trustedBots` (**root**)       | the apps and bots whose comments count as instruction ([Author authority](#author-authority))                                                                                                              |
@@ -170,7 +171,7 @@ Where the work **depends** on a part whose origin or confirmation cannot be show
 
 ## Catalog cache
 
-The `issue` skill's cache as it is: `$(git rev-parse --git-common-dir)/tituskirch-skills/issue` (labels, teams, projects, states; `mkdir -p` where it is missing), the same TTL of about 3 days and `--refresh`. On Linear the cached `workspace` must be the id of the workspace this run's server is connected to; a mismatch refetches.
+Use `mkdir -p "$catalog"` for the shared issue cache. Reuse fresh catalogs bound to the project or Linear team and workspace. Honor `--refresh`.
 
 ## Finding the candidates
 

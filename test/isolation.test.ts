@@ -351,7 +351,7 @@ describe('the forge driver and its host are one rule, not one per skill', () => 
     assert.deepEqual(withForgeBlock.sort(), [...FORGE_CARRIERS].sort());
   });
 
-  test('every forge-carrier also carries the config block, so it ships the resolver it reads forge/forgeHost from', () => {
+  test('every forge-carrier also carries the config block, so it ships the resolver it verifies the destination with', () => {
     for (const path of withForgeBlock) {
       assert.ok(
         withConfigBlock.includes(path),

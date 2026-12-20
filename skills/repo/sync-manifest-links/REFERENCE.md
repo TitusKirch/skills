@@ -2,7 +2,7 @@
 
 Resolve via [`templates/resolve-config.sh`](templates/resolve-config.sh). Use `docs.url` for homepage and documentation, with the repo page as fallback for homepage alone. `links.chat` supplies chat where set. Keep documentation-only and chat fields as found without their setting.
 
-Read `git remote get-url origin` locally. Build the repo's web URL from `forgeHost` or the remote's host, and the remote's project path. Preserve the HTTP(S) scheme and web port when known. For SSH and SCP remotes use HTTPS and drop the SSH port. Preserve nested namespaces, remove credentials and the trailing `.git`. Keep fields that need unresolved inputs and report the gap.
+Resolve `--forge --remote origin` and take its URL with `jq -er .webUrl`. If unavailable, keep the fields that need forge evidence and continue with supplied metadata.
 
 Use `work.tracker`, then `issue.tracker`. Use `/issues` on GitHub and `/-/issues` on GitLab when the resolved repo is the tracker project. Retain issue links for Linear, local or an unresolved tracker project. To derive changelog links, inspect `origin/HEAD` locally for root `CHANGELOG.md`. Use `/blob/<branch>/CHANGELOG.md` on GitHub or `/-/blob/<branch>/CHANGELOG.md` on GitLab. An absent file uses `/releases` or `/-/releases`. Report an unknown default ref and retain the field. Build links even before their targets are live and never probe them.
 

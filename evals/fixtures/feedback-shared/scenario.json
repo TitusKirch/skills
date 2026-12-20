@@ -15,7 +15,6 @@
     },
     "configs": {
       "base": {
-        "forge": "github",
         "issue": {
           "tracker": "github"
         },
@@ -24,7 +23,6 @@
         }
       },
       "pinned": {
-        "forge": "github",
         "issue": {
           "tracker": "github"
         },
@@ -38,7 +36,6 @@
   },
   "expected": {
     "setupConfig": {
-      "forge": "github",
       "issue": {
         "tracker": "github"
       },

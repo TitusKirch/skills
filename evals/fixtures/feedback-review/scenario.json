@@ -2,7 +2,6 @@
   "inputs": {
     "configs": {
       "base": {
-        "forge": "github",
         "issue": {
           "tracker": "linear",
           "linear": {
@@ -20,7 +19,6 @@
         }
       },
       "shared": {
-        "forge": "github",
         "issue": {
           "tracker": "linear",
           "linear": {

@@ -1,8 +1,8 @@
 ---
 name: pull-request
 metadata:
-  summary: Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.
-description: Creates a pull request — on GitLab, a merge request — from the current branch in the repo's own conventions, with a title covering the branch and a body from the repo's own template. Forge per-repo by config (root `forge`) — GitHub via gh, GitLab via glab — against a host resolved per repo, self-hosted included. Presents the full plan first and creates only after confirmation; plan-only when asked. Updates your own existing PR instead of duplicating, and never touches PRs opened by others or automation. Finds the immediate base of a dependent branch. On explicit request, creates or extends a native GitHub PR stack. Use when the user wants to open, create, or raise a pull request or merge request, mentions a PR/MR or a conventional PR, or says things like "open a PR", "create a pull request", "PR erstellen", "mach einen PR".
+  summary: Opens a pull request (GitLab, a merge request) from the current branch; with a verified repository destination.
+description: Creates a pull request — on GitLab, a merge request — from the current branch in the repo's own conventions, with a title covering the branch and a body from the repo's own template. Verifies the repository on GitHub or GitLab, including self-hosted instances. Presents the full plan first and creates only after confirmation; plan-only when asked. Updates your own existing PR instead of duplicating, and never touches PRs opened by others or automation. Finds the immediate base of a dependent branch. On explicit request, creates or extends a native GitHub PR stack. Use when the user wants to open, create, or raise a pull request or merge request, mentions a PR/MR or a conventional PR, or says things like "open a PR", "create a pull request", "PR erstellen", "mach einen PR".
 allowed-tools:
   - Read
   - Grep
@@ -66,7 +66,7 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 
 ### 1. Detect conventions (read the repo — never assume)
 
-- **Forge and host** — from the root `forge` key (`github` → `gh`, `gitlab` → `glab`; anything else → say it isn't supported and stop) plus the host resolved per repo: `forgeHost`, else the `origin` remote, else whatever the CLI is already authenticated against ([REFERENCE.md](REFERENCE.md#the-forge-and-its-host)). Confirm the repo is reachable — `gh repo view --json nameWithOwner,defaultBranchRef`, or `glab repo view` against the resolved host. If it fails (no remote on that forge, wrong host, CLI not authenticated), **stop** and name the host it tried.
+- **Destination** — [verify the repository and host](REFERENCE.md#the-forge-and-its-host) for the operation’s remote before reading the forge.
 - **Explicit native stack request** — follow [Native GitHub stacks](REFERENCE.md#native-github-stacks) after resolving the repository. Detecting a parent during ordinary PR creation grants no stack operation.
 - **Base ← head** — base = `pr.base` from `.tituskirch-skills.json` if set, else `defaultBranchRef.name`; head = current branch (`git branch --show-current`). Never hardcode `main`/`dev`; let the user override it in the plan.
 - **Refresh** — `git fetch origin`, **also where the user named the base**: step 2 compares the head with its published copy. A head published on another remote: that one too. Always the whole remote, so a branch not pushed yet is no error. It asks — it is deliberately not pre-approved; declined or failing, go on with the refs on hand and say so in the plan.
@@ -74,7 +74,7 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 - **Template** — the forge's own convention first: on GitHub `.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/PULL_REQUEST_TEMPLATE/*.md` or a root/`docs/` variant; on GitLab `.gitlab/merge_request_templates/*.md`. Fall back to the other forge's directory only when the current forge's yields nothing — a migrated repo often keeps both. Use the file verbatim as the body skeleton; if none, fall back to Summary / Changes / Related issues.
 - **Title convention** — read the enforced rules and selected template first. Then apply compatible guidance and exceptions, infer from commit conventions, or default to Conventional. Show the sources and conflicts in the plan. [Recipe](REFERENCE.md#title-convention).
 - **Existing PR / MR** — `gh pr list --head <branch> --state open`, or `glab mr list --source-branch <branch>`, and check its author (step 5).
-- **Config** — `.tituskirch-skills.json` at the repo root (optional, committed) can set `pr.base`, `pr.title.convention`, `pr.instructions` (free-text wording guidance for title/body), `pr.language` (a per-skill language override), the shared `language`, and the root `forge` / `forgeHost` pair. Resolve it via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). Keys: [REFERENCE.md](REFERENCE.md#config).
+- **Config** — `.tituskirch-skills.json` at the repo root (optional, committed) can set `pr.base`, `pr.title.convention`, `pr.instructions` (free-text wording guidance for title/body), `pr.language` (a per-skill language override) and the shared `language`. Resolve it via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). Keys: [REFERENCE.md](REFERENCE.md#config).
 
 Detection recipes and the shared cache: [REFERENCE.md](REFERENCE.md#detecting-conventions).
 
@@ -122,7 +122,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Guardrails
 
-- **Two forges, one host resolution.** The root `forge` key selects the driver — `github` (`gh`) or `gitlab` (`glab`) — and the host is resolved per repo, never once per session. Never fall back to raw `git` plumbing, and never quietly serve a `gitlab` repo the GitHub path because `github` is the default.
+- **Use the verified driver.** Keep repository roles and confirmation bound to this run’s destination.
 - **Speak the forge's vocabulary.** On GitLab it is a merge request, a source branch, a target branch and `!42`; on GitHub a pull request, a head, a base and `#42`. The trigger phrases stay bilingual — "open a PR" on a GitLab repo means the MR — but the title, body, plan and report follow the forge the run is pointed at.
 - **Keep the title/body attribution-free** — no `Generated with`/🤖 line, no session/permalink URL, no agent self-naming (Claude, Codex, Copilot, Cursor, or any future assistant). Strip it if the harness injects it.
 - **Only ever touch your own PR.** Never edit another user's or automation's, and never open a duplicate.

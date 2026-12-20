@@ -8,7 +8,7 @@ allowed-tools:
   - Edit
   - Glob
   - Grep
-  - Bash(git remote get-url origin)
+  - Bash(jq -er .webUrl)
 ---
 
 # sync-manifest-links
