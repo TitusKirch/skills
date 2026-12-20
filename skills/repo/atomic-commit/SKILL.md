@@ -32,7 +32,7 @@ allowed-tools:
 
 Turn the uncommitted work from a session into a clean series of **atomic Conventional Commits**. It commits them after your confirmation — or, when you ask it not to, just shows exactly what would go where.
 
-**Opted out?** If the repo config sets `commit` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user the atomic-commit skill is turned off in `.tituskirch-skills.json`. An _absent_ `commit` block is **not** disabled (it falls back to detection/defaults). Check `.commit == false` on the resolved config before any action — and before indexing `.commit.*`.
+Follow [Reading the config](REFERENCE.md#reading-the-config) before work. If `commit: false`, report the opt-out and stop. An absent block uses detection and defaults.
 
 ## Workflow
 
@@ -40,7 +40,7 @@ Turn the uncommitted work from a session into a clean series of **atomic Convent
 
 Conventions are **repo-wide, not branch-specific**, and change rarely — so cache them per-repo instead of re-detecting every run. The cache is **shared across TitusKirch skills** (e.g. `pull-request` reads the same convention for its PR title) at `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions`. Before sampling, check for a fresh cache there: **what the commitlint config says is reused on a config-hash match regardless of age; what was read off the history — scopes, types, scope words, language — is reused for three days, whatever the hash says**. Re-detect with the recipes below — and rewrite the cache — when it is missing, the config hash differs, the history sample is older than that, or the user asks to refresh ("neu prüfen", "refresh", "--refresh"). Cache mechanics, the shared namespace, and the one-time migration from the old `atomic-commit-cache`: [REFERENCE.md](REFERENCE.md#convention-cache).
 
-Load the [resolved config](REFERENCE.md#reading-the-config). Each setting follows **config → detected/native → built-in default**. Read `commit.language` or the root `language`, `commit.scopes`, `commit.scopeVocab` and `commit.instructions`. Effective commitlint rules take precedence over config preferences.
+Each setting follows **config → detected/native → built-in default**. Effective commitlint rules take precedence over config preferences.
 
 - **Scopes on/off** — `commit.scopes` wins when set (`true`/`false`); on `auto` (the default) sample `git log --pretty='%s' -n 80` and count subjects matching `type(scope):` vs `type:` (majority wins; ties or thin history fall back to a commitlint `scope-enum`, else off). A commitlint `scope-enum`/`scope-empty` rule overrides either way.
 - **Types & scopes in use** — collect the types and scope words already present and prefer them; union the scope words with `commit.scopeVocab` when set, dropping any the commitlint `scope-enum` forbids.

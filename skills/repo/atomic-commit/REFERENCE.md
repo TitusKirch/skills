@@ -154,8 +154,12 @@ Keys this skill reads:
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
+if printf '%s' "$resolved" | jq -e '.commit == false' >/dev/null; then
+  printf '%s\n' 'atomic-commit is disabled by commit: false.'
+  exit 0
+fi
 lang=$(printf '%s' "$resolved" | jq -er '.commit.language // .language // empty' 2>/dev/null) || lang=
-scopes=$(printf '%s' "$resolved" | jq -er '.commit.scopes // empty' 2>/dev/null) || scopes=          # true|false|auto
+scopes=$(printf '%s' "$resolved" | jq -r '.commit.scopes | select(. != null)' 2>/dev/null) || scopes= # true|false|auto
 scope_vocab_cfg=$(printf '%s' "$resolved" | jq -er '(.commit.scopeVocab // []) | join(" ")' 2>/dev/null) || scope_vocab_cfg=
 instructions=$(printf '%s' "$resolved" | jq -er '.commit.instructions // empty' 2>/dev/null) || instructions=
 ```
