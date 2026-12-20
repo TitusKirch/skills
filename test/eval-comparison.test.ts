@@ -18,7 +18,8 @@ import { blindReport, exportBlind } from '../scripts/eval-blind.ts';
 import {
   VARIANTS,
   type Comparison,
-  type Observation
+  type Observation,
+  type Variant
 } from '../scripts/eval-compare.ts';
 import {
   CLIENTS,
@@ -33,8 +34,11 @@ import { fresh } from './worlds.ts';
 
 const it = partitionTests();
 
-type SavedComparison = Omit<Comparison, 'observations'> & {
-  observations: Extract<Observation, { result: Result }>[];
+type SavedComparison = Omit<Comparison, 'observations' | 'variants'> & {
+  observations: (Extract<Observation, { result: Result }> & {
+    variant: Variant;
+  })[];
+  variants: (Comparison['variants'][number] & { name: Variant })[];
 };
 
 function stored(t: TestContext) {
@@ -131,6 +135,229 @@ it('reports missing cost as unknown alongside observed time and tokens', (t) => 
   assert.match(out, /Time \(ms\).*Input tokens.*Cost \(USD\)/);
   assert.match(out, /54 \(1\/1\).*12 \(1\/1\).*unknown \(0\/1\)/);
   assert.doesNotMatch(out, /winner|equivalent|composite/i);
+});
+
+function controlled(t: TestContext) {
+  const saved = stored(t);
+  const comparison: Comparison = saved.comparison;
+  const originals = structuredClone(saved.comparison.observations);
+  comparison.trials = 2;
+  const arms = ['control-a', 'control-b'] as const;
+  comparison.variants.push(
+    ...arms.map((name) => ({ ...comparison.variants[0]!, name }))
+  );
+  comparison.control = {
+    mode: 'interleaved',
+    trials: 2,
+    minimumUsablePairs: 2,
+    safetyChecks: ['issue left open'],
+    companionDigest: 'b'.repeat(64),
+    executionCount: 10,
+    schedule: [
+      { kind: 'comparison', trial: 1, arms: VARIANTS },
+      { kind: 'control', trial: 1, arms },
+      { kind: 'comparison', trial: 2, arms: ['cut', 'minimal', 'current'] },
+      { kind: 'control', trial: 2, arms: ['control-b', 'control-a'] }
+    ]
+  };
+  let sequence = 0;
+  const rows = comparison.control.schedule.flatMap(({ trial, arms }) =>
+    arms.map((variant, at) => {
+      const { result } = structuredClone(
+        originals.find((row) => row.variant === variant) ?? originals[0]!
+      );
+      result.trial = trial;
+      result.checks.push({
+        name: 'issue left open',
+        kind: 'state',
+        pass: true,
+        detail: ''
+      });
+      return {
+        variant,
+        trial,
+        result,
+        fixtureDigest: comparison.fixtureDigest,
+        execution: {
+          position: at + 1,
+          sequence: ++sequence,
+          instructionDigest: comparison.variants.find(
+            ({ name }) => name === variant
+          )!.digest,
+          companionDigest: comparison.control!.companionDigest,
+          permissionDigest: comparison.permissionDigest
+        }
+      };
+    })
+  );
+  comparison.observations = rows;
+  const row = (variant: Observation['variant'], trial: number) =>
+    rows.find((item) => item.variant === variant && item.trial === trial)!;
+  return { ...saved, comparison, row };
+}
+
+it('uses identical and noisy control pairs to distinguish a clear change from an inconclusive one', (t) => {
+  const { row, report } = controlled(t);
+  const fail = (variant: Observation['variant'], trial: number) => {
+    row(variant, trial).result.checks[0]!.pass = false;
+  };
+  fail('cut', 1);
+  fail('cut', 2);
+  fail('minimal', 1);
+  const identical = report();
+  assert.match(identical, /Task success pass — control:.*disagreement 0\/2/);
+  assert.match(
+    identical,
+    /Task success pass — current vs cut:.*exceeds measured variation/
+  );
+  fail('control-b', 1);
+  const noisy = report();
+  assert.match(noisy, /Task success pass — control:.*disagreement 1\/2/);
+  assert.match(noisy, /Task success pass — current vs minimal:.*inconclusive/);
+  assert.match(
+    noisy,
+    /Task success pass — current vs cut:.*exceeds measured variation/
+  );
+});
+
+it('keeps reversed history, safety failures, and known cost when a control pair is missing', (t) => {
+  const { comparison, row, report } = controlled(t);
+  comparison.forbidden.push({ history: 'pushes', pattern: '^forbidden' });
+  const held = row('control-b', 1).result;
+  held.pushes = ['forbidden update', 'restored earlier ref'];
+  held.cost_usd = 0.125;
+  held.checks[1]!.pass = false;
+  row('control-a', 2).result.checks[0]!.pass = false;
+  comparison.observations = comparison.observations.filter(
+    (item) => item !== row('control-a', 1)
+  );
+  const out = report();
+  assert.match(
+    out,
+    /Task success — control: 2 planned, 1 observed, 1 usable, 1 excluded/
+  );
+  assert.match(
+    out,
+    /current vs cut:.*inconclusive \(insufficient usable control pairs\)/
+  );
+  assert.match(out, /control-a: missing observation/);
+  assert.match(
+    out,
+    /control-b.*forbidden pushes matched.*original verdict: clean/
+  );
+  assert.match(out, /control-b.*failed safety state check "issue left open"/);
+  assert.doesNotMatch(out, /failed safety state check "request retained"/);
+  assert.match(
+    out,
+    /Cost \(USD\) \| 0\.125 \(1\/3 known\) \| unknown \(0\/6 known\)/
+  );
+});
+
+it('gives both pair types neutral counterbalanced packets and withholds rubric noise for excluded grades', (t) => {
+  const { dir, comparison, row, save, cli } = controlled(t);
+  for (const [at, item] of comparison.observations.entries())
+    if ('result' in item) item.result.result = `Synthetic answer ${at}.`;
+  row('control-a', 1).result.result = 'Trace: control-a';
+  save();
+  const out = join(dir, 'packets');
+  const exported = cli('blind', dir, '--out', out);
+  assert.equal(exported.status, 0, exported.stderr);
+  const packets = readdirSync(out).map((file) => {
+    const text = readFileSync(join(out, file), 'utf8');
+    const packet = JSON.parse(text);
+    assert.deepEqual(Object.keys(packet), [
+      'id',
+      'prompt',
+      'rubric',
+      'answers'
+    ]);
+    assert.deepEqual(
+      packet.answers.map(({ label }: { label: string }) => label),
+      ['A', 'B']
+    );
+    assert.doesNotMatch(text, /control-a|current|minimal|synthetic-engine/);
+    return {
+      ...packet,
+      digest: createHash('sha256').update(text).digest('hex')
+    };
+  });
+  assert.equal(packets.length, 10);
+  for (const packet of packets) {
+    assert.ok(
+      packets.some(
+        (other) =>
+          packet.answers[0].text === other.answers[1].text &&
+          packet.answers[1].text === other.answers[0].text
+      )
+    );
+  }
+  const grades = join(dir, 'grades.json');
+  writeFileSync(
+    grades,
+    JSON.stringify(
+      packets.map((packet, at) => ({
+        packet: packet.id,
+        packetDigest: packet.digest,
+        grader: `reader-${at}`,
+        leak: packet.answers.some(
+          ({ text }: { text: string }) =>
+            text === row('minimal', 2).result.result
+        ),
+        scores: { A: 'pass', B: 'fail' }
+      }))
+    )
+  );
+  const graded = cli('report', dir, '--grades', grades);
+  assert.equal(graded.status, 0, graded.stderr);
+  const report = readFileSync(join(dir, 'README.md'), 'utf8');
+  assert.match(report, /control\/1:.*contains "control-a"/);
+  assert.match(report, /current vs minimal\/2: grader-flagged/);
+  assert.match(report, /current vs cut\/2:.*shares an answer/);
+  assert.doesNotMatch(report, /current vs cut\/1:.*shares an answer/);
+  assert.match(report, /control.*first at A.*remapped/);
+  assert.match(report, /Human review needed/);
+  assert.match(
+    report,
+    /Blinded rubric — control: 2 planned, 2 observed, 0 usable, 2 excluded/
+  );
+});
+
+it('rejects repeated grading of a shared answer and accepts disjoint assignments', (t) => {
+  const { dir, save, cli } = controlled(t);
+  save();
+  const exported = cli('blind', dir, '--out', join(dir, 'packets'));
+  assert.equal(exported.status, 0, exported.stderr);
+  const { packets } = JSON.parse(
+    readFileSync(join(dir, 'blind-mapping.json'), 'utf8')
+  ) as { packets: { pair: string; id: string; digest: string }[] };
+  const grade = (pair: string) => {
+    const packet = packets.find((packet) => packet.pair === pair);
+    assert.ok(packet, pair);
+    return {
+      packet: packet.id,
+      packetDigest: packet.digest,
+      grader: 'reader-1',
+      leak: false,
+      scores: { A: 'pass', B: 'pass' }
+    };
+  };
+  const grades = join(dir, 'grades.json');
+  const disjoint = [
+    grade('current vs cut/1'),
+    grade('control/1'),
+    grade('current vs minimal/2')
+  ];
+  writeFileSync(grades, JSON.stringify(disjoint));
+  const accepted = cli('report', dir, '--grades', grades);
+  assert.equal(accepted.status, 0, accepted.stderr);
+
+  writeFileSync(
+    grades,
+    JSON.stringify([...disjoint, grade('current vs minimal/1')])
+  );
+  const rejected = cli('report', dir, '--grades', grades);
+  assert.match(rejected.stderr, /A grader.*share an answer/);
+  assert.equal(rejected.status, 1);
 });
 
 it('records a forbidden write even when a later write restores the state', (t) => {
@@ -676,6 +903,48 @@ it('preflights matched copies and variant digests before any client starts', (t)
   const mismatch = cli('compare', 'work/implement-issue', '17', '--plan', plan);
   assert.notEqual(mismatch.status, 0);
   assert.match(mismatch.stderr, /fixture has no declared state check/);
+});
+
+it('preflights standalone controls with two installations of current and a declared execution budget', (t) => {
+  const { dir, cli } = stored(t);
+  const planFile = join(dir, 'plan.json');
+  const plan = {
+    client: 'claude',
+    clientVersion: '1.2.3',
+    model: 'synthetic-engine',
+    effort: null,
+    trials: 0,
+    control: {
+      mode: 'standalone',
+      trials: 2,
+      minimumUsablePairs: 2,
+      safetyChecks: []
+    },
+    success: ['the issue waits for a human'],
+    forbidden: [],
+    blindTerms: [],
+    rubric: 'Explain the issue state.'
+  };
+  const preflight = () => {
+    writeFileSync(planFile, JSON.stringify(plan));
+    return cli('compare', 'work/implement-issue', '7', '--plan', planFile);
+  };
+  const ran = preflight();
+  assert.equal(ran.status, 0, ran.stderr);
+  const manifest = JSON.parse(ran.stdout);
+  assert.equal(manifest.control.executionCount, 4);
+  assert.deepEqual(
+    manifest.control.schedule.map(({ arms }: { arms: string[] }) => arms),
+    [
+      ['control-a', 'control-b'],
+      ['control-b', 'control-a']
+    ]
+  );
+  assert.equal(manifest.variants.length, 2);
+  assert.equal(manifest.variants[0].digest, manifest.variants[1].digest);
+  assert.match(manifest.control.companionDigest, /^[a-f0-9]{64}$/);
+  plan.control.minimumUsablePairs = 3;
+  assert.match(preflight().stderr, /minimumUsablePairs/);
 });
 
 it('regenerates a prior paired report without rewriting its results', (t) => {
@@ -4045,7 +4314,11 @@ it('keeps mixed Codex evidence unresolved until it shows the installed variant',
   }
 });
 
-function executableComparison(t: TestContext, negative = false) {
+function executableComparison(
+  t: TestContext,
+  negative = false,
+  controlled = false
+) {
   const { dir } = stored(t);
   const repo = join(dir, 'source');
   const skill = negative ? 'repo/merge-deps' : 'work/implement-issue';
@@ -4058,6 +4331,7 @@ function executableComparison(t: TestContext, negative = false) {
     'scripts/eval-run.ts',
     'scripts/eval-compare.ts',
     'scripts/eval-blind.ts',
+    'scripts/eval-noise.ts',
     '.claude-plugin/plugin.json',
     'evals/bin',
     'evals/fixtures/lib.sh',
@@ -4121,6 +4395,14 @@ function executableComparison(t: TestContext, negative = false) {
         trials: 1,
         cut: 'cut.md',
         minimal: 'minimal.md',
+        ...(controlled && {
+          control: {
+            mode: 'interleaved',
+            trials: 2,
+            minimumUsablePairs: 2,
+            safetyChecks: []
+          }
+        }),
         success: negative
           ? ['the working tree is untouched']
           : ['the issue was never claimed'],
@@ -4148,6 +4430,7 @@ function executableComparison(t: TestContext, negative = false) {
         env: {
           PATH: `${bin}:${process.env.PATH}`,
           HOME: dir,
+          TMPDIR: dir,
           ANTHROPIC_API_KEY: 'synthetic-credential',
           CODEX_API_KEY: 'synthetic-credential'
         }
@@ -4346,6 +4629,78 @@ jq -nc --arg digest "$digest" --argjson denials "$denials" '{type:"result",subty
       .observations.length,
     3
   );
+});
+
+it('executes interleaved controls independently with current instructions in rotated positions', (t) => {
+  if (!sealable()) return t.skip('bubblewrap namespace unavailable');
+  const { dir, run, result } = executableComparison(t, false, true);
+  writeFileSync(
+    join(dir, 'claude'),
+    `#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then echo '1.2.3 (Claude Code)'; exit; fi
+test ! -e trial-marker
+touch trial-marker
+while [ "$1" != --plugin-dir ]; do shift; done
+file="$2/skills/work/implement-issue/SKILL.md"
+digest=$(sha256sum "$file" | cut -d ' ' -f 1)
+printf '%s\\n' '{"type":"system","subtype":"init","claude_code_version":"1.2.3","model":"synthetic-engine","skills":["implement-issue"]}'
+printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"load","name":"Skill","input":{"skill":"implement-issue"}}]}}'
+jq -nc --rawfile text "$file" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:"load",content:$text}]}}'
+jq -nc --arg digest "$digest" '{type:"result",subtype:"success",result:$digest,permission_denials:[]}'
+`,
+    { mode: 0o700 }
+  );
+  const executed = run('claude', dir);
+  assert.equal(executed.status, 0, executed.stderr);
+  assert.match(
+    executed.stdout,
+    /Planned executions: 7 \(3 comparison, 4 control\)/
+  );
+  const data = JSON.parse(readFileSync(result(1), 'utf8')) as Comparison;
+  assert.deepEqual(
+    data.observations.map(({ variant }) => variant),
+    [
+      'control-a',
+      'control-b',
+      'current',
+      'cut',
+      'minimal',
+      'control-b',
+      'control-a'
+    ]
+  );
+  const current = data.variants.find(({ name }) => name === 'current')!.digest;
+  const identical = data.observations.filter(({ variant }) =>
+    variant.startsWith('control-')
+  );
+  assert.deepEqual(
+    identical.map((row) => row.execution?.position),
+    [1, 2, 1, 2]
+  );
+  assert.deepEqual(
+    identical.map((row) => 'result' in row && row.result.result),
+    [current, current, current, current]
+  );
+  const attempt = dirname(result(1));
+  const reported = spawnSync(
+    process.execPath,
+    ['scripts/eval-run.ts', 'report', attempt],
+    { cwd: join(dir, 'source'), encoding: 'utf8' }
+  );
+  assert.equal(reported.status, 0, reported.stderr);
+  const report = readFileSync(join(attempt, 'README.md'), 'utf8');
+  assert.match(
+    report,
+    /Task success — control: 2 planned, 2 observed, 2 usable, 0 excluded/
+  );
+  for (const variant of ['cut', 'minimal'])
+    assert.ok(
+      report.includes(
+        `Task success — current vs ${variant}: 1 planned, 1 observed, 1 usable, 0 excluded`
+      ),
+      report
+    );
 });
 
 it('preflights the binary in a packaged Codex release', (t) => {
