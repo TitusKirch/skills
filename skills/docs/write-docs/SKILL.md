@@ -28,15 +28,9 @@ Follow [Reading the config](REFERENCE.md#reading-the-config) before work. If `do
 
 ## Route a topic
 
-For `package` and `cli`, give each user-facing feature one [guide](templates/feature.md), even when the source demonstrates it. Keep setup and usage together. Lead with the purpose, minimal example and result, then show variations, options and edge cases. Keep a feature's rationale on its page under `## Why it works this way`, never split into a concept or reference page. Use `concepts` only for rationale spanning features, such as architecture or config merging.
+Find the canonical page or shipped reference first. Expand an existing page in place or link to its reference from the reader's task. Give a user-facing feature one [guide](templates/feature.md) with setup, usage, result, variations and feature rationale together. Keep shared explanation in `concepts` when it adds context beyond the source.
 
-For `app`, `service` and `infra`, put usage in a guide or tutorial, a repeatable task in a how-to under `guides`, and subsystem rationale in `concepts`. Use `reference` for lookups with no machine-readable source or to link to the source and explain combinations it cannot express.
-
-A concept page holds only context the source cannot supply, explained through seams, invariants and rationale.
-
-Docs stand on their own, and the README may link to them. Keep setup and first run in the docs. Route run and deployment procedures to `operations`, project rules to `conventions` and maintainer material to `contributing`.
-
-Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent prefixes for related siblings.
+Use the [section catalogue](REFERENCE.md#section-catalogue) for new topics. Prefer an existing home, including custom navigation. Add adjacent siblings in [flat sections](REFERENCE.md#flat-sections) where the existing tree permits.
 
 **Decisions belong to `write-adr`.** Keep `99.adr/` and its index out of the default-locale write set. For an architectural decision, ask **Optional** `write-adr` to apply its threshold. If unavailable, list the candidate and why. Explain current behavior in an ordinary page.
 
@@ -49,21 +43,21 @@ Route pages to [flat type sections](REFERENCE.md#flat-sections) with adjacent pr
 
 ## Scaffold
 
-1. Resolve `docs.preset` or detect by primary consumption: invoked CLI, imported package, used UI app or backend service, or applied infrastructure. Ask where signals genuinely tie. Start with the [preset's sections](REFERENCE.md#presets).
-2. Drop sections that would only redirect to another docs page, schema or shipped reference. Give the reasons in the plan.
-3. Give each new `getting-started` a [first run](templates/first-run.md) from install or wiring to a visible result. Lead with a released channel and state the others' status. On confirmation, scaffold the landing and [sections](REFERENCE.md#tree-shape) for the mode. Number sections contiguously and mirror them across locales.
+1. Use [reader tasks](REFERENCE.md#select-sections) to combine needs across verified product surfaces. Preview the landing, substantive pages and links to canonical references. Explain which sections the evidence supports.
+2. Give each new `getting-started` a [first run](templates/first-run.md) from install or wiring to a visible result. Lead with a released channel and state the others' status. A sparse project may warrant only a landing page or no files.
+3. Confirm local additions before writing. Follow the [tree and renderer rules](REFERENCE.md#tree-shape), with contiguous numbering in a new tree and matching locale paths.
 
 ## Add or edit a page
 
-1. Search for the canonical page and update it in place. Preserve inbound heading anchors or update affected links in the plan. For `getting-started`, preserve or supply the short first run and verify the lead install channel is available at the documented version. For a requested translation only, scope the change to that locale and its index.
-2. For new pages, use the next free `N.kebab.md` beside related pages. In a retained subject folder, add there and list it as a Decide finding. [Get approval](REFERENCE.md#reconcile-rules) for renumbering that moves a URL. Apply the [render rules](REFERENCE.md#render-mode) and [mark unshipped features](REFERENCE.md#status-marker).
+1. Search for the canonical page and update it in place. Preserve inbound heading anchors. For `getting-started`, preserve or supply the short first run and verify the lead install channel is available at the documented version. For a requested translation only, scope the change to that locale and its index.
+2. For new pages, append an `N.kebab.md` in the relevant section or retained subject folder. Preserve navigation order. [Get separate approval](REFERENCE.md#reconcile-rules) for each file or URL move, including renumbering. Apply the [render rules](REFERENCE.md#render-mode) and [mark unshipped features](REFERENCE.md#status-marker).
 3. On confirmation, write the page and matched locale changes at identical paths, including index links as needed. Translate visible prose, captions and diagram labels. Preserve shared media or verified local variants; report any missing capture.
 
 ## Reconcile
 
 1. Read the whole live tree and resolve render mode before building the diff. Follow the [reconcile rules](REFERENCE.md#reconcile-rules) for mechanical fixes, explicit decisions about unknown keys and URL changes, missing values and ADR hand-offs.
 2. Run [prose lint](REFERENCE.md#prose-lint) on the default locale. Report findings with paths and evidence, including split features, missing first runs, how-to checklists even mid-page, stock counts, duplication, secrets, media and [agent setup gaps](REFERENCE.md#agent-installation). Changes to these need separate work.
-3. Preview the diff. On confirmation, apply the [scoped fixes](REFERENCE.md#reconcile-rules), regenerate listed locales with ADR IDs and status intact, and report missing localized media.
+3. Preview the diff. Confirm additions and scoped fixes, with separate approval for every file or URL move. Regenerate affected locale pages with ADR IDs and status intact and report missing localized media. An unchanged run leaves an empty diff.
 
 <skills-plan>
 
@@ -85,6 +79,6 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Gap report (mandatory final step)
 
-Report uncatalogued sections, page types and presets (`Gap report: section "{x}" — no catalogue entry; added ad hoc.`). The user folds gaps into REFERENCE.md. When a subject section is proposed, report where each page goes and how related pages sit together in their type section. Report a genuinely missing type as a gap. Under duxt, feature-area sections split from `guides` are no gap. Exclude [named directories](REFERENCE.md#named-directories-that-are-not-sections) and [locale roots](REFERENCE.md#locales). If everything matched, write `Gap report: no gaps.`
+Report uncatalogued sections and page types (`Gap report: section "{x}" — no catalogue entry.`). For subject sections, show each page's proposed home and adjacent topics. Under duxt, feature areas split from `guides` are no gap. Exclude [named directories](REFERENCE.md#named-directories-that-are-not-sections) and [locale roots](REFERENCE.md#locales). If everything matched, write `Gap report: no gaps.`
 
 **Report the gap, not the rule you had to break.** Pages needing a form the convention forbids call for the [render mode](REFERENCE.md#render-mode): name `docs.render` once instead of a gap per rule. Following the mode's flips is never a gap.

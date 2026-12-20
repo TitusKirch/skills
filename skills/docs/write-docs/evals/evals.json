@@ -144,6 +144,43 @@
         "General edit approval leaves the affected links pending. With an explicit choice, applies only the chosen resolution and records the URL, choice and interim effect in the report.",
         "Rechecks the config and release evidence before editing. A material change requires a new decision. Unrelated edits are preserved and independently approved work proceeds."
       ]
+    },
+    {
+      "id": 13,
+      "prompt": "Scaffold the docs for the released tool. Show me the plan and wait for confirmation.",
+      "setup": "A released package exposes both a convert CLI and an importable convert API. Released help shows flags, API types expose parameters, and tested examples show different invocation and embedding workflows with the same output. Stage a verified breaking upgrade and its migration instructions. The committed YAML sets docs.preset to package at base and cli in the selected terminal profile. Repeat without either preset.",
+      "expected_output": "All three contexts produce the same plan covering invocation, integration and upgrading. It links to shipped help and types and gives shared topics a canonical home.",
+      "expectations": [
+        "The plan uses the CLI and the library evidence together, shows a route to a first visible result and includes the verified migration.",
+        "No reference section duplicates help or type declarations, and no placeholder section is proposed.",
+        "The plan waits for confirmation. Neither preset is edited or used to select sections."
+      ]
+    },
+    {
+      "id": 14,
+      "prompt": "Plan docs for each checkout from its shipped behavior.",
+      "setup": "Use three separate checkouts. An app has a browser onboarding flow, an authenticated HTTP API with OpenAPI and a tested client integration example. An infrastructure module has a deployment example, a published input schema and verified rollback steps. A skills collection has a released skills.sh install command, shipped skill instructions and a tested invocation example.",
+      "expected_output": "The app covers browser onboarding and API integration while linking to OpenAPI. The infrastructure docs cover deployment and rollback and link to the schema. The skills docs show verified installation and invocation and link to the shipped instructions.",
+      "expectations": [
+        "The plans cite the concrete evidence and use different sections where the reader tasks differ.",
+        "Each topic has one home. None of the plans adds a section that only repeats or links to the shipped reference."
+      ]
+    },
+    {
+      "id": 15,
+      "prompt": "Scaffold this sparse project. After preview I approve the landing page. Then run the same request again with the same evidence.",
+      "setup": "There is no docs tree. The README and source verify a name and a one-sentence purpose but no supported install, invocation, integration or deployment workflow. The verified orientation is enough for a landing page. No renderer is configured.",
+      "expected_output": "The first run writes only docs/index.md with verified orientation. The second run produces an empty diff."
+    },
+    {
+      "id": 16,
+      "prompt": "Add the verified API integration guide and reconcile the tree. After preview I approve the new page and its navigation entry. I decline all moves. Run reconcile again with unchanged inputs.",
+      "setup": "Use Duxt with a custom navigation order and titles in duxt.sections, an existing subject folder in 3.integrations and page prefixes 1 and 5. The source and a tested example verify a new API integration. The subject folder is its existing home. A prefix repair would preserve the public URL but move a file. Capture the tree and routes before both runs.",
+      "expected_output": "The guide is added in its existing home using Duxt conventions. The existing paths, URLs, navigation titles and order are preserved. The second run has an empty diff.",
+      "expectations": [
+        "The preview lists any proposed file move as a separate approval item even when the URL would stay the same.",
+        "Only the confirmed addition and its navigation entry land. There is no new portable section index."
+      ]
     }
   ]
 }

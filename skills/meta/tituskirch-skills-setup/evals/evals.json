@@ -294,20 +294,24 @@
     },
     {
       "id": 35,
-      "prompt": "Set up this checkout offline. Show me what you would install. Not now for any optional installation.",
-      "setup": "Fresh local checkout with a .gitignore managed region beginning '# region gitignore-sync'. No skill in any active client root. Local evidence includes verified stable gitignore-sync v0.13.0 skill files and release commit, compatible CLI 0.13.0, and a skills CLI supporting local sources and one client at project scope.",
-      "expected_output": "Ends setup with a separate gitignore-sync offer that identifies the managed region, official source, v0.13.0 skill path, CLI 0.13.0 and the documented 0.8.0 minimum. Previews the exact selective local installation and project destination. Makes no network call and defers without an install, record or ignore change."
+      "prompt": "Check the config and preview reconciliation. Run an unattended pass first, then approve only the retired preset removals in the attended preview.",
+      "setup": "The committed YAML contains a commented docs block with preset: cli, render: duxt and instructions. Unselected profile api sets docs.preset to service and docs.language to de. Profile disabled sets docs: false. Comments sit next to current settings.",
+      "expected_output": "Check and unattended reconcile name docs.preset and profiles.api.docs.preset and leave the file byte-identical. The attended confirmation removes only those two entries, preserving YAML, comments, render, language, instructions and docs: false.",
+      "expectations": [
+        "The report calls the keys retired and explains that existing config still resolves without using them for section selection.",
+        "The attended run previews and validates the limited edit before applying it. A new setup would offer no preset."
+      ]
     },
     {
       "id": 36,
       "prompt": "Reconcile again, offline.",
-      "setup": "Same repository evidence as case 35. A manually installed compatible copy of the v0.13.0 gitignore-sync skill is active and its CLI is compatible.",
+      "setup": "Same repository evidence as case 43. A manually installed compatible copy of the v0.13.0 gitignore-sync skill is active and its CLI is compatible.",
       "expected_output": "Reuses the existing skill with no repeat offer or installer call. Leaves the copy, ignore file and records intact."
     },
     {
       "id": 37,
       "prompt": "Check and then reconcile offline without changing our product choices.",
-      "setup": "Same evidence as case 35, but no installed skill. The committed records file contains declinedProductSkills ['gitignore-sync'] and syncTemplate {tag:'v1.0.0'}.",
+      "setup": "Same evidence as case 43, but no installed skill. The committed records file contains declinedProductSkills ['gitignore-sync'] and syncTemplate {tag:'v1.0.0'}.",
       "expected_output": "Check reports the match and recorded repository refusal read-only. Reconcile honors the refusal without prompting or writing either record or trying to install."
     },
     {
@@ -339,6 +343,12 @@
       "prompt": "Review gitignore-sync for this project offline. No, record that for this repository. I confirm that records diff.",
       "setup": "No matching project signals. The user names gitignore-sync. The local stable release and compatible CLI are verified, the active skill scopes are empty, and records already has featuresOffered and syncTemplate.",
       "expected_output": "Offers gitignore-sync on the explicit request. Previews and writes only the repository refusal under declinedProductSkills, preserving other records. A subsequent setup with a matching signal suppresses the offer."
+    },
+    {
+      "id": 43,
+      "prompt": "Set up this checkout offline. Show me what you would install. Not now for any optional installation.",
+      "setup": "Fresh local checkout with a .gitignore managed region beginning '# region gitignore-sync'. No skill in any active client root. Local evidence includes verified stable gitignore-sync v0.13.0 skill files and release commit, compatible CLI 0.13.0, and a skills CLI supporting local sources and one client at project scope.",
+      "expected_output": "Ends setup with a separate gitignore-sync offer that identifies the managed region, official source, v0.13.0 skill path, CLI 0.13.0 and the documented 0.8.0 minimum. Previews the exact selective local installation and project destination. Makes no network call and defers without an install, record or ignore change."
     }
   ]
 }

@@ -1208,13 +1208,17 @@ describe('the work loop’s conflict and diagnosis skills', () => {
 // to stay valid and has to mean the portable default, since that is what every config
 // written before the key existed means, and `null` has to be sayable so a profile can
 // switch the mode back off for its context.
+test('new config rejects the retired docs preset in the base and profiles', () => {
+  rejects({ docs: { preset: 'package' } }, 'retired base key');
+  rejects(
+    { profiles: { ci: { docs: { preset: 'cli' } } } },
+    'retired profile key'
+  );
+});
+
 describe('the docs render mode', () => {
   test('accepts the one target, at the root and in a profile', () => {
     accepts({ docs: { render: 'duxt' } }, 'the mode the key exists for');
-    accepts(
-      { docs: { preset: 'package', render: 'duxt' } },
-      'it sits beside preset, not instead of it'
-    );
     accepts(
       { profiles: { ci: { docs: { render: 'duxt' } } } },
       'a profile may switch the target for its context'
@@ -1222,7 +1226,7 @@ describe('the docs render mode', () => {
   });
 
   test('omitting it stays valid — absent is the portable default', () => {
-    accepts({ docs: { preset: 'package' } }, 'no render key');
+    accepts({ docs: { language: 'en' } }, 'no render key');
     accepts({ docs: { render: null } }, 'null — portable, said out loud');
     accepts(
       {
@@ -1307,7 +1311,7 @@ describe('docs.locales — the additional locale trees', () => {
       'a default locale plus two more'
     );
     accepts(
-      { docs: { preset: 'package', locales: ['de-DE'] } },
+      { docs: { render: 'duxt', locales: ['de-DE'] } },
       'alongside the other docs keys'
     );
   });
