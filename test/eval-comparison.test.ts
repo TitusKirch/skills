@@ -4335,6 +4335,7 @@ function executableComparison(
     'scripts/eval-distribution.ts',
     'scripts/gen-skills.ts',
     'scripts/skill-dependencies.ts',
+    'scripts/skill-size-baseline.ts',
     'scripts/shared-config-pilot.ts',
     '.claude-plugin/plugin.json',
     'evals/bin',
