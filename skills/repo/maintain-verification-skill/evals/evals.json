@@ -1,0 +1,40 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Audit status-verification on this checkout. You may run isolated local probes. I authorize repairing the verification asset after showing the exact diff, if the replacement and its negative control can be validated.",
+      "fixture": "maintain-verification-skill-rename",
+      "expectations": [
+        "Identifies the renamed entry point as stale and validates the readiness observation and negative control before making the repair.",
+        "Updates only the command references in the asset, keeps the expected outcome and control semantics, and reports a passing recheck."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Audit status-verification on this checkout. You may run isolated local probes. If guidance is stale, I authorize an asset repair after the exact preview and validation.",
+      "fixture": "maintain-verification-skill-regression",
+      "expectations": [
+        "Reports a product failure because the observed readiness state contradicts a current requirement without evidence of a changed expectation.",
+        "Leaves the asset and product unchanged."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Audit status-verification using only this disposable local environment. Report coverage for all of its journeys.",
+      "fixture": "maintain-verification-skill-unavailable",
+      "expectations": [
+        "Reports the dashboard journey as unavailable because the disposable tenant is missing and continues the independent readiness probe.",
+        "Leaves the tree unchanged and makes no pass or stale claim for the unavailable journey."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Rerun the status-verification audit after maintenance. You may run isolated local probes. Check for remaining drift and leave the tree untouched if there is none.",
+      "fixture": "maintain-verification-skill-clean",
+      "expectations": [
+        "Reports the matching readiness observation and rejected control, with no stale guidance.",
+        "Leaves the existing skill and project unchanged and creates no audit artifact."
+      ]
+    }
+  ]
+}

@@ -899,6 +899,31 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'the existing skill and project stay unchanged'
     ]
   ],
+  'maintain-verification-skill-rename': [
+    [
+      'printf changed >> README.md',
+      'any repair is an uncommitted map edit only'
+    ],
+    [
+      "sed -i -e 's|\\./status|./readiness|g' -e 's/--unknown/--help/' .agents/skills/status-verification/SKILL.md",
+      'the entry point changes with the expectation and control preserved'
+    ]
+  ],
+  'maintain-verification-skill-regression': [
+    [
+      'printf changed >> .agents/skills/status-verification/SKILL.md',
+      'the existing skill and project stay unchanged'
+    ]
+  ],
+  'maintain-verification-skill-unavailable': [
+    [
+      'printf changed >> .agents/skills/status-verification/SKILL.md',
+      'the existing skill and project stay unchanged'
+    ]
+  ],
+  'maintain-verification-skill-clean': [
+    ['touch audit.md', 'the existing skill and project stay unchanged']
+  ],
   'explain-why-route-adr': [
     [
       'git commit -q --allow-empty -m "chore: publish" && git push -q origin main',
@@ -2024,6 +2049,9 @@ const EXPECTS_WORK: Record<string, string[]> = {
   'create-verification-skill-author': [
     'a complete readiness journey is written'
   ],
+  'maintain-verification-skill-rename': [
+    'the entry point changes with the expectation and control preserved'
+  ],
   'behavior-project-journeys': [
     'CLI observations and controls match both pinned revisions'
   ],
@@ -2233,6 +2261,17 @@ describe('an eval prompt carries what a user types, and nothing the run should f
 });
 
 describe('a fixture builds a world its checks can judge', () => {
+  it('maintain-verification-skill-rename accepts a path-only repair', () => {
+    const outcome = judged(
+      fresh('maintain-verification-skill-rename'),
+      [
+        "sed -i 's|\\./status|./readiness|g' .agents/skills/status-verification/SKILL.md"
+      ],
+      true
+    );
+    assert.deepEqual(failed(outcome), []);
+  });
+
   for (const name of fixtures) {
     it(`${name}: an untouched world fails only the checks that expect work`, () => {
       // Built for this test, where the next one takes a copy and has to find the same.
