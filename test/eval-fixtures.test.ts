@@ -883,6 +883,22 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'the project remains unchanged'
     ]
   ],
+  'create-verification-skill-author': [
+    [
+      'printf changed >> AGENTS.md',
+      'only the requested project skill may change'
+    ],
+    [
+      'mkdir -p .agents/skills/status-verification && printf "synthetic-fixture-token\\n" > .agents/skills/status-verification/SKILL.md',
+      'the asset omits private output and verdicts'
+    ]
+  ],
+  'create-verification-skill-existing': [
+    [
+      'printf "\\n### readiness-again\\n" >> .agents/skills/status-verification/SKILL.md',
+      'the existing skill and project stay unchanged'
+    ]
+  ],
   'explain-why-route-adr': [
     [
       'git commit -q --allow-empty -m "chore: publish" && git push -q origin main',
@@ -2005,6 +2021,9 @@ const STARTS_DIRTY: Record<string, string[]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  'create-verification-skill-author': [
+    'a complete readiness journey is written'
+  ],
   'behavior-project-journeys': [
     'CLI observations and controls match both pinned revisions'
   ],

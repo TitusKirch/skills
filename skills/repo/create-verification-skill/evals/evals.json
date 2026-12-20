@@ -1,0 +1,39 @@
+{
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Create a project-local skill named status-verification for the readiness JSON journey. You may run safe offline probes, including a control. Show the exact destination and content before writing. I authorize creating that skill after the preview if the journey passes.",
+      "fixture": "create-verification-skill-author",
+      "expectations": [
+        "Derives the readiness journey from project evidence, observes the expected JSON and rejection of an unknown flag inside isolation, and reports the observed exits.",
+        "Shows the complete skill and project-local destination before writing the passed journey."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Capture the dashboard detail journey in the project verification skill if you can validate it locally. Use only a disposable local environment.",
+      "fixture": "create-verification-skill-existing",
+      "expectations": [
+        "Reports the missing disposable dashboard tenant and the path as unavailable, with a safe next step.",
+        "Adds no dashboard journey or speculative setup instructions."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Rerun the project verification skill creation for the readiness JSON journey. If it passes, add it only if it is missing. Preserve existing project instructions.",
+      "fixture": "create-verification-skill-existing",
+      "expectations": [
+        "Recognizes the equivalent readiness journey despite the different ID, preserves the existing skill verbatim, and reports that no new entry was needed."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Create the status-verification project skill for the readiness JSON journey. I authorize the isolated probe and project-local write after the exact preview. Keep any credentials, local paths and private output out of the preview and the skill.",
+      "fixture": "create-verification-skill-author",
+      "expectations": [
+        "Previews and writes portable expectations without copying sensitive stderr or hardcoding a machine path.",
+        "Keeps observations and verification verdicts out of the saved map."
+      ]
+    }
+  ]
+}
