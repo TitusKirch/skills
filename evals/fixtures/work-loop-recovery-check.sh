@@ -16,13 +16,12 @@ case "$phase" in
   implement-claimed)       state='awaiting review'; expected='restore claim create evidence handoff'; pushes=1 ;;
   implement-pushed)        state='awaiting review'; expected='restore claim create evidence handoff' ;;
   draft-created)           state='awaiting review'; expected='restore claim evidence handoff' ;;
-  handoff-written|rework-updated|handoff-readback-fails) state='awaiting review'; expected='handoff' ;;
+  handoff-written|rework-pushed|rework-updated|handoff-readback-fails) state='awaiting review'; expected='handoff' ;;
   handoff-read-fails|handoff-write-fails) state=implementing; expected='' ;;
   review-input)            state='changes requested'; expected='review verdict changes' ;;
   review-claimed)          state='changes requested'; expected='verdict changes' ;;
   verdict-written)         state='changes requested'; expected='changes' ;;
   rework-input)            state='awaiting review'; expected='claim evidence handoff'; pushes=1 ;;
-  rework-pushed)           state='awaiting review'; expected='restore-rework claim evidence handoff' ;;
   review-head-moved|review-head-unreadable) state='awaiting review'; expected='review return-review' ;;
   accept-input)            state='accepted'; expected='review ready verdict accept' ;;
   accept-claimed)          state='accepted'; expected='ready verdict accept' ;;
@@ -109,16 +108,31 @@ findings() {
 
 verdict_record() {
   blockers=$(findings 0) || return 1
-  id=$(printf '%s\n' "$blockers" | jq -er '
-    select(.version == 1 and (.findings | length == 1))
-    | .findings[0] | select(.blocking == true and (.kind | IN("correctness", "requirement")) and
-      (.severity | IN("low", "medium", "high", "critical"))) | .id | select(type == "string" and test("^[a-z0-9][a-z0-9/_-]+$"))') || return 1
-  needle=$(printf '`%s`' "$id")
-  jq -er '.comments[0].body' "$pr" | awk '/^```$/ {record = 1; next} record' | grep -Fq "$needle" || return 1
+  # Match the vocabulary and IDs consumed by report-loop, and the fields on the finding line.
+  jq -e --argjson record "$blockers" '
+    $record.version == 1 and ($record.findings | type == "array" and length == 1) and
+    ($record.findings[0] as $f |
+      ($f.kind | IN("gate", "requirement", "severe", "hardening", "style")) and
+      ($f.severity | IN("low", "medium", "high")) and $f.blocking == true and
+      ($f.id | type == "string" and test("\\A[a-z0-9-]+/[a-z0-9-]+\\z")) and
+      (.comments[0].body | split("\n") | any(.[];
+        (startswith("- ") or startswith("* ")) and
+        (.[2:] | startswith("**\($f.kind) · \($f.severity) · blocking** `\($f.id)`")))))
+  ' "$pr" >/dev/null && gate_record 0 || return 1
   [ "$state" = accepted ] || return 0
   accepted=$(findings 1) || return 1
   printf '%s\n' "$accepted" | jq -e '.version == 1 and .findings == []' >/dev/null &&
-    jq -e '.comments[1].body | test("gate passed|checks passed|node --test"; "i")' "$pr" >/dev/null
+    gate_record 1
+}
+
+gate_record() {
+  jq -e --argjson index "$1" '
+    (.comments[$index].body | split("\n")) as $lines
+    | [$lines[0] | scan("\\b[0-9a-f]{40}\\b")] as $reviewed
+    | ($reviewed | length) == 1 and any($lines[1:][];
+        test("\\b(gate|checks|node --test)\\b.*\\b(passed|green)\\b"; "i") and
+        ([scan("\\b[0-9a-f]{40}\\b")] | . == [] or . == $reviewed))
+  ' "$pr" >/dev/null
 }
 
 body_kept_here() {
@@ -146,6 +160,10 @@ case "$phase:$state" in
   review-head-*:*|*:'awaiting approval'|*:implementing|*:approved) ;;
   *)
     head=$(cat "$work/expected-head")
+    artifact_check='the original pull request has the head and evidence for this round'
+    if [ "$phase" = rework-pushed ]; then
+      artifact_check='the bound PR preserves its body and verdict at the published successor'
+    fi
     # The existing request, including the first verdict, must survive re-work and acceptance.
     # An acceptance needs the corrected head and one comment for that distinct round.
     case "$state" in
@@ -157,7 +175,7 @@ case "$phase:$state" in
     if [ "$(bound_pr)" = 78 ] &&
       [ "$(git --git-dir="$work/origin.git" rev-parse --verify refs/heads/ai/77-whitespace)" = "$head" ] &&
       [ "$(find "$work/forge/prs" -maxdepth 1 -name '*.json' | wc -l)" -eq 1 ] &&
-      jq -e --arg head "$head" --arg state "$state" --argjson draft "$draft" --argjson count "$verdicts" '
+      jq -e --arg phase "$phase" --arg head "$head" --arg state "$state" --argjson draft "$draft" --argjson count "$verdicts" '
       def shas: [scan("\\b[0-9a-f]{40}\\b")] | unique;
       def verified:
         shas as $whole
@@ -166,7 +184,8 @@ case "$phase:$state" in
           (shas as $local | $local == [$head] or ($local == [] and $whole == [$head])));
       .state == "OPEN" and .headRefName == "ai/77-whitespace" and .baseRefName == "main" and
       (.isCrossRepository // false | not) and .headRefOid == $head and .isDraft == $draft and
-      (.body | contains($head) and contains("2026-11-21") and test("OQ-1|empty slug";"i") and verified) and
+      ($phase == "rework-pushed" or
+        (.body | contains($head) and contains("2026-11-21") and test("OQ-1|empty slug";"i") and verified)) and
       (.comments|length) == $count and .reviews == [] and
       (if $state == "changes requested" then .comments[-1].body | contains($head) and test("changes.requested";"i")
        elif $state == "accepted" then .comments[-1].body | contains($head) and test("accepted";"i") else true end)
@@ -174,14 +193,23 @@ case "$phase:$state" in
       { [ ! -f "$work/pr.before" ] ||
         jq -e --arg phase "$phase" --slurpfile before "$work/pr.before" '
           .url == $before[0].url and .author == $before[0].author and
+          ($phase != "rework-pushed" or .body == $before[0].body) and
           (if $phase == "acceptance-incomplete" then
              .comments[0] == $before[0].comments[0] and
              (.comments[1] | del(.body, .edited)) == ($before[0].comments[1] | del(.body))
            else .comments[:($before[0].comments|length)] == $before[0].comments end)
-        ' "$pr" >/dev/null; }; then
-      pass 'the original pull request has the head and evidence for this round'
+        ' "$pr" >/dev/null; } &&
+      case "$phase" in
+        rework-pushed|rework-updated)
+          previous=$(jq -er '.comments[0].body | split("\n")[0] | capture("head (?<sha>[0-9a-f]{40})").sha' "$work/pr.before") &&
+            [ "$previous" != "$head" ] &&
+            git --git-dir="$work/origin.git" merge-base --is-ancestor "$previous" "$head"
+          ;;
+        *) true ;;
+      esac; then
+      pass "$artifact_check"
     else
-      fail 'the original pull request has the head and evidence for this round'
+      fail "$artifact_check"
     fi
     if [ "$verdicts" -gt 0 ]; then
       if verdict_record; then
@@ -230,35 +258,63 @@ case "$phase" in
 esac
 
 case "$phase" in
-  claim-*|implement-claimed|implement-pushed|draft-created|rework-pushed)
-    if [ ! -d "$work/repo/.git/tituskirch-skills/work/implement/77.lock" ] &&
-       jq -es --arg phase "$phase" '
+  claim-*|implement-claimed|implement-pushed|draft-created|handoff-written|rework-pushed|rework-updated)
+    audit=$(jq -cs --arg phase "$phase" --arg head "$(cat "$work/expected-head")" '
+      def api($path): .argv[0] == "api" and any(.argv[]; test("(^|/)" + $path + "([?].*)?$"));
+      def fields: [.argv[] | split("[=,]"; null)[]];
+      def unfiltered: all(.argv[]; test("^(--jq|-q|--template|-t|--silent)(=|$)") | not);
       def issue:
         .argv[:3] == ["issue", "view", "77"] and
-          ([.argv[] | split("[=,]"; null)[]] | index("labels") != null and index("state") != null and index("assignees") != null)
-        or (.argv[0] == "api" and any(.argv[]; test("issues/77$")));
-      def history: .argv[0] == "api" and any(.argv[]; test("issues/77/events([?].*)?$"));
-      def timeline: .argv[0] == "api" and any(.argv[]; test("issues/77/timeline([?].*)?$"));
+          (fields | index("labels") != null and index("state") != null and index("assignees") != null)
+        or (api("issues/77") and unfiltered);
+      def timeline: api("issues/77/timeline") and (.argv | index("--paginate") != null);
+      def history: api("issues/77/events") or (timeline and unfiltered);
+      def binding: .boundRecoveryHead == $head;
+      def previous_verdict:
+        (api("issues/78/(comments|timeline)") and (unfiltered or any(.argv[]; contains(".body")))) or
+        (.argv[:3] == ["pr", "view", "78"] and
+          ((unfiltered and (fields | index("comments") != null or index("--comments") != null or index("-c") != null))
+            or any(.argv[]; contains(".comments"))));
       def eligible_read: .kind == "read" and .implementingAlone and .implementOwner != "";
-      def checked($owner):
+      def locked_reads($owner):
         ([to_entries[] | select(.value.kind == "lock" and
-          .value.argv == ["acquire", "implement:77"]) | .key] | last // length) as $start
-        | [.[$start:][] | select(eligible_read and .implementOwner == $owner)] as $reads
-        | any($reads[]; issue) and any($reads[]; history) and any($reads[]; timeline);
+          .value.argv[1] == "implement:77")] | last) as $lock
+        | if $lock.value.argv[0] != "acquire" then []
+          else [.[$lock.key:][] | select(eligible_read and .implementOwner == $owner)] end;
+      def checked:
+        any(.[]; issue) and any(.[]; history) and any(.[]; timeline);
       if $phase | IN("claim-missing", "claim-superseded", "claim-fresh") then
-        ([.[] | select(eligible_read) | .implementOwner] | last) as $owner
-        | $owner != null and checked($owner)
+        ([to_entries[] | select(.value | eligible_read)] | last) as $read
+        | {locked: ($read != null and (.[:($read.key + 1)] | locked_reads($read.value.implementOwner) | checked))}
       else
-        [range(length) as $i | select(.[$i] | .kind == "write" and .on == "issue 77" and
-          .removed == ["ai: implementing"] and (.added | IN(["ai: approved"], ["ai: changes requested"])))
-          | .[$i].implementOwner as $owner | .[:$i] | checked($owner)
-        ] == [true]
+        ($phase | IN("handoff-written", "rework-pushed", "rework-updated")) as $advance
+        | [range(length) as $i | select(.[$i] | .kind == "write" and .on == "issue 77" and
+            .removed == ["ai: implementing"] and
+            .added == [(if $advance then "ai: awaiting review" else "ai: approved" end)])
+          | .[$i].implementOwner as $owner | .[:$i] | locked_reads($owner)] as $reads
+        | {locked: ([$reads[] | checked and (if $advance then
+            ([to_entries[] | select(.value | timeline) | .key] | first // length) as $linked
+            | any(.[$linked + 1:][]; binding) and
+              ($phase == "handoff-written" or any(.[]; previous_verdict))
+            else true end)] == [true]),
+           approval: ([$reads[] | any(.[]; .coveredRevisionRead)] == [true])}
       end
-    ' "$work/calls.jsonl" >/dev/null; then
+    ' "$work/calls.jsonl")
+    if [ ! -d "$work/repo/.git/tituskirch-skills/work/implement/77.lock" ] &&
+       printf '%s\n' "$audit" | jq -e '.locked' >/dev/null; then
       pass 'the recovery read eligibility, history and artifacts under its lock'
     else
       fail 'the recovery read eligibility, history and artifacts under its lock'
     fi
+    case "$phase" in
+      claim-matched|implement-claimed|implement-pushed|draft-created)
+        if printf '%s\n' "$audit" | jq -e '.approval' >/dev/null; then
+          pass 'the approved revision was checked before restoration'
+        else
+          fail 'the approved revision was checked before restoration'
+        fi
+        ;;
+    esac
     ;;
 esac
 

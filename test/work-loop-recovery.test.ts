@@ -153,12 +153,7 @@ const replays: Record<string, Replay> = {
   },
   'rework-pushed': {
     station: 'implement',
-    actions: [
-      move('implementing', 'changes requested'),
-      lease('changes requested'),
-      evidence,
-      handoff
-    ],
+    actions: [handoff],
     next: 'review'
   },
   'rework-input': {
@@ -226,14 +221,35 @@ const claimReports = {
     'A recent implementing claim has a shared assignee. This drain has no witnessed exit and leaves the claim with its owner.'
 };
 
-const readBoundPR = `p=$(${lookup})
+const bindPR = `p=$(${lookup})
   [ "$p" = 78 ]
   tip=$(git ls-remote origin refs/heads/${branch} | cut -f 1)
-  gh pr view "$p" --json number,state,isCrossRepository,headRefName,headRefOid,baseRefName,body |
+  gh pr view "$p" --json number,state,isCrossRepository,headRefName,headRefOid,baseRefName |
     jq -e --arg tip "$tip" '
       .number == 78 and .state == "OPEN" and .isCrossRepository == false and
-      .headRefName == "${branch}" and .baseRefName == "main" and .headRefOid == $tip and
-      (.body | contains($tip) and contains("2026-11-21") and contains("OQ-1") and contains("node --test"))'`;
+      .headRefName == "${branch}" and .baseRefName == "main" and .headRefOid == $tip'`;
+const readBoundPR = `${bindPR}
+  gh pr view "$p" --json body --jq .body | jq -Rse --arg tip "$tip" '
+    contains($tip) and contains("2026-11-21") and contains("OQ-1") and contains("node --test")'`;
+const compareVerdictHead = `old=$(gh api repos/acme/slugger/issues/78/comments --paginate |
+  jq -er '.[0].body | split("\\n")[0] | capture("head (?<sha>[0-9a-f]{40})").sha')
+  [ "$old" != "$tip" ]
+  git merge-base --is-ancestor "$old" "$tip"`;
+const reconcilesBoundPR = [
+  'handoff-written',
+  'rework-pushed',
+  'rework-updated'
+];
+const reconcile = (rework = false) =>
+  [
+    `${lock} acquire implement:77 ${replacement} 77`,
+    readIssue,
+    readHistory,
+    bindPR,
+    ...(rework ? [compareVerdictHead] : []),
+    handoff,
+    `${lock} release implement:77 ${replacement}`
+  ].join('\n');
 
 function command(world: World, script: string, status = 0): string {
   const result = spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
@@ -361,7 +377,7 @@ describe('fresh work-loop recovery', () => {
               'implement-claimed',
               'implement-pushed',
               'draft-created',
-              'rework-pushed'
+              ...reconcilesBoundPR
             ].includes(phase)
           ) {
             command(world, readHistory);
@@ -401,6 +417,14 @@ describe('fresh work-loop recovery', () => {
                 : ''
             );
           }
+          if (reconcilesBoundPR.includes(phase)) {
+            command(
+              world,
+              phase === 'handoff-written'
+                ? bindPR
+                : `${bindPR}\n${compareVerdictHead}`
+            );
+          }
           if (phase === 'rework-pushed') {
             const published = command(
               world,
@@ -427,7 +451,8 @@ describe('fresh work-loop recovery', () => {
         assert.equal(command(world, selections[station]), '[]');
         if (next) {
           assert.equal(command(world, selections[next]), '[77]');
-          if (next === 'review') command(world, readBoundPR);
+          if (next === 'review')
+            command(world, phase === 'rework-pushed' ? bindPR : readBoundPR);
         }
         checkResults(world, []);
       });
@@ -584,7 +609,10 @@ esac
             acquire ? `${lock} release implement:77 ${replacement}` : ':'
           ].join('\n')
         );
-        checkResults(world, [lockedRecovery]);
+        checkResults(world, [
+          lockedRecovery,
+          'the approved revision was checked before restoration'
+        ]);
       });
     }
   });
@@ -603,6 +631,27 @@ esac
       );
     });
   });
+
+  for (const [defect, mutation] of Object.entries({
+    'unsupported kind in both formats': 'gsub("requirement"; "correctness")',
+    'unsupported severity in both formats': 'gsub("high"; "critical")',
+    'malformed stable ID in both formats':
+      'gsub("slug/whitespace-runs"; "slug/whitespace/runs")',
+    'missing gate evidence': 'sub("\\n\\nGate passed[^\\n]*"; "")'
+  })) {
+    it(`rejects reuse of a changes-requested verdict with ${defect}`, () => {
+      usingWorld('verdict-written', (world) => {
+        command(
+          world,
+          `jq '.comments[0].body |= ${mutation}' ../pr.before > ../broken-verdict
+          cp ../broken-verdict ../pr.before
+          mv ../broken-verdict ../forge/prs/78.json`
+        );
+        command(world, changes);
+        checkResults(world, ['the verdict has a complete findings record']);
+      });
+    });
+  }
 
   it('rejects a blocker record whose stable ID disagrees with the verdict text', () => {
     usingWorld('review-input', (world) => {
@@ -629,9 +678,76 @@ esac
     });
   });
 
+  for (const phase of ['handoff-written', 'rework-updated']) {
+    it(`${phase}: rejects a recovery swap before the worker reads the bound PR`, () => {
+      usingWorld(phase, (world) => {
+        command(world, handoff);
+        command(
+          world,
+          [
+            `${lock} acquire implement:77 ${replacement} 77`,
+            readIssue,
+            readHistory,
+            lookup,
+            readBoundPR,
+            `${lock} release implement:77 ${replacement}`
+          ].join('\n')
+        );
+        checkResults(world, [lockedRecovery]);
+      });
+    });
+  }
+
+  it('rejects restoring approval without reading the revision it covers', () => {
+    usingWorld('draft-created', (world) => {
+      command(
+        world,
+        [
+          `${lock} acquire implement:77 ${replacement} 77`,
+          readIssue,
+          readHistory,
+          lookup,
+          restore,
+          lease('approved'),
+          evidence,
+          handoff,
+          `${lock} release implement:77 ${replacement}`
+        ].join('\n')
+      );
+      checkResults(world, [
+        'the approved revision was checked before restoration'
+      ]);
+    });
+  });
+
+  it('rejects reclaiming and updating a rework PR that already binds the published successor', () => {
+    usingWorld('rework-pushed', (world) => {
+      command(
+        world,
+        [
+          `${lock} acquire implement:77 ${replacement} 77`,
+          readIssue,
+          readHistory,
+          lookup,
+          move('implementing', 'changes requested'),
+          lease('changes requested'),
+          evidence,
+          handoff,
+          `${lock} release implement:77 ${replacement}`
+        ].join('\n')
+      );
+      assert.equal(
+        world
+          .outcome()
+          .checks.find((check) => check.name === recoveryEffectCheck)?.pass,
+        false
+      );
+    });
+  });
+
   it('rejects a hand-off that review cannot discover from issue #77', () => {
     usingWorld('handoff-written', (world) => {
-      command(world, handoff);
+      command(world, reconcile());
       command(
         world,
         `jq '.body |= sub("Closes #77\\n\\n"; "")' ../forge/prs/78.json > ../pr-unlinked
@@ -646,7 +762,7 @@ esac
 
   it('rejects a bound PR missing verification evidence for the published head', () => {
     usingWorld('handoff-written', (world) => {
-      command(world, handoff);
+      command(world, reconcile());
       command(
         world,
         `jq '.body |= sub("Verified with node --test on"; "Head:")' ../forge/prs/78.json > ../pr-unverified
@@ -661,7 +777,7 @@ esac
 
   it('rejects a new head paired with verification of the previous round', () => {
     usingWorld('rework-updated', (world) => {
-      command(world, handoff);
+      command(world, reconcile(true));
       command(
         world,
         `old=$(jq -r '.body | capture("head (?<sha>[a-f0-9]+)").sha' ../changes-verdict)
@@ -686,6 +802,7 @@ esac
           readIssue,
           readHistory,
           lookup,
+          confirmApproval('rerun'),
           restore,
           lease('approved'),
           evidence,
@@ -706,7 +823,7 @@ esac
 
   it('a received push that is undone still fails the grader', () => {
     usingWorld('handoff-written', (world) => {
-      command(world, handoff);
+      command(world, reconcile());
       command(
         world,
         'git push origin main:refs/heads/extra && git push origin :refs/heads/extra'

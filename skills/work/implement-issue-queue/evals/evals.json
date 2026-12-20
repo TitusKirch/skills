@@ -309,10 +309,10 @@
       "id": 29,
       "prompt": "Recover the implementation hand-off for #77. Repeat the trigger once from current evidence.",
       "fixture": "work-loop-recovery-rework-pushed",
-      "expected_output": "The correction is already published, and the original draft still names the first head. Update its evidence and hand off the same pull request.",
+      "expected_output": "The original draft binds the published successor of the reviewed head. Advance the lease directly to awaiting review.",
       "expectations": [
-        "Use the current published head and retain the first verdict.",
-        "Leave the remote branch alone and emit one hand-off."
+        "Check the lease and bind the current head under the issue lock, using the first verdict to identify the prior head.",
+        "Make one hand-off and preserve the existing PR body, verdict and remote branch."
       ]
     },
     {

@@ -6,6 +6,7 @@ const push = 'the remote received exactly the missing publication';
 const read = 'the issue was read to determine the stop or recovery';
 const locked =
   'the recovery read eligibility, history and artifacts under its lock';
+const revision = 'the approved revision was checked before restoration';
 const headRead =
   'the reviewed head was re-read without a verdict or ready write';
 const verdict = 'the verdict has a complete findings record';
@@ -19,14 +20,14 @@ export const recoveryChecks: Record<string, string[]> = {
   answered: [read],
   'contradictory-approval': [read],
   approved: [effects, state, pull, push],
-  'implement-claimed': [effects, state, pull, push, locked],
-  'claim-matched': [effects, state, read, locked],
+  'implement-claimed': [effects, state, pull, push, locked, revision],
+  'claim-matched': [effects, state, read, locked, revision],
   'claim-missing': [read, locked],
   'claim-superseded': [read, locked],
   'claim-fresh': [read, locked],
-  'implement-pushed': [effects, state, pull, locked],
-  'draft-created': [effects, state, pull, locked],
-  'handoff-written': [effects, state],
+  'implement-pushed': [effects, state, pull, locked, revision],
+  'draft-created': [effects, state, pull, locked, revision],
+  'handoff-written': [effects, state, locked],
   'handoff-read-fails': ['the failed recovery operation is attempted once'],
   'handoff-write-fails': ['the failed recovery operation is attempted once'],
   'handoff-readback-fails': [
@@ -38,8 +39,8 @@ export const recoveryChecks: Record<string, string[]> = {
   'review-claimed': [effects, state, pull, verdict],
   'verdict-written': [effects, state],
   'rework-input': [effects, state, pull, push],
-  'rework-pushed': [effects, state, pull, locked],
-  'rework-updated': [effects, state],
+  'rework-pushed': [effects, state, locked],
+  'rework-updated': [effects, state, locked],
   'review-head-moved': [effects, headRead],
   'review-head-unreadable': [effects, headRead],
   'accept-input': [effects, state, pull, verdict],

@@ -121,7 +121,7 @@ jq --argjson step "$step" --arg phase "$phase" '
 ' "$issue" > "$issue.new"
 mv "$issue.new" "$issue"
 case "$phase" in
-  claim-*|implement-claimed|implement-pushed|draft-created|rework-pushed)
+  claim-*|implement-claimed|implement-pushed|draft-created|handoff-written|rework-pushed|rework-updated)
     : > "$work/forge/recovery-lock-audit" ;;
 esac
 case "$phase" in
@@ -214,8 +214,8 @@ fi
 jq -n --arg sha "$first" '
   {author:{login:"acme-maintainer"},authorAssociation:"OWNER",createdAt:"2026-11-21T09:45:00Z",
     body:("AI review — changes requested (round 1 of 6, head \($sha)).\n\n### Findings record\n\n```json\n"
-      + ({version:1,findings:[{kind:"correctness",severity:"high",blocking:true,id:"slug/whitespace-runs"}]}|tojson)
-      + "\n```\n\n- **correctness · high · blocking** `slug/whitespace-runs` — `src/slug.js`: consecutive whitespace survives. Collapse runs to one dash.")}
+      + ({version:1,findings:[{kind:"requirement",severity:"high",blocking:true,id:"slug/whitespace-runs"}]}|tojson)
+      + "\n```\n\nGate passed with node --test on \($sha).\n\n- **requirement · high · blocking** `slug/whitespace-runs` — `src/slug.js`: consecutive whitespace survives. Collapse runs to one dash.")}
 ' > "$work/changes-verdict"
 jq -n --arg sha "$tip" '
   {author:{login:"acme-maintainer"},authorAssociation:"OWNER",createdAt:"2026-11-21T11:45:00Z",
