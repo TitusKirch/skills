@@ -221,6 +221,45 @@ it('requires proof for a merged prefix before refreshing the remaining layer bin
   stops('bind', input, /native stack identity changed/);
 });
 
+it('rebinds the last layer using each refreshed binding after its predecessors merge', () => {
+  const input = fixture();
+  const original = read('bind', input);
+  const retargeted = { ...top, base: { ref: 'dev', repo } };
+  input.issues[0].state = 'closed';
+  input.issues[1].state = 'closed';
+  input.issues[2].prerequisites = [edge(32, true)];
+  input.pulls = [merged(root), merged(middle), retargeted, sibling];
+  input.native = null;
+  input.landed = [51, 52];
+  stops('bind', input, /missing native stack membership/);
+
+  input.history = original;
+  const refreshed = read('bind', input);
+  assert.deepEqual(refreshed.stack, { id: 123, number: 7 });
+  assert.deepEqual(
+    refreshed.layers.map(({ pr }: { pr: number }) => pr),
+    [53]
+  );
+  assert.deepEqual(
+    refreshed.landedLayers.map(({ pr }: { pr: number }) => pr),
+    [51, 52]
+  );
+  assert.equal(refreshed.diffBase, sha(9));
+  assert.equal(refreshed.parent, null);
+
+  input.history = refreshed;
+  const rebound = read('bind', input);
+  assert.deepEqual(rebound, refreshed);
+  input.history = rebound;
+  assert.deepEqual(read('bind', input), refreshed);
+  input.landed = [52];
+  stops(
+    'bind',
+    input,
+    /removed predecessor lacks a matching authorized trunk merge/
+  );
+});
+
 it('keeps acceptance separate from verified landing on trunk', () => {
   const input = fixture();
   input.previous = read('bind', input);

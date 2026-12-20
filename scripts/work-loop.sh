@@ -2171,12 +2171,12 @@ partition)
 #   trunk; ancestry: [parentSHA,childSHA] pairs proven with git merge-base --is-ancestor
 #   on fetched immutable objects, agreeing with the API bases; equality is insufficient.
 # - previous: null, or the binding for the evidence being used. Record it in the hand-off
-#   and verdict next to exact-head evidence. On a fresh review after drift, use history
-#   (the last authoritative hand-off or verdict) to establish continuity. landed lists PR
-#   numbers proved merged by an authorized actor into trunk. Include earlier recorded
-#   layers in landing reads even if GitHub removed them. For a root review, trunkBase
-#   is its unique merge base with the published trunk. Never reuse old gate or CI evidence
-#   on a refreshed binding. An unchanged child SHA alone is insufficient.
+#   and verdict next to exact-head evidence. Use the latest authoritative binding as
+#   history for continuity, including after a refresh. landed lists PR numbers proved
+#   merged by an authorized actor into trunk. Include recorded landedLayers and any
+#   newly merged layers even if GitHub removed them. For a root review, trunkBase is
+#   its unique merge base with published trunk. Refresh gate and CI evidence on binding
+#   changes, including when the child SHA is unchanged.
 #
 # A snapshot failure stops only that layer. Selection keeps it unleased; work underway
 # uses its lease-return/blocked route. Before a native write, also re-prove the #711
@@ -2252,6 +2252,8 @@ stack-check)
       def prefix_removed($chain):
         $s.history.layers as $history
         | [$history[] | . as $old | select(all($chain[]; .issue != $old.issue))];
+      def landed_prefix($chain):
+        ($s.history.landedLayers // []) + prefix_removed($chain);
       def continuity($chain):
         if $s.history == null then .
         else
@@ -2260,7 +2262,7 @@ stack-check)
               or ($old.stack.id | positive | not) or ($old.stack.number | positive | not)
               or ($s.native != null and ($old.stack != ($s.native | {id, number})))
             then stop("native stack identity changed while reconciling")
-            elif any(($old.landedLayers // [])[], $removed[]; verified_merge(.) | not)
+            elif any(landed_prefix($chain)[]; verified_merge(.) | not)
             then stop("removed predecessor lacks a matching authorized trunk merge")
             elif ($old.layers | map({issue, pr, branch})) !=
               (($removed + $chain) | map({issue, pr, branch}))
@@ -2284,8 +2286,7 @@ stack-check)
          parent: ($chain[if $mode == "start" then -1 else -2 end] | del(.base, .revision)),
          draft: (if $mode == "start" then draft_to_reuse($chain[-1]) else null end),
          layers: $chain,
-         landedLayers: (if $s.history == null then []
-           else ($s.history.landedLayers // []) + prefix_removed($chain) end)};
+         landedLayers: (if $s.history == null then [] else landed_prefix($chain) end)};
       def landing:
         $s.previous as $accepted
         | if ($accepted | type) != "object" or $accepted.action != "bound"
@@ -2302,7 +2303,8 @@ stack-check)
       def membership($chain):
         if $s.native == null then
           if $mode == "start" and ($chain | length) == 1 then "create"
-          elif $mode == "bind" and $s.history != null and ($chain | length) == 1 and (prefix_removed($chain) | length) > 0
+          elif $mode == "bind" and ($chain | length) == 1
+            and $s.history != null and (landed_prefix($chain) | length) > 0
           then "bound"
           else stop("missing native stack membership") end
         else

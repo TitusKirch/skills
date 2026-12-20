@@ -574,9 +574,9 @@ A stop before the push goes back to `blocked`, except **`brief changed`**, which
 
 ## Comments in the change
 
-Keep comments for invariants, tradeoffs, rules and workarounds. Link upstream constraints, aim for three docblock lines excluding tags, and put history in the issue-linked commit. Where a new explanation describes a workaround, check for a direct, in-scope fix and test it first. Keep repo-required context and block if a required fix remains unfinished.
+Keep comments for invariants, tradeoffs, rules and workarounds. Link upstream constraints and aim for three docblock lines excluding tags. Test a direct in-scope fix before explaining a workaround. Keep required context, disclose out-of-scope limitations at hand-off and block on unfinished requirements.
 
-Apply the delete test (does removing it lose information?) to added, rewritten and adjacent affected comments before verification. Drop prose, signatures and banners that the code already explains. Preserve required directives, notices, markers and context. Run this as a prose check without calling `prune-comments`; repeat after further edits.
+Before verification, apply the delete test to added, rewritten and affected adjacent comments. Drop redundant prose, signatures and banners, plus issue, round, review and agent references. Put history in the issue-linked commit. Preserve required directives, notices, markers and context. Repeat after edits without invoking `prune-comments`.
 
 ## Checkout discovery
 
@@ -1048,7 +1048,7 @@ Eligible = matches **all** configured filters. Self-select (one issue) and drain
 - **contradiction** — a selected issue that also carries `labels.needsTriage`, `labels.refining` or `labels.awaitingApproval` is **withheld**: reported, never worked ([contradictory labels](#contradictory-labels)).
 - **hold** — any other that carries `labels.hold` is **held**: named, never worked ([the hold](#the-hold)).
 - **repo scope, team, status** — Linear only: `labels.repo` (unless `false`), `work.linear.team`, a state in `work.linear.statuses`. Elsewhere: open.
-- **prerequisites** — an issue with an unsatisfied one is **deferred**, under **both** branch strategies ([dependency ordering](#dependency-ordering)).
+- **prerequisites** — defer unmet edges under either strategy using [dependency ordering](#dependency-ordering).
 - **order** — by priority: Linear's native field, else `work.priorityLabels`, then oldest first. Under `branch:<name>` prerequisites then move ahead.
 
 **A read that fails, on any page, leaves the queue unread, never empty.**
@@ -1293,11 +1293,10 @@ Two **independent** knobs — `work.branch` (where work lands) × `work.parallel
 | **`worktree`**        | own branch + PR per issue, one tree, hops | own branch + PR per issue, **each in its own git worktree** |
 | **`branch:<name>`**   | all issues on `<name>`, sequential        | work in worktrees, **integrated serialized** onto `<name>`  |
 
-- **`worktree`** cuts `ai/<ref>-<slug>` from fetched `origin/<pr.base>` with `--no-track`. Under `tracker: local` or without that remote, use local `pr.base`.
+- **`worktree`** cuts `ai/<ref>-<slug>` with `--no-track` from fetched `origin/<pr.base>` or the verified [native stack predecessor SHA](#native-stack-layers). Use local `pr.base` for `tracker: local` or without that remote.
 - **Parallel `worktree`** requires the human to keep conflicting edits in different runs, approve them after landing, or declare a [mutex](#parallel-batch-mutex).
 - **Parallel `branch:<name>`** uses isolated trees and serializes integration (push → rebase → retry) under [the gate lock](#the-shared-branch-gate-lock).
 - **Each new tree installs from the lockfile before verification** ([recipe](#running-the-repos-checks)). `work.concurrency` bounds simultaneous installs. Sharing dependencies is the repo's decision.
-- [Dependency ordering](#dependency-ordering) applies without stacked branches.
 
 ### Cleaning up worktrees
 
@@ -1337,11 +1336,11 @@ Drive the skill `work.resolveConflictsWith` names ([three states](#reading-the-s
 
 ### Native stack layers
 
-GitHub worktrees only. Build fresh JSON per **Stack snapshot** in [work-loop.sh](templates/work-loop.sh). Before leasing and at refill use `stack-check start` for new linkage or `bind` for existing membership. Re-read native binding at hand-off and after retargeting to trunk. An unreadable edge defers the dependent.
+GitHub worktrees only. Build fresh JSON per **Stack snapshot** in [work-loop.sh](templates/work-loop.sh). At selection, refill and before leasing, use `stack-check start` for new linkage or `bind` for existing membership. An unreadable edge defers the dependent. Re-read native binding at hand-off and after retargeting to trunk.
 
 Acquire `implement:stack-<repoId>` after the issue lock for publication through hand-off. Defer on contention. Re-read before each write. Use **Optional** `pull-request` for native planning, ownership and recovery. If unavailable, defer linkage. Keep and report partial artifacts using claim-return or blocked recovery. Release the topology lock first.
 
-Record the binding at hand-off. Reconcile drift through fresh GitHub reads and refresh affected evidence after verifying continuity. A closed-unmerged parent suspends descendants. Published-history repair needs separate approval.
+Record the binding at hand-off. Reconcile drift from fresh GitHub reads and the latest authoritative binding, including its landed prefix. Refresh affected evidence after verifying continuity. A closed-unmerged parent suspends descendants. Published-history repair needs approval.
 
 ### Edges
 
@@ -1368,27 +1367,28 @@ gh api graphql -f query='
 
 ### When an edge is satisfied
 
-An edge **A → B** is satisfied only when A's work is **on the base B will be built on** — never merely because A is `accepted`, closed, or reads as finished on the tracker:
+An edge **A → B** is satisfied when A's work is on B's base or passes the verified GitHub worktree exception. Tracker state alone cannot establish either:
 
 | A's state                                                                                                                    | Satisfied?                     |
 | :--------------------------------------------------------------------------------------------------------------------------- | :----------------------------- |
 | its [bound pull request](#binding-the-pushed-artifact) **merged into `pr.base`** by someone with authority                   | **yes**, under either strategy |
 | `branch:<name>`: A is past its push (`awaitingReview`, `reviewing` or `accepted`) **and its commits are on `origin/<name>`** | **yes**                        |
 | **its own bound work pushed earlier this run and present on `origin/<name>`**                                                | **`branch:<name>` only**       |
+| a published predecessor verified under [Native stack layers](#native-stack-layers)                                           | **GitHub `worktree` only**     |
 | **closed** with neither of the above                                                                                         | **no**                         |
 | anything else                                                                                                                | **no**                         |
 
 Use [artifact binding](#binding-the-pushed-artifact). On **Linear**, first bind the prerequisite's immutable issue id, team and repo scope, and its [attached PR](trackers/linear.md#binding-an-attached-github-pr). Foreign or unverifiable evidence defers the dependent, without querying a foreign PR or changing the prerequisite.
 
-**An unsatisfied edge defers B. Deferred is not `blocked`**: B is not leased, labelled or commented on, only named in the report, and becomes selectable by itself once A lands. Where A is **closed** with nothing on the base, say so ("prerequisite #A is closed and nothing of it is on `<base>`"): that never clears by itself, and a human removes the relation or reopens A.
+**An unsatisfied edge defers B.** Report it without leasing, labelling or commenting on B. Reconsider after A lands or qualifies for the verified stack exception. Report closed prerequisites with no work on the base. Those require a human to remove the relation or reopen A.
 
 ### Building the order
 
-Keep priority order under `worktree`. Under `branch:<name>`, topologically order internal edges with priority as tiebreaker, then apply the cap. A scheduled parent precedes its child; parallel children wait for their own scheduled parents to finish. Parent edges add no landing requirement. Recheck state before leasing. A prerequisite outside this set is judged by the same landing test (all prerequisites are cross-set under `worktree`). Name unsatisfied edges as deferrals. Skip and report cycles, under either strategy.
+Keep priority order under `worktree`. Under `branch:<name>`, topologically order internal edges by priority, then apply the cap. Parallel children wait for scheduled parents. Apply the same edge test to prerequisites outside the set and recheck before leasing. Report deferrals and skip cycles in either strategy.
 
 ### Parallel
 
-Keep dependency order and recheck each candidate's own prerequisites at refill. A sibling hand-off can prove its work landed on the shared branch while it still occupies a slot. Apply [rolling admission](#rolling-admission) per dependency.
+At [rolling admission](#rolling-admission), preserve dependency order and recheck each edge. A sibling hand-off can prove shared-branch landing or GitHub worktree stack eligibility while it still occupies a slot.
 
 ## Parallel-batch mutex
 

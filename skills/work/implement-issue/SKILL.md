@@ -34,8 +34,8 @@ Resolve config via [`templates/resolve-config.sh`](templates/resolve-config.sh) 
 ### 2. Resolve the target issue
 
 - **Require an implementation request.** Readiness alone calls for a preview of the issue and proposed work.
-- **Explicit** — an id, number or key the user names. That is the opt-in, so an **unlanded prerequisite** does not veto it: say so in the report and work it.
-- **Self-select** — none given → run the [selection query](REFERENCE.md#selection-query) and take the first eligible issue. It **defers** an issue whose prerequisite has not landed, under `worktree` too ([dependency ordering](REFERENCE.md#dependency-ordering)). None eligible → say so and stop.
+- **Human-named** — work a named issue despite an unlanded prerequisite and report it. Stacking still requires verification.
+- **Queue or self-selection** — apply [dependency ordering](REFERENCE.md#dependency-ordering), including the verified GitHub worktree exception. For self-selection, take the first eligible issue from the [query](REFERENCE.md#selection-query), or report none.
 
 ### 3. Read the issue's state → pick the action
 
@@ -66,7 +66,7 @@ In this order:
    - **Tree lock held** → stop before any tracker write and name the holder's issue. If attended and the issue branch is elsewhere, offer a separate worktree.
    - **Orphaned** → treated as held, and reported with its owner, age, path and removal command. Never remove it unattended.
 3. **Assert a clean tree, before the lease.** Dirty → release the locks, write nothing to the tracker, and report what is uncommitted. Under `branch:<name>` an unpushed commit that is not this issue's counts as dirty too, except a `local` tracker's **store commit** ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
-4. **Re-read the labels**, now that the issue lock is held: an issue that has moved on or is held is not leased. `implementing` with committed work is a **resume** where step 3 allows it.
+4. **Recheck eligibility under lock**, including holds and any [stack admission](REFERENCE.md#native-stack-layers). `implementing` with committed work is a **resume** where step 3 allows it.
 5. **Lease**: flip to `implementing`, record [any assignment added](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
 
 **On a stop after claiming**, return to the opening label or set `blocked` or `escalated`. Apply [lease cleanup](REFERENCE.md#lease-assignee) before releasing the locks. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**. Uncovered edits or unreadable approval take step 3's authority stop.
@@ -79,7 +79,7 @@ Heartbeat both locks at each step. After hand-off or blocking, release the issue
 
 A tree that has turned dirty since step 4 → take the way back. Follow `work.branch` ([branch strategy](REFERENCE.md#branch-strategy)):
 
-- **`worktree`** — a fresh branch off the fetched `pr.base`: `ai/<ref>-<slug>`. **An issue that already has a branch keeps it.** For a stack, start at the verified published predecessor and keep existing branches pending reconciliation. Install from the lockfile.
+- **`worktree`** — create `ai/<ref>-<slug>` from fetched `pr.base` or the [verified predecessor SHA](REFERENCE.md#native-stack-layers). Keep existing branches and reconcile stack drift. Install from the lockfile.
 - **`branch:<name>`** — work on that shared branch; review happens [after the commits land](REFERENCE.md#review-after-land). Fetch and try `git merge --ff-only --no-overwrite-ignore origin/<name>`. Continue if refused. Replay any `ai/kept/<ref>` commits.
 
 [Restore pending edits](REFERENCE.md#finding-the-kept-work) in either mode.
@@ -130,7 +130,7 @@ Until the **push** succeeds the issue stays `implementing`.
 5. **Under `branch:<name>` publish only this issue's commits and `local` store commits.** Otherwise take the way back without pushing ([commit guard](REFERENCE.md#kept-work-on-a-shared-branch)).
 6. **PUSH.**
    - **`branch:<name>`** — push. Rejected → fetch: `HEAD` lacks the tip → back to 2, else keep the work as for `brief changed`, take the way back and end as `error` with the remote's reason. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
-   - **`worktree`** — open or update the PR via **Optional** `pull-request` (unavailable: the forge CLI). Use `pr.base` or the [verified stack parent](REFERENCE.md#native-stack-layers). Report the base set. Keep existing bases. **Open it as a _draft_ and never mark one ready**: that flip is `review-issue`'s. A re-work leaves the draft state as it found it ([the draft gate](REFERENCE.md#the-draft-gate)).
+   - **`worktree`** — use **Optional** `pull-request` with `pr.base` or the [verified stack parent](REFERENCE.md#native-stack-layers). If unavailable, use the forge CLI for ordinary PRs and defer native linkage. Report the base set and keep existing bases. Open new PRs as drafts. Preserve draft state on re-work ([the draft gate](REFERENCE.md#the-draft-gate)).
 7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`), with the [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue).
 8. **Hand off** to `awaitingReview` after stack membership read-back where applicable, with [lease cleanup](REFERENCE.md#lease-assignee). [Clean up](REFERENCE.md#cleaning-up-worktrees) this worker's new tree, release the locks and report the issue and PR URL.
 

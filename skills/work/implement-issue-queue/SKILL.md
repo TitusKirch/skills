@@ -2,7 +2,7 @@
 name: implement-issue-queue
 metadata:
   summary: Drains the approved/changes-requested queue — implements each issue to a pushed, reviewable state.
-description: Drains a repo's queue of implementable issues across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — selects every issue that is approved or has changes requested, defers any whose prerequisite has not landed, orders the rest by priority (and, on a shared branch, by dependency), then implements each one to a pushed, reviewable state by delegating to implement-issue. It hands each issue to the review loop; the separate review-issue-queue reviews them. Starts by reclaiming issues an earlier run crashed mid-implementation. Honours a per-run cap, runs sequentially or in parallel per config, single-flight-locked. Use to drain the implement queue, work the approved issues, run a repeating implement loop, or explicitly preview reclaimable scratch. Not on a request that names no loop or a mere remark that issues are waiting.
+description: Drains approved issues and changes requests across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files. Reclaims interrupted implementation, checks prerequisites including verified GitHub worktree stacks, orders by priority and shared-branch dependencies, and delegates to implement-issue for review hand-off. Runs sequentially or in parallel with a cap and single-flight lock. Use to drain the implement queue, work approved issues, run a repeating implement loop, or preview reclaimable scratch. A remark about waiting issues calls for no drain.
 allowed-tools:
   - Bash
   - Read
@@ -52,7 +52,7 @@ Run the **selection query** (`implement-issue`'s REFERENCE) for every eligible i
 - **Withhold contradictions.** Partition candidates with `needsTriage`, `refining` or `awaitingApproval` under implement's **Contradictory labels** rule. Report both labels without tracker writes.
 
 - **The hold.** Name held issues apart before the cap. See **The hold** in `implement-issue`'s REFERENCE.
-- **Defer the unsatisfied.** Read each candidate's prerequisites from the tracker's own relations, under **both** branch strategies. Defer while its prerequisite is off the base. Keep deferred issues unleased and unlabelled, report them, and recheck landing at parallel refill. **Dependency ordering** and **Native stack layers** in implement's REFERENCE. Check each declared edge on admission and refill, carrying verified predecessor evidence to the worker.
+- **Defer unsatisfied prerequisites** under both strategies. Read tracker relations at selection and refill. GitHub worktrees may admit an explicitly authorized edge verified under **Native stack layers** in implement's REFERENCE. Pass the predecessor evidence to the worker. Report deferrals without leasing or labelling them.
 - **`branch:<name>` → dependency order**, priority as tiebreak. Under `worktree` keep priority order. In parallel keep the ordered selection whole and apply the cap at dispatch.
 - **Read the mutex relation from those same responses** — the `mutex: <group>` labels the selection query already returns on GitHub, `related` from the per-candidate `get_issue(id, includeRelations: true)` fan-out the prerequisite gate already makes on Linear. Never a second pass; skipped with the mutex itself under `parallel: false`. **Parallel-batch mutex** in `implement-issue`'s REFERENCE.
 
@@ -170,7 +170,7 @@ skill fixes the same opening for the summaries it writes on request.
 - **Reconcile first, select second** — never re-work an issue the sweep is about to reclaim.
 - **Claim-before-work, fresh fetch each iteration** — the worker leases each issue; the loop never snapshots the queue.
 - **The cap is mandatory** — never drain unbounded, and apply it **after** the ordering.
-- **Never work a dependent before its prerequisite — under `branch:<name>`**, the mode that can act on it: order the graph, defer what depends on work not landing this run, skip cycles for a human. Under **`worktree`** the ordering step is skipped, but step 3's gate is not: a dependent whose prerequisite has not landed on `pr.base` is **deferred** there too, because no order the run picks can put a sibling's code under it.
+- **Gate prerequisites at admission and refill.** Under `branch:<name>`, order the graph and defer until prerequisites land. Under `worktree`, keep priority order and require landing or step 3's verified GitHub stack edge. Skip and report cycles in either mode.
 - **Never overlap declared mutexes.** Bypass the conflict and reconsider it when its peer releases the slot.
 - **Never work an issue whose labels contradict each other** — `needsTriage` or a refinement state beside a lifecycle label is withheld and reported, never resolved by obeying the more permissive of the two, and never written to the tracker.
 - **This loop never reviews.** It produces `awaitingReview`/`blocked`, and `escalated` only as the authority stop; `accepted`/`changes-requested` and every `escalated` that judges work are the review loop's and the human's.

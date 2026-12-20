@@ -3,6 +3,7 @@ core	resolve-config	1	standalone	templates/resolve-config.sh
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/worklock.sh
+optional	implement-issue	implement-issue	sibling
 optional	implement-issue-queue	implement-issue-queue	sibling
 optional	maintain-repo	maintain-repo	sibling
 optional	refine-issue-queue	refine-issue-queue	sibling

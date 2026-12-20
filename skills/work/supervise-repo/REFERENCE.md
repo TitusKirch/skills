@@ -253,9 +253,9 @@ printf '%s' "$body" | jq -Rsr --arg head "$head" '
 # close-verdict:end
 ````
 
-**An authorized merge reconciled as accepted supplies ordinary acceptance evidence.** For native layers require the authoritative verdict's stack binding and `stack-check landing` from implement's **Native stack layers** before closing. Recheck under step 4. Keep unresolved layers open and report each mismatch.
+An authorized merge reconciled as accepted supplies ordinary acceptance evidence. For native layers, run `stack-check landing` with the verdict's binding via the checked **Optional** `implement-issue` provider's work-loop script. Recheck in step 4. Keep issues open and report unavailable providers or failed proofs.
 
-**4. Re-read, then close.** Require open, `accepted`, matching artifact and authorized landing; read back and preserve labels and comments. On GitHub/GitLab use `gh issue close` or `glab issue close` on the resolved host. On Linear use `save_issue` with the mapped done state or report its absence. Local acceptance is terminal. Report failed closes; tracker outage stops the run.
+**4. Re-read, then close.** Require open, `accepted`, matching artifact and authorized landing. Run `gh issue close` or `glab issue close` on the resolved host, or Linear's `save_issue` with the mapped done state. Report a missing mapping. Local acceptance is terminal. Preserve labels and comments. Confirm closure, report failures and stop on tracker outage.
 
 ## Progress updates
 
