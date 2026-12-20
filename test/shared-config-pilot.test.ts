@@ -22,7 +22,7 @@ const catalog = discoverSkills(paths(ROOT));
 const consumers = [
   { name: 'atomic-commit', key: 'commit', fields: '"$lang" "$scopes"' },
   { name: 'issue', key: 'issue', fields: '"$tracker" "$template" "$engine"' },
-  { name: 'write-docs', key: 'docs', fields: '"$preset" "$render" "$lang"' }
+  { name: 'write-docs', key: 'docs', fields: '"$render" "$lang"' }
 ] as const;
 
 type Box = ReturnType<typeof sandbox>;
@@ -117,6 +117,8 @@ docs:
   preset: cli
 profiles:
   batch:
+    docs:
+      preset: infra
     issue:
       template: null
     grillWith: false
@@ -253,7 +255,7 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
           {
             commit: '<de>\n<false>\n',
             issue: '<local>\n<>\n<>\n',
-            docs: '<cli>\n<>\n<de>\n'
+            docs: '<>\n<de>\n'
           }[consumer.key]
       });
       assert.deepEqual(readConfig(box, pilot, probe, args), expected);
@@ -287,6 +289,8 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
             assert.match(baseline.stdout, /^<5>\n<true>\n/);
             if (consumer.key === 'issue')
               assert.match(baseline.stdout, /<legacy\.md>\n<grilling>\n$/);
+            if (consumer.key === 'docs')
+              assert.equal(baseline.stdout, '<5>\n<true>\n<>\n<de>\n');
             assert.match(baseline.stderr, /no profile named 'ci'/);
           }
         }
