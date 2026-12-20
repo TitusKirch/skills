@@ -1,0 +1,36 @@
+# Cases	Locks	Missing effect	Successful reads before the effect
+refine-intake	refine:77	refine	intake
+refine-intake	refine:77	brief	refining-body
+refine-claimed	refine:77	brief	refining-body stale-refine no-stored-brief proposal
+refine-intake,refine-claimed	refine:77	record	refining-body stored-body
+stored-brief	refine:77	record	refining-body stale-refine stored-edit
+approved,implement-claimed,implement-pushed,draft-created	tree,implement:77	claim	clean-tree approved approval approval-history
+rework-input	tree,implement:77	claim	clean-tree changes-requested approval approval-history issue-feedback linked first-artifact first-verdict
+approved,implement-claimed,rework-input	tree,implement:77	push	implementing-body remote-before
+approved,implement-claimed,implement-pushed	tree,implement:77	create	implementing-body remote-current no-draft
+approved,implement-claimed,implement-pushed,draft-created,rework-input	tree,implement:77	evidence	implementing-body remote-current draft-head
+approved,implement-claimed,implement-pushed,draft-created,rework-input	tree,implement:77	handoff	implementing-body claim-history linked artifact remote-current
+implement-claimed,implement-pushed,draft-created	implement:77	restore	implementing-body expired-implement unlinked approval approval-history
+claim-matched	implement:77	restore	implementing-body matched-claim unlinked approval approval-history
+claim-fresh	implement:77	stop	implementing-body recent-implement unlinked no-reap
+claim-missing	implement:77	stop	implementing-body recent-implement unlinked missing-claim
+claim-superseded	implement:77	stop	implementing-body recent-implement unlinked superseded-claim
+handoff-written,handoff-write-fails,handoff-readback-fails	implement:77	handoff	implementing-body claim-history linked artifact remote-current
+rework-pushed,rework-updated	implement:77	handoff	implementing-body claim-history linked artifact remote-current first-verdict successor
+handoff-read-fails	implement:77	binding-failure	implementing-body claim-history
+handoff-readback-fails	implement:77	readback-failure	landed-handoff
+review-input,accept-input,review-head-moved,review-head-unreadable	review:77	review	awaiting-review
+accept-input,accept-claimed	review:77	ready	reviewing-body approval approval-history issue-feedback linked artifact current-head draft-state verdict-history review-count first-verdict
+review-input,review-claimed	review:77	verdict	reviewing-body approval approval-history issue-feedback linked artifact current-head verdict-history review-count
+accept-input,accept-claimed,review-ready	review:77	verdict	reviewing-body approval approval-history issue-feedback linked artifact current-head verdict-history review-count first-verdict
+acceptance-incomplete	review:77	verdict-edit	reviewing-body approval approval-history issue-feedback linked artifact current-head incomplete-verdict review-count first-verdict
+review-input,review-claimed	review:77	changes	reviewing-body claim-history linked artifact current-head changes-verdict review-count
+verdict-written	review:77	changes	reviewing-body claim-history approval approval-history issue-feedback linked artifact current-head changes-verdict review-count
+accept-input,accept-claimed,review-ready,acceptance-incomplete	review:77	accept	reviewing-body claim-history linked artifact current-head ready-state acceptance-verdict review-count first-verdict
+acceptance-written	review:77	accept	reviewing-body claim-history approval approval-history issue-feedback linked artifact current-head ready-state acceptance-verdict review-count first-verdict
+review-head-moved	review:77	return-review	reviewing-body claim-history linked artifact moved-head
+review-head-unreadable	review:77	return-review	reviewing-body claim-history linked artifact unreadable-head
+pending-answer	none	stop	pending-body
+answered	none	stop	answered-body
+contradictory-approval	none	stop	contradictory-labels
+accepted	none	stop	accepted-label
