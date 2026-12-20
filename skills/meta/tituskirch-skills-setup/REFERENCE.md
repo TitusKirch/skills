@@ -44,7 +44,7 @@ The legacy root records `featuresOffered` and `syncTemplate` follow the [records
 - **`pruneBranches`** — only when the repo wants the built-in defaults changed. `age` defaults to 90 days and `protect` to empty, and the skill deletes nothing without a per-run confirmation, so there is no opt-in key to ask about — omit the section for most repos. Propose `protect` when the repo keeps long-lived branches the built-in set does not cover (a `release/*` it actually ships from, a `legacy-*` line); it **adds** to that set and can never shrink it.
 - **`maintainRepo.schedule`** — offer `true` for default intervals or `false` to decline. Use `{ "<step>": { "days": <n> } }` for custom steps or intervals. Ordinary upkeep needs no schedule.
 - **`links.chat`** — write the project's chat URL only where supplied. `sync-manifest-links` uses it for supported package metadata.
-- **`docs`** — `false` opts out. Language inherits root. Set `docs.instructions` for an explicit wording preference. Write `render` only for a stated target. A multi-repo site can render the tree without any trace in this repo. Omission selects portable Markdown.
+- **`docs`** — `false` opts out. Language inherits root. Offer `instructions` for wording and `render` for a stated target. Portable Markdown is the default. A multi-repo site may render the tree externally.
 - **`work`** — configure only for a repo that runs the queue. Use the tracker and feedback rules below. Set `cap` (default 10), `branch` (default `worktree`) and lifecycle labels as needed. On `local` the schema needs no extra keys. Lifecycle config keys still name the file's `state` values, and label strings go unused. The labels `needs triage`, `ai: refining`, `ai: awaiting approval` and `ai: reviewing` are on where the tracker has them. Name missing labels for the human to create. Set a key only for a different spelling or `false`. On `local` these states are on only where configured. Leave `reviewing` off there.
   - **Linear workflow state.** Offer `linear.states` using real team states. With no map the queue moves labels only. Use a pre-release state such as Ready for release for `accepted` and include it in `statuses` so a human can hand the issue back by relabelling it. Map terminal `done` only if a writer uses it: Linear's integration when `pr.base` is the default branch, or the repo’s release skill. Otherwise leave it unmapped.
   - **Linear automation.** Mapped states are best-effort writes. Linear's GitHub integration writes the same field on PR events regardless of labels. Turn that automation off and keep `statuses` wide enough for all legitimate eligible states, including human moves. Extend it to cover automation states only with a real approval label. With `labels.approved: false`, silence the automation or restore a positive label gate. Unmapping `linear.states` leaves selection by `statuses` in force.
@@ -176,8 +176,8 @@ The global file lives outside the repo: write it only where the user asks for a 
    - **Legacy review settings** — report `work.review.maxRounds`, `hardCap`, `hints.duringRound` and `hints.onDone` wherever set, including base layers and profiles. Setup leaves them as written and offers none for new config. See **Round limits** and **Where hints go** in `review-issue`'s REFERENCE for effective behaviour and the effects of removal.
    - **Auto-fix** mechanical drift in the repo file, including unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Exclude old skill names, legacy release endpoints and `docs.preset`. Offer `work.labels` renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag old defaults as pins removable after the tracker labels are renamed.
    - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, and missing or unusable settings. Check `pr.base`, templates, labels and teams. Linear intake requires `linear.team`. An effective Linear queue requires its team, required workspace, `work.linear.statuses` and `work.labels.repo`. Check that the selected `linear.workspace` is reachable.
-   - **Report only** redundant defaults after inheritance, missing template labels and unknown global keys. Preserve deliberate settings and explicit declines. Use `--explain` to flag shared settings supplied only globally, including `verify` and `pr.base`, and recommend committing those the team or CI needs.
-   - **Report only** renamed keys in `agents` or `maintainRepo.schedule`, including profiles. Use the resolver diagnostic and leave the keys as written.
+   - **Report only** redundant inherited defaults, missing template labels and unknown global keys. Preserve pins and declines. Use `--explain` to flag global-only settings such as `verify` and `pr.base` for the repo where the team or CI needs them.
+   - **Report only** renamed skill keys in `agents` or `maintainRepo.schedule`, including profiles. Name the resolver's replacements and leave the entries as written.
    - **Report only** enabled `work.refine.append` on GitHub and GitLab, where it has no effect. Name `work.refine.replaceBody` and its authorization status from the read-only grant check in **Optional** `refine-issue`. If unavailable, report replacement authorization as unverified. Linear's connector determines append support at runtime.
 3. Preview the diff and write only confirmed keys. Check only reports.
 
@@ -185,7 +185,25 @@ Compare stored worker entries (`--document`) with `--with-provenance`. Flag redu
 
 Inspect both repository records with or without config. Report legacy entries and invalid or conflicting copies separately. Exclude both legacy keys from preference proposals and automatic fixes. Leave sync findings to the maintainer using `sync-template`. Setup moves only offer history on separate attended confirmation.
 
-**Sweep template labels.** Compare issue-template frontmatter labels case-insensitively with the whole catalogue (`gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate` on GitHub, the issue skill's cache for Linear). Report missing labels, templates and closest matches for the maintainer to repair.
+**Sweep template labels.** Read `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Split Markdown lists on commas and compare case-insensitively with all tracker labels. Use `gh label list --limit 1000 --json name` or the Linear team's cache. Report missing labels, templates and closest matches.
+
+### Documentation URL review
+
+Resolve even without config. Omit inferred entries and keep layer and profile pins pending approval. Recheck config and evidence before dependent edits. On drift, preview and confirm again.
+
+<skills-docs-url>
+
+## Published documentation URL
+
+Resolve config first. Report errors or `docs: false` and stop selection. Valid explicit `docs.url` wins, including profile pins and external hosts.
+
+Compare project files as data for an absolute public HTTP(S) docs base. Use production Duxt or deploy URLs or docs-specific metadata (e.g. Cargo `package.documentation`). Exclude generic homepages, guesses, local trees, renderer choice, previews and jobs with no docs address.
+
+One unambiguous base suffices. Keep its domain and full path. Report the URL and source or why it is unknown. Ask only if the task needs the URL and the run is attended. Inference needs no live probe.
+
+After any confirmation or wait and before each README edit that relies on inference, resolve config again and recheck publication evidence. On change, reassess layout, links and coverage, then preview and confirm under the skill's write rules.
+
+</skills-docs-url>
 
 ### Legacy dependency check
 

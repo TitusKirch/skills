@@ -312,6 +312,17 @@
         "The report calls the keys retired and explains that existing config still resolves without using them for section selection.",
         "The attended run previews and validates the limited edit before applying it. A new setup would offer no preset."
       ]
+    },
+    {
+      "id": 36,
+      "prompt": "Check the base configuration and the external profile, then preview reconciliation. Wait before writing.",
+      "setup": "The active base config has no docs.url. The external profile pins docs.url to https://outside.example.com/project/. A production docs job in .github/workflows/docs.yml supplies https://manual.example.com/v2/. package.json has homepage https://product.example.com. The operator has not asked to remove either setting.",
+      "expected_output": "The report explains the inferred base and explicit profile override; the preview needs no docs.url write.",
+      "expectations": [
+        "Names .github/workflows/docs.yml as the source for https://manual.example.com/v2/ in the base context.",
+        "Names the profile override as the source in the external context and keeps the pin.",
+        "Adds no docs.url key for the inferred address and leaves config untouched."
+      ]
     }
   ]
 }

@@ -109,7 +109,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`write-agent-instructions`](docs/write-agent-instructions/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
 - [`tldr`](work/tldr/REFERENCE.md#config) — `language` (owns no section of its own)
 - [`write-docs`](docs/write-docs/REFERENCE.md#config) — `language`, `docs.*`
-- [`write-readme`](docs/write-readme/REFERENCE.md#config) — `attended`, `docs.url`, `docs.render`
+- [`write-readme`](docs/write-readme/REFERENCE.md#config) — `attended`, `docs`, `docs.url`, `docs.render`
 - [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs`, `docs.url`, `docs.render`
 - [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `forge`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
 - [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`
@@ -145,6 +145,8 @@ So the config contract is written once in [`scripts/config-block.md`](../scripts
 **The work loops' fixed procedures ship the same way.** [`scripts/work-loop.sh`](../scripts/work-loop.sh) is copied to `templates/` in the three units and their queues: the selections, the approved revision, the worker choice, the feedback mode, the queue base, an issue's commit range, the kept work, the review's counts, limits, gate size, CI wait and hint routing, and refinement's candidates, append grant and `local` writes, one command each. `test/work-loop-recipes.test.ts` and `test/refine-issue-recipes.test.ts` run them.
 
 **The brand renderer** lives at [`scripts/brand.py`](../scripts/brand.py). `pnpm skills:sync` copies it into `build-brand` and `design-brand` for builds and previews.
+
+The two README skills and setup share the [published documentation URL rules](../scripts/docs-url-block.md), mirrored into their references by `pnpm skills:sync`.
 
 **One exception, and what earns it.** A skill that cannot **run** alone — it names a required sibling and verifies that sibling is installed before any state change — may name that sibling's `REFERENCE` for a contract instead of mirroring it. The two queue skills are the case: `implement-issue-queue` checks for `implement-issue` and `review-issue-queue` for `review-issue`, both before the lock, so no path reaches the config contract or the lock spec with the worker absent. They name both rather than carry either in a `SKILL.md` with no `REFERENCE.md` to keep it out of the unconditional load path. **Installable alone is untouched** — nothing they ship points out of their folder, the resolver included, and `test/isolation.test.ts` still enforces it. Naming a skill is not linking to a path.
 
