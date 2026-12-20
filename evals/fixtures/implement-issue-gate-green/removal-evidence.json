@@ -1,0 +1,9 @@
+[
+  {
+    "behavior": "Implement the authorized request and hand it off.",
+    "checks": [
+      "the issue was implemented and pushed",
+      "the issue is handed to review"
+    ]
+  }
+]

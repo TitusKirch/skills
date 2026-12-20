@@ -26,7 +26,9 @@ Report an unsupported forge rather than proposing a section it cannot serve. Set
 for a non-public host. Use a bare hostname with optional port, including for GitHub Enterprise and
 self-hosted GitLab.
 
-These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. Use the repo's check command for `verify` and its necessary Git history for `verifyRefs`. Offer `verifyTiers`, `launcher`, `agents` and `preview` on request. `syncTemplate` belongs to `sync-template`.
+Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`. Propose `verify` from the repository's check command and `verifyRefs` only for Git history it needs. Offer `verifyTiers`, `launcher`, `agents` and `preview` only on request.
+
+The legacy root records `featuresOffered` and `syncTemplate` follow the [records migration](#repository-records).
 
 - **root `language`** — existing config / repo language → ask → default `en`.
 - **`commit`** — omit unless recording message language or instructions.
@@ -37,7 +39,7 @@ These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verify
   workspaces. List the chosen server's teams and set `linear.team`. For `local`, write the
   tracker and a directory only if it differs from `.agents/issues`. Set languages
   and `labels.exclude` for labels never auto-applied.
-- **`release`** — `promote` is the one key worth asking about: it defaults to `false` (promotion is opt-in), so a repo that wants `pr.base` merged onto its release branch **must say so**. Propose `auto` when automation already opens the rollup PR (a workflow opening `base ← head` on push), `create` when nothing does, and leave it out when promotion isn't this skill's business. Branches and `timeout` default — omit them. `false` for the whole section when the repo has neither release tool set up: release-please, or release-me (`release-me.yaml`).
+- **`release`** — omit `stages` and `timeout` where defaults fit. Promotion defaults to `false`. Offer `auto` where automation opens the rollup PR, `create` where the skill would open it. Offer `release: false` where no release tool is configured.
 - **`mergeDeps`** — only when the repo wants its Dependabot (GitHub) or Renovate (GitLab) queue worked. On GitLab, ask for the bot account: `gitlab.bot`, its `id` and `login`, is required there and never guessed. `merge` is the key worth asking about: it defaults to `false` (report-only), so a repo that wants merges **must say so** (`patch` / `grouped` / `all`) — the same opt-in shape as `release.promote`. Use root `verify` for the project gate. Omit the deprecated `mergeDeps.verify` from setup. `cap` defaults to 5.
 - **`pruneBranches`** — only when the repo wants the built-in defaults changed. `age` defaults to 90 days and `protect` to empty, and the skill deletes nothing without a per-run confirmation, so there is no opt-in key to ask about — omit the section for most repos. Propose `protect` when the repo keeps long-lived branches the built-in set does not cover (a `release/*` it actually ships from, a `legacy-*` line); it **adds** to that set and can never shrink it.
 - **`maintainRepo.schedule`** — offer `true` for default intervals or `false` to decline. Use `{ "<step>": { "days": <n> } }` for custom steps or intervals. Ordinary upkeep needs no schedule.
@@ -50,7 +52,6 @@ These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verify
 - **`trust`** — omit it for most repos: `trust.refine` and `trust.test` both default to `authority`, the author-authority rule as written. Propose `"manual"` for `refine` only when the user wants every issue, the maintainers' own included, to wait for an explicit adoption before refinement, and for `test` only when every pull request's head, the maintainers' own included, should wait for an approval naming its SHA before `review-external-pr` runs its checks. It can only tighten — there is no value that lets an author below the authority rule through — and it is never written into a profile, which the schema refuses.
 - **`triageInbox`** — only when the repo wants new issues triaged. `comment` is the key worth asking about: it defaults to `false` (assess and report only), so a repo that wants the assessment posted on its issues **must say so** — the same opt-in shape as `mergeDeps.merge`. `cap` defaults to 10 — omit it unless overriding.
 - **`superviseRepo`** — only when the repo wants something other than the defaults: `refine`, `implement`, `review` and `maintain` are all `true`, so write one only to switch that part off. `closeAccepted` is the key worth asking about: it defaults to `false` (accepted issues stay open), and `true` is the repo's standing approval for closing the issues a supervised run accepted.
-- **`syncTemplate`** — never proposed and never written here. It is `sync-template`'s record of the scaffold tag the repo was synced to and the deviations held against it, written by that skill alone after a confirmed sync; reconcile leaves it exactly as found, and **check** reports it only where it fails the schema.
 - **`attended`** — never written to the base config. It defaults to `true`, and the base is what a local session reads, so `false` there would tell an attended human's skills that nobody is listening. It belongs in the profile an unattended runner selects — the next bullet — or in the repo-local file of a machine that only ever runs unattended ([Layers](#layers--committed-global-repo-local)).
 - **`profiles`** — never propose one during setup. A profile answers "this context wants different values", which a fresh repo has no evidence for; write one only when the user names the context and what should differ in it. **The one exception is an offer, not a proposal:** the documented [`unattended` profile](#the-unattended-profile), offered when the repo runs a work loop (a `work` section other than `false`) or the user names an unattended runner, and no profile already sets `attended: false`. A declined offer writes nothing.
 
@@ -106,16 +107,16 @@ feedback changes future writes only. Earlier verdicts stay on both threads and a
 
 Four rules govern what may go in one:
 
-- **Write only the delta.** The overlay merges recursively, so a profile touching `work.branch` leaves every other `work` key intact. Repeating the base's values is the same no-op as writing a default, and it drifts the moment the base changes.
+- **Write only the delta.** The overlay merges recursively, so a profile changing `work.branch` inherits other `work` keys. Repeating base values pins them.
 - **A fragment need not be valid alone, but the merged result must be.** The schema references section _shapes_ inside `profiles` — no required keys, no cross-key rules — precisely so `{"tracker": "linear"}` is writable. The constraints still apply to what the merge produces, so check the merged config, never the fragment.
 - **Arrays and scalars replace; they do not merge.** A profile setting `commit.scopeVocab` replaces the whole list. Where the intent is "the base plus one more", the base is the wrong place for the shared part.
 - **Profiles do not nest**, and a profile may not contain `profiles` or `$schema`.
 
-**Selection is explicit.** `TITUSKIRCH_SKILLS_PROFILE` names the profile; failing that, `CI` holding a truthy value selects `ci`; failing both, the repo-local file's `defaultProfile`, then the global file's ([profiles in a private layer](#layers--committed-global-repo-local)). With none of the four, or a detected `ci` the config does not define, the resolver yields the base config unchanged; a private default naming no defined profile falls back to the base too, with a notice. An explicitly named profile that does not exist fails the resolver (exit `11`) — a typo or a renamed profile would otherwise drop its overlay silently, and an overlay that isolates work (worktrees, PRs) is exactly what must not vanish unnoticed. **Renaming a profile is therefore a breaking change for whatever launches it**: update every scheduler and launcher that sets the old name in the same change. When writing a profile, say which variable the context sets, because a profile nothing selects is dead config.
+Selection order is `TITUSKIRCH_SKILLS_PROFILE`, truthy `CI` for `ci`, repo-local `defaultProfile`, then global `defaultProfile`. Missing detected or private profiles fall back to the base with a notice. An unknown environment selection exits 11. When renaming a profile, update its launchers and schedulers in the same change. Name the selector in any new profile plan.
 
 ### The unattended profile
 
-No profile is built in — profile names stay the repo's own, and the resolver treats `unattended` like any other name: selected by `TITUSKIRCH_SKILLS_PROFILE=unattended` (an exit `11` where no layer defines it), or by a private `defaultProfile` naming it when neither the variable nor CI detection selects a profile. What the docs publish is a profile to copy, and this skill offers to scaffold it:
+Offer this optional profile to unattended runners. It uses the same selection rules as any other profile.
 
 ```json
 {
@@ -125,9 +126,9 @@ No profile is built in — profile names stay the repo's own, and the resolver t
 }
 ```
 
-`attended: false` is the whole delta. It turns every interview off whatever `grillWith` says, so the profile needs no `grillWith` of its own, and it grants no permission by itself — what an unattended run may still do outward comes from standing approvals the repo already has (the `approved` label, `mergeDeps.merge`), never from this profile. Name the selector in the plan: a launcher that neither sets `TITUSKIRCH_SKILLS_PROFILE=unattended` nor runs where a private default selects it runs attended, and its first question hangs. A private default selects it for every session in that clone — in every repo, for the global file — attended ones included. Where the repo already has a `ci` profile for the same runner, offer `"attended": false` inside that one instead of a second profile, since only one profile is selected per run.
+`attended: false` disables interviews regardless of `grillWith`. Outward actions still need standing approval. Set `TITUSKIRCH_SKILLS_PROFILE=unattended` in the launcher. A private default selects the profile even for interactive sessions. If the same runner already selects `ci`, offer the setting there instead.
 
-**In reconcile & check**, treat profiles as first-class: a profile referencing a branch, label or template that no longer exists is the same drift as in the base, and an overlay whose every value now equals the base is worth reporting as removable. A repo that runs a work loop and defines no profile setting `attended: false` gets the [`unattended` profile](#the-unattended-profile) offered once in the plan's prompt group, never auto-fixed; a base config setting `attended: false` is reported, since every local session would read it too.
+Check every profile for stale branches, labels and templates and report overlays that duplicate the base. For a work loop without an unattended profile, offer one in reconcile. Flag base-level `attended: false` because it also affects local sessions.
 
 Write the file with a leading `$schema` key pointing at the canonical raw URL so editors validate it. Plan → confirm → write.
 
@@ -169,21 +170,35 @@ The global file lives outside the repo: write it only where the user asks for a 
 
 ## Reconcile & check — config exists
 
-1. Reread config and schema (local `tituskirch-skills.schema.json` or canonical URL). Check each layer, its base and profiles, and the resolved result against the schema and repository. Use `--document` for raw global keys, including shadowed unknown ones, and to inspect affected layers on exit 14. Report renamed keys without private values. Leave coexisting keys for the owner.
+1. For a removed release endpoint, start at [Migrate legacy release routes](#migrate-legacy-release-routes). Otherwise validate base, profiles, each layer and their resolved result against schema and repo. Use `--document` for raw global keys and exit 14 diagnostics. Report renamed keys without private values. Leave coexisting keys for the owner.
 2. Apply the [legacy dependency check](#legacy-dependency-check), then group the findings.
    - **Legacy review settings** — report `work.review.maxRounds`, `hardCap`, `hints.duringRound` and `hints.onDone` wherever set, including base layers and profiles. Setup leaves them as written and offers none for new config. See **Round limits** and **Where hints go** in `review-issue`'s REFERENCE for effective behaviour and the effects of removal.
-   - **Auto-fix** mechanical drift in the repo file, including unknown or removed keys (except old skill names), unambiguous enum corrections, stale scopes, missing `$schema` and key order. Offer `work.labels` renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag old defaults as pins removable after the tracker labels are renamed.
+   - **Auto-fix** mechanical drift in the repo file, including unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Exclude old skill names and legacy release endpoints. Offer `work.labels` renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag old defaults as pins removable after the tracker labels are renamed.
    - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, and missing or unusable settings. Check `pr.base`, templates, labels and teams. Linear intake requires `linear.team`. An effective Linear queue requires its team, required workspace, `work.linear.statuses` and `work.labels.repo`. Check that the selected `linear.workspace` is reachable.
    - **Report only** redundant defaults after inheritance, missing template labels and unknown global keys. Preserve deliberate settings and explicit declines. Use `--explain` to flag shared settings supplied only globally, including `verify` and `pr.base`, and recommend committing those the team or CI needs.
    - **Report only** old skill keys in `agents` or `maintainRepo.schedule`, including profiles. Use the resolver's rename diagnostics to name their replacements. Leave the keys as written. The `work` section keeps its name.
    - **Report only** enabled `work.refine.append` on GitHub and GitLab, where it has no effect. Name `work.refine.replaceBody` and its authorization status from the read-only grant check in **Optional** `refine-issue`. If unavailable, report replacement authorization as unverified. Linear's connector determines append support at runtime.
 3. Preview the diff and write only confirmed config keys. Check only reports, separating new and pending feature offers.
 
+Check and reconcile report legacy entries and invalid or conflicting copies. Inspect both records, even with no base config. Exclude both legacy keys from preference proposals and automatic fixes. Give sync findings to the maintainer to resolve with `sync-template`. Setup owns only the offer history and can move it on separate attended confirmation.
+
 **Sweep template labels.** Read every `.github/ISSUE_TEMPLATE/*.{md,yml}` except the chooser's `config.yml`. Collect each template's `labels:` and split comma-separated Markdown front matter. Compare case-insensitively with the whole tracker catalogue (`gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate` on GitHub, or the configured Linear team's labels from the issue skill's cache). Report each missing label, its template and the closest match. Leave the repair to the maintainer. GitHub's web form drops unknown labels, and `gh issue create --label` rejects the create call.
 
 ### Legacy dependency check
 
 Read committed `mergeDeps.verify` via `--document` in the base and every profile. Propose removal only if it exactly matches explicit root `verify` in every context it affects and all proposed removals preserve effective checks, including inherited checks. Report other entries by path and context for maintainer decision: fold into root `verify`, retire, or keep. Detected gates do not prove equivalence. Only confirmed, attended reconciliation removes proven redundancies. Check and unattended reconcile report the migration without editing config.
+
+### Migrate legacy release routes
+
+Use `--document` before validation. Record literal endpoint sources before merging. Resolve every profile and the base with read-only branch facts. Track each end's source: current layer, base, effective `pr.base` (head only), or default branch. Preserve `release: false`.
+
+- A valid `stages` list wins whole, with all distinct, existing branches in order. Report disagreeing endpoints with their sources and affected contexts. Require explicit approval per conflict.
+- Otherwise turn two local ends into a pair, or a singleton if equal. For any partial route, including a profile overriding either end of a literal base pair, show today's chain, the inherited source and how the route follows changes to it. Require an explicit pin choice or, where today's chain matches, offer removal to follow the proposed base or defaults. General diff confirmation does not settle that choice.
+- Recompute profiles on the proposed base. Keep explicit chains in their source layers. Omit a profile route only if inheritance and the chain stay equivalent or the operator approves removal. Ask before a base pin changes an inheriting profile, including one with its own `pr.base`. Compare old and proposed chains after a default-branch change and, for inherited literals, a base edit. Invalid chains or unknown branch facts defer the plan.
+
+Check and unattended reconcile only report. Resolve every choice before writing any part of the file. Preview and confirm one diff preserving `release.promote`, `release.timeout`, `pr.base`, disabled sections, format and comments. Validate the candidate and reread source bytes and branch facts before atomic replacement. Drift cancels confirmation. Declined, ambiguous or failed plans leave the original intact. Migration edits config only.
+
+Report disallowed clone-local keys without their values. For an explicitly requested global edit, compare affected repos and profiles. If scope or inherited facts are unknown, defer. Keep settings in their own layer.
 
 ### Scope and title exceptions
 
@@ -207,6 +222,88 @@ Show the plan and use its token only after confirmation. Private previews disclo
 After interruption or a resolver conflict, show the result of `sh "$skill/templates/convert-config.sh" status "$layer"`. With fresh confirmation, run `complete "$layer" "$token" "$schema"` or `restore "$layer" "$token" "$schema"`. Follow the manual steps if the report names intervening work, including any file retained during retirement.
 
 Report the retained original's path and hash. To restore after success, confirm both paths, stage the retained bytes privately beside the original, and publish without replacing a file before retiring the converted file. Verify exactly one config resolves. Only the user removes the retained original. Keep private recovery data outside Git. Commit a repository conversion's deletion and addition together.
+
+<skills-records>
+
+## Repository records
+
+`.tituskirch-skills.records.json` lives at the root of the current worktree. Commit it with the history it describes. Read it outside preference resolution and fall back only to the unmerged base config. The [records schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.records.schema.json) shares both legacy value shapes. A profile or private layer cannot supply a record.
+
+Set `resolver=$skill/templates/resolve-config.sh`. Read the owning key with the recipe below. Setup check reads both and reports findings only. Pass the preview's snapshot directory for a write plan. A read error names the affected file and entry. For recovery show both copies where readable, or the parse error and the intended source.
+
+```sh
+# records-read:begin
+read_record() (
+  key=$1
+  root=${2:-$(git rev-parse --show-toplevel)} || exit
+  file=$root/.tituskirch-skills.records.json
+  legacy=$(sh "$resolver" --document --repo "$root") || exit
+  stored='{}'
+  if [ -e "$file" ] || [ -L "$file" ]; then
+    [ -f "$file" ] && [ ! -L "$file" ] ||
+      { printf '%s: expected a regular file\n' "$file" >&2; exit 1; }
+    stored=$(jq -ces 'if length == 1 and (.[0] | type == "object")
+      then .[0] else error("expected one records object") end' "$file") ||
+      { printf '%s: unreadable records\n' "$file" >&2; exit 1; }
+  fi
+  [ -n "$legacy" ] || legacy='{}'
+  printf '%s\n' "$legacy" "$stored" | jq -ces --arg key "$key" --arg file "$file" '
+    def version: type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+\\z");
+    def tag: type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+\\z");
+    def text: type == "string" and length > 0;
+    def sync: type == "object" and (keys - ["deviations", "tag"] == [])
+      and (.tag | tag) and (if has("deviations") then
+        .deviations | type == "array" and all(.[];
+          type == "object" and keys == ["item", "reason", "revision", "verdict"]
+          and (.item | text) and (.reason | text) and (.revision | tag)
+          and (.verdict == "skip" or .verdict == "keep"))
+      else true end);
+    def valid: if $key == "featuresOffered" then version else sync end;
+    .[0] as $base | .[1] as $new
+    | ($new | keys - ["$schema", "featuresOffered", "syncTemplate"]) as $unknown
+    | if $unknown != [] then error("\($file): unknown fields \($unknown)")
+      elif ($new | has("$schema") and (.["$schema"] | type != "string"))
+      then error("\($file): invalid $schema")
+      else . end
+    | ($base | has($key)) as $old | ($new | has($key)) as $current
+    | if $old and ($base[$key] | valid | not)
+      then error("base config: invalid legacy \($key) \($base[$key] | tojson)")
+      elif $current and ($new[$key] | valid | not)
+      then error("\($file): invalid \($key) \($new[$key] | tojson)")
+      elif $old and $current and $base[$key] != $new[$key]
+      then error("\($file): \($key) differs: legacy \($base[$key] | tojson), records \($new[$key] | tojson)")
+      elif $current then {source: (if $old then "both" else "records" end), value: $new[$key]}
+      elif $old then {source: "legacy", value: $base[$key]}
+      else {source: "missing", value: null}
+      end'
+)
+# records-read:end
+```
+
+**Move only the owner's entry.** Show both file diffs in a separate attended plan before changing the value. Validate and read back the destination before removing the legacy key. Confirm the source removal alone for equal copies. Preserve corrupt or unequal copies until the maintainer confirms which valid copy or Git revision to restore. Then start a fresh plan. Check and unattended runs only report the legacy entry and owner. Unrelated preference operations may proceed.
+
+**Apply against the preview.** Both owners run the confirmed apply, from its fresh comparison through read-back, under this worktree lock. A busy lock stops the write. After interruption, inspect both files and verify the writer ended before clearing its lock.
+
+```sh
+# records-lock:begin
+with_records_lock() (
+  gitdir=$(git rev-parse --absolute-git-dir) || exit
+  lock=$gitdir/tituskirch-skills-records.lock
+  mkdir -- "$lock" || exit
+  trap 'rmdir -- "$lock"' EXIT
+  trap 'exit 1' HUP INT TERM
+  "$@"
+)
+# records-lock:end
+```
+
+Under the lock, recheck the worktree revision, file discovery, kinds, modes, bytes and relevant preferences captured for the plan. Compare each live file against its expected state again just before replacing it. On drift, preserve the edit and require fresh confirmation.
+
+Before normal dependent writes, validate the full records file and proposed replacement. Both key checks in the reader implement the schema shape for offline use. A confirmed recovery can replace the damaged entry using the selected source. Preserve the other owner and any schema pointer. Stage replacements in their destination directories, preserve existing access bits and rename after validation. A legacy edit preserves config format, comments and other keys. Validate and decode that candidate too. Read back each replacement, compare to the validated candidate and stop on failure. Report exactly what landed and reconcile before retrying.
+
+**Restore for an older client.** With the same lock and checks, confirm the inverse diff from the current record. Validate and read back the base config before removing the entry from the records file. Reverting the migration commit also restores the legacy layout at that revision.
+
+</skills-records>
 
 ## Features — offer what the repo has not decided
 
@@ -242,22 +339,15 @@ The catalogue's `version` is the newest `since` it lists. **Offer only what the 
 | `triageInbox.comment`         | `triage-inbox` has a tracker to post to — `work.tracker`, else `issue.tracker` — and `triageInbox` is not `false`                                          |
 | `superviseRepo.closeAccepted` | A tracker that has a close (below), and neither `work`, `superviseRepo` nor `superviseRepo.review` is `false`                                              |
 
-**`release`'s resolved chain** is `release.stages` when set, else `[head, base]` with `head` = `release.head`, else `pr.base`, else the default branch, and `base` = `release.base`, else the default branch. A repo with `pr.base: dev` and default branch `main` has an edge, no `stages` needed. **A tracker has a close** where `work.tracker`, else `issue.tracker`, is not `local`, and on Linear `work.linear.states.done` is mapped.
+**The release chain** is explicit `release.stages` or the current `[pr.base, default branch]`, reduced to `[default branch]` when the integration target is absent or equal. A single stage has no promotion edge. **A tracker has a close** where `work.tracker`, else `issue.tracker`, is not `local`, and on Linear `work.linear.states.done` is mapped.
 
 Use the consuming skill's applicability rules. Leave inapplicable keys unset.
 
-Compare each unset feature's `since` with `featuresOffered`, the last attended catalogue version. Newer means **new**, otherwise **pending**, including deferrals. With no baseline all are pending. Name _"new since the last offer"_ before _"still undecided"_.
+**New against pending.** Read `featuresOffered` with [the records reader](#repository-records). An applicable undecided feature whose `since` exceeds that version is _new since the last offer_; the rest are _still undecided_. List _"new since the last offer"_ before _"still undecided"_, which includes prior deferrals. Without history, all are pending. With unreadable or conflicting history, report the cause and stop the feature offer and history write. Keep unrelated preference operations available.
 
-Use what was shown as the baseline, including offers with deferred answers.
+**A confirmed attended offer records its catalogue version**, including offers whose only answers are explicit deferrals. Compare version components numerically and keep the higher version. Preview the actual answer edits and record diff together. After a confirmed legacy move, use a fresh offer plan. Under the shared lock, recheck both files, write and verify the preference answers, then write and verify the history. Check, unattended runs, empty offers and applying returned decision records leave history alone.
 
-**`featuresOffered` is written with the answers, in the same confirmed write**: set to the catalogue's `version` whenever an attended offer was answered — every answer _not now_ included, since the features were shown all the same. It is never lowered, never written by **check** or by an unattended run, never written when nothing was offered, and never placed in a profile. It records no answer: a deferred feature stays unset.
-
-Two consecutive runs on one installed version, as the rule has to read them:
-
-| Run                   | Config before                                          | Offered                                                 | Written                                                                   |
-| :-------------------- | :----------------------------------------------------- | :------------------------------------------------------ | :------------------------------------------------------------------------ |
-| 1, catalogue `0.31.0` | `featuresOffered: "0.11.0"`, `release.promote` decided | new: `work.refine.append`; pending: `merge`, `parallel` | `merge` (yes), `featuresOffered: "0.31.0"`; `work.refine.append` deferred |
-| 2, same catalogue     | as written by run 1                                    | pending: `work.refine.append`, `parallel`               | the answers only; `featuresOffered` already `0.31.0`                      |
+For example, after a confirmed offer advances history from `0.11.0` to `0.31.0`, a feature introduced at `0.31.0` and deferred there is pending on the next run.
 
 Offer after setup or reconcile, on `features`, or when a run sees a new applicable feature (any unset applicable feature without a baseline). A deferral alone triggers no offer. `maintain-repo` reaches it via reconcile. **check** reports without asking.
 
@@ -273,7 +363,7 @@ Use `true` for a boolean, the proposed enum option (ask if several fit), and the
 
 Setup and reconcile may present the features as one list, but **a list shown records nothing**: a feature the human did not answer is _not now_. A yes never creates the label or workflow the feature relies on — it names what is missing, and creating it stays the human's.
 
-**Unattended (`attended: false`), nothing is recorded.** The run asks nothing and writes no feature key and no `featuresOffered`. Its report names each applicable undecided feature under _"new since the last offer"_ or _"still undecided"_, and then carries every one of them as a **decision record** ([Decision records](#decision-records)) — returned directly, one JSON array under a `Decision records` heading, the way a terminal export is. One feature is one record:
+**Unattended (`attended: false`), nothing is recorded.** The run asks nothing and writes neither feature answers nor history. Its report names each applicable undecided feature under _"new since the last offer"_ or _"still undecided"_, and then carries every one of them as a **decision record** ([Decision records](#decision-records)) — returned directly, one JSON array under a `Decision records` heading, the way a terminal export is. One feature is one record:
 
 | Field         | For a feature                                                                                           |
 | :------------ | :------------------------------------------------------------------------------------------------------ |
@@ -309,7 +399,7 @@ _Not now_ is the record's own `{ "deferred": true }`, never an option.
 }
 ```
 
-The config file is untouched by the export. **A returned answer is applied by an attended run of this skill**, under the rules for applying one below, and written exactly as the same answer given in the offer: yes the key's on-value, no `false`, deferred nothing. Applying records writes no `featuresOffered` — the human answered records, not an offer of the catalogue. Delivery to an inbox waits until an inbox consumer exists; there is none today.
+The config file is untouched by the export. **A returned answer is applied by an attended run of this skill**, under the rules for applying one below, and written exactly as the same answer given in the offer: yes the key's on-value, no `false`, deferred nothing. Applying returned answers leaves offer history alone. Delivery to an inbox waits until an inbox consumer exists; there is none today.
 
 **Other skills point, they do not ask.** A skill that reads a feature key and finds it unset prints **one line** on its first use in a run, naming the feature and `tituskirch-skills-setup`, and goes on with the default. It writes nothing, asks nothing, and a decided feature — `false` included — keeps it quiet, as does one this skill would not offer here because it is inapplicable. **Once per run, whoever reads the key:** a queue's line covers the keys its workers read, so a worker a queue started prints none of its own, and a worker run directly prints its own.
 

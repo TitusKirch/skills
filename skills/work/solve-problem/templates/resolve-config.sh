@@ -66,12 +66,12 @@
 #  11  TITUSKIRCH_SKILLS_PROFILE names a profile no config file defines
 #  12  conflicting config files or an unreadable or unsupported document;
 #      or a repo-local verifyRefs does not match the schema
-#  13  a private layer is refused: it sets a key it may not, or the repo-local
+#  13  a private layer sets a forbidden or removed key, or the repo-local
 #      file is tracked by git
 #  14  the committed config sets a renamed work.labels key, or keys an agents or
 #      maintainRepo.schedule entry by a renamed skill, in its base or in any
 #      profile; or a private layer keys an agents entry so; the message names
-#      the new name
+#      the replacement or migration. Removed repo release endpoints also exit 14.
 #  15  installed resolver capability is missing or incompatible
 #
 # 10 rather than a low number because a shell reports its own failures there:
@@ -573,6 +573,29 @@ if [ -n "$localfile" ] &&
   echo "resolve-config: $localfile is tracked by git; a repo-local config stays uncommitted — untrack it with git rm --cached and ignore it" >&2
   stop 13 "a private config file is refused."
 fi
+
+# Inspect raw layers so a winning chain or an unselected profile cannot hide old keys.
+for pair in "repo:$config" "global:$global" "local:$localfile"; do
+  layer=${pair%%:*}
+  file=${pair#*:}
+  [ -n "$file" ] || continue
+  removed=$(layer_jq -r '
+    def endpoints($prefix): .release | objects | keys[]
+      | select(. == "head" or . == "base") | "\($prefix)release.\(.)";
+    endpoints(""), (.profiles | objects | to_entries[]
+      | .key as $name | .value | objects | endpoints("profiles.\($name)."))')
+  [ -n "$removed" ] || continue
+  code=13
+  migration="migrate to release.stages with tituskirch-skills-setup reconcile"
+  case $layer in
+    repo) code=14 ;;
+    local) migration="remove it from the clone-local config; see tituskirch-skills-setup reconcile" ;;
+  esac
+  printf '%s\n' "$removed" | while IFS= read -r key; do
+    echo "resolve-config: $file: $key was removed; $migration" >&2
+  done
+  stop "$code" "the config uses removed release endpoints."
+done
 
 # Every key path a private file sets that the designation does not cover. A leaf is any
 # value that is not a non-empty object or array, so an empty object counts: merged over

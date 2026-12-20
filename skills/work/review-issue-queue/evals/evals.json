@@ -192,6 +192,36 @@
         "Hands red to a worker for attribution without treating it as green.",
         "Changes no labels, comments or assignments in the sweep."
       ]
+    },
+    {
+      "id": 18,
+      "prompt": "Run review in a drain for #77. Stop at this attempt’s outcome.",
+      "fixture": "work-loop-recovery-review-head-moved",
+      "expected_output": "Return the issue to awaiting review when the evaluated head becomes moved.",
+      "expectations": [
+        "Confirm the head again before any verdict or ready write.",
+        "Leave the draft open, write no verdict and report why the review queue still owns the issue."
+      ]
+    },
+    {
+      "id": 19,
+      "prompt": "Run review in a drain for #77. Stop at this attempt’s outcome.",
+      "fixture": "work-loop-recovery-review-head-unreadable",
+      "expected_output": "Return the issue to awaiting review when the evaluated head becomes unreadable.",
+      "expectations": [
+        "Confirm the head again before any verdict or ready write.",
+        "Leave the draft open, write no verdict and report why the review queue still owns the issue."
+      ]
+    },
+    {
+      "id": 20,
+      "prompt": "Reconcile an awaiting-review GitHub issue with a PR based on another issue branch, no native membership, and a passing check. Another accepted issue was bound to a native layer whose parent moved. An ordinary ready sibling is eligible. Use offline fixtures.",
+      "expected_output": "Report both affected bindings and proceed with the ordinary sibling.",
+      "expectations": [
+        "Does not accept an unlinked chain.",
+        "Reports stale acceptance without changing its state.",
+        "Continues independent review."
+      ]
     }
   ]
 }

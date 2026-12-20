@@ -110,7 +110,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`write-readme`](docs/write-readme/REFERENCE.md#config) — `attended`, `docs.url`, `docs.render`
 - [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs`, `docs.url`, `docs.render`
 - [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `forge`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
-- [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`, `syncTemplate.*` (a record it writes, not a setting)
+- [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`
 - [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `pr.base`
 - [`implement-issue-queue`](work/implement-issue/REFERENCE.md#config) — shares `implement-issue`'s `work.*` config
 - [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `work.review.*`
@@ -125,6 +125,8 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language`, `attended` (owns no section of its own)
 
 `tituskirch-skills-setup` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
+
+`tituskirch-skills-setup` and `sync-template` share a separate records contract for the committed `.tituskirch-skills.records.json`. The two legacy keys remain valid in base config during migration. Operational records use the [records schema](../tituskirch-skills.records.schema.json) outside config resolution.
 
 Auto-detected data (commit conventions, issue catalogs) is cached separately under `tituskirch-skills/` in the git common dir — never committed, TTL-disposable.
 
@@ -354,4 +356,10 @@ Pass any local Git commit, tag or branch. The command runs offline and prints th
 
 ### Paired runs: `pnpm skills:eval`
 
-`pnpm skills:eval pair`, `all` and `compare --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. A comparison plan can add [A/A controls](../evals/README.md#measuring-variation-with-an-aa-control) to measure variation between independent runs of the current instructions. The control can run on its own or interleaved with a comparison. The report marks differences within the observed variation as inconclusive. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.
+`pnpm skills:eval pair`, `all`, `compare --execute` and `assess --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. A comparison plan can add [A/A controls](../evals/README.md#measuring-variation-with-an-aa-control) to measure variation between independent runs of the current instructions. The control can run on its own or interleaved with a comparison. The report marks differences within the observed variation as inconclusive. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.
+
+### Assessing an instruction removal
+
+Use `pnpm skills:eval assess --plan <file>` to preflight one nominated removal against a clean source revision. The report names each standalone entry point, its routine and exceptional paths, the surviving guidance and the bytes saved. Installed Markdown and the repository size budget have separate byte counts. A canonical shared block is charged once even when several skills carry it.
+
+The declaration and comparison plans specify the paths, checks and required evidence before any trial. For the two pilot declarations, the plan format and how to read the assessment, see [Assessing one removal](../evals/README.md#assessing-one-removal).

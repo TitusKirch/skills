@@ -17,9 +17,8 @@ import { ROOT } from './helpers.ts';
 const schema = JSON.parse(
   readFileSync(join(ROOT, 'tituskirch-skills.schema.json'), 'utf8')
 ) as AnySchema;
-const validate = new Ajv2020({ strict: false, allErrors: true }).compile(
-  schema
-);
+const ajv = new Ajv2020({ strict: false, allErrors: true });
+const validate = ajv.compile(schema);
 
 const why = () =>
   (validate.errors ?? [])
@@ -34,6 +33,33 @@ const rejects = (config: unknown, note: string) =>
     false,
     `${note} — was accepted but should not be`
   );
+
+test('repository records accept both owners and refuse preferences', () => {
+  const validateRecords = ajv.compile(
+    JSON.parse(
+      readFileSync(join(ROOT, 'tituskirch-skills.records.schema.json'), 'utf8')
+    ) as AnySchema
+  );
+  const both = {
+    featuresOffered: '0.31.0',
+    syncTemplate: {
+      tag: 'v0.5.0',
+      deviations: [
+        {
+          item: 'renovate.json',
+          verdict: 'keep',
+          reason: 'we use Dependabot',
+          revision: 'v0.6.0'
+        }
+      ]
+    }
+  };
+  assert.ok(validateRecords(both));
+  assert.ok(validateRecords({}));
+  assert.equal(validateRecords({ ...both, work: false }), false);
+  assert.equal(validateRecords({ featuresOffered: null }), false);
+  assert.equal(validateRecords({ syncTemplate: { deviations: [] } }), false);
+});
 
 describe('configs that actually exist', () => {
   test("this repo's own config validates", () => {
@@ -2486,5 +2512,35 @@ describe('preview — where a client reaches the app', () => {
       },
       'the constraint still applies inside a profile'
     );
+  });
+});
+
+describe('release routes use only stages', () => {
+  test('legacy endpoints are invalid even beside an explicit route', () => {
+    rejects({ release: { head: 'dev', stages: ['dev', 'main'] } }, 'head');
+    rejects(
+      { profiles: { ship: { release: { base: 'main' } } } },
+      'profile base'
+    );
+  });
+
+  test('explicit routes support one or more distinct literal branches', () => {
+    accepts({ release: { stages: ['main'] } }, 'direct');
+    accepts(
+      {
+        pr: { base: 'dev' },
+        release: {
+          stages: ['integration/a', 'staging', 'stable'],
+          promote: 'auto'
+        },
+        profiles: {
+          direct: { release: { stages: ['stable'], promote: false } }
+        }
+      },
+      'custom route independent of pr.base'
+    );
+    rejects({ release: { stages: [] } }, 'empty chain');
+    rejects({ release: { stages: ['dev', 'dev'] } }, 'repeated stage');
+    rejects({ profiles: { bad: { release: { stages: [''] } } } }, 'empty name');
   });
 });

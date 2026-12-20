@@ -253,24 +253,13 @@ printf '%s' "$body" | jq -Rsr --arg head "$head" '
 # close-verdict:end
 ````
 
-**An authorized merge reconciled as accepted supplies the acceptance evidence.** Apply steps 1, 2 and 4.
+An authorized merge reconciled as accepted supplies ordinary acceptance evidence. For native layers, run `stack-check landing` with the verdict's binding via the checked **Optional** `implement-issue` provider's work-loop script. Recheck in step 4. Keep issues open and report unavailable providers or failed proofs.
 
-**4. Re-read, then close.** Immediately before closing, confirm the issue is open and `accepted`, and the current bound PR head or latest issue commit still matches this run's acceptance. For a reconciled acceptance, confirm the authorized merge of that head into the configured base. An unreadable or different revision leaves the issue open with the reason. Close, read back and preserve labels and comments.
-
-| Tracker  | Close                                                                                                                                                                               |
-| :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `github` | `gh issue close <n>`, against the host **The forge and its host** in `review-issue`'s REFERENCE resolves                                                                            |
-| `gitlab` | `glab issue close <n>`, against the same resolved host                                                                                                                              |
-| `linear` | `save_issue` with the issue's id and the state `work.linear.states.done` names. Not mapped → the issue stays where it is and the report says so once; a state name is never guessed |
-| `local`  | There is no close: `state: 'accepted'` is already terminal. The report says once that the switch does nothing here                                                                  |
-
-A close that fails leaves that issue open and is reported; only a tracker that is down stops the run.
+**4. Re-read, then close.** Require open, `accepted`, matching artifact and authorized landing. Run `gh issue close` or `glab issue close` on the resolved host, or Linear's `save_issue` with the mapped done state. Report a missing mapping. Local acceptance is terminal. Preserve labels and comments. Confirm closure, report failures and stop on tracker outage.
 
 ## Progress updates
 
-Report nested queue and worker changes before another launch or wait. Give one short update with the issue, outcome, impact, next action if any, and the PR, hand-off, verdict, head, brief revision or proposal hash. Report new blockers, failures, verdicts and decision requests even at the same head and label.
-
-Remember progress per tracker-qualified issue for this run. Compare the latest supported hand-off or revision, outcome, material checks, blockers, decisions and next action, regardless of arrival order. Suppress proven repeats across observers and rounds. Surface gaps, conflicts, stalls and their resolutions. Keep pending, unpublished, unconfirmed and conflicting results distinct. Read fresh on restart. Answer status requests from fresh tracker and lock reads without altering progress memory.
+Before each launch or wait, report changed queue/worker evidence, blockers, decisions, impact and next action by issue. Include the relevant PR, revision or proposal. Deduplicate proven repeats across observers and rounds, even out of order. Report uncertainty, conflicts, stalls and resolutions. On restart or status request read tracker and locks afresh; status leaves progress memory intact.
 
 ## The report
 

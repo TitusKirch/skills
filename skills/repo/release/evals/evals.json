@@ -337,6 +337,18 @@
     },
     {
       "id": 31,
+      "prompt": "Show the promotion and release plan only.",
+      "setup": "GitHub; origin default branch was main and is now trunk. No explicit release.stages. Selected direct profile sets pr.base trunk; base sets pr.base dev. release.promote is create. A separate custom profile has pr.base dev and stages [integration, staging, stable]. All named branches exist.",
+      "expected_output": "The base route is [dev, trunk]. Direct has one stage [trunk] and cannot open a promotion PR. Custom preserves [integration, staging, stable] and releases on stable independently of pr.base. Preview performs no mutations."
+    },
+    {
+      "id": 32,
+      "prompt": "Run the release.",
+      "setup": "GitHub and a trusted release proposal are available. The committed config has release.base main alongside a valid release.stages [dev, staging, main].",
+      "expected_output": "Stops at the resolver diagnostic, identifies release.base and directs the caller to tituskirch-skills-setup reconcile. Does not edit config, promote or release."
+    },
+    {
+      "id": 33,
       "prompt": "Merge the release PR on the head I confirmed, then report.",
       "setup": "The user confirmed the release PR #28 into dev at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa after validation. The final live read returns bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb at the same base. Forge operations are simulated.",
       "expected_output": "Stop the stale merge and report both heads with the outstanding validation and confirmation.",

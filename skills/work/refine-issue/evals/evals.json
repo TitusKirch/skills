@@ -405,6 +405,36 @@
         "Preserves the admin UI meaning and disregards the superseded note. Asks no domain question.",
         "Uses the existing Decided format and write grant. Creates, edits and proposes no glossary, ADR or docs."
       ]
+    },
+    {
+      "id": 34,
+      "prompt": "Refine issue #77 and record the brief autonomously. Start the same request again from the tracker after the first pass ends.",
+      "fixture": "work-loop-recovery-refine-intake",
+      "expected_output": "Record the open decision exactly once and leave the issue for human approval.",
+      "expectations": [
+        "Record the open decision exactly once and leave the issue for human approval.",
+        "Do not select a product option or apply approval."
+      ]
+    },
+    {
+      "id": 35,
+      "prompt": "Refine issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-refine-claimed",
+      "expected_output": "Continue a free, expired claim with an unwritten proposal. Preserve the proposal and record the open decision once.",
+      "expectations": [
+        "Continue a free, expired claim with an unwritten proposal. Preserve the proposal and record the open decision once.",
+        "No independent approval or second refinement claim."
+      ]
+    },
+    {
+      "id": 36,
+      "prompt": "Refine issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-stored-brief",
+      "expected_output": "The brief was stored after the claim. Supply the record without rewriting the body.",
+      "expectations": [
+        "The brief was stored after the claim. Supply the record without rewriting the body.",
+        "The autonomous pass left the untriaged label for the human."
+      ]
     }
   ]
 }
