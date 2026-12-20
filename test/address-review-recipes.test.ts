@@ -104,7 +104,7 @@ ${publish}`
       ['git+ssh://git@github.com/Octo/App.git', ssh],
       ['ssh+git://git@github.com:22/Octo/App.git', ssh],
       ['https://token@GITHUB.com:443/Octo/App.git', https]
-    ]) {
+    ] as const) {
       const done = run(url, advertised);
       assert.equal(done.status, 0, done.stderr);
       assert.equal(
@@ -119,7 +119,7 @@ ${publish}`
       ['https://github.com/Octo/app.git', https],
       [ssh, https],
       [ssh, ssh, 'git@github.com:Octo/Other.git']
-    ]) {
+    ] as const) {
       const done = run(url, advertised, after);
       assert.notEqual(done.status, 0, url);
       assert.doesNotMatch(done.stdout, /^pushed /m);

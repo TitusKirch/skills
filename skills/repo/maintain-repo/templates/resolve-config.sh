@@ -865,19 +865,20 @@ if [ "$mode" = forge ]; then
     def path_ok: test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+\\z")
       and (split("/") | all(. != "." and . != ".."));
     def endpoint:
-      (if test("^(https?|ssh)://") then
-        capture("^(?<scheme>https?|ssh)://(?:[^/@[:space:]]+@)?(?<host>[A-Za-z0-9.-]+)(?::(?<port>[0-9]+))?/(?<path>[^[:space:]?#]+)\\z")
-      elif contains("://") then empty
+      (if contains("://") then
+        capture("^(?<scheme>(?i:https?|ssh|git\\+ssh|ssh\\+git))://(?:[^/@[:space:]]+@)?(?<host>[A-Za-z0-9.-]+)(?::(?<port>[0-9]+))?/(?<path>[^[:space:]?#]+)\\z")
       else capture("^(?:[^/@:[:space:]]+@)?(?<host>[A-Za-z0-9.-]+):(?<path>[^/][^[:space:]?#]*)\\z")
         | . + {scheme:"ssh", port:null}
       end)
       | .host |= ascii_downcase
+      | .scheme |= (ascii_downcase | if contains("+") then "ssh" else . end)
       | .path |= (sub("/$"; "") | sub("\\.git$"; ""))
       | select(.path | path_ok)
       | select(.host | test("^[a-z0-9][a-z0-9.-]*\\z"))
-      | select(.port == null or ((.port | tonumber) >= 1 and (.port | tonumber) <= 65535))
-      | if .scheme == "ssh" then .port = (.port // "22") else . end;
-    def authority: .host + (if .scheme == "ssh" or .port == null then "" else ":" + .port end);
+      | .port = (.port | if . == null then null else tonumber | select(. >= 1 and . <= 65535) end)
+      | {http:80, https:443, ssh:22}[.scheme] as $default
+      | .port |= (if . == $default then null else . end);
+    def authority: .host + (if .scheme == "ssh" or .port == null then "" else ":\(.port)" end);
     def qualified: if contains("://") or contains("@") then . else "https://" + . end | endpoint;'
 
   if [ "$no_remote" = false ]; then

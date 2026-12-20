@@ -468,7 +468,7 @@ describe('the origin remote', () => {
         'https://git.example/Octo/App',
         'https://git.example:2222/Octo/App'
       ]
-    ]) {
+    ] as const) {
       const link = (origin: string, record: string) =>
         `[b](${origin}/blob/main/docs/99.adr/${record}.md)\n`;
       const mismatches =

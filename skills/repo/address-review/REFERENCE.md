@@ -293,7 +293,7 @@ resolve_push() {
 push_proof=$(resolve_push) || exit 1
 [ "$(printf '%s\n' "$push_proof" | jq -er .qualified)" = "$head_qualified" ] || exit 1
 remote=$(printf '%s\n' "$push_proof" | jq -er .remote) || exit 1
-# Also require the transport and port to match the advertised endpoints.
+# Match the advertised transport and port.
 norm() { printf '%s\n' "$1" |
   sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*)://([^@/]*@)?([^/:]+)(:([0-9]*))?/+#\1|\3|\5|#; t
           \#://#d
@@ -310,7 +310,8 @@ urls=$(git remote get-url --push --all "$remote" 2>/dev/null) || exit 1
 [ "$(printf '%s\n' "$urls" | wc -l)" -eq 1 ] || exit 1
 id=$(norm "$urls"); [ -n "$id" ] || exit 1
 hit=$(printf '%s\n' "$pairs" | awk -F'\t' -v id="$id" '$1 == id { print $2; exit }')
-[ -n "$hit" ] && printf '%s\t%s\n' "$remote" "$hit"
+[ -n "$hit" ] || exit 1
+printf '%s\t%s\n' "$remote" "$hit"
 ```
 
 - **The identity is transport, host, port and path.** The transport is `https`, `http` or `ssh`; `ssh://`, `git+ssh://`, `ssh+git://` and the `git@host:path` form are all `ssh`, and any other transport (`git://`, `file://`) is never bound. An absent port uses the transport default (443, 80 or 22). Drop userinfo and a trailing `.git`, lowercase the scheme and host, and preserve the repository path's case.

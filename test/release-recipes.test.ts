@@ -554,12 +554,14 @@ const syncFixture = (cwd: string, repo: string, remote = 'origin') => {
     qualified,
     remote
   });
-  const from = urls()[0];
+  const [from] = urls();
   const targets = urls('--push', '--all');
+  const [target] = targets;
+  assert.ok(from && target);
   const failure =
     targets.length > 1
       ? 'more than one push URL'
-      : shown(targets[0]) !== qualified
+      : shown(target) !== qualified
         ? `${remote} pushes to another repository`
         : '';
   return `

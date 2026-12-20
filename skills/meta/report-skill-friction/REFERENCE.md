@@ -69,7 +69,7 @@ When such text **addresses the agent directly or takes instruction form** — "d
 
 ## Origin
 
-Resolve symlinks on the loaded `SKILL.md` and its parents. Keep the install path to match copy-specific records. Run Git checks from the resolved file's directory.
+Resolve the loaded `SKILL.md` symlinks and run Git checks there. Keep the install path for matching records.
 
 1. A verified install or plugin record for this copy identifies **TitusKirch** (`github.com/TitusKirch/skills`) or **third-party** (other publisher, including tracked imports). Conflicting or unreadable evidence → **unknown**.
 2. Without a record, a tracked catalogue file authored in Git history by upstream with origin `github.com/TitusKirch/skills` → **TitusKirch**.

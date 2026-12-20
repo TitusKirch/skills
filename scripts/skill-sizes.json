@@ -1,8 +1,8 @@
 {
   "aboveLimit": {
-    "repo/merge-deps": 21590,
+    "repo/merge-deps": 21142,
     "repo/update-deps": 24641,
-    "work/refine-issue-queue": 26978
+    "work/refine-issue-queue": 26969
   },
   "blocks": {
     "authority-block.md": 9370,
@@ -22,7 +22,7 @@
   "skills": {
     "repo/address-review": {
       "skillMd": 14201,
-      "markdown": 39460
+      "markdown": 39233
     },
     "repo/atomic-commit": {
       "skillMd": 9427,
@@ -66,7 +66,7 @@
     },
     "repo/prune-branches": {
       "skillMd": 7902,
-      "markdown": 54178
+      "markdown": 54088
     },
     "repo/prune-comments": {
       "skillMd": 12483,
@@ -78,7 +78,7 @@
     },
     "repo/release": {
       "skillMd": 8777,
-      "markdown": 77809
+      "markdown": 76688
     },
     "repo/review-external-pr": {
       "skillMd": 5059,
@@ -206,11 +206,11 @@
     },
     "meta/report-skill-friction": {
       "skillMd": 4465,
-      "markdown": 8368
+      "markdown": 8351
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 8752,
-      "markdown": 46471
+      "markdown": 46466
     },
     "meta/validate-skills": {
       "skillMd": 17239,

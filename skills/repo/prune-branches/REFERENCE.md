@@ -253,7 +253,7 @@ Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. API calls use `
 git fetch --prune "$remote" "+refs/heads/*:refs/remotes/$remote/*"   # refresh
 ```
 
-**Name the repository before the first forge read.** It is the one the run's remote **fetches** from, and every forge read names it: the CLI's own pick for a checkout can be a fork, whose requests and rules say nothing about these branches.
+**Pin forge reads to the verified fetch repository.**
 
 ```sh
 # repository:begin
@@ -283,8 +283,8 @@ listed "$(git remote get-url "$remote")" || echo "report only — $repository is
 listed "$(git remote get-url --push --all "$remote")" || echo "remote side held — $remote pushes elsewhere"
 ```
 
-- **The fetch URL is not listed** (an ssh host alias, a renamed project) → **no forge evidence for either side**: no request counts, and the protected list is [unknown](#protection). Branches are classified on git's own evidence, and the run ends at the report.
-- **The push URL is not listed, or there are several** (`pushurl`, `pushInsteadOf`) → a deletion would hit a repository nobody read: the remote branches are listed with that reason and none is offered.
+- **Unlisted fetch URL** → classify with Git evidence alone and report. Request and [protection](#protection) evidence is unavailable.
+- **Unlisted or multiple push URLs** → list the remote branches with that reason and offer no remote deletion.
 
 **Then prove the integration branch resolves, before classifying anything:**
 
