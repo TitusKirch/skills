@@ -50,3 +50,15 @@ stale result body
 stale journey body
 
 </skills-journey>
+
+<skills-outcome>
+
+Stale outcome body.
+
+</skills-outcome>
+
+<skills-docs-url>
+
+stale published docs body
+
+</skills-docs-url>

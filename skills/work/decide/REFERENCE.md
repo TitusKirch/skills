@@ -4,27 +4,11 @@ Mechanics for [`decide`](SKILL.md). The session supplies the questions, or an ex
 
 ## Config
 
-Use the shared root keys `attended`, `grillWith`, `language`, and `trustedBots`. Write prose in the configured language. Check [author authority](#author-authority) when using tracker evidence.
+Use the shared root keys `attended`, `grilling`, `language`, and `trustedBots`. Write prose in the configured language. Check [author authority](#author-authority) when using tracker evidence.
 
-### Reading `grillWith` — three states, not two
+### Grilling
 
-`grillWith` has three states and the ordinary recipe collapses two of them, silently. `select(. != null)` filters an explicit `null` **exactly as it filters an absent key** — both yield the empty string and fall through to the default — so `"grillWith": null` would read as absent and this run would drive `grilling` where the repo said no engine. (`false` survives that recipe, stringifying to `"false"`; only `null` inverts.) So ask for **presence** first and the **value** second:
-
-```sh
-engine=grilling
-if printf '%s' "$resolved" | jq -e 'has("grillWith")' >/dev/null 2>&1; then
-  engine=$(printf '%s' "$resolved" | jq -r '.grillWith | select(. != null) | tostring' 2>/dev/null) || engine=
-  [ "$engine" = "false" ] && engine=
-fi
-```
-
-`has("grillWith")` is asked of the **resolved root**, not of a section — the key is a root key, and asking it of any section reports every config as absent.
-
-An empty `$engine` here is the **no engine** state, and for this skill it is not a stop. `refine-issue` reports its decisions and ends there, because without an engine it has nothing left to do; `decide` still has its entire contribution to make, so it forms the questions from the context itself and asks them as dialogs anyway. The same fallback covers an engine that is **named but not installed** — that is an absent skill, not a configured refusal, and both land on the same path.
-
-**One value is never valid, whatever the key says.** An engine declaring `disable-model-invocation: true` cannot be driven by a skill at all (`grill-me` and `batch-grill-me` both do). Report that as a config error and take the no-engine path — never substitute another engine, because a run that reports success on an interview nobody configured is worse than one that says the key is wrong.
-
-**And `decide` is not a value for this key.** It calls the engine; it is not one. Naming it there configures a loop, and it is worth saying out loud because the skill sits close enough to an interview to look like one from the config file.
+In an attended dialog, check root `grilling` (default true). Before calling the enabled integration, use `--optional grilling` with the active registry scopes and recheck the binding. If disabled, missing, ambiguous, unusable or manual-only, report why and use your own dialogs for the given list. Exports and unattended runs skip the integration.
 
 <skills-config>
 
@@ -36,7 +20,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -65,7 +49,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 
@@ -351,11 +335,11 @@ The run ends here, and it is read once in a terminal:
 
 ```text
 decide — 4 decisions, from the refine-issue run on #283
-  engine   : grilling (root grillWith)
+  engine   : grilling
   closed   : 3
              - where the answers go       → the issue body, as a Decided block
              - what a decision without options gets → asked in prose, never invented options
-             - who may name it in grillWith → nobody; it is a caller, not an engine
+             - when to ask about export size → after the format is chosen
   prose    : 1 asked as free text (the block's heading wording)
   open     : 1 deferred — the release timing, waiting on a person who is not here
   written  : issue #283 body, Decided block appended (3 bullets)
@@ -372,6 +356,6 @@ decide — 3 decisions exported, from the plan in docs/plan.md
 ```
 
 - **An open decision is reported as open.** Never rounded up, never answered on the human's behalf to make the line read better.
-- **The engine line names what was actually driven**, including "none — grillWith is null" or "none — the named engine is not installed", so a reader can tell a full interview from the fallback that still asked the questions.
+- **The engine line names what was actually driven**, including "none — grilling is disabled" or "none — grilling is missing", so a reader can tell a full interview from the fallback that still asked the questions.
 
 On resume, name the current target and sources. Include the outcome and success conditions, dependencies and exclusions, and changes with their evidence and impact. List the next eligible decision alongside the others and list independently scoped work separately. Distinguish the saved record from unsaved answers, proposed edits and recommendations throughout.

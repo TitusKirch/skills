@@ -19,13 +19,13 @@ allowed-tools:
 
 ## Quick start
 
-1. Read the manifest for name and description, find a working hook and resolve [config](REFERENCE.md#config). Ask only about open editorial choices such as a missing tagline, hero emoji or hook.
-2. Fill [the template](templates/README.template.md) in order with the prescribed emojis. Use [Hosted docs](#hosted-docs) when `docs.url` is set.
+1. Read the manifest, find a working hook and resolve [config](REFERENCE.md#config). Ask only about open editorial choices.
+2. Fill [the template](templates/README.template.md) in order. With a [published docs URL](REFERENCE.md#published-documentation-url), use [Hosted docs](#hosted-docs).
 3. Preview the draft and confirm applicable optional sections. For unattended runs, follow [the write rules](REFERENCE.md#config) and report open editorial choices.
 
 ## Hosted docs
 
-Docs stand on their own, and the README may link to them. Keep the hero, tagline, applicable badges, a runnable hook and `📦 Install & run`. Put `**[📚 Documentation](<docs.url>)**` under the badges. Link an existing contribution guide if contributions are welcome. Use the footer order below.
+Keep the hero, tagline, applicable badges, runnable hook and `📦 Install & run`. Put the bold 📚 Documentation link under the badges. Link the contribution guide where one exists and contributions are welcome. Follow the footer order below.
 
 Keep Quick start, Features, options, configuration reference, guides, FAQ and repo counts in hosted docs, including collapsed copies. Retain accurate facts without a published home in their shortest usable form and report missing destinations. Check the [link rules](REFERENCE.md#hosted-docs-links) first.
 
@@ -62,9 +62,7 @@ Keep Quick start, Features, options, configuration reference, guides, FAQ and re
 
 ## Gap report (mandatory final step)
 
-After writing the README, end the turn with a short report naming what [REFERENCE.md](REFERENCE.md) **prescribes** but does not yet cover.
-
-**Three kinds are reportable, and nothing else.** They mirror REFERENCE.md's three prescriptive tables one for one — a gap is a hole in a table that _binds_, so what the skill does not prescribe cannot have one. There is deliberately **no catch-all line**: a fourth kind arrives only when the skill grows a fourth prescriptive table, and gains its report line in that same change.
+After writing the README, report gaps only in the three prescriptive tables in [REFERENCE.md](REFERENCE.md).
 
 - **Hero-emoji gaps** — you fell back to 📦 because no project type in the hero table matched.
 - **Sections without a prescribed emoji** — an H2 you had to invent an emoji for because it isn't in the section catalogue.
@@ -108,7 +106,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Guardrails
 
-- **Confirm the draft before writing.** Unattended, show the draft and write only when [git can restore it](REFERENCE.md#config).
+- **Before writing**, confirm the draft, then [recheck URL inference](REFERENCE.md#published-documentation-url). Unattended, show the draft and [require a restorable edit](REFERENCE.md#config).
 - **Omit README authoring attribution**, including agent names, generation footers and session URLs.
 - **No secrets** — the hook is real, copy-pasteable code: scan it for tokens, keys and `.env` values, and show a placeholder rather than a live one.
 - **Only the requested action** — this skill owns `README.md`. It never edits the files the README links to, and never commits.

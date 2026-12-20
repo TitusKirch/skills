@@ -104,6 +104,26 @@ const documents = {
   }
 };
 
+test('conversion preserves a valid task allowance and rejects zero in an inactive profile', (t) => {
+  const box = fixture(t);
+  const { repo } = layerPaths(box);
+  const doc = (taskAllowance: number) =>
+    JSON.stringify({
+      profiles: { narrow: { taskAllowance } }
+    });
+  writeFileSync(repo + '.json', doc(2));
+  const plan = box.checked('plan', 'repo', 'yaml');
+  box.checked('apply', 'repo', 'yaml', token(plan));
+  const converted = readFileSync(repo + '.yaml', 'utf8');
+  assert.match(converted, /"taskAllowance": 2/);
+  const invalid = converted.replace('"taskAllowance": 2', '"taskAllowance": 0');
+  writeFileSync(repo + '.yaml', invalid);
+  const refused = box.run('plan', 'repo', 'json');
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /fails the config schema/);
+  assert.equal(readFileSync(repo + '.yaml', 'utf8'), invalid);
+});
+
 for (const layer of configLayers) {
   for (const [first, second] of [
     ['json', 'yaml'],

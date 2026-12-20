@@ -364,6 +364,17 @@
         "Keeps the release gate and hold.",
         "Applies existing capacity, ownership and mutex rules."
       ]
+    },
+    {
+      "id": 35,
+      "prompt": "Preview one approved implementation in a Claude Code session. Use mock launcher and tracker responses.",
+      "setup": "The repo uses builtin. The implement role names opencode:vendor/model for run and claude:opus for hard. Run again with the same refused assignment as an explicit implement-issue entry over a supported role. Then use hc with only a Claude review role and no implement assignment; hc answers and Claude is available.",
+      "expected_output": "In the first two runs report which key supplied the refused worker and stop before locking or claiming. In the third report the missing implementation assignment before locking. No starts occur.",
+      "expectations": [
+        "Reports agents.roles.implement in the first case and agents.implement-issue in the second.",
+        "An incompatible assignment and a missing hc assignment both end at preflight.",
+        "Does not substitute the other slot, the role, the caller's session or a different provider."
+      ]
     }
   ]
 }

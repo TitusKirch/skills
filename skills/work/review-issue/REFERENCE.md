@@ -1,6 +1,6 @@
 # review-issue / review-issue-queue — Reference
 
-Mechanics for [`review-issue`](SKILL.md) (the unit) and `review-issue-queue` (the drain). Shares the config, catalog cache, tracker recipes and [forge/host resolution](#the-forge-and-its-host) with `implement-issue`; this file covers what is review-specific. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo with `$skill` filled in ([how](#reading-the-config)); a **failed read exits non-zero and is never a verdict**.
+Mechanics for [`review-issue`](SKILL.md) (the unit) and its queue. Use the same config, tracker recipes and [verified destination](#the-forge-and-its-host) as implementation. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo with `$skill` filled in ([how](#reading-the-config)); a **failed read exits non-zero and is never a verdict**.
 
 ## Reading this file
 
@@ -44,7 +44,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -73,7 +73,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 
@@ -91,54 +91,13 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
+Verify the operation's remote with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep the authenticated result as `destination`. Bind `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl`, `remote` and GitLab's encoded `project` from it. Show forks using `fork`.
 
-### Which forge
+Resolve base, head and push separately where they differ. Add `--role push` for pushes and `--single-url` where required. Keep the operation's remote rule and stricter checks. Pass `--provider` for a native tracker or provider-specific operation. Linear and local need forge evidence only for code-host operations.
 
-The root `forge` key, resolved from the config, defaulting to `github`:
+Report missing or ambiguous evidence. Ask the operator for a remote, qualified repository or URL, or stop unattended. An SSH endpoint with a different web address needs a verified explicit web target. Use `--no-remote` only for explicit operations needing no remote. Carry the selection into rechecks and worker hand-offs. For `work-loop.sh` pass it before the verb as `--forge-target`.
 
-```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge=
-[ -n "$forge" ] || forge=github
-```
-
-| `forge`  | CLI    | Availability check | The thing it opens       |
-| :------- | :----- | :----------------- | :----------------------- |
-| `github` | `gh`   | `gh auth status`   | a **pull request** (PR)  |
-| `gitlab` | `glab` | `glab auth status` | a **merge request** (MR) |
-
-**Speak the forge's own vocabulary in everything a human reads.** On GitLab it is a merge request, a source branch and a target branch, and the templates live under `.gitlab/merge_request_templates/`; calling it a pull request in a plan, a title or a comment is how a reader stops trusting that the run knows where it is. The skills' own trigger phrases stay bilingual — a user asking for "a PR" on a GitLab repo means the MR — but the **output** follows the forge.
-
-**A forge a skill does not implement is a stop, never a degrade.** Say which forge the config names, that this skill does not drive it, and stop. Never fall back to raw `git` plumbing, and never assume `github` because it is the default — a repo that wrote `gitlab` said something, and quietly serving it GitHub is worse than refusing.
-
-**A CLI that is absent or unauthenticated is the same kind of stop.** Report which CLI was looked for and which host it was asked about, so the fix is one command (`gh auth login`, `glab auth login --hostname <host>`) rather than a hunt.
-
-### Which host
-
-Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
-
-1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
-
-```sh
-host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
-if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
-  url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
-  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
-fi
-# Still empty → let the CLI use whatever it is already configured for, and say so.
-```
-
-**Authentication is never duplicated.** The ladder resolves a _name_; the CLI holds the credentials. Pass the resolved host to the CLI rather than re-implementing login — `GH_HOST=<host> gh …`, `GITLAB_HOST=<host> glab …` — and where the host came from rung 3, pass nothing and let the CLI keep its own default.
-
-**Name the host in the plan whenever it is not the forge's public one.** `gitlab.example.com` in the `base ← head` line, the candidate list or the run report is the one signal a reader has that the run is pointed at their instance and not at `gitlab.com`. Where the host came from rung 2 or 3 rather than the config, say which — a derived host is a guess that happened to be right, and it is worth one clause.
-
-**Two repos in one session are two resolutions.** Re-run the ladder per repo, and treat a cached host the way a cached config is treated: keyed by the checkout it was read in, never by the session.
+Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. API calls use `--hostname "$host"` and the bound path or verified IDs. Preview the provider, host, full path, remote and resource before each write or approved batch, including source and target roles. Repeat the resolver call with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` for a target derived from operation data. Stop on changed evidence or a conflicting active legacy value for an implicit write. Keep permission and confirmation checks. Read uncertain writes back at the original destination.
 
 </skills-forge>
 
@@ -681,6 +640,8 @@ The [unit result](#unit-result) is a different record and stays in the run's out
 
 ## Where hints go
 
+Prefix `work-loop.sh` with `--forge-target HOST/REPO` for an operator selection.
+
 `work.review.hints` defaults to optional rework and listing at acceptance, with no follow-up writes.
 
 | Key                                          | Values                                                           | Default    |
@@ -763,10 +724,10 @@ Reviews of different source issues can route to one destination at once. Neither
 **Committed at `HEAD`, not what the working tree says.** Before a kind's route is used for a write:
 
 ```sh
-sh "$skill/templates/work-loop.sh" hint-route <kind>     # "list" | "issue" | {"collect":95} | "collect" | false
+sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} hint-route <kind>
 ```
 
-It compares the route and destination with `HEAD` under the same profile. A mismatch or missing committed evidence routes to `"list"`. Report the kind and reason without private values.
+The route and destination must match committed `HEAD` under the same profile. A native tracker also needs the verified origin to publish that revision. Recheck before writing and keep the original qualified destination. A mismatch or missing evidence routes to `"list"`.
 
 #### The missing collection
 
@@ -780,15 +741,19 @@ It compares the route and destination with `HEAD` under the same profile. A mism
 The reviewer escalates on **judgment**, guided by the repo's own signals:
 
 - **CODEOWNERS** — the change touches paths a human owner is required to review (`.github/CODEOWNERS`, the repo root or `docs/`).
-- **Branch protection / required reviews** — where the base enforces a human review, the AI never self-approves. GitHub **mechanically** refusing a formal review on a self-authored PR is not this case ([feedback recipes](#feedback-recipes)).
-- **Ambiguous intent** — the diff is plausible, but you cannot confirm it matches what the issue wants. A body disagreeing with a comment does not escalate by itself: a newer body edit supersedes an older comment, _unless_ that comment explicitly revised a named earlier decision and the body never mentions it. Say in the verdict which statement the run followed and why. Escalate only where each explicitly revises the other, or where the choice changes the work materially and nothing settles which was meant (**Body vs comment precedence** in `implement-issue`'s REFERENCE).
-- **No approval found, or an approved text that cannot be read** — the recipe's **Approved revision** answers `none` or `unreadable`. Say which; never review against the current text instead. With `labels.approved: false`, `none` is normal and escalates nothing.
+- **Branch protection / required reviews** — escalate if the base requires human review. GitHub blocking the PR author's review is separate ([feedback recipes](#feedback-recipes)).
+- **Ambiguous intent** — apply implement's **Body vs comment precedence** and explain which text governs. Escalate if each text explicitly revises the other or a material choice remains unresolved.
+- **Unreadable or missing approval** — report `unreadable` or `none` from **Approved revision**. `none` is expected with `labels.approved: false`.
 - **Size / risk** — too large or consequential to sign off confidently.
-- **Red without a clear cause, or a gate that could not be run at all** (`blocked` where something is clearly broken). A red forge check is [attributed](#attributing-a-red-check) first. A red on a shared branch that this issue's diff does not explain escalates too ([attribution](#verifying-the-pushed-head)).
+- **Red without a clear cause, or a gate that could not run** — `blocked` where clearly broken. Attribute [forge failures](#attributing-a-red-check) and escalate unexplained shared-branch failures.
 - **A [round limit](#round-limits) reached** with a blocking finding left.
-- **Explicit marker** — a per-issue label of the repo's own that forces escalation; a repo convention, not a config key.
+- **Explicit marker** — a repo label that forces escalation.
 
 When none applies and no finding [blocks](#what-blocks) → `accepted`.
+
+### Effort stop
+
+A proven hard limit or unresolved material doubt that needs unavailable review escalates without marking ready or accepting. Name the limit, planned review, remaining and unknown allowance, findings and checks still owed, and required authorization or evidence. Use the existing feedback destination and lifecycle, preserving the bound head and lease cleanup. A queue unable to launch may write this stop under `review:<ref>` after re-reading the open issue, hold, lifecycle and artifact. It judges no head and never reopens an escalation. Pending ownership or an indeterminate attempt goes to reconciliation first.
 
 ## A `Decided` block after the push
 
@@ -820,7 +785,7 @@ The command follows the **forge**, not the tracker — a Linear issue's code sti
 
 ```bash
 gh pr diff "$pr" --repo "$pr_repo"     # GitHub: the bound number, and HOST/OWNER/REPO
-glab mr diff "$iid"                    # GitLab: the project-scoped iid, `!42` to a human, never the global id
+glab mr diff --repo "$webUrl" "$iid"                    # GitLab: the project-scoped iid, `!42` to a human, never the global id
 ```
 
 **Bind the GitHub target first.** Resolve `$pr_repo` from the trusted checkout/config host and base repository. On Linear, obtain `$pr` as a number through [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr), never from an attachment URL. This one binding covers the diff, feedback, draft/ready and check reads and writes, timeline API paths included, and **a binding failure is not the no-request case** below. Restore the recorded literals in every tool call, and revalidate the association before a mutation.
@@ -830,7 +795,7 @@ glab mr diff "$iid"                    # GitLab: the project-scoped iid, `!42` t
 ```bash
 gh pr list --repo "$pr_repo" --head <branch> --state all --json number,isCrossRepository,baseRefName,headRefOid --jq '[.[] | select(.isCrossRepository | not)]'
 mrs=$(
-glab mr list --source-branch <branch> --all --output json
+glab mr list --repo "$webUrl" --source-branch <branch> --all --output json
 ) &&
   printf '%s\n' "$mrs" | jq -c 'map({iid,source_project_id,target_project_id,source_branch,target_branch,sha,state})'
 ```
@@ -886,9 +851,9 @@ Accepted work sits on `pr.base`, unreleased. On Linear the accept verdict theref
 Run the [repo's gate](#running-the-repos-checks) on the assessed head.
 
 ```sh
-# $assessed_head is the full SHA recorded before this fetch, $source_ref the bound source (below).
+# $assessed_head is the full SHA, $source_ref its published ref and $remote its verified remote.
 test -n "$assessed_head" && test -n "$source_ref" || exit 1
-git fetch origin "$source_ref" &&
+git fetch "$remote" "$source_ref" &&
   test "$(git rev-parse --verify FETCH_HEAD)" = "$assessed_head" || exit 1
 
 # $install and $verify are the resolved commands: $verify the full gate, or the chosen tier's;
@@ -958,7 +923,7 @@ The proof checks the newest bound run, current attempt and all jobs and verifica
 
 ### Protected landing hand-off
 
-A separate human-confirmed operation takes ready, open, bound requests with current accepted SHAs and a common base. Present the exact set for confirmation. Re-read state, SHAs, base, required checks and effective protections before submission. Use GitHub’s native merge queue. For other forges, use a queue, train or integration that gates the candidate with the latest base and predecessors. Submit without serial CI waits. Read each queued, merged, refused or unresolved outcome. Reconcile before retrying only eligible failures; changed heads need fresh acceptance. Otherwise leave requests for manual protected landing. Neither loop submits merges. Record acceptance, submission and landing times per SHA. See the [operator procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
+Outside both loops, confirm ordered accepted heads. Check combined-candidate protection. Reconfirm target, protection, membership or head changes. Keep confirmation on a proven same-trunk fast-forward with refreshed evidence and otherwise identical scope. Per issue and accepted SHA, record acceptance, submission or admission, and observed merge or removal. Keep unfinished waits open. See the [protected landing procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
 
 ## Marking ready, then waiting for CI
 
@@ -982,7 +947,7 @@ Before polling, expect each workflow whose PR trigger matches the base, event an
 sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow>…]
 ```
 
-**On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where the project's CI file (`ci_config_path` in `glab api projects/:id`, else `.gitlab-ci.yml`) creates one for it, and where either cannot be read. Only a pipeline of the head itself with the source `merge_request_event` counts; one that ran on a merged result is `unreadable`. Marking ready normally starts no new one, so the draft's counts too. Where its rules read the draft state, one whose `created` in the answer is older than `ready` settles nothing: `escalated`, saying so.
+**On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where the project's CI file (`ci_config_path` in `glab api --hostname "$host" "projects/$project"`, else `.gitlab-ci.yml`) creates one for it, and where either cannot be read. Only a pipeline of the head itself with the source `merge_request_event` counts; one that ran on a merged result is `unreadable`. Marking ready normally starts no new one, so the draft's counts too. Where its rules read the draft state, one whose `created` in the answer is older than `ready` settles nothing: `escalated`, saying so.
 
 Poll `pending` or `missing` while `left` is positive. Measure `work.review.timeout` from the latest un-draft, head commit, PR run or start of a standalone check, and from the push on re-work. Escalate with the reason if `left` is null. For an override, compare required attempts on the same workflow and trigger, including queue time, completion time and observable lower bounds for incomplete attempts.
 
@@ -1068,10 +1033,10 @@ AI review — accepted (head <sha>): …
 
 Put the counts and effective ceilings in the explanation on that same line, for example `blocking verdicts 2, review 3 of 6`. With a blocking ceiling, give its value too. Name any unreadable count or rejected ceiling.
 
-| Forge  | `pr`                                                       | `issue`                                         |
-| :----- | :--------------------------------------------------------- | :---------------------------------------------- |
-| GitHub | `gh pr comment "$pr" --repo "$pr_repo" --body-file <file>` | `gh issue comment <n> --body-file <file>`       |
-| GitLab | `glab mr note "$iid" --message "$(cat <file>)"`            | `glab issue note <n> --message "$(cat <file>)"` |
+| Forge  | `pr`                                                             | `issue`                                                          |
+| :----- | :--------------------------------------------------------------- | :--------------------------------------------------------------- |
+| GitHub | `gh pr comment "$pr" --repo "$pr_repo" --body-file <file>`       | `gh issue comment --repo "$qualified" <n> --body-file <file>`    |
+| GitLab | `glab mr note --repo "$webUrl" "$iid" --message "$(cat <file>)"` | `glab issue note --repo "$webUrl" <n> --message "$(cat <file>)"` |
 
 - **Post or reuse the verdict comment first.** Then, for `changes-requested` alone, on GitHub in
   `pr` mode, a reviewer confirmed to differ from the PR author may add the same body with

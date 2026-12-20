@@ -9,7 +9,6 @@ Mechanics for the [`write-devcontainer`](SKILL.md) skill: the keys it reads, the
 | Key          | Use                                                                                    |
 | :----------- | :------------------------------------------------------------------------------------- |
 | `language`   | report wording (shared root key).                                                      |
-| `forge`      | which forge CLI the container installs — `github` → `gh`, `gitlab` → `glab`.           |
 | `verify`     | the gate the probe runs inside the container ([the probe](#the-probe)).                |
 | `verifyRefs` | the Git refs that gate reads, carried into its runner ([the probe](#the-probe)).       |
 | `attended`   | `false` → plan only, nothing written ([plan only](#unattended-plan-only)).             |
@@ -26,7 +25,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -55,7 +54,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 
@@ -204,7 +203,7 @@ The first release supports **Node with pnpm**, and nothing else. A repo is on th
 | the stack     | `package.json` and `pnpm-lock.yaml` at the root, and no other ecosystem's manifest  | —                                            |
 | Node          | `.node-version` · `.nvmrc` · `.tool-versions` (`nodejs`) · `engines.node`, in order | `MAJOR.MINOR.PATCH`, an optional leading `v` |
 | pnpm          | `packageManager` in `package.json`                                                  | `pnpm@MAJOR.MINOR.PATCH`, an optional hash   |
-| the forge CLI | the root `forge` key, `github` when unset                                           | `github` or `gitlab`                         |
+| the forge CLI | provider from the verified code repository                                          | `github` or `gitlab`                         |
 
 Stop before writing if a second ecosystem or Node lockfile is present (`composer.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, `Gemfile`, `package-lock.json`, `yarn.lock`, `bun.lock` or `bun.lockb`). Name the file. For a Node range or alias, report its file, value and required exact form.
 
@@ -218,7 +217,7 @@ Every value the scaffold writes is resolved **at plan time** and shown in the pl
 | OS packages | `docker run --rm <image>@<digest> sh -c 'apt-get update -qq && apt-cache policy <pkg>…'` — each `Candidate:`                     | `<pkg>=<version>` in one `apt-get install`                        |
 | pnpm        | the `packageManager` version                                                                                                     | `pnpm@<version>` in the `npm install -g` line                     |
 | worker CLIs | the [declared pin](#a-declared-worker-pin), confirmed with `npm view <package>@<pin> version`; else `npm view <package> version` | `<package>@<version>` in the same line                            |
-| `gh`        | `devcontainer features info tags ghcr.io/devcontainers/features/github-cli` · `gh release view --repo cli/cli`                   | `ghcr.io/devcontainers/features/github-cli:<x.y.z>` + `"version"` |
+| `gh`        | `devcontainer features info tags ghcr.io/devcontainers/features/github-cli` · `gh release view --repo github.com/cli/cli`        | `ghcr.io/devcontainers/features/github-cli:<x.y.z>` + `"version"` |
 | `glab`      | the release's `checksums.txt` on `gitlab.com/gitlab-org/cli`                                                                     | `GLAB_VERSION` and one `GLAB_SHA256_<arch>` per architecture      |
 
 `<distro>` is the current Debian stable codename the `node` image publishes for that version; name it in the plan. The digest is the **index** digest, so one pin covers `linux/amd64` and `linux/arm64`.
@@ -261,7 +260,7 @@ RUN mkdir -p /home/node/.claude /home/node/.codex /home/node/.local/share/openco
 USER node
 ```
 
-Install only the selected clients and create only their directories. Under `forge: gitlab` add the `glab` stage before `USER node`:
+Install only the selected clients and create only their directories. For GitLab add the `glab` stage before `USER node`:
 
 ```dockerfile
 ARG GLAB_VERSION=<x.y.z>
@@ -282,7 +281,7 @@ RUN set -eu; \
   "name": "<repo>",
   "build": { "dockerfile": "Dockerfile" },
   "features": {
-    // forge: github only
+    // For GitHub only
     "ghcr.io/devcontainers/features/github-cli:<x.y.z>": { "version": "<gh>" }
   },
   "remoteUser": "node",

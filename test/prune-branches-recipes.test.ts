@@ -638,7 +638,13 @@ glab() { echo "asked $3" >&2; printf '{"http_url_to_repo":"%s","ssh_url_to_repo"
 ${cut('repository')}
 listed "$(git remote get-url "$remote")" && echo fetch
 listed "$(git remote get-url --push --all "$remote")" && echo push`,
-      { forge, http, ssh }
+      {
+        forge,
+        http,
+        ssh,
+        qualified: 'github.com/Owner/Repo',
+        webUrl: 'https://gitlab.example.com/g/s/r'
+      }
     );
     return [
       done.stderr.trim(),
@@ -655,16 +661,21 @@ listed "$(git remote get-url --push --all "$remote")" && echo push`,
   ];
 
   it('either listed URL is the project, on each side', () => {
-    const https = 'https://token@github.com/owner/repo.git';
+    const https = 'https://token@GITHUB.com:443/Owner/Repo.git';
     const ssh = 'git@github.com:Owner/Repo.git';
-    for (const to of [https, ssh, 'ssh://git@github.com/Owner/Repo'])
+    for (const to of [
+      https,
+      ssh,
+      'git+ssh://git@github.com:22/Owner/Repo',
+      'ssh+git://git@github.com/Owner/Repo'
+    ])
       assert.deepEqual(asked('github', https, to, github), [
-        'asked owner/repo',
+        'asked github.com/Owner/Repo',
         'fetch',
         'push'
       ]);
     assert.deepEqual(asked('gitlab', gitlab[0], gitlab[1], gitlab), [
-      'asked g/s/r',
+      'asked https://gitlab.example.com/g/s/r',
       'fetch',
       'push'
     ]);
@@ -675,17 +686,19 @@ listed "$(git remote get-url --push --all "$remote")" && echo push`,
       'git@gitlab.example.com:2222/g/s/r.git',
       'ssh://git@gitlab.example.com/g/s/r.git',
       'https://gitlab.example.com:8443/g/s/r.git',
+      'http://gitlab.example.com:443/g/s/r.git',
+      'https://gitlab.example.com/g/S/r.git',
       'https://gitlab.example.com/fork/r.git'
     ])
       assert.deepEqual(
         asked('gitlab', gitlab[0], to, gitlab),
-        ['asked g/s/r', 'fetch'],
+        ['asked https://gitlab.example.com/g/s/r', 'fetch'],
         to
       );
     // An ssh host alias names the project and proves nothing about the host behind it.
     assert.deepEqual(
       asked('github', 'git@work:owner/repo.git', github[1], github),
-      ['asked owner/repo', 'push']
+      ['asked github.com/Owner/Repo', 'push']
     );
   });
 
@@ -699,7 +712,7 @@ listed "$(git remote get-url --push --all "$remote")" && echo push`,
       if (!read.startsWith('gh api … --method'))
         assert.match(
           read,
-          /(?:--repo|repo view) "\$project"|"repos\/\$project\/|"projects\/\$id\//,
+          /(?:--repo|repo view) "\$(?:qualified|webUrl)"|--hostname "\$host".*"(?:repos\/\$repository|projects\/\$project)\//,
           read
         );
   });

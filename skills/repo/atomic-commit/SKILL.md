@@ -30,9 +30,34 @@ allowed-tools:
 
 # atomic-commit
 
-Turn the uncommitted work from a session into a clean series of **atomic Conventional Commits**. It commits them after your confirmation — or, when you ask it not to, just shows exactly what would go where.
+Plan and, with confirmation, create **atomic Conventional Commits** from this session.
 
 Follow [Reading the config](REFERENCE.md#reading-the-config) before work. If `commit: false`, report the opt-out and stop. An absent block uses detection and defaults.
+
+<skills-outcome>
+
+## Requested outcome
+
+Take the endpoint from the authorized requester's words. Use the workflow's established default when the request is clear and names no endpoint. An explicit narrower limit prevails. Clarify consequential ambiguity before acting, or report the unresolved gate unattended. Merge intent requires words requesting a merge or an existing standing grant in scope. Checks, labels, reviews and hand-offs grant no further authority.
+
+- **Proposal** — present the plan or preview with no execution or publication.
+- **Verified local change** — the change exists locally and applicable checks passed on that tree.
+- **Published request** — the forge confirms an open PR or MR for the intended branch and head. Keep an explicit draft as draft.
+- **Ready for review** — the open request is non-draft through the workflow authorized to make it ready.
+- **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
+- **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
+
+Keep all approval, confirmation, branch, CI and merge gates. Stop before entering a path whose mandatory actions exceed the limit. If the endpoint is beyond this workflow, stop at its authorized end and name the remaining gate. The implementer publishes drafts and independent review owns marking them ready. Report shared-branch and local-tracker results in their own terms.
+
+Carry the endpoint, limits, gates and progress in existing authorized calls, worker prompts or the handoff's `Goal`. Where only an issue reference may pass, recover scope from authorized material. Before retry, re-work or resume, recover and revalidate it from the request or trustworthy hand-off. If unclear, continue only independently authorized work and resolve or report the gap before broader action.
+
+Bind any authorized merge to the assessed request, base and full head with the workflow's revision guard. A moved or unreadable head or missing guard stops it. Report both SHAs on a move and reassess with the required checks and renewed confirmation before merging a replacement.
+
+Apply an authorized narrowing immediately. Notify reachable workers before further affected actions, reconcile in-flight or uncertain writes before retry and preserve completed work under existing ownership and cleanup rules. Report any exceeded limit or unconfirmed worker compliance. Reversal and wider scope require their own authority.
+
+Report the requested endpoint, actual state and evidence, and the precise remaining gate and owner when they differ. Name partial work as such, including unverified edits or a pushed branch without a request.
+
+</skills-outcome>
 
 ## Workflow
 
@@ -92,7 +117,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 ## Guardrails
 
 - **Never `--no-verify` or `--no-gpg-sign`.** Let husky/commitlint hooks run; respect the repo's **git** setting `commit.gpgsign` (`git config`, not the `commit` section of `.tituskirch-skills.json` — this skill has no key for signing) so signed repos stay signed. If a hook rejects a commit, surface the error and stop.
-- **Don't assume signing is broken.** A failing `git commit` is almost always a hook (commitlint message format), not signing — read the actual error. `git log --show-signature` printing `N` / "allowedSignersFile" locally is not a failure: the commit is still signed — confirm with native git via `git cat-file -p <sha>` (look for a `gpgsig` header) or `git verify-commit <sha>` (SSH signatures need `gpg.ssh.allowedSignersFile` configured to verify). GitHub's server-side "verified" badge has no native-git equivalent — for that, fall back to `gh api repos/<owner>/<repo>/commits/<sha> --jq .commit.verification`. It asks: the call names a commit, so no exact rule covers it, and a `gh api` prefix would pre-approve every API write alongside this read.
+- Read the commit error before investigating signing. Use `git cat-file -p <sha>` or `git verify-commit <sha>` locally. For GitHub’s verification badge, resolve the selected GitHub destination with `--forge --provider github`, carry any explicit target, then run `gh api --hostname "$host" "repos/$repository/commits/$sha" --jq .commit.verification`. Skip that lookup when evidence is unavailable.
 - **Commit only — never push, amend, or rebase** unless explicitly asked.
 - **Keep the message attribution-free** — it describes the change, never the tool that made it. No `Co-authored-by:` naming an assistant, no `Generated with`/🤖 line, no session/permalink URL, no agent self-naming (Claude, Codex, Copilot, Cursor, or any future assistant). Strip it if the harness injects it, regardless of any `attribution` setting.
 - **Don't commit secrets.** Scan staged content for `.env`, keys, tokens; warn and exclude.

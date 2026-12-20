@@ -1,6 +1,7 @@
 ---
 name: compact-readme
 metadata:
+  worker-role: routine
   summary: Slims down an existing overstuffed README without losing information.
 description: Compacts an existing README so the install/run command is easy to find. Preserves facts by merging sections, folding details or linking to published docs, and keeps the kirchDev house style. Use to tighten, condense or declutter a README. Do not use to create one.
 allowed-tools:
@@ -14,20 +15,20 @@ allowed-tools:
 
 # compact-readme
 
-Resolve [config](REFERENCE.md#config) before planning cuts. Read and measure the README. Preserve every fact. For a missing README, use **Optional** `write-readme` or report its absence and stop.
+Resolve [config](REFERENCE.md#config). No README? Use **Optional** `write-readme` or report its absence and stop.
 
 ## Hosted docs
 
-With `docs.url` set, keep the hero, tagline, applicable badges, one short runnable hook, install essentials and a prominent Documentation link near the top. Keep a one-line link to the contribution guide where the project accepts contributions and has a guide, plus the usual Versioning and License footer.
+With a [published docs URL](REFERENCE.md#published-documentation-url), keep the hero, tagline, applicable badges, one runnable hook, install essentials and a prominent Documentation link near the top. Keep a one-line contribution link where a guide exists and contributions are welcome, plus Versioning and License.
 
 Omit separate Quick start and Features sections, option tables, configuration reference, guides and FAQ, including collapsed copies. Replace covered detail with published links. Keep facts without published coverage in their shortest usable form, including facts found only in an unpublished draft. Name those facts in the planned cuts and final report. Write only the README. See [hosted link rules](REFERENCE.md#hosted-docs-links) for publication evidence.
 
-Use the diagnosis and confirmation below in both modes. The ordinary transforms, target structure and optional destination question apply only without hosted docs.
+Diagnose and confirm in both modes. Use ordinary transforms and the destination question only without hosted docs.
 
 ## Step 1 — Diagnose (measure before you cut)
 
 1. **Read the whole README** and count total lines (`wc -l README.md`).
-2. **Attribute the bulk** — which sections eat the most lines? Usual culprits: long feature bullet walls and big Configuration/Options tables.
+2. **Find the longest sections**, often feature lists and option tables.
 3. **Spot redundancy**, e.g.:
    - the tagline restated in hero + hook + a later sentence,
    - a runtime/requirement note ("needs Bun, `npx` won't work") repeated across hero, install, and a callout,
@@ -104,7 +105,7 @@ Before writing, show the **diagnosis + planned cuts**, then ask:
 1. **Aggressiveness** — light / medium / aggressive.
 2. **Full feature list without hosted docs** — collapse into `<details>` _(recommended default)_ or move to `docs/` where the [resolved config](REFERENCE.md#config) allows it.
 
-Then apply, and end with the before/after visible-line count and the "what moved where" summary.
+[Recheck URL inference](REFERENCE.md#published-documentation-url) before editing. Report the visible-line delta and what moved.
 
 ## Reference
 

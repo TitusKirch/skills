@@ -8,19 +8,16 @@ on:
   pull_request:
     branches: [main, dev]
     types: [opened, synchronize, reopened, ready_for_review]
-  merge_group:
-    types: [checks_requested]
   schedule:
     - cron: '34 23 * * 0'
   workflow_dispatch:
 
 jobs:
   codeql:
-    if: github.event_name != 'merge_group' || github.event.merge_group.base_ref == 'refs/heads/dev'
     name: CodeQL
     permissions:
       security-events: write
       packages: read
       actions: read
       contents: read
-    uses: kirchDev/workflows/.github/workflows/_codeql.yml@ac1150c23ab228030b3e7c698112fafcf81c5b3d # v0.24.0
+    uses: kirchDev/workflows/.github/workflows/_codeql.yml@b163f8880766baad486dffdc3dd79f7f2f5b29e7 # v0.26.0

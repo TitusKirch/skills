@@ -17,11 +17,10 @@ on:
       - 'scripts/skills-lib.sh'
       - 'scripts/gen-skills.ts'
       - '.github/workflows/skills-conformance.yml'
-  merge_group:
-    types: [checks_requested]
+  workflow_call:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: conformance-${{ github.event_name == 'merge_group' && github.run_id || github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions:

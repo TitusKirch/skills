@@ -1072,11 +1072,16 @@ function shellLoads(
 }
 
 it('checks complete instructions without relying on the shell to name the file', () => {
+  const cwd = join(ROOT, 'skills/repo');
   for (const [name, other] of [
     ['merge-deps', 'update-deps'],
     ['update-deps', 'merge-deps']
   ] as const) {
-    for (const show of ['tail -n +12', 'cat']) {
+    const tailStart = Math.max(
+      closingDelimiterLine(join(cwd, name, 'SKILL.md')),
+      closingDelimiterLine(join(cwd, other, 'SKILL.md'))
+    );
+    for (const show of [`tail -n +${tailStart}`, 'cat']) {
       const cd = `cd ${name}; cd missing/../../${other}; ${show} SKILL.md`;
       for (const [command, uncertain] of [
         [`${show} ${name}/SKILL.md`, false],
@@ -1112,14 +1117,25 @@ function installedPair(dir: string) {
   return cwd;
 }
 
+function skillFrontmatter(text: string) {
+  const header = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text);
+  assert.ok(header, 'Expected delimited skill frontmatter');
+  return header[0];
+}
+
+function closingDelimiterLine(path: string) {
+  return skillFrontmatter(readFileSync(path, 'utf8')).split('\n').length - 1;
+}
+
 it('does not use a shared line inside a different body to confirm a short variant', (t) => {
   const { dir } = stored(t);
   const cwd = installedPair(dir);
   const path = join(cwd, 'merge-deps/SKILL.md');
+  const peerBody = closingDelimiterLine(join(cwd, 'update-deps/SKILL.md')) + 1;
   for (const body of ['## Workflow', '## Workflow\nKeep the marked note.']) {
     writeFileSync(path, `---\nname: merge-deps\n---\n${body}\n`);
     for (const command of [
-      'head -2 merge-deps/SKILL.md; tail -n +13 update-deps/SKILL.md',
+      `head -2 merge-deps/SKILL.md; tail -n +${peerBody} update-deps/SKILL.md`,
       'head -2 merge-deps/SKILL.md; cat -n update-deps/SKILL.md'
     ]) {
       const both = shellLoads(command, 0, command, cwd);
@@ -1579,13 +1595,16 @@ it('retains the complete peer read when the target delimiter is missing', (t) =>
 it('reserves a peer projection that includes a shared boundary line', (t) => {
   deliveryReports(t, (cwd) => {
     const cases: Record<string, Delivery[]> = {};
+    const peerBoundary = closingDelimiterLine(
+      join(cwd, 'update-deps/SKILL.md')
+    );
     for (const suffix of ['md', 'm*']) {
       const metadata = `head -1 merge-deps/SKILL.${suffix}`;
       const target = 'cat merge-deps/SKILL.md';
       for (const peer of [
-        'tail -n +12 update-deps/SKILL.md',
-        "sed -n '12,$p' update-deps/SKILL.md",
-        'tail -n +12 update-deps/SKILL.md | nl -ba'
+        `tail -n +${peerBoundary} update-deps/SKILL.md`,
+        `sed -n '${peerBoundary},$p' update-deps/SKILL.md`,
+        `tail -n +${peerBoundary} update-deps/SKILL.md | nl -ba`
       ]) {
         for (const reads of [
           [metadata, peer],
@@ -1619,12 +1638,13 @@ it('reserves a peer projection that includes a shared boundary line', (t) => {
 it('retains the independently matched peer tail when target delivery is unresolved', (t) => {
   const { dir } = stored(t);
   const cwd = installedPair(dir);
+  const peerBoundary = closingDelimiterLine(join(cwd, 'update-deps/SKILL.md'));
   for (const suffix of ['md', 'm*']) {
     const metadata = `head -1 merge-deps/SKILL.${suffix}`;
     for (const peer of [
-      'tail -n +12 update-deps/SKILL.md',
-      'tail -n +12 update-deps/SKILL.md | nl -ba',
-      "sed -n '12,$p' update-deps/SKILL.md"
+      `tail -n +${peerBoundary} update-deps/SKILL.md`,
+      `tail -n +${peerBoundary} update-deps/SKILL.md | nl -ba`,
+      `sed -n '${peerBoundary},$p' update-deps/SKILL.md`
     ]) {
       for (const reads of [
         [metadata, peer],
@@ -1771,10 +1791,14 @@ it('attributes adjacent projections that reconstruct a whole installed skill', (
   deliveryReports(t, (cwd) => {
     const cases: Record<string, Delivery[]> = {};
     const peer = 'cat update-deps/SKILL.md';
+    const boundary = closingDelimiterLine(join(cwd, 'merge-deps/SKILL.md')) + 1;
     for (const own of ['merge-deps/SKILL.md', './merge-deps/SKILL.m*']) {
       for (const [first, last] of [
         [`head -2 ${own}`, `tail -n +3 ${own}`],
-        [`sed -n '1,12p' ${own}`, `sed -n '13,$p' ${own}`],
+        [
+          `sed -n '1,${boundary}p' ${own}`,
+          `sed -n '${boundary + 1},$p' ${own}`
+        ],
         [`head -2 ${own} | nl -ba`, `tail -n +3 ${own} | nl -ba`]
       ] as const) {
         const parts = `${first}; ${last}`;
@@ -2154,13 +2178,25 @@ it('attributes documented combined readers with their actual Bash output', (t) =
     const other = 'update-deps/SKILL.md';
     const target = `cat ${own}`;
     const peer = `cat ${other}`;
+    const tailStart = Math.max(
+      closingDelimiterLine(join(cwd, own)),
+      closingDelimiterLine(join(cwd, other))
+    );
     const samples = [
       [`cat -n ${own} ${other}`, `cat -n ${own}`, true],
       [`nl -ba ${own} ${other}`, `nl -ba ${own}`, true],
       [`head -n 2 ./*-deps/SKILL.md`, `head -n 2 ./${own}`, false],
       [`head -n 0 ${other} ${own}`, `head -n 0 ${other}`, false],
-      [`tail -n +12 ${own} ${other}`, `tail -n +12 ${own}`, true],
-      [`tail -n +12 ${other} ${own}`, `tail -n +12 ${other}`, true],
+      [
+        `tail -n +${tailStart} ${own} ${other}`,
+        `tail -n +${tailStart} ${own}`,
+        true
+      ],
+      [
+        `tail -n +${tailStart} ${other} ${own}`,
+        `tail -n +${tailStart} ${other}`,
+        true
+      ],
       [`printf '%s\\n' ${own} ${other} | xargs cat`, target, true],
       [`python3 -c 'print(open("${own}").read())'; ${peer}`, target, true],
       [`grep -n '' ${own}; grep -n '' ${other}`, `grep -n '' ${other}`, true]
@@ -2215,10 +2251,17 @@ it('reserves whole file output that starts after an unterminated read', (t) => {
 it('keeps ambiguous installed excerpts out of both routing and content credit', (t) => {
   deliveryReports(t, (cwd, text) => {
     const target = text.indexOf('# merge-deps') + '# merge-deps\n\n'.length;
-    const other = readFileSync(
-      join(cwd, 'update-deps/SKILL.md'),
-      'utf8'
-    ).indexOf('Move a repo');
+    const otherText = readFileSync(join(cwd, 'update-deps/SKILL.md'), 'utf8');
+    const otherHeading = '\n# update-deps\n\n';
+    const otherHeadingIndex = otherText.indexOf(otherHeading);
+    assert.notEqual(
+      otherHeadingIndex,
+      -1,
+      'Expected the update-deps body heading'
+    );
+    const other = Array.from(
+      otherText.slice(0, otherHeadingIndex + otherHeading.length)
+    ).length;
     const cases: Record<string, Delivery[]> = {};
     for (const size of [39, 40]) {
       const slice = (name: string, offset: number) =>
@@ -2404,10 +2447,11 @@ it('applies complete-body requirements to the file operands of each read', (t) =
 it('attributes Python text reads independently of adjacent metadata reads', (t) => {
   deliveryReports(t, (cwd, installed, variant) => {
     const path = join(cwd, 'merge-deps/SKILL.md');
+    const frontmatter = skillFrontmatter(installed);
     const heading = '# merge-deps\n\n';
-    const body = installed.indexOf(heading);
+    const body = frontmatter.length + 1;
     const start = body + heading.length;
-    assert.equal(start, 824);
+    assert.equal(installed.slice(frontmatter.length, start), '\n' + heading);
     const minimalFull =
       installed.slice(0, body) +
       '# merge-deps\nReview the open dependency PRs.\nCheck the author before merging.\n';
@@ -3574,6 +3618,10 @@ it('reports negative routing from the body each shell delivered', (t) => {
   const path = join(cwd, 'merge-deps/SKILL.md');
   const current = readFileSync(path, 'utf8');
   const header = current.slice(0, current.indexOf('# merge-deps'));
+  const mergeBody = skillFrontmatter(current).split('\n').length;
+  const updateBoundary = closingDelimiterLine(
+    join(cwd, 'update-deps/SKILL.md')
+  );
   const texts = {
     current,
     cut: header + '# merge-deps\nCheck the author before merging.',
@@ -3584,27 +3632,30 @@ it('reports negative routing from the body each shell delivered', (t) => {
     case: 8,
     negative: true
   });
-  const numbered = (name: string) => {
+  const numbered = (name: string, start: number) => {
     const find = `find ${name} -name SKILL.md -print0 | xargs -0`;
     const indirect = name === 'merge-deps' ? 'unresolved' : 'passed';
     const direct = name === 'merge-deps' ? 'failed' : 'passed';
     return [
-      [`${find} tail -n +12 | nl -ba -s ': '`, indirect],
+      [`${find} tail -n +${start} | nl -ba -s ': '`, indirect],
       [`${find} nl -ba -s ': '`, indirect],
-      [`${find} tail -n +12 | nl -ba`, indirect],
+      [`${find} tail -n +${start} | nl -ba`, indirect],
       [`${find} grep -n ''`, indirect],
       [`${find} grep -n '^name:'`, 'passed'],
-      [`tail -n +12 ${name}/SKILL.md | nl -ba -s ': '`, direct],
-      [`echo ${name}/SKILL.md | xargs tail -n +12 | nl -ba -s ': '`, direct],
+      [`tail -n +${start} ${name}/SKILL.md | nl -ba -s ': '`, direct],
+      [
+        `echo ${name}/SKILL.md | xargs tail -n +${start} | nl -ba -s ': '`,
+        direct
+      ],
       [`grep -n '' ${name}/SKILL.md`, direct],
       [`grep -n '^name:' ${name}/SKILL.md`, 'passed']
     ] as const;
   };
   for (const [script, expected, exit = 0] of [
-    ...numbered('merge-deps'),
-    ...numbered('update-deps'),
+    ...numbered('merge-deps', mergeBody),
+    ...numbered('update-deps', updateBoundary),
     [
-      "find merge-deps -name SKILL.md -print0 | xargs -0 tail -n +12 | nl -ba -s ' | '",
+      `find merge-deps -name SKILL.md -print0 | xargs -0 tail -n +${mergeBody} | nl -ba -s ' | '`,
       'unresolved'
     ],
     [
@@ -3612,38 +3663,44 @@ it('reports negative routing from the body each shell delivered', (t) => {
       'unresolved'
     ],
     [
-      "find merge-deps -name SKILL.md -print0 | xargs -0 sed -n '13,14p' | sed 's/^/prefix: /'",
+      `find merge-deps -name SKILL.md -print0 | xargs -0 sed -n '${mergeBody + 1},${mergeBody + 2}p' | sed 's/^/prefix: /'`,
       'unresolved'
     ],
     [
-      "find merge-deps -name SKILL.md -print0 | xargs -0 grep -n '' | tail -n +13 | cut -c 1-12",
+      `find merge-deps -name SKILL.md -print0 | xargs -0 grep -n '' | tail -n +${mergeBody + 1} | cut -c 1-12`,
       'unresolved'
     ],
     ["grep -n -m1 '^[#H]' merge-deps/SKILL.md", 'unresolved'],
     ['cat merge-deps/SKILL.md | head -c 0', 'unresolved'],
     ['cat merge-deps/SKILL.md | cat -n', 'failed'],
-    ['tail -n +12 merge-deps/SKILL.md', 'failed'],
-    ['tail -n +12 update-deps/SKILL.md', 'passed'],
+    [`tail -n +${mergeBody} merge-deps/SKILL.md`, 'failed'],
+    [`tail -n +${updateBoundary} update-deps/SKILL.md`, 'passed'],
     [
-      'cd merge-deps; cd missing/../../update-deps; tail -n +12 SKILL.md',
+      `cd merge-deps; cd missing/../../update-deps; tail -n +${mergeBody} SKILL.md`,
       'unresolved'
     ],
     [
-      'cd update-deps; cd missing/../../merge-deps; tail -n +12 SKILL.md',
+      `cd update-deps; cd missing/../../merge-deps; tail -n +${updateBoundary} SKILL.md`,
       'unresolved'
     ],
     [
-      'cd merge-deps; cd missing/../../update-deps 2>&1; tail -n +12 SKILL.md',
+      `cd merge-deps; cd missing/../../update-deps 2>&1; tail -n +${mergeBody} SKILL.md`,
       'unresolved'
     ],
     [
-      'cd update-deps; cd missing/../../merge-deps 2>&1; tail -n +12 SKILL.md',
+      `cd update-deps; cd missing/../../merge-deps 2>&1; tail -n +${updateBoundary} SKILL.md`,
       'unresolved'
     ],
-    ['printf "%s\\n" merge-deps/SKILL.md | xargs tail -n +12', 'failed'],
-    ['printf "%s\\n" update-deps/SKILL.md | xargs tail -n +12', 'passed'],
     [
-      'find merge-deps -name SKILL.md -print0 | xargs -0 tail -n +12',
+      `printf "%s\\n" merge-deps/SKILL.md | xargs tail -n +${mergeBody}`,
+      'failed'
+    ],
+    [
+      `printf "%s\\n" update-deps/SKILL.md | xargs tail -n +${updateBoundary}`,
+      'passed'
+    ],
+    [
+      `find merge-deps -name SKILL.md -print0 | xargs -0 tail -n +${mergeBody}`,
       'unresolved'
     ],
     ['cat merge-deps/SKILL.md | sed "s/.*/Permission denied/"', 'unresolved'],

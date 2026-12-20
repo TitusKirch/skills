@@ -2,7 +2,7 @@
 name: write-devcontainer
 metadata:
   summary: Scaffolds or reconciles a least-privilege `.devcontainer/` for a Node/pnpm repo — exact pins, the worker and forge CLIs, the gate probed inside it.
-description: Scaffolds a repo's `.devcontainer/` from its detected stack and toolchain pins, or reconciles an existing one without rewriting it — a least-privilege workspace for unattended workers, with no host home, no SSH agent and no container daemon socket mounted. Supports a documented Node/pnpm baseline, installs the worker CLIs the repo selects (Claude Code, Codex, OpenCode) and the forge CLI the config names, pins the base image by digest and every tool and Feature to an exact version, and probes the repo's gate inside the built container. Reports an unsupported stack or a missing pin instead of approximating. Previews a plan, writes only after confirmation, never commits. Use when the user wants to add, set up, fix, update or check a devcontainer or a dev container for the work loop, or says things like "add a devcontainer", "containerise the workers", "Devcontainer einrichten", "Devcontainer prüfen".
+description: Scaffolds a repo's `.devcontainer/` from its detected stack and toolchain pins, or reconciles an existing one without rewriting it — a least-privilege workspace for unattended workers, with no host home, no SSH agent and no container daemon socket mounted. Supports a documented Node/pnpm baseline, installs the worker CLIs the repo selects (Claude Code, Codex, OpenCode) and the project’s verified forge CLI, pins the base image by digest and every tool and Feature to an exact version, and probes the repo's gate inside the built container. Reports an unsupported stack or a missing pin instead of approximating. Previews a plan, writes only after confirmation, never commits. Use when the user wants to add, set up, fix, update or check a devcontainer or a dev container for the work loop, or says things like "add a devcontainer", "containerise the workers", "Devcontainer einrichten", "Devcontainer prüfen".
 allowed-tools:
   - Read
   - Write
@@ -14,7 +14,7 @@ allowed-tools:
 
 # write-devcontainer
 
-Give a repo a **devcontainer its unattended workers can run in**: the toolchain the repo pins, the worker CLIs it uses, the forge CLI its config names, and nothing of the operator's machine. Scaffold it where `.devcontainer/` is missing; reconcile it where one exists, in the same desired-state style as the other `write-*` skills — every difference shown, every hand-written line kept.
+Scaffold or reconcile `.devcontainer/` for unattended workers. Pin the toolchain and worker and verified forge CLIs. Show every change and preserve hand-written lines.
 
 Its one principle, and the limit of what it promises:
 
@@ -30,7 +30,7 @@ Its one principle, and the limit of what it promises:
 
 ### 1. Config
 
-Resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). This skill owns no section; it reads the root `language`, `forge`, `verify`, `verifyRefs`, `attended` and `preview`, and `work.parallel`, `work.cap` and `work.concurrency` ([keys](REFERENCE.md#config)).
+Resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). This skill owns no section; it reads the root `language`, `verify`, `verifyRefs`, `attended` and `preview`, and `work.parallel`, `work.cap` and `work.concurrency` ([keys](REFERENCE.md#config)).
 
 **Nobody at the terminal → plan only.** Under `attended: false` the run detects, resolves and presents, and writes nothing: every write here needs a person's yes, and a selection step 4 would have to ask is reported as an open decision instead ([plan only](REFERENCE.md#unattended-plan-only)).
 
@@ -41,7 +41,7 @@ Read the repo's own files, never a guess ([the baseline](REFERENCE.md#the-baseli
 - **The stack** — `package.json` and `pnpm-lock.yaml` at the root. Any other ecosystem file the gate would need (`composer.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, a `package-lock.json` / `yarn.lock` / `bun.lock`) → **unsupported**: name it, say the baseline is Node/pnpm, stop.
 - **The Node pin** — `.node-version`, `.nvmrc`, `.tool-versions` (`nodejs`), then `engines.node`, the first that answers. It has to be **exact** (`26.11.1`); `26`, `lts/*` or `>=24` is a range, and a range is a **missing pin** — reported, never resolved to whatever is newest.
 - **The pnpm pin** — `packageManager` in `package.json`, `pnpm@<exact>`. Absent or not exact → missing pin, same stop.
-- **The forge** — the root `forge` key, `github` when unset. `github` → `gh`; `gitlab` → `glab`. Any other value → this skill installs no forge CLI for it: report and stop.
+- **The forge CLI** — verify the code repository with the resolver’s `--forge`. Use `gh` for GitHub or `glab` for GitLab. Report missing evidence before proposing a forge CLI.
 
 Any stop here writes nothing and names what would let the run go on — the pin to add, the stack the baseline lacks.
 

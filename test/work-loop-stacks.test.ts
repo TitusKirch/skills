@@ -51,6 +51,7 @@ const native = (pull_requests = [root, middle, top]) => ({
 });
 const fixture = () => ({
   repoId: 19,
+  forgeRepository: 'github.com/octo/app',
   trunk: 'dev',
   issue: 33,
   issues: [issue(31), issue(32, 31), issue(33, 32), issue(34)] as const,
@@ -160,6 +161,13 @@ it('invalidates reviewed evidence when the parent moves without changing the chi
   stops('bind', input, /stack evidence changed/);
   input.previous = null;
   assert.equal(read('bind', input).diffBase, sha(5));
+});
+
+it('cannot reuse a native stack binding across hosts with matching numeric IDs', () => {
+  const input = fixture();
+  input.previous = read('bind', input);
+  input.forgeRepository = 'enterprise.example.test/octo/app';
+  stops('bind', input, /stack evidence changed/);
 });
 
 it('preserves ordinary gates for a release dependency and a held issue', () => {

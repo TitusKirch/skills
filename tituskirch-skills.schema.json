@@ -10,18 +10,6 @@
       "type": "string",
       "description": "Optional pointer to this schema for editor validation."
     },
-    "forge": {
-      "type": "string",
-      "enum": ["github", "gitlab"],
-      "default": "github",
-      "description": "Code forge for the forge-bound skills — where pull requests (GitLab: merge requests) and releases live. github is driven by the gh CLI, gitlab by glab. This is the single home for the forge axis; the issue tracker is a separate axis (issue.tracker / work.tracker). Not every forge-bound skill implements every forge: pull-request, prune-branches and merge-deps speak both — merge-deps needs mergeDeps.gitlab.bot on GitLab, since its queue's author is not a constant there — while release is GitHub-only and says so when it meets another forge rather than degrading silently."
-    },
-    "forgeHost": {
-      "type": ["string", "null"],
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?$",
-      "description": "The host this repo's forge lives on — a bare hostname with an optional port (gitlab.example.com, github.example.com:8443), never a URL and never a path. Self-hosted GitLab is the normal GitLab deployment and GitHub Enterprise has the same shape, so which host a repo talks to is a per-repo fact and must never be resolved once and reused across repos. null or absent means derive it — the origin remote's host first (a repo-level fact), then whatever the forge CLI is already authenticated against (glab's GITLAB_HOST or configured hostname, gh's GH_HOST or hosts.yml). Authentication is never duplicated here: this key names the host, the CLI holds the credentials."
-    },
     "language": {
       "$ref": "#/$defs/language",
       "description": "Shared default message/title/body language for all skills. Overridable per skill section."
@@ -69,9 +57,12 @@
       "$ref": "#/$defs/trustedBots",
       "description": "Allowlist of automated authors (apps and bots) the third-party-reading skills may treat as authoritative — a repo-level trust fact, empty by default. Lives at the root, not in a skill section, because several skills share it and it must not be withdrawn by disabling one of them."
     },
+    "grilling": {
+      "$ref": "#/$defs/grilling"
+    },
     "grillWith": {
       "$ref": "#/$defs/grillWith",
-      "description": "The interview engine this repo's skills drive when they put questions to a human — the drafting skills before a draft hardens (issue on a thin request, refine-issue on an issue's open decisions), and decide when it closes the decisions a run has already named. It lives at the root, not in a skill section, because several skills drive it and an interview style is a property of the repo: a per-skill key would duplicate the same value and let the copies drift apart. It applies to attended runs only: attended: false turns every interview off whatever this key says."
+      "deprecated": true
     },
     "featuresOffered": {
       "$ref": "#/$defs/featureOfferRecord",
@@ -81,7 +72,7 @@
     "attended": {
       "type": "boolean",
       "default": true,
-      "description": "Whether a human is at the terminal to answer. true or absent → every skill asks where it always has. false → nobody answers, and the skills behave the same in every client because the switch comes from config rather than from client frontmatter: every interview is off whatever grillWith says; a confirmation that only gates a local write on a fixed list — scoped working-tree edits git can restore, dependency-file updates, staging and committing the named changes once the plan was shown, each only where the request covers it — is announced and the run proceeds; every other confirmation (ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, any tracker write) is skipped and reported. An action that leaves the machine runs only under a standing approval that covers that action, target and scope — the approved label for the implement loop's push, pull request and hand-off, a committed key such as mergeDeps.merge for exactly its action and destination — and never for a merge into the default branch or a release. false grants no permission by itself. Set it in a profile the unattended runner selects (the documented one is named unattended), not in the base config, which local sessions read too. A machine setting: the global and repo-local files may set it as well as the committed one.",
+      "description": "Whether a human is at the terminal to answer. true or absent → every skill asks where it always has. false → nobody answers, and the skills behave the same in every client because the switch comes from config rather than from client frontmatter: every interview is off regardless of grilling; a confirmation that only gates a local write on a fixed list — scoped working-tree edits git can restore, dependency-file updates, staging and committing the named changes once the plan was shown, each only where the request covers it — is announced and the run proceeds; every other confirmation (ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, any tracker write) is skipped and reported. An action that leaves the machine runs only under a standing approval that covers that action, target and scope — the approved label for the implement loop's push, pull request and hand-off, a committed key such as mergeDeps.merge for exactly its action and destination — and never for a merge into the default branch or a release. false grants no permission by itself. Set it in a profile the unattended runner selects (the documented one is named unattended), not in the base config, which local sessions read too. A machine setting: the global and repo-local files may set it as well as the committed one.",
       "x-privateLayer": true
     },
     "launcher": {
@@ -210,6 +201,11 @@
     },
     "links": {
       "$ref": "#/$defs/linksShape"
+    },
+    "taskAllowance": {
+      "$ref": "#/$defs/taskAllowance",
+      "x-repoLocalLayer": true,
+      "description": "Optional maximum ordinary admissions across one authorized batch task, including its drains, stages and restarts. Absent gives no shared ceiling. Applicable config layers, profiles and request limits can only tighten it. Grants no authority and leaves merge and concurrency limits independent."
     },
     "work": {
       "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",
@@ -351,6 +347,10 @@
     ]
   },
   "$defs": {
+    "taskAllowance": {
+      "type": "integer",
+      "minimum": 1
+    },
     "featureOfferRecord": {
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+$"
@@ -441,46 +441,161 @@
       "type": "object",
       "minProperties": 1,
       "additionalProperties": false,
-      "description": "What each skill started as its own worker runs, keyed by that skill's name: implement-issue under implement-issue-queue, review-issue under review-issue-queue, refine-issue under refine-issue-queue — or, as a consensus, the two workers of every refine-issue pass, the first of which refine-issue-queue starts to coordinate it — and each step of maintain-repo's pass under maintain-repo. A queue skill without an entry runs as it does without this key under builtin — the caller's session picks model and effort — while hc, which has nothing to start without one, reports the missing entry before any issue is claimed; a maintenance step without an entry runs in the pass's own session. With an entry the caller passes that model and effort to the worker, and a model or effort the configured launcher cannot pass is reported before anything is claimed or run, never substituted. implement-issue may add hard, the worker for an issue whose approved brief recommends it. A maintenance step may instead name escalate: two workers, the first of which takes routine work and hands on hard work or an objective failure to the second; only merge-deps and update-deps act on it, and maintain-repo reports it as having no effect on any other step. Merged by a profile like any object, so a profile can overlay one skill's worker. A machine setting: the global and repo-local files may set it as well as the committed one. An entry is never mixed from two files: the last layer that sets a skill's entry supplies it whole.",
+      "description": "Operator-selected workers. Define a shared assignment under roles or an exception under a supported skill name. Each entry comes whole from its winning file, with its own profile overlay. A skill entry always wins over its role; false opts the skill out. Assigned workers retain the launcher checks. This machine setting is available in all config layers.",
       "properties": {
-        "implement-issue": {
-          "$ref": "#/$defs/implementAgentEntry"
-        },
-        "review-issue": {
-          "$ref": "#/$defs/agentEntry"
-        },
-        "refine-issue": {
-          "$ref": "#/$defs/refineAgentEntry"
-        },
-        "design-brand": {
-          "$ref": "#/$defs/designBrandAgentEntry"
+        "roles": {
+          "$ref": "#/$defs/agentRoles"
         },
         "merge-deps": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "update-deps": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "tituskirch-skills-setup": {
-          "$ref": "#/$defs/stepAgentEntry"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stepAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
         "sync-manifest-links": {
-          "$ref": "#/$defs/stepAgentEntry"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
-        "write-agent-instructions": {
-          "$ref": "#/$defs/stepAgentEntry"
+        "update-deps": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stepAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
-        "write-contributing": {
-          "$ref": "#/$defs/stepAgentEntry"
+        "implement-issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/implementAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "refine-issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/refineAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "review-issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
         "compact-readme": {
-          "$ref": "#/$defs/stepAgentEntry"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "design-brand": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/designBrandAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "write-agent-instructions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "write-contributing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
         "write-docs": {
-          "$ref": "#/$defs/stepAgentEntry"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "tituskirch-skills-setup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         }
       },
       "x-privateLayer": true
+    },
+    "agentRoles": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "implement": {
+          "$ref": "#/$defs/implementAgentEntry"
+        },
+        "review": {
+          "$ref": "#/$defs/agentEntry"
+        },
+        "refine": {
+          "$ref": "#/$defs/refineAgentEntry"
+        },
+        "routine": {
+          "$ref": "#/$defs/agentEntry"
+        },
+        "reasoning": {
+          "$ref": "#/$defs/agentEntry"
+        },
+        "dependencies": {
+          "$ref": "#/$defs/stepAgentEntry"
+        },
+        "design": {
+          "$ref": "#/$defs/designBrandAgentEntry"
+        }
+      }
     },
     "agentEntry": {
       "type": "object",
@@ -615,20 +730,15 @@
       "minLength": 1,
       "description": "Free-text, repo-wide guidance appended to a skill's prompt (committed, so it applies for every agent). Additive preference only: it steers wording and emphasis but never overrides hard constraints — commitlint rules, schema values, forge/tracker rules, templates, or the skill's built-in guardrails."
     },
+    "grilling": {
+      "type": "boolean",
+      "default": true,
+      "description": "Enable the optional grilling integration in attended issue drafting, refinement and decision sessions. An unattended run skips interviews regardless of this control."
+    },
     "grillWith": {
-      "description": "The name of a model-invocable interview skill, or null/false to never grill. It names a SKILL, not an interview mode: a round-based engine docks by having its name typed here, with no schema change and no release. Absent → drive grilling. What no drivable engine means is the consumer's to state rather than this key's, because it differs: with null/false, or with a named skill that is not installed, the drafting skills (issue, refine-issue) skip the pass, draft as today and say so, while decide still asks — it forms the questions from the context itself and puts them in dialogs, since the dialog rather than the engine is its own contribution. A named skill that declares disable-model-invocation (grill-me and batch-grill-me both do, so neither is a valid value) → report it as a config error and take that same per-consumer no-engine path; never silently fall back to another engine, which would run a different interview than the one configured and report success.",
-      "oneOf": [
-        {
-          "type": "string",
-          "minLength": 1
-        },
-        {
-          "type": "null"
-        },
-        {
-          "const": false
-        }
-      ]
+      "deprecated": true,
+      "description": "Legacy interview setting. Migrate grilling to grilling: true, and false or null to grilling: false.",
+      "enum": ["grilling", false, null]
     },
     "labelOrOff": {
       "description": "A label name, or false to switch the mechanic off.",
@@ -924,7 +1034,7 @@
           "type": "integer",
           "minimum": 1,
           "default": 5,
-          "description": "Max PRs merged per run; a merge the forge accepted but only queued counts too. Default: 5."
+          "description": "Max accepted or completed merge submissions per task, including restarts and queued merges. Default: 5."
         },
         "zeroMinorIsMajor": {
           "type": "boolean",
@@ -1065,7 +1175,9 @@
           "type": "integer",
           "minimum": 1,
           "default": 10,
-          "description": "The most issues one run assesses, newest first. The report names how many were left for the next run."
+          "deprecated": true,
+          "x-repoLocalLayer": true,
+          "description": "Legacy triage assessment ceiling. An explicit setting also caps triage across all drains of the task. Absent retains the per-run default of 10."
         }
       }
     },
@@ -1100,7 +1212,7 @@
         "tracker": {
           "type": "string",
           "enum": ["github", "gitlab", "linear", "local"],
-          "description": "Active issue tracker (github = GitHub Issues, gitlab = GitLab Issues, linear = Linear, local = committed issue files under issue.local.dir). Set by the guided setup; never guessed silently. Distinct from the forge axis (root forge): a repo can file its issues in Linear or in-tree and still open its pull requests on GitHub, and the two axes are set independently. Where a forge-native tracker is chosen it talks to the same host the forge axis resolves (root forgeHost) — GitHub Issues and GitLab Issues live on the instance that hosts the code."
+          "description": "Active issue tracker (github = GitHub Issues, gitlab = GitLab Issues, linear = Linear, local = committed issue files under issue.local.dir). Set by the guided setup; never guessed silently. Independent of the code host verified from Git and authenticated repository evidence. Native trackers must match that verified provider and repository."
         },
         "language": {
           "$ref": "#/$defs/language",
@@ -1212,12 +1324,7 @@
         "url": {
           "type": "string",
           "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s/?#@<>\\\\]+(?:[/?#][^\\s<>\\\\]*)?$",
-          "description": "Absolute HTTP(S) URL of the project's published documentation. Setting it enables the minimal hosted-docs README in write-readme and compact-readme. Omit it for the ordinary README rules."
-        },
-        "preset": {
-          "type": "string",
-          "enum": ["package", "cli", "app", "service", "infra"],
-          "description": "Project type — selects the whole set of sections to scaffold; none is implicit. Falls back to repo detection, then asks."
+          "description": "Explicit absolute HTTP(S) URL of the project's published documentation. It overrides publication evidence in write-readme and compact-readme. When omitted, those skills infer the URL from unambiguous production documentation evidence or use the ordinary README layout."
         },
         "render": {
           "type": ["string", "null"],
@@ -1259,7 +1366,9 @@
           "type": "integer",
           "minimum": 1,
           "default": 10,
-          "description": "Max issues a single drain works across the whole run (mandatory bound) — throughput, not simultaneity. How many of them run at once is work.concurrency. Default: 10."
+          "deprecated": true,
+          "x-repoLocalLayer": true,
+          "description": "Legacy per-loop admission ceiling. An explicit setting also caps that loop across all drains of the task. Absent retains the per-drain default of 10. The shared allowance and concurrency are independent."
         },
         "concurrency": {
           "type": "integer",
@@ -1296,35 +1405,25 @@
           "enum": ["pr", "issue"],
           "description": "Where the two loops write their round-by-round output — review verdicts and their rationale, the implementer's blocked reason, a surfaced label/body conflict. \"pr\" puts it on the pull request, leaving the issue its requirement, its lifecycle label and a link to the thread; \"issue\" puts it in the issue's comments, for a loop that opens no pull request. No fixed default: it follows work.branch, so worktree defaults to \"pr\" and branch:<name> to \"issue\". In \"pr\" mode with no pull request to post to, the feedback falls back to the issue rather than being dropped, and a formal review the forge refuses on a self-authored pull request falls back to a plain pull-request comment."
         },
+        "resolveConflicts": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the optional resolving-merge-conflicts integration for shared-branch rebases. When disabled or unavailable, the implementer blocks at the conflict without making resolution edits."
+        },
         "resolveConflictsWith": {
-          "description": "The skill implement-issue drives when a rebase onto a shared branch (branch:<name>) halts on conflicted files, or null/false to never resolve a conflict by an agent. Read by presence, like the root grillWith: absent → drive resolving-merge-conflicts; a name → drive that skill; null/false → drive none, and the conflict ends the run blocked with the work unpushed. A named skill that is not installed takes the same fallback, blocked. A named skill that declares disable-model-invocation is a config error: the run reports it and ends blocked, never swapping in another skill. Absent is today's behaviour, not an undecided feature. In work, not at the root, because only the work loop drives it. The called skill governs only the method: whether the intents carry, and so whether the run stops blocked, stays implement-issue's decision.",
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1
-            },
-            {
-              "type": "null"
-            },
-            {
-              "const": false
-            }
-          ]
+          "deprecated": true,
+          "description": "Legacy setting. Migrate resolving-merge-conflicts to work.resolveConflicts: true, and false or null to work.resolveConflicts: false.",
+          "enum": ["resolving-merge-conflicts", false, null]
+        },
+        "diagnosingBugs": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the optional diagnosing-bugs integration for bug reports and failed checks. When disabled or unavailable, a bug proceeds without the helper and a failed check blocks."
         },
         "diagnoseWith": {
-          "description": "The skill implement-issue drives to build a feedback loop before hypothesising — when the issue itself is a bug, and when the gate is red before the run may call it unfixable — or null/false to never drive one. Read by presence, like the root grillWith: absent → drive diagnosing-bugs; a name → drive that skill; null/false → drive none: a bug issue is implemented without the loop, and a red gate ends blocked with a comment saying diagnosis is turned off instead of listing loop constructions. A named skill that is not installed takes today's fallback — implement as without it, block as without it. A named skill that declares disable-model-invocation is a config error: the run reports it and takes that same fallback, never swapping in another skill. Absent is today's behaviour, not an undecided feature. In work, not at the root, because only the work loop drives it.",
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1
-            },
-            {
-              "type": "null"
-            },
-            {
-              "const": false
-            }
-          ]
+          "deprecated": true,
+          "description": "Legacy setting. Migrate diagnosing-bugs to work.diagnosingBugs: true, and false or null to work.diagnosingBugs: false.",
+          "enum": ["diagnosing-bugs", false, null]
         },
         "labels": {
           "type": "object",
@@ -1706,18 +1805,6 @@
       "minProperties": 1,
       "description": "A partial config, deep-merged onto the base when its profile is selected. Sections are referenced by shape, not by their constrained form: a fragment such as {\"tracker\":\"linear\"} must be valid on its own, while the constraints (a linear tracker requiring team and labels) are satisfied by the merged result. Setting a section to false disables that skill for the profile.",
       "properties": {
-        "forge": {
-          "type": "string",
-          "enum": ["github", "gitlab"],
-          "default": "github",
-          "description": "Code forge for the forge-bound skills, overlaid for this execution context. Same axis and same values as the root key."
-        },
-        "forgeHost": {
-          "type": ["string", "null"],
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?$",
-          "description": "The host this repo's forge lives on, overlaid for this execution context — a runner reaching a self-hosted instance by a different name than a local session does. Same shape as the root key."
-        },
         "language": {
           "$ref": "#/$defs/language",
           "description": "Shared default message/title/body language for all skills. Overridable per skill section."
@@ -1743,9 +1830,11 @@
           "$ref": "#/$defs/trustedBots",
           "description": "Allowlist of automated authors the third-party-reading skills may treat as authoritative, overlaid for this execution context. Replaces the base array wholesale (arrays are replaced, not concatenated, on profile merge)."
         },
+        "grilling": {
+          "$ref": "#/$defs/grilling"
+        },
         "grillWith": {
-          "$ref": "#/$defs/grillWith",
-          "description": "The interview engine for this execution context. Where nobody is at the terminal, set attended: false instead — it turns every interview off whatever this key says, while grillWith keeps its three-state meaning for attended runs."
+          "$ref": "#/$defs/grillWith"
         },
         "attended": {
           "type": "boolean",
@@ -1850,6 +1939,9 @@
         },
         "links": {
           "$ref": "#/$defs/linksShape"
+        },
+        "taskAllowance": {
+          "$ref": "#/$defs/taskAllowance"
         },
         "work": {
           "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",

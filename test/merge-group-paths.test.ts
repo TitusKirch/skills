@@ -55,6 +55,11 @@ test('group path planning compares the event base to the exact candidate', (t) =
   assert.notEqual(plan('first', first).status, 0);
 });
 
+const groupWorkflow = readFileSync(
+  join(ROOT, '.github', 'workflows', 'ci-merge-group.yml'),
+  'utf8'
+);
+
 for (const name of ['skills-conformance', 'opencode-compatibility', 'site']) {
   test(`${name} uses the PR path scope on the group base-to-head diff`, () => {
     const workflow = readFileSync(
@@ -87,9 +92,10 @@ for (const name of ['skills-conformance', 'opencode-compatibility', 'site']) {
       workflow,
       /GROUP_HEAD: \$\{\{ github\.event\.merge_group\.head_sha \}\}/
     );
-    assert.match(
-      workflow,
-      /^ {2}merge_group:\n {4}types: \[checks_requested\]$/m
+    assert.match(workflow, /^ {2}workflow_call:/m);
+    assert.ok(
+      groupWorkflow.includes(`uses: ./.github/workflows/${name}.yml`),
+      `${name} must be called by the group gate`
     );
   });
 }

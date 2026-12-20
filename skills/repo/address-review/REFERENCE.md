@@ -8,8 +8,6 @@ Mechanics for the [`address-review`](SKILL.md) skill: the keys it reads, whose h
 
 | Key                    | Use                                                                                                                                  |
 | :--------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
-| `forge` _(root)_       | which CLI drives the request — [The forge and its host](#the-forge-and-its-host).                                                    |
-| `forgeHost` _(root)_   | which instance it talks to — the same section.                                                                                       |
 | `trustedBots` _(root)_ | the apps and bots whose comments count — [Author authority](#author-authority). A review bot not listed here is context.             |
 | `verify` _(root)_      | the repo's own check command, run after a confirmed change, with `--tree` — [Running the repo's checks](#running-the-repos-checks).  |
 | `verifyRefs` _(root)_  | the Git refs that command reads, carried into the runner — [Running the repo's checks](#running-the-repos-checks). Absent → none.    |
@@ -28,7 +26,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -57,7 +55,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 
@@ -75,54 +73,13 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
+Verify the operation's remote with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep the authenticated result as `destination`. Bind `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl`, `remote` and GitLab's encoded `project` from it. Show forks using `fork`.
 
-### Which forge
+Resolve base, head and push separately where they differ. Add `--role push` for pushes and `--single-url` where required. Keep the operation's remote rule and stricter checks. Pass `--provider` for a native tracker or provider-specific operation. Linear and local need forge evidence only for code-host operations.
 
-The root `forge` key, resolved from the config, defaulting to `github`:
+Report missing or ambiguous evidence. Ask the operator for a remote, qualified repository or URL, or stop unattended. An SSH endpoint with a different web address needs a verified explicit web target. Use `--no-remote` only for explicit operations needing no remote. Carry the selection into rechecks and worker hand-offs. For `work-loop.sh` pass it before the verb as `--forge-target`.
 
-```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge=
-[ -n "$forge" ] || forge=github
-```
-
-| `forge`  | CLI    | Availability check | The thing it opens       |
-| :------- | :----- | :----------------- | :----------------------- |
-| `github` | `gh`   | `gh auth status`   | a **pull request** (PR)  |
-| `gitlab` | `glab` | `glab auth status` | a **merge request** (MR) |
-
-**Speak the forge's own vocabulary in everything a human reads.** On GitLab it is a merge request, a source branch and a target branch, and the templates live under `.gitlab/merge_request_templates/`; calling it a pull request in a plan, a title or a comment is how a reader stops trusting that the run knows where it is. The skills' own trigger phrases stay bilingual — a user asking for "a PR" on a GitLab repo means the MR — but the **output** follows the forge.
-
-**A forge a skill does not implement is a stop, never a degrade.** Say which forge the config names, that this skill does not drive it, and stop. Never fall back to raw `git` plumbing, and never assume `github` because it is the default — a repo that wrote `gitlab` said something, and quietly serving it GitHub is worse than refusing.
-
-**A CLI that is absent or unauthenticated is the same kind of stop.** Report which CLI was looked for and which host it was asked about, so the fix is one command (`gh auth login`, `glab auth login --hostname <host>`) rather than a hunt.
-
-### Which host
-
-Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
-
-1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
-
-```sh
-host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
-if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
-  url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
-  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
-fi
-# Still empty → let the CLI use whatever it is already configured for, and say so.
-```
-
-**Authentication is never duplicated.** The ladder resolves a _name_; the CLI holds the credentials. Pass the resolved host to the CLI rather than re-implementing login — `GH_HOST=<host> gh …`, `GITLAB_HOST=<host> glab …` — and where the host came from rung 3, pass nothing and let the CLI keep its own default.
-
-**Name the host in the plan whenever it is not the forge's public one.** `gitlab.example.com` in the `base ← head` line, the candidate list or the run report is the one signal a reader has that the run is pointed at their instance and not at `gitlab.com`. Where the host came from rung 2 or 3 rather than the config, say which — a derived host is a guess that happened to be right, and it is worth one clause.
-
-**Two repos in one session are two resolutions.** Re-run the ladder per repo, and treat a cached host the way a cached config is treated: keyed by the checkout it was read in, never by the session.
+Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. API calls use `--hostname "$host"` and the bound path or verified IDs. Preview the provider, host, full path, remote and resource before each write or approved batch, including source and target roles. Repeat the resolver call with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` for a target derived from operation data. Stop on changed evidence or a conflicting active legacy value for an implicit write. Keep permission and confirmation checks. Read uncertain writes back at the original destination.
 
 </skills-forge>
 
@@ -294,8 +251,8 @@ native fallback with operator privileges.
 The operator is the account the forge CLI is authenticated as:
 
 ```sh
-gh api user --jq .login            # GitHub
-glab api user | jq -r .username    # GitLab
+gh api --hostname "$host" user --jq .login            # GitHub
+glab api --hostname "$host" user | jq -r .username    # GitLab
 ```
 
 **The operator's own head** — both hold:
@@ -319,17 +276,24 @@ Untracked files count as a dirty tree as well; `git status --porcelain` lists bo
 
 A branch name alone does not say where a push lands: on an operator-owned fork, `origin` is often the upstream repository, a same-named branch there accepts the push, and the request's head never moves. A hostname and a path do not say it either: one hostname can serve two instances on two ports, and one port can answer over `http` and `https` alike. So the remote is **bound to the clone endpoints the forge advertises for the request's head repository** before anything is offered:
 
-| Forge  | The head repository                                                         | Its advertised clone endpoints                                                          |
-| :----- | :-------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
-| GitHub | `headRepositoryOwner.login` + `/` + `headRepository.name` from `gh pr view` | `gh api "repos/$head_repo" --jq '.clone_url, .ssh_url'`                                 |
-| GitLab | the request's `source_project_id`                                           | `glab api "projects/$source_project_id" \| jq -r '.http_url_to_repo, .ssh_url_to_repo'` |
+| Forge  | The head repository                                                         | Its advertised clone endpoints                                                                             |
+| :----- | :-------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| GitHub | `headRepositoryOwner.login` + `/` + `headRepository.name` from `gh pr view` | `gh api --hostname "$host" "repos/$head_repo" --jq '.clone_url, .ssh_url'`                                 |
+| GitLab | the request's `source_project_id`                                           | `glab api --hostname "$host" "projects/$source_project_id" \| jq -r '.http_url_to_repo, .ssh_url_to_repo'` |
 
-Both reads go to the host this run resolved ([Which host](#which-host)). The forge serves these URLs without credentials, and with the port its clients are meant to use.
+Send both reads to the resolved host ([The forge and its host](#the-forge-and-its-host)). The URLs carry the client port and omit credentials.
 
 ```sh
-# Run as ONE command. $endpoints holds the advertised clone endpoints, one per line (table above).
-# Prints the remote to push to and the endpoint it matched, tab-separated; nothing → none.
-# A remote's own URL is read into a variable and compared, never printed: it can carry a token.
+# $head_qualified is the request head's verified host/path. Keep any explicit
+# push-role selection as $push_target (a remote name or qualified identity).
+resolve_push() {
+  sh "$skill/templates/resolve-config.sh" --forge --provider "$provider" --role push --single-url \
+    --target "${push_target:-$head_qualified}" "$@"
+}
+push_proof=$(resolve_push) || exit 1
+[ "$(printf '%s\n' "$push_proof" | jq -er .qualified)" = "$head_qualified" ] || exit 1
+remote=$(printf '%s\n' "$push_proof" | jq -er .remote) || exit 1
+# Match the advertised transport and port.
 norm() { printf '%s\n' "$1" |
   sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*)://([^@/]*@)?([^/:]+)(:([0-9]*))?/+#\1|\3|\5|#; t
           \#://#d
@@ -337,21 +301,20 @@ norm() { printf '%s\n' "$1" |
   awk -F'|' 'NF == 4 { s = tolower($1); p = $3
     if (s ~ /^(ssh|git\+ssh|ssh\+git)$/) s = "ssh"
     else if (s != "https" && s != "http") next   # a transport with no known meaning is never bound
-    if (p == "") p = (s == "https") ? 443 : (s == "http") ? 80 : 22
+    p = (p == "") ? ((s == "https") ? 443 : (s == "http") ? 80 : 22) : p + 0
     path = $4; sub(/\/+$/, "", path); sub(/\.git$/, "", path)
-    print s "://" tolower($2) ":" p "/" tolower(path) }'; }
+    print s "://" tolower($2) ":" p "/" path }'; }
 pairs=$(printf '%s\n' "$endpoints" | while IFS= read -r e; do
   id=$(norm "$e"); [ -n "$id" ] && printf '%s\t%s\n' "$id" "$e"; done)
-for r in $(git remote); do
-  urls=$(git remote get-url --push --all "$r" 2>/dev/null) || continue
-  [ "$(printf '%s\n' "$urls" | wc -l)" -eq 1 ] || continue   # a remote that pushes to several URLs is never chosen
-  id=$(norm "$urls"); [ -n "$id" ] || continue
-  hit=$(printf '%s\n' "$pairs" | awk -F'\t' -v id="$id" '$1 == id { print $2; exit }')
-  [ -n "$hit" ] && { printf '%s\t%s\n' "$r" "$hit"; break; }
-done
+urls=$(git remote get-url --push --all "$remote" 2>/dev/null) || exit 1
+[ "$(printf '%s\n' "$urls" | wc -l)" -eq 1 ] || exit 1
+id=$(norm "$urls"); [ -n "$id" ] || exit 1
+hit=$(printf '%s\n' "$pairs" | awk -F'\t' -v id="$id" '$1 == id { print $2; exit }')
+[ -n "$hit" ] || exit 1
+printf '%s\t%s\n' "$remote" "$hit"
 ```
 
-- **The identity is transport, host, port and path.** The transport is `https`, `http` or `ssh`; `ssh://`, `git+ssh://`, `ssh+git://` and the `git@host:path` form are all `ssh`, and any other transport (`git://`, `file://`) is never bound. An absent port is the transport's default — 443 for `https`, 80 for `http`, 22 for `ssh` — so `https://host/acme/api` and `https://host:443/acme/api` are one destination, `git@host:acme/api` and `ssh://git@host:22/acme/api` are one, `https://host:8443/acme/api` is another, and `http://host:8443/acme/api` is a third. Userinfo, a trailing `.git` and case are dropped.
+- **The identity is transport, host, port and path.** The transport is `https`, `http` or `ssh`; `ssh://`, `git+ssh://`, `ssh+git://` and the `git@host:path` form are all `ssh`, and any other transport (`git://`, `file://`) is never bound. An absent port uses the transport default (443, 80 or 22). Drop userinfo and a trailing `.git`, lowercase the scheme and host, and preserve the repository path's case.
 - **Only an advertised endpoint binds.** A remote is chosen only where its identity equals that of an endpoint the forge returned, and the endpoint shown is that one — so what the operator confirms is the transport the push uses. An `http` remote beside an `https` endpoint on the same host, port and path binds nothing.
 - `git remote get-url --push` applies the checkout's `insteadOf` and `pushInsteadOf` rewrites, so the URL compared is the one a push would use.
 - **No remote matches → no push this run**: changes are held, and the top of the plan names the head repository and its advertised endpoints, for the operator to add a remote.
@@ -372,7 +335,7 @@ trap 'rm -rf "$tmp"' EXIT
 : > "$tmp/threads.ndjson"; : > "$tmp/more.ndjson"
 set -- -F after=null                                  # the first page has no cursor
 while :; do
-  gh api graphql -F owner="$owner" -F repo="$repo" -F number="$number" "$@" -f query='
+  gh api --hostname "$host" graphql -F owner="${repository%%/*}" -F repo="${repository#*/}" -F number="$number" "$@" -f query='
     query($owner: String!, $repo: String!, $number: Int!, $after: String) {
       repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
         reviewThreads(first: 100, after: $after) {
@@ -391,7 +354,7 @@ jq -r 'select(.comments.pageInfo.hasNextPage) | "\(.id) \(.comments.pageInfo.end
   "$tmp/threads.ndjson" > "$tmp/long.txt" || stop "cannot parse the threads"
 while read -r id after; do                            # the rest of each thread longer than one page
   while [ -n "$after" ]; do
-    gh api graphql -f id="$id" -f after="$after" -f query='
+    gh api --hostname "$host" graphql -f id="$id" -f after="$after" -f query='
       query($id: ID!, $after: String) { node(id: $id) { ... on PullRequestReviewThread {
         comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
           nodes { fullDatabaseId url body createdAt
@@ -413,7 +376,7 @@ Its output is as large as the pages were: redirect it to a file and read the thr
 The reviews, for the optional review-body items, come in a call of their own. That collection reads the **latest 100 reviews** and no further, and `totalCount` says whether that was all of them:
 
 ```sh
-gh api graphql -F owner="$owner" -F repo="$repo" -F number="$number" -f query='
+gh api --hostname "$host" graphql -F owner="${repository%%/*}" -F repo="${repository#*/}" -F number="$number" -f query='
   query($owner: String!, $repo: String!, $number: Int!) {
     repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
       reviews(last: 100) { totalCount
@@ -425,7 +388,7 @@ gh api graphql -F owner="$owner" -F repo="$repo" -F number="$number" -f query='
 - **Collected:** a thread with `isResolved: false` and `isOutdated: false`.
 - **A thread's ids:** its **root comment** — the first in `comments` — is what a reply attaches to, by its `fullDatabaseId`. The 32-bit `databaseId` on a comment or a review is deprecated and does not hold every id.
 - **A review body:** a review whose `body` asks for a change that no collected thread carries — typically a `CHANGES_REQUESTED` review, or a bot's summary that lists findings. Its id is the review's `fullDatabaseId`, its link the review's `url`. Where `totalCount` is above 100, the plan says **"review bodies: the latest 100 of `<totalCount>` reviews read"**, so an older review's request is known to be unread rather than absent.
-- **Conversation comments** (`gh pr view <n> --json comments`) are context.
+- **Conversation comments** (`gh pr view --repo "$qualified" <n> --json comments`) are context.
 - **Authority** is judged on the author's immutable id, the author's `databaseId` above, against the collaborator permission and `trustedBots` ([Author authority](#author-authority)).
 
 ### GitLab
@@ -433,11 +396,11 @@ gh api graphql -F owner="$owner" -F repo="$repo" -F number="$number" -f query='
 Every comment on a merge request lives in a **discussion**; a resolvable, unresolved one is an open thread. GitLab has no separate review body — a review's summary is a note like any other — so the threads are the whole set:
 
 ```sh
-glab api --paginate "projects/:id/merge_requests/$iid/discussions"
+glab api --hostname "$host" --paginate "projects/$project/merge_requests/$iid/discussions"
 ```
 
 - **Collected:** a discussion whose first note is a `DiffNote`, whose notes are `resolvable: true` and not all `resolved: true`, with every note `system: false` — and which is current.
-- **Current:** GitLab carries no outdated flag in the API; it marks a diff note outdated when the note's `position` no longer belongs to the merge request's latest diff version, and moves the position forward on each push where the line can still be traced. So a note is current only where its `position.base_sha`, `start_sha` and `head_sha` equal the merge request's `diff_refs` (`glab api "projects/:id/merge_requests/$iid" | jq .diff_refs`). A file and line number that still appear in the diff prove nothing: after a push, the same coordinate can point at different code. A note on an older version is outdated and not collected.
+- **Current:** GitLab carries no outdated flag in the API; it marks a diff note outdated when the note's `position` no longer belongs to the merge request's latest diff version, and moves the position forward on each push where the line can still be traced. So a note is current only where its `position.base_sha`, `start_sha` and `head_sha` equal the merge request's `diff_refs` (`glab api --hostname "$host" "projects/$project/merge_requests/$iid" | jq .diff_refs`). A file and line number that still appear in the diff prove nothing: after a push, the same coordinate can point at different code. A note on an older version is outdated and not collected.
 - **A discussion on no line** — a thread started on the overview — is an ordinary conversation, resolvable or not, and is **context**. So are non-resolvable notes: ordinary comments, a review's summary note.
 - **Authority** is judged on `author.id` against the member access level and `trustedBots`.
 
@@ -445,13 +408,13 @@ glab api --paginate "projects/:id/merge_requests/$iid/discussions"
 
 Write each reply to a file and pass it by name, so multi-line Markdown survives the shell. Every reply is checked for secrets and stripped of attribution before it is posted.
 
-| Item             | GitHub                                                                                                                                                          | GitLab                                                                                                         |
-| :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
-| An inline thread | `gh api --method POST "repos/$owner/$repo/pulls/$number/comments/$root_id/replies" -F body=@reply.md` — `$root_id` the thread's root comment's `fullDatabaseId` | `glab api --method POST "projects/:id/merge_requests/$iid/discussions/$discussion_id/notes" -F body=@reply.md` |
-| A review body    | `gh pr comment <number> --body-file reply.md`, opening with a link to the review it answers                                                                     | —                                                                                                              |
-| A suggestion     | a reply in the thread whose body carries a ` ```suggestion ` block replacing the commented lines                                                                | a note in the discussion whose body carries a ` ```suggestion:-0+0 ` block                                     |
+| Item             | GitHub                                                                                                                                                                            | GitLab                                                                                                                                 |
+| :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
+| An inline thread | `gh api --hostname "$host" --method POST "repos/$repository/pulls/$number/comments/$root_id/replies" -F body=@reply.md` — `$root_id` the thread's root comment's `fullDatabaseId` | `glab api --hostname "$host" --method POST "projects/$project/merge_requests/$iid/discussions/$discussion_id/notes" -F body=@reply.md` |
+| A review body    | `gh pr comment --repo "$qualified" <number> --body-file reply.md`, opening with a link to the review it answers                                                                   | —                                                                                                                                      |
+| A suggestion     | a reply in the thread whose body carries a ` ```suggestion ` block replacing the commented lines                                                                                  | a note in the discussion whose body carries a ` ```suggestion:-0+0 ` block                                                             |
 
-**Every number in an endpoint is the run's own value.** `gh api` fills in `{owner}`, `{repo}` and `{branch}` from the checkout and nothing else, so the request number and the comment id are interpolated from shell variables the run set — a literal `{number}` reaches the forge as text, and the reply fails.
+Interpolate the verified repository or project and the bound request, thread and comment IDs from the run. Use the same values for reply read-back.
 
 **A reply to a review body names the review**: the reviewer and the review's link in its first line — `Re: the review by @reviewer` linked to the review's `url` — since a conversation comment otherwise floats free of what it answers.
 
@@ -495,7 +458,7 @@ After the changes are committed, show what the push would publish and ask. `$rem
 
 ```sh
 # $number / $iid name the request, $branch is its head branch.
-head_oid=$(gh pr view "$number" --json headRefOid --jq .headRefOid)    # GitLab: glab api "projects/:id/merge_requests/$iid" | jq -r .sha
+head_oid=$(gh pr view --repo "$qualified" "$number" --json headRefOid --jq .headRefOid)    # For GitLab use the pinned MR endpoint below.
 local_oid=$(git rev-parse HEAD)                        # the full SHA this preview shows, and the only one pushed
 git merge-base --is-ancestor "$head_oid" "$local_oid"  # the push fast-forwards the request's head; not → nothing is offered
 git log --oneline "$head_oid..$local_oid"              # every commit the push publishes
@@ -506,10 +469,12 @@ git log --oneline "$head_oid..$local_oid"              # every commit the push p
 On a yes, check the destination branch still sits at the request's head commit, reading it through the push URL itself, and push only then:
 
 ```sh
-# Run as ONE command. $remote, $branch, $head_oid and $local_oid are the confirmed values.
+# Restore resolve_push, push_proof, and the confirmed remote, branch and SHAs.
+resolve_push --expect "$push_proof" --implicit-write >/dev/null || exit 1
 url=$(git remote get-url --push "$remote" 2>/dev/null) || { echo "stop: no push URL for $remote" >&2; exit 1; }
 tip=$(git ls-remote "$url" "refs/heads/$branch" 2>/dev/null | cut -f1)
 [ "$tip" = "$head_oid" ] || { echo "stop: $remote $branch is at ${tip:-an unreadable tip}, not the confirmed $head_oid" >&2; exit 1; }
+resolve_push --expect "$push_proof" --implicit-write >/dev/null || exit 1
 git push --no-follow-tags "$remote" "${local_oid}:refs/heads/$branch"
 ```
 
@@ -518,6 +483,6 @@ git push --no-follow-tags "$remote" "${local_oid}:refs/heads/$branch"
 - **`HEAD` moved since the preview** — a commit was made while the confirmation was pending → the push still publishes `$local_oid` and nothing after it. Publishing the newer commits takes a fresh preview from `$head_oid` to the new SHA and a fresh yes.
 - **The destination moved since the confirmation** — its tip is not `$head_oid`, or cannot be read → nothing is pushed. Report the tip found, re-read the request and show a fresh confirmation if the operator still wants the push. Between that check and the push only a fast-forward can slip through, and a tip that is not an ancestor of `HEAD` makes the push itself fail.
 - **Rejected** → the remote moved. Stop: report it, leave the commits local, post no reply that says a fix landed. Never `--force`, never `--force-with-lease`, never a rebase of the published branch to get past it.
-- **Accepted** → the pushed SHA is `$local_oid`, never `HEAD` read again. **Check that the request carries it**: its head commit — `gh pr view "$number" --json headRefOid --jq .headRefOid`, or `glab api "projects/:id/merge_requests/$iid" | jq -r .sha` — is `$local_oid`. The forge may take a few seconds to update; re-read a few times before deciding. Only then post the change replies, in their confirmed words with `$local_oid` in full in place of `<sha>` — on GitHub the full SHA links itself; on GitLab it does too in a note.
+- **Accepted** → the pushed SHA is `$local_oid`, never `HEAD` read again. **Check that the request carries it**: its head commit — `gh pr view --repo "$qualified" "$number" --json headRefOid --jq .headRefOid`, or `glab api --hostname "$host" "projects/$project/merge_requests/$iid" | jq -r .sha` — is `$local_oid`. The forge may take a few seconds to update; re-read a few times before deciding. Only then post the change replies, in their confirmed words with `$local_oid` in full in place of `<sha>` — on GitHub the full SHA links itself; on GitLab it does too in a note.
 - **The request's head is anything else** → the push went somewhere the request does not read, or someone pushed after it. Post no reply that says a fix landed; report the pushed SHA, the remote it went to and the head the request shows.
 - `atomic-commit` absent → the change stays uncommitted, nothing is pushed, and the change replies wait; the report lists them so the operator can post them once their own commit is published.

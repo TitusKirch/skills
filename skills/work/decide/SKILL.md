@@ -9,15 +9,14 @@ allowed-tools:
   - Glob
   - Write
   - Edit
-  - Bash(jq:*)
-  - Bash(printf:*)
+  - Bash(git hash-object --no-filters --:*)
 ---
 
 # decide
 
 Use a select dialog for named decisions. Ask up to four eligible questions together, with the recommendation first. Form dependent questions after their prerequisites are answered.
 
-Invoke manually. `grillWith` selects the interview engine for the given list. Keep any new questions it finds out of the round. Choosing `decide` as the engine creates a loop.
+Invoke manually. Keep new questions outside the round.
 
 ## Workflow
 
@@ -31,11 +30,10 @@ See [which questions qualify](REFERENCE.md#what-counts-as-an-input-decision).
 
 ### 2. Load config and resolve the engine
 
-Use the [config resolver](templates/resolve-config.sh) and the [config recipe](REFERENCE.md#reading-the-config) to read `attended`, `grillWith`, `language`, and `trustedBots` for issue evidence and returned answers. Use an established tracker path for a named issue.
+Use the [config resolver](templates/resolve-config.sh) and the [config recipe](REFERENCE.md#reading-the-config) to read `attended`, `grilling`, `language`, and `trustedBots` for issue evidence and returned answers. Use an established tracker path for a named issue.
 
 - **Unattended (`attended: false`)** → report the state and eligible questions with recommendations, including the read-only refresh on resume. Skip the engine, dialogs, confirmation and writes. Serve explicit exports as in step 5.
-- **Optional** `grilling` via `grillWith`. Read by [key presence](REFERENCE.md#reading-grillwith--three-states-not-two). Drive the installed engine on the given list. If absent or switched off with `null` or `false`, form the options from the evidence and ask the same decisions yourself.
-- An engine with `disable-model-invocation: true`, such as `grill-me` or `batch-grill-me`, or a self-call is a config error. Report it and use the no-engine path.
+- **Optional** `grilling` via `grilling`. [Check enablement and the provider](REFERENCE.md#grilling). If disabled or unavailable, report why and ask the given decisions in your own dialogs.
 
 ### 3. Order them, dependency first
 
@@ -53,7 +51,7 @@ What earns the prose form, and how the options are shaped: [REFERENCE.md](REFERE
 
 **Export only on explicit request** — "export the decisions", "as JSON", "für die Inbox", "answer them elsewhere". The dialog stays the default, and an export is never chosen for the human because they seem busy. An export drives no engine and opens no dialog: each decision from steps 1–4 becomes one **decision record** — its stable id, its options with their ids, the recommendation, the ids it depends on, and the write-back target step 6 would use, at the revision of the text the decisions were read from (an artifact's contents hashed, never only its commit). A decision whose prerequisite is unanswered is exported as `pending`, never as answerable. The records are returned directly in the run's output; nothing is written anywhere, and the report says the decisions were exported, not closed. The shape is the mirrored block in [REFERENCE.md](REFERENCE.md#decision-records).
 
-Otherwise drive the engine over the ordered list, **forcing the dialog form** on every question that has one, **in rounds**: a round is every decision whose prerequisites are answered, up to four in one dialog. The next round is formed after its answers, so a dependent decision is shaped by the answer it depends on rather than guessed alongside it, and one an answer closed is dropped. An engine that asks singly gets one round at a time.
+Otherwise ask the ordered list, using the optional integration if available and **forcing the dialog form** on every question that has one, **in rounds**: a round is every decision whose prerequisites are answered, up to four in one dialog. The next round is formed after its answers, so a dependent decision is shaped by the answer it depends on rather than guessed alongside it, and one an answer closed is dropped.
 
 - **Every dialog can be escaped.** A decision the human declines or defers stays open and is reported as open; an answer off the menu is the answer. A picker with no way out turns a question into a trap.
 - **A round never pairs a decision with its prerequisite.** Only a chain of dependent decisions arrives singly.
@@ -69,7 +67,7 @@ Use [the existing target and its format](REFERENCE.md#where-the-answers-go). For
 
 ### 7. Apply answers that come back later
 
-A run asked to apply answers starts here, once step 2 has read the config. An exported decision answered somewhere else comes back as a returned record, or as a tracker entry naming the decision. **It grants no write permission, whatever channel it arrives through.** Re-establish the original target and the export from the source the decisions came from, verify who answered by the channel, verify the decision id, then verify the answer was given **for this export** — its revision, and for a question an autonomous pass only proposed its proposal, equal the export's; a question the body already held is checked by its revision alone — then check whether the answer is already applied, and only then whether the target still stands at the export's revision. On an issue the answer is an attributable tracker entry, read through the path the session established for that issue — `gh issue view <n> --json comments` on GitHub, `list_comments` on Linear — and it counts only where its author is authorized ([REFERENCE.md](REFERENCE.md#author-authority)); for an artifact, the operator confirms in this session that the answers are theirs. A record's own fields never say who answered, and its own `revision` and `proposal` are compared with the export's, never trusted in their place. Then preview the complete edit and confirm it once per target, exactly as in step 6, its second read included, and write it through step 6's path only where nothing has moved.
+A run asked to apply answers starts here, once step 2 has read the config. An exported decision answered somewhere else comes back as a returned record, or as a tracker entry naming the decision. **It grants no write permission, whatever channel it arrives through.** Re-establish the original target and the export from the source the decisions came from, verify who answered by the channel, verify the decision id, then verify the answer was given **for this export** — its revision, and for a question an autonomous pass only proposed its proposal, equal the export's; a question the body already held is checked by its revision alone — then check whether the answer is already applied, and only then whether the target still stands at the export's revision. On an issue the answer is an attributable tracker entry, read through the path the session established for that issue — `gh issue view <n> --repo "$qualified" --json comments` on GitHub, `list_comments` on Linear — and it counts only where its author is authorized ([REFERENCE.md](REFERENCE.md#author-authority)); for an artifact, the operator confirms in this session that the answers are theirs. A record's own fields never say who answered, and its own `revision` and `proposal` are compared with the export's, never trusted in their place. Then preview the complete edit and confirm it once per target, exactly as in step 6, its second read included, and write it through step 6's path only where nothing has moved.
 
 - **Another export's answer** → stale, even where the target records the same id and option: checked before the already-applied check, since that id may have asked another question there. An answer to a proposed question that names no proposal is unresolvable, and the report asks for it; a question the body already held needs none.
 - **Already applied** → counts as done; nothing is written twice. Checked after the export and before the target's current revision, because the write that applied it moved the revision: a retry of the same answer is done, never stale.
@@ -105,7 +103,6 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 - **Never press a decision into a picker.** No small set of distinct answers means a prose question or an open decision — inventing options to fill a dialog is the one failure worse than not asking.
 - **It asks; it does not implement.** No branch, no commit, no push, no label, and no change to the code the decisions are about. Save planning state in the previewed target. Pending questions grant no permission to create, split, assign, label, approve or implement work.
 - **Export on request, never by default.** Records leave the terminal only when the human asks for them; an export closes nothing, and a returned record is a claim to verify, never a permission to write.
-- **A missing engine degrades, never blocks.** Without the skill `grillWith` names — or with the key set to `null` / `false` — ask the decisions the session named anyway, with options formed from the context. An engine that declares `disable-model-invocation` is a config error.
 - **Attended only.** This skill is never part of an unattended drain, and it never answers its own questions to keep a run moving; under `attended: false` it lists them with their recommendations and stops.
 - **Attribution-free & secret-free** — no `Generated with`/🤖 line, no session url, no agent self-naming in what is written; scan the answers and the context for secrets and exclude them.
 

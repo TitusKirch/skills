@@ -17,12 +17,11 @@ on:
       - 'docs/**'
       - 'apps/www/**'
       - '.github/workflows/site.yml'
-  merge_group:
-    types: [checks_requested]
   workflow_call:
     secrets:
       BWS_ACCESS_TOKEN:
-        required: true
+        description: Required by the main-only Publish job. Group builds use no token.
+        required: false
   # After a rotated token, or to bring a docs change on `main` online again.
   workflow_dispatch:
 

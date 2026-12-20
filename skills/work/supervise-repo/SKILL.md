@@ -14,6 +14,31 @@ allowed-tools:
 
 # supervise-repo
 
+<skills-outcome>
+
+## Requested outcome
+
+Take the endpoint from the authorized requester's words. Use the workflow's established default when the request is clear and names no endpoint. An explicit narrower limit prevails. Clarify consequential ambiguity before acting, or report the unresolved gate unattended. Merge intent requires words requesting a merge or an existing standing grant in scope. Checks, labels, reviews and hand-offs grant no further authority.
+
+- **Proposal** — present the plan or preview with no execution or publication.
+- **Verified local change** — the change exists locally and applicable checks passed on that tree.
+- **Published request** — the forge confirms an open PR or MR for the intended branch and head. Keep an explicit draft as draft.
+- **Ready for review** — the open request is non-draft through the workflow authorized to make it ready.
+- **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
+- **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
+
+Keep all approval, confirmation, branch, CI and merge gates. Stop before entering a path whose mandatory actions exceed the limit. If the endpoint is beyond this workflow, stop at its authorized end and name the remaining gate. The implementer publishes drafts and independent review owns marking them ready. Report shared-branch and local-tracker results in their own terms.
+
+Carry the endpoint, limits, gates and progress in existing authorized calls, worker prompts or the handoff's `Goal`. Where only an issue reference may pass, recover scope from authorized material. Before retry, re-work or resume, recover and revalidate it from the request or trustworthy hand-off. If unclear, continue only independently authorized work and resolve or report the gap before broader action.
+
+Bind any authorized merge to the assessed request, base and full head with the workflow's revision guard. A moved or unreadable head or missing guard stops it. Report both SHAs on a move and reassess with the required checks and renewed confirmation before merging a replacement.
+
+Apply an authorized narrowing immediately. Notify reachable workers before further affected actions, reconcile in-flight or uncertain writes before retry and preserve completed work under existing ownership and cleanup rules. Report any exceeded limit or unconfirmed worker compliance. Reversal and wider scope require their own authority.
+
+Report the requested endpoint, actual state and evidence, and the precise remaining gate and owner when they differ. Name partial work as such, including unverified edits or a pushed branch without a request.
+
+</skills-outcome>
+
 ## Workflow
 
 ### 1. Settle what takes part
@@ -27,27 +52,27 @@ Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config
 | 3 refine    | **Optional** `refine-issue-queue`    | `superviseRepo.refine` is `false`, or `work` is; or `work.labels.awaitingApproval` is off: `false`, or the tracker lacks the label           |
 | 4 upkeep    | **Optional** `maintain-repo`         | `superviseRepo.maintain` is `false`, or `maintainRepo` is; or the repo has not set it up: no `maintainRepo.schedule`, so nothing is ever due |
 
-**Every call is optional.** A skill that is not installed makes its part **skipped — not installed**; its work is never done by hand instead. With no part left, say so and stop.
+Skip uninstalled skills without taking over their work. Report and stop if all parts are skipped.
 
-**An undecided feature gets one line, nothing more.** Where `superviseRepo.closeAccepted` is **unset** in the resolved config, print once per run: _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The called skills print their own lines.
+- If `superviseRepo.closeAccepted` is unset, say once _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 
 ### 2. Announce, then start
 
-Announce the parts, upkeep push under `branch:<pr.base>` and opt-in closing. The request authorizes this plan.
+Announce parts, upkeep push, opt-in closing, checks, review, remaining allowance, unknowns and stops. Defer work if shared limits cannot be enforced.
 
-**Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen") asks the available queues for previews and `maintain-repo` for status once, then reports and stops. Zero completions, locks, workers or writes.
+**Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen"): ask queues for previews and `maintain-repo` for status once. Report without locks, workers, completions or writes.
 
 ### 3. Run the loops until they are quiet
 
 **One drain at a time: review, implement, refine.**
 
-- **Call queues by name in this session.** Each manages its locks, workers and report. See [Progress updates](REFERENCE.md#progress-updates).
+- Call queues by name. Use `sh "$skill/templates/work-loop.sh" task help` to begin or continue the authorized task. Carry its ID, limits, evidence and any explicit forge target through queues, rounds, upkeep and restarts, including [effort stops and recovery](REFERENCE.md#progress-updates).
 - **Ask the refine queue to skip briefs awaiting a write or answer** until the issue title or body changes.
-- **Use the drain's queue state** for [rounds](REFERENCE.md#rounds) and its per-issue evidence for [the report](REFERENCE.md#the-report).
+- Use queue state for [rounds](REFERENCE.md#rounds) and issue evidence for the [report](REFERENCE.md#the-report).
 - **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).
 - **Follow the [failure rules](REFERENCE.md#what-a-failure-stops).** A globally unavailable gate or hard tracker or Git failure sends the run straight to the report.
 
-Once quiet, end the loops. A driver such as `/loop` can start another run.
+End on quiet or shared exhaustion. Skip exhausted stages in later rounds. Drivers keep the task ID and stops.
 
 ### 4. Close accepted issues — only where the repo says so
 
@@ -55,16 +80,16 @@ With `superviseRepo.closeAccepted: true` committed, close issues this run accept
 
 ### 5. Run the upkeep that is due
 
-Ask `maintain-repo` to **run what is due** — due only, never the whole pass. It edits this checkout, so this run [holds the `tree` lock](REFERENCE.md#the-upkeep-holds-the-tree-lock) from before the call until the pass ends. Whether it asks is `attended`:
+Ask `maintain-repo` for **due-only** upkeep within the current limits. [Hold the tree lock](REFERENCE.md#the-upkeep-holds-the-tree-lock) across the call.
 
-- **Attended** → it shows its pass plan and confirms each step as it does on its own. **Its questions go to the human unchanged; this run never answers one.** The queues take the question tool out of the turn they ran in, so where it is missing, put the question as text and end the turn on it.
+- **Attended** → upkeep presents its plan and confirms each step. Forward questions to the human unchanged. If the question tool is missing, end the turn with the question.
 - **`attended: false`** → it runs under its own unattended limits: merges and major updates are held for a human, whatever the config would otherwise permit.
 
-Then **push the commits it made**, under the shared branch's push lock ([the push](REFERENCE.md#pushing-the-upkeep-commits)). Where `work.branch` does not name the base branch, or the push is refused, they stay local and the report says so.
+Push upkeep under the shared push lock. Leave commits local and report a mismatched `work.branch` or refused push ([procedure](REFERENCE.md#pushing-the-upkeep-commits)).
 
 ### 6. Report
 
-Use [the report rules](REFERENCE.md#the-report) to count each issue once and show the evidence, unknowns and human decisions.
+Count each issue once and report evidence, unknowns and human decisions ([report rules](REFERENCE.md#the-report)).
 
 <skills-authority-reduced>
 

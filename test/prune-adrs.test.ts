@@ -451,6 +451,43 @@ serial('only a link that lands on a record of the log is rewritten', () => {
 });
 
 describe('the origin remote', () => {
+  test('matches the web host and preserves the repository case when resolving blob links', () => {
+    for (const [remote, web, other] of [
+      [
+        'https://Git.example:8443/Octo/App.git',
+        'https://git.example:8443/Octo/App',
+        'https://git.example/Octo/App'
+      ],
+      [
+        'https://Git.example:443/Octo/App.git',
+        'https://git.example/Octo/App',
+        'https://git.example:8443/Octo/App'
+      ],
+      [
+        'git+ssh://git@Git.example:2222/Octo/App.git',
+        'https://git.example/Octo/App',
+        'https://git.example:2222/Octo/App'
+      ]
+    ] as const) {
+      const link = (origin: string, record: string) =>
+        `[b](${origin}/blob/main/docs/99.adr/${record}.md)\n`;
+      const mismatches =
+        link(other, '0002-old-b') +
+        link(web.replace('/Octo/', '/octo/'), '0002-old-b');
+      const dir = repo({
+        ...FILES,
+        'README.md': link(web, '0002-old-b') + mismatches
+      });
+      spawnSync('git', ['remote', 'add', 'origin', remote], { cwd: dir });
+      const out = run(dir, MAP, '--apply');
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.equal(
+        read(dir, 'README.md'),
+        link(web, '0001-keep-a') + mismatches
+      );
+    }
+  });
+
   test("a blob url into the repo's own log is a repo path", () => {
     const dir = repo({
       ...FILES,

@@ -19,15 +19,40 @@ allowed-tools:
 
 # release
 
-Drive the repository’s release tool on GitHub. Start only on explicit request. The promotion merge, release merge and stage sync each need their own confirmation.
+Drive the repo's GitHub release tool on explicit request. Confirm promotion, release merge and stage sync separately.
 
 Resolve config through [the resolver](REFERENCE.md#reading-the-config) before acting. If `release: false`, stop and report the opt-out.
+
+<skills-outcome>
+
+## Requested outcome
+
+Take the endpoint from the authorized requester's words. Use the workflow's established default when the request is clear and names no endpoint. An explicit narrower limit prevails. Clarify consequential ambiguity before acting, or report the unresolved gate unattended. Merge intent requires words requesting a merge or an existing standing grant in scope. Checks, labels, reviews and hand-offs grant no further authority.
+
+- **Proposal** — present the plan or preview with no execution or publication.
+- **Verified local change** — the change exists locally and applicable checks passed on that tree.
+- **Published request** — the forge confirms an open PR or MR for the intended branch and head. Keep an explicit draft as draft.
+- **Ready for review** — the open request is non-draft through the workflow authorized to make it ready.
+- **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
+- **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
+
+Keep all approval, confirmation, branch, CI and merge gates. Stop before entering a path whose mandatory actions exceed the limit. If the endpoint is beyond this workflow, stop at its authorized end and name the remaining gate. The implementer publishes drafts and independent review owns marking them ready. Report shared-branch and local-tracker results in their own terms.
+
+Carry the endpoint, limits, gates and progress in existing authorized calls, worker prompts or the handoff's `Goal`. Where only an issue reference may pass, recover scope from authorized material. Before retry, re-work or resume, recover and revalidate it from the request or trustworthy hand-off. If unclear, continue only independently authorized work and resolve or report the gap before broader action.
+
+Bind any authorized merge to the assessed request, base and full head with the workflow's revision guard. A moved or unreadable head or missing guard stops it. Report both SHAs on a move and reassess with the required checks and renewed confirmation before merging a replacement.
+
+Apply an authorized narrowing immediately. Notify reachable workers before further affected actions, reconcile in-flight or uncertain writes before retry and preserve completed work under existing ownership and cleanup rules. Report any exceeded limit or unconfirmed worker compliance. Reversal and wider scope require their own authority.
+
+Report the requested endpoint, actual state and evidence, and the precise remaining gate and owner when they differ. Name partial work as such, including unverified edits or a pushed branch without a request.
+
+</skills-outcome>
 
 ## Workflow
 
 ### 1. Detect
 
-- **Forge** — require [GitHub](REFERENCE.md#github-only-and-why-the-release-tool-binds-it) and a successful `gh repo view --json nameWithOwner,defaultBranchRef`. Otherwise explain the stop.
+- **Forge** — require [GitHub](REFERENCE.md#github-only-and-why-the-release-tool-binds-it) with a verified repository. Read its default branch from the pinned project.
 - **Explicit migration request** — follow the [migration handoff](REFERENCE.md#migration-requests) and end the release workflow.
 - **Branches** — resolve and validate the [promotion chain](REFERENCE.md#promotion-chains). Show the chain before any promotion or release.
 - **Release tool** — check the release branch’s committed config and workflows for [release-please, release-me and bumpthis](REFERENCE.md#release-tools). On zero or multiple detections, report the evidence and stop. For Bumpthis, [verify the managed workflow and config](REFERENCE.md#bumpthis).
@@ -45,7 +70,7 @@ Promote **one edge per invocation**, the topmost pending edge (nearest the relea
 
 - **release-me** — before touching an edge PR in `"auto"` or `"create"`, verify top-level and per-component `changelog-source`. Only `all` and `nested` preserve the promoted changes. For an incompatible mode, report the file, key, component and mode, then stop. See [the recipe](REFERENCE.md#release-me-and-the-promotion).
 - **bumpthis** — promotion has no changelog pre-check. Report an edge head missing from `integration-branches` in the plan. It affects note grouping.
-- **Promotion gate** — undraft the promotion PR before waiting for its checks. Bind the evidence and confirmation to its full head, require green PR checks, then use `gh pr merge <n> --merge --match-head-commit <assessed-sha>`. Report and stop if a ruleset forbids merge commits. See [binding and merge read-back](REFERENCE.md#gh-recipes).
+- **Promotion gate** — undraft the promotion PR before waiting for its checks. Bind the evidence and confirmation to its full head, require green PR checks, then use `gh pr merge --repo "$qualified" <n> --merge --match-head-commit <assessed-sha>`. Report and stop if a ruleset forbids merge commits. See [binding and merge read-back](REFERENCE.md#gh-recipes).
 - **Read back** `MERGED` and the merge commit before continuing. A queue acknowledgement is still pending. Stop on closure without merge or timeout. After a promotion into the release branch, run step 1's fetch again and record the promoted target.
 - **Mark what shipped** when this edge reaches the default branch. Include this bookkeeping in the promotion confirmation. It is [Linear-only and config-gated](REFERENCE.md#marking-shipped). Report any failure without retrying the merge.
 
@@ -67,7 +92,7 @@ Report every unexplained result and stop. A successful assessment still requires
 
 After confirmation, prefer squash where the forge permits it, otherwise use a merge commit. For bumpthis squash, copy the assessed managed commit’s subject and body verbatim using [the merge recipe](REFERENCE.md#gh-recipes).
 
-Immediately before merging, recheck the confirmed inputs, including bumpthis’s live base SHA and prerelease labels. Use `--match-head-commit` with the confirmed SHA. Missing evidence, a prerelease label, an unsupported guard or a mismatch stops the merge. A refresh needs new validation and confirmation.
+Immediately before merging, recheck the confirmed inputs, including bumpthis’s live base SHA and prerelease labels. Use `--match-head-commit` with the confirmed SHA. Hold on missing evidence or a prerelease label.
 
 Read back `MERGED` and its merge commit. The repository automation owns tagging and publishing. For bumpthis, [observe each component’s tag and publication](REFERENCE.md#bumpthis) within the timeout. A release branch may remain where the tool is configured to keep it.
 

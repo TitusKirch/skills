@@ -1,0 +1,554 @@
+import assert from 'node:assert/strict';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+import { forgeIdentity, ROOT } from './helpers.ts';
+
+const resolver = join(ROOT, 'scripts/resolve-config.sh');
+
+async function inClone(body: (dir: string) => void | Promise<void>) {
+  const dir = mkdtempSync(join(tmpdir(), 'task-allowance-'));
+  try {
+    execFileSync('git', ['init', '-q', dir]);
+    await body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function limits(dir: string, profile?: string, global?: string) {
+  const env = {
+    ...process.env,
+    CI: '',
+    XDG_CONFIG_HOME: global,
+    TITUSKIRCH_SKILLS_PROFILE: profile
+  };
+  const result = spawnSync('sh', [resolver, '--task-limits'], {
+    cwd: dir,
+    env,
+    encoding: 'utf8'
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+test('an absent allowance leaves ordinary tasks unbounded across drains', async () => {
+  await inClone((dir) => {
+    assert.equal(limits(dir).taskAllowance, null);
+  });
+});
+
+const script = join(ROOT, 'scripts/work-loop.sh');
+
+function task(dir: string, ...args: string[]) {
+  return spawnSync('sh', [script, 'task', ...args], {
+    cwd: dir,
+    encoding: 'utf8'
+  });
+}
+
+function readTask(dir: string, ...args: string[]) {
+  const result = task(dir, ...args);
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+function commitConfig(dir: string) {
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  git('add', '.tituskirch-skills.json');
+  git(
+    '-c',
+    'user.name=Tester',
+    '-c',
+    'user.email=test@example.test',
+    'commit',
+    '-qm',
+    'Governing config'
+  );
+  return git('rev-parse', 'HEAD');
+}
+
+for (const [section, stage] of [
+  ['work', 'implement'],
+  ['triageInbox', 'triageInbox']
+] as const) {
+  test(`${section}.cap cannot widen a drain and still binds across drains`, async () => {
+    await inClone((dir) => {
+      writeFileSync(
+        join(dir, '.tituskirch-skills.json'),
+        JSON.stringify({
+          taskAllowance: 30,
+          [section]: { cap: 18 }
+        })
+      );
+      readTask(dir, 'begin', 't');
+      const admit = (n: number, drain: string) =>
+        readTask(dir, 'admit', 't', `p${n}`, stage, `local:${n}`, 'rev', drain);
+      for (let n = 1; n <= 10; n++)
+        assert.equal(admit(n, 'd1').state, 'admitted');
+      assert.equal(admit(11, 'd1').state, 'drainLimit');
+      readTask(dir, 'continue', 't');
+      for (let n = 11; n <= 18; n++)
+        assert.equal(admit(n, 'd2').state, 'admitted');
+      assert.equal(admit(19, 'd3').limit, `${section}.cap`);
+    });
+  });
+}
+
+test('limit-only overrides leave globally disabled stages off', async () => {
+  await inClone((dir) => {
+    const global = join(dir, 'global');
+    const env = {
+      ...process.env,
+      XDG_CONFIG_HOME: global,
+      CI: '',
+      TITUSKIRCH_SKILLS_PROFILE: 'narrow'
+    };
+    mkdirSync(join(global, 'tituskirch-skills'), { recursive: true });
+    writeFileSync(
+      join(global, 'tituskirch-skills', 'config.json'),
+      JSON.stringify({ work: false, triageInbox: false, mergeDeps: false })
+    );
+    writeFileSync(
+      join(dir, '.tituskirch-skills.local.json'),
+      JSON.stringify({
+        work: { cap: 2 },
+        profiles: { narrow: { triageInbox: { cap: 2 } } }
+      })
+    );
+    writeFileSync(
+      join(dir, '.tituskirch-skills.json'),
+      JSON.stringify({
+        profiles: { narrow: { mergeDeps: { cap: 2 } } }
+      })
+    );
+    const result = spawnSync('sh', [resolver], {
+      cwd: dir,
+      env,
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      work: false,
+      triageInbox: false,
+      mergeDeps: false
+    });
+    assert.deepEqual(limits(dir, 'narrow', global).disabled, [
+      'work',
+      'triageInbox',
+      'mergeDeps'
+    ]);
+  });
+});
+
+test('a verified target ceiling tightens the task and survives a restart', async () => {
+  await inClone((dir) => {
+    const path = join(dir, '.tituskirch-skills.json');
+    writeFileSync(
+      path,
+      JSON.stringify({ mergeDeps: { cap: 1, merge: 'patch' } })
+    );
+    const governing = commitConfig(dir);
+    writeFileSync(
+      path,
+      JSON.stringify({ mergeDeps: { cap: 5, merge: 'patch' } })
+    );
+    const looser = commitConfig(dir);
+    assert.equal(readTask(dir, 'begin', 't').merges.limit, 5);
+    const admit = (id: string, drain: string) =>
+      readTask(
+        dir,
+        'admit',
+        't',
+        id,
+        'mergeDeps',
+        `github:org/repo#${id}`,
+        'head',
+        drain
+      );
+    assert.equal(admit('1', 'd1').state, 'admitted');
+    assert.equal(
+      readTask(dir, 'reserve-merge', 't', '1', 'm1', governing).state,
+      'reserved'
+    );
+    readTask(dir, 'resolve-merge', 't', 'm1', 'queued');
+    assert.equal(readTask(dir, 'continue', 't').merges.remaining, 0);
+    assert.equal(admit('2', 'd2').state, 'admitted');
+    const result = readTask(dir, 'reserve-merge', 't', '2', 'm2', looser);
+    assert.equal(result.limit, 'mergeDeps.cap');
+    assert.equal(result.merges.limit, 1);
+  });
+});
+
+test('recovery of an interrupted admission keeps its charge and a smaller request includes it', async () => {
+  await inClone((dir) => {
+    assert.equal(readTask(dir, 'begin', 'task1', '3').remaining, 3);
+    const item = ['task1', 'pass1', 'implement', 'github:org/repo#1', 'rev1'];
+    assert.equal(readTask(dir, 'admit', ...item, 'drain1').state, 'admitted');
+    const resumed = readTask(dir, 'continue', 'task1', '1');
+    assert.equal(resumed.remaining, 0);
+    assert.deepEqual(
+      resumed.outstanding.map((entry: { id: string }) => entry.id),
+      ['pass1']
+    );
+    assert.equal(
+      readTask(dir, 'admit', ...item, 'drain2').state,
+      'outstanding'
+    );
+    assert.equal(readTask(dir, 'finish', 'task1', 'pass1').used, 1);
+    assert.equal(
+      readTask(
+        dir,
+        'admit',
+        'task1',
+        'pass2',
+        'review',
+        'github:org/repo#1',
+        'rev2',
+        'drain2'
+      ).limit,
+      'request'
+    );
+    assert.notEqual(task(dir, 'continue', 'unknown').status, 0);
+  });
+});
+
+test('base, global and active profile ceilings tighten independently', async () => {
+  await inClone((dir) => {
+    writeFileSync(
+      join(dir, '.tituskirch-skills.yaml'),
+      `taskAllowance: 8
+work:
+  cap: 5
+  concurrency: 4
+mergeDeps:
+  cap: 7
+profiles:
+  narrow:
+    taskAllowance: 12
+    work:
+      cap: 2
+    triageInbox:
+      cap: 6
+  loose:
+    work:
+      cap: 18
+    mergeDeps:
+      cap: 11
+`
+    );
+    const global = join(dir, 'global');
+    mkdirSync(join(global, 'tituskirch-skills'), { recursive: true });
+    writeFileSync(
+      join(global, 'tituskirch-skills', 'config.json'),
+      JSON.stringify({
+        taskAllowance: 14,
+        work: { cap: 4 },
+        mergeDeps: { cap: 9 }
+      })
+    );
+    writeFileSync(
+      join(dir, '.tituskirch-skills.local.json'),
+      JSON.stringify({
+        taskAllowance: 9,
+        triageInbox: { cap: 3 },
+        profiles: { narrow: { work: { cap: 9 } } }
+      })
+    );
+    assert.deepEqual(limits(dir, undefined, global), {
+      taskAllowance: 8,
+      work: 4,
+      triageInbox: 3,
+      mergeDeps: 7,
+      disabled: []
+    });
+    assert.deepEqual(limits(dir, 'narrow', global), {
+      taskAllowance: 8,
+      work: 2,
+      triageInbox: 3,
+      mergeDeps: 7,
+      disabled: []
+    });
+    assert.deepEqual(
+      limits(dir, 'loose', global),
+      limits(dir, undefined, global)
+    );
+  });
+});
+
+test('scoped exhaustion preserves other stages and report-only assessments count', async () => {
+  await inClone((dir) => {
+    writeFileSync(
+      join(dir, '.tituskirch-skills.json'),
+      JSON.stringify({
+        taskAllowance: 20,
+        work: { cap: 1 },
+        triageInbox: { cap: 2, comment: false }
+      })
+    );
+    readTask(dir, 'begin', 't', '100');
+    assert.equal(
+      readTask(dir, 'admit', 't', 'i1', 'implement', 'local:1', 'v1', 'd1')
+        .state,
+      'admitted'
+    );
+    readTask(dir, 'finish', 't', 'i1');
+    assert.equal(
+      readTask(dir, 'admit', 't', 'i2', 'implement', 'local:2', 'v1', 'd2')
+        .limit,
+      'work.cap'
+    );
+    assert.equal(
+      readTask(dir, 'admit', 't', 'r1', 'review', 'local:1', 'v1', 'd3').state,
+      'admitted'
+    );
+    assert.equal(
+      readTask(dir, 'admit', 't', 't1', 'triageInbox', 'local:3', 'v1', 'd4')
+        .state,
+      'admitted'
+    );
+    readTask(dir, 'finish', 't', 't1');
+    assert.equal(
+      readTask(dir, 'admit', 't', 't2', 'triageInbox', 'local:3', 'v2', 'd5')
+        .state,
+      'admitted'
+    );
+    const result = readTask(
+      dir,
+      'admit',
+      't',
+      't3',
+      'triageInbox',
+      'local:4',
+      'v1',
+      'd5'
+    );
+    assert.equal(result.limit, 'triageInbox.cap');
+    assert.equal(result.used, 4);
+    assert.equal(result.remaining, 16);
+    assert.equal(
+      execFileSync('git', ['status', '--short'], {
+        cwd: dir,
+        encoding: 'utf8'
+      }),
+      '?? .tituskirch-skills.json\n'
+    );
+  });
+});
+
+test('parallel worktrees cannot both spend the final task admission', async () => {
+  await inClone(async (dir) => {
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Tester',
+        '-c',
+        'user.email=test@example.test',
+        'commit',
+        '--allow-empty',
+        '-qm',
+        'initial'
+      ],
+      { cwd: dir }
+    );
+    const linked = join(dir, 'linked');
+    execFileSync('git', ['worktree', 'add', '--detach', linked], {
+      cwd: dir,
+      stdio: 'ignore'
+    });
+    readTask(dir, 'begin', 't', '1');
+    const run = promisify(execFile);
+    const results = await Promise.all(
+      [dir, linked].map(async (cwd, index) => {
+        const result = await run(
+          'sh',
+          [
+            script,
+            'task',
+            'admit',
+            't',
+            `p${index}`,
+            'review',
+            `local:${index}`,
+            'rev',
+            `d${index}`
+          ],
+          { cwd }
+        );
+        return JSON.parse(result.stdout).state;
+      })
+    );
+    assert.deepEqual(results.sort(), ['admitted', 'exhausted']);
+    assert.equal(readTask(linked, 'continue', 't').used, 1);
+  });
+});
+
+test('uncertain and queued submissions reserve a merge slot without blocking assessments', async () => {
+  await inClone((dir) => {
+    writeFileSync(
+      join(dir, '.tituskirch-skills.json'),
+      JSON.stringify({ work: false, mergeDeps: { cap: 1 } })
+    );
+    const governing = commitConfig(dir);
+    readTask(dir, 'begin', 't');
+    assert.equal(
+      readTask(dir, 'admit', 't', 'i1', 'implement', 'local:1', 'rev', 'd1')
+        .state,
+      'disabled'
+    );
+    readTask(
+      dir,
+      'admit',
+      't',
+      'a',
+      'mergeDeps',
+      'github:org/repo#1',
+      'head1',
+      'd1'
+    );
+    assert.equal(
+      readTask(dir, 'reserve-merge', 't', 'a', 'm1', governing).state,
+      'reserved'
+    );
+    assert.equal(
+      readTask(dir, 'reserve-merge', 't', 'a', 'm1', governing).state,
+      'pending'
+    );
+    const resumed = readTask(dir, 'continue', 't');
+    assert.equal(resumed.merges.used, 0);
+    assert.equal(resumed.merges.remaining, 0);
+    assert.equal(resumed.merges.uncertain.length, 1);
+    readTask(dir, 'resolve-merge', 't', 'm1', 'refused');
+    assert.equal(
+      readTask(dir, 'reserve-merge', 't', 'a', 'm2', governing).state,
+      'reserved'
+    );
+    readTask(dir, 'resolve-merge', 't', 'm2', 'queued');
+    readTask(dir, 'finish', 't', 'a');
+    assert.equal(
+      readTask(
+        dir,
+        'admit',
+        't',
+        'b',
+        'mergeDeps',
+        'github:org/repo#2',
+        'head2',
+        'd2'
+      ).state,
+      'admitted'
+    );
+    assert.equal(
+      readTask(dir, 'reserve-merge', 't', 'b', 'm3', governing).limit,
+      'mergeDeps.cap'
+    );
+    const landed = readTask(dir, 'resolve-merge', 't', 'm2', 'merged');
+    assert.equal(landed.used, 2);
+    assert.equal(landed.merges.used, 1);
+    assert.equal(landed.merges.queued.length, 0);
+    assert.notEqual(task(dir, 'resolve-merge', 't', 'm2', 'refused').status, 0);
+  });
+});
+
+test('a default drain ceiling can renew without renewing the task', async () => {
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    for (let n = 1; n <= 10; n++) {
+      const result = readTask(
+        dir,
+        'admit',
+        't',
+        `p${n}`,
+        'refine',
+        `local:${n}`,
+        'rev',
+        'd1'
+      );
+      assert.equal(result.state, 'admitted');
+    }
+    const next = ['t', 'p11', 'refine', 'local:11', 'rev'];
+    assert.equal(readTask(dir, 'admit', ...next, 'd1').state, 'drainLimit');
+    const continued = readTask(dir, 'admit', ...next, 'd2');
+    assert.equal(continued.used, 11);
+    assert.equal(continued.remaining, null);
+    assert.notEqual(task(dir, 'begin', 't').status, 0);
+    assert.equal(readTask(dir, 'continue', 't').used, 11);
+  });
+});
+
+test('tracker-held candidates leave the next admission available', async () => {
+  await inClone((dir) => {
+    execFileSync(
+      'git',
+      ['remote', 'add', 'origin', 'https://github.com/org/repo.git'],
+      { cwd: dir }
+    );
+    writeFileSync(
+      join(dir, '.tituskirch-skills.json'),
+      JSON.stringify({
+        taskAllowance: 1,
+        work: { labels: { hold: 'ai: hold', changesRequested: false } }
+      })
+    );
+    const nodes = [
+      {
+        number: 1,
+        labels: { nodes: [{ name: 'ai: approved' }, { name: 'ai: hold' }] }
+      },
+      { number: 2, labels: { nodes: [{ name: 'ai: approved' }] } }
+    ];
+    const page = JSON.stringify({
+      data: {
+        repository: {
+          hasIssuesEnabled: true,
+          issues: { nodes, pageInfo: { hasNextPage: false } }
+        }
+      }
+    });
+    writeFileSync(
+      join(dir, 'gh'),
+      `#!/bin/sh
+${forgeIdentity('github', ['github.com/org/repo'])}
+[ "$#" -gt 1 ] && [ "$1" = api ] && [ "$2" = graphql ] || exit 99
+cat <<'PAGE'
+${page}
+PAGE
+`,
+      { mode: 0o700 }
+    );
+    readTask(dir, 'begin', 't');
+    const result = spawnSync('sh', [script, 'select'], {
+      cwd: dir,
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const selection = JSON.parse(result.stdout);
+    assert.deepEqual(
+      selection.held.map((row: { number: number }) => row.number),
+      [1]
+    );
+    assert.deepEqual(
+      selection.queue.map((row: { number: number }) => row.number),
+      [2]
+    );
+    assert.equal(readTask(dir, 'continue', 't').used, 0);
+    const ready = readTask(
+      dir,
+      'admit',
+      't',
+      'p2',
+      'implement',
+      'github:org/repo#2',
+      'rev',
+      'd1'
+    );
+    assert.equal(ready.state, 'admitted');
+    assert.equal(ready.remaining, 0);
+  });
+});

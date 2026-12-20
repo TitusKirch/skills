@@ -1,6 +1,6 @@
 # pull-request — Reference
 
-Mechanics for the [SKILL.md](SKILL.md) workflow. The forge is chosen by the root `forge` key and the host it lives on is resolved per repo — [The forge and its host](#the-forge-and-its-host). Two forges are implemented: **GitHub** through `gh` and **GitLab** through `glab`, both against the `origin` remote. Everything outside the two forge sections below is forge-neutral: the title derivation, the template filling, the stacked-branch reading and the plan output are the same work either way.
+Use [the forge contract](#the-forge-and-its-host) for the base and push destination. Keep the recipe’s remote and fork checks.
 
 ## Detecting conventions
 
@@ -8,11 +8,11 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. The forge is chosen by the root
 
 ```bash
 # GitHub
-gh repo view --json nameWithOwner,defaultBranchRef \
+gh repo view "$qualified" --json nameWithOwner,defaultBranchRef \
   --jq '{repo: .nameWithOwner, base: .defaultBranchRef.name}'
 
 # GitLab — against the resolved host, never gitlab.com by assumption
-GITLAB_HOST=<host> glab repo view --output json \
+glab repo view "$webUrl" --output json \
   | jq '{repo: .path_with_namespace, base: .default_branch}'
 
 git branch --show-current        # head
@@ -92,16 +92,16 @@ A hash hit still requires checking current rules. Reuse complete history observa
 
 ```bash
 # GitHub
-me=$(gh api user --jq .login)
+me=$(gh api --hostname "$host" user --jq .login)
 # Only a PR whose head lives in THIS repo is this branch's PR: a fork can carry a branch of
 # the same name, and its PR is somebody else's work, not a duplicate of the one to open.
-gh pr list --head "$(git branch --show-current)" --state open \
+gh pr list --repo "$qualified" --head "$(git branch --show-current)" --state open \
   --json number,author,isDraft,title,isCrossRepository \
   --jq '[.[] | select(.isCrossRepository == false)] | .[0]'
 
 # GitLab — the head branch is the *source* branch, and `draft` is a title prefix, not a field
-me=$(glab api user | jq -r .username)   # `glab api` has no `--jq`
-glab mr list --source-branch "$(git branch --show-current)" --output json \
+me=$(glab api --hostname "$host" user | jq -r .username)   # `glab api` has no `--jq`
+glab mr list --repo "$webUrl" --source-branch "$(git branch --show-current)" --output json \
   | jq '[.[] | select(.source_project_id == .target_project_id)
         | {number: .iid, author: .author.username, draft, title}] | .[0]'
 ```
@@ -114,11 +114,11 @@ glab mr list --source-branch "$(git branch --show-current)" --output json \
 
 ### Creating and updating
 
-| Step                        | GitHub                                                         | GitLab                                                                                       |
-| :-------------------------- | :------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
-| Create                      | `gh pr create --base <b> --head <h> --title … --body-file <f>` | `glab mr create --target-branch <b> --source-branch <h> --title … --description "${body%x}"` |
-| Update your own description | `gh pr edit <n> --body-file <f>`                               | `glab mr update <iid> --description "${body%x}"`                                             |
-| Open as a draft             | `--draft`                                                      | `--draft`                                                                                    |
+| Step                        | GitHub                                                                             | GitLab                                                                                                        |
+| :-------------------------- | :--------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| Create                      | `gh pr create --repo "$qualified" --base <b> --head <h> --title … --body-file <f>` | `glab mr create --repo "$webUrl" --target-branch <b> --source-branch <h> --title … --description "${body%x}"` |
+| Update your own description | `gh pr edit --repo "$qualified" <n> --body-file <f>`                               | `glab mr update --repo "$webUrl" <iid> --description "${body%x}"`                                             |
+| Open as a draft             | `--draft`                                                                          | `--draft`                                                                                                     |
 
 **`glab` has no `--body-file`**, so `$body` is read from the same temporary file the GitHub path writes, in the same call as the command that sends it. **Ready by default** on both; draft only if asked.
 
@@ -132,33 +132,33 @@ body=$(cat "$f" && printf x) && [ "$body" != x ] || { echo "$f is unreadable or 
 
 ### Stacked branches
 
-Each dependent branch belongs on its immediate parent's head so the diff shows that layer alone. For ordinary PR creation this is read-only discovery, using open same-repo PRs and Git ancestry. GitLab has the same branch shape without native membership. Read its list via `glab mr list --per-page 100 --output json` using `.source_branch` and `.target_branch`, with forks identified by different source and target project IDs.
+Each dependent branch belongs on its immediate parent's head so the diff shows that layer alone. For ordinary PR creation this is read-only discovery, using open same-repo PRs and Git ancestry. GitLab has the same branch shape without native membership. Read its list via `glab mr list --repo "$webUrl" --per-page 100 --output json` using `.source_branch` and `.target_branch`, with forks identified by different source and target project IDs.
 
 ```bash
 base=<the base step 1 resolved>          # pr.base, else defaultBranchRef.name
 head=$(git branch --show-current)
-default=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)
+default=$(gh repo view "$qualified" --json defaultBranchRef --jq .defaultBranchRef.name)
 
-# Ancestry is judged against origin/*, as step 1's `git fetch origin` left them.
+# Use the selected base remote and the refs from step 1.
 
 # Candidate parents: open PRs in THIS repository whose head is neither this branch,
 # the base, nor the default branch. Excluding the last two matters — a dev → main
 # rollup PR has head `dev`, an ancestor of everything.
 # --limit 100 because gh pages at 30 by default and truncates in silence (below).
-gh pr list --state open --limit 100 --json number,headRefName,baseRefName,isCrossRepository \
+gh pr list --repo "$qualified" --state open --limit 100 --json number,headRefName,baseRefName,isCrossRepository \
   --jq ".[] | select(.isCrossRepository != true) | select(.headRefName != \"$head\" and .headRefName != \"$base\" and .headRefName != \"$default\")"
 
 # Then classify each candidate branch B against HEAD:
-tip=$(git rev-parse --verify -q "origin/$B") || continue   # no such ref after the fetch → skip this candidate
-if git merge-base --is-ancestor "$tip" "origin/$base"; then
+tip=$(git rev-parse --verify -q "refs/remotes/$remote/$B") || continue   # no such ref after the fetch → skip this candidate
+if git merge-base --is-ancestor "$tip" "refs/remotes/$remote/$base"; then
   continue # B's tip is already contained in the trunk → it has nothing this branch could be stacked on
 fi
-mb=$(git merge-base "origin/$B" HEAD)
+mb=$(git merge-base "refs/remotes/$remote/$B" HEAD)
 if [ "$mb" = "$tip" ]; then
   : # B is an ancestor of HEAD → a real parent candidate
 elif [ "$mb" = "$(git rev-parse HEAD)" ]; then
   : # HEAD is an ancestor of B → B sits ABOVE this branch, not below → ignore it
-elif git merge-base --is-ancestor "$mb" "origin/$base"; then
+elif git merge-base --is-ancestor "$mb" "refs/remotes/$remote/$base"; then
   : # they meet on the trunk only → unrelated branch, not a parent
 else
   : # they share commits that are NOT on the trunk → out of sync (below)
@@ -189,7 +189,7 @@ printf '%s\n' "$pages" | jq -e 'type == "array" and length > 0 and all(.[]; type
 4. **Publish bottom to top.** Before each push, PR creation or native write, repeat the reads and compare with the confirmed snapshot plus verified progress, including the append tip, actor, PR identities, ownership, bases, metadata, membership and local/remote SHAs. Use fresh remote refs, for example `git ls-remote --heads origin` after confirming `origin` matches the resolved repository. Drift or unreadable evidence stops for a revised plan. Push only the confirmed SHA to its named branch after checking the update is a fast-forward or creates the ref. Verify the pushed tip. Create only missing PRs via `gh pr create --repo "$host/$repo"`, giving the confirmed head, base, title, body and draft state. Read back each PR before proceeding.
 5. **Link and verify.** An exact existing stack succeeds without a write. An exact prefix allows only its missing suffix to be appended. With no native membership, create using the full ordered list of at least two PRs. Read fresh stack and PR details after linkage and verify stack ID, trunk, full order, immediate bases and current head SHAs. Check existing member metadata against the snapshot before reporting success.
 
-The API calls require permission through the client. Keep the exact existing `gh api user --jq .login` grant. Use this ordered check with a snapshot of the desired full chain in `$plan_file` as `{repoId, trunk, layers: [{number, base, head, sha}]}`. Derive the numbers from verified PRs. `$stack_file` holds the single detailed stack response, or JSON null after complete reads show no membership. On append require the original stack ID and prefix to still exist before using the check.
+The API calls require permission through the client. Read the authenticated actor on the verified host. Use this ordered check with a snapshot of the desired full chain in `$plan_file` as `{repoId, trunk, layers: [{number, base, head, sha}]}`. Derive the numbers from verified PRs. `$stack_file` holds the single detailed stack response, or JSON null after complete reads show no membership. On append require the original stack ID and prefix to still exist before using the check.
 
 ```sh
 # native-stack-plan:begin
@@ -238,15 +238,13 @@ If the API is unavailable, name the applicable action in the [GitHub UI](https:/
 
 Keys this skill reads:
 
-| Key                   | Effect                                                                                                                              |
-| :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
-| `pr.language`         | PR title/body language — any code/name or `match`; overrides root + detection                                                       |
-| `language` (root)     | shared default language; used when `pr.language` is unset; shared with `atomic-commit`                                              |
-| `pr.base`             | PR base branch — overrides `defaultBranchRef.name` (e.g. a `feature → dev` flow)                                                    |
-| `pr.title.convention` | `conventional` (default) or `plain`                                                                                                 |
-| `pr.instructions`     | free-text wording guidance for the PR title/body — additive, never overrides guardrails                                             |
-| `forge` (root)        | `github` or `gitlab` — repo-root key shared with the `release` and `merge-deps` skills, which implement GitHub only                 |
-| `forgeHost` (root)    | the host that forge lives on; absent → derived from `origin`, then from the CLI ([The forge and its host](#the-forge-and-its-host)) |
+| Key                   | Effect                                                                                  |
+| :-------------------- | :-------------------------------------------------------------------------------------- |
+| `pr.language`         | PR title/body language — any code/name or `match`; overrides root + detection           |
+| `language` (root)     | shared default language; used when `pr.language` is unset; shared with `atomic-commit`  |
+| `pr.base`             | PR base branch — overrides `defaultBranchRef.name` (e.g. a `feature → dev` flow)        |
+| `pr.title.convention` | `conventional` (default) or `plain`                                                     |
+| `pr.instructions`     | free-text wording guidance for the PR title/body — additive, never overrides guardrails |
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
@@ -260,7 +258,7 @@ instructions=$(printf '%s' "$resolved" | jq -er '.pr.instructions // empty' 2>/d
 
 **Tool grants.** The allowlist covers reads and helpers for the config and convention cache (`jq`, `printf`, `mkdir`, `date`, `ls`, `head`, `cksum`, `cut` and `grep`). `git branch` is scoped to `--show-current` because the bare subcommand can change refs. Request creation, editing, making a draft ready and pushing require confirmation. Fetch and remote-ref checks also ask because transport flags can invoke a command. If the fetch is declined, use the refs on hand and report it in the plan.
 
-**`gh api` / `glab api` are granted as one exact command each, not as a prefix.** The pre-approved identity call on each side is `gh api user --jq .login` / `glab api user`, filtered through `jq -r .username` since `glab api` has no `--jq`, and the rule is that whole command with no wildcard — which matches that string and nothing else. A bare `Bash(gh api:*)` would pre-approve `gh api repos/{owner}/{repo}/pulls --method POST`, which **creates a pull request**, the very action the paragraph above names first as one that must ask; and a prefix at the endpoint, `Bash(gh api user:*)`, still covered `gh api user/repos --method POST`, because a prefix rule cannot see the `--method` that follows it. An API call typed any other way than the one above asks.
+**API calls use the verified host.** Identity reads and API writes use the client’s normal permission prompt. The API method can change the effect of a command with the same prefix.
 
 <skills-config>
 
@@ -272,7 +270,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -301,7 +299,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 
@@ -319,54 +317,13 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
+Verify the operation's remote with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep the authenticated result as `destination`. Bind `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl`, `remote` and GitLab's encoded `project` from it. Show forks using `fork`.
 
-### Which forge
+Resolve base, head and push separately where they differ. Add `--role push` for pushes and `--single-url` where required. Keep the operation's remote rule and stricter checks. Pass `--provider` for a native tracker or provider-specific operation. Linear and local need forge evidence only for code-host operations.
 
-The root `forge` key, resolved from the config, defaulting to `github`:
+Report missing or ambiguous evidence. Ask the operator for a remote, qualified repository or URL, or stop unattended. An SSH endpoint with a different web address needs a verified explicit web target. Use `--no-remote` only for explicit operations needing no remote. Carry the selection into rechecks and worker hand-offs. For `work-loop.sh` pass it before the verb as `--forge-target`.
 
-```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge=
-[ -n "$forge" ] || forge=github
-```
-
-| `forge`  | CLI    | Availability check | The thing it opens       |
-| :------- | :----- | :----------------- | :----------------------- |
-| `github` | `gh`   | `gh auth status`   | a **pull request** (PR)  |
-| `gitlab` | `glab` | `glab auth status` | a **merge request** (MR) |
-
-**Speak the forge's own vocabulary in everything a human reads.** On GitLab it is a merge request, a source branch and a target branch, and the templates live under `.gitlab/merge_request_templates/`; calling it a pull request in a plan, a title or a comment is how a reader stops trusting that the run knows where it is. The skills' own trigger phrases stay bilingual — a user asking for "a PR" on a GitLab repo means the MR — but the **output** follows the forge.
-
-**A forge a skill does not implement is a stop, never a degrade.** Say which forge the config names, that this skill does not drive it, and stop. Never fall back to raw `git` plumbing, and never assume `github` because it is the default — a repo that wrote `gitlab` said something, and quietly serving it GitHub is worse than refusing.
-
-**A CLI that is absent or unauthenticated is the same kind of stop.** Report which CLI was looked for and which host it was asked about, so the fix is one command (`gh auth login`, `glab auth login --hostname <host>`) rather than a hunt.
-
-### Which host
-
-Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
-
-1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
-
-```sh
-host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
-if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
-  url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
-  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
-fi
-# Still empty → let the CLI use whatever it is already configured for, and say so.
-```
-
-**Authentication is never duplicated.** The ladder resolves a _name_; the CLI holds the credentials. Pass the resolved host to the CLI rather than re-implementing login — `GH_HOST=<host> gh …`, `GITLAB_HOST=<host> glab …` — and where the host came from rung 3, pass nothing and let the CLI keep its own default.
-
-**Name the host in the plan whenever it is not the forge's public one.** `gitlab.example.com` in the `base ← head` line, the candidate list or the run report is the one signal a reader has that the run is pointed at their instance and not at `gitlab.com`. Where the host came from rung 2 or 3 rather than the config, say which — a derived host is a guess that happened to be right, and it is worth one clause.
-
-**Two repos in one session are two resolutions.** Re-run the ladder per repo, and treat a cached host the way a cached config is treated: keyed by the checkout it was read in, never by the session.
+Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. API calls use `--hostname "$host"` and the bound path or verified IDs. Preview the provider, host, full path, remote and resource before each write or approved batch, including source and target roles. Repeat the resolver call with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` for a target derived from operation data. Stop on changed evidence or a conflicting active legacy value for an implicit write. Keep permission and confirmation checks. Read uncertain writes back at the original destination.
 
 </skills-forge>
 
@@ -402,10 +359,10 @@ PR plan
   body ▼
     ## Summary
     …
-Run: gh pr create --base main --head feat/cache --title "…" --body-file <tmp>
+Run: gh pr create --repo "$qualified" --base main --head feat/cache --title "…" --body-file <tmp>
 ```
 
-For an existing PR you own: `existing : #42 by you → will update body`, and the command becomes `gh pr edit 42 --body-file <tmp>`. For a PR owned by someone else: `existing : #42 by github-actions[bot] → leaving untouched` and stop.
+For an existing PR you own: `existing : #42 by you → will update body`, and the command becomes `gh pr edit --repo "$qualified" 42 --body-file <tmp>`. For a PR owned by someone else: `existing : #42 by github-actions[bot] → leaving untouched` and stop.
 
 On a [stacked branch](#stacked-branches) the base line carries the PR below, so the human reads the merge order off the plan:
 

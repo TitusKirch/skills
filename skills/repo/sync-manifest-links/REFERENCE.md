@@ -2,7 +2,16 @@
 
 Resolve via [`templates/resolve-config.sh`](templates/resolve-config.sh). Use `docs.url` for homepage and documentation, with the repo page as fallback for homepage alone. `links.chat` supplies chat where set. Keep documentation-only and chat fields as found without their setting.
 
-Read `git remote get-url origin` locally. Build the repo's web URL from `forgeHost` or the remote's host, and the remote's project path. Preserve the HTTP(S) scheme and web port when known. For SSH and SCP remotes use HTTPS and drop the SSH port. Preserve nested namespaces, remove credentials and the trailing `.git`. Keep fields that need unresolved inputs and report the gap.
+Preserve the operator’s explicit web target in `forge_target` when supplied.
+
+```sh
+# manifest-origin:begin
+destination=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin ${forge_target:+--target "$forge_target"}) &&
+  printf '%s\n' "$destination" | jq -er .webUrl
+# manifest-origin:end
+```
+
+If verification fails, keep fields that need forge evidence and continue with supplied metadata.
 
 Use `work.tracker`, then `issue.tracker`. Use `/issues` on GitHub and `/-/issues` on GitLab when the resolved repo is the tracker project. Retain issue links for Linear, local or an unresolved tracker project. To derive changelog links, inspect `origin/HEAD` locally for root `CHANGELOG.md`. Use `/blob/<branch>/CHANGELOG.md` on GitHub or `/-/blob/<branch>/CHANGELOG.md` on GitLab. An absent file uses `/releases` or `/-/releases`. Report an unknown default ref and retain the field. Build links even before their targets are live and never probe them.
 
@@ -35,7 +44,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -64,7 +73,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 

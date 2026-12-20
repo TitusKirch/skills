@@ -88,6 +88,15 @@ const READS_AUTHORED =
   /gh (issue|pr) view[^`]{0,80}(body|comments)|gh api[^`]{0,80}comments|list_comments|get_issue\b|handoff document/;
 
 const withConfigBlock = skillsWithTag('<skills-config>');
+
+test('only the README skills and setup carry the docs URL contract', () => {
+  assert.deepEqual(skillsWithTag('<skills-docs-url>').sort(), [
+    'docs/compact-readme',
+    'docs/write-readme',
+    'meta/tituskirch-skills-setup'
+  ]);
+});
+
 // The resolver is a file a skill *runs*, so it follows the mention, not the block: every
 // block host names it, plus the two queue skills, which delegate the contract's prose to
 // their worker's REFERENCE and still have to execute the script themselves.
@@ -351,7 +360,7 @@ describe('the forge driver and its host are one rule, not one per skill', () => 
     assert.deepEqual(withForgeBlock.sort(), [...FORGE_CARRIERS].sort());
   });
 
-  test('every forge-carrier also carries the config block, so it ships the resolver it reads forge/forgeHost from', () => {
+  test('every forge-carrier also carries the config block, so it ships the resolver it verifies the destination with', () => {
     for (const path of withForgeBlock) {
       assert.ok(
         withConfigBlock.includes(path),
@@ -491,16 +500,20 @@ describe('the generated config block is self-contained', () => {
     }
   });
 
-  test('the work-loop script ships to the units, queues and report, byte for byte', () => {
+  test('the work-loop script ships to the work loops and batch coordinators, byte for byte', () => {
     const named = skillsWithTag('templates/work-loop.sh').toSorted();
     assert.deepEqual(named, [
+      'repo/maintain-repo',
+      'repo/merge-deps',
       'work/implement-issue',
       'work/implement-issue-queue',
       'work/refine-issue',
       'work/refine-issue-queue',
       'work/report-loop',
       'work/review-issue',
-      'work/review-issue-queue'
+      'work/review-issue-queue',
+      'work/supervise-repo',
+      'work/triage-inbox'
     ]);
     const canonical = readFileSync(
       join(ROOT, 'scripts', 'work-loop.sh'),
@@ -1342,6 +1355,24 @@ describe('a unit result is one shape, not one per unit', () => {
       /`approved` or `changesRequested` without a `head` for `brief changed`/
     );
   });
+});
+
+test('the requested outcome block ships with exactly the skills that own or hand off an outcome', () => {
+  assert.deepEqual(skillsWithTag('<skills-outcome>').sort(), [
+    'meta/tituskirch-skills-setup',
+    'repo/address-review',
+    'repo/atomic-commit',
+    'repo/maintain-repo',
+    'repo/merge-deps',
+    'repo/pull-request',
+    'repo/release',
+    'repo/sync-manifest-links',
+    'repo/update-deps',
+    'work/handoff',
+    'work/implement-issue',
+    'work/review-issue',
+    'work/supervise-repo'
+  ]);
 });
 
 describe('a decision record is one shape, not one per skill', () => {

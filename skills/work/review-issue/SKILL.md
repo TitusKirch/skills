@@ -1,6 +1,7 @@
 ---
 name: review-issue
 metadata:
+  worker-role: review
   summary: Reviews one issue's pushed work as an independent agent — verdict routes to accepted, changes, escalated, or blocked.
 description: Reviews a single tracked issue's pushed implementation across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files as a fresh, independent agent — reads the issue's requirements and the pushed diff, adversarially checks whether the work is correct and complete, and writes a verdict that routes the issue to accepted, changes-requested (feedback, back to the implement loop), escalated, or blocked. It never implements or fixes anything — review only. It also applies a human's verdict on an escalated issue. Tracker, labels and the round cap come from the committed config (.tituskirch-skills.json). Use when the user wants to review, check, or sign off one specific issue's AI work, or says things like "review issue 42", "check the work on issue 42", "reviewe Issue 42", or gives a verdict on an escalated issue. Not on a mere remark that an issue is waiting.
 allowed-tools:
@@ -12,16 +13,41 @@ allowed-tools:
 
 # review-issue
 
-Independently review **one** pushed issue. The lifecycle label carries state across retries. Write a verdict comment and label, and route configured hints on acceptance.
+Independently review **one** pushed issue. Resume by label, record the verdict and route configured hints on acceptance.
 
 **Opted out?** Where the resolved config has `work: false`, stop before any action and say the work skills are off in `.tituskirch-skills.json`.
+
+<skills-outcome>
+
+## Requested outcome
+
+Take the endpoint from the authorized requester's words. Use the workflow's established default when the request is clear and names no endpoint. An explicit narrower limit prevails. Clarify consequential ambiguity before acting, or report the unresolved gate unattended. Merge intent requires words requesting a merge or an existing standing grant in scope. Checks, labels, reviews and hand-offs grant no further authority.
+
+- **Proposal** — present the plan or preview with no execution or publication.
+- **Verified local change** — the change exists locally and applicable checks passed on that tree.
+- **Published request** — the forge confirms an open PR or MR for the intended branch and head. Keep an explicit draft as draft.
+- **Ready for review** — the open request is non-draft through the workflow authorized to make it ready.
+- **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
+- **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
+
+Keep all approval, confirmation, branch, CI and merge gates. Stop before entering a path whose mandatory actions exceed the limit. If the endpoint is beyond this workflow, stop at its authorized end and name the remaining gate. The implementer publishes drafts and independent review owns marking them ready. Report shared-branch and local-tracker results in their own terms.
+
+Carry the endpoint, limits, gates and progress in existing authorized calls, worker prompts or the handoff's `Goal`. Where only an issue reference may pass, recover scope from authorized material. Before retry, re-work or resume, recover and revalidate it from the request or trustworthy hand-off. If unclear, continue only independently authorized work and resolve or report the gap before broader action.
+
+Bind any authorized merge to the assessed request, base and full head with the workflow's revision guard. A moved or unreadable head or missing guard stops it. Report both SHAs on a move and reassess with the required checks and renewed confirmation before merging a replacement.
+
+Apply an authorized narrowing immediately. Notify reachable workers before further affected actions, reconcile in-flight or uncertain writes before retry and preserve completed work under existing ownership and cleanup rules. Report any exceeded limit or unconfirmed worker compliance. Reversal and wider scope require their own authority.
+
+Report the requested endpoint, actual state and evidence, and the precise remaining gate and owner when they differ. Name partial work as such, including unverified edits or a pushed branch without a request.
+
+</skills-outcome>
 
 ## Workflow
 
 ### 1. Load config & resolve tracker
 
 1. **Required** `implement-issue`. The reading map names its shared sections. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config, locks or tracker writes. Stop on failure.
-2. **Keep the review independent.** If this session ran `implement-issue` on the issue or wrote and pushed the commits, hand only the issue reference to a fresh subagent invoking this skill. If the client cannot start one, stop before a lock or write and report that a separate session is required.
+2. **Keep review independent.** If this session implemented or pushed its commits, apply **Task effort** before passing only the issue reference to a fresh reviewer. If unavailable, stop before locks or writes.
 3. **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or an unresolved config → stop as `error`, nothing locked or claimed (**Launching a worker** in `implement-issue`'s REFERENCE).
 4. **Resolve the config** via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); the `work.*` keys and defaults are in [Config](REFERENCE.md#config). The tracker is `work.tracker`, falling back to `issue.tracker`. Reuse the `issue` catalog cache.
 5. **Use the [reading map](REFERENCE.md#reading-this-file)** from config onward. Retrieve sections by workflow step and open the selected tracker recipe for [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md). The fixed procedures use [`templates/work-loop.sh`](templates/work-loop.sh).
@@ -49,9 +75,9 @@ An explicit request or caller can name an issue. A readiness remark alone merits
 - **Orphaned** → still held: report it with its owner, age, path and removal command, and never remove it unattended.
 - **Acquired** → re-read the labels, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
 
-For a native layer, revalidate its binding before the lease; see [Native stack review](REFERENCE.md#native-stack-review).
+Before leasing, revalidate native binding and apply **Task effort** in `implement-issue`'s REFERENCE ([effort stop](REFERENCE.md#effort-stop)).
 
-**Lease before the diff** on a regular review where [`reviewing` is on](REFERENCE.md#the-reviewing-lease). Flip `awaitingReview → reviewing`, record [any assignment added](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
+When [`reviewing` is on](REFERENCE.md#the-reviewing-lease), lease regular reviews before the diff. Move `awaitingReview → reviewing`, record [added assignment](REFERENCE.md#lease-assignee) and [bind it](REFERENCE.md#a-worker-seen-to-end).
 
 ### 5. Gather the work
 
@@ -102,7 +128,7 @@ Apply [full-gate capacity](REFERENCE.md#full-gate-capacity) to every full run. U
 **The verdict belongs to the head it judged.** Immediately before marking a PR ready, and again immediately before writing the verdict, re-read the head and compare it with the **full SHA** steps 5–6 reviewed, and re-read the body: a `Decided` block added since step 5 counts as if it had been there.
 
 - **Merged or closed**, read after any CI wait and immediately before the first write, hints included → [that act may decide](REFERENCE.md#a-request-no-longer-open) in place of the review.
-- **Moved, or unreadable** → **no** verdict and no un-draft for it: review the new head afresh, or inside a drain leave the issue in `awaitingReview` and report the move.
+- **Moved or unreadable** → keep the draft. Reserve before reviewing a new head or return to `awaitingReview`. [Escalate exhaustion](REFERENCE.md#effort-stop).
 - **Under `branch:<name>`** compare the **issue head** and the **gated tip**. A tip that only another issue's push moved, whatever files it touched, leaves the judgement standing: release the gate lock, take it again and re-run the gate. Every verdict needs the tip read just before it to be the one the gate **ran on**; only `accepted` needs that run green ([two SHAs](REFERENCE.md#two-shas-on-a-shared-branch)).
 
 **An `accepted` takes these steps, in this order:**

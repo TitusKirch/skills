@@ -1,6 +1,7 @@
 ---
 name: refine-issue
 metadata:
+  worker-role: refine
   summary: Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.
 description: Gets one filed issue ready for the AI work loop on GitHub, GitLab, Linear or local issue files — checks it against the repo today, flags a duplicate or an already-solved issue, finds the decisions an agent may not make alone and settles them with the human, writing the answers into the issue body. It never applies the approved label itself. Unattended or when asked for autonomous refinement, it settles what an implementer may decide and collects the rest as questions with a recommended answer, for one human approval. With a consensus pair configured, two workers refine it and only their disputes reach the human. To create or edit issues, use issue; to answer a list of decisions a run already named, use decide. Use when the user asks whether an issue is ready to hand over, wants one refined or its open questions settled, or says things like "is issue 42 ready", "refine issue 42", "Issue 42 vorbereiten", "Issue abklären".
 allowed-tools:
@@ -14,7 +15,6 @@ allowed-tools:
   - Bash(git log:*)
   - Bash(git hash-object:*)
   - Bash(gh issue view:*)
-  - Bash(gh search issues:*)
   - Bash(gh pr list:*)
   - Bash(gh label list:*)
   - Bash(gh repo view:*)
@@ -42,7 +42,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 - Use the [reading map](REFERENCE.md#reading-this-file) and the configured tracker recipe ([GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md)).
 - **Handed a profile by a queue or a consensus run, check it first**: before any lock, `sh "$skill/templates/resolve-config.sh" --explain` must report the profile the starter named, or none where it named none. Any other, or a config that does not resolve → end as `error`, nothing locked or written.
 - **Started as a consensus worker** — the prompt says so; a run that coordinates the pass is none — this run is **no pass**. After the profile check it follows [its own rules](REFERENCE.md#as-a-consensus-worker): it writes nothing, takes no lock, checks no pair, starts nothing, and ends with a `Consensus result`. The rest of this file is the pass's.
-- **Check `agents.refine-issue` first.** An entry has `run` or `consensus` (`rounds` only with consensus). Check both direct starts, or worker 2 using the queue's paths. Failure ends `error` before reading or claiming. Consensus requires both configured workers' results ([starting the pair](REFERENCE.md#starting-the-pair)).
+- **Preflight `agents.refine-issue`** using the [entry rules](REFERENCE.md#consensus-mode) before reads or claims. For consensus [check both direct starts or worker 2 under the queue](REFERENCE.md#starting-the-pair).
 - **An undecided feature gets one line, nothing more.** Where, in the [autonomous mode](#autonomous-mode), `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
 - **The approval gate may be off.** With `work.labels.approved: false` everything below still applies, and the report ends with the decisions that were closed instead of a label to apply.
 
@@ -70,7 +70,7 @@ Read the body **and the comments** live from the tracker: a decision in a commen
 3. **Started by `refine-issue-queue`, repeat the intake checks the hand-off names**: the issue still open, the untriaged marker still on it where the drain required it, no open sub-issue, and the **revision fingerprint** still the one the drain judged — `git hash-object --stdin` over the title, one newline and the body exactly as the tracker returns them (on `local`, the frontmatter `title` and the text after its closing `---`). One that no longer holds → write nothing, release the lock, and return `skipped` naming the check.
 4. With `refining` on, [claim it](REFERENCE.md#a-worker-seen-to-end), replacing `awaitingApproval` on an explicit second pass. With it off, the lock guards this checkout.
 
-From here **every exit takes one way**: the record of step 8 where the pass leaves a brief for the human, otherwise the claim given back, then the lock released. A **plan-only** run takes neither lock nor claim and writes nothing to the tracker.
+Before the step 3 claim, apply [Task effort](REFERENCE.md#task-effort). A plan-only run takes no lock or claim. On every exit record step 8 or return the claim, then release the lock.
 
 ### 4. Read it against the repo as it stands
 
@@ -100,16 +100,13 @@ For a material choice of approach, [compare alternatives](REFERENCE.md#comparing
 
 ### 6. Close them — drive the interview engine
 
-Attended, drive **Optional** `grilling` via `grillWith`, seeded with the decisions of step 5: one question at a time, dependent ones in order, a recommended answer with each.
+Attended, drive **Optional** `grilling` via `grilling`, seeded with step 5's decisions. Ask one question at a time in dependency order, with a recommended answer. [Check enablement and the provider](REFERENCE.md#grilling). On disablement or an unavailable provider, report why, list the open decisions and stop.
 
-- **`grillWith` has three states**: absent means `grilling`, a name means that skill, `null` or `false` means **never grill** ([the read](REFERENCE.md#reading-grillwith--three-states-not-two)).
-- **Switched off or not installed → report the open decisions as a list and stop.** That never fails the run, and the run never answers them for the human.
-- **An engine no skill may drive is a config error.** `grill-me` and `batch-grill-me` set `disable-model-invocation: true`: report the error, list the decisions and stop, never driving another engine instead.
 - **A question the human defers stays open**, and the report names it as what holds the issue.
 
 #### Autonomous mode
 
-With the root `attended: false`, or on an explicit request for autonomous refinement, drive **no** engine, whatever `grillWith` names. `grillWith: false` or `null` alone does not select this mode. The run ends ready for **one** human approval ([REFERENCE.md](REFERENCE.md#autonomous-mode)):
+With the root `attended: false`, or on an explicit request for autonomous refinement, skip interviews. Setting only `grilling: false` leaves the run in attended mode. The run ends ready for **one** human approval ([REFERENCE.md](REFERENCE.md#autonomous-mode)):
 
 - **Settle what the implementer may decide anyway**, where a reviewer would otherwise dispute it, as an **agent-decided** entry in a `Decided` block. A choice a named repo rule settles is recorded the same way, **citing the rule**.
 - **Collect what an agent may not decide, even when one option looks better**, as a question with a stable id, its options and a recommended one, in an `Open questions` block. That covers architecture, trade-offs, product semantics, a requirement too loose to verify, an open standard question and an **unlanded prerequisite**.

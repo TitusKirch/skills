@@ -2,7 +2,7 @@
 name: prune-branches
 metadata:
   summary: Reports stale branches and worktrees with merge evidence, then cleans up confirmed entries.
-description: List or clean up stale branches and linked worktrees. Shows why branches are protected and groups local and remote entries by merge (including squash and rebase), upstream gone, closed without merge, or age. Defaults to merged and upstream-gone branches. Requires human confirmation and a separate opt-in for worktrees. Uses the configured GitHub (gh) or GitLab (glab) host. Invoke manually for "clean up the branches", "delete the merged branches", "Branches aufräumen", "alte Branches löschen", or to check which branch work landed and is safe to delete.
+description: List or clean up stale branches and linked worktrees. Shows why branches are protected and groups local and remote entries by merge (including squash and rebase), upstream gone, closed without merge, or age. Defaults to merged and upstream-gone branches. Requires human confirmation and a separate opt-in for worktrees. Verifies the GitHub or GitLab repository. Invoke manually for "clean up the branches", "delete the merged branches", "Branches aufräumen", "alte Branches löschen", or to check which branch work landed and is safe to delete.
 allowed-tools:
   - Read
   - Grep
@@ -33,7 +33,7 @@ Report stale branches by evidence, then act on the entries a human confirms. Inv
 ## 1. Read the repo
 
 - Resolve the config via [the resolver](REFERENCE.md#reading-the-config). Stop immediately if `pruneBranches: false`.
-- Resolve `forge` and host, then `pr.base` or the forge default. Select the integration branch's configured remote or `origin`. [Bind every forge read to that remote's fetch project](REFERENCE.md#git--forge-recipes). An unsupported or unreachable forge stops the run, with the host named. An unverified fetch project leaves protection unknown. An unverified or multiple push endpoint holds remote deletions.
+- Verify the integration branch’s remote or `origin` for fetch and select the base. For remote deletion verify push with `--single-url`. See [Git and forge recipes](REFERENCE.md#git--forge-recipes).
 - Refresh with the [branch-only fetch](REFERENCE.md#git--forge-recipes), then resolve the full integration ref to a commit. Stop on either failure. Read the actual remote `refs/heads` separately from locally fetched request heads, symbolic HEAD and unverified tracking refs. Only actual branches may enter the remote plan.
 - Scope is `local`, `remote` or both by default. It controls what can be offered. Classification still reads both sides.
 

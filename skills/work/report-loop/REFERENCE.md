@@ -8,7 +8,9 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 
 ## Config
 
-The tracker settings under `work.*` / `issue.*` and the root `language` in the repo-root `.tituskirch-skills.json`. This skill owns **no section of its own**: what it reads is the loop's config, and the report has nothing a repo needs to vary. Resolution per setting: **config → default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
+Bind native reads with `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}`. Use the verified identity for counts, drill-downs and permission reads.
+
+Read [resolved config](#reading-the-config) for tracker selection and report language.
 
 | Key                  | Effect                                                                                                                                                                                   |
 | :------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,7 +21,6 @@ The tracker settings under `work.*` / `issue.*` and the root `language` in the r
 | `work.review`        | report current ceilings beside historical rounds via `templates/work-loop.sh limits`. Flag unreadable or rejected limits.                                                                |
 | `work.linear.*`      | the Linear team, the repo-scope label `work.labels.repo` and the state mapping (`states.accepted`, `states.done`)                                                                        |
 | `work.local.dir`     | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                      |
-| `forgeHost` (root)   | the host a forge-native tracker's CLI is pointed at; absent means derive it from the remote                                                                                              |
 | `language` (root)    | the language the report is written in                                                                                                                                                    |
 | `trustedBots` (root) | the apps and bots whose verdicts count as an authorized author's ([Author authority](#author-authority))                                                                                 |
 
@@ -43,7 +44,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -72,7 +73,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 

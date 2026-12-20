@@ -20,6 +20,55 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+/** A provider returns only the repository identities provisioned in this fixture. */
+export function forgeIdentity(
+  provider: 'github' | 'gitlab',
+  targets: string[],
+  forks: string[] = []
+): string {
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  const cases: string[] = [];
+  for (const [index, target] of targets.entries()) {
+    const slash = target.indexOf('/');
+    const host = target.slice(0, slash);
+    const project = target.slice(slash + 1);
+    const web = `https://${target}`;
+    const ssh = `git@${host}:${project}.git`;
+    const id = index + 1;
+    const row =
+      provider === 'github'
+        ? {
+            id,
+            full_name: project,
+            html_url: web,
+            clone_url: `${web}.git`,
+            ssh_url: ssh,
+            fork: forks.includes(target)
+          }
+        : {
+            id,
+            path_with_namespace: project,
+            web_url: web,
+            http_url_to_repo: `${web}.git`,
+            ssh_url_to_repo: ssh
+          };
+    const api =
+      provider === 'github'
+        ? `repos/${project}`
+        : `projects/${encodeURIComponent(project)}`;
+    cases.push(
+      `${quote(`api ${api} --hostname ${host}`)}) printf '%s\\n' ${quote(JSON.stringify(row))}; exit 0 ;;`
+    );
+  }
+  const hosts = [...new Set(targets.map((target) => target.split('/')[0]))];
+  if (hosts.length)
+    cases.push(
+      `${hosts.map((host) => quote(`auth status --hostname ${host}`)).join('|')}) exit 0 ;;`
+    );
+  cases.push('auth\\ status\\ *) exit 1 ;;');
+  return `case "$*" in\n${cases.join('\n')}\nesac\n`;
+}
+
 /** `text` with `added` as new lines directly below its first one. */
 export function belowFirstLine(text: string, added: string): string {
   const [first, ...rest] = text.split('\n');

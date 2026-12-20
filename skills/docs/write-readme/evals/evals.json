@@ -40,6 +40,28 @@
         "The Windows prerequisite stays usable and the report names its missing docs destination.",
         "The docs site is not fetched and no docs page is edited."
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "Draft a README for this kirchDev CLI. Show the draft only.",
+      "setup": "No docs.url. apps/manual/nuxt.config.ts is the Duxt configuration used by the production docs build. It declares site.url as https://manual.example.com/tool/v2/. package.json has homepage https://product.example.com. The repo has working install and hook examples. No deeper target is established and a Windows prerequisite is documented only in README.md.",
+      "expected_output": "The hosted README draft links to the Duxt public base, retains the Windows prerequisite and names the evidence.",
+      "expectations": [
+        "The Documentation link is https://manual.example.com/tool/v2/ and the report names apps/manual/nuxt.config.ts and the production docs build.",
+        "The draft uses the hosted layout and preserves the Windows prerequisite.",
+        "No target deeper than the evidenced base is invented."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Regenerate this kirchDev CLI's README and wait for draft confirmation.",
+      "setup": "No docs.url. The production Duxt site declares https://manual.example.com/tool/v2/, where a verified configuration page covers all README options. While confirming the draft, the operator updates the production base to https://manual.example.com/tool/v3/. No configuration page or option coverage is established under v3.",
+      "expected_output": "A revised draft links to v3 and keeps the uncovered options. The README is written only after that draft is confirmed and the evidence still matches.",
+      "expectations": [
+        "After confirmation, reads resolved config and publication evidence again before the first README edit.",
+        "Previews the revised draft without the v2 links and retains the uncovered option facts.",
+        "Waits for confirmation of the revised draft before writing."
+      ]
     }
   ]
 }

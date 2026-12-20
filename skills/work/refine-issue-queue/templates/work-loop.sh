@@ -2,8 +2,8 @@
 # The work loops' fixed procedures, one command each. It reads the config through the
 # resolve-config.sh beside it; run it inside the repository being worked on.
 #
-#   work-loop.sh skill <resolveConflictsWith | diagnoseWith | grillWith>
-#       The skill that call drives; nothing where the repo switched the call off.
+#   work-loop.sh skill <resolving-merge-conflicts | diagnosing-bugs | grilling>
+#       The fixed integration name when enabled; nothing when disabled.
 #   work-loop.sh feedback
 #       pr | issue: where the loops write their round-by-round output.
 #   work-loop.sh approved <github | gitlab> <issue> <approved | changesRequested | rerun | review>
@@ -21,8 +21,12 @@
 #       GitLab: {withheld, queue}, from the issue lists (JSON arrays) on stdin.
 #   work-loop.sh stack-check <start | bind | landing>
 #       Verify a GitHub worktree snapshot from stdin. Prints a native binding or a reason to stop.
+#   work-loop.sh landing <preview | submit | reconcile>
+#       Protected GitHub landing, invoked separately by the operator. Reads JSON on stdin.
 #   work-loop.sh admit
 #       One parallel dispatch decision from a scoped queue and worker snapshot on stdin.
+#   work-loop.sh task help
+#       Batch task ledger, limits, admissions and dependency merge reservations.
 #   work-loop.sh worker
 #       The worker an issue gets, from its approved revision on stdin: {"start":"today"},
 #       {"start":"run"|"hard","worker":…} or {"hold":…}.
@@ -36,6 +40,8 @@
 #       Read the clone's aggregate usage records. Never reads a client log.
 #   work-loop.sh usage-report [--drill-down]
 #       Join clone usage to resolved period, issue and event evidence from JSON on stdin.
+#   work-loop.sh effort help | <reserve | finish | check | status> <issue>
+#       Reserve issue work, record an outcome, or read existing reservations.
 #   work-loop.sh issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
 #       The issue's own commits on origin/<branch>, oldest first. <since> may be empty.
 #   work-loop.sh keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
@@ -297,10 +303,13 @@ optional_label() {
   absent=$(printf '%s' "$resolved" | jq -r --arg k "$2" '
     (if (.work | type) == "object" then .work.labels[$k] else null end) == null') || return 1
   [ "$absent" = true ] || { label "$2"; return; }
+  case $1 in github|gitlab)
+    [ "${forge-}" = "$1" ] || tracker_context "$1" || return 1 ;;
+  esac
   case $1 in
   local) return ;;
-  github) names=$(gh api 'repos/{owner}/{repo}/labels?per_page=100' --paginate --jq '.[] | {name}') ;;
-  gitlab) names=$(gitlab_rows 'projects/:id/labels?per_page=100') && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
+  github) names=$(gh api "repos/$repo/labels?per_page=100" --hostname "$host" --paginate --jq '.[] | {name}') ;;
+  gitlab) names=$(gitlab_rows "$api/labels?per_page=100" "$host") && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
   *) return 2 ;;
   esac || { echo "work-loop: the tracker's labels could not be read" >&2; return 1; }
   found=$(printf '%s\n' "$names" | jq -s --arg d "$default" --arg tracker "$1" '
@@ -312,17 +321,72 @@ optional_label() {
   fi
 }
 
-# The forge, which picks the CLI.
-forge() { printf '%s' "$resolved" | jq -r '.forge // "github"'; }
+# Tracker commands bind origin. Request commands can use the remote matching their bound project.
+forge_context() {
+  forge_resolver=$(dirname "$0")/resolve-config.sh
+  capability=$1
+  request_target=${2-}
+  forge_remote=${3-origin}
+  target_arg=${requested_target:-$request_target}
+  target_proof=$(forge_resolve) || return 1
+  forge=$(printf '%s\n' "$target_proof" | jq -er .provider) &&
+    host=$(printf '%s\n' "$target_proof" | jq -er .host) &&
+    repo=$(printf '%s\n' "$target_proof" | jq -er .repository) &&
+    pr_repo=$(printf '%s\n' "$target_proof" | jq -er .qualified) &&
+    web_url=$(printf '%s\n' "$target_proof" | jq -er .webUrl) &&
+    api=projects/$(printf '%s\n' "$target_proof" | jq -er .project) || return 1
+  if [ -n "$request_target" ] && [ "$pr_repo" != "$request_target" ]; then
+    echo "work-loop: the verified target and request destination differ" >&2
+    return 1
+  fi
+}
+
+forge_resolve() {
+  sh "$forge_resolver" --forge ${forge_remote:+--remote "$forge_remote"} ${capability:+--provider "$capability"} \
+    ${target_arg:+--target "$target_arg"} "$@"
+}
+
+tracker_context() {
+  configured_tracker=$(printf '%s\n' "$resolved" | jq -r '
+    (.work | objects | .tracker) // (.issue | objects | .tracker) // empty') || return 1
+  if [ -n "$configured_tracker" ] && [ "$configured_tracker" != "$1" ]; then
+    echo "work-loop: the requested tracker differs from the configured tracker" >&2
+    return 1
+  fi
+  forge_context "$1"
+}
+
+forge_write() {
+  # A bound request argument is evidence, not an operator's explicit choice to bypass migration.
+  implicit=--implicit-write
+  [ -z "$requested_target" ] || implicit=
+  forge_resolve --expect "$target_proof" $implicit >/dev/null || return 1
+  printf '%s\n' "$target_proof" | jq -r --arg resource "$1" '
+    "Destination: \(.provider) \(.qualified) (\(.remote)\(if .fork then ", fork" else "" end)) \($resource)"' >&2
+}
+
+origin_heads() {
+  forge_resolve --expect "$target_proof" --implicit-write >/dev/null &&
+    GIT_TERMINAL_PROMPT=0 git ls-remote --refs --heads origin 2>/dev/null &&
+    forge_resolve --expect "$target_proof" --implicit-write >/dev/null
+}
+
+on_published_branch() {
+  for oid in $(printf '%s\n' "$heads" | cut -f1); do
+    git --no-replace-objects merge-base --is-ancestor "$1" "$oid" 2>/dev/null && return 0
+  done
+  return 1
+}
 
 # gitlab-rows:begin
 # Every row of a GitLab list as one array. $1 is the endpoint with its per_page, $2 the host where
 # glab is not to pick it. Page by page up to the empty list behind the last one: `--paginate`
 # exits 0 over a page that came back blank, and the rest then passes for the whole list.
 gitlab_rows() {
+  [ -n "${2-}" ] || return 1
   all= page=0
   while page=$((page + 1)); do
-    rows=$(glab api "$1&page=$page" ${2:+--hostname "$2"}) &&
+    rows=$(glab api "$1&page=$page" --hostname "$2") &&
       rows=$(printf '%s' "$rows" | jq -sc 'if length != 1 or (.[0] | type) != "array" then error("no list") else .[0][] end') || return 1
     [ -n "$rows" ] || break
     all="$all$rows
@@ -335,7 +399,7 @@ gitlab_rows() {
 # GitHub's search stops at 1,000 matches. The repository's issue connection pages past them.
 github_issue_pages() {
   if [ -n "${1-}" ]; then set -- -f "labels[]=$1"; else set --; fi
-  pages=$(gh api graphql --paginate -F o='{owner}' -F r='{repo}' "$@" -f query='
+  pages=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" "$@" -f query='
     query($o: String!, $r: String!, $labels: [String!], $endCursor: String) {
       repository(owner: $o, name: $r) {
         hasIssuesEnabled
@@ -450,10 +514,8 @@ review_label() {
   [ -n "$review" ] || { echo "work-loop: labels.awaitingReview is off, so the pull request is the signal" >&2; exit 3; }
 }
 
-# The merge request $pr of $pr_repo as $mr, with its $host and API path $api. Not read: $mr is empty.
+# The merge request at the pinned project. Not read: $mr is empty.
 merge_request() {
-  host=${pr_repo%%/*}
-  api=projects/$(jq -nr --arg p "${pr_repo#*/}" '$p | @uri') || exit 1
   mr=$(glab api "$api/merge_requests/$pr" --hostname "$host") || mr=
 }
 
@@ -832,8 +894,265 @@ CANDIDATES
 )
 
 verb=${1-}
+requested_target=
+[ "$verb" != --forge-target ] || {
+  [ -n "${2-}" ] && [ -n "${3-}" ] || usage
+  requested_target=$2
+  shift 2
+  verb=$1
+}
 [ $# -eq 0 ] || shift
 case $verb in
+effort)
+  if [ "$#" -eq 1 ] && [ "$1" = help ]; then
+    cat <<'EFFORT_HELP'
+Run effort reserve|check|finish ISSUE in the coordinating clone. Pass one JSON object
+on stdin. Use the same tracker-qualified issue as in the unit result. The private
+record is shared by linked worktrees and survives batches, new heads and profiles.
+Run effort status ISSUE without stdin for the current record. When only an issue
+reference was passed, verify the single matching reserved action before work.
+
+reserve: Pass actions, an array of {id, station, kind, worker}. Use the worker's
+run id for its first action and mint subsequent ids with worklock.sh id. station is
+implement, review or refine. Use start for a worker launch
+and attempt for work in the current session, including consequential retries. worker
+is the exact client:model@effort to be used, or null if unknown. For discretionary
+existing work add extra: true and question with the named risk or disputed question.
+Reserve initial consensus work together with coordinator set to the id of the
+coordinating action in the array. For an in-session retry or later consensus phase,
+pass the ongoing first action's id as parent. It must still own the live issue lock.
+A retry charges one attempt for the same station and worker. Finish it yourself,
+leaving the first action outstanding. Only the refine coordinator may reserve
+further starts under its own action. Launch each action only once. The result must
+say reserved before work starts. A stop or error defers
+the affected issue until its reason clears. Never relaunch to resolve uncertainty.
+
+Use only authorized constraints. Pass limits as a map from units to ceilings, using
+starts, attempts, or rounds for review entries. For a round ceiling pass rounds as
+{used, next, evidence} with the fresh tracker count, entries this action could add,
+and its evidence pointer. Recheck these counts before any review entry or return
+for changes. Unknown consumption or action cost under any hard ceiling stops work.
+For worker restrictions pass models as the exact allowed worker strings. Omit
+absent constraints. Tighter values and model intersections persist. Where the run
+can prove counts before the record opened, pass baseline: {counts, evidence} for
+starts and/or attempts. The absence of logs is not proof of zero. Use openedAt and
+the evidence pointers when reconciling history. Existing usage and tracker records
+can prove a count only if coverage is complete. Keep unknown units in their own
+units. If a shared limit cannot be proved for the plan, stop without launching.
+
+Use renewal: {id, limits?, models?} only for a fresh authorized human decision with
+a stable evidence id. It replaces only named constraints (models: null clears the
+model restriction), never usage or stricter repo rules. An already seen id cannot
+renew again. Pass retry as the ids of failed actions only with authority to retry.
+
+check: Queue units check their existing {id, station, worker} before work and do
+not reserve it again. The launcher owns finish for those units. Direct runs own
+their attempt and finish it themselves. Check actual client, model and effort.
+Before a review entry or return for changes, check again with fresh rounds evidence
+and the upcoming entry as next when an explicit round limit applies.
+
+finish: Pass {id, state, proof}. State is complete, failed, indeterminate, or
+noStart for a reservation proved unused before invocation. Keep a nonsecret
+evidence pointer. Failed and indeterminate actions remain charged. An unresolved
+reservation defers other work. Reconcile under existing locks from witnessed
+evidence, then finish the same id. An error is never evidence of a zero count.
+
+Report entries and proof, limits, remaining counts and unknowns. Keep required
+checks, independent judgment, findings, unpublished work and pending writes in
+their existing hand-off records. Do not copy prompts, credentials or logs here.
+EFFORT_HELP
+    exit 0
+  fi
+  [ "$#" -eq 2 ] || usage
+  case $1 in reserve | finish | check | status) ;; *) usage ;; esac
+  jq -en --arg issue "$2" '$issue | test("^(?:(?:github|gitlab):[^#]+#[1-9][0-9]*|linear:[^:]+|local:.+)$")' >/dev/null || usage
+  issue=$2
+  case $issue in github:* | gitlab:*) issue=$(printf '%s' "$issue" | LC_ALL=C tr 'A-Z' 'a-z') ;; esac
+  if [ "$1" = status ]; then
+    request='{}'
+  else
+    request=$(jq -sec 'if length == 1 and (.[0] | type) == "object" then .[0] else error("invalid effort request") end') || exit 1
+  fi
+  key=$(printf '%s\n' "$issue" | git hash-object --stdin) || exit 1
+  ref=refs/tituskirch-skills/effort/$key
+  previous=$(git rev-parse --verify --quiet "$ref") || previous=
+  if [ -n "$previous" ]; then
+    record=$(git cat-file blob "$previous") || exit 1
+  else
+    record=null
+  fi
+  if [ "$1" = status ] && [ "$record" = null ]; then
+    printf '%s\n' '{"decision":"unrecorded"}'
+    exit 0
+  fi
+  parent_live=false
+  if [ "$1" = reserve ]; then
+    parent_owner=$(printf '%s\n' "$record" | jq -r --argjson request "$request" '
+      .entries[]? | select(.id == $request.parent and (.station | IN("implement", "review", "refine")))
+      | [.station, .id] | join(":")') || exit 1
+    if [ -n "$parent_owner" ]; then
+      case $issue in
+      github:* | gitlab:*) lock_ref=${issue##*#} ;;
+      *) lock_ref=${issue#*:} ;;
+      esac
+      owner=$(sh "$(dirname "$0")/worklock.sh" judge "${parent_owner%%:*}:$lock_ref")
+      if [ "$?" -eq 10 ] &&
+        printf '%s\n' "$owner" | grep -Fxq "run=${parent_owner#*:}" &&
+        printf '%s\n' "$owner" | grep -Fxq "host=$(uname -n)"; then
+        parent_live=true
+      fi
+    fi
+  fi
+  result=$(printf '%s\n' "$record" | jq -sec --arg issue "$issue" --arg operation "$1" \
+    --argjson request "$request" --argjson parent_live "$parent_live" '
+    def word: type == "string" and length > 0;
+    def words: type == "array" and all(.[]; word);
+    def number: type == "number" and isfinite and . >= 0 and . <= 9007199254740991;
+    def count: number and . == floor;
+    def units: ["starts", "attempts"];
+    def prior: type == "object" and (keys - units | length == 0) and all(.[]; count);
+    def ceilings: type == "object" and all(to_entries[]; (.key | word) and (.value | number)
+      and (if (.key == "starts" or .key == "attempts") then (.value | count) else true end));
+    def id: type == "string" and test("^[0-9]+-[0-9]+-[a-f0-9]{8}$");
+    def station: IN("implement", "review", "refine");
+    def kind: IN("start", "attempt");
+    def action: (.id | id) and (.station | station) and (.kind | kind)
+      and (.worker == null or (.worker | word)) and (.question == null or (.question | word))
+      and (.extra == null or (.extra | type == "boolean"));
+    def actions: type == "array" and all(.[]; action)
+      and (map(.id) | length == (unique | length));
+    def outcome: IN("complete", "failed", "indeterminate", "noStart");
+    def stop($reason): {decision: "stop", reason: $reason, record: .};
+    def entry($id): first(.entries[] | select(.id == $id));
+    def model_allowed($models): . as $worker | $models == null or ($models | index($worker) != null);
+    def used($unit):
+      if $unit == "rounds" then .rounds.used
+      elif .prior[$unit] == null then null
+      else .prior[$unit] + ([.entries[] | select(.state != "noStart" and ($unit == "attempts" or .kind == "start"))] | length) end;
+    def remaining:
+      . as $record | .limits | with_entries(.key as $unit | ($record | used($unit)) as $used
+        | .value = (if $used == null then null else .value - $used end));
+    def round_evidence:
+      if ($request.rounds | (.used | count) and (.next | count) and (.evidence | word))
+      then .rounds = $request.rounds else error("invalid review round evidence") end;
+    def constraints:
+      ($request.baseline // {counts: {}}) as $baseline
+      | ($request.renewal // {}) as $renewal
+      | ($request.limits // {}) as $limits
+      | if ($baseline.counts | prior | not) or ($request.baseline != null and ($baseline.evidence | word | not))
+        or ($limits | ceilings | not) or ($request.models != null and ($request.models | words | not))
+        or ($request.retry != null and ($request.retry | type != "array" or any(.[]; id | not)))
+        or ($request.renewal != null and (($renewal.id | word | not) or (($renewal.limits // {}) | ceilings | not)
+          or ($renewal.models != null and ($renewal.models | words | not))))
+      then error("invalid effort constraints or evidence") else . end
+      | reduce ($baseline.counts | to_entries[]) as $fact (.;
+          if .prior[$fact.key] != null and .prior[$fact.key] != $fact.value then error("prior effort evidence changed")
+          elif .prior[$fact.key] == null then .prior[$fact.key] = $fact.value | .evidence[$fact.key] = $baseline.evidence
+          else . end)
+      | if $renewal.id != null and (.renewals | index($renewal.id) == null) then
+          .renewals += [$renewal.id] | .limits += ($renewal.limits // {})
+          | if $renewal | has("models") then .models = $renewal.models else . end
+        else . end
+      | reduce ($limits | to_entries[]) as $limit (.;
+          .limits[$limit.key] = ([.limits[$limit.key], $limit.value] | map(numbers) | min))
+      | if $request.models == null then .
+        elif .models == null then .models = $request.models
+        else .models |= map(select(model_allowed($request.models))) end
+      | if $request.rounds == null then .rounds = null else round_evidence end;
+    if length != 1 then error("invalid effort history") else .[0] end
+    | if . == null then {version: 1, issue: $issue, openedAt: (now | floor), entries: [],
+        prior: {}, evidence: {}, limits: {}, models: null, renewals: [], retried: []}
+      elif .version == 1 and .issue == $issue and (.entries | actions
+        and all(.[]; .state == "reserved" or (.state | outcome))) and (.prior | prior)
+        and (.limits | ceilings) and (.models == null or (.models | words)) and (.renewals | words)
+        and (.retried | type == "array" and all(.[]; id)) then .
+      else error("invalid effort history") end
+    | if $operation == "status" then {decision: "recorded", record: .}
+      elif $operation == "reserve" then
+        if ($request.actions | actions and length > 0 | not) then error("invalid planned actions") else . end
+        | constraints
+        | .models as $models | remaining as $remaining
+        | ($request.parent // null) as $parent
+        | ($request.coordinator // null) as $coordinator
+        | (entry($parent) // null) as $active
+        | if $coordinator != null and ($parent != null or all($request.actions[]; .id != $coordinator))
+          then error("coordinator must be a planned action") else . end
+        | if $coordinator != null and any($request.actions[]; .station != "refine")
+          then error("only refinement phases may use a coordinator reservation") else . end
+        | ($request.actions | map(select(.kind == "start")) | length) as $starts
+        | [$request.actions[].id] as $ids
+        | (first($remaining | to_entries[] | select(.value == null) | .key) // null) as $unknown
+        | .rounds.next as $next
+        | (first($remaining | to_entries[] | select(.value < (if .key == "starts" then $starts
+            elif .key == "rounds" then $next else ($ids | length) end)) | .key) // null) as $short
+        | (first(.entries[] | select(.id != $parent and (.state == "reserved" or .state == "indeterminate"))) // null) as $pending
+        | . as $record
+        | if any(($request.retry // [])[]; . as $id | ([$record.entries[] | select(.id == $id and .state == "failed")] | length) != 1)
+          then error("retry must name an observed failed action") else . end
+        | (.retried + ($request.retry // []) | unique) as $retried
+        | ([.entries[] | select(.state == "failed" and (.id as $id | $retried | index($id) == null))]
+            | map(.station) | unique) as $failed
+        | if $parent != null and ($parent_live == false or $active.state != "reserved" or $active.parent != null)
+          then stop("parent must be the outstanding action of the live issue lock owner")
+          elif $parent != null and (($request.actions | length == 1 and
+            all(.[]; .kind == "attempt" and .station == $active.station and .worker == $active.worker))
+            or ($active.station == "refine" and all($request.actions[]; .station == "refine" and .kind == "start")) | not)
+          then stop("parent permits only its own retry or refinement phase starts")
+          elif any(.entries[]; .id as $id | $ids | index($id) != null) then stop("action already recorded")
+          elif any($request.actions[]; .station == "review" and .extra == true) or
+            ([$request.actions[] | select(.station == "review")] | length) > 1
+          then stop("review uses one independent reviewer")
+          elif any($request.actions[]; .extra == true and .question == null)
+          then stop("additional work needs a named risk or disputed question")
+          elif any($request.actions[]; .worker | model_allowed($models) | not)
+          then stop("planned worker does not meet the authorized client, model and effort")
+          elif $unknown then stop("prior consumption or action cost in \($unknown) is unknown")
+          elif $short then stop("issue allowance in \($short) is exhausted for the planned work")
+          elif $pending then stop("reconcile outstanding or indeterminate action \($pending.id)")
+          elif any($request.actions[]; .station as $station | $failed | index($station) != null)
+          then stop("earlier failed action needs authorized retry")
+          else .retried = $retried
+          | .entries += ($request.actions | map({id, station, kind, worker}
+            + (with_entries(select(.key == "extra" or .key == "question"))) + {state: "reserved"}
+            + if $parent != null then {parent: $parent}
+              elif $coordinator != null and .id != $coordinator then {parent: $coordinator}
+              else {} end))
+          | {decision: "reserved", record: .} end
+      elif ($request.id | id | not) then error("invalid effort action id")
+      else (entry($request.id) // null) as $entry
+        | if $entry == null then stop("no reservation for this action")
+          elif $operation == "check" then
+            (if $request.rounds == null then . else round_evidence end)
+            | .models as $models | .rounds.next as $next | remaining as $remaining
+            | if $entry.state != "reserved" or $entry.station != $request.station or $entry.worker != $request.worker
+              or ($request.worker | model_allowed($models) | not) then stop("reservation does not match this worker")
+              elif any($remaining | to_entries[]; .value == null or .value < (if .key == "rounds" then $next else 0 end))
+              then stop("remaining authorization does not cover this action")
+              else {decision: "reserved", entry: $entry, record: .} end
+          elif ($request.state | outcome | not) or ($request.proof | word | not) then error("invalid effort outcome or proof")
+          elif $request.state == "complete" and any(.entries[]; .parent == $entry.id and (.state == "reserved" or .state == "indeterminate"))
+          then stop("dependent actions still need reconciliation")
+          elif $entry.state == "reserved" or $entry.state == "indeterminate" then
+            .entries |= map(if .id == $request.id then . + {state: $request.state, proof: $request.proof} else . end)
+            | {decision: "recorded", record: .}
+          else stop("action already settled") end
+      end
+    | if .record then .record as $record | . + ($record | {issue, openedAt, entries, prior, evidence, models, limits, rounds,
+        remaining: remaining, unknown: ([units[], (.limits | keys[])] | unique
+          | map(select(. as $unit | ($record | used($unit)) == null)))}) else . end') || exit 1
+  updated=$(printf '%s\n' "$result" | jq -c --arg operation "$1" \
+    'select($operation == "reserve" or ($operation == "finish" and .decision == "recorded")) | .record // empty') || exit 1
+  if [ -n "$updated" ]; then
+    # The ref compare-and-swap is shared by all stations and linked worktrees.
+    object=$(printf '%s\n' "$updated" | git hash-object -w --stdin) || exit 1
+    if ! git update-ref "$ref" "$object" "$previous"; then
+      echo 'work-loop: effort history changed or could not be saved; stop before acting' >&2
+      exit 1
+    fi
+  fi
+  printf '%s\n' "$result" | jq -c 'del(.record)'
+  ;;
+
 usage-start)
   [ "$#" -eq 3 ] || usage
   case $2 in implement | review) ;; *) usage ;; esac
@@ -1918,18 +2237,15 @@ worker-result)
   ;;
 
 skill)
+  [ "$#" -eq 1 ] || usage
   case ${1-} in
-  resolveConflictsWith) default=resolving-merge-conflicts ;;
-  diagnoseWith) default=diagnosing-bugs ;;
-  grillWith) default=grilling ;;
+  resolving-merge-conflicts) key=work.resolveConflicts ;;
+  diagnosing-bugs) key=work.diagnosingBugs ;;
+  grilling) key=grilling ;;
   *) usage ;;
   esac
-  config
-  # Asked by presence: an explicit null switches the call off, an absent key does not.
-  [ "$resolved" != '{}' ] || { echo "$default"; exit 0; }
-  printf '%s' "$resolved" | jq -r --arg k "$1" --arg d "$default" '
-    (if $k == "grillWith" then . else .work end)
-    | if type == "object" and has($k) then .[$k] | select(. != null and . != false) else $d end'
+  enabled=$(sh "$(dirname "$0")/resolve-config.sh" --get "$key" --default true) || exit "$?"
+  [ "$enabled" = false ] || printf '%s\n' "$1"
   ;;
 
 feedback)
@@ -1979,7 +2295,7 @@ worktree-remove)
 
 approved)
   # A read piped into jq has to fail with the read, which takes pipefail. Nothing else here does.
-  [ -n "${BASH_VERSION-}" ] || exec bash "$0" approved "$@"
+  [ -n "${BASH_VERSION-}" ] || exec bash "$0" ${requested_target:+--forge-target "$requested_target"} approved "$@"
   tracker=${1-} n=${2-} iid=${2-} label=
   [ -n "$n" ] || usage
   config
@@ -1997,6 +2313,7 @@ approved)
     ;;
   *) usage ;;
   esac
+  case $tracker in github|gitlab) tracker_context "$tracker" || exit 1 ;; esac
   case $tracker in
   github)
 # approved-revision:begin
@@ -2010,7 +2327,7 @@ approved_revision() {
   #    are merged over ALL pages first — with --paginate a filter runs once per page, so a
   #    `last` inside it is the last of each page, not of the issue. `opened` is who set the
   #    $changes a re-work is claimed from: no approval of the text, but of the work going on.
-  approval=$(gh api "repos/{owner}/{repo}/issues/$n/timeline" --paginate \
+  approval=$(gh api "repos/$repo/issues/$n/timeline" --hostname "$host" --paginate \
     --jq ".[] | select(.event == \"labeled\" or .event == \"unlabeled\")
           | {event, name: .label.name, login: .actor.login, id: .actor.id, at: .created_at}" |
     jq -sc --arg from "$label" --arg ready "$ready" --arg changes "$changes" --arg claim "$claim" '
@@ -2024,7 +2341,7 @@ approved_revision() {
   [ -n "$approval" ] || { echo '{"approved":"none","why":"no standing label event for this label"}'; return 0; }
 
   # 2. Every revision of the body, over all pages. 100 is the page size, not the limit.
-  history=$(gh api graphql --paginate -F o='{owner}' -F r='{repo}' -F n="$n" -f query='
+  history=$(gh api graphql --hostname "$host" --paginate -F o="${repo%%/*}" -F r="${repo#*/}" -F n="$n" -f query='
     query($o: String!, $r: String!, $n: Int!, $endCursor: String) {
       repository(owner: $o, name: $r) { issue(number: $n) {
         body lastEditedAt
@@ -2072,7 +2389,7 @@ approved_revision
 #
 # Label events are not notes. They have an endpoint of their own, which says who added or
 # removed which label and when.
-approval=$(gitlab_rows "projects/:id/issues/$iid/resource_label_events?per_page=100" |
+approval=$(gitlab_rows "$api/issues/$iid/resource_label_events?per_page=100" "$host" |
   jq -c --arg from "$label" --arg ready "$ready" --arg changes "$changes" --arg claim "$claim" '
     def of($l): map(select($l != "" and .label.name == $l));
     def added($l): of($l) | map(select(.action == "add"));
@@ -2087,7 +2404,7 @@ printf '%s\n' "$approval"
 # Who changed the description after that, and when — these ARE system notes. A checklist toggle
 # is such a change, under a note of its own (`edit_kind` in triage-inbox's GitLab recipe).
 at=$(printf '%s' "$approval" | jq -r '.at // empty')
-[ -z "$at" ] || gitlab_rows "projects/:id/issues/$iid/notes?sort=asc&per_page=100" |
+[ -z "$at" ] || gitlab_rows "$api/issues/$iid/notes?sort=asc&per_page=100" "$host" |
   jq -c --arg at "$at" '
     def edited: .body // "" | gsub("<[^>]*>"; "") | sub("^\\s+"; "")
       | test("^changed the description") or test("^marked the (checklist item|task table item|task) ");
@@ -2103,6 +2420,7 @@ select)
   if [ "${1-}" = review ]; then
     case ${2-} in github | gitlab) ;; *) usage ;; esac
     config
+    tracker_context "$2" || exit 1
     review_label
     # partition reads these: in flight, parked, held, and nothing to withhold.
     ready=$review triage= refining= awaiting= theirs=
@@ -2113,7 +2431,7 @@ select)
     else
       issues= page=1
       while
-        rows=$(glab issue list "--label=$review" --per-page 100 --page "$page" --output json) || exit 1
+        rows=$(glab issue list "--label=$review" --per-page 100 --page "$page" --output json --repo "$web_url") || exit 1
         issues="$issues $rows"
         count=$(printf '%s' "$rows" | jq -s 'if length == 1 then .[0] | length else error("no issue list") end') || exit 1
         [ "$count" = 100 ]
@@ -2124,6 +2442,8 @@ select)
     exit
   fi
   [ $# -eq 0 ] || usage
+  config
+  tracker_context github || exit 1
   inputs github
   issues=$(github_issue_pages "$ready") || exit 1
   if [ -n "$ready" ] && [ -n "$chreq" ]; then
@@ -2140,11 +2460,249 @@ partition)
   partition gitlab
   ;;
 
+task)
+  if [ "${1-}" = help ]; then
+    cat <<'HELP'
+work-loop.sh task limits
+work-loop.sh task begin <task> [<request limit>]
+work-loop.sh task continue <task> [<request limit>]
+work-loop.sh task admit <task> <admission> <stage> <qualified item> <revision> <drain>
+work-loop.sh task finish <task> <admission>
+work-loop.sh task reserve-merge <task> <admission> <submission> <governing commit>
+work-loop.sh task resolve-merge <task> <submission> <refused|queued|merged>
+
+Stages are implement, review, refine, triageInbox and mergeDeps. IDs are
+coordinator-generated, unique in their scope and retained in hand-offs.
+Begin only for a new authorized task. Carry its ID to every participating
+stage, round, retry and restart, including scheduled continuations. Continue
+with that ID before processing and announce the returned limits. An unknown
+ID, missing record or failed read stops affected work until reconciled.
+A request can tighten the total with a nonnegative integer on continuation.
+Use limits for read-only plans. A direct named unit issue selects no batch.
+
+Admit only after existing eligibility, holds, worker and dispatch checks.
+Only admitted starts a new pass. Outstanding means reconcile the original
+admission with its live lease, revision and outcome. Recover under existing
+ownership rules using that admission, with no second charge. An unresolved
+revision blocks reassessing that item until its previous pass is reconciled.
+Finish after a terminal outcome, including a failed start or a hold found
+after admission, and its mandatory read-back and cleanup. An indeterminate
+outcome stays outstanding. A later pass uses a fresh admission ID.
+
+Reserve a merge after approval, verification and live-head checks. Pass the
+verified pushed target's full commit ID. Its committed cap tightens the task
+before reservation and stays bound on continuation. Only reserved allows the
+one head-bound submission. Resolve it after authoritative forge read-back.
+A timeout or inconclusive read stays reserved.
+A queued merge counts once even if it later completes or is cancelled.
+Recover pending or queued submissions from the forge before any further
+submission for that request. A refusal frees its reservation, and permits
+only a retry independently allowed by the merge skill. Reuse the admission
+for the same pass, with a new submission ID.
+
+Report cumulative uses, outstanding records, remaining allowances, binding
+limit and eligible items left, with incomplete inventory marked. A task or
+stage ceiling yields exhausted when eligible work remains. Stop the affected
+scope after settling admitted work. A drainLimit still allows a new drain
+with the same task ID. A merge-only stop leaves assessments eligible.
+HELP
+    exit
+  fi
+  if [ "${1-}" = limits ] && [ "$#" -eq 1 ]; then
+    config --task-limits
+    printf '%s\n' "$resolved"
+    exit
+  fi
+  target=null
+  if [ "${1-}" = reserve-merge ] && [ "$#" -eq 5 ]; then
+    governing=$(git rev-parse --verify --end-of-options "$5^{commit}") || exit 1
+    [ "$governing" = "$5" ] || { echo "task allowance: pass the full governing commit ID" >&2; exit 1; }
+    config --revision "$governing" --committed-only --task-limits
+    target=$resolved
+  fi
+  config --task-limits
+  common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+  umask 077
+  python3 - "$common" "$resolved" "$target" "$@" <<'PY'
+import json
+from pathlib import Path
+import re
+import sqlite3
+import sys
+
+STAGES = {
+    "implement": "work", "review": "work", "refine": "work",
+    "triageInbox": "triageInbox", "mergeDeps": "mergeDeps",
+}
+
+
+def minimum(*values):
+    return min((value for value in values if value is not None), default=None)
+
+
+def balance(limit, used):
+    return None if limit is None else max(0, limit - used)
+
+
+def report(record):
+    admissions = list(record["admissions"].values())
+    operations = list(record["merges"].values())
+    count = len(admissions)
+    limits = record["limits"]
+    allowance = minimum(limits["taskAllowance"], record["request"])
+    stages = {}
+    for stage, key in STAGES.items():
+        limit = limits[key] if stage != "mergeDeps" else None
+        used = sum(row["stage"] == stage for row in admissions)
+        stages[stage] = {"limit": limit, "used": used, "remaining": balance(limit, used),
+                         "drainLimit": minimum(10, limit) if stage != "mergeDeps" else None}
+    consumed = [row for row in operations if row["state"] in ("queued", "merged")]
+    uncertain = [row for row in operations if row["state"] == "reserved"]
+    return {
+        "limits": limits, "requestLimit": record["request"], "allowance": allowance,
+        "used": count, "remaining": balance(allowance, count), "stages": stages,
+        "outstanding": [row for row in admissions if not row["finished"]],
+        "merges": {"limit": limits["mergeDeps"], "used": len(consumed),
+                   "remaining": balance(limits["mergeDeps"], len(consumed) + len(uncertain)),
+                   "uncertain": uncertain,
+                   "queued": [row for row in consumed if row["state"] == "queued"]},
+    }
+
+
+def admit(record, status, args, disabled):
+    ident, stage, item, revision, drain = args
+    if stage not in STAGES:
+        raise ValueError("unknown admission stage")
+    admissions = record["admissions"]
+    prior = admissions.get(ident)
+    if prior:
+        if (prior["stage"], prior["item"], prior["revision"]) != (stage, item, revision):
+            raise ValueError("admission ID has a different binding")
+        return {"state": "finished" if prior["finished"] else "outstanding", "admission": prior}
+    if STAGES[stage] in disabled:
+        return {"state": "disabled", "stage": stage}
+    for row in status["outstanding"]:
+        if (row["stage"], row["item"]) == (stage, item):
+            return {"state": "outstanding", "admission": row}
+    scope = status["stages"][stage]
+    if status["remaining"] == 0:
+        limit = "request" if record["request"] == status["allowance"] else "taskAllowance"
+        return {"state": "exhausted", "limit": limit}
+    if scope["remaining"] == 0:
+        return {"state": "exhausted", "limit": STAGES[stage] + ".cap"}
+    in_drain = sum((row["stage"], row["drain"]) == (stage, drain) for row in admissions.values())
+    if scope["drainLimit"] is not None and in_drain >= scope["drainLimit"]:
+        return {"state": "drainLimit", "limit": scope["drainLimit"]}
+    admissions[ident] = {"id": ident, "stage": stage, "item": item, "revision": revision,
+                         "drain": drain, "finished": False}
+    return {"state": "admitted", "admission": admissions[ident]}
+
+
+def reserve_merge(record, status, args, disabled):
+    ident, submission = args[:2]
+    admissions = record["admissions"]
+    merges = record["merges"]
+    admission = admissions.get(ident)
+    if not admission or admission["stage"] != "mergeDeps":
+        raise ValueError("merge submission needs its assessment admission")
+    prior = merges.get(submission)
+    if prior:
+        if prior["admission"] != ident:
+            raise ValueError("submission ID has a different binding")
+        return {"state": "pending" if prior["state"] == "reserved" else prior["state"]}
+    if "mergeDeps" in disabled or admission["finished"]:
+        raise ValueError("merge submission needs an active assessment")
+    for row in merges.values():
+        if row["item"] == admission["item"] and row["state"] != "refused":
+            return {"state": "pending" if row["state"] == "reserved" else row["state"],
+                    "submission": row}
+    if status["merges"]["remaining"] == 0:
+        return {"state": "exhausted", "limit": "mergeDeps.cap"}
+    merges[submission] = {"id": submission, "admission": ident, "item": admission["item"],
+                          "revision": admission["revision"], "state": "reserved"}
+    return {"state": "reserved", "submission": merges[submission]}
+
+
+def resolve_merge(record, args):
+    submission, verdict = args
+    row = record["merges"][submission]
+    current = row["state"]
+    if current == verdict:
+        return
+    if (current == "reserved" and verdict in ("refused", "queued", "merged")) or (
+        current == "queued" and verdict == "merged"
+    ):
+        row["state"] = verdict
+    else:
+        raise ValueError("cannot replace the recorded merge outcome")
+
+
+def run(directory, config, target, action, task, args):
+    sizes = {"begin": (0, 1), "continue": (0, 1), "admit": (5,), "finish": (1,),
+             "reserve-merge": (3,), "resolve-merge": (2,)}
+    if action not in sizes or len(args) not in sizes[action] or not task or not all(args):
+        raise ValueError("invalid task command (see task help)")
+    request = None
+    if action in ("begin", "continue") and args:
+        if not re.fullmatch(r"[0-9]+", args[0]):
+            raise ValueError("request limit must be a nonnegative integer")
+        request = int(args[0])
+    disabled = config.pop("disabled")
+    config["mergeDeps"] = config["mergeDeps"] or 5
+    folder = Path(directory) / "tituskirch-skills" / "work"
+    if action == "begin":
+        folder.mkdir(parents=True, exist_ok=True)
+    mode = "rwc" if action == "begin" else "rw"
+    db = (folder / "task-allowance.sqlite3").as_uri()
+    with sqlite3.connect(f"{db}?mode={mode}", uri=True) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if action == "begin":
+            conn.execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
+            record = {"version": 1, "limits": config, "request": request, "admissions": {}, "merges": {}}
+            conn.execute("INSERT INTO tasks VALUES (?, ?)", (task, json.dumps(record)))
+        else:
+            row = conn.execute("SELECT record FROM tasks WHERE id = ?", (task,)).fetchone()
+            if row is None:
+                raise ValueError("unknown task; reconcile its record before continuing")
+            record = json.loads(row[0])
+            if record["version"] != 1:
+                raise ValueError("unsupported task record version")
+            for key, limit in config.items():
+                record["limits"][key] = minimum(record["limits"][key], limit)
+            record["request"] = minimum(record["request"], request)
+
+        result = {}
+        if action == "admit":
+            result = admit(record, report(record), args, disabled)
+        elif action == "finish":
+            record["admissions"][args[0]]["finished"] = True
+        elif action == "reserve-merge":
+            if "mergeDeps" in target["disabled"]:
+                raise ValueError("merge submissions are disabled on the governing target")
+            record["limits"]["mergeDeps"] = minimum(record["limits"]["mergeDeps"], target["mergeDeps"])
+            result = reserve_merge(record, report(record), args, disabled)
+        elif action == "resolve-merge":
+            resolve_merge(record, args)
+        result = {"task": task, **report(record), **result}
+        conn.execute("UPDATE tasks SET record = ? WHERE id = ?", (json.dumps(record), task))
+    print(json.dumps(result))
+
+
+try:
+    if len(sys.argv) < 6:
+        raise ValueError("task action and ID are required (see task help)")
+    run(sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6:])
+except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
+    print(f"task allowance: {error}", file=sys.stderr)
+    sys.exit(1)
+PY
+  ;;
+
 # Stack snapshot (GitHub worktree only)
 #
 # Supply facts from one fresh read, never from a proposal or a PR's description alone:
-# - repoId and trunk: numeric repository identity and configured pr.base. Use this same
-#   GitHub host/repo and matching origin for all reads. issue is the selected issue number.
+# - forgeRepository and repoId: verified GitHub qualified name and numeric ID from
+#   resolve-config.sh --forge for origin. trunk is pr.base; issue is the selected number.
 # - issues: {number,state,held,lifecycle,handoff,prerequisites,approval} for the selected
 #   issue and each predecessor. Read open/closed and the full label set, using configured
 #   labels and normal eligibility and authority rules. Contradictions fail the read.
@@ -2258,7 +2816,8 @@ stack-check)
         if $s.history == null then .
         else
           $s.history as $old | prefix_removed($chain) as $removed
-          | if $old.repoId != $s.repoId or $old.trunk != $s.trunk or $old.issue != $s.issue
+          | if $old.repoId != $s.repoId or $old.forgeRepository != $s.forgeRepository
+              or $old.trunk != $s.trunk or $old.issue != $s.issue
               or ($old.stack.id | positive | not) or ($old.stack.number | positive | not)
               or ($s.native != null and ($old.stack != ($s.native | {id, number})))
             then stop("native stack identity changed while reconciling")
@@ -2276,7 +2835,7 @@ stack-check)
             then identity else stop("existing child PR does not match the unpublished layer plan") end
         else null end;
       def binding($chain):
-        {repoId: $s.repoId, trunk: $s.trunk, issue: $s.issue,
+        {repoId: $s.repoId, forgeRepository: $s.forgeRepository, trunk: $s.trunk, issue: $s.issue,
          revision: (ticket($s.issue) | .approval.revision // null),
          stack: (if $s.native == null then $s.history.stack else ($s.native | {id, number}) end),
          diffBase: (if $mode == "start" then $chain[-1].sha
@@ -2290,7 +2849,8 @@ stack-check)
       def landing:
         $s.previous as $accepted
         | if ($accepted | type) != "object" or $accepted.action != "bound"
-            or $accepted.repoId != $s.repoId or $accepted.trunk != $s.trunk or $accepted.issue != $s.issue
+            or $accepted.repoId != $s.repoId or $accepted.forgeRepository != $s.forgeRepository
+            or $accepted.trunk != $s.trunk or $accepted.issue != $s.issue
             or ($accepted.stack.id | positive | not) or ($accepted.stack.number | positive | not)
             or ($accepted.layers | type) != "array" or $accepted.layers[-1].issue != $s.issue
             or (ticket($s.issue) |
@@ -2323,7 +2883,9 @@ stack-check)
             elif $mode == "start" then "append" else "bound" end
         end;
 
-      if ($s.repoId | positive | not) or ($s.trunk | branch | not) or ($s.issue | positive | not)
+      if ($s.repoId | positive | not) or ($s.forgeRepository | type != "string" or
+        (test("^[a-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z") | not))
+        or ($s.trunk | branch | not) or ($s.issue | positive | not)
         or ($s | any(.issues, .pulls, .ancestry; type != "array"))
         or ($s.refs | type) != "object" or ($s.refs[$s.trunk] | sha | not)
         or ($s.landed | type) != "array" or ($s | has("native") | not)
@@ -2337,6 +2899,218 @@ stack-check)
         then stop("stack evidence changed; refresh the parent-to-layer diff, gate and CI")
         else $current + {action: $action} end
         end'
+  ;;
+
+landing)
+  [ "$#" -eq 1 ] || usage
+  case $1 in preview | submit | reconcile) ;; *) usage ;; esac
+  plan=$(jq -sec --arg mode "$1" '
+    def word: type == "string" and length > 0;
+    def number_id: type == "number" and . > 0 and floor == .;
+    def sha: type == "string" and test("\\A[0-9a-f]{40}\\z");
+    def matches($pattern): type == "string" and test($pattern);
+    def identity: {issue, pr, node, branch, base, sha, verdict, stack};
+    if length != 1 then error("expected one landing snapshot") else first end
+    | . as $s
+    | def distinct: length == (unique | length);
+      def reconcile:
+        $s.confirmed as $confirmed
+        | if ($s.now | number_id | not) or ($s.attempts | type) != "array"
+            or ($confirmed.members | type) != "array" or ($confirmed.protection.queue | word | not)
+            or ([$s.attempts[] | [.pr, .startedAt]] | distinct | not)
+          then error("invalid landing attempts or confirmed scope") else . end
+        | [$s.attempts[] | . as $attempt
+          | [$confirmed.members[] | select(.pr == $attempt.pr)] as $members
+          | if ($members | length) != 1 or (.startedAt | number_id | not)
+              or .startedAt > $s.now
+            then error("attempt does not identify a confirmed pull request and start time") else . end
+          | $members[0] as $member
+          | def observed($at): ($at | number_id) and $at >= .startedAt and $at <= .observedAt;
+            def bound: .sha == $member.sha and .queue == $confirmed.protection.queue
+              and (.observedAt | number_id) and .observedAt >= .startedAt and .observedAt <= $s.now;
+          (if bound and (.admission.id | word) and observed(.admission.at)
+            then .admission.at else null end) as $admitted
+          | {pr, sha: $member.sha, startedAt, observedAt, acceptedAt: $member.verdict.at,
+             admittedAt: $admitted, terminalAt: null, outcome: "unknown", recheck: false, queueSeconds: null}
+          | if ($attempt | bound | not) then .
+            elif ($attempt.merge.oid | sha) and ($attempt | observed(.merge.at))
+              and ($admitted == null or $attempt.merge.at >= $admitted) and $attempt.active == false
+            then .outcome = "merged" | .terminalAt = $attempt.merge.at | .merge = $attempt.merge.oid
+            elif $admitted != null and $attempt.active == false and ($attempt.removal.id | word)
+              and ($attempt | observed(.removal.at)) and $attempt.removal.at >= $admitted
+            then .outcome = "ejected" | .terminalAt = $attempt.removal.at
+            elif $admitted != null and $attempt.active == true and $attempt.removal == null and $attempt.merge == null
+            then .outcome = "queued"
+            elif $admitted == null and $attempt.admission == null and $attempt.active == false
+              and ($attempt.refusal | word) and $attempt.merge == null and $attempt.removal == null
+            then .outcome = "refused" | .reason = $attempt.refusal
+            else . end
+          ] as $records
+        | [$records[] | . as $record
+          | ($confirmed.members[] | select(.pr == $record.pr)) as $member
+          | if any($records[];
+              . as $lower | .outcome == "ejected" and .pr != $record.pr
+              and $lower.terminalAt >= $record.startedAt
+              and any($member.stack.layers[]?; .pr == $lower.pr)
+              and ($record.outcome == "unknown"
+                or ($record.outcome == "queued" and $record.observedAt <= $lower.terminalAt)))
+            then .recheck = true | .outcome = "unknown" | .terminalAt = null else . end
+          | .queueSeconds = (if .admittedAt == null then null
+              elif .terminalAt != null then .terminalAt - .admittedAt
+              elif .outcome == "queued" then $s.now - .admittedAt
+              else null end)];
+      if $mode == "reconcile" then {action: "reconciled", scope: $s.confirmed, records: reconcile}
+      else {target, protection, tip, members: (.members | map(identity))} as $scope
+    | def manual($reason): {action: "manual", scope: $scope, reason: $reason};
+      def valid_member:
+        (.issue | number_id) and (.pr | number_id) and (.node | word)
+        and (.issue as $issue | .branch | word and startswith("ai/\($issue)-"))
+        and (.base | word) and (.sha | sha)
+        and (.verdict.id | word) and (.verdict.at | number_id) and .verdict.sha == .sha
+        and has("stack");
+      def layer: {issue, pr, branch, sha, base};
+      def stack_bound:
+        . as $member | .stack as $binding
+        | $binding.action == "bound" and $binding.issue == .issue
+          and $binding.repoId == $s.target.repoId and $binding.trunk == $s.target.trunk
+          and $binding.forgeRepository == ($s.target.host + "/" + $s.target.repo)
+          and ($binding.stack.id | number_id) and ($binding.stack.number | number_id)
+          and ($binding.layers | type) == "array" and ($binding.layers[-1] | layer) == ($member | layer)
+          and ([$scope.members[] | select(.stack.stack == $binding.stack) | layer]
+            [:($binding.layers | length)]) == ($binding.layers | map(layer))
+          and all(range(0; $binding.layers | length);
+            . as $i | $binding.layers[$i].base ==
+              (if $i == 0 then $s.target.trunk else $binding.layers[$i - 1].branch end));
+      if ($s.target.host | matches("\\A[a-z0-9][a-z0-9.-]*(:[0-9]+)?\\z") | not)
+        or ($s.target.repo | matches("\\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z") | not)
+        or ($s.target.repoId | number_id | not) or ($s.target.trunk | word | not)
+        or ($s.tip | sha | not) or ($scope.members | length) == 0
+        or any($s.members[]; valid_member | not)
+        or ($scope.members | map(.pr)) != $s.requests
+        or any([$scope.members | map(.pr), map(.issue), map(.node), map(.branch)][]; distinct | not)
+      then manual("incomplete or ambiguous landing scope or acceptance")
+      elif any($scope.members[]; .stack == null and .base != $s.target.trunk)
+      then manual("independent PR does not target trunk")
+      elif any($scope.members[]; .stack != null and (stack_bound | not))
+      then manual("unverified native binding or unconfirmed lower layer")
+      elif ($s.protection.queue | word | not) or ($s.protection.required | type) != "array"
+        or ($s.protection.required | length) == 0
+        or $s.candidate != {tip: $s.tip, protected: true}
+      then manual("queue or combined candidate protections are unverified")
+      elif $mode == "preview" then
+        if any($s.members[]; .eligible != true or .requirementsMet != true)
+        then manual("a pull request is ineligible or has an unmet requirement")
+        else {action: "confirm", scope: $scope} end
+      elif ($scope | del(.tip)) != ($s.confirmed | del(.tip, .destination, .selection))
+        or ($s.confirmed.tip | sha | not)
+        or ($s.tip != $s.confirmed.tip and $s.advancedFrom != $s.confirmed.tip)
+      then manual("landing scope changed; confirm again")
+      else
+        ([$s.members[] | select(.pr == $s.pr)] | first) as $member
+        | if $member == null or $member.eligible != true or $member.requirementsMet != true
+          then manual("pull request is ineligible or has an unmet requirement")
+          elif $member.stack != null then manual("native stack guards are unavailable")
+          elif $s.clear != true or ($s.attempts | type) != "array" or ($s.now | number_id | not)
+            or (reconcile | any(.[]; .pr == $member.pr
+              and (.startedAt >= $s.now or (.outcome | IN("ejected", "refused") | not))))
+            or (any($s.attempts[]; .pr == $member.pr) and $s.retry != true)
+          then manual("reconcile this pull request before submitting")
+          else {action: "enqueue", scope: ($scope + ($s.confirmed | {destination, selection})),
+                member: ($member | identity), startedAt: $s.now}
+          end
+      end end') || exit $?
+  manual_landing() {
+    printf '%s\n' "$plan" | jq -c --arg reason "$1" '{action: "manual", scope, reason:$reason}'
+  }
+  landing_identity() {
+    printf '%s\n%s\n' "$plan" "$target_proof" | jq -se '
+      .[0].scope.target as $target | .[1] |
+      .provider == "github" and .host == $target.host and .repository == $target.repo
+      and .id == $target.repoId and (.remote | strings | length > 0)' >/dev/null
+  }
+  case $(printf '%s\n' "$plan" | jq -r '.action') in
+    confirm)
+      qualified=$(printf '%s\n' "$plan" | jq -r '.scope.target | .host + "/" + .repo')
+      if forge_context github "$qualified" "" && landing_identity; then
+        printf '%s\n' "$plan" | jq -c --argjson proof "$target_proof" --arg selection "$target_arg" '
+          .scope += {destination:$proof, selection:$selection}'
+      else
+        manual_landing "GitHub landing destination could not be verified"
+      fi
+      exit $? ;;
+    enqueue) ;;
+    *) printf '%s\n' "$plan"; exit 0 ;;
+  esac
+
+  forge_resolver=$(dirname "$0")/resolve-config.sh
+  capability=github forge_remote=
+  target_arg=$(printf '%s\n' "$plan" | jq -er '.scope.selection | strings | select(length > 0)') || {
+    manual_landing "missing verified GitHub landing destination; preview and confirm again"; exit $?; }
+  target_proof=$(printf '%s\n' "$plan" | jq -c '.scope.destination')
+  if { [ -n "$requested_target" ] && [ "$requested_target" != "$target_arg" ]; } ||
+    ! landing_identity || ! forge_resolve --expect "$target_proof" --implicit-write >/dev/null; then
+    manual_landing "GitHub landing destination changed or could not be rechecked; confirm again"
+    exit $?
+  fi
+
+  host=$(printf '%s\n' "$plan" | jq -er '.scope.target.host') || exit $?
+  read_query='query($owner:String!,$repo:String!,$trunk:String!,$ref:String!,$pr:Int!) {
+    repository(owner:$owner,name:$repo) {
+      databaseId ref(qualifiedName:$ref) { target { oid } } mergeQueue(branch:$trunk) { id }
+      pullRequest(number:$pr) {
+        id state isDraft mergeable headRefName headRefOid baseRefName headRepository { databaseId }
+        stack { id } mergeQueueEntry { id } autoMergeRequest { enabledAt }
+      }
+    }
+  }'
+  read_request=$(printf '%s\n' "$plan" | jq -c --arg query "$read_query" '
+    .scope.target as $target | ($target.repo | split("/")) as $repo
+    | {query: $query, variables: {owner: $repo[0], repo: $repo[1],
+        trunk: $target.trunk, ref: ("refs/heads/" + $target.trunk), pr: .member.pr}}') || exit $?
+  if ! fresh=$(printf '%s\n' "$read_request" | gh api --hostname "$host" --method POST graphql --input -) ||
+     ! printf '%s\n%s\n' "$plan" "$fresh" | jq -se '
+       .[0] as $plan | .[1] | (.errors // []) == [] and (.data.repository |
+         .databaseId == $plan.scope.target.repoId and .ref.target.oid == $plan.scope.tip
+         and .mergeQueue.id == $plan.scope.protection.queue and (.pullRequest |
+           .id == $plan.member.node and .state == "OPEN" and .isDraft == false and .mergeable == "MERGEABLE"
+           and .headRefName == $plan.member.branch
+           and .headRefOid == $plan.member.sha and .baseRefName == $plan.scope.target.trunk
+           and .headRepository.databaseId == $plan.scope.target.repoId
+           and has("stack") and .stack == null and has("mergeQueueEntry") and .mergeQueueEntry == null
+           and has("autoMergeRequest") and .autoMergeRequest == null))' >/dev/null; then
+    printf '%s\n' "$plan" | jq -c '{action: "manual", scope, reason: "live GitHub identity, head, trunk or queue changed or is unreadable"}'
+    exit $?
+  fi
+
+  mutation='mutation($input:EnqueuePullRequestInput!) {
+    enqueuePullRequest(input:$input) {
+      mergeQueueEntry { id enqueuedAt headCommit { oid } mergeQueue { id } pullRequest { id } }
+    }
+  }'
+  request=$(printf '%s\n' "$plan" | jq -c --arg query "$mutation" '
+    {query: $query, variables: {input: {pullRequestId: .member.node, expectedHeadOid: .member.sha}}}') || exit $?
+  if ! forge_resolve --expect "$target_proof" --implicit-write >/dev/null; then
+    manual_landing "GitHub landing destination changed before enqueue; confirm again"
+    exit $?
+  fi
+  # gh can exit nonzero with a GraphQL error body. A transport failure proves no outcome.
+  response=$(printf '%s\n' "$request" | gh api --hostname "$host" --method POST graphql --input -) || :
+  printf '%s\n' "$response" | jq -Rsc --argjson plan "$plan" '
+    (try fromjson catch null | if type == "object" then . else {} end) as $reply
+    | $reply.data.enqueuePullRequest as $result | $result.mergeQueueEntry as $entry
+    | (try ($entry.enqueuedAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null) as $at
+    | {action: "submitted", member: $plan.member, queue: $plan.scope.protection.queue, startedAt: $plan.startedAt,
+       outcome: "unknown", admission: null}
+    | if ($reply.errors // []) == [] and ($entry.id | type) == "string"
+        and ($entry.id | length) > 0 and $entry.headCommit.oid == .member.sha
+        and $entry.pullRequest.id == .member.node and $entry.mergeQueue.id == $plan.scope.protection.queue
+        and $at >= .startedAt
+      then .outcome = "queued" | .admission = {id: $entry.id, at: $at}
+      elif $result == null and ($reply.errors | type) == "array" and ($reply.errors | length) == 1
+        and ($reply.errors[0] | .path == ["enqueuePullRequest"] and (.type | IN("UNPROCESSABLE", "FORBIDDEN"))
+          and (.message | type) == "string" and (.message | length) > 0)
+      then .outcome = "refused" | .reason = $reply.errors[0].message
+      else . end'
   ;;
 
 admit)
@@ -2518,12 +3292,13 @@ rounds)
   [ -n "${2-}" ] || usage
   case $1 in github | gitlab) ;; *) usage ;; esac
   config
+  tracker_context "$1" || exit 1
   review_label
   # Captured first: a failed request prints its error body on stdout, which must not count as 0.
   if [ "$1" = github ]; then
-    events=$(gh api "repos/{owner}/{repo}/issues/$2/timeline" --paginate) || exit 1
+    events=$(gh api "repos/$repo/issues/$2/timeline" --paginate --hostname "$host") || exit 1
   else
-    events=$(gitlab_rows "projects/:id/issues/$2/resource_label_events?per_page=100") || exit 1
+    events=$(gitlab_rows "$api/issues/$2/resource_label_events?per_page=100" "$host") || exit 1
   fi
   count=$(printf '%s' "$events" | jq -s --arg l "$review" --arg on "$1" '
     if length == 0 or any(type != "array") then error("no event list") else add end
@@ -2535,7 +3310,9 @@ rounds)
 
 notes)
   [ $# -eq 1 ] && [ -n "$1" ] || usage
-  notes=$(gitlab_rows "projects/:id/issues/$1/notes?per_page=100") ||
+  config
+  tracker_context gitlab || exit 1
+  notes=$(gitlab_rows "$api/issues/$1/notes?per_page=100" "$host") ||
     { echo "work-loop: the notes could not be read to the last page" >&2; exit 1; }
   printf '%s\n' "$notes" | jq -c 'map({id, body, system, internal, created_at, updated_at,
     author: (.author | if . == null then null else {id, username} end)})'
@@ -2543,7 +3320,9 @@ notes)
 
 open-issues)
   [ $# -eq 0 ] || usage
-  issues=$(gitlab_rows "projects/:id/issues?state=opened&per_page=100") ||
+  config
+  tracker_context gitlab || exit 1
+  issues=$(gitlab_rows "$api/issues?state=opened&per_page=100" "$host") ||
     { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
   printf '%s\n' "$issues" | jq -c 'map({id, iid, title, description, web_url})'
   ;;
@@ -2793,7 +3572,7 @@ tier)
   --ci)
     trusted=$(sh "$(dirname "$0")/resolve-config.sh" --revision "$base_rev") || exit 0
     ci=$(printf '%s' "$trusted" | jq -ce --argjson live "$resolved" '
-      select(.work != false and (.forge // "github") == "github")
+      select(.work != false)
       | select(.verify | type == "string" and test("\\S"))
       | select([.verify, .verifyTiers, .verifyCi] == [$live.verify, $live.verifyTiers, $live.verifyCi])
       | .verifyCi | select(type == "object" and (keys == ["jobs","workflow"])
@@ -2861,13 +3640,14 @@ ci-proof)
   case $pr_repo in ?*/?*/?*) ;; *) usage ;; esac
   case $reviewed in '' | *[!0-9a-f]*) usage ;; esac
   [ "${#reviewed}" -eq 40 ] && git check-ref-format "refs/heads/$base_branch" || usage
-  host=${pr_repo%%/*} repo=${pr_repo#*/}
-  base_rev=refs/remotes/origin/$base_branch
   answer() {
     jq -nc --arg ci "$1" --arg head "$reviewed" --arg evidence "${2-}" '
       {ci: $ci, head: $head} + if $evidence == "" then {} else {evidence: $evidence} end'
     exit
   }
+  forge_context github "$pr_repo" "" || answer unreadable destination
+  base_remote=$(printf '%s\n' "$target_proof" | jq -er .remote) || answer unreadable destination
+  base_rev=refs/remotes/$base_remote/$base_branch
   base=$(git rev-parse --verify "$base_rev^{commit}") || answer unreadable base-ref
   tier=$(sh "$0" tier "$base" "$reviewed" --ci) || answer unreadable tier
   [ -n "$tier" ] || answer ineligible tier
@@ -2967,7 +3747,7 @@ ready)
   pr=${1-} pr_repo=${2-} reviewed=${3-}
   [ -n "$pr" ] && [ -n "$pr_repo" ] && [ -n "$reviewed" ] || usage
   config
-  forge=$(forge) || exit 1
+  forge_context "" "$pr_repo" "" || exit 1
   # The flip says "this is finished" about the reviewed head and no other.
   if [ "$forge" = gitlab ]; then
     merge_request
@@ -2982,13 +3762,14 @@ ready)
   [ "$now" = "$reviewed" ] || { echo "moved${now:+ $now}"; exit 1; }
   if [ "$forge" = gitlab ]; then
     draft=$(printf '%s' "$mr" | jq -r .draft) || draft=
-    flip() { glab mr update "$pr" --repo "https://$pr_repo" --ready --yes; }
+    flip() { glab mr update "$pr" --repo "$web_url" --ready --yes; }
   else
     draft=$(gh pr view "$pr" --repo "$pr_repo" --json isDraft --jq .isDraft) || draft=
     flip() { gh pr ready "$pr" --repo "$pr_repo"; }
   fi
   case $draft in
-  true) flip >&2 || { echo unreadable; exit 1; } ;;
+  true) forge_write "review request $pr, mark head $reviewed ready" &&
+    flip >&2 || { echo unreadable; exit 1; } ;;
   false) ;;
   *) echo unreadable; exit 1 ;; # never "already ready"
   esac
@@ -3018,7 +3799,10 @@ ci)
       + (if $evidence == "" then {} else {evidence: $evidence} end)
       + (if $failures == null then {} else {failures: $failures} end) + $details'
   }
-  forge=$(forge) || exit 1
+  if ! forge_context "" "$pr_repo" ""; then
+    answer
+    exit
+  fi
   if [ "$forge" = gitlab ]; then
     merge_request
     # GitLab's times have milliseconds and an offset; `fromdateiso8601` takes neither.
@@ -3171,7 +3955,8 @@ hint-route)
 # A default profile HEAD does not define falls back to its base, so a HEAD that selects
 # another profile than the working config pins nothing.
 held='{}'
-if committed=$(sh "$resolver" --revision HEAD --committed-only --with-provenance) &&
+if revision=$(git rev-parse --verify HEAD 2>/dev/null) &&
+  committed=$(sh "$resolver" --revision "$revision" --committed-only --with-provenance) &&
   [ -n "$committed" ] && current=$(sh "$resolver" --explain) &&
   [ "$(printf '%s' "$committed" | jq -c .profile)" = "$(printf '%s' "$current" | jq -c .profile)" ]; then
   held=$(printf '%s' "$committed" | jq -c .config) || held='{}'
@@ -3188,8 +3973,18 @@ same_target() {
         .work.linear.team? // .issue.linear.team?, .work.labels.repo?]
         elif $tracker == "local" then [
           .work.local.dir? // .issue.local.dir? // ".agents/issues", .pr.base?]
-        else [.forgeHost?] end);
-    (.[0] | destination) == (.[1] | destination)' >/dev/null
+        else [] end);
+    (.[0] | destination) == (.[1] | destination)' >/dev/null || return 1
+  forgewriter=$(printf '%s\n' "$resolved" | jq -r '
+    (.work | objects | .tracker) // (.issue | objects | .tracker) // empty') || return 1
+  case $forgewriter in
+    github|gitlab)
+      tracker_context "$forgewriter" &&
+        heads=$(origin_heads) &&
+        on_published_branch "$revision" &&
+        forge_resolve --revision "$revision" --committed-only --expect "$target_proof" --implicit-write >/dev/null ;;
+    *) return 0 ;;
+  esac
 }
 if [ "$effective" = "$pinned" ] && same_target; then
   echo "$effective"
@@ -3205,13 +4000,14 @@ hint-issue)
   [ -n "$title" ] || usage
   hint_input
   config
+  tracker_context github || exit 1
 # hint-followup-issue:begin
 # Every OPEN issue whose body carries the id line, lowest number first, over every page, one JSON
 # object per line. The REST list pages through all of them (gh issue list stops at its --limit)
 # and carries pull requests too, which are dropped. The id is matched as a whole line of data,
 # never as search text.
 carrying() {
-  raw=$(gh api "repos/{owner}/{repo}/issues?state=open&per_page=100" --paginate \
+  raw=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
     --jq '.[] | select(.pull_request == null) | {number, body: (.body // "")}') || return 1
   printf '%s\n' "$raw" | jq -s -c --arg want "Hint id: $id" '
     map(select(.body | split("\n") | map(rtrimstr("\r")) | any(. == $want)))
@@ -3231,7 +4027,8 @@ case $(printf '%s\n' "$found" | jq -s length) in
 *) duplicate ;;
 esac
 triage=$(optional_label github needsTriage) || exit 1
-url=$(gh issue create --title "$title" \
+forge_write "create issue titled $title" || exit 1
+url=$(gh issue create --repo "$pr_repo" --title "$title" \
   --body "$(printf '%s\n\nFrom #%s at %s\n\nHint id: %s\n' "$text" "$n" "$sha" "$id")" \
   ${triage:+--label "$triage"}) || exit 1
 mine=${url##*/}
@@ -3256,8 +4053,10 @@ hint-collect)
 # reference; a read that failed for another reason says nothing about it. What is no issue
 # number (`#95`, a URL) never gets into the path, where it would address something else.
 case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue number" >&2; exit 3 ;; esac
+config
+tracker_context github || exit 1
 log=$(mktemp) || exit 1
-state=$(gh api "repos/{owner}/{repo}/issues/$c" --jq 'if .pull_request then "a pull request" else .state end' 2>"$log") ||
+state=$(gh api "repos/$repo/issues/$c" --hostname "$host" --jq 'if .pull_request then "a pull request" else .state end' 2>"$log") ||
   state="unread $(cat "$log")"
 rm -f "$log"
 case $state in
@@ -3274,8 +4073,8 @@ entry=$(printf -- '- [ ] `%s` — %s · from #%s at %s' "$id" "$text" "$n" "$sha
 # "description line <k>", then each comment, oldest first, over every page. Each read's status is
 # checked before its output is used.
 holding() {
-  desc=$(gh api "repos/{owner}/{repo}/issues/$c" --jq '.body // ""') || return 1
-  raw=$(gh api "repos/{owner}/{repo}/issues/$c/comments?per_page=100" --paginate \
+  desc=$(gh api "repos/$repo/issues/$c" --hostname "$host" --jq '.body // ""') || return 1
+  raw=$(gh api "repos/$repo/issues/$c/comments?per_page=100" --hostname "$host" --paginate \
     --jq '.[] | {id, created_at, body: (.body // "")}') || return 1
   printf '%s\n' "$raw" | jq -s -c --arg id "$id" --arg desc "$desc" '
     def entries: split("\n") | map(rtrimstr("\r")) | to_entries
@@ -3310,7 +4109,8 @@ case $(printf '%s\n' "$found" | jq -s length) in
 1) echo "linked #$c $(printf '%s\n' "$found" | jq -r 'if .checked then "checked" else "unchecked" end')"; exit 0 ;;
 *) duplicate ;;
 esac
-url=$(gh issue comment "$c" --body "$entry") || exit 1
+forge_write "comment on issue #$c" || exit 1
+url=$(gh issue comment "$c" --repo "$pr_repo" --body "$entry") || exit 1
 mine=${url##*issuecomment-}
 # A concurrent review may have added the same id meanwhile. A second look that failed, or that
 # does not show this run's own comment, settles nothing; one that shows a second entry is a duplicate.
@@ -3333,6 +4133,7 @@ label)
 candidates)
   case ${1-} in github | gitlab) ;; *) usage ;; esac
   config
+  tracker_context "$1" || exit 1
   # Every state the config enables, the two refinement states with them.
   lifecycle=$(printf '%s' "$resolved" | jq -c '
     ((if (.work | type) == "object" then .work.labels else null end) // {}) as $l
@@ -3345,11 +4146,11 @@ candidates)
   # checked before any row is used.
   if [ "$1" = github ]; then
     # The endpoint lists pull requests too; they carry a `pull_request` key.
-    issues=$(gh api 'repos/{owner}/{repo}/issues?state=open&per_page=100' --paginate \
+    issues=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
       --jq '.[] | select(.pull_request == null)
             | {number, title, labels: [.labels[].name], createdAt: .created_at}') || issues=unread
   else
-    issues=$(gitlab_rows 'projects/:id/issues?state=opened&per_page=100') &&
+    issues=$(gitlab_rows "$api/issues?state=opened&per_page=100" "$host") &&
       issues=$(printf '%s' "$issues" | jq -c '.[] | {number: .iid, title, labels, createdAt: .created_at}') || issues=unread
   fi
   [ "$issues" != unread ] || { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
@@ -3402,16 +4203,10 @@ grant)
   case $key:$tracker in
     append:local | append:linear | replaceBody:linear) ;;
     replaceBody:github | replaceBody:gitlab)
-      origin=$(git remote get-url origin) || unread "the origin remote"
-      address=$(printf '%s' "$origin" | sed -E 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||; s|^[^@/]*@||')
-      case $origin in
-        http://* | https://*) host=${address%%/*}; project=${address#*/} ;;
-        ssh://* | git://*) host=${address%%/*}; host=${host%%:*}; project=${address#*/} ;;
-        *:*) host=${address%%:*}; project=${address#*:} ;;
-        *) refuse "origin does not name a forge project" ;;
-      esac
-      case $host:$project in ?*:?*/?*) ;; *) refuse "origin does not name a forge project" ;; esac
-      dest="$dest"' + {host: (.forgeHost // $host)}'
+      forge_context "$tracker" || refuse "origin does not name a verified $tracker project"
+      forge_resolve --expect "$target_proof" --implicit-write >/dev/null ||
+        refuse "the effective origin destination has not been reconciled"
+      project=$repo
       ;;
     append:*) refuse "the tracker takes no append" ;;
     *) refuse "the tracker takes no whole-body replacement" ;;
@@ -3420,8 +4215,6 @@ grant)
   case $tracker in
     linear) printf '%s' "$want" | jq -e '.workspace | strings | length > 0' >/dev/null ||
       refuse "the config names no Linear workspace" ;;
-    github | gitlab) printf '%s' "$want" | jq -e --arg host "$host" '.host == $host' >/dev/null ||
-      refuse "the configured forge host differs from origin" ;;
   esac
   # The tree whose commit governs the destination: on local the main working tree, which
   # holds the store (`git worktree list` prints it first, from inside any worktree).
@@ -3433,14 +4226,12 @@ grant)
       ;;
     *) gov=$(git rev-parse --show-toplevel) ;;
   esac && [ -n "$gov" ] || unread "no tree governs the write"
-  # Scope uses the actual destination, independent of any configured forge alias.
+  # Scope uses the clone's verified web identity, including its web port.
   scope_target=$want
   case $tracker in
     github | gitlab)
-      scope_target=$(jq -cn --arg tracker "$tracker" --arg host "$host" --arg project "${project%.git}" '
-        {tracker: $tracker, host: ($host | ascii_downcase), project: $project}
-        | select(.project | test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$") and
-          (split("/") | all(. != "." and . != "..")))') || unread "the origin project"
+      scope_target=$(jq -cn --arg tracker "$tracker" --arg host "$host" --arg project "$project" '
+        {tracker: $tracker, host: $host, project: $project}') || unread "the origin project"
       ;;
     local)
       store_path=$(CDPATH= cd -- "$gov/$(printf '%s' "$want" | jq -r .dir)" 2>/dev/null && pwd -P) || store_path=
@@ -3475,8 +4266,7 @@ grant)
 
   # Every commit the grant has to stand at: the governing HEAD, which origin must hold; on
   # local the fetched origin tip of pr.base, the branch the store is written on, whether or
-  # not anything tracks it; and the tip of the origin branch that HEAD's branch tracks, as
-  # last fetched. A local base or a tracked branch whose origin tip is not there grants nothing.
+  # not anything tracks it; and the tip of the origin branch that HEAD's branch tracks.
   # A store commit is not a grant and does not void one: unpushed single-parent commits that
   # touch the store alone (a claim, a sibling worker's hand-off) are stepped past, and the
   # grant is read at the first commit below them. Git matches the store as a pathspec, so
@@ -3484,7 +4274,14 @@ grant)
   head=$(git -C "$gov" rev-parse HEAD 2> /dev/null) || head=
   store=$(printf '%s' "$want" | jq -r '.dir // empty')
   store=${store#./}; store=${store%/}
+  native=
+  case $tracker in github | gitlab)
+    native=1
+    heads=$(origin_heads) || refuse "the verified origin's published branches are unreadable"
+    ;;
+  esac
   pushed() {
+    if [ -n "$native" ]; then on_published_branch "$1"; return; fi
     on=$(git -C "$gov" for-each-ref --contains "$1" refs/remotes/origin) || unread "the branches of origin"
     [ -n "$on" ]
   }
@@ -3521,7 +4318,16 @@ grant)
     tracks remote
     [ -n "$up" ] || [ "$value" != origin ] || [ -z "$merge" ] || up="refs/remotes/origin/${merge#refs/heads/}"
     case $up in refs/remotes/origin/*)
-      tip=$(git -C "$gov" rev-parse -q --verify "$up^{commit}") || refuse "$up, which $branch tracks, is not there to read"
+      if [ -n "$native" ]; then
+        tracked_ref=$(git -C "$gov" for-each-ref --format='%(upstream:remoteref)' "$branch") ||
+          unread "the published ref for $branch"
+        tip=$(printf '%s\n' "$heads" | awk -v ref="${tracked_ref:-$merge}" '$2 == ref { print $1 }')
+        [ -n "$tip" ] && git -C "$gov" cat-file -e "$tip^{commit}" 2>/dev/null ||
+          refuse "$up, which $branch tracks, is not published or needs a fresh fetch"
+      else
+        tip=$(git -C "$gov" rev-parse -q --verify "$up^{commit}") ||
+          refuse "$up, which $branch tracks, is not there to read"
+      fi
       revs="$revs $tip"
       ;;
     esac
@@ -3542,6 +4348,10 @@ grant)
     [ -n "$evidence" ] || refuse "no config resolves at $rev"
     [ "$(printf '%s' "$evidence" | jq -c .profile)" = "$profile" ] ||
       refuse "another profile is selected at $rev"
+    case $tracker in github|gitlab)
+      forge_resolve --repo "$gov" --revision "$rev" --expect "$target_proof" --implicit-write >/dev/null ||
+        refuse "the destination at $rev has not been reconciled" ;;
+    esac
     standing=$(printf '%s' "$evidence" | jq -r --arg key "$key" '
       .committed | (.work // {}) as $work
       | if (has("work") and (.work | type) != "object") or
@@ -3575,6 +4385,8 @@ grant)
       fi
     fi
   done
+  [ -z "$native" ] || forge_resolve --expect "$target_proof" --implicit-write >/dev/null ||
+    refuse "the effective origin destination changed while checking the grant"
   append_note authorized
   if [ -n "$append_request" ]; then echo false; exit 0; fi
   if [ "$source" = global ]; then
@@ -3583,7 +4395,8 @@ grant)
     scopes=
   fi
   if [ -n "$proof" ]; then
-    binding=$(printf '%s\n' "$key" "$source" "$profile" "$want" "$scope_target" "$project" "${base-}" "$scopes" |
+    artifact=$(printf '%s\n' "${target_proof:-null}" | jq -c 'if . == null then null else {id, fingerprint} end')
+    binding=$(printf '%s\n' "$key" "$source" "$profile" "$want" "$scope_target" "$artifact" "${base-}" "$scopes" |
       git hash-object --stdin) || unread "the grant binding"
     jq -cn --arg source "$source" --arg binding "$binding" '{source:$source,binding:$binding}'
   else

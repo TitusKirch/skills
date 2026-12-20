@@ -1,6 +1,7 @@
 ---
 name: implement-issue
 metadata:
+  worker-role: implement
   summary: Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.
 description: Implements a single tracked issue across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — claims it via the lifecycle label, implements on a branch (fresh from approved, or re-work from changes-requested after review feedback), runs the repo's checks, commits and PUSHES, and hands the issue to the review loop by advancing the label to review. It never reviews its own work — the separate review-issue skill does that. Tracker, label lifecycle and branch strategy come from the committed config (.tituskirch-skills.json). Use when the user wants to work, implement, action or pick up one specific issue or ticket, or says things like "work issue 42", "arbeite Issue 42 ab", "implementiere Ticket X", or "address the review feedback on issue Y". Not on a mere remark that an issue is waiting.
 allowed-tools:
@@ -14,9 +15,34 @@ allowed-tools:
 
 # implement-issue
 
-Push **one** issue's implementation for independent review. Resume by lifecycle label. See [Progress updates](REFERENCE.md#progress-updates).
+Push **one** issue for independent review. Resume by label. See [Progress updates](REFERENCE.md#progress-updates).
 
 With resolved `work: false`, report the opt-out and stop before acting or indexing `.work.*`. Absent `work` uses defaults.
+
+<skills-outcome>
+
+## Requested outcome
+
+Take the endpoint from the authorized requester's words. Use the workflow's established default when the request is clear and names no endpoint. An explicit narrower limit prevails. Clarify consequential ambiguity before acting, or report the unresolved gate unattended. Merge intent requires words requesting a merge or an existing standing grant in scope. Checks, labels, reviews and hand-offs grant no further authority.
+
+- **Proposal** — present the plan or preview with no execution or publication.
+- **Verified local change** — the change exists locally and applicable checks passed on that tree.
+- **Published request** — the forge confirms an open PR or MR for the intended branch and head. Keep an explicit draft as draft.
+- **Ready for review** — the open request is non-draft through the workflow authorized to make it ready.
+- **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
+- **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
+
+Keep all approval, confirmation, branch, CI and merge gates. Stop before entering a path whose mandatory actions exceed the limit. If the endpoint is beyond this workflow, stop at its authorized end and name the remaining gate. The implementer publishes drafts and independent review owns marking them ready. Report shared-branch and local-tracker results in their own terms.
+
+Carry the endpoint, limits, gates and progress in existing authorized calls, worker prompts or the handoff's `Goal`. Where only an issue reference may pass, recover scope from authorized material. Before retry, re-work or resume, recover and revalidate it from the request or trustworthy hand-off. If unclear, continue only independently authorized work and resolve or report the gap before broader action.
+
+Bind any authorized merge to the assessed request, base and full head with the workflow's revision guard. A moved or unreadable head or missing guard stops it. Report both SHAs on a move and reassess with the required checks and renewed confirmation before merging a replacement.
+
+Apply an authorized narrowing immediately. Notify reachable workers before further affected actions, reconcile in-flight or uncertain writes before retry and preserve completed work under existing ownership and cleanup rules. Report any exceeded limit or unconfirmed worker compliance. Reversal and wider scope require their own authority.
+
+Report the requested endpoint, actual state and evidence, and the precise remaining gate and owner when they differ. Name partial work as such, including unverified edits or a pushed branch without a request.
+
+</skills-outcome>
 
 ## Workflow
 
@@ -67,13 +93,13 @@ In this order:
    - **Orphaned** → treated as held, and reported with its owner, age, path and removal command. Never remove it unattended.
 3. **Assert a clean tree, before the lease.** Dirty → release the locks, write nothing to the tracker, and report what is uncommitted. Under `branch:<name>` an unpushed commit that is not this issue's counts as dirty too, except a `local` tracker's **store commit** ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
 4. **Recheck eligibility under lock**, including holds and any [stack admission](REFERENCE.md#native-stack-layers). `implementing` with committed work is a **resume** where step 3 allows it.
-5. **Lease**: flip to `implementing`, record [any assignment added](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
+5. **Lease** where enabled: set `implementing`, [record assignment](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
 
 **On a stop after claiming**, return to the opening label or set `blocked` or `escalated`. Apply [lease cleanup](REFERENCE.md#lease-assignee) before releasing the locks. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**. Uncovered edits or unreadable approval take step 3's authority stop.
 
-**A human takes the issue out by closing it or moving its label**; a changed assignee alone stops nothing. Right before the push, the hand-off and any way back, read from the tracker itself (`local`: [the store's branch](trackers/local.md#which-tree-is-the-tracker)) whether the issue is open and still in the state this run put it in — `implementing`, with that label off the one it was claimed from — and no other lifecycle state was added. If not, **it stays as it is**: no push, no tracker write, no way back. Keep the work as for `brief changed`, release the locks and report `skipped`, naming where the work is, or the head already pushed.
+Before push, hand-off or return, re-read tracker (`local`: [store branch](trackers/local.md#which-tree-is-the-tracker)). Require open with only `implementing`, or the opening lifecycle with lease off. Ignore assignee changes. On intervention leave the issue alone, keep work as for `brief changed`, unlock and report `skipped` with work location or head.
 
-Heartbeat both locks at each step. After hand-off or blocking, release the issue lock first.
+Apply [Task effort](REFERENCE.md#task-effort) before the lease and recheck before hand-off. A refusal after leasing uses the return or block above with work kept. Heartbeat both locks each step and release issue lock first.
 
 ### 5. Prepare the branch
 
@@ -101,7 +127,7 @@ Use minimal steps covering the approved outcome, authority, invariants and check
 
 For code, drive **Optional** `tdd` in full using seams from the brief. **Code without seams → `blocked`**. Skip the cycle for prose or absent `tdd` ([test discipline](REFERENCE.md#test-discipline-tdd)).
 
-For a bug, use **Optional** `diagnosing-bugs` via `work.diagnoseWith` and get red before hypothesising. If unavailable or off, follow [the fallback](REFERENCE.md#diagnosis-discipline).
+For a bug, use **Optional** `diagnosing-bugs` via `work.diagnosingBugs` and get red before hypothesising. If unavailable or off, follow [the fallback](REFERENCE.md#diagnosis-discipline).
 
 **Keep code comments short.** Explain why, an invariant or a workaround. **Check new or rewritten explanations of internal constraints and workarounds for a direct in-scope fix.** Apply the [comment self-check](REFERENCE.md#comments-in-the-change) before verification.
 
@@ -111,7 +137,7 @@ Run the [selected gate](REFERENCE.md#selecting-the-implementation-gate) through 
 
 - **Green** → continue only with [outcome evidence](REFERENCE.md#outcome-evidence). Diagnose and fix contract failures in scope, then verify again. An unresolved failure or missing required evidence → `blocked` as unfinished work, even with a green gate.
 - **Unavailable** — runner, inputs or matching toolchain missing → no push or native fallback. Take the way back without a gate comment or `blocked`. Report **`gate unavailable`**, the missing capability and the branch holding the work.
-- **Red** → drive `work.diagnoseWith` first. Demonstrate the failure before calling it unfixable. Outside cause or no workable loop → **`blocked`**, commenting what was tried and how it failed. If the skill is absent or off, [use its fallback](REFERENCE.md#diagnosis-discipline).
+- **Red** → follow [diagnosis and its fallback](REFERENCE.md#diagnosis-discipline). Before calling failure unfixable, reproduce it. If blocked, comment what was tried and what failed.
 - **Spec ambiguous, or a human decision needed** → **`blocked`** at once.
 
 **For `blocked`**, stop and comment at the [feedback destination](REFERENCE.md#feedback-destination) with the reason, the concrete question and options or unfinished scope, and [the way back](REFERENCE.md#what-the-block-carries-and-the-way-back).
@@ -121,7 +147,7 @@ Run the [selected gate](REFERENCE.md#selecting-the-implementation-gate) through 
 Until the **push** succeeds the issue stays `implementing`.
 
 1. **Commit** if step 7 has yet to commit the work. Use **Optional** `atomic-commit`, else the repo's Conventional Commits style. [Bind each commit](REFERENCE.md#binding-the-pushed-artifact) with a footer: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
-2. **Under `branch:<name>` rebase onto the fetched tip.** On conflict, stop retrying and drive **Optional** `resolving-merge-conflicts` via `work.resolveConflictsWith` with both intents and the sibling issue, then rerun the gate. Incompatible intents, red gate, skill absent or off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
+2. **Under `branch:<name>` rebase onto the fetched tip.** On conflict, stop retrying and use **Optional** `resolving-merge-conflicts` via `work.resolveConflicts` with both intents and the sibling issue, then rerun the gate. Incompatible intents, red gate, skill absent or off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
 
    **Both branch modes**: if the gate's tree changed, run it again. Before any push or same-head confirmation, refresh affected or uncertain [outcome evidence](REFERENCE.md#outcome-evidence) on the final candidate, including on retries. Apply step 7's exits.
 
@@ -131,10 +157,10 @@ Until the **push** succeeds the issue stays `implementing`.
 6. **PUSH.**
    - **`branch:<name>`** — push. Rejected → fetch: `HEAD` lacks the tip → back to 2, else keep the work as for `brief changed`, take the way back and end as `error` with the remote's reason. **Never `--force`, `--force-with-lease` or a reset of what is on the remote.**
    - **`worktree`** — use **Optional** `pull-request` with `pr.base` or the [verified stack parent](REFERENCE.md#native-stack-layers). If unavailable, use the forge CLI for ordinary PRs and defer native linkage. Report the base set and keep existing bases. Open new PRs as drafts. Preserve draft state on re-work ([the draft gate](REFERENCE.md#the-draft-gate)).
-7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`), with the [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue).
+7. **Write the hand-off** — PR body (`worktree`) or issue comment (`branch:<name>`), with the requested endpoint and limits, [brief record](REFERENCE.md#the-brief-record), [TDD evidence](REFERENCE.md#test-discipline-tdd) and [outcome evidence](REFERENCE.md#outcome-evidence). If the only feedback is a post-push `Decided` block the pushed head already meets, commit nothing and include the same evidence in the [confirmation](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue).
 8. **Hand off** to `awaitingReview` after stack membership read-back where applicable, with [lease cleanup](REFERENCE.md#lease-assignee). [Clean up](REFERENCE.md#cleaning-up-worktrees) this worker's new tree, release the locks and report the issue and PR URL.
 
-**On exit** report the issue, PR if any, result, significant deviations and reasons, verification evidence and limitations. A trivial result can be brief.
+**On exit** report the issue and any PR, deviations, verification and limits.
 
 End with one versioned [Unit result](REFERENCE.md#unit-result), only in the output. Report the state written and read back: `awaitingReview`, `blocked`, `escalated` for the authority stop, and `approved` or `changesRequested` for `brief changed`. Other ends are `skipped`, `gateUnavailable`, `preview` or `error`. A concrete blocking question uses a decision record in `questions`.
 

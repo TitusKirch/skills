@@ -1,6 +1,6 @@
 # issue — Reference
 
-The [SKILL.md](SKILL.md) workflow uses one recipe under `trackers/` and resolves [the forge host](#the-forge-and-its-host) per repo.
+Use the tracker recipe and [verify native destinations](#the-forge-and-its-host).
 
 ## Config
 
@@ -9,7 +9,7 @@ The [SKILL.md](SKILL.md) workflow uses one recipe under `trackers/` and resolves
 ```json
 {
   "language": "de",
-  "grillWith": "grilling",
+  "grilling": true,
   "issue": {
     "tracker": "github",
     "language": { "title": "en", "body": "de" },
@@ -37,13 +37,13 @@ The [SKILL.md](SKILL.md) workflow uses one recipe under `trackers/` and resolves
 | `issue.linear.{project,defaultState}` | optional Linear defaults                                                                                                                                                                                                   |
 | `issue.template`                      | forces one issue template on **either tracker** — a repo-relative **path** to the file, not a template name; absent **or** an explicit `null`, the skill chooses by reading them (see [Issue templates](#issue-templates)) |
 | `issue.labels.exclude`                | glob patterns (e.g. `stack:*`, `autorelease:*`, `dependencies`) for catalog labels the agent must never apply                                                                                                              |
-| `grillWith` (**root**)                | the interview skill the grilling pass drives — absent means `grilling`, `null`/`false` means never grill ([which engine](#which-engine--the-root-grillwith-key)); at the root because `refine-issue` drives it too         |
+| `grilling` (**root**)                 | enables [grilling](#sharpening-the-request-grilling) for attended runs, default true                                                                                                                                       |
 
 `issue.template` sits at the `issue.*` level, not under `issue.github`, because the templates it points at are read on **both** trackers ([Issue templates](#issue-templates)). `issue.github.template` is the older location and is still read as a fallback when `issue.template` is **absent**, so an existing config keeps working; it is deprecated, GitHub-only by its nesting, and setup writes the new key.
 
 **An explicit `null` is not the same as absent, and it is terminal.** `"template": null` means _no forced template_ — the skill chooses per issue by reading the templates — and it **ends the lookup**: it does not fall through to `issue.github.template`. Only an **absent** `issue.template` reaches that fallback. A profile can therefore clear a forced template the base config sets, and clearing it must not resurrect the deprecated key it was migrated away from.
 
-`language` and `grillWith` are shared root keys; `issue.*` is this skill's section (`commit.*`/`pr.*` belong to the other skills). `issue.instructions` mirrors `commit.instructions` / `pr.instructions` — additive wording guidance that never overrides the tracker rules, template, or guardrails. On Linear it also reads the cross-skill key `work.labels.repo` to pin a repo-scope tag on create. Full schema: the repo-root `tituskirch-skills.schema.json`.
+`language` and `grilling` are shared root keys; `issue.*` is this skill's section (`commit.*`/`pr.*` belong to the other skills). `issue.instructions` mirrors `commit.instructions` / `pr.instructions` — additive wording guidance that never overrides the tracker rules, template, or guardrails. On Linear it also reads the cross-skill key `work.labels.repo` to pin a repo-scope tag on create. Full schema: the repo-root `tituskirch-skills.schema.json`.
 
 The `null`-versus-absent distinction above has to survive the read, and `// empty` destroys it — that collapses both into the same empty string. **Ask whether the key is there before reading its value:**
 
@@ -67,7 +67,7 @@ else
 fi
 ```
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — on GitHub `gh issue list` / `view`, `gh search issues`, `gh label list`, `gh project list` and `gh repo view`; on GitLab the same reads in that CLI's spelling, `glab issue list` / `view`, `glab label list` and `glab repo view`; plus `jq`, `printf` and `mkdir` for the config and the cache. **The writes are deliberately absent on both** — `gh issue create`, `gh issue edit`, `gh issue close` and their `glab issue create` / `update` / `close` counterparts — as are `gh api` and `glab api`. Create, edit and close are the writes this skill [previews once and performs only after confirmation](SKILL.md); the two `api` verbs are off because the relation recipes drive writes through them (`--method POST`, GraphQL mutations), and a prefix rule cannot tell those from a read.
+**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — on GitHub `gh issue list` / `view`, `gh label list`, `gh project list` and `gh repo view "$qualified"`; on GitLab the same reads in that CLI's spelling, `glab issue list` / `view`, `glab label list` and `glab repo view "$webUrl"`; plus `jq`, `printf` and `mkdir` for the config and the cache. **The writes are deliberately absent on both** — `gh issue create`, `gh issue edit`, `gh issue close` and their `glab issue create` / `update` / `close` counterparts — as are `gh api` and `glab api`. Create, edit and close are the writes this skill [previews once and performs only after confirmation](SKILL.md); the two `api` verbs are off because the relation recipes drive writes through them (`--method POST`, GraphQL mutations), and a prefix rule cannot tell those from a read.
 
 **What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction — an unlisted command still runs once a person says yes.
 
@@ -81,7 +81,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -110,7 +110,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 
@@ -128,54 +128,13 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
+Verify the operation's remote with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep the authenticated result as `destination`. Bind `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl`, `remote` and GitLab's encoded `project` from it. Show forks using `fork`.
 
-### Which forge
+Resolve base, head and push separately where they differ. Add `--role push` for pushes and `--single-url` where required. Keep the operation's remote rule and stricter checks. Pass `--provider` for a native tracker or provider-specific operation. Linear and local need forge evidence only for code-host operations.
 
-The root `forge` key, resolved from the config, defaulting to `github`:
+Report missing or ambiguous evidence. Ask the operator for a remote, qualified repository or URL, or stop unattended. An SSH endpoint with a different web address needs a verified explicit web target. Use `--no-remote` only for explicit operations needing no remote. Carry the selection into rechecks and worker hand-offs. For `work-loop.sh` pass it before the verb as `--forge-target`.
 
-```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge=
-[ -n "$forge" ] || forge=github
-```
-
-| `forge`  | CLI    | Availability check | The thing it opens       |
-| :------- | :----- | :----------------- | :----------------------- |
-| `github` | `gh`   | `gh auth status`   | a **pull request** (PR)  |
-| `gitlab` | `glab` | `glab auth status` | a **merge request** (MR) |
-
-**Speak the forge's own vocabulary in everything a human reads.** On GitLab it is a merge request, a source branch and a target branch, and the templates live under `.gitlab/merge_request_templates/`; calling it a pull request in a plan, a title or a comment is how a reader stops trusting that the run knows where it is. The skills' own trigger phrases stay bilingual — a user asking for "a PR" on a GitLab repo means the MR — but the **output** follows the forge.
-
-**A forge a skill does not implement is a stop, never a degrade.** Say which forge the config names, that this skill does not drive it, and stop. Never fall back to raw `git` plumbing, and never assume `github` because it is the default — a repo that wrote `gitlab` said something, and quietly serving it GitHub is worse than refusing.
-
-**A CLI that is absent or unauthenticated is the same kind of stop.** Report which CLI was looked for and which host it was asked about, so the fix is one command (`gh auth login`, `glab auth login --hostname <host>`) rather than a hunt.
-
-### Which host
-
-Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
-
-1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
-
-```sh
-host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
-if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
-  url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
-  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
-fi
-# Still empty → let the CLI use whatever it is already configured for, and say so.
-```
-
-**Authentication is never duplicated.** The ladder resolves a _name_; the CLI holds the credentials. Pass the resolved host to the CLI rather than re-implementing login — `GH_HOST=<host> gh …`, `GITLAB_HOST=<host> glab …` — and where the host came from rung 3, pass nothing and let the CLI keep its own default.
-
-**Name the host in the plan whenever it is not the forge's public one.** `gitlab.example.com` in the `base ← head` line, the candidate list or the run report is the one signal a reader has that the run is pointed at their instance and not at `gitlab.com`. Where the host came from rung 2 or 3 rather than the config, say which — a derived host is a guess that happened to be right, and it is worth one clause.
-
-**Two repos in one session are two resolutions.** Re-run the ladder per repo, and treat a cached host the way a cached config is treated: keyed by the checkout it was read in, never by the session.
+Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. API calls use `--hostname "$host"` and the bound path or verified IDs. Preview the provider, host, full path, remote and resource before each write or approved batch, including source and target roles. Repeat the resolver call with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` for a target derived from operation data. Stop on changed evidence or a conflicting active legacy value for an implicit write. Keep permission and confirmation checks. Read uncertain writes back at the original destination.
 
 </skills-forge>
 
@@ -231,13 +190,15 @@ Where the work **depends** on a part whose origin or confirmation cannot be show
 Enumerable tracker data, fetched once and reused so the agent can pick labels/state/team contextually.
 
 - **Location** — `$(git rev-parse --git-common-dir)/tituskirch-skills/issue`. Owner-namespaced directory in the common git dir (shared across branches/worktrees, never tracked). Create it before writing (`mkdir -p`). **JSON** — this skill already depends on `jq`, and the catalogs are structured (unlike the flat `conventions` cache the commit/PR skills share).
-- **Validity** — reuse when younger than ~3 days **and** `tracker` is unchanged **and**, on Linear, the cached `team` still matches the configured one **and** the cached `workspace` is the id of the workspace the run's Linear server is connected to (**Pick the server by workspace** in `trackers/linear.md`). Refetch when missing, stale, the tracker, team or workspace changed, or the user passes `--refresh` / `/issue --refresh`.
+- **Validity** — reuse when younger than ~3 days **and** `tracker` is unchanged **and**, on Linear, the cached `team` still matches the configured one **and** the cached `workspace` is the id of the workspace the run's Linear server is connected to (**Pick the server by workspace** in `trackers/linear.md`). For a native tracker also require the verified provider, `host` and `projectId`. Refetch missing, unbound, stale or mismatched catalogs and on `--refresh`.
 - **Transparency** — label staleness in the plan header (`Catalogs (cached, 2d ago): …`).
 
 ```jsonc
 {
   "detected_at": 1718900000,
   "tracker": "github",
+  "host": "github.com", // verified host on native trackers
+  "projectId": 123, // verified repository ID on native trackers
   "workspace": null, // Linear — id of the workspace every id below belongs to; null on GitHub
   "team": null, // Linear — the team the catalog below was fetched for; null on GitHub
   "labels": [{ "name": "bug", "description": "…", "color": "d73a4a" }],
@@ -275,7 +236,7 @@ The same holds for any other label the repo documents as a trigger for a workflo
 Triggered when the config is missing/incomplete or the user runs `/issue setup`. Guided through the essentials only; everything else stays an editable config key.
 
 1. **Pick the tracker — always ask, never set silently.**
-   - GitHub remote present (`gh repo view` succeeds) → ask "GitHub or Linear?", **default GitHub**.
+   - Origin verifies via the bundled resolver with `--forge --remote origin --provider github` → ask "GitHub or Linear?", **default GitHub**.
    - No GitHub remote → ask "which tracker?", **no default**.
    - Write the answer to `issue.tracker`; from then on the config wins and the skill never re-guesses.
 2. **Language rules** — title and body (any language, or `match`).
@@ -287,7 +248,7 @@ Triggered when the config is missing/incomplete or the user runs `/issue setup`.
 
 ## Sharpening the request (grilling)
 
-Drafting from **thin or ambiguous** input means guessing a scope the confirmation gate can reject but never supply. So an interview engine — `grilling` by default, or whichever [`grillWith`](#which-engine--the-root-grillwith-key) names — resolves the open decisions in order, a recommended answer each, **before** the draft hardens. Its answers **feed the draft**; the one plan preview and its confirmation are unchanged.
+Drafting from **thin or ambiguous** input means guessing a scope the confirmation gate can reject but never supply. The optional `grilling` integration resolves the open decisions in order, a recommended answer each, **before** the draft hardens. Its answers **feed the draft**; the one plan preview and its confirmation are unchanged.
 
 **Auto-engaged, proportional.** The skill decides for itself, per request, rather than waiting for a flag:
 
@@ -299,37 +260,14 @@ Drafting from **thin or ambiguous** input means guessing a scope the confirmatio
 - **`--grill` / "grill me first" forces it** even on a request that looks complete.
 - **Always skippable.** The human may decline the offered pass or cut it short and let the skill draft from what it has. Grilling never blocks a draft.
 
-### Which engine — the root `grillWith` key
-
-`grilling` is one interview _style_: one question at a time, dependency-ordered. It is not the only one worth having — a round-based interview that asks the whole settled **frontier** each round is far faster on a wide decision tree, at the cost of the convergence one-at-a-time buys. Which one a repo wants is the repo's decision, so it is configured rather than hard-named:
-
-```jsonc
-"grillWith": "grilling" // a model-invocable interview skill, or null to never grill
-```
-
-| Value                | The pass drives                       |
-| :------------------- | :------------------------------------ |
-| **absent**           | `grilling`                            |
-| **a skill name**     | that skill, as the interview engine   |
-| **`null` / `false`** | nothing — never grill, draft directly |
-
-The root key is shared with `refine-issue` and names a skill directly. New engines need no schema change. Check root-key presence before reading its value: the `labelOrOff` recipe filters explicit null, which would otherwise re-enable the default.
+Check `attended` first. The root `grilling` control defaults to true.
 
 ```sh
 # $resolved is the resolved root config.
-if printf '%s' "$resolved" | jq -e 'has("grillWith")' >/dev/null 2>&1; then
-  engine=$(printf '%s' "$resolved" | jq -r '.grillWith | select(. != null) | tostring' 2>/dev/null) || engine=
-  [ "$engine" = 'false' ] && engine=
-else
-  engine='grilling'
-fi
+engine=$(printf '%s' "$resolved" | jq -sr '(.[0] // {}) | select(.attended != false and .grilling != false) | "grilling"') || exit
 ```
 
-**Check `attended: false` first.** Unattended runs skip interviews and draft directly even with `--grill`. Use the unattended profile to disable prompts and interviews together (see **Attended or not**).
-
-### What is a valid value
-
-Drive an installed, model-invocable interview skill. If absent, report the optional-call fallback and draft directly. A skill with `disable-model-invocation: true`, including `grill-me` and `batch-grill-me`, is an invalid engine. Report the config error, skip the pass and draft directly without substituting an engine.
+With a nonempty result, check the exact provider with `--optional grilling` using the active registry scopes and recheck its binding before invocation. Report a disabled, missing, ambiguous, unusable or manual-only provider and draft from available information, flagging open choices. Skip discovery and interviews unattended, even with `--grill`.
 
 ## Drafting — the full rules
 
@@ -354,7 +292,7 @@ For a wide migration, start with a compatible transition. Group consumers so eac
 
 - **Order has no field of its own.** A must-land-before is a prerequisite. Only an explicitly authorized and verified GitHub worktree stack edge permits early admission. Create independent issues in the preferred sequence to use the queue's oldest-first tiebreak among equal priorities.
 - **Open only where the context supports two or more readings that write different edges** — another parent, the opposite direction, an edge versus none — **or implies edges that conflict**, such as a cycle. One supported reading is decided and never asked.
-- **An open relation is asked before the plan, in the [sharpening pass](#sharpening-the-request-grilling)**, `grillWith`'s three states unchanged. Skipped, not askable or answered inconclusively → it is not written, and the plan and the report name it as open with its readings. Never guessed.
+- **An open relation is asked before the plan, in the [sharpening pass](#sharpening-the-request-grilling)**, Skipped, not askable or answered inconclusively → it is not written, and the plan and the report name it as open with its readings. Never guessed.
 - **An existing issue may be either end**, also in a single create, where the request or the session context identifies it and the direction; never search the tracker for candidate ends. The plan shows the edge's effect on it. A relation it already has is removed or replaced, reparenting included, only on an explicit request.
 - **A prerequisite goes into the tracker's own relation**, never into body text alone — the write each tracker recipe names. A relation a tracker cannot take is reported as not applied.
 
@@ -426,7 +364,7 @@ issue plan
   body ▼
     ## Summary
     …
-Run: gh issue create --title "Login fails on expired session" --label bug,area:auth --body-file <tmp>
+Run: gh issue create --repo "$qualified" --title "Login fails on expired session" --label bug,area:auth --body-file <tmp>
 ```
 
 **Fields, not prose** — labels, priority, milestone, project, assignee and state live in the plan header and are applied via flags / MCP params; never write them into the body, and omit any that are unset (no `No milestone` / `Labels: none` lines).
@@ -441,7 +379,7 @@ For bulk, list each drafted issue under one plan, its relations as [Relations](#
 
 ## Worked examples
 
-- **Create (GitHub)** — "open an issue for the expired-session bug we just found." Tracker `github`; action create; draft title+body from the session; pick `bug` + `area:auth` from the cached labels; preview; on confirm `gh issue create …`; report the URL.
+- **Create (GitHub)** — "open an issue for the expired-session bug we just found." Tracker `github`; action create; draft title+body from the session; pick `bug` + `area:auth` from the cached labels; preview; on confirm `gh issue create --repo "$qualified" …`; report the URL.
 - **Bulk sub-issues (Linear)** — "split this epic into 3 sub-issues." Tracker `linear`; resolve `team` `ENG` → id; **choose a template per issue from `.github/ISSUE_TEMPLATE/` just as on GitHub** — the repo's templates are read on Linear too, so each of the four bodies takes a template's shape (or the [default structure](#default-body-structure) where none fits), and each template's `labels:`/`title:`/`assignees:` are resolved against the **team's** catalog first; draft parent + 3 children; one bundled preview naming every chosen template; on confirm create the parent, then each child with `parentId`; report the ids.
-- **Search before create** — "is there already a ticket about flaky CI?" Action search; `gh issue list --search "flaky CI"` (or Linear `list_issues`); report matches; offer to create only if none fit.
+- **Search before create** — "is there already a ticket about flaky CI?" Action search; `gh issue list --repo "$qualified" --search "flaky CI"` (or Linear `list_issues`); report matches; offer to create only if none fit.
 - **Sharpen a thin request (grilling)** — "open an issue to add caching." Scope and decisions wide open, so a [`grilling`](#sharpening-the-request-grilling) pass asks what to cache, invalidation and where it lives, one recommended answer each; the answers feed the draft, then the usual preview and confirm.

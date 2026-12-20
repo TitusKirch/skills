@@ -59,6 +59,18 @@ test('repository records accept both owners and refuse preferences', () => {
   assert.equal(validateRecords({ ...both, work: false }), false);
   assert.equal(validateRecords({ featuresOffered: null }), false);
   assert.equal(validateRecords({ syncTemplate: { deviations: [] } }), false);
+  assert.ok(
+    validateRecords({ ...both, declinedProductSkills: ['gitignore-sync'] })
+  );
+  assert.equal(
+    validateRecords({ declinedProductSkills: ['duxt', 'duxt'] }),
+    false
+  );
+  assert.equal(validateRecords({ declinedProductSkills: ['duxt\n'] }), false);
+  rejects(
+    { declinedProductSkills: ['gitignore-sync'] },
+    'refusals are records'
+  );
 });
 
 describe('configs that actually exist', () => {
@@ -140,7 +152,7 @@ describe('profiles accept fragments the root must still reject', () => {
     accepts(
       {
         profiles: {
-          ci: { verify: 'pnpm check', language: 'de', forge: 'github' }
+          ci: { verify: 'pnpm check', language: 'de' }
         }
       },
       'root-level keys'
@@ -908,25 +920,20 @@ describe('the stale window of the single-flight locks', () => {
   });
 });
 
-// The forge axis was designed to take a second forge additively, and GitLab is the
-// first to dock. Both halves are asserted here because the axis is only useful if the
-// two move together: the enum has to widen, and the host has to be sayable — a
-// self-hosted instance is the normal GitLab deployment, not the edge case.
-describe('the GitLab forge', () => {
-  test('the forge axis accepts either forge, at the root and in a profile', () => {
-    accepts({ forge: 'github' }, 'the forge that was already there');
-    accepts({ forge: 'gitlab' }, 'the second forge docking on the axis');
-    accepts(
-      { profiles: { ci: { forge: 'gitlab' } } },
-      'a profile may switch the forge for its context'
-    );
-  });
-
-  test('an unimplemented forge is still rejected', () => {
-    rejects({ forge: 'gitea' }, 'no third forge is implemented');
-    rejects({ forge: '' }, 'an empty forge');
-    rejects({ forge: false }, 'forge is not a disable switch — it is an axis');
-  });
+describe('legacy destination settings', () => {
+  for (const setting of [
+    { forge: 'github' },
+    { forgeHost: null },
+    { forgeHost: 'git.example.test:8443' }
+  ]) {
+    test(`rejects ${Object.keys(setting)[0]} at the root and in a profile`, () => {
+      rejects(setting, 'removed root setting');
+      rejects(
+        { profiles: { ci: { language: 'en', ...setting } } },
+        'removed profile setting'
+      );
+    });
+  }
 });
 
 // merge-deps selects its queue by authorship, and on GitHub that author is a constant
@@ -961,10 +968,6 @@ describe("merge-deps' GitLab bot identity", () => {
     accepts(
       { mergeDeps: { merge: 'patch' } },
       'a GitHub repo names no identity'
-    );
-    accepts(
-      { forge: 'gitlab' },
-      'the stop is a runtime rule, not a schema constraint'
     );
   });
 
@@ -1049,39 +1052,6 @@ describe("merge-deps' GitLab bot identity", () => {
   });
 });
 
-// The host is a per-repo fact on both forges: self-hosted GitLab is the normal
-// deployment and GitHub Enterprise has the same shape. It has to be omittable, since
-// resolution falls back to the repo's own remote and then to the CLI's own default.
-describe('the forge host', () => {
-  test('it is an optional hostname, and null says "derive it"', () => {
-    accepts({ forgeHost: 'gitlab.example.com' }, 'a self-hosted instance');
-    accepts({ forgeHost: 'github.example.com' }, 'GitHub Enterprise');
-    accepts({ forgeHost: null }, 'explicitly derived');
-    accepts(
-      { forge: 'gitlab' },
-      'omitted — derived from the remote or the CLI'
-    );
-  });
-
-  test('it is a bare hostname, never a URL or an empty string', () => {
-    rejects({ forgeHost: '' }, 'an empty host');
-    rejects({ forgeHost: 'https://gitlab.example.com' }, 'a URL, not a host');
-    rejects({ forgeHost: 'gitlab.example.com/group' }, 'a path, not a host');
-    rejects({ forgeHost: 1 }, 'a numeric host');
-  });
-
-  test('it can be overlaid in a profile, like every other root key', () => {
-    accepts(
-      { profiles: { ci: { forgeHost: 'gitlab.example.com' } } },
-      'profile forgeHost fragment'
-    );
-    rejects(
-      { profiles: { ci: { forgeHost: '' } } },
-      'the constraint still applies inside a profile'
-    );
-  });
-});
-
 // GitLab docks on the tracker axis the way `local` did (ADR-0023): a third driver
 // meeting the same contract. Like `github` and unlike `linear`, it needs no companion
 // key — the project is the repo and its labels are flat — so a bare fragment has to
@@ -1107,85 +1077,49 @@ describe('the GitLab issue tracker', () => {
   });
 });
 
-// grillWith names the interview skill this repo's skills drive when they put a
-// question to a human, at the root because several of them do (issue, refine-issue
-// and decide) and an interview style is a property of the repo. It names a *skill*,
-// not a mode, so a round-based engine docks by having its name typed here — no
-// schema change, no release.
-describe('the interview engine', () => {
-  test('a skill name is what the key takes', () => {
-    accepts({ grillWith: 'grilling' }, 'the default engine, named explicitly');
-    accepts(
-      { grillWith: 'batch-grilling' },
-      'a second engine docks by name alone'
-    );
-  });
-
-  test('off is spelled either way, and absent is not off', () => {
-    accepts({ grillWith: null }, 'null — never grill');
-    accepts({ grillWith: false }, "false — the repo's other spelling for off");
-    accepts({ language: 'en' }, 'absent — drive grilling when installed');
-  });
-
-  test('a profile may switch the engine for its context', () => {
-    accepts(
-      { grillWith: 'grilling', profiles: { ci: { grillWith: null } } },
-      'an unattended context never grills'
-    );
-  });
-
-  test('rejects what cannot name a skill', () => {
-    rejects({ grillWith: '' }, 'empty skill name');
-    rejects({ grillWith: true }, 'true names no skill');
-    rejects({ grillWith: ['grilling'] }, 'one engine, not a list');
-    rejects({ grillWith: { skill: 'grilling' } }, 'a name, not an object');
-  });
-});
-
-// work.resolveConflictsWith and work.diagnoseWith name the two skills implement-issue
-// drives as optional calls. They sit in `work`, not at the root beside grillWith,
-// because only the work loop drives either one; their three states match grillWith's.
-describe('the work loop’s conflict and diagnosis skills', () => {
-  const KEYS = ['resolveConflictsWith', 'diagnoseWith'] as const;
-
-  for (const key of KEYS) {
-    test(`${key} takes a skill name`, () => {
-      accepts({ work: { [key]: 'some-skill' } }, `${key} names a skill`);
-    });
-
-    test(`${key} is switched off either way, and absent is not off`, () => {
-      accepts({ work: { [key]: null } }, `${key}: null — never drive one`);
-      accepts({ work: { [key]: false } }, `${key}: false — never drive one`);
-      accepts({ work: { cap: 3 } }, `${key} absent — today's skill`);
-    });
-
-    test(`${key} is writable inside a profile`, () => {
-      accepts(
-        { profiles: { ci: { work: { [key]: false } } } },
-        `a profile turns ${key} off`
+describe('fixed optional integrations', () => {
+  for (const [scope, control, legacy, provider] of [
+    ['root', 'grilling', 'grillWith', 'grilling'],
+    ['work', 'diagnosingBugs', 'diagnoseWith', 'diagnosing-bugs'],
+    [
+      'work',
+      'resolveConflicts',
+      'resolveConflictsWith',
+      'resolving-merge-conflicts'
+    ]
+  ] as const) {
+    const setting = (key: string, value: unknown) =>
+      scope === 'root' ? { [key]: value } : { work: { [key]: value } };
+    test(`${control} is boolean in the base and in profiles`, () => {
+      accepts(setting(control, false), 'explicit disable');
+      accepts({ profiles: { ci: setting(control, true) } }, 'explicit enable');
+      rejects(setting(control, provider), 'a control cannot name a provider');
+      rejects(
+        { profiles: { ci: setting(control, null) } },
+        'null is legacy only'
       );
     });
 
-    test(`${key} rejects what cannot name a skill`, () => {
-      rejects({ work: { [key]: '' } }, `${key}: empty skill name`);
-      rejects({ work: { [key]: true } }, `${key}: true names no skill`);
+    test(`${legacy} accepts the standard provider and legacy refusals`, () => {
+      for (const value of [provider, false, null]) {
+        accepts(setting(legacy, value), 'legacy base');
+        accepts({ profiles: { ci: setting(legacy, value) } }, 'legacy profile');
+      }
       rejects(
-        { work: { [key]: ['some-skill'] } },
-        `${key}: one skill, not a list`
+        setting(legacy, 'custom-provider'),
+        'requires an explicit migration'
       );
       rejects(
-        { work: { [key]: { skill: 'x' } } },
-        `${key}: a name, not an object`
+        { profiles: { ci: setting(legacy, 'custom-provider') } },
+        'inactive profiles must migrate too'
       );
     });
   }
 
-  test('neither key is a root key', () => {
-    rejects(
-      { resolveConflictsWith: 'some-skill' },
-      'root resolveConflictsWith'
-    );
-    rejects({ diagnoseWith: 'some-skill' }, 'root diagnoseWith');
+  test('diagnosis and conflict controls belong under work', () => {
+    rejects({ diagnosingBugs: true }, 'root diagnosis');
+    rejects({ resolveConflicts: false }, 'root conflict resolution');
+    rejects({ work: { grilling: false } }, 'grilling belongs at the root');
   });
 });
 
@@ -1196,13 +1130,17 @@ describe('the work loop’s conflict and diagnosis skills', () => {
 // to stay valid and has to mean the portable default, since that is what every config
 // written before the key existed means, and `null` has to be sayable so a profile can
 // switch the mode back off for its context.
+test('new config rejects the retired docs preset in the base and profiles', () => {
+  rejects({ docs: { preset: 'package' } }, 'retired base key');
+  rejects(
+    { profiles: { ci: { docs: { preset: 'cli' } } } },
+    'retired profile key'
+  );
+});
+
 describe('the docs render mode', () => {
   test('accepts the one target, at the root and in a profile', () => {
     accepts({ docs: { render: 'duxt' } }, 'the mode the key exists for');
-    accepts(
-      { docs: { preset: 'package', render: 'duxt' } },
-      'it sits beside preset, not instead of it'
-    );
     accepts(
       { profiles: { ci: { docs: { render: 'duxt' } } } },
       'a profile may switch the target for its context'
@@ -1210,7 +1148,7 @@ describe('the docs render mode', () => {
   });
 
   test('omitting it stays valid — absent is the portable default', () => {
-    accepts({ docs: { preset: 'package' } }, 'no render key');
+    accepts({ docs: { language: 'en' } }, 'no render key');
     accepts({ docs: { render: null } }, 'null — portable, said out loud');
     accepts(
       {
@@ -1295,7 +1233,7 @@ describe('docs.locales — the additional locale trees', () => {
       'a default locale plus two more'
     );
     accepts(
-      { docs: { preset: 'package', locales: ['de-DE'] } },
+      { docs: { render: 'duxt', locales: ['de-DE'] } },
       'alongside the other docs keys'
     );
   });
@@ -2110,9 +2048,9 @@ describe('launcher and agents name how workers start and what they run', () => {
       'update-deps escalates'
     );
     accepts({ agents: { 'merge-deps': { escalate } } }, 'merge-deps escalates');
-    accepts(
+    rejects(
       { agents: { 'write-docs': { escalate } } },
-      'another step may carry one; the pass reports it as having no effect'
+      'only dependency steps support escalation'
     );
     rejects(
       { agents: { 'update-deps': { escalate: ['claude:haiku@medium'] } } },
@@ -2151,6 +2089,35 @@ describe('launcher and agents name how workers start and what they run', () => {
       },
       'a profile overlays a step entry'
     );
+  });
+
+  test('worker roles have fixed modes and skill exceptions can opt out', () => {
+    const pair = ['claude:haiku', 'claude:opus@high'];
+    accepts(
+      {
+        agents: {
+          roles: {
+            routine: { run: pair[0] },
+            design: { consensus: pair, rounds: 3 },
+            refine: { consensus: pair, rounds: [3, 1] },
+            dependencies: { escalate: pair }
+          },
+          'write-docs': false
+        }
+      },
+      'operator-assigned roles and a skill opt-out'
+    );
+    for (const roles of [
+      { other: { run: pair[0] } },
+      { routine: { escalate: pair } },
+      { review: { run: pair[0], hard: pair[1] } },
+      { implement: { hard: pair[1] } },
+      { design: { consensus: pair, rounds: [3, 1] } },
+      { refine: { run: pair[0], rounds: [3, 1] } },
+      { dependencies: { run: pair[0], escalate: pair } },
+      { reasoning: false }
+    ])
+      rejects({ agents: { roles } }, JSON.stringify(roles));
   });
 
   test('refine-issue runs as one worker or as two that must agree', () => {

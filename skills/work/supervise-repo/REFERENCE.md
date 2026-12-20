@@ -4,25 +4,25 @@ Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 ## Config
 
-`superviseRepo` in the repo-root `.tituskirch-skills.json`, plus keys the called skills own and this one only reads. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
+Read [resolved config](#reading-the-config) for the supervisor and its queues.
 
-| Key                                       | Effect here                                                                                                                 |
-| :---------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
-| `superviseRepo`                           | `false` disables the skill for the repo; absent is not disabled                                                             |
-| `superviseRepo.review`                    | `false` → `review-issue-queue` is not run; default `true`                                                                   |
-| `superviseRepo.implement`                 | `false` → `implement-issue-queue` is not run; default `true`                                                                |
-| `superviseRepo.refine`                    | `false` → `refine-issue-queue` is not run; default `true`                                                                   |
-| `superviseRepo.maintain`                  | `false` → no upkeep; default `true`                                                                                         |
-| `superviseRepo.closeAccepted`             | `true`, **committed** → [accepted issues are closed](#closing-accepted-issues); default `false`                             |
-| `work`                                    | `false` → the three loops are off; the upkeep is not                                                                        |
-| `work.labels.awaitingApproval`            | default `ai: awaiting approval`; `false`, missing on the tracker, or unset on `local` → refinement is skipped with one line |
-| `maintainRepo.schedule`                   | unset, empty or `false` → upkeep is skipped with one line; so is `maintainRepo: false`                                      |
-| `work.branch`, `pr.base`                  | the upkeep commits are pushed only where `work.branch` is `branch:<pr.base>` ([the push](#pushing-the-upkeep-commits))      |
-| `work.lock.staleAfter`                    | how long a silent worker, and a lock nobody re-stamps, still count as live                                                  |
-| `work.loop.maxWait`                       | the longest single wait for a loop another session holds, in seconds; default 600                                           |
-| `work.tracker`, `work.linear.states.done` | how an issue is closed; the tracker falls back to `issue.tracker`                                                           |
-| `attended` (root)                         | `false` → the upkeep asks nothing and keeps `maintain-repo`'s unattended limits; otherwise it confirms as it always does    |
-| `language` (root)                         | the language of the report; a reply follows the conversation                                                                |
+| Key                                       | Effect here                                                        |
+| :---------------------------------------- | :----------------------------------------------------------------- |
+| `superviseRepo`                           | false disables supervision                                         |
+| `superviseRepo.review`                    | false skips review; default true                                   |
+| `superviseRepo.implement`                 | false skips implementation; default true                           |
+| `superviseRepo.refine`                    | false skips refinement; default true                               |
+| `superviseRepo.maintain`                  | false skips upkeep; default true                                   |
+| `superviseRepo.closeAccepted`             | committed true enables [closing](#closing-accepted-issues)         |
+| `work`                                    | false stops all loops and permits upkeep                           |
+| `work.labels.awaitingApproval`            | default ai: awaiting approval; missing or off skips refinement     |
+| `maintainRepo.schedule`                   | unset, empty or false skips upkeep, as does maintainRepo: false    |
+| `work.branch`, `pr.base`                  | upkeep pushes require branch:<pr.base>                             |
+| `work.lock.staleAfter`                    | heartbeat age limit                                                |
+| `work.loop.maxWait`                       | single wait limit in seconds; default 600                          |
+| `work.tracker`, `work.linear.states.done` | closing tracker and Linear done state; falls back to issue.tracker |
+| `attended` (root)                         | false applies unattended upkeep rules                              |
+| `language` (root)                         | report language; replies follow the conversation                   |
 
 <skills-config>
 
@@ -34,7 +34,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -63,7 +63,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 
@@ -87,6 +87,8 @@ One **round** runs the loops that take part, in the order review, implement, ref
 | `backpressure`                           | Its input comes from the counterpart — implement for review, review for implement. This run drives that loop → no wait, the next round runs it. Another session holds it → [wait](#a-loop-another-session-holds). Neither → nothing here feeds it: quiet. |
 | `quiescent`                              | Quiet.                                                                                                                                                                                                                                                    |
 | nothing, a preview or a refusal to start | The loop does not take part any more; the report carries its reason.                                                                                                                                                                                      |
+
+`exhausted` ends the affected loop. Shared exhaustion ends all loops. Preserve the task ID and summarize cumulative use and eligible work left.
 
 **Another round needs a reason and progress.** Follow the table or run again when an issue moved into another loop's input. Progress means an issue changed state this round or first reached a worker of that loop in this run. **End the loops after a round without progress.**
 
@@ -196,7 +198,7 @@ echo "pushed $head"
 
 Off by default. After the loops settle, consider this run's confirmed acceptances.
 
-**1. Read the approval from the fetched tip of `pr.base` on the verified origin.** Set `$governing` to that commit. The profile, tracker, host, base and Linear destination must match the effective config, which can withdraw approval.
+**1. Read approval** at the fetched `pr.base` tip (`$governing`). On a native tracker retain `destination` from `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}` and keep the operator’s selection for both rechecks. Compare the committed tracker, base and profile before using that approval.
 
 ```sh
 # close-approval:begin
@@ -207,11 +209,20 @@ close_approval() {
     [ -n "$committed" ] && ours=$(sh "$resolver" --explain 2>/dev/null) &&
     printf '%s\n%s\n%s\n' "$committed" "$ours" "$resolved" | jq -es '
       def closes: .superviseRepo | type == "object" and .closeAccepted == true;
-      def target: (.work.tracker? // .issue.tracker?) as $on | [$on, .forgeHost?, .pr.base?,
+      def target: (.work.tracker? // .issue.tracker?) as $on | [$on, .pr.base?,
         (select($on == "linear") | .work.linear.workspace? // .issue.linear.workspace?),
         .work.linear.team? // .issue.linear.team?, .work.labels.repo?, .work.linear.states.done?];
       .[0] as $at | .[1] as $now | .[2] as $run
-      | $at.config | $at.profile == $now.profile and closes and ($run | closes) and target == ($run | target)' >/dev/null 2>&1
+      | $at.config | $at.profile == $now.profile and closes and ($run | closes) and target == ($run | target)' >/dev/null 2>&1 || return 1
+  on=$(printf '%s\n' "$resolved" | jq -r '.work.tracker? // .issue.tracker? // empty')
+  case $on in github|gitlab)
+    implicit=--implicit-write
+    [ -z "${forge_target-}" ] || implicit=
+    [ -n "${destination-}" ] &&
+      sh "$resolver" --forge --remote origin --provider "$on" ${forge_target:+--target "$forge_target"} --expect "$destination" $implicit >/dev/null &&
+      sh "$resolver" --forge --remote origin --provider "$on" ${forge_target:+--target "$forge_target"} --expect "$destination" $implicit \
+        --revision "$governing" --committed-only >/dev/null ;;
+  esac
 }
 if close_approval; then echo true; else echo false; fi
 # close-approval:end
@@ -255,7 +266,7 @@ printf '%s' "$body" | jq -Rsr --arg head "$head" '
 
 An authorized merge reconciled as accepted supplies ordinary acceptance evidence. For native layers, run `stack-check landing` with the verdict's binding via the checked **Optional** `implement-issue` provider's work-loop script. Recheck in step 4. Keep issues open and report unavailable providers or failed proofs.
 
-**4. Re-read, then close.** Require open, `accepted`, matching artifact and authorized landing. Run `gh issue close` or `glab issue close` on the resolved host, or Linear's `save_issue` with the mapped done state. Report a missing mapping. Local acceptance is terminal. Preserve labels and comments. Confirm closure, report failures and stop on tracker outage.
+**4. Re-read, then close.** Require open, `accepted`, matching artifact and authorized landing. Run `gh issue close --repo "$qualified" "$n"` or `glab issue close --repo "$webUrl" "$iid"` on the resolved host, or Linear's `save_issue` with the mapped done state. Report a missing mapping. Local acceptance is terminal. Preserve labels and comments. Read closure back with `gh issue view --repo "$qualified" "$n" --json state` or `glab issue view --repo "$webUrl" "$iid" --output json`. Report failures and stop on tracker outage.
 
 ## Progress updates
 

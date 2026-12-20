@@ -24,7 +24,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -53,7 +53,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 
@@ -226,7 +226,7 @@ Lockfile-driven, with `packageManager` as the override — except for the ecosys
 - **`go.mod` is both manifest and lockfile** — it records an exact version per module, so there is no separate lock to consult and `go.sum` holds checksums rather than a resolution. The signal is the **module file**; `go.sum` merely accompanies it.
 - **The container signals are manifests, and there are usually several.** A repo commonly carries a `Dockerfile` plus a `compose.yaml` plus a `compose.override.yml`, and a monorepo carries one Dockerfile per app. Every one of them is read, and **all of them together are one ecosystem** — one run, one plan and report section.
 - **The Actions signals are manifests too, and every `uses:` in them is a dependency.** GitHub reads workflows only from `.github/workflows/` at the repo root, so there is no tree to walk for those; an `action.yml`/`action.yaml` for a **composite action the repo defines itself** sits wherever the repo put it, and its `uses:` steps are dependencies exactly as a workflow's are. A **reusable workflow** called as `uses: owner/repo/.github/workflows/x.yml@ref` is the same reference shape as an action and is read the same way — the path is identity, the `@ref` is the version. All of these files together are **one ecosystem** too.
-- **The GitLab CI signal is one file plus whatever it includes, and the `forge` key does not gate it.** `.gitlab-ci.yml` at the repo root is the signal; every file it pulls in with `include: local:` is part of the same pipeline definition and is read with it, transitively, wherever the repo keeps them (`.gitlab/ci/` is the common home). **A repo with no `.gitlab-ci.yml` has no GitLab CI ecosystem whatever `forge` says, and a GitHub-hosted repo that carries one does have it** — mirrored pipelines are ordinary, and the reference decides the resolver, not the repo's forge. What detection **cannot** see is a project configured server-side to run a CI file under another name or in another project: where the root file is absent but the repo carries a `.gitlab/` tree, report that as possible-and-unread rather than as no ecosystem.
+- **The GitLab CI signal is one file plus whatever it includes.** `.gitlab-ci.yml` at the repo root is the signal; every file it pulls in with `include: local:` is part of the same pipeline definition and is read with it, transitively, wherever the repo keeps them (`.gitlab/ci/` is the common home). **A repo with no `.gitlab-ci.yml` has no GitLab CI ecosystem, and a GitHub-hosted repo that carries one does have it** — mirrored pipelines are ordinary, and the dependency reference determines the resolver. What detection **cannot** see is a project configured server-side to run a CI file under another name or in another project: where the root file is absent but the repo carries a `.gitlab/` tree, report that as possible-and-unread rather than as no ecosystem.
 - **Several ecosystems at once** → each is its own run, plan and report section. Never let one ecosystem's range leak into another's.
 
 ## Runtime and CLI toolchains

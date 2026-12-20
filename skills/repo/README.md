@@ -17,7 +17,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 - **[prevent-regressions](./prevent-regressions/SKILL.md)** — Traces recurring failures to a shared cause and proves the smallest safeguard that prevents them.
 - **[prune-branches](./prune-branches/SKILL.md)** — Reports stale branches and worktrees with merge evidence, then cleans up confirmed entries.
 - **[prune-comments](./prune-comments/SKILL.md)** — Reports comments that only restate the code, and removes them after confirmation.
-- **[pull-request](./pull-request/SKILL.md)** — Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.
+- **[pull-request](./pull-request/SKILL.md)** — Opens a pull request (GitLab, a merge request) from the current branch; with a verified repository destination.
 - **[release](./release/SKILL.md)** — Ships managed GitHub releases with release-please, release-me or bumpthis.
 - **[review-external-pr](./review-external-pr/SKILL.md)** — Reviews a contributor's pull request read-only first, and runs its checks only on a head that passed and was cleared for testing.
 - **[sync-manifest-links](./sync-manifest-links/SKILL.md)** — Keeps package manifest links current across workspaces.
