@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  closeSync,
+  constants,
   cpSync,
-  lstatSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
   readlinkSync,
@@ -38,24 +41,27 @@ const env = {
 };
 
 function entries(root: string): string[][] {
-  return readdirSync(root)
-    .sort()
-    .flatMap((name) => {
+  return readdirSync(root, { withFileTypes: true })
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .flatMap((entry) => {
+      const { name } = entry;
       const path = join(root, name);
-      const stat = lstatSync(path);
-      if (stat.isDirectory())
+      if (entry.isDirectory())
         return [
           [name + '/', ''],
           ...entries(path).map(([file, value]) => [name + '/' + file!, value!])
         ];
-      return [
-        [
-          name,
-          stat.isSymbolicLink()
-            ? readlinkSync(path)
-            : sha256(readFileSync(path))
-        ]
-      ];
+      if (entry.isSymbolicLink()) return [[name, readlinkSync(path)]];
+      const fd = openSync(
+        path,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+      );
+      try {
+        assert.ok(fstatSync(fd).isFile(), 'Snapshot requires a regular file');
+        return [[name, sha256(readFileSync(fd))]];
+      } finally {
+        closeSync(fd);
+      }
     });
 }
 

@@ -3567,6 +3567,23 @@ function readTaskTrace(file: string) {
   return { lookups: null, dependencyChecks: null };
 }
 
+function readInstalledSkill(file: string): string | undefined {
+  try {
+    // Linked distributions stage SKILL.md as a symlink.
+    const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      if (!fstatSync(fd).isFile())
+        throw new Error('Expected the installed SKILL.md to be a regular file');
+      return readFileSync(fd, 'utf8');
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
+  }
+}
+
 async function run(
   client: Client,
   skill: string,
@@ -3606,12 +3623,13 @@ async function run(
     ? distributionSkill(work, skill)
     : client.skill(work, skill);
   const skillFile = join(own, 'SKILL.md');
+  const skillText = arm === 'with' ? readInstalledSkill(skillFile) : undefined;
   const target =
-    arm === 'with' && existsSync(skillFile)
+    skillText !== undefined
       ? {
           name,
           path: skillFile,
-          text: readFileSync(skillFile, 'utf8'),
+          text: skillText,
           variant: !!comparison
         }
       : undefined;
