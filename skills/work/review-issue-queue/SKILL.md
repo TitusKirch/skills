@@ -33,7 +33,7 @@ Drain the repo's queue of issues **awaiting review** — every issue in `awaitin
 - Once per drain, report each applicable unset opt-in (`work.parallel`, `verifyCi`) on its own line naming `tituskirch-skills-setup`. See **CI opt-in notice** in implement's REFERENCE. Include notices in unattended reports. Proceed on defaults without questions or config writes. Tell workers to stay quiet.
 - **A drain needs a request that names this loop.** "review the queue", "review what was pushed" is one. "Start the driver", "run the loop" or "work the queue" names no loop, and a remark about the queue's state — "three issues are waiting" — asks for nothing. Neither starts a drain: the run is a **preview** as below, and its report says which loop it would have been, what a drain would do, and how to ask for it.
 - Plan-only requests preview the queue and planned reconcile without locks or writes. A live run re-reads state before acting.
-- Preflight `launcher` and `agents.review-issue` by **Launching a worker** in implement's REFERENCE. Missing capability stops before any claim, lock or reconcile, without substitution.
+- **Preflight before locking.** Use **Launching a worker** in implement's REFERENCE for `launcher` and the effective `agents.review-issue`. Report its source and any failure before claiming, locking or reconciling. Use no substitute.
 - Take a drain id once with `sh "$skill/templates/worklock.sh" id`, then `acquire review <run>`. Held (10) or orphaned (11) stops this drain and reports its owner. The review drain lock leaves implementation drains and direct reviews independent. See **The single-flight lock** in review's REFERENCE.
 
 ### 2. Reconcile — close out out-of-band actions, reclaim stale review leases

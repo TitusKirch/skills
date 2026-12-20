@@ -6,7 +6,7 @@ def valid($s; $root):
       ($s | del(."$ref", ."$schema", ."$defs", ."$id", ."$comment", .title,
         .description, .default, .examples, .deprecated, .type, .const, .enum,
         .allOf, .anyOf, .oneOf, .not, .if, .then, .properties, .additionalProperties,
-        .required, .minProperties, .propertyNames, .items, .uniqueItems, .minItems,
+        .required, .dependentRequired, .minProperties, .propertyNames, .items, .prefixItems, .uniqueItems, .minItems,
         .maxItems, .minLength, .pattern, .minimum)
         | all(keys[]; startswith("x-")))
       and (if $s | has("$ref") then
@@ -27,6 +27,8 @@ def valid($s; $root):
       and (if type == "object" then
         length >= ($s.minProperties // 0)
         and all($s.required[]?; . as $key | $v | has($key))
+        and all($s.dependentRequired | objects | to_entries[]; . as $dep
+          | ($v | has($dep.key) | not) or all($dep.value[]; . as $key | $v | has($key)))
         and all(to_entries[]; . as $entry
           | ($entry.key | valid($s.propertyNames // true; $root))
           and ($entry.value | valid(
@@ -36,7 +38,9 @@ def valid($s; $root):
       elif type == "array" then
         length >= ($s.minItems // 0) and length <= ($s.maxItems // length)
         and (if $s.uniqueItems then length == (unique | length) else true end)
-        and all(.[]; valid(if $s | has("items") then $s.items else true end; $root))
+        and all(to_entries[]; . as $entry | .value | valid(
+          if $entry.key < ($s.prefixItems | length) then $s.prefixItems[$entry.key]
+          elif $s | has("items") then $s.items else true end; $root))
       elif type == "string" then
         length >= ($s.minLength // 0)
         and (if $s | has("pattern") then test($s.pattern | sub("\\$$"; "\\z")) else true end)

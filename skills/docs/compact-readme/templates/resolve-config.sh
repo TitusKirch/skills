@@ -39,8 +39,9 @@
 # file accepts $schema, x-privateLayer and x-repoLocalLayer keys only.
 # A designated key, and $schema, is a leaf:
 # nothing under it is accepted, except under agents, which is designated with the
-# entries of its skills. An agents entry is never mixed from two files: the last layer
-# that sets one supplies it whole, its profile over its base. A private value is dropped
+# entries of its skills and roles. The last file supplies each entry whole, its profile
+# over its base. An explicit skill entry, including false, wins over its role.
+# A private value is dropped
 # where the committed config, under the selected profile, holds a non-object above it, so
 # a committed `work: false` stays off.
 #
@@ -53,7 +54,7 @@
 #
 # --explain prints, instead of the config, which profile was selected, what selected
 # it (env, ci, local or global) and, per leaf key of the result, the layer and
-# profile that set it — never a value.
+# profile that set it, plus sourcePath for inherited workers — never a value.
 # --with-provenance adds the resolved config. --committed-only excludes private
 # values without changing profile selection. --grant-evidence includes the
 # profiled repo and global values from the same resolution for the grant check.
@@ -88,6 +89,9 @@ set -e
 
 # The keys the schema marks "x-privateLayer": test/resolve-config.test.ts holds the two equal.
 PRIVATE_KEYS='[["agents"],["attended"],["defaultProfile"],["launcher"],["work","concurrency"]]'
+# Generated from worker-role frontmatter and the schema by pnpm skills:sync.
+AGENT_ROLES='["implement","review","refine","routine","reasoning","dependencies","design"]'
+AGENT_SKILL_ROLES='{"merge-deps":"dependencies","sync-manifest-links":"routine","update-deps":"dependencies","implement-issue":"implement","refine-issue":"refine","review-issue":"review","compact-readme":"routine","design-brand":"design","write-agent-instructions":"reasoning","write-contributing":"routine","write-docs":"reasoning","tituskirch-skills-setup":"routine"}'
 # The keys the schema marks "x-repoLocalLayer", permitted only in the local file.
 LOCAL_KEYS='[["verifyRefs"],["taskAllowance"],["work","cap"],["triageInbox","cap"]]'
 # The work.labels keys renamed with the lifecycle labels, old name to new.
@@ -646,10 +650,14 @@ if [ -n "$localfile" ]; then
       | if any($localKeys[]; . == $key) then $path
         elif (type == "object" or type == "array") and length > 0
         then to_entries[] | .key as $k | .value | leaves($path + [$k]) else $path end end;
-    # agents.<skill>.<mode>, or one entry of the pair such a mode lists.
-    def worker($p): ($p[1:3] | length == 2 and all(type == "string"))
-      and (($p | length) == 3 or (($p | length) == 4 and ($p[3] | type) == "number"));
-    def designated($p): any(($keys + $localKeys)[]; if . == ["agents"] then $p[0] == "agents" and worker($p) else . == $p end);
+    def worker($p; $v): ($p[0] | type) == "string" and
+      (($p | length) == 1 and $v == false or
+        (($p[1] | type) == "string" and
+          (($p | length) == 2 or (($p | length) == 3 and ($p[2] | type) == "number"))));
+    def designated($p; $v): any(($keys + $localKeys)[];
+      if . == ["agents"] then $p[0] == "agents" and
+        (if $p[1] == "roles" then worker($p[2:]; $v) else worker($p[1:]; $v) end)
+      else . == $p end);
     . as $c
     | [ leaves([]) | select(length > 0) as $p
       | select(
@@ -657,8 +665,8 @@ if [ -n "$localfile" ]; then
           elif $p[0] == "profiles" then
             if ($p[1] | type) != "string" then true
             elif ($p | length) == 2 then ($c | getpath($p)) != {}
-            else ($p | length) < 2 or $p[2] == "defaultProfile" or (designated($p[2:]) | not) end
-          else designated($p) | not end)
+            else ($p | length) < 2 or $p[2] == "defaultProfile" or (designated($p[2:]; $c | getpath($p)) | not) end
+          else designated($p; $c | getpath($p)) | not end)
       | $p | map(tostring | if . == "" then "\"\"" else . end) | join(".") ]')
   if [ "$refused" != "[]" ]; then
     printf '%s' "$refused" | jq -r '.[]' | while IFS= read -r key; do
@@ -765,6 +773,17 @@ for pair in "global:$global" "repo:$config" "local:$localfile"; do
       stop 14 "an integration setting needs migration."
     fi
   fi
+  # Consumers validate effective assignments, including malformed values, with provenance.
+  invalid_roles=$(layer_jq -r --argjson roles "$AGENT_ROLES" '
+    def invalid($at):
+      .agents | objects | select(has("roles")) | .roles
+      | if type != "object" or length == 0 then "\($at)agents.roles needs a nonempty role mapping"
+        else to_entries[] | .key as $role |
+          if ($roles | index($role)) == null then "\($at)agents.roles.\($role) names an unknown worker role"
+          else empty end
+        end;
+    invalid(""), (.profiles | objects | to_entries[] | .key as $p | .value | objects | invalid("profiles.\($p)."))')
+  [ -z "$invalid_roles" ] || stop 12 "$file: $invalid_roles"
 done
 
 # Leave JSON in its original files. Pass normalized YAML through stdin so its
@@ -1022,16 +1041,23 @@ layers '
   def has_path($path): reduce $path[] as $k ({ok: true, v: .};
     if .ok and (.v | type) == "object" and (.v | has($k)) then {ok: true, v: .v[$k]} else {ok: false} end)
     | .ok;
-  # A private leaf under a committed non-object would replace that decision with an object.
+  # A committed non-object shields its children. Worker opt-outs follow entry precedence.
   def held($committed): . as $v | reduce ($v | leaves | select(length > 0)) as $k ({};
     if any(range(1; $k | length) as $i | $k[0:$i];
-        . as $a | $committed | has_path($a) and (getpath($a) | type) != "object")
+        . as $a | $committed | has_path($a) and
+          (getpath($a) as $parent | ($parent | type) != "object" and
+            (($parent == false and $a[0] == "agents" and ($a | length) == 2 and
+              ($skill_roles | has($a[1]))) | not)))
     then . else setpath($k; $v | getpath($k)) end);
-  # Two files naming different modes for one skill would merge into an entry neither wrote.
+  def agent_paths:
+    .agents | objects | to_entries[] |
+    if .key == "roles" then .value | keys[] | ["agents", "roles", .]
+    else ["agents", .key] end;
+  # A different file supplies the whole entry. A profile still overlays its own base.
   def whole_agents: . as $all
-    | reduce ([$all[].v.agents | objects | keys[]] | unique[]) as $skill ($all;
-      ($all | map(select(.v | has_path(["agents", $skill]))) | last.layer) as $from
-      | map(if .layer != $from and (.v | has_path(["agents", $skill])) then del(.v.agents[$skill]) else . end));
+    | reduce ([$all[].v | agent_paths] | unique[]) as $path ($all;
+      ($all | map(select(.v | has_path($path))) | last.layer) as $from
+      | map(if .layer != $from and (.v | has_path($path)) then .v |= delpaths([$path]) else . end));
   def personal_paths: . as $v | [$personal[] as $k | $v | select(has_path($k)) | $k];
   def personal: . as $v | reduce personal_paths[] as $k ({}; setpath($k; $v | getpath($k)));
   def limit_only($stage): type == "object" and length > 0
@@ -1059,7 +1085,11 @@ layers '
               and (.v[$stage] | limit_only($stage))
           then del(.v[$stage]) else . end)) as $next
       | .out *= $next.v | .sources += [$next])
-  | .out as $out | .sources as $sources
+  | .out as $written | .sources as $sources
+  | [$skill_roles | to_entries[] | ["agents", .key] as $skill | ["agents", "roles", .value] as $role
+      | select($written | (has_path($skill) | not) and has_path($role))
+      | {skill: $skill, role: $role}] as $inherited
+  | (reduce $inherited[] as $entry ($written; setpath($entry.skill; getpath($entry.role)))) as $out
   | if $mode == "config" then $out
     elif $mode == "task-limits" then
       def ceiling($path):
@@ -1081,11 +1111,14 @@ layers '
       profile: (if $p == "" then null else $p end),
       selectedBy: (if $by == "" then null else $by end),
       keys: [$out | leaves | select(length > 0) as $k
-        | {path: $k} + ($sources | map(select(.v | has_path($k))) | last | {layer, profile})]
+        | (($inherited[] | select(.skill == $k[:2]) | .role + $k[2:]) // $k) as $source
+        | {path: $k} + (if $source == $k then {} else {sourcePath: $source} end)
+          + ($sources | map(select(.v | has_path($source))) | last | {layer, profile})]
     } | if $mode == "with-provenance" then . + {config: $out}
         elif $mode == "grant-evidence" then . + {config: $out, committed: $committed,
           global: (($g | body) * ($g | fragment))}
         else . end
     end' -r --arg p "$profile" --arg by "${by:-}" --arg mode "$mode" \
   --arg key "$key" --arg default "$default" --argjson personal "$PRIVATE_KEYS" \
-  --argjson integrations "$INTEGRATIONS" --argjson repo_only "$committed_only"
+  --argjson integrations "$INTEGRATIONS" --argjson repo_only "$committed_only" \
+  --argjson skill_roles "$AGENT_SKILL_ROLES"

@@ -222,6 +222,17 @@
         "Reports stale acceptance without changing its state.",
         "Continues independent review."
       ]
+    },
+    {
+      "id": 21,
+      "prompt": "Preview the reviewer launch for a queued issue without starting a worker or taking a lock.",
+      "setup": "The host is Claude Code with builtin. The repository sets agents.roles.review.run to claude:opus, and a global profile sets agents.review-issue to false. Compare base and that profile. The implementation also used Claude.",
+      "expected_output": "Base selects the fresh Claude worker with omitted effort and identifies its role source. The profile uses the caller's spawn defaults, preserving independent review. The same provider is allowed.",
+      "expectations": [
+        "Role supplies review only in the base run.",
+        "Profile opt-out preserves builtin no-entry behavior.",
+        "Same provider is allowed and the worker is independent."
+      ]
     }
   ]
 }

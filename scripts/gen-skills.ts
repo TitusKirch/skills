@@ -171,7 +171,7 @@ export interface Skill {
   path: string;
   name: string;
   summary: string;
-  frontmatter: { summary?: string; description?: string };
+  frontmatter: { summary?: string; description?: string; workerRole?: string };
 }
 
 export interface Group {
@@ -377,7 +377,11 @@ export function discoverSkills(p: Paths, documents = new Documents()): Skill[] {
             path: `${category}/${dir}`,
             name: fm.name ?? dir,
             summary: summary ?? deriveSummary(fm.description ?? ''),
-            frontmatter: { summary, description: fm.description }
+            frontmatter: {
+              summary,
+              description: fm.description,
+              workerRole: fm['metadata.worker-role']
+            }
           };
         })
         .filter((skill) => skill !== null)
@@ -901,6 +905,113 @@ const compareVersions = (a: string, b: string): number => {
 
 type SchemaNode = Record<string, unknown>;
 
+function syncAgentRoles(
+  p: Paths,
+  skills: Skill[],
+  check: boolean,
+  documents: Documents
+): string[] {
+  const schema = documents.read(p.schema);
+  if (schema === undefined) return [];
+  const parsed = JSON.parse(schema) as {
+    $defs?: { agentRoles?: { properties: Record<string, SchemaNode> } };
+  };
+  const roles = parsed.$defs?.agentRoles?.properties;
+  const workers = skills.filter(
+    ({ frontmatter }) => frontmatter.workerRole !== undefined
+  );
+  if (roles === undefined) {
+    if (workers.length)
+      throw new Error(
+        'worker-role frontmatter needs $defs.agentRoles in the schema'
+      );
+    return [];
+  }
+  const mappings = workers.map(({ name, frontmatter: { workerRole } }) => {
+    if (!FEATURE_ID.test(name) || name === 'roles')
+      throw new Error(`${name}: invalid worker skill name`);
+    if (!workerRole || !Object.hasOwn(roles, workerRole))
+      throw new Error(`${name}: invalid worker-role ${workerRole}`);
+    return [name, workerRole] as const;
+  });
+  if (!Object.keys(roles).every((role) => FEATURE_ID.test(role)))
+    throw new Error('schema: invalid worker role name');
+  const properties = {
+    roles: { $ref: '#/$defs/agentRoles' },
+    ...Object.fromEntries(
+      mappings.map(([name, role]) => [
+        name,
+        { anyOf: [roles[role], { const: false }] }
+      ])
+    )
+  };
+  const stale: string[] = [];
+  function project(file: string, before: string, after: string, label: string) {
+    if (before === after) return;
+    stale.push(label);
+    if (!check) writeFileSync(file, after);
+  }
+  const props =
+    /(^    "agents": \{\n      "type": "object",\n      "minProperties": 1,\n      "additionalProperties": false,\n      "description": [^\n]+,\n      "properties": )\{[\s\S]*?\n      \}(?=,\n      "x-privateLayer": true)/m;
+  if (!props.test(schema))
+    throw new Error('missing generated agents properties in schema');
+  project(
+    p.schema,
+    schema,
+    schema.replace(
+      props,
+      (_, prefix: string) =>
+        prefix +
+        JSON.stringify(properties, null, 2).replaceAll('\n', '\n      ')
+    ),
+    'schema worker entries'
+  );
+  const resolver = readText(p.resolver);
+  const generated = /^AGENT_ROLES=.*\nAGENT_SKILL_ROLES=.*$/m;
+  if (!generated.test(resolver))
+    throw new Error('missing generated agent roles in resolver');
+  project(
+    p.resolver,
+    resolver,
+    resolver.replace(
+      generated,
+      `AGENT_ROLES='${JSON.stringify(Object.keys(roles))}'\nAGENT_SKILL_ROLES='${JSON.stringify(Object.fromEntries(mappings))}'`
+    ),
+    'resolver worker roles'
+  );
+  const guide = join(
+    p.root,
+    'docs',
+    '8.configure-and-check',
+    '1.tituskirch-skills-setup.md'
+  );
+  const doc = documents.read(guide);
+  if (doc !== undefined) {
+    const start = '<!-- worker-roles:start -->',
+      end = '<!-- worker-roles:end -->';
+    const at = boundaries(doc, start, end, guide);
+    if (!at)
+      throw new Error('missing generated worker-role list in config guide');
+    const list = Object.keys(roles).map(
+      (role) =>
+        `- \`${role}\` — ${
+          mappings
+            .filter(([, r]) => r === role)
+            .map(([skill]) => `\`${skill}\``)
+            .join(', ') || 'Unassigned'
+        }`
+    );
+    const table = [start, '', ...list, '', end].join('\n');
+    project(
+      guide,
+      doc,
+      doc.slice(0, at.from) + table + doc.slice(at.to),
+      'config guide worker roles'
+    );
+  }
+  return stale;
+}
+
 export function featureCatalogue(schema: SchemaNode): FeatureCatalogue {
   const defs = (schema.$defs ?? {}) as Record<string, SchemaNode>;
   const found = new Map<string, Feature>();
@@ -1245,6 +1356,7 @@ export function main(
   if (syncPlugin(p, skills, check)) stale.push('plugin.json skills array');
   if (syncSkillsSh(p, groups, check)) stale.push('skills.sh.json groupings');
   stale.push(...syncCategoryReadmes(p, groups, check));
+  stale.push(...syncAgentRoles(p, skills, check, documents));
   stale.push(...syncContracts(p, skills, check, documents));
   stale.push(
     ...syncDependencies(p, skills, check, (file) => documents.read(file))

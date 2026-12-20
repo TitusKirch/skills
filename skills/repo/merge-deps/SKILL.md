@@ -1,6 +1,7 @@
 ---
 name: merge-deps
 metadata:
+  worker-role: dependencies
   summary: Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.
 description: Triages and merges a repo's open dependency-bot requests — Dependabot on GitHub, the configured Renovate identity on GitLab — selected strictly by author, each verified on its own head before merging; merging is opt-in per repo and a major bump always waits for a human. To update dependencies yourself, use update-deps; to ship a release, use release. Invoke manually only — never fires proactively and never opens a request. Use when the user asks to triage, review or merge Dependabot or Renovate requests or dependency bumps, or says things like "merge the dependabot PRs", "Dependabot PRs mergen".
 allowed-tools:
@@ -12,7 +13,7 @@ allowed-tools:
 
 # merge-deps
 
-Work the **dependency-bot queue** — read the bot's open requests and the repo's security advisories, establish which updates are actually safe, and merge the ones the repo has opted into. **Manual invocation only**: nothing here fires on its own; merging is opt-in, and a **major bump always waits for a human**. The verified destination selects the driver: **GitHub** through `gh`, where the queue is Dependabot's, and **GitLab** through `glab`, where it is [the one account the config names](REFERENCE.md#the-queues-author).
+Work the **dependency-bot queue** — read the bot's open requests and the repo's security advisories, establish which updates are actually safe, and merge the ones the repo has opted into. **Manual invocation only.** Merging is opt-in. A **major bump waits for a human**. The verified destination selects the driver: **GitHub** through `gh`, where the queue is Dependabot's, and **GitLab** through `glab`, where it is [the one account the config names](REFERENCE.md#the-queues-author).
 
 **Opted out?** If the repo config sets `mergeDeps` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user the merge-deps skill is turned off in `.tituskirch-skills.json`. An _absent_ `mergeDeps` block is **not** disabled; it means [report-only](REFERENCE.md#merge-modes). Check `.mergeDeps == false` on the resolved config before any action.
 

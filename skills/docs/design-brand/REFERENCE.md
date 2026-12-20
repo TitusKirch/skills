@@ -2,21 +2,22 @@
 
 ## Config
 
-Resolve from the consuming repo root. Use the root `launcher` (default `builtin`), `attended`, and the dedicated `agents.design-brand` entry. For example:
+Resolve `launcher`, `attended` and effective `agents.design-brand` with `--with-provenance`.
 
 ```json
 {
   "launcher": "hc",
   "agents": {
-    "design-brand": {
-      "consensus": ["claude:opus@high", "codex:gpt-6.3-astra@high"],
-      "rounds": 2
+    "roles": {
+      "design": {
+        "consensus": ["claude:opus@high", "codex:gpt-6.3-astra@high"]
+      }
     }
   }
 }
 ```
 
-Before launch require exactly two supported `client:model@effort` worker strings (effort optional) and, if set, a positive integer `rounds` (default 2). Report any missing or invalid field and affected worker. Use only this pair.
+Before launch require an object with just `consensus` (two supported `client:model@effort` workers) and optional positive integer `rounds` (default 2). Absence or own `false` leaves the pair missing. Report missing or invalid settings with their source.
 
 <skills-config>
 

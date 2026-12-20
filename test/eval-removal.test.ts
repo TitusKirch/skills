@@ -275,9 +275,9 @@ docs/prune-adrs/REFERENCE.md
   the transition \`write-adr\` defines ([status transitions](https://github.com/TitusKirch/skills/blob/main/skills/docs/write-adr/REFERENCE.md#status-transitions)). : link : adr : Status transitions
   **A foreign record is rarely all : before : adr : What the body may hold
 meta/tituskirch-skills-setup/REFERENCE.md
-  for new config. See **Round limits** : before : review : Round limits | Where hints go
+  from new config offers. See **Round limits** : before : review : Round limits | Where hints go
 repo/maintain-repo/REFERENCE.md
-  \`client:model@effort\` workers using **Launching a worker** : before : implement : Launching a worker
+  both escalation slots, using **Launching a worker** : before : implement : Launching a worker
 repo/release/REFERENCE.md
   reads them (**Reading the blocking verdicts** : pronoun : review : Reading the blocking verdicts
   (**The board has a second writer**, : before : implement : The board has a second writer
@@ -287,7 +287,7 @@ work/implement-issue-queue/SKILL.md
   — **The forge and its host** : anaphora : implement : The forge and its host
   written (**Which tree is the tracker** : before : implement-local : Which tree is the tracker
   naming \`tituskirch-skills-setup\`. See **CI opt-in notice** : before-short : implement : CI opt-in notice
-  including \`hard\`, by **Launching a worker** : before : implement : Launching a worker
+  Preflight before locking.** Use **Launching a worker** : before : implement : Launching a worker
   See **The single-flight lock** in implement's REFERENCE for heartbeats : before : implement : The single-flight lock
   implement worktrees by **Cleaning up worktrees** : before : implement : Cleaning up worktrees
   Follow **Reconcile** in \`implement-issue\`'s REFERENCE for : before : implement : Reconcile
@@ -300,7 +300,7 @@ work/implement-issue-queue/SKILL.md
   Follow **Progress updates** in \`implement-issue\`'s REFERENCE : before : implement : Progress updates
   - **parallel** — follow **Rolling admission** : before : implement : Rolling admission
   worktrees and apply **Cleaning up worktrees** : anaphora : implement : Cleaning up worktrees
-  with a reason and no write. See **Which worker an issue gets** : before : implement : Which worker an issue gets
+  without a write. See **Which worker an issue gets** : before : implement : Which worker an issue gets
   defaults. Apply **Task effort**, : before : implement : Task effort | Launching a worker | Worker usage records
   use \`worker-result\` (**Launching a worker** : before : implement : Launching a worker
   waits. See **The shared-branch gate lock** : before-short : implement : The shared-branch gate lock
@@ -327,8 +327,8 @@ work/issue/trackers/local.md
 work/refine-issue-queue/SKILL.md
   one: \`TITUSKIRCH_SKILLS_PROFILE=unattended\`) — **Attended or not** : before : refine : Attended or not
   (the \`work.*\` section, its REFERENCE's **Config**, : pronoun : refine : Config | Reading the config
-  worker, checked against **Launching a worker** : implied-before : implement : Launching a worker
-  the same launcher (**Under the queue** : before : refine : Under the queue
+  for entry shape and **Launching a worker** : implied-before : implement : Launching a worker
+  apply **Consensus mode** in : before : refine : Consensus mode
   tree lock. See **The single-flight lock** : before : refine : The single-flight lock
   worker runs **A stale \`refining\` claim** : before : refine : A stale \`refining\` claim
   candidate query of **Finding the candidates** : before : refine : Finding the candidates
@@ -358,7 +358,7 @@ work/review-issue-queue/SKILL.md
   documented one: \`TITUSKIRCH_SKILLS_PROFILE=unattended\`): **Attended or not** : before : review : Attended or not
   with this skill's [\`templates/resolve-config.sh\`](templates/resolve-config.sh). Follow **Config**, : before : review : Config | Round limits | The forge and its host
   naming \`tituskirch-skills-setup\`. See **CI opt-in notice** : before-short : implement : CI opt-in notice
-  Preflight \`launcher\` and \`agents.review-issue\` by **Launching a worker** : before : implement : Launching a worker
+  Preflight before locking.** Use **Launching a worker** : before : implement : Launching a worker
   See **The single-flight lock** in review's REFERENCE. : before : review : The single-flight lock
   review worktrees by **Cleaning up worktrees** : before : implement : Cleaning up worktrees
   Each tracker sweep respects **The hold** : before : implement : The hold
