@@ -5620,17 +5620,30 @@ for (const [what, args, path] of [
   });
 
 describe('the two round limits', () => {
-  const limits = (review?: unknown) =>
-    workLoop(review === undefined ? undefined : { work: { review } }, [
-      'limits'
-    ]);
+  const limits = (review?: unknown, profile?: unknown) =>
+    workLoop(
+      review === undefined
+        ? undefined
+        : {
+            work: { review },
+            ...(profile
+              ? {
+                  profiles: { ci: { work: { review: profile } } }
+                }
+              : {})
+          },
+      ['limits'],
+      '',
+      {},
+      (_, env) => {
+        if (profile) env.TITUSKIRCH_SKILLS_PROFILE = 'ci';
+      }
+    );
 
-  it('default to 3 and 5, and the cap follows a higher maxRounds', () => {
+  it('allows six entries and has no default ceiling on blocking verdicts', () => {
     for (const [review, want] of [
-      [undefined, '3 5'],
-      [{}, '3 5'],
-      [{ maxRounds: 8 }, '8 8'],
-      [{ maxRounds: 2, hardCap: 2 }, '2 2']
+      [undefined, '- 6'],
+      [{}, '- 6']
     ] as const) {
       const done = limits(review);
       assert.equal(done.status, 0, done.stderr);
@@ -5638,15 +5651,34 @@ describe('the two round limits', () => {
     }
   });
 
-  it('a cap below maxRounds is rejected with both values, the default one included', () => {
-    for (const review of [{ maxRounds: 5, hardCap: 4 }, { hardCap: 2 }]) {
+  it('keeps explicit blocking ceilings and lets entry ceilings only tighten', () => {
+    for (const [review, want] of [
+      [{ maxRounds: 2 }, '2 6'],
+      [{ hardCap: 2 }, '- 2'],
+      [{ maxRounds: 6 }, '6 6'],
+      [{ maxRounds: 8, hardCap: 9 }, '8 6']
+    ] as const) {
       const done = limits(review);
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(done.stdout.trim(), want);
+    }
+  });
+
+  it('applies the selected profile before comparing the two ceilings', () => {
+    const done = limits({ maxRounds: 2, hardCap: 9 }, { hardCap: 4 });
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(done.stdout.trim(), '2 4');
+  });
+
+  it('rejects an explicit incompatible pair before applying the internal bound', () => {
+    const base = { maxRounds: 8, hardCap: 9 };
+    for (const done of [
+      limits({ maxRounds: 8, hardCap: 7 }),
+      limits(base, { hardCap: 7 })
+    ]) {
       assert.equal(done.status, 3);
       assert.equal(done.stdout, '');
-      assert.match(
-        done.stderr,
-        /hardCap \d is below work\.review\.maxRounds \d/
-      );
+      assert.match(done.stderr, /hardCap 7 is below work\.review\.maxRounds 8/);
     }
   });
 });
