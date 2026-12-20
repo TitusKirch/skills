@@ -293,7 +293,7 @@
       ]
     },
     {
-      "id": 35,
+      "id": 36,
       "prompt": "Check these worker settings and preview consolidation only if requested.",
       "setup": "The global routine role and repo compact-readme exception name the same worker. A local profile opts write-contributing out. A write-docs entry contains legacy escalation. No confirmation is provided.",
       "expected_output": "Reports the redundant exception and ineffective escalation. If asked to consolidate, previews old and new assignments across layers and profiles, including the opt-out and the effect of removing the legacy exception. No file is written.",
@@ -301,6 +301,16 @@
         "Does not propose unsolicited consolidation.",
         "Explains effective assignments and their sources.",
         "Keeps private values out of the report and waits for confirmation."
+      ]
+    },
+    {
+      "id": 35,
+      "prompt": "Check the config and preview reconciliation. Run an unattended pass first, then approve only the retired preset removals in the attended preview.",
+      "setup": "The committed YAML contains a commented docs block with preset: cli, render: duxt and instructions. Unselected profile api sets docs.preset to service and docs.language to de. Profile disabled sets docs: false. Comments sit next to current settings.",
+      "expected_output": "Check and unattended reconcile name docs.preset and profiles.api.docs.preset and leave the file byte-identical. The attended confirmation removes only those two entries, preserving YAML, comments, render, language, instructions and docs: false.",
+      "expectations": [
+        "The report calls the keys retired and explains that existing config still resolves without using them for section selection.",
+        "The attended run previews and validates the limited edit before applying it. A new setup would offer no preset."
       ]
     }
   ]
