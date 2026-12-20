@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.records.schema.json",
+  "title": "TitusKirch skills repository records",
+  "description": "Generated history committed at the consuming repository root as .tituskirch-skills.records.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "featuresOffered": {
+      "$ref": "tituskirch-skills.schema.json#/$defs/featureOfferRecord",
+      "description": "Highest catalogue version shown in a confirmed attended offer. Written by tituskirch-skills-setup."
+    },
+    "syncTemplate": {
+      "$ref": "tituskirch-skills.schema.json#/$defs/syncTemplateRecord",
+      "description": "Scaffold baseline and confirmed deviations. Written by sync-template."
+    }
+  }
+}
