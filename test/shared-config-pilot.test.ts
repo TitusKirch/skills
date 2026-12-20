@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   cpSync,
   existsSync,
@@ -28,12 +28,13 @@ const consumers = [
 type Box = ReturnType<typeof sandbox>;
 type ReadOptions = { env?: Record<string, string>; scopes?: string[] };
 
-function exportPilot(output: string) {
+function exportPilot(output: string, env = process.env) {
   const run = spawnSync(
     process.execPath,
     [generator, '--shared-config', output],
     {
-      encoding: 'utf8'
+      encoding: 'utf8',
+      env
     }
   );
   assert.equal(run.status, 0, run.stderr);
@@ -86,11 +87,33 @@ function readConfig(
   return { status, stdout, stderr };
 }
 
-test('the opt-in issue install reads config using the separately exported core', (t) => {
+test('a PR head can export and use the shared core with the candidate event', (t) => {
   const box = sandbox('with-profiles.json', 'work/issue');
   t.after(box.cleanup);
   const output = join(dirname(box.xdg), 'pilot');
-  exportPilot(output);
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: ROOT,
+    encoding: 'utf8'
+  }).trim();
+  const eventPath = join(dirname(box.xdg), 'pull-request.json');
+  writeFileSync(
+    eventPath,
+    JSON.stringify({
+      pull_request: {
+        base: { ref: 'dev', sha: 'b'.repeat(40) },
+        head: { sha: head }
+      }
+    })
+  );
+  const candidate = 'c'.repeat(40);
+  assert.notEqual(head, candidate);
+  exportPilot(output, {
+    ...process.env,
+    GITHUB_ACTIONS: 'true',
+    GITHUB_EVENT_NAME: 'pull_request',
+    GITHUB_EVENT_PATH: eventPath,
+    GITHUB_SHA: candidate
+  });
   const skill = join(output, 'issue');
   assert.ok(existsSync(join(output, providerName, 'capabilities.tsv')));
   assert.ok(!existsSync(join(skill, 'templates', 'resolve-config.sh')));

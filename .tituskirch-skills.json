@@ -3,6 +3,48 @@
   "grilling": true,
   "language": "en",
   "verify": "pnpm verify",
+  "verifyCi": {
+    "workflow": "ci.yml",
+    "jobs": [
+      "CI / Gate",
+      "CI / Checks (shard 1)",
+      "CI / Checks (shard 2)",
+      "CI / Checks (shard 3)",
+      "CI / Checks (shard 4)",
+      "CI / Checks (shard 5)",
+      "CI / Checks (shard 6)",
+      "CI / Checks (shard 7)",
+      "CI / Checks (shard 8)",
+      "CI / Checks (shard 9)",
+      "CI / Checks (shard 10)",
+      "CI / Checks (shard 11)",
+      "CI / Checks (shard 12)",
+      "CI / Checks (shard 13)",
+      "CI / Checks (shard 14)",
+      "CI / Checks (shard 15)",
+      "CI / Checks (shard 16)",
+      "CI / Checks (shard 17)",
+      "CI / Checks (shard 18)",
+      "CI / Checks (shard 19)"
+    ]
+  },
+  "verifyTiers": [
+    {
+      "name": "Standalone prose",
+      "paths": ["CODE_OF_CONDUCT.md", "SECURITY.md"],
+      "verify": "pnpm check && node --test test/line-endings.test.ts"
+    },
+    {
+      "name": "Skill reference and design prose",
+      "paths": [
+        "CODE_OF_CONDUCT.md",
+        "SECURITY.md",
+        "skills/docs/write-contributing/REFERENCE.md",
+        "skills/*/*/DESIGN.md"
+      ],
+      "verify": "pnpm check && pnpm skills:check && pnpm test:skill-prose"
+    }
+  ],
   "verifyRefs": ["origin/dev", "origin/main"],
   "trustedBots": [
     {

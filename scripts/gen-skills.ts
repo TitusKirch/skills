@@ -17,6 +17,7 @@
 //
 //   node scripts/gen-skills.ts           # rewrite whichever have drifted
 //   node scripts/gen-skills.ts --check   # exit 1 if any is stale (CI)
+//   node scripts/gen-skills.ts --check-tree # check artifacts and sizes without the integration budget
 //   node scripts/gen-skills.ts --paths   # list SKILL.md paths (for scripts)
 //   node scripts/gen-skills.ts --shared-config <new-directory>   # export the pilot
 
@@ -1178,13 +1179,14 @@ function syncSizes(
   p: Paths,
   skills: Skill[],
   check: boolean,
-  baseline: ReturnType<typeof sizeBaseline>,
+  baseline: ReturnType<typeof sizeBaseline> | undefined,
   recorded: Sizes,
   readApprovalComment: ReadApprovalComment | undefined
 ): { stale: string[]; problems: string[] } {
   const actual = measure(p, skills, new Documents());
   const problems: string[] = [];
-  const grants = sizeApprovals(p.root, baseline.revision, readApprovalComment);
+  const grants =
+    baseline && sizeApprovals(p.root, baseline.revision, readApprovalComment);
   const settle = (what: string, now: number, was: number = now): number => {
     if (now > was)
       problems.push(`${what} is ${now} bytes, recorded ${was} (+${now - was})`);
@@ -1208,11 +1210,11 @@ function syncSizes(
       )
     };
     if (now.skillMd < SKILL_MD_LIMIT) continue;
-    const trusted = baseline.ledger.aboveLimit[path];
+    const trusted = baseline?.ledger.aboveLimit[path];
     const increase = now.skillMd - (trusted ?? SKILL_MD_LIMIT - 1);
     const approved =
-      increase > 0 && increase === grants.get(`aboveLimit/${path}`);
-    const ceiling = approved ? now.skillMd : trusted;
+      increase > 0 && increase === grants?.get(`aboveLimit/${path}`);
+    const ceiling = !baseline || approved ? now.skillMd : trusted;
     if (ceiling !== undefined)
       next.aboveLimit[path] = settle(
         `aboveLimit/${path}`,
@@ -1228,11 +1230,13 @@ function syncSizes(
         }`
       );
   }
-  const sum = sumSizes(actual);
-  if (sum > baseline.total && sum - baseline.total !== grants.get('total'))
-    problems.push(
-      `the sizes add up to ${sum} bytes, ${sum - baseline.total} over the total of ${baseline.total} at ${baseline.revision}`
-    );
+  if (baseline) {
+    const sum = sumSizes(actual);
+    if (sum > baseline.total && sum - baseline.total !== grants?.get('total'))
+      problems.push(
+        `the sizes add up to ${sum} bytes, ${sum - baseline.total} over the total of ${baseline.total} at ${baseline.revision}`
+      );
+  }
   const drift = JSON.stringify(next) !== JSON.stringify(recorded);
   if (drift && !check)
     writeFileSync(p.sizes, `${JSON.stringify(next, null, 2)}\n`);
@@ -1307,7 +1311,8 @@ export function main(
         stdout: '',
         stderr: 'usage: --shared-config <new-directory>\n'
       };
-    const checked = main(['--check'], root, env, readApprovalComment);
+    // Export needs a synced source tree. CI checks the integration budget on the candidate.
+    const checked = main(['--check-tree'], root, env);
     if (checked.code !== 0) return checked;
     const p = paths(root);
     exportSharedConfig(p, discoverSkills(p), output);
@@ -1317,7 +1322,9 @@ export function main(
       stderr: ''
     };
   }
-  if (mode !== '--paths' && mode !== '--check' && mode !== '--write') {
+  const checkTreeOnly = mode === '--check-tree';
+  const check = checkTreeOnly || mode === '--check';
+  if (mode !== '--paths' && !check && mode !== '--write') {
     return { code: 2, stdout: '', stderr: `unknown mode: ${mode}\n` };
   }
 
@@ -1330,7 +1337,6 @@ export function main(
     return { code: 0, stdout: lines.join(''), stderr: '' };
   }
 
-  const check = mode === '--check';
   const groups = byCategory(skills);
 
   const problems = lintFrontmatter(skills);
@@ -1342,10 +1348,10 @@ export function main(
     };
   }
 
-  let baseline: ReturnType<typeof sizeBaseline>;
+  let baseline: ReturnType<typeof sizeBaseline> | undefined;
   let recorded: Sizes;
   try {
-    baseline = sizeBaseline(root, env);
+    if (!checkTreeOnly) baseline = sizeBaseline(root, env);
     recorded = parseSizes(readText(p.sizes));
   } catch (error) {
     return { code: 1, stdout: '', stderr: `${(error as Error).message}\n` };

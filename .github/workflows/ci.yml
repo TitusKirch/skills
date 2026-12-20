@@ -1,47 +1,118 @@
 # yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
-
-# The checks come from this repo's own `verify` script in package.json.
-
 name: CI
 
 on:
-  # A direct push to dev — the work loop's branch:dev mode — is checked after the
-  # fact, so a broken commit there is visible on the server, not only in a local run.
-  push:
-    branches:
-      - dev
   pull_request:
-    branches:
-      - main
-      - dev
+    branches: [main, dev]
     types: [opened, synchronize, reopened, ready_for_review]
 
-# NO `paths-ignore`, AND THAT IS THE POINT OF THE GATE. A change touching only
-# prose cannot break a lint — but a workflow that does not TRIGGER reports no
-# check at all, and a required check that never reports does not pass the merge,
-# it blocks it forever. `CI / Gate` is meant to be a required check, so this
-# workflow has to run on every pull request, including a README-only one.
-# The required check must be strict on dev and main so a base-only update
-# also requires a fresh check for the new combined candidate.
-
+# Every ready PR needs CI / Gate. Keep strict required checks on dev and main
+# so a base-only update also requires verification of the new merge candidate.
 permissions:
   contents: read
 
+concurrency:
+  group: ci-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  check:
-    # A PUSH RUN MUST NOT REPORT UNDER THE REQUIRED CHECK'S NAME. A push to dev and a
-    # pull request from dev share a head commit, so a push run named `CI` puts a green
-    # `CI / Gate` on a draft promotion PR whose own run was skipped — and it was earned
-    # on dev's tree, not on the merge ref the PR is judged by. Only the pull_request run
-    # is `CI / Gate`; the push run reports as `CI (push) / Gate`.
-    name: ${{ github.event_name == 'push' && 'CI (push)' || 'CI' }}
-    uses: kirchDev/workflows/.github/workflows/_ci-check.yml@64c9b97de457836aaaafd1463667258cd48a138e # v0.25.0
-    with:
-      node-version: '26'
-      # skills:check reads the PR base or the push's before SHA from the event payload.
-      # The promotion version test also needs history to construct its merge.
-      fetch-depth: 0
-      # This repo's gate is `verify`, which chains `check`, `skills:check`,
-      # `typecheck` and `test` — the body expands it recursively.
-      gate-script: verify
-      test-shards: '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]'
+  checks:
+    name: CI / Checks (shard ${{ matrix.shard }})
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      # Full history supplies the target branch for parent verification and
+      # the release branch for the promotion test.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: pnpm
+      - name: Verify exact head
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_TARGET: ${{ github.event.pull_request.base.ref }}
+          CI_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          parents=$(git show -s --format=%P "$GITHUB_SHA")
+          read -r candidate_base candidate_head extra_parent <<< "$parents"
+          test "$candidate_head" = "$PR_HEAD"
+          test -z "$extra_parent"
+          if [[ "$(git cat-file -t "$candidate_base")" != commit ]] ||
+            ! git merge-base --is-ancestor "$candidate_base" "refs/remotes/origin/$PR_TARGET"; then
+            echo "Candidate first parent $candidate_base is not a readable commit of $PR_TARGET" >&2
+            exit 1
+          fi
+          head_tree=$(git rev-parse "$PR_HEAD^{tree}")
+          candidate_tree=$(git rev-parse "$GITHUB_SHA^{tree}")
+
+          verify_shard() {
+            pnpm install --frozen-lockfile
+            if [[ "$CI_TEST_SHARD" == 1/* ]]; then
+              if [[ "$1" == head ]]; then
+                pnpm check
+                # Only identical trees can share the candidate's registry result.
+                if [[ "$head_tree" != "$candidate_tree" ]]; then
+                  node scripts/gen-skills.ts --check-tree
+                fi
+                pnpm typecheck
+                pnpm test
+              else
+                pnpm verify
+              fi
+            else
+              pnpm test
+            fi
+          }
+
+          checkout_candidate() {
+            git checkout --detach "$GITHUB_SHA"
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          }
+
+          verify_shard head
+          # Equal trees can still have different history for the promotion test.
+          if [[ "$head_tree" != "$candidate_tree" ]] ||
+            ! git merge-base --is-ancestor "$candidate_base" "$PR_HEAD"; then
+            checkout_candidate
+            verify_shard candidate
+          elif [[ "$CI_TEST_SHARD" == 1/* ]]; then
+            checkout_candidate
+            pnpm skills:check
+          fi
+
+  gate:
+    name: CI / Gate
+    needs: checks
+    if: ${{ !cancelled() && github.event.pull_request.draft == false }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact head
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          SHARDS_RESULT: ${{ needs.checks.result }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          test "$SHARDS_RESULT" = success

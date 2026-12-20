@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: CI (push)
+
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # Push results have their own check context, even when dev is a PR head.
+    name: CI (push)
+    uses: kirchDev/workflows/.github/workflows/_ci-check.yml@64c9b97de457836aaaafd1463667258cd48a138e # v0.25.0
+    with:
+      node-version: '26'
+      fetch-depth: 0
+      gate-script: verify
+      test-shards: '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]'
