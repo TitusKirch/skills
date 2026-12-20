@@ -15,8 +15,8 @@ optional	forgemap	forgemap	external
 optional	pull-request	pull-request	sibling
 optional	tdd	tdd	external
 optional	verify-behavior	verify-behavior	sibling
-optional	work.diagnoseWith	diagnosing-bugs	external
-optional	work.resolveConflictsWith	resolving-merge-conflicts	external
+optional	work.diagnosingBugs	diagnosing-bugs	external
+optional	work.resolveConflicts	resolving-merge-conflicts	external
 candidate	address-review
 candidate	atomic-commit
 candidate	build-brand

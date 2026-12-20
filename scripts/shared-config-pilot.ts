@@ -84,7 +84,8 @@ export function exportSharedConfig(
     );
     if (binding < 0)
       throw new Error(`${name}: missing standalone resolve-config binding`);
-    rows[binding] = `core\tresolve-config\t1\tshared\t${core}`;
+    const version = name === 'issue' ? 2 : 1;
+    rows[binding] = `core\tresolve-config\t${version}\tshared\t${core}`;
     return { name, source, reference, dependencies: rows.join('\n') };
   });
 

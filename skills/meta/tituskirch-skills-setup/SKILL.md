@@ -71,11 +71,11 @@ Run conversion only for the named layer and format. Preview the paths and losses
 - **Existing install.** Report available skills, verified gaps, drift and migrations. After updates, [check](REFERENCE.md#reconcile--check--config-exists) and classify [features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) by offer history. End report-only requests there.
 - **Partial upgrade.** Follow [Recovery](#recovery) even if resolution fails. Name affected workflows, verified incompatibilities, unknowns and the next safe step.
 
-Use the local schema or fetch the canonical copy with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness if a documented section is missing and ask before a cache-busted fetch. Without a usable schema, give recovery guidance and defer writes.
+Use the local schema or `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness if a section is missing. Confirm a cache-busted fetch. An unusable schema defers writes.
 
-Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`. [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete)
+Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`.
 
-Resolve **config → native → built-in default**. Omit defaults, preserve opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant. See [layers](REFERENCE.md#layers--committed-global-repo-local) and [profiles](REFERENCE.md#profiles--one-config-several-execution-contexts).
+Resolve **config → native → default**. Omit defaults, preserve opt-outs and offer an [unattended profile](REFERENCE.md#the-unattended-profile) where relevant.
 
 Show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) in setup, reconcile and check.
 
@@ -85,7 +85,7 @@ Show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) in
 
 Diagnose installation health before config preflight. Run the bundled [installation script](templates/installation.py) with `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>`. Add each other active registry root with `--additional-scope`. Report affected workflows, compatible core interfaces and scope. Use the client's fresh-session check for discovery.
 
-For incompatible or partial installs, preview the matching release and give its repair or standalone recovery command. Applying an installation plan requires separate explicit consent. Restore the complete standalone setup folder if the diagnostic script or its checker is missing. On resolver failure, report its reason. For removed release endpoints, use the [release migration](REFERENCE.md#migrate-legacy-release-routes). Other failures use read-only reconcile or check.
+For a partial install, preview the matching release and repair or standalone command. Installation requires separate consent. Restore the complete setup folder if its doctor or checker is missing. Report resolver failures. See migration for [release routes](REFERENCE.md#migrate-legacy-release-routes) or [integration controls](REFERENCE.md#migrate-optional-integration-controls). Other failures use read-only check.
 
 ## Upgrade from a former name
 
