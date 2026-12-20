@@ -1212,7 +1212,7 @@
         "url": {
           "type": "string",
           "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s/?#@<>\\\\]+(?:[/?#][^\\s<>\\\\]*)?$",
-          "description": "Absolute HTTP(S) URL of the project's published documentation. Setting it enables the minimal hosted-docs README in write-readme and compact-readme. Omit it for the ordinary README rules."
+          "description": "Explicit absolute HTTP(S) URL of the project's published documentation. It overrides publication evidence in write-readme and compact-readme. When omitted, those skills infer the URL from unambiguous production documentation evidence or use the ordinary README layout."
         },
         "render": {
           "type": ["string", "null"],
