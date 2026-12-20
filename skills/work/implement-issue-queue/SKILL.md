@@ -51,13 +51,13 @@ Run the **selection query** (`implement-issue`'s REFERENCE) for every eligible i
 
 - **Withhold the self-contradicting.** An issue _also_ carrying `work.labels.needsTriage` (default `needs triage`) claims both "nobody has assessed this" and "approved, pick it up" — and one also carrying a refinement state (`work.labels.refining`, `work.labels.awaitingApproval`) claims "being refined" or "waiting for approval" beside it. Partition it out — **unleased, unlabelled, unassigned, uncommented** — and carry it to the report (step 6). Never worked, and never marked `blocked`: a label is wrong, not the work. **Contradictory labels** in `implement-issue`'s REFERENCE.
 - **The hold.** Name held issues apart before the cap. See **The hold** in `implement-issue`'s REFERENCE.
-- **Defer the unsatisfied.** Read each candidate's prerequisites from the tracker's own relations, under **both** branch strategies. An unsatisfied prerequisite **defers** its dependent — dropped from this run's queue, unleased and unlabelled, named in the report. Satisfied means the prerequisite's work is **on the base**: its pull request merged by someone with authority into `pr.base`, or under `branch:<name>` its commits on `origin/<name>` — pushed by an earlier drain, or in this run's queue and worked first. One merely **closed** satisfies nothing. Deferred is not `blocked`: it clears itself once that lands. **Dependency ordering** in `implement-issue`'s REFERENCE.
-- **`branch:<name>` → re-sort the survivors into dependency order** — prerequisites before dependents, priority as the tiebreak; **order first, then apply the cap**. Under `worktree` there is no re-sort, and the gate above has already removed every dependent it would have ordered.
+- **Defer the unsatisfied.** Read each candidate's prerequisites from the tracker's own relations, under **both** branch strategies. Defer while its prerequisite is off the base. Keep deferred issues unleased and unlabelled, report them, and recheck landing at parallel refill. **Dependency ordering** in `implement-issue`'s REFERENCE.
+- **`branch:<name>` → dependency order**, priority as tiebreak. Under `worktree` keep priority order. In parallel keep the ordered selection whole and apply the cap at dispatch.
 - **Read the mutex relation from those same responses** — the `mutex: <group>` labels the selection query already returns on GitHub, `related` from the per-candidate `get_issue(id, includeRelations: true)` fan-out the prerequisite gate already makes on Linear. Never a second pass; skipped with the mutex itself under `parallel: false`. **Parallel-batch mutex** in `implement-issue`'s REFERENCE.
 
 ### 4. Announce the batch — then drain
 
-**`ai: approved` is already the human's approval** — "scoped + approved for an AI agent to pick up" — so the drain does **not** gate on a fresh confirmation. **Announce** the ordered queue, the cap, the branch strategy, the parallel mode and (when parallel) the **concurrency**, calling out any **dependency-forced order**, any **mutex-forced wave split**, and every issue **deferred**, **withheld** or under the hold. Then drain — unattended only in a runner that cannot ask questions.
+**`ai: approved` is already the human's approval** — "scoped + approved for an AI agent to pick up" — so the drain does **not** gate on a fresh confirmation. **Announce** the ordered queue, the cap, the branch strategy, the parallel mode and (when parallel) the **concurrency**, calling out the **dependency order**, **mutexes**, and issues **deferred**, **withheld** or under the hold. Then drain — unattended only in a runner that cannot ask questions.
 
 - **A preview stops here** — after the plan, with no lock taken and nothing written (step 1).
 - With the approval gate **widened** (`labels.approved: false`) the run is already a preview (step 1) unless the request named its issues: its plan lists the candidates in order and says that naming them has them worked.
@@ -69,10 +69,7 @@ Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 For each issue, up to `work.cap`, start a **fresh worker** that runs `implement-issue` on exactly that issue — through the configured `launcher`, running the worker `agents.implement-issue` names for that issue, in the checkout this drain assigns it:
 
 - **sequential** (`parallel: false`) — one worker at a time; **re-fetch** the next eligible issue each iteration.
-- **parallel** (`parallel: true`) — up to `work.concurrency` workers in isolated worktrees. Create them at the derived implement path, or use the existing issue checkout by **Branch strategy** in `implement-issue`'s REFERENCE. Each installs its dependencies before verifying. Under `branch:<name>`, serialize pushes behind review gates and run prerequisites first. Under `worktree`, the human controls file collisions with the mutex below. When a worker returns, apply **Cleaning up worktrees** there to the checkout this drain added.
-- **Mutex — split the concurrent batch into waves**, under **both** branch strategies (under `branch:<name>`, within each topological level). Issues a human joined by an **order-free** relation never share a wave, though either order is fine. It **delays only** — nothing is deferred, labelled or dropped, and the held-back issue runs later in this same run. Inert under `parallel: false`. **Parallel-batch mutex** in `implement-issue`'s REFERENCE.
-
-**`cap` bounds the run, `work.concurrency` the workers alive at once** — it defaults to `cap`, never raises it, and is inert when `parallel` is `false`. A mutex wave is bounded by both. **Cap and concurrency** in `implement-issue`'s REFERENCE.
+- **parallel** — follow **Rolling admission** in `implement-issue`'s REFERENCE with this queue's `templates/work-loop.sh`. Start in isolated issue worktrees and apply **Cleaning up worktrees** to trees this drain added after confirmed return. Check live mutexes in both branch strategies. On a shared branch, keep the push and review gates.
 
 **Pick each issue's worker right before starting it.** With an `agents.implement-issue` entry, give the approved text, its read checked, to `sh "$skill/templates/work-loop.sh" worker` on stdin: `run` by default, `hard` where it carries one agent-decided `Implement: hard` entry. Asking for a `hard` none configures, or carrying the entry twice, **holds** the issue — nothing written, out of this run's queue, named in the report; nothing falls back to `run`. **Which worker an issue gets** in `implement-issue`'s REFERENCE.
 
@@ -98,7 +95,7 @@ Each worker returns `awaitingReview` (pushed, handed to the review loop — the 
 
 Release the lock. Lead with counts worked, awaiting review, blocked, withheld, held and deferred, plus queue state. Then give per-issue detail.
 
-Summarise outcomes with reasons and where work from `brief changed` is kept. Include reconciliation, locks and claims freed with observed exits, deferrals, mutex waves, dependency cycles, label/body conflicts and any issue feedback written because `feedback: pr` had no PR.
+Summarise outcomes with reasons and where work from `brief changed` is kept. Include reconciliation, locks and claims freed with observed exits, deferrals, dispatch constraints and what clears them, dependency cycles, label/body conflicts and any issue feedback written because `feedback: pr` had no PR.
 
 **Name every issue under the hold** and that removing it releases the issue. **Name every issue held for its worker** — its number, the reason `worker` gave, and what clears it: a `hard` worker under `agents.implement-issue`, or the brief corrected and approved again.
 
@@ -173,7 +170,7 @@ skill fixes the same opening for the summaries it writes on request.
 - **Claim-before-work, fresh fetch each iteration** — the worker leases each issue; the loop never snapshots the queue.
 - **The cap is mandatory** — never drain unbounded, and apply it **after** the ordering.
 - **Never work a dependent before its prerequisite — under `branch:<name>`**, the mode that can act on it: order the graph, defer what depends on work not landing this run, skip cycles for a human. Under **`worktree`** the ordering step is skipped, but step 3's gate is not: a dependent whose prerequisite has not landed on `pr.base` is **deferred** there too, because no order the run picks can put a sibling's code under it.
-- **Never run a declared mutex pair concurrently** — split them across waves of the same run, under either branch strategy. A mutex **delays**; it never defers, labels, or blocks, and the skill never writes a `mutex:` label.
+- **Never overlap declared mutexes.** Bypass the conflict and reconsider it when its peer releases the slot.
 - **Never work an issue whose labels contradict each other** — `needsTriage` or a refinement state beside a lifecycle label is withheld and reported, never resolved by obeying the more permissive of the two, and never written to the tracker.
 - **This loop never reviews.** It produces `awaitingReview`/`blocked`, and `escalated` only as the authority stop; `accepted`/`changes-requested` and every `escalated` that judges work are the review loop's and the human's.
 - Inherits `implement-issue`'s attribution-free, secret-free, only-this-issue guardrails.

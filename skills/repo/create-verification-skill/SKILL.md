@@ -2,7 +2,7 @@
 name: create-verification-skill
 metadata:
   summary: Validate user journeys and save them in a project-local verification skill.
-description: Create a project-local verification skill from evidence in the project. Use on an explicit request to capture verified user journeys or add verified journeys to that skill. Start with a representative feature and preview the exact project-local changes after validation.
+description: Create or extend a project-local verification skill on explicit request. Start with a representative user journey, validate it against project evidence and preview the exact changes.
 allowed-tools:
   - Read
   - Glob
@@ -12,10 +12,10 @@ allowed-tools:
 
 # create-verification-skill
 
-On an explicit request, read [REFERENCE.md](REFERENCE.md) and its [authority rules](REFERENCE.md#author-authority) before planning.
+On explicit request, read [REFERENCE.md](REFERENCE.md), including [authority](REFERENCE.md#author-authority).
 
-1. **Derive candidates.** Pin the checkout commit with `git rev-parse HEAD` and fingerprint relevant working-tree inputs. Start with one representative user-visible feature and a meaningful control. Add paths the user names or the project identifies as important. Trace every prerequisite, public entry point, action, expectation, control and cleanup responsibility to project requirements, docs, scripts, routes, tests or source. Report gaps, contradictions and exclusions.
-2. **Validate.** Follow the [shared format and probe rules](REFERENCE.md#journeys) and [config](REFERENCE.md#config). Default to an isolated local instance you start and stop. Use an alternate target only when named and authorized for read-only observation. Bind that target's URL or artifact, revision or observed identity, and time to the project evidence. Recheck mutable inputs and target identity. Use disposable data and private per-run scratch for all captures and clean up on every exit.
-   - Compare fresh observations with the expectation and the control. A discriminating match is a **pass**. A confirmed contradiction of a current claim is a **failure**. Missing prerequisites, access or isolation mean **unavailable**. Stale, ambiguous, mismatched or moving evidence means **inconclusive**. A control that also passes voids success. Continue independent safe probes.
-3. **Preview.** With passes, follow [Publishing](REFERENCE.md#publishing). Show the exact destination and new content or diff, and list excluded candidates. A preview-only request stops here. Apply the attended or unattended confirmation rule before any project write.
-4. **Report.** Give the journey and target identity, evidence sources, expected and actual observations, control, verdict and safe replay or next step. Redact secrets and private output. Name the files written and any cleanup failure. With no pass or write authority, leave the project untouched.
+1. **Derive candidates.** Pin `git rev-parse HEAD` and fingerprint relevant working inputs. Start with one representative user-visible journey and control. Add requested or project-priority paths. Trace each field to requirements, docs, scripts, routes, tests or source. Report gaps, contradictions and exclusions.
+2. **Validate.** Follow the [journey contract](REFERENCE.md#journeys) and [config](REFERENCE.md#config). Start and stop an isolated local instance by default. Use another target only with named read-only authorization. Tie its URL or artifact, revision or observed identity and time to project evidence. Recheck inputs and identity. Use disposable data and private scratch, and clean up on every exit.
+   - Expected result with a rejected control means **pass**. Confirmed contradiction of a current claim means **failure**. Missing prerequisites, access or isolation mean **unavailable**. Stale, ambiguous, mismatched or drifting evidence means **inconclusive**. Continue independent safe probes.
+3. **Preview.** Follow [publishing](REFERENCE.md#publishing) for passing journeys. Show the exact destination and content or diff, with exclusions. Preview-only stops here. Follow the attendance rule before writing.
+4. **Report.** Give journey and target identities, sources, expected and actual observations, control, verdict and safe replay or next step. Redact secrets and private output. Name writes and cleanup failures. Without a pass and write authority, leave the tree untouched.

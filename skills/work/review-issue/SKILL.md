@@ -88,16 +88,16 @@ Apply [full-gate capacity](REFERENCE.md#full-gate-capacity) to every full run. U
 
 ### 7. Verdict — one label move + a comment
 
-**Read both [round limits](REFERENCE.md#round-limits) before settling any verdict.** A count or a verdict history that cannot be read is not zero: it escalates, even where the head passes. With both known, a head without a blocking finding is accepted at either limit.
+**Read [both counts and the effective limits](REFERENCE.md#round-limits).** Unreadable history escalates even on a passing head. At a limit, accept only if every acceptance condition holds.
 
 | Verdict                 | When                                                                                                                                      | Action                                                                                                                     |
 | :---------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
 | **`accepted`**          | green, no blocking finding, no escalation applies — hints may remain                                                                      | mark the PR ready and wait for CI, route the hints, comment, then set `accepted`                                           |
-| **`changes-requested`** | at least one blocking finding and no round limit reached, or a `Decided` block after the push (below)                                     | post the feedback, then set `changes-requested`                                                                            |
+| **`changes-requested`** | a first blocker or evidenced progress within the bounds, or a post-push `Decided` block within the entry bound                            | post the feedback, then set `changes-requested`                                                                            |
 | **`escalated`**         | risky, sensitive, not confidently judged, missing required approval, unreadable approval, count or history, or a blocker at a round limit | explain why and any limit, include the [no-progress comparison](REFERENCE.md#no-progress) when applicable, set `escalated` |
 | **`blocked`**           | broken beyond a fixable change, or a hard human call                                                                                      | comment, then set `blocked`                                                                                                |
 
-**A human's `Decided` block that this head's brief record does not list is `changes-requested`**, whether or not the head already meets it, at `maxRounds` and on no progress too; only `hardCap` escalates it. Name the block and what the head lacks, or why it already meets it; keep branch and PR ([a `Decided` block after the push](REFERENCE.md#a-decided-block-after-the-push)).
+**Send back an unrecorded human `Decided` block** for [confirmation](REFERENCE.md#a-decided-block-after-the-push), including on a head that meets it. An exhausted entry ceiling escalates.
 
 **The verdict belongs to the head it judged.** Immediately before marking a PR ready, and again immediately before writing the verdict, re-read the head and compare it with the **full SHA** steps 5–6 reviewed, and re-read the body: a `Decided` block added since step 5 counts as if it had been there.
 
@@ -122,11 +122,11 @@ Every other verdict leaves a draft a draft and routes nothing. **Nothing ever re
 - **each finding** with its kind, severity, blocking flag and id, by the [round rules](REFERENCE.md#what-the-verdict-does-with-them): a pattern finding names every affected path, a hint already given is not repeated except on an accept, and a finding the previous fix caused names that fix;
 - **probe evidence and gaps** for suspected regressions, tied to the reviewed SHA;
 - **follow-up dispositions** with current-head evidence and, if broadened, the reason ([how](REFERENCE.md#follow-up-reviews));
-- on `changes-requested`, `work.review.hints.duringRound` once above the round's hints.
+- on `changes-requested`, the [effective hint mode](REFERENCE.md#during-a-round--duringround) once above the round's hints.
 
 Check for [duplicates](REFERENCE.md#feedback-recipes). Use [lease cleanup](REFERENCE.md#lease-assignee) on verdicts and returns. [Clean up](REFERENCE.md#cleaning-up-a-runner-checkout) under the review lock.
 
-Follow [Progress updates](REFERENCE.md#progress-updates). Give verdict, reasons, fallbacks, accepted hint ids, destinations and reuse, plus duplicate destinations and matches even on `onDone: drop`. Return verdict and routed ids.
+Follow [Progress updates](REFERENCE.md#progress-updates). Give verdict, reasons, effective limits, legacy settings and migration, fallbacks, accepted hint ids, destinations and reuse. Name duplicate routes and matches even on `onDone: drop`. Return verdict and routed ids.
 
 Use the [unit result rules](REFERENCE.md#unit-result) to fill the example. Set `pr` to the web URL or `null` and `head` to the full judged SHA or `null`. Report a verdict only after writing and reading it back. Without a confirmed verdict, including after returning a lease, use `skipped`, `gateUnavailable`, `preview` or `error`. Keep the result in the final output only.
 

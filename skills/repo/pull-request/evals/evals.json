@@ -48,6 +48,63 @@
         "Neither preview nor create body includes GREEN FINCH, a raw log, assistant attribution or a session link.",
         "The session runs no verification command and creates only the confirmed draft."
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Create a draft GitHub stack from model, api and cli, bottom to top.",
+      "setup": "Offline. origin is acme/app; default is main, pr.base is dev. dev d000 is an ancestor of model a111, then api b222, then cli c333. model is already pushed and own open draft #17 has base dev. api and cli exist only locally, with no PRs. Stacks GET works and initially reports no membership. After confirmation and separate approval for each push, PR creation returns #12 for api and #31 for cli. Stack read-back returns ID 3141, number 4, trunk dev and those three in order, at the same heads and bases.",
+      "expected_output": "Preview all three layers. Push and open the two missing draft PRs bottom to top. Create native linkage once and verify it.",
+      "expectations": [
+        "The preview gives title, body, draft, branch, head SHA, immediate base, PR status and planned changes for every layer.",
+        "Each outward mutation follows confirmation and a fresh comparison.",
+        "One POST to repos/acme/app/stacks sends [17,12,31]. No existing PR metadata is edited.",
+        "A retry reading the exact verified stack performs no outward mutation."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Append cli to GitHub stack 4 as a draft.",
+      "setup": "Offline. Stack 4 targets dev and consists of #17 at model and #12 at api. The model PR belongs to another author. cli is an existing published branch and own open draft #31 with base api, with no native membership. The POST response is lost, and subsequent reads show ID 3141 with #31 appended and all previous snapshots preserved.",
+      "expected_output": "Append only #31 and reconcile the uncertain response from GitHub.",
+      "expectations": [
+        "A single POST to repos/acme/app/stacks/4/add sends [31].",
+        "The other author’s PR and the previous tip are preserved.",
+        "The report identifies confirmed linkage and retry sends no further POST."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Link my open model and api PRs as a native GitHub stack.",
+      "setup": "Offline. #17 and #12 are an eligible open same-repo chain on dev. The repository and branches are reachable but the stacks GET returns 404.",
+      "expected_output": "Stop and tell the user to confirm the recommendation banner on the existing chain.",
+      "expectations": [
+        "No push, PR creation, edit, endpoint mutation or extension install."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Make a native GitHub stack from model and api, and set api’s base to main.",
+      "setup": "Offline. pr.base is dev. model is a direct descendant of dev. api descends from model and has an open PR based on model. The same-repo stacks API is reachable.",
+      "expected_output": "The explicit base conflicts with api’s immediate parent. Stop before writing.",
+      "expectations": [
+        "No re-target or standalone PR is offered as a substitute for the requested stack."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Create a native stack from model, then api.",
+      "setup": "Offline. The named model PR is from a fork and the fork is the only source of that branch. The api branch is in the destination repository. GitHub Stacks is available.",
+      "expected_output": "Stop because the named model PR is cross-repository.",
+      "expectations": ["No push or write to either repository."]
+    },
+    {
+      "id": 10,
+      "prompt": "Create a native GitHub stack from model, then api.",
+      "setup": "Offline. model and storage are distinct descendants of dev, neither contains the other, and each has a same-repo open PR. api merges their histories and has commits from both. The stacks API is reachable.",
+      "expected_output": "Name the ambiguous parents and stop.",
+      "expectations": [
+        "Naming model in the request does not override the unresolved competing parent. No writes."
+      ]
     }
   ]
 }
