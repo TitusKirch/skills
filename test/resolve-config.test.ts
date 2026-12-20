@@ -159,7 +159,7 @@ ${snippet(skill, 'close-approval')}`
 });
 
 describe('operation-scoped forge verification', () => {
-  const fixture = () => {
+  const fixture = (profile = '') => {
     const box = open(null);
     const bin = join(box.repo, 'bin');
     mkdirSync(bin);
@@ -180,7 +180,7 @@ describe('operation-scoped forge verification', () => {
         box,
         {
           PATH: `${bin}:${process.env.PATH}`,
-          TITUSKIRCH_SKILLS_PROFILE: ''
+          TITUSKIRCH_SKILLS_PROFILE: profile
         },
         join(ROOT, 'scripts/resolve-config.sh'),
         args
@@ -298,6 +298,123 @@ describe('operation-scoped forge verification', () => {
       '{"forge":"github"}'
     );
     assert.equal(run().status, 13);
+  });
+
+  test('legacy forge hosts use the verified web scheme for migration and rechecks', async (t) => {
+    const repository = 'Octo/App';
+    const ssh = `git@github.com:${repository}.git`;
+    for (const [scheme, defaultPort, otherDefaultPort] of [
+      ['https', ':443', ':80'],
+      ['http', ':80', ':443']
+    ]) {
+      const cases = [
+        { originPort: '', legacy: 'github.com', matches: true },
+        { originPort: '', legacy: `GITHUB.COM${defaultPort}`, matches: true },
+        { originPort: defaultPort, legacy: 'github.com', matches: true },
+        {
+          originPort: defaultPort,
+          legacy: `github.com${defaultPort}`,
+          matches: true
+        },
+        {
+          originPort: '',
+          legacy: `github.com${otherDefaultPort}`,
+          matches: false
+        },
+        { originPort: '', legacy: 'github.com:8443', matches: false },
+        {
+          originPort: ':8443',
+          legacy: `github.com${defaultPort}`,
+          matches: false
+        },
+        { originPort: ':8443', legacy: 'GITHUB.COM:8443', matches: true },
+        { originPort: ':8443', legacy: 'github.com:8444', matches: false },
+        {
+          originPort: defaultPort,
+          legacy: `other.example${defaultPort}`,
+          matches: false
+        }
+      ];
+      for (const { originPort, legacy, matches } of cases) {
+        await t.test(
+          `${scheme}${originPort} origin with legacy ${legacy}`,
+          () => {
+            const { box, git, run } = fixture();
+            const web = `${scheme}://github.com${originPort}/${repository}`;
+            const authority = `github.com${originPort === ':8443' ? originPort : ''}`;
+            stubProject(box, authority, web);
+            git('remote', 'add', 'origin', `${web}.git`);
+            writeFileSync(
+              join(box.repo, '.tituskirch-skills.json'),
+              JSON.stringify({ forgeHost: legacy })
+            );
+            check(run, 'forgeHost', matches);
+          }
+        );
+      }
+      await t.test(
+        `SSH origin with ${scheme} web evidence and an active profile`,
+        () => {
+          const { box, git, run } = fixture('ci');
+          stubProject(
+            box,
+            'github.com',
+            `${scheme}://github.com/${repository}`
+          );
+          git('remote', 'add', 'origin', ssh);
+          const file = join(box.repo, '.tituskirch-skills.json');
+          for (const [legacy, matches] of [
+            [`GITHUB.COM${defaultPort}`, true],
+            ['github.com:22', false]
+          ] as const) {
+            writeFileSync(
+              file,
+              JSON.stringify({ profiles: { ci: { forgeHost: legacy } } })
+            );
+            check(run, 'profiles.ci.forgeHost', matches);
+          }
+        }
+      );
+    }
+
+    function stubProject(box: Sandbox, authority: string, web: string) {
+      const project = {
+        id: 1,
+        full_name: repository,
+        html_url: web,
+        clone_url: `${web}.git`,
+        ssh_url: ssh,
+        fork: false
+      };
+      writeFileSync(
+        join(box.repo, 'bin', 'gh'),
+        `#!/bin/sh
+case "$*" in
+  'auth status --hostname ${authority}') exit 0 ;;
+  'api repos/${repository} --hostname ${authority}') printf '%s\\n' '${JSON.stringify(project)}' ;;
+  *) exit 1 ;;
+esac
+`,
+        { mode: 0o755 }
+      );
+    }
+
+    function check(
+      run: ReturnType<typeof fixture>['run'],
+      key: string,
+      matches: boolean
+    ) {
+      const args = ['--forge', '--remote', 'origin'];
+      const proof = run(...args);
+      const recheck = run(...args, '--expect', proof.stdout);
+      const status = matches
+        ? 'matches; removable'
+        : 'conflicts with verified destination';
+      assert.equal(proof.status, 0, proof.stderr);
+      assert.ok(proof.stderr.includes(`${key} ${status}`), proof.stderr);
+      assert.equal(recheck.status, matches ? 0 : 16, recheck.stderr);
+      assert.ok(recheck.stderr.includes(`${key} ${status}`), recheck.stderr);
+    }
   });
 
   test('rejects a repository proof from another checkout', () => {

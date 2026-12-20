@@ -861,7 +861,8 @@ if [ "$mode" = forge ]; then
   root=${checkout:-${dir:-.}}
   # Match endpoints after Git's URL rewrites. A web port belongs to the identity;
   # an SSH port belongs to the clone endpoint. Require the exact repository path.
-  urls='
+  default_ports='def default_port($scheme): {http:80, https:443, ssh:22}[$scheme];'
+  urls="$default_ports"'
     def path_ok: test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+\\z")
       and (split("/") | all(. != "." and . != ".."));
     def endpoint:
@@ -876,7 +877,7 @@ if [ "$mode" = forge ]; then
       | select(.path | path_ok)
       | select(.host | test("^[a-z0-9][a-z0-9.-]*\\z"))
       | .port = (.port | if . == null then null else tonumber | select(. >= 1 and . <= 65535) end)
-      | {http:80, https:443, ssh:22}[.scheme] as $default
+      | default_port(.scheme) as $default
       | .port |= (if . == $default then null else . end);
     def authority: .host + (if .scheme == "ssh" or .port == null then "" else ":\(.port)" end);
     def qualified: if contains("://") or contains("@") then . else "https://" + . end | endpoint;'
@@ -925,11 +926,17 @@ if [ "$mode" = forge ]; then
   }
   fingerprint=$(token "$destinations") || fail "The Git destination could not be bound."
   reconcile_legacy() {
-    printf '%s\n%s\n' "$legacy" "$1" | jq -src '
+    printf '%s\n%s\n' "$legacy" "$1" | jq -src "$default_ports"'
+      def legacy_authority($web):
+        if type == "string" then
+          default_port(($web // "" | split("://") | .[0] // "")) as $port
+          | ascii_downcase
+          | if $port == null then . else sub("^(?<host>[^:]+):0*\($port)\\z"; "\(.host)") end
+        else null end;
       .[1] as $t | .[0] | map(. + {status: (
         if .key == "forgeHost" and .value == null then "previously unset"
         elif (.key == "forge" and .value == $t.provider)
-          or (.key == "forgeHost" and (.value | if type == "string" then ascii_downcase else null end) == $t.host)
+          or (.key == "forgeHost" and (.value | legacy_authority($t.webUrl)) == $t.host)
         then "matches; removable" else "conflicts with verified destination" end)} | del(.value))'
   }
   report_legacy() {
