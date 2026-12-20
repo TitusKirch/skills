@@ -460,23 +460,24 @@ function validatePaths(
       const entry = skillFile.exec(file)?.[1];
       if (!entry || !available.has(entry) || file.split('/').includes('evals'))
         return [];
-      return [
-        { entry, file, text: markdownProse(readRegular(join(root, file))) }
-      ];
+      return [{ entry, file, text: readRegular(join(root, file)) }];
     });
   return cuts.flatMap((cut) =>
-    [...standaloneReaders(sources, cut)]
+    [...standaloneReaders(sources, cut, available)]
       .filter(
-        (entry) =>
+        ([entry, unresolved]) =>
+          unresolved.length ||
           !declaration.paths.some(
             (path) => path.entry === entry && path.through?.includes(cut.file)
           )
       )
-      .map((entry) => ({
+      .map(([entry, unresolved]) => ({
         entry,
         through: [cut.file],
         status: 'missing coverage',
-        gap: 'No dependent path declared for this reader and file',
+        gap: unresolved.length
+          ? `Unresolved citations to this file: ${unresolved.join('; ')}`
+          : 'No dependent path declared for this reader and file',
         trials: { planned: 0, comparable: 0 }
       }))
   );
@@ -497,11 +498,19 @@ function plain(text: string) {
     .trim();
 }
 
-function standaloneReaders(
+const proseHeadingAliases: Record<string, string[]> = {
+  'branch strategy': ['branch strategies'],
+  'escalation to escalated': ['escalation policy'],
+  'lease & race rules': ['lease/race rules'],
+  'lifecycle state machine': ['lifecycle']
+};
+
+export function standaloneReaders(
   sources: { entry: string; file: string; text: string }[],
-  cut: InstructionCut
+  cut: InstructionCut,
+  entries: Iterable<string>
 ) {
-  const readers = new Set([cut.skill]);
+  const readers = new Map<string, string[]>([[cut.skill, []]]);
   const before = markdownProse(cut.before);
   const intersects = (from: number, to: number) =>
     cut.removed.some((span) => span.from < to && span.to > from);
@@ -522,7 +531,8 @@ function standaloneReaders(
     const step = /^(\d+)\./.exec(title);
     for (const alias of [
       title,
-      title.split(/,| — /, 1)[0]!,
+      title.split(/,| — | \(/, 1)[0]!,
+      ...(proseHeadingAliases[title] ?? []),
       ...(step ? ['step ' + step[1]] : [])
     ]) {
       titles.set(alias, affected || titles.get(alias) === true);
@@ -541,9 +551,13 @@ function standaloneReaders(
         : (next?.index ?? before.length);
     anchors.set(marker[1]!.toLowerCase(), intersects(marker.index, end));
   }
-  const citesInProse = proseCitations(cut, titles);
-  for (const { entry, file, text } of sources) {
-    if (readers.has(entry)) continue;
+  const names = new Set([...entries].map((entry) => entry.split('/')[1]!));
+  const citesInProse = proseCitations(cut, titles, names);
+  for (const { entry, file, text: source } of sources) {
+    if (entry === cut.skill) continue;
+    const text = markdownProse(source);
+    const unresolved: string[] = [];
+    let reads = false;
     const links = text.replace(/(\x60+)[^\n]*?\1/g, '');
     for (const [, target, anchor] of links.matchAll(
       /\]\(<?([^\s#()<>]+\.(?:md|markdown))(?:#([^\s()<>]+))?>?\)/gi
@@ -555,107 +569,197 @@ function standaloneReaders(
       const destination = repositoryFile.startsWith('skills/')
         ? repositoryFile
         : posix.normalize(posix.join(posix.dirname(file), repositoryFile));
-      if (
-        destination === cut.file &&
-        (!anchor || anchors.get(anchor.toLowerCase()) !== false)
-      )
-        readers.add(entry);
+      if (destination !== cut.file) continue;
+      const affected = anchor ? anchors.get(anchor.toLowerCase()) : true;
+      if (affected === undefined) unresolved.push(`${file}#${anchor}`);
+      else if (affected) reads = true;
     }
-    if (text.split(/\n\s*\n/).some(citesInProse)) readers.add(entry);
+    for (const paragraph of text.split(/\n\s*\n/)) {
+      const citation = citesInProse(paragraph);
+      reads ||= citation.reads;
+      for (const section of citation.unresolved)
+        unresolved.push(`${file} (${section})`);
+    }
+    if (reads || unresolved.length)
+      readers.set(entry, [
+        ...new Set([...(readers.get(entry) ?? []), ...unresolved])
+      ]);
   }
   return readers;
 }
 
-function proseCitations(cut: InstructionCut, titles: Map<string, boolean>) {
+function proseCitations(
+  cut: InstructionCut,
+  titles: Map<string, boolean>,
+  knownOwners: Set<string>
+) {
   const skillName = cut.skill.split('/')[1]!;
-  const owner = RegExp.escape(skillName);
+  const spellings = [skillName];
+  if (skillName.endsWith('-issue')) {
+    const unit = skillName.slice(0, -6);
+    spellings.push(unit, unit + ' loop');
+  }
+  const owner =
+    '(?<![\\w/-])(?:' +
+    spellings
+      .sort((a, b) => b.length - a.length)
+      .map(RegExp.escape)
+      .join('|') +
+    ')';
   const document = /^(REFERENCE|DESIGN|SKILL)\.md$/.test(cut.name)
     ? RegExp.escape(cut.name.slice(0, -3)) + '(?:\\.md)?'
     : RegExp.escape(cut.name);
-  const named = new RegExp(
-    '(?<![\\w/-])' + owner + "'s\\s+" + document + '(?![\\w/-]|\\.md)',
+  const explicit = new RegExp(
+    owner + "'s\\s+" + document + '(?![\\w/-]|\\.md)',
     'gi'
   );
-  const names = [...titles.keys()].sort(
-    (left, right) => right.length - left.length
+  const pronoun = new RegExp(
+    '\\bits\\s+' + document + '(?![\\w/-]|\\.md)',
+    'gi'
   );
+  const implied = new RegExp(owner + "(?:'s)?(?![\\w/-])", 'gi');
+  const step = new RegExp(owner + "'s (step \\d+)\\b", 'gi');
+  const tracker = new RegExp(
+    owner +
+      "'s (?:tracker recipe" +
+      (cut.name === 'trackers/local.md' ? '|local recipe' : '') +
+      ')\\b',
+    'i'
+  );
+
+  const names = [...titles.keys()].sort((a, b) => b.length - a.length);
   const heading = '(?:' + (names.map(RegExp.escape).join('|') || '(?!)') + ')';
+  // Keep emphasis until the section has been resolved so renamed headings still
+  // count as citations, including a missing title in a list of valid titles.
+  const title = '(?:the\\s+)?(?:⟦[^⟧]+⟧|' + heading + ')';
   const list =
-    heading +
-    '(?:(?:,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)' +
-    heading +
-    ')*';
+    title + '(?:(?:,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)' + title + ')*';
   const before = new RegExp(
     '(?<![\\w-])(' +
       list +
-      ')(?:\\s*,?\\s+(?:in|of|from)\\s+(?:(?:Required|Optional)\\s+)?|\\s*\\(\\s*)$',
+      ')(?:\\s*,?\\s+(?:in|of|from)\\s+(?:(?:⟦)?(?:Required|Optional)(?:⟧)?\\s+)?|\\s*\\(\\s*)$',
     'i'
   );
   const after = new RegExp(
-    "^(?:\\s*(?:,\\s*)?(?:states\\s+)?under\\s+|'s\\s+|\\s*\\(\\s*)(" +
+    "^(?:\\s*(?:,\\s*)?(?:(?:states\\s+)?under\\s+|section\\s+|§\\s*)|'s\\s+(?:own\\s+)?|\\s*\\(\\s*|\\s+(?=⟦))(" +
       list +
       ')(?![\\w-])',
     'i'
   );
-  const relevant = (sections: string) =>
-    [...sections.matchAll(new RegExp(heading, 'gi'))].some(
-      ([title]) => titles.get(title.toLowerCase()) === true
-    );
-
-  // The queues also cite an implied reference, a numbered step or a tracker recipe.
-  const implied = new RegExp(
-    '(?<![\\w/-])' + owner + "(?:'s(?=[.,;:)!?]|$)|(?=[\\s.,;:)!?]|$))",
+  const leading = new RegExp('^(' + list + ')(?![\\w-])', 'i');
+  const sectionsIn = new RegExp('(?<![\\w-])' + title + '(?![\\w-])', 'gi');
+  const anaphora = new RegExp(
+    '(' + list + ')\\s+there\\b|\\bthere(?: once)?,? under\\s+(' + list + ')',
     'gi'
   );
-  const itsDocument = new RegExp(
-    '(?<![\\w/-])' +
-      owner +
-      '\\s*\\([^()]*\\bits\\s+' +
-      document +
-      '(?![\\w/-]|\\.md)',
+  const relatedRule = new RegExp(
+    '(' + list + ')\\s+rule as ' + owner + '\\s+' + heading + '\\s+in\\s+$',
     'i'
   );
-  const unit = skillName.endsWith('-issue')
-    ? RegExp.escape(skillName.slice(0, -6))
-    : undefined;
-  const shorthand =
-    unit &&
-    new RegExp(
-      '(?<![\\w-])' + unit + "(?: loop)?'s (?:own )?(" + list + ')(?![\\w-])',
-      'gi'
-    );
-  const step = new RegExp('(?<![\\w/-])' + owner + "'s (step \\d+)\\b", 'gi');
-  const tracker = new RegExp(
-    '(?<![\\w/-])(?:' +
-      owner +
-      "'s tracker recipe" +
-      (unit && cut.name === 'trackers/local.md'
-        ? '|' + unit + "'s local recipe"
-        : '') +
-      ')\\b',
-    'i'
+  const continuation = new RegExp(
+    '\\bapply\\s+(?:⟦)?(' + heading + ')(?:⟧)?\\s+to\\b',
+    'gi'
   );
+  const possessiveParenthesis = new RegExp(owner + '\\s*\\(\\s*$', 'i');
+  const possessiveSection = new RegExp('\\bits\\s+(' + list + ')', 'gi');
+
   return (paragraph: string) => {
-    const text = plain(paragraph).replace(/\s+/g, ' ');
-    for (const match of text.matchAll(named)) {
-      const sections =
-        after.exec(text.slice(match.index + match[0].length))?.[1] ??
-        before.exec(text.slice(0, match.index))?.[1];
-      if (!sections || relevant(sections)) return true;
+    const text = paragraph
+      .replace(/\x60/g, '')
+      .replaceAll('’', "'")
+      .replace(/\*\*([^*]+)\*\*/g, '⟦$1⟧')
+      .replace(/\s+/g, ' ');
+    let reads = false;
+    const unresolved = new Set<string>();
+    const check = (sections: string) => {
+      const candidates = [...sections.matchAll(sectionsIn)];
+      if (!candidates.length) unresolved.add(sections.trim());
+      for (const [section] of candidates) {
+        const label = section.replace(/[⟦⟧]/g, '');
+        const name = label.toLowerCase();
+        const affected =
+          titles.get(name) ?? titles.get(name.replace(/^the /, ''));
+        if (affected === undefined) unresolved.add(label);
+        else if (affected) reads = true;
+      }
+    };
+    const documents = [...text.matchAll(explicit)];
+    for (const match of text.matchAll(pronoun)) {
+      const prefix = text.slice(0, match.index);
+      // A local pronoun inherits the last named sibling, including across sentences.
+      const lastOwner = [
+        ...prefix.matchAll(/(?<![\w/.-])[a-z]+(?:-[a-z]+)+(?='s\b|\s|[,.;)])/gi)
+      ]
+        .filter(([name]) => knownOwners.has(name.toLowerCase()))
+        .at(-1)?.[0];
+      if (lastOwner === skillName) documents.push(match);
     }
-    if (itsDocument.test(text)) return true;
-    if (cut.name === 'SKILL.md')
-      return [...text.matchAll(step)].some(([, section]) => relevant(section!));
-    if (cut.name.startsWith('trackers/') && tracker.test(text)) return true;
-    if (cut.name !== 'REFERENCE.md') return false;
-    return (
-      [...text.matchAll(implied)].some((match) => {
-        const sections = before.exec(text.slice(0, match.index))?.[1];
-        return sections !== undefined && relevant(sections);
-      }) ||
-      (!!shorthand &&
-        [...text.matchAll(shorthand)].some(([, section]) => relevant(section!)))
-    );
+
+    for (const match of documents) {
+      const prefix = text.slice(0, match.index);
+      const suffix = text.slice(match.index + match[0].length);
+      // For "owner (its REFERENCE)" the owner is inside the parenthetical.
+      const left = prefix.replace(possessiveParenthesis, '');
+      const preceding = before.exec(left)?.[1];
+      const unknownBefore =
+        /\b([A-Z][\w-]*(?:\s+[A-Z][\w-]*)+)\s+(?:in|of|from)\s*$/.exec(
+          left
+        )?.[1];
+      const catalogue = /^\s*—\s*([^.!?;|]+)/.exec(suffix)?.[1];
+      const following =
+        (preceding ? undefined : catalogue) ?? after.exec(suffix)?.[1];
+      if (preceding) check(preceding);
+      else if (unknownBefore) unresolved.add(unknownBefore);
+      if (following) check(following);
+      if (!following) {
+        const unknown =
+          /^(?:'s\s+|\s*,?\s*(?:(?:states\s+)?under\b|section\b|§)\s*|\s*\(\s*(?=[A-Z]))([^.!?;|)]+)/.exec(
+            suffix
+          )?.[1];
+        if (unknown) unresolved.add(unknown.trim());
+        else if (!preceding && !unknownBefore) reads = true;
+      }
+
+      for (const [, section, under] of suffix.matchAll(anaphora))
+        check((section ?? under)!);
+      for (const [, section] of suffix.matchAll(continuation)) check(section!);
+      const rule = relatedRule.exec(prefix)?.[1];
+      if (rule) check(rule);
+      if (/^its\s/i.test(match[0])) {
+        const sameClause = suffix.split(/[).;|]/, 1)[0]!;
+        for (const [, section] of sameClause.matchAll(possessiveSection))
+          check(section!);
+      }
+    }
+
+    if (cut.name === 'SKILL.md') {
+      for (const [, section] of text.matchAll(step)) {
+        if (titles.has(section!.toLowerCase())) check(section!);
+        else unresolved.add(section!);
+      }
+    }
+    if (cut.name.startsWith('trackers/') && tracker.test(text)) reads = true;
+    if (cut.name === 'REFERENCE.md') {
+      for (const match of text.matchAll(implied)) {
+        const suffix = text.slice(match.index + match[0].length);
+        const preceding = before.exec(text.slice(0, match.index))?.[1];
+        // An implied reference must not steal an explicit file or recipe.
+        if (match[0].endsWith("'s")) {
+          const section = leading.exec(
+            suffix.replace(/^\s+(?:own\s+)?/i, '')
+          )?.[1];
+          if (section) check(section);
+          if (/^\s*(?:[.,;:)!?]|$)/.test(suffix) && preceding) check(preceding);
+        } else if (preceding && !suffix.startsWith("'s")) {
+          // A bare skill can also be an ordinary call; it needs a known title.
+          for (const [section] of preceding.matchAll(sectionsIn)) {
+            if (titles.has(section.replace(/[⟦⟧]/g, '').toLowerCase()))
+              check(section);
+          }
+        }
+      }
+    }
+    return { reads, unresolved };
   };
 }
 

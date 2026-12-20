@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { Comparison } from '../scripts/eval-compare.ts';
+import { standaloneReaders } from '../scripts/eval-removal.ts';
 
 const example = 'evals/removal/eligibility.json';
 
@@ -113,6 +114,74 @@ test('a cut to the shared hold rule requires paths from readers outside its skil
   }
 });
 
+test('a cut to the CI opt-in notice reports the review queue as missing coverage', (t) => {
+  const root = snapshot(t);
+  const file = 'skills/work/implement-issue/REFERENCE.md';
+  const planPath = 'evals/removal/notice.json';
+  const sentence =
+    'Direct workers and drains announce `verifyCi` and `tituskirch-skills-setup` once for GitHub worktree repos with tiers and a plausible exact-head workflow.';
+  const survivor = 'Proceed on defaults without questions or config writes.';
+  const declared = {
+    version: 1,
+    rule: 'Report unset opt-ins once per drain.',
+    occurrence: { file, text: sentence },
+    retained: [
+      {
+        id: 'notice',
+        file: 'skills/work/review-issue-queue/SKILL.md',
+        text: survivor
+      }
+    ],
+    paths: [
+      {
+        id: 'owner',
+        entry: 'work/implement-issue',
+        kind: 'routine',
+        behavior: 'Report the opt-in notice.',
+        reachable: [{ guidance: 'notice', before: 'Read the notice first.' }],
+        through: [file],
+        gap: 'No matched fixture.'
+      }
+    ]
+  };
+  writeFileSync(join(root, planPath), JSON.stringify(declared));
+  commit(root);
+  const run = assess(root, planPath);
+  assert.equal(run.status, 0, run.stderr);
+  const gap = JSON.parse(run.stdout).paths.find(
+    (path: { entry: string }) => path.entry === 'work/review-issue-queue'
+  );
+  assert.equal(gap?.status, 'missing coverage');
+  assert.deepEqual(gap.through, [file]);
+
+  const reader = 'work/review-issue-queue';
+  const readerFile = join(root, 'skills', reader, 'SKILL.md');
+  writeFileSync(
+    readerFile,
+    readFileSync(readerFile, 'utf8') +
+      "\nRead **Renamed notice** in\nimplement's REFERENCE or [the old notice](../implement-issue/REFERENCE.md#old-notice).\n"
+  );
+  declared.paths.push({
+    ...declared.paths[0]!,
+    id: 'queue',
+    entry: reader,
+    through: [file]
+  });
+  writeFileSync(join(root, planPath), JSON.stringify(declared));
+  commit(root);
+  const unresolved = assess(root, planPath);
+  assert.equal(unresolved.status, 0, unresolved.stderr);
+  const report = JSON.parse(unresolved.stdout);
+  const unbound = report.paths.find(
+    (path: { entry: string; gap: string }) =>
+      path.entry === reader && path.gap.startsWith('Unresolved citations')
+  );
+  assert.equal(unbound?.status, 'missing coverage');
+  assert.match(unbound.gap, /Renamed notice/);
+  assert.match(unbound.gap, /#old-notice/);
+  assert.equal(report.recommendation, 'none');
+});
+
 test('the selection query cut reports the queue and other standalone readers as gaps', (t) => {
   const root = snapshot(t);
   const file = 'skills/work/implement-issue/REFERENCE.md';
@@ -186,6 +255,250 @@ test('the selection query cut reports the queue and other standalone readers as 
   assert.deepEqual(gap.through, [recipe]);
 });
 
+// Inventory from reading the corpus by owner, filename and section. Each row
+// probes the original source line in isolation so another mention cannot supply
+// the same reader. Grouped headings share a single citation in the source.
+const sectionCitations = `
+docs/compact-readme/SKILL.md
+  from \`write-readme\`'s REFERENCE (**Section emoji catalogue**). : parenthetical-section : readme : Section emoji catalogue
+docs/prune-adrs/SKILL.md
+  **When a decision earns an ADR** : pronoun : adr-skill : When a decision earns an ADR
+  SKILL.md, **What the body may hold**, : pronoun : adr : What the body may hold | Size | Lifecycle — append-only
+docs/prune-adrs/REFERENCE.md
+  (**When a decision earns an ADR**) : pronoun : adr-skill : When a decision earns an ADR
+  REFERENCE (**What the body may hold**, : pronoun : adr : What the body may hold | Size | Lifecycle — append-only
+  **Finding the directory is not the : before : adr-skill : When a decision earns an ADR
+  | **[Split it](#splitting-a-record-on-entry)** | it holds : before : adr : What the body may hold
+  the transition \`write-adr\` defines ([status transitions](https://github.com/TitusKirch/skills/blob/main/skills/docs/write-adr/REFERENCE.md#status-transitions)). : link : adr : Status transitions
+  **A foreign record is rarely all : before : adr : What the body may hold
+meta/tituskirch-skills-setup/REFERENCE.md
+  for new config. See **Round limits** : before : review : Round limits | Where hints go
+repo/maintain-repo/REFERENCE.md
+  \`client:model@effort\` workers using **Launching a worker** : before : implement : Launching a worker
+repo/release/REFERENCE.md
+  reads them (**Reading the blocking verdicts** : pronoun : review : Reading the blocking verdicts
+  (**The board has a second writer**, : before : implement : The board has a second writer
+work/implement-issue-queue/SKILL.md
+  will answer. See **Attended or not** : before : implement : Attended or not
+  REFERENCE states under **Reading the config**; : after : implement : Reading the config
+  — **The forge and its host** : anaphora : implement : The forge and its host
+  written (**Which tree is the tracker** : before : implement-local : Which tree is the tracker
+  naming \`tituskirch-skills-setup\`. See **CI opt-in notice** : before-short : implement : CI opt-in notice
+  and check, by **Launching a worker** : before : implement : Launching a worker
+  and the boundary: **The single-flight lock** : before : implement : The single-flight lock
+  implement worktrees by **Cleaning up worktrees** : before : implement : Cleaning up worktrees
+  Follow **Reconcile** in \`implement-issue\`'s REFERENCE for : before : implement : Reconcile
+  guard. Both exits apply **Lease assignee** : anaphora : implement : Lease assignee
+  Run the **selection query** (\`implement-issue\`'s REFERENCE) : parenthetical-owner : implement : Selection query
+  wrong, not the work. **Contradictory labels** : before : implement : Contradictory labels
+  - **The hold.** Name held issues : before : implement : The hold
+  landing at parallel refill. **Dependency ordering** : before : implement : Dependency ordering
+  itself under \`parallel: false\`. **Parallel-batch mutex** : before : implement : Parallel-batch mutex
+  Follow **Progress updates** in \`implement-issue\`'s REFERENCE : before : implement : Progress updates
+  - **parallel** — follow **Rolling admission** : before : implement : Rolling admission
+  worktrees and apply **Cleaning up worktrees** : anaphora : implement : Cleaning up worktrees
+  \`run\`. **Which worker an issue gets** : before : implement : Which worker an issue gets
+  or \`builtin\` defaults. Follow **Worker effort**, : before : implement : Worker effort | Launching a worker | Worker usage records
+  use \`worker-result\` as **Launching a worker** : before : implement : Launching a worker
+  waits. See **The shared-branch gate lock** : before-short : implement : The shared-branch gate lock
+  on the **review** lock: **Queue state** : before : implement : Queue state
+  and \`agents\` keys (**Launching a worker** : before : implement : Launching a worker
+  each in \`implement-issue\`'s REFERENCE, under **Config** : after : implement : Config | Reading the config
+  \`implement-issue\`'s REFERENCE — **Reading the config**, : catalogue : implement : Reading the config | The single-flight lock | The forge and its host | Lifecycle state machine | Selection query | Lease & race rules | Branch strategy
+work/implement-issue/REFERENCE.md
+  on blocking verdicts. See **Round limits** : before : review : Round limits
+  the six-entry bound. See **Round limits** : before : review : Round limits
+  floor; default \`[]\` — **What blocks** : before : review : What blocks
+  per-kind \`followUp\`. See **Where hints go** : before : review : Where hints go
+  (Starting the pair in \`refine-issue\`'s REFERENCE). : before : refine : Starting the pair
+  in full: **A late CI result** : before : review : A late CI result
+  (**A \`Decided\` block after the push** : before : review : A \`Decided\` block after the push
+  (**Marking ready, then waiting for CI** : before : review : Marking ready, then waiting for CI
+  by **Cleaning up a runner checkout** : before : review : Cleaning up a runner checkout
+work/implement-issue/trackers/local.md
+  review's range and issue head (**Review-after-land** : before : review : Review-after-land (\`branch:<name>\`)
+work/issue/REFERENCE.md
+  reads (Dependency ordering in \`implement-issue\`'s REFERENCE). : before : implement : Dependency ordering
+work/issue/trackers/local.md
+  them (**Which tree is the tracker** : before : implement-local : Which tree is the tracker
+work/refine-issue-queue/SKILL.md
+  one: \`TITUSKIRCH_SKILLS_PROFILE=unattended\`) — **Attended or not** : before : refine : Attended or not
+  (the \`work.*\` section, its REFERENCE's **Config**, : pronoun : refine : Config | Reading the config
+  worker, checked against **Launching a worker** : implied-before : implement : Launching a worker
+  the same launcher (**Under the queue** : before : refine : Under the queue
+  tree lock. See **The single-flight lock** : before : refine : The single-flight lock
+  worker runs **A stale \`refining\` claim** : before : refine : A stale \`refining\` claim
+  candidate query of **Finding the candidates** : before : refine : Finding the candidates
+  - **An author without authority.** : before : refine : Author authority
+  \`refine-issue\`'s step 3 defines it || A new edit needs a fresh adoption. : step : refine-skill : 3. Read the issue, and read its label
+  Follow **Progress updates** in \`refine-issue\`'s REFERENCE : before : refine : Progress updates
+  **Per-issue lock, always.** Every worker takes : step : refine-skill : 3. Read the issue, and read its label
+  \`templates/work-loop.sh worker-result\` as **Launching a worker** : before : implement : Launching a worker
+  **Under \`hc\`: run, wait, read, close** : before : implement : Under \`hc\`: run, wait, read, close
+  **The refinement states are \`state\` keys** : before : refine-local : The refinement states are \`state\` keys
+  out in \`refine-issue\`'s REFERENCE under **Config**; : after : refine : Config
+  stated there under **Reading the config**. : anaphora : refine : Reading the config
+  \`refine-issue\`'s REFERENCE — **Reading the config**, : catalogue : refine : Reading the config | The single-flight lock | Author authority | Finding the candidates | The refinement states | Autonomous mode | Unit result
+work/refine-issue/REFERENCE.md
+  returns the issue as \`changes-requested\` (**A : before : implement : A human's \`Decided\` block on an in-flight issue
+  **Contradictory labels** in \`implement-issue\`'s REFERENCE || Use the committed destination and lifecycle settings : before : implement : Contradictory labels
+  both locks. See **Cleaning up worktrees** : before : implement : Cleaning up worktrees
+  here (**Review fixes and open decisions** : before : implement : Review fixes and open decisions
+work/refine-issue/trackers/local.md
+  in **Which tree is the tracker**, : parenthetical-owner : implement-local : Which tree is the tracker | The file | Resolving the store, and the empty-directory trap
+  **transition**, written as **Writing a transition** : before : implement-local : Writing a transition
+work/report-loop/REFERENCE.md
+  binding accepts (**Binding the pushed artifact** : before : implement : Binding the pushed artifact
+  into every verdict (**The findings record** : before : review : The findings record
+work/review-issue-queue/SKILL.md
+  documented one: \`TITUSKIRCH_SKILLS_PROFILE=unattended\`): **Attended or not** : before : review : Attended or not
+  with this skill's [\`templates/resolve-config.sh\`](templates/resolve-config.sh). Follow **Config**, : before : review : Config | Round limits | The forge and its host
+  naming \`tituskirch-skills-setup\`. See **CI opt-in notice** : before-short : implement : CI opt-in notice
+  and check, by **Launching a worker** : before : implement : Launching a worker
+  rule and boundary: **The single-flight lock** : before : review : The single-flight lock
+  review worktrees by **Cleaning up worktrees** : before : implement : Cleaning up worktrees
+  Each tracker sweep respects **The hold** : before : implement : The hold
+  exactly one (**Binding the pushed artifact** : before : implement : Binding the pushed artifact
+  comments: **A request no longer open** : before : review : A request no longer open
+  **Lease assignee** rule as implement reconcile : before : implement : Reconcile
+  same assignee/age guard and **Lease assignee** : anaphora : implement : Lease assignee
+  — apply **A late CI result** : before : review : A late CI result
+  its answers mean, the **Selection query** : before : review : Selection query
+  Follow **Progress updates** in \`implement-issue\`'s REFERENCE : before : implement : Progress updates
+  each worker. **Parallel** follows **Rolling admission** : before : implement : Rolling admission
+  that lock. **The shared-branch gate lock** : before : review : The shared-branch gate lock
+  lease on exit by **Lease assignee** : before : implement : Lease assignee
+  defaults under \`builtin\`. See **Worker effort** : before : implement : Worker effort | Launching a worker
+  starts included, by **Worker usage records** : anaphora : implement : Worker usage records
+  \`templates/work-loop.sh worker-result\` as **Launching a worker** : before : implement : Launching a worker
+  a crashed one (**The single-flight lock** : before : review : The single-flight lock
+  one more follow-up (**Where hints go** : before : review : Where hints go
+  the **implement** lock, are **Queue state** : before : implement : Queue state
+  and \`agents\` keys (**Launching a worker** : before : implement : Launching a worker
+  out in \`review-issue\`'s REFERENCE under **Config**; : after : review : Config | Reading the config
+  \`review-issue\`'s REFERENCE — **Reading the config**, : catalogue : review : Reading the config | The single-flight lock | The forge and its host | Selection query | Round count | Escalation to \`escalated\` | Feedback recipes
+work/review-issue/SKILL.md
+  locked or claimed (**Launching a worker** : before : implement : Launching a worker
+  runs follow implement's **CI opt-in notice**. : implied-after : implement : CI opt-in notice
+  → \`skipped\`, nothing written (**The hold** : before : implement : The hold
+work/review-issue/REFERENCE.md
+  queues, read implement's **Launching a worker**. : implied-after : implement : Launching a worker
+  Steps 3–4: implement's **Lifecycle state machine**, : implied-after : implement : Lifecycle state machine | The hold
+  For recovery use implement's **Reconcile** and : implied-after : implement : Reconcile
+  implement). See the **Lifecycle state machine** : before : implement : Lifecycle state machine
+  Reads the shared \`work.*\` section (**Config** : before : implement : Config
+  and per-wait bounds. See **Queue state** : before : implement : Queue state
+  only a queue reads (**Worker effort** : before : implement : Worker effort | Launching a worker
+  both locks. See **Cleaning up worktrees** : before : implement : Cleaning up worktrees
+  and skip held issues (**The hold** : before : implement : The hold
+  the implement loop's own **Selection query**. : implied-after : implement : Selection query
+  was meant (**Body vs comment precedence** : before : implement : Body vs comment precedence
+  its body, and that block **is : before : implement : A human's \`Decided\` block on an in-flight issue
+  merged it (**Binding the pushed artifact** : before : implement : Binding the pushed artifact
+  key included: **AI-accepted is not shipped** : before : implement : AI-accepted is not shipped
+  (**The board has a second writer** : before : implement : The board has a second writer
+  \`review:<ref>\` and follow **Cleaning up worktrees** : before : implement : Cleaning up worktrees
+  Use implement's **Full local gate capacity** : implied-after : implement : Full local gate capacity | Outcome evidence
+  says, \`pr\` or \`issue\` (**Feedback destination** : before : implement : Feedback destination
+work/review-issue/trackers/linear.md
+  \`id\` keys the catalog cache (**Catalog : before : implement : Catalog cache
+work/review-issue/trackers/local.md
+  snapshot as in **Writing a transition** : before : implement-local : Writing a transition
+  \`branch:<name>\` (**Which tree is the tracker** : before : implement-local : Which tree is the tracker
+work/supervise-repo/REFERENCE.md
+  shape are **Binding the pushed artifact** : before : implement : Binding the pushed artifact
+  in \`implement-issue\`'s REFERENCE, and **Author authority** : implied-before : review : Author authority | The findings record
+  host **The forge and its host** : before : review : The forge and its host
+`.trim();
+
+test('standalone readers agree with the inventory of cross-skill section citations', () => {
+  const targets: Record<string, string> = {
+    readme: 'docs/write-readme/REFERENCE.md',
+    adr: 'docs/write-adr/REFERENCE.md',
+    'adr-skill': 'docs/write-adr/SKILL.md',
+    implement: 'work/implement-issue/REFERENCE.md',
+    'implement-local': 'work/implement-issue/trackers/local.md',
+    review: 'work/review-issue/REFERENCE.md',
+    refine: 'work/refine-issue/REFERENCE.md',
+    'refine-skill': 'work/refine-issue/SKILL.md',
+    'refine-local': 'work/refine-issue/trackers/local.md'
+  };
+  const tracked = spawnSync('git', ['ls-files', 'skills/**/SKILL.md'], {
+    encoding: 'utf8'
+  });
+  assert.equal(tracked.status, 0, tracked.stderr);
+  const entries = tracked.stdout
+    .trim()
+    .split('\n')
+    .map((file) => file.split('/').slice(1, 3).join('/'));
+  const missed: string[] = [];
+  let file = '';
+  for (const row of sectionCitations.split('\n')) {
+    if (!row.startsWith('  ')) {
+      file = 'skills/' + row;
+      continue;
+    }
+    const [location, form, target, sections] = row.trim().split(' : ');
+    const [locator, replacement] = location!.split(' || ');
+    const entry = file.split('/').slice(1, 3).join('/');
+    const destination = 'skills/' + targets[target!];
+    const [, category, name, ...document] = destination.split('/');
+    const skill = category + '/' + name;
+    const before = readFileSync(destination, 'utf8');
+    const lines = readFileSync(file, 'utf8').split('\n');
+    const matches = lines.filter(
+      (line) =>
+        line.includes(locator!) || (replacement && line.includes(replacement))
+    );
+    assert.equal(matches.length, 1, `${file} — ${locator}`);
+    const lineText = matches[0]!;
+    const line = lines.indexOf(lineText) + 1;
+    const cited = lineText.includes(locator!);
+    // Keep the abbreviated citations involved in the rework independent of the
+    // rest of their paragraphs, as well as of the rest of the skill.
+    const text =
+      form === 'before-short'
+        ? lineText.match(/See \*\*[^*]+\*\* in implement's REFERENCE\./)?.[0]
+        : lineText;
+    assert.ok(text, file + ':' + line);
+    const sources = [{ entry, file, text }];
+    const unchanged = {
+      file: destination,
+      skill,
+      name: document.join('/'),
+      before,
+      after: before,
+      removed: []
+    };
+    const unrelated = standaloneReaders(sources, unchanged, entries);
+    if (unrelated.has(entry))
+      missed.push(`${file}:${line} ${form} treated as a whole-file citation`);
+    for (const heading of sections!.split(' | ')) {
+      const match = new RegExp(
+        '^#{1,6} ' + RegExp.escape(heading) + '$',
+        'm'
+      ).exec(before);
+      assert.ok(match, destination + ': ' + heading);
+      const from = match.index;
+      const to = from + match[0].length;
+      const readers = standaloneReaders(
+        sources,
+        {
+          ...unchanged,
+          after: before.slice(0, from) + before.slice(to),
+          removed: [{ from, to }]
+        },
+        entries
+      );
+      if (readers.has(entry) !== cited || readers.get(entry)?.length)
+        missed.push(
+          `${file}:${line} ${form} ${heading} ${JSON.stringify(readers.get(entry))}`
+        );
+    }
+  }
+  assert.deepEqual(missed, []);
+});
+
 test('preflight accounts for the repository’s Markdown and prose citations', (t) => {
   const root = snapshot(t);
   const owner = 'repo/atomic-commit';
@@ -220,7 +533,7 @@ test('preflight accounts for the repository’s Markdown and prose citations', (
     ],
     [
       'repo/modernize-pr',
-      '`atomic-commit`’s REFERENCE, under **Another section** and **Target section**.'
+      '`atomic-commit`’s\nREFERENCE, under\n**Another section** and **Target section**.'
     ],
     ['repo/merge-deps', '`atomic-commit`’s REFERENCE (**Target section**).'],
     [
