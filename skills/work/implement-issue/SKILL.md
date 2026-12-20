@@ -81,24 +81,26 @@ A tree that has turned dirty since step 4 → take the way back. Then per `work.
 
 ### 6. Implement
 
-**Re-read the body and comments each run**, within the approved revision's authority:
+**Re-read the body and comments each run** within the approved revision's authority.
 
-- The label decides [eligibility](REFERENCE.md#label-vs-body-precedence), the body sets scope. If they conflict over readiness, work and report it both to the user and at the [feedback destination](REFERENCE.md#feedback-destination).
-- Follow [body and comment precedence](REFERENCE.md#body-vs-comment-precedence) and report both statements, times and which won to the user and at the feedback destination.
+- The label decides [eligibility](REFERENCE.md#label-vs-body-precedence), the body sets scope. If readiness conflicts, work and report it to the user and the [feedback destination](REFERENCE.md#feedback-destination).
+- Apply [body and comment precedence](REFERENCE.md#body-vs-comment-precedence). Report both statements, times and which won to both destinations.
 
-**On re-work read the PR and issue feedback first.** Make the smallest fix to each blocking finding across its demonstrated instances, then work from the body. Hints never block. Follow `work.review.hints.duringRound` (`optional` by default, `required` or `ignore`) ([review fixes](REFERENCE.md#review-fixes-and-open-decisions)).
+**On re-work read PR and issue feedback first.** Fix each blocking finding across its demonstrated instances with the smallest change, then work from the body. Hints never block. Follow `work.review.hints.duringRound` (default `optional`, or `required` / `ignore`) ([review fixes](REFERENCE.md#review-fixes-and-open-decisions)).
 
-**Execute the selected plan.** Reuse it or derive minimal steps from the authorized outcome, scope, invariants, user decisions, allowed actions and checks. Trivial work needs no separate plan. In small steps, check each change that could affect those constraints against its intended result. If evidence overturns an assumption, record it, revise the affected steps in the run and recheck the original invariants and required gates. Reverse only isolated experiments you can safely undo. Preserve unrelated work and stop affected work if ownership or safe reversal is uncertain.
+**Execute the selected plan.** Reuse it or derive minimal steps from the approved outcome, scope, invariants, decisions, authority and checks. Trivial work needs no plan. Check each small change against affected constraints and expected results. If evidence disproves an assumption, record it, adapt and recheck invariants and gates. Reverse only isolated experiments you can safely undo. Preserve unrelated work and stop affected work if ownership or safe reversal is uncertain.
 
-**Keep authority fixed.** Make routine in-scope adjustments yourself. Leave new privileges, destructive actions, weaker security, changed requirements and unresolved material trade-offs for human decision. Silence grants nothing. Continue independent authorized checks where permitted, then use step 7's `blocked` exit for unfinished scope.
+**Keep authority fixed.** Make routine in-scope edits. New privileges, destructive actions, weaker security, changed requirements and unresolved material trade-offs need human approval. Silence grants nothing. Run independent authorized checks, then block on unfinished scope.
 
-**Block on an [unapproved design or open product decision](REFERENCE.md#review-fixes-and-open-decisions).** Design needs express human-approved text. Product decisions block where externally visible or durable. Private naming, file layout, helper choice and test shape are yours.
+**Check for a [simpler option](REFERENCE.md#simpler-options)** before adding your own switch, helper, compatibility layer or lasting conditional code path, on fresh work and re-work. Use an in-scope removal, existing interface or simpler data model if it meets every requirement and preserves supported behavior.
 
-**For code, drive **Optional** `tdd` in full** using the brief's requirements and acceptance criteria as confirmed seams. **Code without seams → `blocked`**. Prose needs none. If absent, implement without it ([test discipline](REFERENCE.md#test-discipline-tdd)).
+**Block on [design without express human approval or an open, externally visible or durable product decision](REFERENCE.md#review-fixes-and-open-decisions).** Decide private names, file layout, helpers and test shape yourself.
 
-**For a bug**, use **Optional** `diagnosing-bugs` via `work.diagnoseWith` and get red before hypothesising. If unavailable or off, follow [the fallback](REFERENCE.md#diagnosis-discipline).
+For code, drive **Optional** `tdd` in full using seams from the brief. **Code without seams → `blocked`**. Skip the cycle for prose or absent `tdd` ([test discipline](REFERENCE.md#test-discipline-tdd)).
 
-**Keep code comments short.** Explain why, an invariant or a workaround. **Check new or rewritten explanations of internal constraints and workarounds for a direct, in-scope fix.** Then apply the [comment self-check](REFERENCE.md#comments-in-the-change) to this run's diff before verification.
+For a bug, use **Optional** `diagnosing-bugs` via `work.diagnoseWith` and get red before hypothesising. If unavailable or off, follow [the fallback](REFERENCE.md#diagnosis-discipline).
+
+**Keep code comments short.** Explain why, an invariant or a workaround. **Check new or rewritten explanations of internal constraints and workarounds for a direct in-scope fix.** Apply the [comment self-check](REFERENCE.md#comments-in-the-change) before verification.
 
 ### 7. Verify
 
