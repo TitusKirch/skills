@@ -1443,6 +1443,17 @@ describe('mergeDeps.zeroMinorIsMajor — how a 0.x minor is tiered', () => {
   });
 });
 
+test('the deprecated dependency check still validates in base and profile config', () => {
+  accepts(
+    {
+      verify: 'pnpm verify',
+      mergeDeps: { verify: 'pnpm audit' },
+      profiles: { ci: { mergeDeps: { verify: 'pnpm audit --prod' } } }
+    },
+    'legacy dependency check'
+  );
+});
+
 describe('attended — whether a human is at the terminal', () => {
   test('a root boolean, true by default', () => {
     accepts({ attended: false }, 'nobody at the terminal');

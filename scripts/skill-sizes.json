@@ -1,6 +1,6 @@
 {
   "aboveLimit": {
-    "repo/merge-deps": 23794,
+    "repo/merge-deps": 22925,
     "repo/update-deps": 25361,
     "work/implement-issue-queue": 22483,
     "work/refine-issue-queue": 29280
@@ -39,8 +39,8 @@
       "markdown": 45693
     },
     "repo/merge-deps": {
-      "skillMd": 23794,
-      "markdown": 83766
+      "skillMd": 22925,
+      "markdown": 83098
     },
     "repo/modernize-pr": {
       "skillMd": 7142,
@@ -204,7 +204,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 9560,
-      "markdown": 49130
+      "markdown": 49764
     },
     "meta/validate-skills": {
       "skillMd": 17239,
