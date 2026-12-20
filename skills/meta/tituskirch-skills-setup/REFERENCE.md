@@ -38,7 +38,7 @@ These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verify
   tracker and a directory only if it differs from `.agents/issues`. Set languages
   and `labels.exclude` for labels never auto-applied.
 - **`release`** — `promote` is the one key worth asking about: it defaults to `false` (promotion is opt-in), so a repo that wants `pr.base` merged onto its release branch **must say so**. Propose `auto` when automation already opens the rollup PR (a workflow opening `base ← head` on push), `create` when nothing does, and leave it out when promotion isn't this skill's business. Branches and `timeout` default — omit them. `false` for the whole section when the repo has neither release tool set up: release-please, or release-me (`release-me.yaml`).
-- **`mergeDeps`** — only when the repo wants its Dependabot (GitHub) or Renovate (GitLab) queue worked. On GitLab, ask for the bot account: `gitlab.bot`, its `id` and `login`, is required there and never guessed. `merge` is the key worth asking about: it defaults to `false` (report-only), so a repo that wants merges **must say so** (`patch` / `grouped` / `all`) — the same opt-in shape as `release.promote`. `verify` falls back to the root `verify`; `cap` defaults to 5 — omit both unless overriding.
+- **`mergeDeps`** — only when the repo wants its Dependabot (GitHub) or Renovate (GitLab) queue worked. On GitLab, ask for the bot account: `gitlab.bot`, its `id` and `login`, is required there and never guessed. `merge` is the key worth asking about: it defaults to `false` (report-only), so a repo that wants merges **must say so** (`patch` / `grouped` / `all`) — the same opt-in shape as `release.promote`. Use root `verify` for the project gate. Omit the deprecated `mergeDeps.verify` from setup. `cap` defaults to 5.
 - **`pruneBranches`** — only when the repo wants the built-in defaults changed. `age` defaults to 90 days and `protect` to empty, and the skill deletes nothing without a per-run confirmation, so there is no opt-in key to ask about — omit the section for most repos. Propose `protect` when the repo keeps long-lived branches the built-in set does not cover (a `release/*` it actually ships from, a `legacy-*` line); it **adds** to that set and can never shrink it.
 - **`maintainRepo.schedule`** — offer `true` for default intervals or `false` to decline. Use `{ "<step>": { "days": <n> } }` for custom steps or intervals. Ordinary upkeep needs no schedule.
 - **`links.chat`** — write the project's chat URL only where supplied. `sync-manifest-links` uses it for supported package metadata.
@@ -170,7 +170,7 @@ The global file lives outside the repo: write it only where the user asks for a 
 ## Reconcile & check — config exists
 
 1. Reread config and schema (local `tituskirch-skills.schema.json` or canonical URL). On exit 14, inspect affected layers, base and profiles with `--document`. Report key renames without private values. Leave coexisting keys for the owner.
-2. Compare with the schema and repo.
+2. Compare with the schema and repo. Apply the legacy check below first.
    - **Legacy review settings** — report `work.review.maxRounds`, `hardCap`, `hints.duringRound` and `hints.onDone` wherever set, including base layers and profiles. Setup leaves them as written and offers none for new config. See **Round limits** and **Where hints go** in `review-issue`'s REFERENCE for effective behaviour and the effects of removal.
    - **Auto-fix** unknown or removed keys (except old skill names), unambiguous enum corrections, missing `$schema`, and key order. For `work.labels`, offer these renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag retained old defaults (e.g. `ai: ready`) as pins removable after the operator renames the tracker labels.
    - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, missing required values (`linear.team` for Linear intake, or the team, required workspace, `work.linear.statuses` or `work.labels.repo` for an effective Linear queue), and unusable settings (missing `pr.base`, template, label, team or unreachable `linear.workspace`).
@@ -178,6 +178,10 @@ The global file lives outside the repo: write it only where the user asks for a 
 3. Show the plan and diff. Reconcile writes only confirmed config keys. Check asks nothing and only reports, separating new and pending features.
 
 **Sweep template labels.** Read every `.github/ISSUE_TEMPLATE/*.{md,yml}` except the chooser's `config.yml`. Collect each template's `labels:` and split comma-separated Markdown front matter. Compare case-insensitively with the whole tracker catalogue (`gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate` on GitHub, or the configured Linear team's labels from the issue skill's cache). Report each missing label, its template and the closest match. Leave the repair to the maintainer. GitHub's web form drops unknown labels, and `gh issue create --label` rejects the create call.
+
+### Legacy dependency check
+
+Read committed `mergeDeps.verify` via `--document` in the base and every profile. Propose removal only if it exactly matches explicit root `verify` in every context it affects and all proposed removals preserve effective checks, including inherited checks. Report other entries by path and context for maintainer decision: fold into root `verify`, retire, or keep. Detected gates do not prove equivalence. Only confirmed, attended reconciliation removes proven redundancies. Check and unattended reconcile report the migration without editing config.
 
 ### Scope and title exceptions
 
