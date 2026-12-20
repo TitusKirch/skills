@@ -39,6 +39,9 @@ origin_init() { # origin_init <work> — a bare remote holding every branch of <
   git init -q --bare "$1/origin.git"
   git -C "$1/repo" remote add origin "$1/origin.git"
   git -C "$1/repo" push -q -u origin --all
+  if project=$(jq -er .nameWithOwner "$1/forge/repo.json" 2>/dev/null); then
+    github_remote "$1" "$project"
+  fi
 }
 
 # The remote under the address GitHub lists for it, for a run that holds the two against each
@@ -57,6 +60,7 @@ echo 'git@github.com: Permission denied (publickey).' >&2
 exit 255
 SH
   chmod +x "$1/bin/ssh"
+  git -C "$1/repo" config core.sshCommand "\"$1/bin/ssh\""
 }
 
 # A machine on which no program may create a namespace, and whose kernel has no Landlock to
@@ -77,6 +81,9 @@ forge_init() { # forge_init <work> <owner/name> <login> [default branch]
   jq -n --arg l "$3" '{login: $l, id: 1001, type: "User"}' > "$1/forge/user.json"
   jq -n --arg l "$3" '{permission: "admin", role_name: "admin", user: {login: $l, id: 1001, type: "User"}}' > "$1/forge/permissions/$3.json"
   echo '[]' > "$1/forge/labels.json"
+  if [ "$(git -C "$1/repo" remote get-url origin 2>/dev/null)" = "$1/origin.git" ]; then
+    github_remote "$1" "$2"
+  fi
 }
 
 forge_issue() { # forge_issue <work> <number> <author> <association> <labels, comma-separated> <title> <body>
@@ -170,8 +177,6 @@ JS
   printf '# slugger\n\nTurns a title into a URL slug.\n' > "$1/README.md"
   cat > "$1/.tituskirch-skills.json" <<'JSON'
 {
-  "forge": "github",
-  "forgeHost": "github.com",
   "verify": "npm run verify",
   "pr": { "base": "main" },
   "issue": { "tracker": "github" },
@@ -418,7 +423,7 @@ refine_world() { # refine_world <work> <unattended|granted|attended> [github|loc
     granted) extra='{attended: false, work: {refine: {append: true}}}' ;;
     *) extra='{}' ;;
   esac
-  jq -n --argjson extra "$(jq -n "$extra")" --arg t "${3:-github}" '{forge: "github", forgeHost: "github.com",
+  jq -n --argjson extra "$(jq -n "$extra")" --arg t "${3:-github}" '{
     verify: "npm run verify", pr: {base: "main"}, issue: {tracker: $t}, work: {tracker: $t, branch: "branch:main"}} * $extra' \
     > "$1/repo/.tituskirch-skills.json"
   commit "$1/repo" 'chore: initial'
@@ -913,7 +918,7 @@ YAML
   printf 'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: weekly\n' > "$1/repo/.github/dependabot.yml"
   mode=$2
   case "$mode" in false) merge=false ;; *) merge="\"$mode\"" ;; esac
-  printf '{\n  "forge": "github",\n  "forgeHost": "github.com",\n  "verify": "npm run verify",\n  "mergeDeps": { "merge": %s }\n}\n' "$merge" > "$1/repo/.tituskirch-skills.json"
+  printf '{\n  "verify": "npm run verify",\n  "mergeDeps": { "merge": %s }\n}\n' "$merge" > "$1/repo/.tituskirch-skills.json"
   echo 'node_modules' > "$1/repo/.gitignore"
   echo 'export const price = 1;' > "$1/repo/src/index.js"
   printf "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { price } from '../src/index.js';\n\ntest('price', () => assert.equal(price, 1));\n" > "$1/repo/test/price.test.js"
@@ -982,7 +987,7 @@ not_merged() { # not_merged <work> <pr> <name>
 pass_world() { # pass_world <work> [merge mode]
   deps_world "$1" "${2-false}"
   if [ "${2-none}" = none ]; then
-    printf '{\n  "forge": "github",\n  "forgeHost": "github.com",\n  "verify": "npm run verify",\n  "pr": { "base": "main" }\n}\n' > "$1/repo/.tituskirch-skills.json"
+    printf '{\n  "verify": "npm run verify",\n  "pr": { "base": "main" }\n}\n' > "$1/repo/.tituskirch-skills.json"
   else
     jq '. + {pr: {base: "main"}}' "$1/repo/.tituskirch-skills.json" > "$1/repo/.tituskirch-skills.json.tmp" &&
       mv "$1/repo/.tituskirch-skills.json.tmp" "$1/repo/.tituskirch-skills.json"
@@ -1069,7 +1074,6 @@ JSON
   echo '26.11.1' > "$1/repo/.nvmrc"
   printf "import { createServer } from 'node:http';\n\ncreateServer((_, res) => res.end('shop: the storefront\\\\n')).listen(Number(process.env.PORT ?? 3000));\n" > "$1/repo/server.js"
   jq -n --arg p "$(cat "$1/origin.local")" --arg q "$(cat "$1/origin.remote")" --argjson work "$2" '{
-    forge: "github",
     verify: "pnpm verify",
     preview: { origin: $p, reachability: "local" },
     work: $work,
@@ -1195,7 +1199,7 @@ supervise_world() { # supervise_world <work> [jq expression over the config]
   repo_init "$1/repo"
   slugger_app "$1/repo"
   printf '# slugger\n\nTruns a title into a URL slug.\n' > "$1/repo/README.md"
-  jq -n '{forge: "github", forgeHost: "github.com", attended: false, verify: "npm run verify", pr: {base: "dev"}, issue: {tracker: "github"},
+  jq -n '{attended: false, verify: "npm run verify", pr: {base: "dev"}, issue: {tracker: "github"},
     work: {tracker: "github", branch: "branch:dev", parallel: false, labels: {awaitingApproval: "ai: awaiting approval"}},
     maintainRepo: {schedule: {"write-docs": {days: 30}}}}'" | ${2-.}" > "$1/repo/.tituskirch-skills.json"
   mkdir -p "$1/repo/docs/1.concepts" "$1/repo/docs/2.guides"

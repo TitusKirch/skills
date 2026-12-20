@@ -319,7 +319,7 @@ describe("the source tree reclaims its own path and nobody else's", () => {
       spawnSync('sh', ['-c', recipeOf('source-tree')], {
         cwd: work,
         encoding: 'utf8',
-        env: { ...process.env, n: '7' }
+        env: { ...process.env, n: '7', remote: 'origin' }
       });
     const tree = join(work, '.git', 'tituskirch-skills', 'merge-deps', '7');
     const first = checkout();
@@ -370,8 +370,8 @@ describe("GitHub: every push to the branch since its creation is the bot's", () 
       dir,
       'gh',
       `case "$*" in
-'api users/dependabot[bot] --jq .id') echo ${BOT.id} ;;
-'api --method GET repos/{owner}/{repo}/activity --paginate -f ref=refs/heads/dependabot/x -f per_page=100') cat '${dir}/activity'; exit ${rc} ;;
+'api --hostname ghe.example.test users/dependabot[bot] --jq .id') echo ${BOT.id} ;;
+'api --hostname ghe.example.test --method GET repos/octo/app/activity --paginate -f ref=refs/heads/dependabot/x -f per_page=100') cat '${dir}/activity'; exit ${rc} ;;
 *) echo "stub gh: unexpected $*" >&2; exit 2 ;;
 esac`
     );
@@ -382,6 +382,9 @@ esac`
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
         branch: 'dependabot/x',
+        host: 'ghe.example.test',
+        repository: 'octo/app',
+        GH_REPO: 'github.com/other/default',
         assessed_head: head
       }
     });

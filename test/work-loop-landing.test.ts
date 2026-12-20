@@ -43,31 +43,40 @@ function fixture() {
   };
 }
 
-function run(mode: string, input: object, path = process.env.PATH) {
+function run(mode: string, input: object, cwd = ROOT) {
   const result = spawnSync(
     'sh',
     [join(ROOT, 'scripts/work-loop.sh'), 'landing', mode],
     {
+      cwd,
       input: JSON.stringify(input),
       encoding: 'utf8',
-      env: { ...process.env, PATH: path }
+      env: { ...process.env, PATH: `${cwd}:${process.env.PATH}` }
     }
   );
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 }
 
-function withForge(
-  body: (path: string, mutations: () => string[]) => void,
+function withForge<T>(
+  body: (cwd: string, mutations: () => string[]) => T,
   options: { tip?: string; head?: string; refuse?: number } = {}
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'landing-forge-'));
   try {
+    git(dir, 'init', '-q');
+    git(dir, 'remote', 'add', 'upstream', 'https://github.com/acme/shop.git');
     const log = join(dir, 'mutations');
     writeFileSync(log, '');
     writeFileSync(
       join(dir, 'gh'),
       `#!/bin/sh
+case "$*" in
+  'auth status --hostname github.com') exit 0 ;;
+  'api repos/acme/shop --hostname github.com')
+    printf '%s\n' '{"id":19,"full_name":"acme/shop","html_url":"https://github.com/acme/shop","clone_url":"https://github.com/acme/shop.git","fork":false}'
+    exit 0 ;;
+esac
 [ "$*" = 'api --hostname github.com --method POST graphql --input -' ] || exit 99
 request=$(cat)
 pr=$(printf '%s\n' "$request" | jq -r '.variables.pr // (.variables.input.pullRequestId | sub("^PR_"; "") | tonumber)')
@@ -99,7 +108,7 @@ printf '%s\n' "$request" | jq -ce --arg id "PR_$pr" --arg head "$head" --arg pr 
 `,
       { mode: 0o700 }
     );
-    body(`${dir}:${process.env.PATH}`, () =>
+    return body(dir, () =>
       readFileSync(log, 'utf8').trim().split('\n').filter(Boolean)
     );
   } finally {
@@ -107,15 +116,52 @@ printf '%s\n' "$request" | jq -ce --arg id "PR_$pr" --arg head "$head" --arg pr 
   }
 }
 
+function git(cwd: string, ...args: string[]) {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+}
+
+test('requires a new confirmation when the selected remote changes after preview', () => {
+  withForge((cwd, mutations) => {
+    const snapshot = fixture();
+    const preview = run('preview', snapshot, cwd);
+    assert.equal(preview.action, 'confirm');
+    git(
+      cwd,
+      'remote',
+      'set-url',
+      '--push',
+      'upstream',
+      'https://github.com/acme/fork.git'
+    );
+    const result = run(
+      'submit',
+      {
+        ...snapshot,
+        confirmed: preview.scope,
+        pr: 51,
+        attempts: [],
+        clear: true,
+        now: 1767225600
+      },
+      cwd
+    );
+    assert.equal(result.action, 'manual');
+    assert.match(result.reason, /destination.*changed/);
+    assert.deepEqual(mutations(), []);
+  });
+});
+
 test('submits the confirmed independent PR with its head guard and records admission', () => {
   const snapshot = fixture();
-  const preview = run('preview', snapshot);
-  assert.equal(preview.action, 'confirm');
-  assert.deepEqual(
-    preview.scope.members.map(({ pr }: { pr: number }) => pr),
-    [51, 52]
-  );
   withForge((path) => {
+    const preview = run('preview', snapshot, path);
+    assert.equal(preview.action, 'confirm');
+    assert.equal(preview.scope.destination.remote, 'upstream');
+    assert.deepEqual(
+      preview.scope.members.map(({ pr }: { pr: number }) => pr),
+      [51, 52]
+    );
     const result = run(
       'submit',
       {
@@ -147,6 +193,7 @@ function stackFixture() {
   for (const [index, member] of snapshot.members.entries()) {
     member.stack = {
       action: 'bound',
+      forgeRepository: 'github.com/acme/shop',
       repoId: 19,
       trunk: 'dev',
       issue: member.issue,
@@ -159,13 +206,13 @@ function stackFixture() {
 
 test('previews the complete native stack and refuses submission without atomic stack guards', () => {
   const snapshot = stackFixture();
-  const preview = run('preview', snapshot);
-  assert.equal(preview.action, 'confirm');
-  assert.deepEqual(
-    preview.scope.members.map(({ pr }: { pr: number }) => pr),
-    [51, 52]
-  );
   withForge((path, mutations) => {
+    const preview = run('preview', snapshot, path);
+    assert.equal(preview.action, 'confirm');
+    assert.deepEqual(
+      preview.scope.members.map(({ pr }: { pr: number }) => pr),
+      [51, 52]
+    );
     assert.match(
       run(
         'submit',
@@ -182,20 +229,26 @@ test('previews the complete native stack and refuses submission without atomic s
       /stack guards/
     );
     assert.deepEqual(mutations(), []);
+    const missingLower = {
+      ...snapshot,
+      requests: [52],
+      members: [snapshot.members[1]]
+    };
+    assert.match(run('preview', missingLower, path).reason, /lower layer/);
+    snapshot.members[1].stack = {
+      ...snapshot.members[1].stack,
+      forgeRepository: 'github.com/acme/fork'
+    };
+    assert.match(
+      run('preview', snapshot, path).reason,
+      /unverified native binding/
+    );
   });
-  const missingLower = {
-    ...snapshot,
-    requests: [52],
-    members: [snapshot.members[1]]
-  };
-  assert.match(run('preview', missingLower).reason, /lower layer/);
-  snapshot.members[0].eligible = false;
-  assert.equal(run('preview', snapshot).action, 'manual');
 });
 
 test('reconciles cascaded removal from affirmative evidence and keeps queue time per attempt', () => {
   const snapshot = stackFixture();
-  const confirmed = run('preview', snapshot).scope;
+  const confirmed = withForge((cwd) => run('preview', snapshot, cwd).scope);
   const [lower, upper] = [
     {
       pr: 51,
@@ -248,19 +301,19 @@ test('reconciles cascaded removal from affirmative evidence and keeps queue time
 
 test('keeps confirmation across a proven trunk advance only after refreshing protection evidence', () => {
   const snapshot = fixture();
-  const confirmed = run('preview', snapshot).scope;
-  const advanced = {
-    ...snapshot,
-    tip: sha(8),
-    advancedFrom: snapshot.tip,
-    confirmed,
-    pr: 51,
-    attempts: [],
-    clear: true,
-    now: 1767225600
-  };
   withForge(
     (path, mutations) => {
+      const confirmed = run('preview', snapshot, path).scope;
+      const advanced = {
+        ...snapshot,
+        tip: sha(8),
+        advancedFrom: snapshot.tip,
+        confirmed,
+        pr: 51,
+        attempts: [],
+        clear: true,
+        now: 1767225600
+      };
       assert.match(
         run('submit', advanced, path).reason,
         /candidate protections/
@@ -295,17 +348,17 @@ test('keeps confirmation across a proven trunk advance only after refreshing pro
 
 test('refuses a changed acceptance, a missing requirement and a last-read head change', () => {
   const snapshot = fixture();
-  const confirmed = run('preview', snapshot).scope;
-  const input = {
-    ...snapshot,
-    confirmed,
-    pr: 51,
-    attempts: [],
-    clear: true,
-    now: 1767225600
-  };
   withForge(
     (path, mutations) => {
+      const confirmed = run('preview', snapshot, path).scope;
+      const input = {
+        ...snapshot,
+        confirmed,
+        pr: 51,
+        attempts: [],
+        clear: true,
+        now: 1767225600
+      };
       assert.match(run('submit', input, path).reason, /head.*changed/);
       snapshot.members[0].requirementsMet = false;
       assert.match(run('submit', input, path).reason, /unmet requirement/);
@@ -319,11 +372,11 @@ test('refuses a changed acceptance, a missing requirement and a last-read head c
 
 test('continues independent PRs after a refusal and preserves admitted and merged entries', () => {
   const snapshot = fixture();
-  const confirmed = run('preview', snapshot).scope;
   const now = 1767225600;
-  const input = { ...snapshot, confirmed, attempts: [], clear: true, now };
   withForge(
     (path, mutations) => {
+      const confirmed = run('preview', snapshot, path).scope;
+      const input = { ...snapshot, confirmed, attempts: [], clear: true, now };
       const first = run('submit', { ...input, pr: 51 }, path);
       assert.equal(first.outcome, 'refused');
       const refused = {

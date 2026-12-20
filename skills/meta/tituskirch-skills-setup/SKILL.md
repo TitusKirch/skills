@@ -1,6 +1,7 @@
 ---
 name: tituskirch-skills-setup
 metadata:
+  worker-role: routine
   summary: Sets up the TitusKirch skills, reconciles shared config, and guides upgrades and recovery.
 description: Sets up TitusKirch skills and creates, reconciles or checks shared config in .tituskirch-skills.json, .tituskirch-skills.yaml or .tituskirch-skills.yml. Guides onboarding, migration, updates and recovery from partial upgrades, including without a shared core. Previews and confirms config edits, preserves format and comments on ordinary edits, and converts one layer between JSON and YAML on explicit request. Use for onboarding, checking or fixing config, finding what's new, "skills config einrichten" or "config reparieren". Also checks for drift after a skill, scope, branch, template or label changes.
 allowed-tools:
@@ -9,20 +10,17 @@ allowed-tools:
   - Edit
   - WebFetch
   - Bash(curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json)
-  - Bash(git remote get-url:*)
   - Bash(git rev-parse:*)
   - Bash(git worktree list:*)
   - Bash(git ls-files:*)
   - Bash(git check-ignore:*)
-  - Bash(gh auth status:*)
   - Bash(gh label list:*)
   - Bash(gh issue list:*)
-  - Bash(gh api repos/{owner}/{repo}/labels --paginate)
 ---
 
 # tituskirch-skills-setup
 
-The optional committed config shares project settings. Use the bundled resolver with [one JSON or YAML file per layer](REFERENCE.md#layers--committed-global-repo-local).
+Use the bundled resolver with [one JSON or YAML file per layer](REFERENCE.md#layers--committed-global-repo-local).
 Run the [config preflight](REFERENCE.md#reading-the-config) before resolving or writing config. On failure, use [Recovery](#recovery).
 
 <skills-outcome>
@@ -61,21 +59,21 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 | Explicit conversion naming one layer and target format                           | [Conversion](REFERENCE.md#conversion)             |
 | Missing, broken or incompatible prerequisites, including after a partial upgrade | [Recovery](#recovery), then the applicable job    |
 
-Use plain language or `/tituskirch-skills-setup` with `setup`, `reconcile`, `check` or `features`. Check proactively after a structural change to a skill, scope, package, integration branch, template or lifecycle label. Offer to reconcile drift.
+Use plain language or `/tituskirch-skills-setup` with the job above. Check after skill, scope, package, integration branch, template or lifecycle label changes. Offer to reconcile drift.
 
 ## Onboard or update
 
-- **Empty project.** [Propose minimal config](REFERENCE.md#setup--config-missing-or-a-section-incomplete).
-- **Existing install.** Report skills, gaps, drift and migrations. After updates, [check](REFERENCE.md#reconcile--check--config-exists) and classify [features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) by offer history.
+- **Empty project.** [Propose minimal config](REFERENCE.md#setup--config-missing-or-a-section-incomplete) using verified Git evidence. Offer trackers, including `none`.
+- **Existing install.** Report skills, verified gaps, drift and migrations. [Check](REFERENCE.md#reconcile--check--config-exists) after updates and use the offer history below.
 - **Partial upgrade.** Follow [Recovery](#recovery) even if resolution fails. Name affected workflows, verified incompatibilities, unknowns and the next safe step.
 
-Use the local schema or fetch it with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness for missing sections and ask before bypassing cache. Offline, use local evidence and skip remote probes. Without a usable schema, report recovery and defer config writes.
+Use the local schema or fetch it with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness for missing sections. Ask before bypassing cache. Offline, use only local evidence. Without a usable schema, report recovery and defer writes.
 
-Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`.
+Preference keys at the root include `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `taskAllowance`, `trustedBots`, `trust` and `defaultProfile`.
 
 Resolve **config → native → default**. Omit defaults, preserve opt-outs and offer an [unattended profile](REFERENCE.md#the-unattended-profile) where relevant.
 
-In setup, reconcile and check, show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) and review the [documentation URL](REFERENCE.md#documentation-url-review).
+Show [destinations](REFERENCE.md#tracker-and-feedback-destinations) and review the [docs URL](REFERENCE.md#documentation-url-review) in setup, reconcile and check.
 
 **Features.** Use the [catalogue and offer history](REFERENCE.md#features--offer-what-the-repo-has-not-decided).
 

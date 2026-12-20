@@ -29,12 +29,12 @@ Drain the repo's queue of issues **awaiting review** — every issue in `awaitin
 
 - **Required** `review-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
 - **Required** `implement-issue` for reconcile, feedback and artifact binding. The same check validates both.
-- Resolve config with this skill's [`templates/resolve-config.sh`](templates/resolve-config.sh). Follow **Config**, **Round limits** and **The forge and its host** in `review-issue`'s REFERENCE for defaults, tracker and host.
+- Resolve config with this skill's [`templates/resolve-config.sh`](templates/resolve-config.sh). Follow **Config**, **Round limits** and **The forge and its host** in `review-issue`'s REFERENCE and pass the verified identity and any explicit target to workers.
 - Once per drain, report each applicable unset opt-in (`work.parallel`, `verifyCi`) on its own line naming `tituskirch-skills-setup`. See **CI opt-in notice** in implement's REFERENCE. Include notices in unattended reports. Proceed on defaults without questions or config writes. Tell workers to stay quiet.
 - **A drain needs a request that names this loop.** "review the queue", "review what was pushed" is one. "Start the driver", "run the loop" or "work the queue" names no loop, and a remark about the queue's state — "three issues are waiting" — asks for nothing. Neither starts a drain: the run is a **preview** as below, and its report says which loop it would have been, what a drain would do, and how to ask for it.
-- **Decide the mode before anything else changes.** A plan-only request ("just show me", "dry run", "nur den Plan", "don't run") makes this a **preview** run, and a preview writes **nothing**: it takes **no lock**, and the reconcile and the queue are **computed** from what the tracker returns, then shown. Every transition the reconcile would make is listed as planned, never applied. Only a run that is not a preview takes the locks below, and it **re-reads** the state it acts on, because the preview's reading may be stale by then.
-- **Check the launch before the lock.** Read the root `launcher` and `agents.review-issue` and check, by **Launching a worker** in `implement-issue`'s REFERENCE, that this drain can start the worker they name. A failure stops the run here, naming the key and what is missing, with nothing leased, reconciled or locked; nothing is substituted, the built-in spawn for a missing launcher included.
-- Acquire the **review single-flight lock** with this skill's own [`templates/worklock.sh`](templates/worklock.sh), `$skill` being its directory — a run id once (`sh "$skill/templates/worklock.sh" id`), then `sh "$skill/templates/worklock.sh" acquire review <run>`, whose exit status is the answer (`0` acquired, `10` held, `11` orphaned). It is a **separate** lock from the implement loop's, so both drains run at once in one checkout. It guards **drains only**: a direct `review-issue` never takes it, so agents reviewing single issues keep running beside this drain, and the **issue** lock each worker takes keeps them off each other's issue. Path, stale rule and boundary: **The single-flight lock** in `review-issue`'s REFERENCE.
+- Plan-only requests preview the queue and planned reconcile without locks or writes. A live run re-reads state before acting.
+- **Preflight before locking.** Use **Launching a worker** in implement's REFERENCE for `launcher` and the effective `agents.review-issue`. Report its source and any failure before claiming, locking or reconciling. Use no substitute.
+- Take a drain id once with `sh "$skill/templates/worklock.sh" id`, then `acquire review <run>`. Held (10) or orphaned (11) stops this drain and reports its owner. The review drain lock leaves implementation drains and direct reviews independent. See **The single-flight lock** in review's REFERENCE.
 
 ### 2. Reconcile — close out out-of-band actions, reclaim stale review leases
 
@@ -65,11 +65,13 @@ Use `sh "$skill/templates/work-loop.sh" select review <github|gitlab>` for `awai
 
 ### 4. Announce the batch
 
-Announce the ordered queue and cap, then drain without fresh confirmation. A preview stops before locking or writing. Run unattended only in a runner that cannot ask questions.
+Announce the ordered queue and effective ceilings, then drain without fresh confirmation. A preview stops before locking or writing. Run unattended only in a runner that cannot ask questions.
 
 ### 5. Drain
 
 Follow **Requested outcome** in the reviewer's SKILL.md. Pass endpoint, limits, gates and progress where allowed and relay any narrowing.
+
+Use `sh "$skill/templates/work-loop.sh" task help` for the batch ledger. Preview uses `task limits`. Before processing announce the limits for the inherited task ID or begin a newly authorized task. Admit at stage `review` after fresh eligibility and dispatch checks, before starting each worker. Carry the admission ID through retries and reconcile outstanding admissions from live evidence. Finish after confirmed disposition and cleanup. Workers never charge again.
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
@@ -106,7 +108,9 @@ Give each verdict, reconciliation and each freed lock or lease with the observed
 
 **Then name the queue's state**, so a repeating driver (`/loop` where supported, cron, a human) knows whether to run again, wait, or stop. **Query the tracker again first**: work that became reviewable while the last issue was being reviewed is already there. Then decide **in this order**:
 
-1. **An issue in `awaitingReview` this loop can take now, or a late green or red CI result that sweep (c) would hand on, cap reached or not → `work remaining`.** Run again **immediately**, never wait. One skipped never counts, nor one this run itself left in `awaitingReview`, unless its head or brief changed since; and none does once `gate unavailable` or a hard error stopped the drain.
+**Eligible work left at a task or stage ceiling → `exhausted`.** Report the ledger totals and outstanding work, binding limit and what permits continuation. End this scope after settling admitted work.
+
+1. **An issue in `awaitingReview` this loop can take now, or a late green or red CI result that sweep (c) would hand on in another drain of this task → `work remaining`.** Run again **immediately**, never wait. One skipped never counts, nor one this run itself left in `awaitingReview`, unless its head or brief changed since; and none does once `gate unavailable` or a hard error stopped the drain.
 2. **None, but issues sit unheld in `approved`/`changesRequested`, or in `implementing` (held: not one reconcile would reclaim) → `backpressure`.** An implementation produces `awaitingReview`, which is this loop's input. **Wait, then re-check.** The **implement** lock's `refreshed` heartbeat advancing means keep waiting; frozen past the stale window means the implement drain crashed → **stop and report**. That lock **absent** is **not** by itself a reason to stop — in the coordinating clone it is a counterpart between cap-ended runs, and it reads the same for one started in a second clone anyway (unsupported) — so fall back to the waited-on issues' `updatedAt`: fresh → keep waiting; frozen past the stale window → stop, naming how many wait unattended.
 3. **Otherwise — only terminal states left (`accepted`/`blocked`/`escalated`) → `quiescent`.** Stop; none of them ever keeps the loop alive. An empty query taken **straight after** finishing an issue is not this: only a check that follows a **wait** is evidence the queue is quiet.
 
@@ -170,11 +174,10 @@ skill fixes the same opening for the summaries it writes on request.
 - **`review-issue` is required** — verified **first**, before the config and the lock; absent, the run stops having touched no issue and holding nothing.
 - **Single-flight, separate locks** — one review-drain per checkout and one reviewer per issue, independent of the implement locks; the drain lock never blocks a direct review of another issue (exclusive within one clone and all its worktrees, not across clones — the `reviewing` lease narrows the cross-clone race where it is on, never guarantees against it); the two loops run concurrently.
 - **Reconcile first, select second.**
-- **The cap is mandatory** — apply it after the ordering.
 - **Fresh worker per issue, never the implementer.** Review value comes from independence; the drain spawns a new reviewer each time.
 - **This loop never implements.** It produces verdicts only; the fix is the implement loop's job.
 - Inherits `review-issue`'s read-only, attribution-free, secret-free guardrails.
 
 ## Reference
 
-Everything shared lives with the unit, in `review-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **The forge and its host**, the review unit, the selection query, the round count, the escalation policy and the feedback recipes. **Named, never linked**: a skill folder may not point out of itself, and this loop never runs without that skill installed. The implement half: `implement-issue-queue`. Lifecycle and design: `implement-issue`'s DESIGN.
+Shared contracts are in `review-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **The forge and its host**, the review unit, the selection query, the round count, the escalation policy and the feedback recipes. **Named, never linked**: a skill folder may not point out of itself, and this loop never runs without that skill installed. The implement half: `implement-issue-queue`. Lifecycle and design: `implement-issue`'s DESIGN.

@@ -10,18 +10,6 @@
       "type": "string",
       "description": "Optional pointer to this schema for editor validation."
     },
-    "forge": {
-      "type": "string",
-      "enum": ["github", "gitlab"],
-      "default": "github",
-      "description": "Code forge for the forge-bound skills — where pull requests (GitLab: merge requests) and releases live. github is driven by the gh CLI, gitlab by glab. This is the single home for the forge axis; the issue tracker is a separate axis (issue.tracker / work.tracker). Not every forge-bound skill implements every forge: pull-request, prune-branches and merge-deps speak both — merge-deps needs mergeDeps.gitlab.bot on GitLab, since its queue's author is not a constant there — while release is GitHub-only and says so when it meets another forge rather than degrading silently."
-    },
-    "forgeHost": {
-      "type": ["string", "null"],
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?$",
-      "description": "The host this repo's forge lives on — a bare hostname with an optional port (gitlab.example.com, github.example.com:8443), never a URL and never a path. Self-hosted GitLab is the normal GitLab deployment and GitHub Enterprise has the same shape, so which host a repo talks to is a per-repo fact and must never be resolved once and reused across repos. null or absent means derive it — the origin remote's host first (a repo-level fact), then whatever the forge CLI is already authenticated against (glab's GITLAB_HOST or configured hostname, gh's GH_HOST or hosts.yml). Authentication is never duplicated here: this key names the host, the CLI holds the credentials."
-    },
     "language": {
       "$ref": "#/$defs/language",
       "description": "Shared default message/title/body language for all skills. Overridable per skill section."
@@ -214,6 +202,11 @@
     "links": {
       "$ref": "#/$defs/linksShape"
     },
+    "taskAllowance": {
+      "$ref": "#/$defs/taskAllowance",
+      "x-repoLocalLayer": true,
+      "description": "Optional maximum ordinary admissions across one authorized batch task, including its drains, stages and restarts. Absent gives no shared ceiling. Applicable config layers, profiles and request limits can only tighten it. Grants no authority and leaves merge and concurrency limits independent."
+    },
     "work": {
       "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",
       "oneOf": [
@@ -354,6 +347,10 @@
     ]
   },
   "$defs": {
+    "taskAllowance": {
+      "type": "integer",
+      "minimum": 1
+    },
     "featureOfferRecord": {
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+$"
@@ -444,46 +441,161 @@
       "type": "object",
       "minProperties": 1,
       "additionalProperties": false,
-      "description": "What each skill started as its own worker runs, keyed by that skill's name: implement-issue under implement-issue-queue, review-issue under review-issue-queue, refine-issue under refine-issue-queue — or, as a consensus, the two workers of every refine-issue pass, the first of which refine-issue-queue starts to coordinate it — and each step of maintain-repo's pass under maintain-repo. A queue skill without an entry runs as it does without this key under builtin — the caller's session picks model and effort — while hc, which has nothing to start without one, reports the missing entry before any issue is claimed; a maintenance step without an entry runs in the pass's own session. With an entry the caller passes that model and effort to the worker, and a model or effort the configured launcher cannot pass is reported before anything is claimed or run, never substituted. implement-issue may add hard, the worker for an issue whose approved brief recommends it. A maintenance step may instead name escalate: two workers, the first of which takes routine work and hands on hard work or an objective failure to the second; only merge-deps and update-deps act on it, and maintain-repo reports it as having no effect on any other step. Merged by a profile like any object, so a profile can overlay one skill's worker. A machine setting: the global and repo-local files may set it as well as the committed one. An entry is never mixed from two files: the last layer that sets a skill's entry supplies it whole.",
+      "description": "Operator-selected workers. Define a shared assignment under roles or an exception under a supported skill name. Each entry comes whole from its winning file, with its own profile overlay. A skill entry always wins over its role; false opts the skill out. Assigned workers retain the launcher checks. This machine setting is available in all config layers.",
       "properties": {
-        "implement-issue": {
-          "$ref": "#/$defs/implementAgentEntry"
-        },
-        "review-issue": {
-          "$ref": "#/$defs/agentEntry"
-        },
-        "refine-issue": {
-          "$ref": "#/$defs/refineAgentEntry"
-        },
-        "design-brand": {
-          "$ref": "#/$defs/designBrandAgentEntry"
+        "roles": {
+          "$ref": "#/$defs/agentRoles"
         },
         "merge-deps": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "update-deps": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "tituskirch-skills-setup": {
-          "$ref": "#/$defs/stepAgentEntry"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stepAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
         "sync-manifest-links": {
-          "$ref": "#/$defs/stepAgentEntry"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
-        "write-agent-instructions": {
-          "$ref": "#/$defs/stepAgentEntry"
+        "update-deps": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stepAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
-        "write-contributing": {
-          "$ref": "#/$defs/stepAgentEntry"
+        "implement-issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/implementAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "refine-issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/refineAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "review-issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
         "compact-readme": {
-          "$ref": "#/$defs/stepAgentEntry"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "design-brand": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/designBrandAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "write-agent-instructions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "write-contributing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
         "write-docs": {
-          "$ref": "#/$defs/stepAgentEntry"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "tituskirch-skills-setup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         }
       },
       "x-privateLayer": true
+    },
+    "agentRoles": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "implement": {
+          "$ref": "#/$defs/implementAgentEntry"
+        },
+        "review": {
+          "$ref": "#/$defs/agentEntry"
+        },
+        "refine": {
+          "$ref": "#/$defs/refineAgentEntry"
+        },
+        "routine": {
+          "$ref": "#/$defs/agentEntry"
+        },
+        "reasoning": {
+          "$ref": "#/$defs/agentEntry"
+        },
+        "dependencies": {
+          "$ref": "#/$defs/stepAgentEntry"
+        },
+        "design": {
+          "$ref": "#/$defs/designBrandAgentEntry"
+        }
+      }
     },
     "agentEntry": {
       "type": "object",
@@ -922,7 +1034,7 @@
           "type": "integer",
           "minimum": 1,
           "default": 5,
-          "description": "Max PRs merged per run; a merge the forge accepted but only queued counts too. Default: 5."
+          "description": "Max accepted or completed merge submissions per task, including restarts and queued merges. Default: 5."
         },
         "zeroMinorIsMajor": {
           "type": "boolean",
@@ -1063,7 +1175,9 @@
           "type": "integer",
           "minimum": 1,
           "default": 10,
-          "description": "The most issues one run assesses, newest first. The report names how many were left for the next run."
+          "deprecated": true,
+          "x-repoLocalLayer": true,
+          "description": "Legacy triage assessment ceiling. An explicit setting also caps triage across all drains of the task. Absent retains the per-run default of 10."
         }
       }
     },
@@ -1098,7 +1212,7 @@
         "tracker": {
           "type": "string",
           "enum": ["github", "gitlab", "linear", "local"],
-          "description": "Active issue tracker (github = GitHub Issues, gitlab = GitLab Issues, linear = Linear, local = committed issue files under issue.local.dir). Set by the guided setup; never guessed silently. Distinct from the forge axis (root forge): a repo can file its issues in Linear or in-tree and still open its pull requests on GitHub, and the two axes are set independently. Where a forge-native tracker is chosen it talks to the same host the forge axis resolves (root forgeHost) — GitHub Issues and GitLab Issues live on the instance that hosts the code."
+          "description": "Active issue tracker (github = GitHub Issues, gitlab = GitLab Issues, linear = Linear, local = committed issue files under issue.local.dir). Set by the guided setup; never guessed silently. Independent of the code host verified from Git and authenticated repository evidence. Native trackers must match that verified provider and repository."
         },
         "language": {
           "$ref": "#/$defs/language",
@@ -1252,7 +1366,9 @@
           "type": "integer",
           "minimum": 1,
           "default": 10,
-          "description": "Max issues a single drain works across the whole run (mandatory bound) — throughput, not simultaneity. How many of them run at once is work.concurrency. Default: 10."
+          "deprecated": true,
+          "x-repoLocalLayer": true,
+          "description": "Legacy per-loop admission ceiling. An explicit setting also caps that loop across all drains of the task. Absent retains the per-drain default of 10. The shared allowance and concurrency are independent."
         },
         "concurrency": {
           "type": "integer",
@@ -1689,18 +1805,6 @@
       "minProperties": 1,
       "description": "A partial config, deep-merged onto the base when its profile is selected. Sections are referenced by shape, not by their constrained form: a fragment such as {\"tracker\":\"linear\"} must be valid on its own, while the constraints (a linear tracker requiring team and labels) are satisfied by the merged result. Setting a section to false disables that skill for the profile.",
       "properties": {
-        "forge": {
-          "type": "string",
-          "enum": ["github", "gitlab"],
-          "default": "github",
-          "description": "Code forge for the forge-bound skills, overlaid for this execution context. Same axis and same values as the root key."
-        },
-        "forgeHost": {
-          "type": ["string", "null"],
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?$",
-          "description": "The host this repo's forge lives on, overlaid for this execution context — a runner reaching a self-hosted instance by a different name than a local session does. Same shape as the root key."
-        },
         "language": {
           "$ref": "#/$defs/language",
           "description": "Shared default message/title/body language for all skills. Overridable per skill section."
@@ -1835,6 +1939,9 @@
         },
         "links": {
           "$ref": "#/$defs/linksShape"
+        },
+        "taskAllowance": {
+          "$ref": "#/$defs/taskAllowance"
         },
         "work": {
           "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",

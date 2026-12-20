@@ -2,7 +2,7 @@
 
 ## Config
 
-Run `sh "$skill/templates/resolve-config.sh" --with-provenance`. Keep provenance for `verify` and `verifyRefs`. Read `forge`, `forgeHost`, `language`, `attended`, `work`, `work.tracker` (else `issue.tracker`) and `pr.base` (else the default branch). Uncertain attendance permits assessment only.
+Run `sh "$skill/templates/resolve-config.sh" --with-provenance`. Keep provenance for `verify` and `verifyRefs`. Read `language`, `attended`, `work`, `work.tracker` (else `issue.tracker`) and `pr.base` (else the default branch). Uncertain attendance permits assessment only.
 
 <skills-config>
 
@@ -61,54 +61,13 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## The forge and its host
 
-Two questions, answered in this order and never merged: **which forge** drives this repo, and **which host** that forge lives on. The first is a config key with a default; the second is a per-repo fact with a resolution ladder, because a session working two repos may reach two different instances.
+Verify the operation's remote with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep the authenticated result as `destination`. Bind `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl`, `remote` and GitLab's encoded `project` from it. Show forks using `fork`.
 
-### Which forge
+Resolve base, head and push separately where they differ. Add `--role push` for pushes and `--single-url` where required. Keep the operation's remote rule and stricter checks. Pass `--provider` for a native tracker or provider-specific operation. Linear and local need forge evidence only for code-host operations.
 
-The root `forge` key, resolved from the config, defaulting to `github`:
+Report missing or ambiguous evidence. Ask the operator for a remote, qualified repository or URL, or stop unattended. An SSH endpoint with a different web address needs a verified explicit web target. Use `--no-remote` only for explicit operations needing no remote. Carry the selection into rechecks and worker hand-offs. For `work-loop.sh` pass it before the verb as `--forge-target`.
 
-```sh
-# $resolved comes from the resolver — see "Reading the config" in this file.
-forge=$(printf '%s' "$resolved" | jq -er '.forge // empty' 2>/dev/null) || forge=
-[ -n "$forge" ] || forge=github
-```
-
-| `forge`  | CLI    | Availability check | The thing it opens       |
-| :------- | :----- | :----------------- | :----------------------- |
-| `github` | `gh`   | `gh auth status`   | a **pull request** (PR)  |
-| `gitlab` | `glab` | `glab auth status` | a **merge request** (MR) |
-
-**Speak the forge's own vocabulary in everything a human reads.** On GitLab it is a merge request, a source branch and a target branch, and the templates live under `.gitlab/merge_request_templates/`; calling it a pull request in a plan, a title or a comment is how a reader stops trusting that the run knows where it is. The skills' own trigger phrases stay bilingual — a user asking for "a PR" on a GitLab repo means the MR — but the **output** follows the forge.
-
-**A forge a skill does not implement is a stop, never a degrade.** Say which forge the config names, that this skill does not drive it, and stop. Never fall back to raw `git` plumbing, and never assume `github` because it is the default — a repo that wrote `gitlab` said something, and quietly serving it GitHub is worse than refusing.
-
-**A CLI that is absent or unauthenticated is the same kind of stop.** Report which CLI was looked for and which host it was asked about, so the fix is one command (`gh auth login`, `glab auth login --hostname <host>`) rather than a hunt.
-
-### Which host
-
-Resolution is a ladder, most specific first. **Take the first that answers; never resolve it once for a session and reuse it.**
-
-1. **The config** — the root `forgeHost` key, a bare hostname with an optional port. Explicit, committed, and the only rung a repo can state for itself.
-2. **The `origin` remote** — the host in the repo's own remote URL. This is why the ladder does not start at the CLI: the remote is what the checkout actually points at.
-3. **What the CLI is already configured for** — `GITLAB_HOST` or `glab`'s configured host; `GH_HOST` or `gh`'s `hosts.yml`. This rung is **global**, so it is last: it answers "what does this machine usually talk to", not "what does this repo talk to".
-
-```sh
-host=$(printf '%s' "$resolved" | jq -er '.forgeHost // empty' 2>/dev/null) || host=
-if [ -z "$host" ]; then
-  # Strip scheme, userinfo and path; only a web URL's port is the web host's:
-  #   git@host:group/repo.git · ssh://git@host:2222/group/repo · https://host:8443/group/repo
-  url=$(git remote get-url origin 2>/dev/null) || url=
-  host=$(printf '%s' "$url" | sed -e 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||' -e 's|^[^@/]*@||' -e 's|/.*$||')
-  case $url in http://* | https://*) ;; *) host=${host%%:*} ;; esac
-fi
-# Still empty → let the CLI use whatever it is already configured for, and say so.
-```
-
-**Authentication is never duplicated.** The ladder resolves a _name_; the CLI holds the credentials. Pass the resolved host to the CLI rather than re-implementing login — `GH_HOST=<host> gh …`, `GITLAB_HOST=<host> glab …` — and where the host came from rung 3, pass nothing and let the CLI keep its own default.
-
-**Name the host in the plan whenever it is not the forge's public one.** `gitlab.example.com` in the `base ← head` line, the candidate list or the run report is the one signal a reader has that the run is pointed at their instance and not at `gitlab.com`. Where the host came from rung 2 or 3 rather than the config, say which — a derived host is a guess that happened to be right, and it is worth one clause.
-
-**Two repos in one session are two resolutions.** Re-run the ladder per repo, and treat a cached host the way a cached config is treated: keyed by the checkout it was read in, never by the session.
+Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. API calls use `--hostname "$host"` and the bound path or verified IDs. Preview the provider, host, full path, remote and resource before each write or approved batch, including source and target roles. Repeat the resolver call with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` for a target derived from operation data. Stop on changed evidence or a conflicting active legacy value for an implicit write. Keep permission and confirmation checks. Read uncertain writes back at the original destination.
 
 </skills-forge>
 
@@ -161,7 +120,7 @@ Where the work **depends** on a part whose origin or confirmation cannot be show
 
 ## Scope
 
-Read the account with `gh api user` or `glab api user` on the target host. On GitHub match `app/dependabot` with `is_bot: true`. On GitLab match `mergeDeps.gitlab.bot.id` from the verified target base SHA using `--revision` and `--committed-only` under the selected profile. Read `trustedBots` from the same commit.
+Read the account with `gh api --hostname "$host" user` or `glab api --hostname "$host" user` on the target host. On GitHub match `app/dependabot` with `is_bot: true`. On GitLab match `mergeDeps.gitlab.bot.id` from the verified target base SHA using `--revision` and `--committed-only` under the selected profile. Read `trustedBots` from the same commit.
 
 Unless `work: false`, check same-repository heads named `ai/<ref>-…` targeting `pr.base`. Read the tracker links for that exact issue ref. On GitHub use all pages of issue timeline cross-references from requests in this repo. On GitLab use related merge requests. On Linear use attachments bound to this repository. On a local tracker look up requests on the issue branch. Only a sole linked request matching repository, branch prefix and base is bound. For multiple matches or a failed binding read, stop the assessment and name the ambiguity or failure. A fork or a bare issue mention never establishes binding.
 
@@ -174,11 +133,11 @@ Unless `work: false`, check same-repository heads named `ai/<ref>-…` targeting
 | Conversation and reviews    | `issues/<n>/comments`, `pulls/<n>/reviews`, `pulls/<n>/comments`                          | `merge_requests/<iid>/discussions` with every nested note, plus approval state                                  |
 | Intervening merged requests | Base-targeted merged pull requests and commit-to-PR associations                          | Base-targeted MRs with `state=merged` and commit-to-MR associations                                             |
 
-Use `gh api --paginate` or `glab api --paginate` for lists. Check each read's own result before filtering. A failed or truncated response leaves an evidence gap. Match intervening work to the pinned base range by merge or squash commit, or verify its equivalent diff on the base. Dates and merge status alone establish no ancestry. Read linked issues and decisions with their authors and any relevant edits.
+Build paths from the verified `repository` or `project`. Pass `--hostname "$host"` on each API call and `--paginate` on lists. Check each read's own result before filtering. A failed or truncated response leaves an evidence gap. Match intervening work to the pinned base range by merge or squash commit, or verify its equivalent diff on the base. Dates and merge status alone establish no ancestry. Read linked issues and decisions with their authors and any relevant edits.
 
 ## Object-store assessment
 
-Use forge-advertised fetch endpoints for the pinned repositories. Fetch both exact SHAs into unique run-private refs with `--no-tags --no-write-fetch-head --no-recurse-submodules --no-auto-maintenance --refmap=`. Disable repository hooks for assessment Git operations. If a SHA fetch is refused, fetch the advertised branch or request head ref into the private ref and prove its full SHA equals the pin before using it. Re-read moved tips and start a new assessment if needed. Remove only the refs this run created, using their expected old SHAs.
+Use forge-advertised fetch endpoints for the pinned repositories. Fetch both exact SHAs into unique run-private refs with `--no-tags --no-write-fetch-head --no-recurse-submodules --no-auto-maintenance --refmap=`. Disable repository hooks for assessment Git operations. If a SHA fetch is refused, fetch the advertised branch or request head ref into the private ref and compare `git rev-parse --verify "$ref^{commit}"` with the pinned SHA before using it. Re-read moved tips and start a new assessment if needed. Remove only the refs this run created, using their expected old SHAs.
 
 Read with `git show`, `git log` and `git diff` with external diff and text conversion off. Compare the merge-base to head and merge-base to base ranges. An unreadable or ambiguous merge base limits the evidence.
 

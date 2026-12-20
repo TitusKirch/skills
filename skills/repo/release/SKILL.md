@@ -52,7 +52,7 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 
 ### 1. Detect
 
-- **Forge** — require [GitHub](REFERENCE.md#github-only-and-why-the-release-tool-binds-it) and a successful `gh repo view --json nameWithOwner,defaultBranchRef`. Otherwise explain the stop.
+- **Forge** — require [GitHub](REFERENCE.md#github-only-and-why-the-release-tool-binds-it) with a verified repository. Read its default branch from the pinned project.
 - **Explicit migration request** — follow the [migration handoff](REFERENCE.md#migration-requests) and end the release workflow.
 - **Branches** — resolve and validate the [promotion chain](REFERENCE.md#promotion-chains). Show the chain before any promotion or release.
 - **Release tool** — check the release branch’s committed config and workflows for [release-please, release-me and bumpthis](REFERENCE.md#release-tools). On zero or multiple detections, report the evidence and stop. For Bumpthis, [verify the managed workflow and config](REFERENCE.md#bumpthis).
@@ -70,7 +70,7 @@ Promote **one edge per invocation**, the topmost pending edge (nearest the relea
 
 - **release-me** — before touching an edge PR in `"auto"` or `"create"`, verify top-level and per-component `changelog-source`. Only `all` and `nested` preserve the promoted changes. For an incompatible mode, report the file, key, component and mode, then stop. See [the recipe](REFERENCE.md#release-me-and-the-promotion).
 - **bumpthis** — promotion has no changelog pre-check. Report an edge head missing from `integration-branches` in the plan. It affects note grouping.
-- **Promotion gate** — undraft the promotion PR before waiting for its checks. Bind the evidence and confirmation to its full head, require green PR checks, then use `gh pr merge <n> --merge --match-head-commit <assessed-sha>`. Report and stop if a ruleset forbids merge commits. See [binding and merge read-back](REFERENCE.md#gh-recipes).
+- **Promotion gate** — undraft the promotion PR before waiting for its checks. Bind the evidence and confirmation to its full head, require green PR checks, then use `gh pr merge --repo "$qualified" <n> --merge --match-head-commit <assessed-sha>`. Report and stop if a ruleset forbids merge commits. See [binding and merge read-back](REFERENCE.md#gh-recipes).
 - **Read back** `MERGED` and the merge commit before continuing. A queue acknowledgement is still pending. Stop on closure without merge or timeout. After a promotion into the release branch, run step 1's fetch again and record the promoted target.
 - **Mark what shipped** when this edge reaches the default branch. Include this bookkeeping in the promotion confirmation. It is [Linear-only and config-gated](REFERENCE.md#marking-shipped). Report any failure without retrying the merge.
 

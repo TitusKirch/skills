@@ -115,7 +115,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 | [`prevent-regressions`](skills/repo/prevent-regressions/SKILL.md)                 | Traces recurring failures to a shared cause and proves the smallest safeguard that prevents them.                                                                |
 | [`prune-branches`](skills/repo/prune-branches/SKILL.md)                           | Reports stale branches and worktrees with merge evidence, then cleans up confirmed entries.                                                                      |
 | [`prune-comments`](skills/repo/prune-comments/SKILL.md)                           | Reports comments that only restate the code, and removes them after confirmation.                                                                                |
-| [`pull-request`](skills/repo/pull-request/SKILL.md)                               | Opens a pull request (GitLab, a merge request) from the current branch; forge and host chosen by config.                                                         |
+| [`pull-request`](skills/repo/pull-request/SKILL.md)                               | Opens a pull request (GitLab, a merge request) from the current branch; with a verified repository destination.                                                  |
 | [`release`](skills/repo/release/SKILL.md)                                         | Ships managed GitHub releases with release-please, release-me or bumpthis.                                                                                       |
 | [`review-external-pr`](skills/repo/review-external-pr/SKILL.md)                   | Reviews a contributor's pull request read-only first, and runs its checks only on a head that passed and was cleared for testing.                                |
 | [`sync-manifest-links`](skills/repo/sync-manifest-links/SKILL.md)                 | Keeps package manifest links current across workspaces.                                                                                                          |
@@ -199,12 +199,11 @@ A probe that needs a CLI the machine does not have is **skipped and says so** �
 
 ## ⚙️ Configuration
 
-Most skills read an optional, committed `.tituskirch-skills.json` at the **consuming** repo's root — the one place that says which forge, tracker, branch and language that repo uses:
+Most skills read an optional, committed `.tituskirch-skills.json` at the **consuming** repo's root — the one place that says which tracker, branch and language that repo uses:
 
 ```json
 {
   "$schema": "https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json",
-  "forge": "github",
   "language": "de",
   "verify": "pnpm verify",
   "pr": { "base": "dev" }

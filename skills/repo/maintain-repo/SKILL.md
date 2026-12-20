@@ -57,9 +57,9 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 | README             | **Optional** `compact-readme`           | Compact a grown README                                     |
 | Docs               | **Optional** `write-docs`               | Reconcile                                                  |
 
-Dependencies can change the tools later steps run. Config feeds the links and writing steps. Instructions and guide precede the README and docs that link to them.
+Run steps in order so tool, config and link changes reach later steps.
 
-Report uninstalled skills as skipped and continue. [Check each step's signal](REFERENCE.md#step-catalogue), report missing files and scaffold only on request through the named skill. Stop if no step can run.
+Skip uninstalled skills. [Check each step's signal](REFERENCE.md#step-catalogue), report missing files and scaffold through the named skill only on request. Stop if no step can run.
 
 Run selected steps under the narrower of the request and config. Ask or hold if a step cannot honor it.
 
@@ -79,24 +79,24 @@ The model-free `check` uses the clock, log and local Git history. Start a due-on
 
 For due-only and forced runs, [record](REFERENCE.md#the-run-log) each attempted step immediately. A due skill that is off or missing is `held`, even if none can run. Skip recording for plan-only runs. The log lives in the Git common dir, shared by worktrees and scoped to the base.
 
-Unattended scheduled runs pass "merge nothing" to `merge-deps`, "no majors" to `update-deps`, and "fill missing links only" to `sync-manifest-links`. These limits hold even where config permits more. Hold a step entirely if it cannot apply its limit. Record held work once with `--note` and surface it in status and the report.
+Unattended scheduled runs pass "merge nothing" to `merge-deps`, "no majors" to `update-deps`, and "fill missing links only" to `sync-manifest-links`. These limits hold even where config permits more. Pass an explicit forge target only to calls for its selected repository role. Hold a step entirely if it cannot apply its limit. Record held work once with `--note` and surface it in status and the report.
 
 ## Steps as workers
 
-The root `agents` and `launcher` keys can assign workers. See [worker preflight, escalation and results](REFERENCE.md#steps-as-workers). `run` names one worker. Only `merge-deps` and `update-deps` honor `escalate`; other steps with that entry run in this session with the entry reported as ineffective. A worker that cannot start is skipped.
+The root `agents` and `launcher` keys assign workers. See [worker preflight, escalation and results](REFERENCE.md#steps-as-workers).
 
 ## Workflow
 
 ### 1. Preflight — read-only
 
 - **Check dependencies and resolve config** using [the preflight reader](REFERENCE.md#reading-the-config). Use `pr.base`. If unset, ask and name the remote's branches.
-- **An undecided feature gets one line, nothing more.** Where `maintainRepo.schedule` is **unset** in the resolved config, print once per run: _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The steps' own skills print their own lines.
+- If `maintainRepo.schedule` is unset, say once _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 - **The tree is clean.** Ask Git for untracked files explicitly. Stop and name any modified or untracked file.
 - **Measure the local base against its remote** using the [preflight recipe](REFERENCE.md#preflight). Plan to pull first if behind. Skip step 1 if ahead or unknown and report why. Stop if diverged.
 - **Find the gate command and a runner** using the [gate contract](REFERENCE.md#running-the-repos-checks). State in the plan if no gate is declared or if the gate is unavailable, with the missing capability.
 - **Which steps can run, and as what** — installed, and with something to reconcile ([step catalogue](REFERENCE.md#step-catalogue)). Name the instructions step as a migration where it must create `AGENTS.md` from another client’s file.
 - **Optional** `atomic-commit` owns commits. If unavailable, end after the first changing step.
-- **Who runs each step** — this session, or the worker its `agents` entry names. An `escalate` entry on a step other than 1 and 2 is set aside first, noted as having no effect, and leaves the step to this session; every other entry's worker is then checked the way the queues check theirs ([before the plan is confirmed](REFERENCE.md#before-the-plan-is-confirmed)).
+- **Who runs each step** — apply [worker preflight](REFERENCE.md#before-the-plan-is-confirmed) to the effective entries and their provenance before planning.
 
 ### 2. Plan the pass
 
@@ -114,6 +114,8 @@ One confirmation starts the pass.
 ### 3. Run the steps, one at a time
 
 **Measure the base again immediately before step 1**, after any branch switch. The base may have moved since confirmation.
+
+For bot requests, see `sh "$skill/templates/work-loop.sh" task help`. Announce limits and carry the task ID across retries and workers. Exhaustion stops only the admissions or submissions it governs. Continue authorized assessments at the merge ceiling and run other authorized steps, including `update-deps`.
 
 For each step that runs:
 

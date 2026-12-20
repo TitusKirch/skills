@@ -132,7 +132,7 @@ Handoffs are deleted when their work lands: the folder holds the live ones, only
 
 ```bash
 # Highest handoff id ever added on any branch, live files included. Offline: as last fetched.
-remote=$(git remote | grep -x origin || git remote)
+remote=${handoff_remote:-$(git remote | grep -x origin || git remote)}
 git fetch -q --no-prune "$remote" "+refs/heads/*:refs/remotes/$remote/*" 2>/dev/null
 { git log --all --diff-filter=A --name-only --pretty=format: -- ':(top).agents/handoffs/*.md'
   ls "$(git rev-parse --show-toplevel)/.agents/handoffs/" 2>/dev/null

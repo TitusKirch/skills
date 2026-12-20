@@ -9,6 +9,8 @@ date: '2026-08-02'
 
 > **Partly superseded by** [ADR-0029](/adr/0029-reproduce-the-author-guarantee-from-a-configured-identity): GitLab as a driver and the host ladder stand; `merge-deps` staying GitHub-only does not.
 
+> The destination configuration and host ladder were superseded by [ADR-0068](/adr/0068-verify-the-code-destination-per-operation). Provider support and independent tracker selection still apply.
+
 ## Context
 
 Every forge-bound skill assumed GitHub. The root `forge` key had a single-value enum, `issue.tracker` and `work.tracker` offered `github` or `linear` (and, since [ADR-0023](/adr/0023-back-the-local-tracker-with-committed-files), `local`), and the skills drove `gh` directly. A repo hosted on GitLab could use neither `pull-request`, nor `prune-branches`, nor the work loop.

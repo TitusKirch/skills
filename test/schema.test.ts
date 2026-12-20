@@ -152,7 +152,7 @@ describe('profiles accept fragments the root must still reject', () => {
     accepts(
       {
         profiles: {
-          ci: { verify: 'pnpm check', language: 'de', forge: 'github' }
+          ci: { verify: 'pnpm check', language: 'de' }
         }
       },
       'root-level keys'
@@ -920,25 +920,20 @@ describe('the stale window of the single-flight locks', () => {
   });
 });
 
-// The forge axis was designed to take a second forge additively, and GitLab is the
-// first to dock. Both halves are asserted here because the axis is only useful if the
-// two move together: the enum has to widen, and the host has to be sayable — a
-// self-hosted instance is the normal GitLab deployment, not the edge case.
-describe('the GitLab forge', () => {
-  test('the forge axis accepts either forge, at the root and in a profile', () => {
-    accepts({ forge: 'github' }, 'the forge that was already there');
-    accepts({ forge: 'gitlab' }, 'the second forge docking on the axis');
-    accepts(
-      { profiles: { ci: { forge: 'gitlab' } } },
-      'a profile may switch the forge for its context'
-    );
-  });
-
-  test('an unimplemented forge is still rejected', () => {
-    rejects({ forge: 'gitea' }, 'no third forge is implemented');
-    rejects({ forge: '' }, 'an empty forge');
-    rejects({ forge: false }, 'forge is not a disable switch — it is an axis');
-  });
+describe('legacy destination settings', () => {
+  for (const setting of [
+    { forge: 'github' },
+    { forgeHost: null },
+    { forgeHost: 'git.example.test:8443' }
+  ]) {
+    test(`rejects ${Object.keys(setting)[0]} at the root and in a profile`, () => {
+      rejects(setting, 'removed root setting');
+      rejects(
+        { profiles: { ci: { language: 'en', ...setting } } },
+        'removed profile setting'
+      );
+    });
+  }
 });
 
 // merge-deps selects its queue by authorship, and on GitHub that author is a constant
@@ -973,10 +968,6 @@ describe("merge-deps' GitLab bot identity", () => {
     accepts(
       { mergeDeps: { merge: 'patch' } },
       'a GitHub repo names no identity'
-    );
-    accepts(
-      { forge: 'gitlab' },
-      'the stop is a runtime rule, not a schema constraint'
     );
   });
 
@@ -1056,39 +1047,6 @@ describe("merge-deps' GitLab bot identity", () => {
     );
     rejects(
       { profiles: { ci: { mergeDeps: { gitlab: { bot: { id: 4207 } } } } } },
-      'the constraint still applies inside a profile'
-    );
-  });
-});
-
-// The host is a per-repo fact on both forges: self-hosted GitLab is the normal
-// deployment and GitHub Enterprise has the same shape. It has to be omittable, since
-// resolution falls back to the repo's own remote and then to the CLI's own default.
-describe('the forge host', () => {
-  test('it is an optional hostname, and null says "derive it"', () => {
-    accepts({ forgeHost: 'gitlab.example.com' }, 'a self-hosted instance');
-    accepts({ forgeHost: 'github.example.com' }, 'GitHub Enterprise');
-    accepts({ forgeHost: null }, 'explicitly derived');
-    accepts(
-      { forge: 'gitlab' },
-      'omitted — derived from the remote or the CLI'
-    );
-  });
-
-  test('it is a bare hostname, never a URL or an empty string', () => {
-    rejects({ forgeHost: '' }, 'an empty host');
-    rejects({ forgeHost: 'https://gitlab.example.com' }, 'a URL, not a host');
-    rejects({ forgeHost: 'gitlab.example.com/group' }, 'a path, not a host');
-    rejects({ forgeHost: 1 }, 'a numeric host');
-  });
-
-  test('it can be overlaid in a profile, like every other root key', () => {
-    accepts(
-      { profiles: { ci: { forgeHost: 'gitlab.example.com' } } },
-      'profile forgeHost fragment'
-    );
-    rejects(
-      { profiles: { ci: { forgeHost: '' } } },
       'the constraint still applies inside a profile'
     );
   });
@@ -2090,9 +2048,9 @@ describe('launcher and agents name how workers start and what they run', () => {
       'update-deps escalates'
     );
     accepts({ agents: { 'merge-deps': { escalate } } }, 'merge-deps escalates');
-    accepts(
+    rejects(
       { agents: { 'write-docs': { escalate } } },
-      'another step may carry one; the pass reports it as having no effect'
+      'only dependency steps support escalation'
     );
     rejects(
       { agents: { 'update-deps': { escalate: ['claude:haiku@medium'] } } },
@@ -2131,6 +2089,35 @@ describe('launcher and agents name how workers start and what they run', () => {
       },
       'a profile overlays a step entry'
     );
+  });
+
+  test('worker roles have fixed modes and skill exceptions can opt out', () => {
+    const pair = ['claude:haiku', 'claude:opus@high'];
+    accepts(
+      {
+        agents: {
+          roles: {
+            routine: { run: pair[0] },
+            design: { consensus: pair, rounds: 3 },
+            refine: { consensus: pair, rounds: [3, 1] },
+            dependencies: { escalate: pair }
+          },
+          'write-docs': false
+        }
+      },
+      'operator-assigned roles and a skill opt-out'
+    );
+    for (const roles of [
+      { other: { run: pair[0] } },
+      { routine: { escalate: pair } },
+      { review: { run: pair[0], hard: pair[1] } },
+      { implement: { hard: pair[1] } },
+      { design: { consensus: pair, rounds: [3, 1] } },
+      { refine: { run: pair[0], rounds: [3, 1] } },
+      { dependencies: { run: pair[0], escalate: pair } },
+      { reasoning: false }
+    ])
+      rejects({ agents: { roles } }, JSON.stringify(roles));
   });
 
   test('refine-issue runs as one worker or as two that must agree', () => {

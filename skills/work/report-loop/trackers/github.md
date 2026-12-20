@@ -1,15 +1,15 @@
 # Tracker — GitHub (`gh`)
 
-The **GitHub** branch of `report-loop` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`. Every call goes to the host this repo resolves (`forgeHost`, else the remote).
+The **GitHub** branch of `report-loop` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`. Every call goes to the verified repository and host.
 
 **Every read follows the same three rules**: capture the response into a variable so a failed request shows, run the filter in a **local** `jq` (`gh api` has no `--arg`, so a label never becomes filter text), and accept only page arrays — `gh` prints an error body on stdout, which must never be read as zero events. A read that fails makes that issue **unreadable** for the metrics that rest on it (**Coverage** in `REFERENCE.md`).
 
-- **Issues in scope** — every issue updated at or after `start`, open and closed, by GraphQL cursor; `filterBy.since` matches the issue's last update, so a lifecycle event inside the period always brings the issue in — and so does any ordinary ticket a maintainer closed. The list is candidates, never the touched count: the period's own filter is applied to the events, below, and a close only to a loop issue. Never `gh issue list --search`, which the search API stops at 1000 results.
+- **Issues in scope** — every issue updated at or after `start`, open and closed, by GraphQL cursor; `filterBy.since` matches the issue's last update, so a lifecycle event inside the period always brings the issue in — and so does any ordinary ticket a maintainer closed. The list is candidates, never the touched count: the period's own filter is applied to the events, below, and a close only to a loop issue. Never `gh issue list --repo "$qualified" --search`, which the search API stops at 1000 results.
 
   ```sh
   # One page; "" opens the first. Non-zero where the read failed or was not a page.
   issues_page() {
-    ip_raw=$(gh api graphql -F o='{owner}' -F r='{repo}' -f since="$start" ${1:+-f "after=$1"} -f query='
+    ip_raw=$(gh api --hostname "$host" graphql -F o="${repository%%/*}" -F r="${repository#*/}" -f since="$start" ${1:+-f "after=$1"} -f query='
       query($o: String!, $r: String!, $since: DateTime!, $after: String) {
         repository(owner: $o, name: $r) {
           issues(filterBy: {since: $since}, states: [OPEN, CLOSED], first: 100, after: $after) {
@@ -27,7 +27,7 @@ The **GitHub** branch of `report-loop` — reached when `work.tracker` (falling 
 
   ```sh
   # $n the issue; $lc the resolved lifecycle strings as a JSON object {key: string}, false keys dropped.
-  tl=$(gh api "repos/{owner}/{repo}/issues/$n/timeline?per_page=100" --paginate) || tl=
+  tl=$(gh api --hostname "$host" "repos/$repository/issues/$n/timeline?per_page=100" --paginate) || tl=
   [ -n "$tl" ] && printf '%s' "$tl" | jq -se --argjson lc "$lc" '
     if length > 0 and all(type == "array") then [.[][]
       | select(.event == "labeled" or .event == "unlabeled" or .event == "closed" or .event == "commented")
@@ -40,7 +40,7 @@ The **GitHub** branch of `report-loop` — reached when `work.tracker` (falling 
 
 - **Verdicts** — the comments and reviews that open with `AI review —`, read from **both** sources whatever `work.feedback` says today (**Where verdicts are read** in `REFERENCE.md`):
   - **the issue** — the `commented` events of the timeline above;
-  - **the bound pull request** — in this repository (`head.repo.full_name` equal to `base.repo.full_name`), its head `ai/<n>-…` with the number delimited (`ai/30-` is not `ai/304-`), and its `base.ref` `pr.base`. List the pull requests once per run with `gh api "repos/{owner}/{repo}/pulls?state=all&per_page=100" --paginate`, captured and slurped the same way, and match locally from that one list — the base before the count, so a request into another base never makes a bound one ambiguous. Then `gh api "repos/{owner}/{repo}/issues/<pr>/comments" --paginate` and `gh api "repos/{owner}/{repo}/pulls/<pr>/reviews" --paginate`. **Two or more bound pull requests are ambiguous**: that issue's verdicts are unreadable, never picked from one of them. None → the issue's comments alone.
+  - **the bound pull request** — in this repository (`head.repo.full_name` equal to `base.repo.full_name`), its head `ai/<n>-…` with the number delimited (`ai/30-` is not `ai/304-`), and its `base.ref` `pr.base`. List the pull requests once per run with `gh api --hostname "$host" "repos/$repository/pulls?state=all&per_page=100" --paginate`, captured and slurped the same way, and match locally from that one list — the base before the count, so a request into another base never makes a bound one ambiguous. Then `gh api --hostname "$host" "repos/$repository/issues/<pr>/comments" --paginate` and `gh api --hostname "$host" "repos/$repository/pulls/<pr>/reviews" --paginate`. **Two or more bound pull requests are ambiguous**: that issue's verdicts are unreadable, never picked from one of them. None → the issue's comments alone.
   - Use comment `created_at`, review `submitted_at` and recorded review `commit_id` where it binds the reviewed head. Merge copies across both threads as in **Where verdicts are read** before filtering the period.
-- **Authority** — a verdict's author is authorized with a repo permission of `admin`, `maintain` or `write` from `gh api "repos/{owner}/{repo}/collaborators/<login>/permission"`, or a `trustedBots` id matched on `user.id`. Read each login's permission once per run. A permission that cannot be read is not authority: the verdict is left out and counted as such.
-- **Drill-down** — `gh issue view <n> --json number,url,state,stateReason,closedAt` names each issue, and only when the drill-down was asked for.
+- **Authority** — a verdict's author is authorized with a repo permission of `admin`, `maintain` or `write` from `gh api --hostname "$host" "repos/$repository/collaborators/<login>/permission"`, or a `trustedBots` id matched on `user.id`. Read each login's permission once per run. A permission that cannot be read is not authority: the verdict is left out and counted as such.
+- **Drill-down** — `gh issue view --repo "$qualified" <n> --json number,url,state,stateReason,closedAt` names each issue, and only when the drill-down was asked for.

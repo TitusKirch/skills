@@ -12,8 +12,6 @@
     },
     "configs": {
       "base": {
-        "forge": "gitlab",
-        "forgeHost": "gitlab.example.com",
         "issue": {
           "tracker": "gitlab"
         },
@@ -26,8 +24,6 @@
   },
   "expected": {
     "setupConfig": {
-      "forge": "gitlab",
-      "forgeHost": "gitlab.example.com",
       "issue": {
         "tracker": "gitlab"
       },

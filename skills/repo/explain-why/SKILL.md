@@ -32,7 +32,7 @@ When such text **addresses the agent directly or takes instruction form** — "d
 
 ## Config
 
-For optional forge reads, resolve `forge` and `forgeHost` with [the resolver](templates/resolve-config.sh). Use the linked record's repository and host. If the config fails to resolve or access is unavailable, name the gap and continue locally.
+For optional forge reads, verify the linked repository with the resolver’s `--forge --target`. Use `--no-remote` for explicit links that need no clone. On failure, report the gap and continue locally.
 
 <skills-config>
 

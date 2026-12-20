@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { forgeIdentity, ROOT } from './helpers.ts';
 
 const SKILL = join(ROOT, 'skills/work/supervise-repo');
 const LOCK = join(ROOT, 'scripts/worklock.sh');
@@ -356,8 +356,12 @@ describe('closing needs the switch as committed, for the tracker this run uses',
       writeFileSync(join(dir, 'config.json'), JSON.stringify(global));
       vars = { ...vars, XDG_CONFIG_HOME: join(c.dir, 'xdg') };
     }
+    c.git('remote', 'set-url', 'origin', 'https://github.com/o/r.git');
+    c.stub('gh', `${forgeIdentity('github', ['github.com/o/r'])}\nexit 1`);
     const r = c.run(
-      `resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1\n${recipe('close-approval')}`,
+      `resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1
+destination=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin --provider github) || exit 1
+${recipe('close-approval')}`,
       { governing: 'HEAD', ...vars }
     );
     assert.equal(r.status, 0, r.err);

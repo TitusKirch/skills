@@ -4,31 +4,15 @@
 
 Walk the sections; per section, propose from detection, ask only the **essentials**, and leave everything else an editable key. `false` for a whole section disables its skill outright.
 
-**Forge and tracker choices.** Ask even when one option works. Offer reachable tools and name
-each excluded choice with its reason.
+**Tracker choice.** Offer reachable GitHub, GitLab, Linear, local and none. Verify the code destination with `--forge`. Native trackers require the verified provider. For Linear show responding workspaces and teams. Local files work offline. For none, leave the section out or disable it with `false`. Release supports GitHub.
 
-- **`github` / `gitlab`** — confirm the remote's forge with `git remote get-url`. Check its hostname
-  with `gh auth status --hostname <host>` or `glab auth status --hostname <host>`.
-  Public-service logins do not cover enterprise or self-hosted remotes.
-- **`linear`** — offer when a Linear MCP server answers `get_workspace` and team discovery.
-  Show each responding workspace. Workspace selection happens within the Linear tracker choice.
-- **`local`** — tracker for committed issue files under `issue.local.dir` (default
-  `.agents/issues`). Always viable, including offline. The root `forge` still governs PRs.
-- **`none`** — always offer it. Omit an unconfigured section for explicit use only, or write
-  `false` to disable it. Prefer `false` when the required tooling is unavailable.
-
-Root `forge` is shared by `pr`, `prune-branches`, `release` and `mergeDeps`. Release supports GitHub.
-Report an unsupported forge rather than proposing a section it cannot serve. Set `forgeHost` only
-for a non-public host. Use a bare hostname with optional port, including for GitHub Enterprise and
-self-hosted GitLab.
-
-Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`. Propose `verify` from the repo's check command and `verifyRefs` for Git history it needs. Offer `verifyTiers`, `launcher`, `agents` and `preview` only on request.
+Preference keys at the root include `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `taskAllowance`, `trustedBots`, `trust` and `defaultProfile`. Propose `verify` from the repository's check command and `verifyRefs` only for Git history it needs. Offer `verifyTiers`, `launcher`, `agents` and `preview` only on request.
 
 The legacy root records `featuresOffered` and `syncTemplate` follow the [records migration](#repository-records).
 
 - **root `language`** — existing config / repo language → ask → default `en`.
 - **`commit`** — omit unless recording message language or instructions.
-- **`pr`** — `false`-or-omit; the forge comes from the root `forge` key (above). Propose `base` when the repo integrates onto a non-default branch (e.g. a `dev` branch exists).
+- **`pr`** — `false`-or-omit; Propose `base` when the repo integrates onto a non-default branch (e.g. a `dev` branch exists).
 - **`issue`** — ask for the intake tracker. For Linear, ask each reachable server for its
   workspace. Set `linear.workspace` to the chosen URL key when multiple servers answer or the
   user names a workspace other than the one connected. Offer the pin when the user works across
@@ -41,12 +25,12 @@ The legacy root records `featuresOffered` and `syncTemplate` follow the [records
 - **`maintainRepo.schedule`** — offer `true` for default intervals or `false` to decline. Use `{ "<step>": { "days": <n> } }` for custom steps or intervals. Ordinary upkeep needs no schedule.
 - **`links.chat`** — write the project's chat URL only where supplied. `sync-manifest-links` uses it for supported package metadata.
 - **`docs`** — `false` opts out. Language inherits root. Offer `instructions` for wording and `render` for a stated target. Portable Markdown is the default. A multi-repo site may render the tree externally.
-- **`work`** — configure only for a repo that runs the queue. Use the tracker and feedback rules below. Set `cap` (default 10), `branch` (default `worktree`) and lifecycle labels as needed. On `local` the schema needs no extra keys. Lifecycle config keys still name the file's `state` values, and label strings go unused. The labels `needs triage`, `ai: refining`, `ai: awaiting approval` and `ai: reviewing` are on where the tracker has them. Name missing labels for the human to create. Set a key only for a different spelling or `false`. On `local` these states are on only where configured. Leave `reviewing` off there.
+- **`work`** — only for a repo running queues. Set `branch` as needed (default `worktree`). Set lifecycle labels only for a different spelling or `false`. Report required missing labels. Local state keys apply only where configured, without label strings. Leave local `reviewing` off.
   - **Linear workflow state.** Offer `linear.states` using real team states. With no map the queue moves labels only. Use a pre-release state such as Ready for release for `accepted` and include it in `statuses` so a human can hand the issue back by relabelling it. Map terminal `done` only if a writer uses it: Linear's integration when `pr.base` is the default branch, or the repo’s release skill. Otherwise leave it unmapped.
   - **Linear automation.** Mapped states are best-effort writes. Linear's GitHub integration writes the same field on PR events regardless of labels. Turn that automation off and keep `statuses` wide enough for all legitimate eligible states, including human moves. Extend it to cover automation states only with a real approval label. With `labels.approved: false`, silence the automation or restore a positive label gate. Unmapping `linear.states` leaves selection by `statuses` in force.
 
 - **`trust`** — omit it for most repos: `trust.refine` and `trust.test` both default to `authority`, the author-authority rule as written. Propose `"manual"` for `refine` only when the user wants every issue, the maintainers' own included, to wait for an explicit adoption before refinement, and for `test` only when every pull request's head, the maintainers' own included, should wait for an approval naming its SHA before `review-external-pr` runs its checks. It can only tighten — there is no value that lets an author below the authority rule through — and it is never written into a profile, which the schema refuses.
-- **`triageInbox`** — only when the repo wants new issues triaged. `comment` is the key worth asking about: it defaults to `false` (assess and report only), so a repo that wants the assessment posted on its issues **must say so** — the same opt-in shape as `mergeDeps.merge`. `cap` defaults to 10 — omit it unless overriding.
+- **`triageInbox`** — offer `comment` only for repos triaging new issues. It defaults to report-only. Posting needs express opt-in.
 - **`superviseRepo`** — only when the repo wants something other than the defaults: `refine`, `implement`, `review` and `maintain` are all `true`, so write one only to switch that part off. `closeAccepted` is the key worth asking about: it defaults to `false` (accepted issues stay open), and `true` is the repo's standing approval for closing the issues a supervised run accepted.
 - **`attended`** — defaults to `true`. Set `false` in the selected unattended profile or in the [repo-local file](#layers--committed-global-repo-local) for a machine used only unattended.
 - **`profiles`** — write one only when the user names the context and changes. Offer the [unattended profile](#the-unattended-profile) for a work loop or named unattended runner when no profile sets `attended: false`. A decline writes nothing.
@@ -55,11 +39,11 @@ After the sections, use [Features](#features--offer-what-the-repo-has-not-decide
 
 ### Tracker and feedback destinations
 
-Before confirmation, review proposed destinations for setup and reconcile. In check, review current
-destinations. Cover the base and each profile changing a destination or fallback. Reuse the forge
-host and capability checks above.
+Use this review in the setup and reconcile plans before confirmation, and in the read-only check.
+Use the proposed effective values for a plan and the current resolved values for check. Cover the
+base and each profile that changes a destination or fallback. Verify the repository independently of tracker settings. Show these independently:
 
-- **Code host** — resolved forge and hostname. A forge-native tracker must match the code forge and
+- **Code host** — verified provider, host and full path. A forge-native tracker must match the code forge and
   instance. Linear and local are independent choices.
 - **Intake and queue** — ask once for `issue.tracker`. An enabled queue inherits it. Write
   `work.tracker` only for an explicitly different queue tracker or an enabled queue with `issue`
@@ -133,15 +117,15 @@ Append `.json`, `.yaml` or `.yml` to each stem. Discover each layer independentl
 | Repo       | `.tituskirch-skills` at the repository root                                                |
 | Repo-local | `.tituskirch-skills.local` in the main worktree                                            |
 
-Edit the discovered file, preserving format, layer, unrelated keys and comments. Default new files to JSON unless YAML is requested. Decode YAML with `sh "$skill/templates/resolve-config.sh" --document --format yaml "$snapshot"`. Validate the layer and schema, review decoded keys and diff, recheck source after confirmation, then resolve after writing.
+Edit the discovered file and preserve format, layer, other keys and comments. Default new files to JSON. Decode YAML with `sh "$skill/templates/resolve-config.sh" --document --format yaml "$snapshot"`. Validate layer and schema, review decoded keys and diff, recheck revision and discovery after confirmation, then resolve after writing.
 
-The global file accepts every schema setting. Set `fullGate` only in its base. Global project values default repo base and profile values. The usual profile precedence applies to `x-privateLayer` keys. Repo-local allows `$schema`, `x-privateLayer` and `x-repoLocalLayer` keys, including `verifyRefs`. Each `agents` entry comes whole from its winning layer.
+Global accepts all schema settings, with `fullGate` only in its base. Global project values default repo settings. Repo-local allows `$schema`, `x-privateLayer` and `x-repoLocalLayer` keys such as `verifyRefs`. Resolve each whole skill or role entry by file and profile overlay. Own entries win over roles, including `false`.
 
-Offer a confirmed move of committed machine keys where appropriate. Put shared values in the repository so the team and CI can reproduce them. A global approval applies only to refinement with a matching `work.refine.scope`. Other approvals and trust require committed evidence.
+Offer to move committed machine keys where appropriate, with confirmation. Keep shared values in the repo for team and CI reproducibility. Global approval covers only refinement with matching `work.refine.scope`. Other approvals and trust require committed evidence.
 
 **Private profiles** follow the [profile rules](#profiles--one-config-several-execution-contexts). Write one only when the user names the context and its changes.
 
-**A repo-local file is written only where it is ignored and untracked.** Set `$local_config` to the discovered or planned filename. Check it from the main worktree:
+**Write repo-local files only when ignored and untracked.** Set `$local_config` to the discovered or planned filename. Check from the main worktree.
 
 ```sh
 main=$(git worktree list --porcelain | awk 'NR == 1 { t = substr($0, 10) } NR == 2 && $0 != "bare" { print t }')
@@ -153,28 +137,32 @@ git check-ignore -q -- "$local_config" || echo not-ignored
 
 - **Tracked** → never write it: the resolver refuses it. Say so and offer `git rm --cached` plus the ignore rule, both after confirmation.
 - **Not ignored** → confirm the rule separately. Use `gitignore-sync add tituskirch-skills` where the CLI manages `.gitignore`, or add the exact path to the committed `.gitignore`. If declined, stop.
-- **Found an untracked, unignored local file** → check reports it. Reconcile offers the same separate confirmed rule even without a config write.
+- **Untracked, unignored local file** → check reports it. Reconcile offers the same separately confirmed rule even without a config write.
 
-**Explain a value from its layer.** The resolver's `--explain` lists each leaf's layer and profile. `selectedBy` identifies the environment, CI detection or the private default. Report private sources without printing values.
+**Explain provenance** with `--explain`: layer, profile, inherited `sourcePath` and `selectedBy`. Report private sources without values.
 
-The global file lives outside the repo: write it only where the user asks for a personal default, and say in the plan that it applies to every repo they work in.
+Write the external global file only on request for a personal default. State in the plan that it applies across repos.
 
 ## Reconcile & check — config exists
 
-1. Run the [integration migration check](#migrate-optional-integration-controls) before validation or auto-fix. For removed endpoints, see [release migration](#migrate-legacy-release-routes). Validate layers, base, profiles and resolved settings against schema and repo. Use `--document` for raw keys and exit 14 diagnostics. Report renames without private values. Leave coexisting keys for the owner.
-2. Apply the [legacy dependency check](#legacy-dependency-check), then group the findings.
-   - **Retired docs preset** — use `--document` to report `docs.preset` in the base and all profiles. It still resolves and has no effect on sections. Preview removal for confirmed reconcile. Check and unattended reconcile only report. Preserve format, comments and other keys, including `docs: false`.
-   - **Legacy review settings** — report `work.review.maxRounds`, `hardCap`, `hints.duringRound` and `hints.onDone` wherever set, including base layers and profiles. Setup leaves them as written and offers none for new config. See **Round limits** and **Where hints go** in `review-issue`'s REFERENCE for effective behaviour and the effects of removal.
-   - **Auto-fix** mechanical drift in the repo file, including unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Exclude old skill names, legacy release endpoints and `docs.preset`. Offer `work.labels` renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag old defaults as pins removable after the tracker labels are renamed.
-   - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, and missing or unusable settings. Check `pr.base`, templates, labels and teams. Linear intake requires `linear.team`. An effective Linear queue requires its team, required workspace, `work.linear.statuses` and `work.labels.repo`. Check that the selected `linear.workspace` is reachable.
-   - **Report only** redundant inherited defaults, missing template labels and unknown global keys. Preserve pins and declines. Use `--explain` to flag global-only settings such as `verify` and `pr.base` for the repo where the team or CI needs them.
-   - **Report only** old skill keys in `agents` or `maintainRepo.schedule`, including profiles. Use the resolver's rename diagnostics to name their replacements. Leave the keys as written. The `work` section keeps its name.
+1. Run the [integration migration check](#migrate-optional-integration-controls) before validation or auto-fix. See [release migration](#migrate-legacy-release-routes) for removed endpoints. Validate each base, profile and resolved config against schema and repo. Use `--document` for raw keys and exit 14 diagnostics. Report renames, redact private values and keep coexisting keys.
+2. Group findings after the [legacy dependency check](#legacy-dependency-check).
+   - **Retired docs preset** — report `docs.preset` in base and profiles via `--document`. It resolves without affecting sections. Preview removal for confirmed reconcile. Check and unattended reconcile only report. Preserve format, comments and other keys, including `docs: false`.
+   - **Legacy review settings** — report `work.review.maxRounds`, `hardCap`, `hints.duringRound` and `hints.onDone` in every base and profile. Keep them and omit them from new config offers. See **Round limits** and **Where hints go** in `review-issue`'s REFERENCE for behaviour and removal effects.
+   - **Auto-fix** mechanical repo drift such as unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Exclude old skill names, legacy release and forge settings and `docs.preset`. Offer base and profile `work.labels` renames with values intact. Map `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated` and `done` → `accepted`. Flag old defaults as pins removable after tracker label renames.
+   - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, and missing or unusable settings. Check `pr.base`, templates, labels and teams. Linear intake needs `linear.team`. Linear queues need a team, any required workspace, `work.linear.statuses` and `work.labels.repo`. Check reachability of the selected `linear.workspace`.
+   - **Report only** redundant inherited defaults, missing template labels and unknown global keys. Preserve pins and declines. Use `--explain` to flag global-only settings the team or CI needs in the repo, such as `verify` and `pr.base`.
+   - **Report only** renamed skill keys in `agents` and `maintainRepo.schedule`, including profiles. Cite replacements. Keep the keys and `work`'s name.
    - **Report only** enabled `work.refine.append` on GitHub and GitLab, where it has no effect. Name `work.refine.replaceBody` and its authorization status from the read-only grant check in **Optional** `refine-issue`. If unavailable, report replacement authorization as unverified. Linear's connector determines append support at runtime.
-3. Preview the diff and write only confirmed config keys. Check only reports, separating new and pending feature offers.
+3. Preview and write confirmed keys. Check reports new and pending offers separately.
 
-Check and reconcile report all records even without config, including invalid or conflicting legacy copies. Keep legacy keys out of preference fixes. Refer scaffold findings to `sync-template`. Move legacy offer history only on separate attended confirmation.
+Compare stored workers (`--document`) with `--with-provenance`. Report redundant exceptions and cite invalid entries' sources. Legacy own escalation outside dependencies uses the pass session and suppresses inheritance. Offer removal or a supported entry for confirmation.
 
-**Sweep template labels.** Read `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Split comma-separated Markdown lists. Compare case-insensitively with all labels from GitHub (`gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate`) or the configured Linear team's cache. Report missing labels, templates and closest matches. GitHub forms drop unknown labels and the CLI rejects them.
+Consolidate on request only. Before confirmation, show old and proposed effective assignments for each skill and slot across layers and profiles. Include unchanged assignments, which skills inherit or stay opted out, and all differences and ambiguities. Preserve layers and redact private values.
+
+Check and reconcile report all records even without config, including invalid or conflicting legacy copies. Keep legacy keys out of preference proposals and auto-fixes. Refer scaffold findings to `sync-template`. Move legacy offer history only on separate attended confirmation.
+
+**Sweep template labels.** Verify origin for the native tracker before querying. Split `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Match case-insensitively via `gh label list --repo "$qualified" --limit 1000 --json name`, `gh api --hostname "$host" "repos/$repository/labels" --paginate` or the Linear team cache. Report missing labels, templates and closest matches.
 
 ### Documentation URL review
 
@@ -193,6 +181,16 @@ One unambiguous base suffices. Keep its domain and full path. Report the URL and
 After any confirmation or wait and before each README edit that relies on inference, resolve config again and recheck publication evidence. On change, reassess layout, links and coverage, then preview and confirm under the skill's write rules.
 
 </skills-docs-url>
+
+### Batch limits
+
+Offer no batch allowance or legacy assessment cap. Write `taskAllowance` only on explicit request. Check and reconcile use the resolver's `--task-limits` for base and profiles. Report effective ceilings and deprecated `work.cap` and `triageInbox.cap` in their original layers. Preserve both keys and `mergeDeps.cap` until the operator explicitly changes them.
+
+### Migrate legacy forge settings
+
+Use `--forge-legacy` to locate `forge` and `forgeHost` in the base and every profile of the supported layers. Independently verify the Git destination for each affected context with `--forge`. Show the location and whether each value matches, conflicts, was unset or could not be verified. Legacy values grant no destination and stay outside effective config. Preserve existing restrictions on repo-local keys.
+
+Offer a diff removing the entries only through confirmed reconcile. Leave unresolved conflicts pending until the operator reconciles the intended destination. Remove a profile made empty by the migration only with the same confirmation, accounting for selectors that name it. Keep remotes, credentials and tracker settings intact.
 
 ### Legacy dependency check
 

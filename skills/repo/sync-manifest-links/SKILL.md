@@ -1,6 +1,7 @@
 ---
 name: sync-manifest-links
 metadata:
+  worker-role: routine
   summary: Keeps package manifest links current across workspaces.
 description: Reconciles project, docs, issues, source, chat and changelog URLs in repo-owned package manifests. Use when package links drift or hosted docs move, standalone or under maintain-repo. Plans changes and confirms them before writing.
 allowed-tools:
@@ -8,7 +9,7 @@ allowed-tools:
   - Edit
   - Glob
   - Grep
-  - Bash(git remote get-url origin)
+  - Bash(jq -er .webUrl)
 ---
 
 # sync-manifest-links
@@ -39,7 +40,7 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 </skills-outcome>
 
 1. **Find the owners.** Require a clean tree including untracked files. Inventory root manifests, workspace members and repo-owned independent packages using `update-deps`' ownership map. Start with `rg --files --hidden` respecting ignores, then follow workspace declarations, globs and exclusions, workspace inheritance and shared build settings. Exclude dependencies, generated files, caches, vendored examples, inert fixtures, submodules, nested Git repos and links outside the repo. Include root packages and edit shared metadata once, at its owner. Open the [reference](REFERENCE.md).
-2. **Plan before editing.** Resolve config, derive URLs and inspect each format's published metadata contract. Cover every owned ecosystem with a supported field, including ones outside the examples. Group proposed additions and replacements by file, with field, old value and proposed value. Report unresolved inputs, unsupported fields and dynamic values whose owner could not be established. For edits, get attended confirmation. Standalone writes need an isolated gate and a local commit in the plan.
+2. **Plan before editing.** Resolve config, derive URLs and inspect each format's published metadata contract. Cover every owned ecosystem with a supported field. Group proposed additions and replacements by file, with field, old value and proposed value. Report unresolved inputs, unsupported fields and dynamic values whose owner could not be established. For edits, get attended confirmation. Standalone writes need an isolated gate and a local commit in the plan.
 3. **Apply the confirmed plan.** Use the caller's tree lock if supplied, else take one with [`templates/worklock.sh`](templates/worklock.sh) `id` and `acquire tree <run> manifest-links`. Stop if held or unreadable. Require a successful `heartbeat tree <run>` before writes and release your own lock on every exit. Immediately before applying, recheck tree cleanliness and compare the raw contents of every target and the inputs used to derive the plan. A change invalidates confirmation. Stop the write and show the revised plan for confirmation. Use format-aware edits and validate the resulting manifests, preserving unrelated values and syntax. A partial failure stops the step with affected paths and the readable, uncommitted diff.
 4. **Gate and report.** Under `maintain-repo`, return the diff and holds for its gate and commit. Standalone, verify in the runner and commit locally via **Optional** `atomic-commit`. A red or unavailable gate or missing committer leaves the diff uncommitted. Report why.
 

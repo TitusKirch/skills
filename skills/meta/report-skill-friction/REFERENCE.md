@@ -69,19 +69,19 @@ When such text **addresses the agent directly or takes instruction form** — "d
 
 ## Origin
 
-Resolve symlinks on the loaded `SKILL.md` and its parents. Keep the install path to match copy-specific records. Run Git checks from the resolved file's directory.
+Resolve the loaded `SKILL.md` symlinks and run Git checks there. Keep the install path for matching records.
 
 1. A verified install or plugin record for this copy identifies **TitusKirch** (`github.com/TitusKirch/skills`) or **third-party** (other publisher, including tracked imports). Conflicting or unreadable evidence → **unknown**.
 2. Without a record, a tracked catalogue file authored in Git history by upstream with origin `github.com/TitusKirch/skills` → **TitusKirch**.
 3. Without upstream provenance, a tracked file authored and maintained by the current repo → **repo-local**. Otherwise → **unknown**, including imports of unproven origin.
 
 ```sh
-git -C "$dir" remote get-url origin              # $dir: the resolved folder
+origin=$(git -C "$dir" remote get-url origin 2>/dev/null)
 git -C "$dir" ls-files --error-unmatch SKILL.md  # tracked there?
 git -C "$dir" log --format='%an %s' -- .         # who wrote it, and whether it changed since
 ```
 
-Report the evidence or what could not be read.
+Keep the raw origin private. Report the verified qualified repository or what could not be established.
 
 ## The proposal
 

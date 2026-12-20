@@ -4,6 +4,7 @@ file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/schedule.sh
 file	templates/verify-run.sh
+file	templates/work-loop.sh
 optional	atomic-commit	atomic-commit	sibling
 optional	compact-readme	compact-readme	sibling
 optional	implement-issue	implement-issue	sibling

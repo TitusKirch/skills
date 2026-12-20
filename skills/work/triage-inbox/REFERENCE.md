@@ -14,14 +14,13 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 | :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `triageInbox`         | `false` disables the skill for the repo — stop and say so; absent is not disabled                                                                                                                              |
 | `triageInbox.comment` | `true`, **committed**, is the repo's standing approval to post the assessment as a comment (an entry in the file on `local`); default `false` — assess and report only ([Posting approval](#posting-approval)) |
-| `triageInbox.cap`     | the most issues one run assesses; default 10                                                                                                                                                                   |
+| `triageInbox.cap`     | deprecated assessment ceiling per task when explicit; otherwise 10 per run                                                                                                                                     |
 | `trust.refine` (root) | the [trust policy](#the-trust-policy) for refinement: `authority` (default) or `manual`                                                                                                                        |
 | `work.tracker`        | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`. Read as `.work.tracker?` — `work: false` switches the AI loop off, not this skill                                                      |
 | `work.labels.*`       | the lifecycle strings an issue already in the loop carries — the inbox leaves those issues out ([The inbox](#the-inbox)); a key resolving to `false` excludes nothing                                          |
 | `work.labels.repo`    | Linear repo-scope label (a string) or `false` — the discriminator the inbox and duplicate queries filter on                                                                                                    |
 | `work.linear.team`    | Linear team name/key/id, resolved via the cache; falls back to `issue.linear.team`                                                                                                                             |
 | `work.local.dir`      | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                                            |
-| `forgeHost` (root)    | the host a forge-native tracker's CLI is pointed at; absent means derive it from the remote, never assume the forge's public host                                                                              |
 | `issue.language`      | the language the assessment is written in; falls back to the root `language`                                                                                                                                   |
 | `attended` (root)     | `false` → nobody confirms: post under `triageInbox.comment`, never without it ([Attended or not](#attended-or-not))                                                                                            |
 | `trustedBots` (root)  | the apps and bots whose text counts as an authorized author's ([Author authority](#author-authority))                                                                                                          |
@@ -30,7 +29,6 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 # $resolved comes from the resolver — see "Reading the config" in this file.
 off=$(printf '%s' "$resolved" | jq -r 'if .triageInbox == false then "off" else "on" end') || exit 1
 [ "$off" = off ] && { echo 'triage-inbox is turned off in .tituskirch-skills.json'; exit 0; }
-cap=$(printf '%s' "$resolved" | jq -r '.triageInbox.cap? // 10') || exit 1
 tracker=$(printf '%s' "$resolved" | jq -er '.work.tracker? // .issue.tracker') || tracker=
 ```
 
@@ -38,11 +36,11 @@ tracker=$(printf '%s' "$resolved" | jq -er '.work.tracker? // .issue.tracker') |
 
 ### Posting approval
 
-Set `$governing` to the verified origin default-branch tip or committed local store tip. Read `$post` from that commit with `--committed-only`. A profile mismatch, opt-out or changed destination withdraws approval.
+Set `$governing` to the verified default-branch or local store tip. For a native tracker resolve `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}` before reading the inbox. Keep the result as `destination`, and the operator's selection as `forge_target` for the recheck. Preview the pinned resource before posting.
 
 ```sh
 # post-approval:begin
-# Args: skill directory, effective config, governing commit.
+# Args: skill directory, effective config, governing commit, verified destination and explicit target if used.
 post_approval() {
   verdict=
   resolver=$1/templates/resolve-config.sh
@@ -51,22 +49,33 @@ post_approval() {
     verdict=$(printf '%s\n%s\n%s\n' "$evidence" "$wanted" "$2" | jq -rs '
       def posts: (.triageInbox // {}) | type == "object" and .comment == true;
       def target: (.work.tracker? // .issue.tracker? // null) as $t | {
-        tracker: $t, host: (.forgeHost? // null),
+        tracker: $t,
         workspace: (if $t == "linear" then .work.linear.workspace? // .issue.linear.workspace? else null end),
         team: (.work.linear.team? // .issue.linear.team? // null), repo: (.work.labels.repo? // null),
         dir: (.work.local.dir? // .issue.local.dir? // null) };
       .[0] as $at | .[1] as $now | .[2] as $w
       | $at.config | $at.profile == $now.profile and posts and ($w | posts) and target == ($w | target)' 2>/dev/null)
   fi
+  if [ "$verdict" = true ]; then
+    on=$(printf '%s\n' "$2" | jq -r '.work.tracker? // .issue.tracker? // empty')
+    case $on in github|gitlab)
+      implicit=--implicit-write
+      [ -z "${5-}" ] || implicit=
+      [ -n "${4-}" ] &&
+        sh "$resolver" --forge --remote origin --provider "$on" ${5:+--target "$5"} --expect "$4" $implicit >/dev/null &&
+        sh "$resolver" --forge --remote origin --provider "$on" ${5:+--target "$5"} --expect "$4" $implicit \
+          --revision "$3" --committed-only >/dev/null || verdict=false ;;
+    esac
+  fi
   [ "$verdict" = true ] && echo true || echo false
 }
 # post-approval:end
-post=$(post_approval "$skill" "$resolved" "$governing")
+post=$(post_approval "$skill" "$resolved" "$governing" "${destination-}" "${forge_target-}")
 ```
 
 `false` is not an error: the run assesses and reports, and the report says posting is off and why — not committed, withdrawn in the working tree, or another target.
 
-**No writes are pre-approved.** `allowed-tools` names the reads this skill drives — `gh issue list` / `view`, `gh search issues`, `gh pr list`, their GitLab counterparts (`glab issue list` / `view`, `glab mr list`), plus `jq`, `printf` and `git rev-parse` for the config. `git log` is left to ask: a prefix on it pre-approves `--output=<file>`, a write, in a skill that otherwise grants none — so the already-solved check costs one prompt, and `git show` — the committed config for [posting approval](#posting-approval), a local issue's committed text — asks for the same reason. The one write, posting or updating the assessment, reaches the tracker and asks. `gh api` and `glab api` are absent for the reason `refine-issue` gives: the permission read names a user, so no exact rule covers it, and a prefix rule would pre-approve the comment `PATCH` along with the read.
+**Commands that post or update an assessment require permission.** API and Git history reads also ask where the grants do not cover the exact command.
 
 <skills-config>
 
@@ -198,21 +207,21 @@ Comments are read with the same rule. An authorized author's comment is the auth
 
 ## Catalog cache
 
-Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituskirch-skills/issue` (labels, teams, states), so lifecycle strings and teams resolve without re-fetching. Same TTL (~3 days) and `--refresh`. On Linear the cached `workspace` must be the id of the workspace this run's server is connected to; a mismatch refetches.
+Reuse the issue catalog for about three days or until `--refresh`. Require the catalog’s provider, host and project ID to match the verified repository, or its Linear workspace and team to match. Refresh unbound data. Set `workspace_id` and `team_id` from the live Linear selection before reading its state.
 
 ## The inbox
 
-**Named issues** are assessed as named, whatever the ledger below says. Otherwise the inbox is every open issue that is
+**Named issues** bypass inbox and ledger selection. A named list uses the remaining allowance, including report-only assessments. Otherwise the inbox is every open issue that is
 
 1. **not in the lifecycle** — it carries none of the resolved `work.labels.*` strings (`approved`, `implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `accepted`, `blocked`, `refining`, `awaitingApproval`), skipping any that resolve to `false`. `needsTriage` is **not** a lifecycle state and excludes nothing: it is the marker this inbox mostly consists of. Nor is `hold`;
 2. **not yet covered at its current revision** — with posting approved, no [earlier assessment](#finding-the-earlier-assessment) by this run's account bound to it; without, no `reported` line for it in [the ledger](#the-ledger). A `held` line whose cause still stands, or an `unwritable` one, covers it either way.
 
-**Every page is read in turn, and the cap counts issues taken, not issues fetched.** The walk goes through the open issues outside the lifecycle newest first and takes each one the second filter lets through, until `triageInbox.cap` are taken. A run that stops at the cap **leaves a cursor** — the page it stopped in — so the next run starts there, runs to the last page, wraps round to the newest and stops where it began. No fixed fetch limit sits in front of the inbox.
+Use the smallest remaining drain, stage or task limit. Walk from the saved page to the last page, then wrap. A live walk stopped by the cap saves its page. Preview preserves the cursor. At zero, exit 4 on the first eligible item without emitting it. Report eligible work left and incomplete inventory.
 
 ```sh
 # walk:begin
-# walk_inbox <tracker> <cap>: prints the inbox's candidates, one issue JSON per line, until <cap>
-# are taken. Needs ledger_file, and two functions:
+# walk_inbox <tracker> <cap> [preview]: prints up to <cap> candidate JSON lines.
+# Preview and zero-cap inventory require read-only eligibility checks. Needs ledger_file and:
 #   inbox_page <cursor>  the tracker recipe's: {"next": <the following page's cursor or null>,
 #                        "issues": [...]} for the page <cursor> opens; "" opens the newest page.
 #                        Its issues have a number, iid or id.
@@ -222,8 +231,11 @@ Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituski
 # Exit 0 the whole inbox was examined · 4 the cap stopped the walk; the rest waits for the next
 # run · 1 a page or an issue could not be read, or a page was none.
 walk_inbox() {
-  w_state="$(ledger_file).cursor-$1"
+  w_file=$(ledger_file "$1") || return 1
+  w_state="$w_file.cursor"
   w_start=$(cat "$w_state" 2>/dev/null) || w_start=
+  w_readonly=${3-}
+  [ "$2" -ne 0 ] || w_readonly=preview
   w_cur=$w_start w_taken=0 w_wrapped=false w_seen=' '
   while :; do
     # A page is read and checked before anything on it is taken or the cursor moves past it:
@@ -247,10 +259,13 @@ walk_inbox() {
       w_got=0
       take "$w_issue" < /dev/null || w_got=$?
       case $w_got in 0) ;; 1) continue ;; *) return 1 ;; esac
+      [ "$2" -ne 0 ] || return 4
       printf '%s\n' "$w_issue"
       w_taken=$((w_taken + 1))
       if [ "$w_taken" -ge "$2" ]; then
-        mkdir -p "${w_state%/*}" && printf '%s\n' "$w_cur" > "$w_state"
+        if [ "$w_readonly" != preview ]; then
+          mkdir -p "${w_state%/*}" && printf '%s\n' "$w_cur" > "$w_state" || return 1
+        fi
         return 4
       fi
     done <<EOF
@@ -260,13 +275,13 @@ EOF
     if [ -n "$w_next" ]; then
       w_cur=$w_next
     elif [ -z "$w_start" ] || [ "$w_wrapped" = true ]; then
-      rm -f "$w_state"
+      [ "$w_readonly" = preview ] || rm -f "$w_state" || return 1
       return 0
     else
       w_wrapped=true w_cur=
     fi
     if [ "$w_wrapped" = true ] && [ "$w_cur" = "$w_start" ]; then
-      rm -f "$w_state"
+      [ "$w_readonly" = preview ] || rm -f "$w_state" || return 1
       return 0
     fi
   done
@@ -276,18 +291,32 @@ EOF
 
 **A page or an issue that cannot be read ends the walk with a failure, never as the last page or a covered issue.** The walk then exits `1`, the cursor it started from stays saved, and the report [says so](#report-output); the candidates already printed are assessed. A successful page with no issues on it is a page, and the walk goes on.
 
-The cursor lives beside [the ledger](#the-ledger), one per tracker: a per-clone cache, no tracker write. A run that crashes after the walk re-reads the page it stopped in next time, so the issues it took there come round again; ones it took on earlier pages wait for the wrap. Each tracker's `inbox_page` is in its recipe (**Inbox**).
+The cursor lives beside [the ledger](#the-ledger), one per destination. Ignore old unbound cursor files. A run that crashes after the walk re-reads the page it stopped in next time, so the issues it took there come round again; ones it took on earlier pages wait for the wrap. Each tracker's `inbox_page` is in its recipe (**Inbox**).
 
 ### The ledger
 
-The assessment comment is the record that an issue was assessed — but a report-only run writes no comment, an issue held for instruction-form text gets none either, and a `local` file whose markers leave nowhere to write gets no entry. Without a record of its own, each is taken again by the next run and spends a slot every time. So the run keeps one **local** record, in the clone's git directory beside the catalog cache, and adds a line for every such outcome — and one for every `local` entry it writes, which is how it later tells its own entry from an author's example:
+Ignore unbound hosted rows in the old shared ledger. Local entry ownership uses the existing local rows.
+
+The assessment comment is the record that an issue was assessed — but a report-only run writes no comment, an issue held for instruction-form text gets none either, and a `local` file whose markers leave nowhere to write gets no entry. Without a record of its own, each is taken again by the next run and spends a slot every time. So the run keeps one **local** record, in the clone's git directory beside the catalog cache, and adds a line in the destination’s ledger for every such outcome — and one for every `local` entry it writes, which is how it later tells its own entry from an author's example:
 
 ```sh
 # ledger:begin
 # Needs hash256 from the revision recipe. One tab-separated line per outcome:
 # tracker, issue ref, id, outcome, source, UTC time.
+# ledger_file <tracker>; local is scoped by the store-relative issue path.
 ledger_file() {
-  printf '%s/tituskirch-skills/triage-inbox/ledger' "$(git rev-parse --path-format=absolute --git-common-dir)"
+  lf_root=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
+  case $1 in
+    local) printf '%s/tituskirch-skills/triage-inbox/ledger' "$lf_root"; return ;;
+    linear) lf_scope=$(jq -cn --arg workspace "${workspace_id:?}" --arg team "${team_id:?}" \
+      '["linear", $workspace, $team]') || return 1 ;;
+    github|gitlab) lf_scope=$(printf '%s\n' "${destination-}" | jq -ser --arg tracker "$1" '
+      if length == 1 then .[0] | select(.provider == $tracker and .host and .repository and .id)
+      | [.provider, .host, .repository, .id] else empty end | @json') || return 1 ;;
+    *) return 1 ;;
+  esac
+  lf_key=$(printf '%s\n' "$lf_scope" | git hash-object --stdin) || return 1
+  printf '%s/tituskirch-skills/triage-inbox/ledger-%s' "$lf_root" "$lf_key"
 }
 # ledger_add <tracker> <ref> <id> <outcome> [<source>]
 #   reported    <id> the revision; the assessment went into a report only
@@ -296,7 +325,7 @@ ledger_file() {
 #   unwritable  <id> the revision; a local file whose markers left nowhere to write
 #   written     <id> the entry_hash of a local entry this clone wrote (trackers/local.md)
 ledger_add() {
-  l=$(ledger_file) && mkdir -p "${l%/*}" &&
+  l=$(ledger_file "$1") && mkdir -p "${l%/*}" &&
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "${5:--}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$l"
 }
 # comment_print <comment-id> <body>: one comment as it reads now; an edit or a deletion changes it.
@@ -304,7 +333,7 @@ comment_print() { printf 'comment:%s:%s\n' "$1" "$(printf '%s' "$2" | hash256 | 
 # ledger_covers <tracker> <ref> <rev> <post> [<comment_print>...]   0 covered · 1 not.
 # <post> is post_approval's answer; the prints are the issue's comments as read now.
 ledger_covers() {
-  l=$(ledger_file) && [ -f "$l" ] || return 1
+  l=$(ledger_file "$1") && [ -f "$l" ] || return 1
   lc_t=$1 lc_r=$2 lc_v=$3 lc_p=$4
   shift 4
   awk -F '\t' -v t="$lc_t" -v r="$lc_r" -v v="$lc_v" -v p="$lc_p" -v now="$*" '
@@ -364,7 +393,7 @@ The checks `refine-issue` runs, here with one more rule: **whatever reference th
 ```bash
 # What landed since the issue was filed — <since> is the issue's createdAt.
 git log --since=<since> --oneline
-gh pr list --state merged --search 'merged:><since>' --json number,title,mergedAt
+gh pr list --repo "$qualified" --state merged --search 'merged:><since>' --json number,title,mergedAt
 ```
 
 Then read the code the issue describes. Name the commit (short SHA, on the default or integration branch) or the merged pull request — and only one the log or the forge just showed. A report that "this was fixed in #90" is a lead to check: #90 merged and touching the reported path makes it evidence; anything else leaves the claim out.
@@ -372,7 +401,7 @@ Then read the code the issue describes. Name the commit (short SHA, on the defau
 **Duplicate** — another open issue covers the same ground:
 
 ```bash
-gh search issues --repo <owner>/<repo> --state open '<the issue’s key terms>' --json number,title
+gh issue list --repo "$qualified" --state open --search '<the issue’s key terms>' --json number,title
 ```
 
 Read the candidate before naming it: it is open, and it asks the same thing. Name the original — the older of the two, unless the newer one is the better-specified — and propose closing the other to a person. On GitLab, Linear and local the search is in the tracker recipe.

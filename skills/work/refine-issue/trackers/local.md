@@ -4,7 +4,7 @@ The **local files** branch of `refine-issue` — reached when `work.tracker` (fa
 
 The issues are **committed markdown files**, `<dir>/NNNN-slug.md`, `<dir>` from `work.local.dir`, falling back to `issue.local.dir` and then `.agents/issues`. The layout, the frontmatter, the store's resolution and the order of writes are stated in **Which tree is the tracker**, **The file** and **Resolving the store** (`implement-issue`'s `trackers/local.md`) and apply unchanged: `$main` is the main working tree, `$store` its `<dir>` resolved absolutely and existence-checked, `$f` the issue file inside it. A per-issue worktree's copy is neither read nor written.
 
-**`local` is a tracker, not a forge**: the root `forge` key still says where pull requests live.
+**`local` is a tracker, not a forge**: pull requests use the verified code repository.
 
 ## The file is the whole brief
 
