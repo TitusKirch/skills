@@ -13,38 +13,33 @@ Mechanics for the [`merge-deps`](SKILL.md) skill. Two forges are implemented —
   "mergeDeps": {
     "merge": "grouped",
     "confirm": "major",
-    "verify": "pnpm check",
     "cap": 5,
     "gitlab": { "bot": { "id": 4207, "login": "renovate-bot" } }
   }
 }
 ```
 
-| Key                          | Effect                                                                                                                                                   |
-| :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `forge` _(root)_             | Forge, a shared root key read by all forge-aware skills — `github` or `gitlab`. Default: `github`.                                                       |
-| `forgeHost` _(root)_         | The host that forge lives on; absent → derived ([The forge and its host](#the-forge-and-its-host)).                                                      |
-| `mergeDeps.merge`            | Ceiling on what may be merged — see [Merge modes](#merge-modes). Default: `false`.                                                                       |
-| `mergeDeps.confirm`          | Which opted-in merges still wait for a human — see [Confirmation](#confirmation). Default: `"major"`.                                                    |
-| `mergeDeps.verify`           | A **different** command to run against the request's own head — not a place for an install. Default: the root `verify`, else detected.                   |
-| `verifyRefs` _(root)_        | The Git refs that command reads, carried into the runner whichever key named it — [Running the repo's checks](#running-the-repos-checks). Default: none. |
-| `mergeDeps.cap`              | Max merges per run, finished or queued. Default: 5.                                                                                                      |
-| `mergeDeps.zeroMinorIsMajor` | Tier a minor bump of a `0.x` version as a major ([reading the bump level](#reading-the-bump-level)). Default: `false`.                                   |
-| `mergeDeps.gitlab.bot`       | `{id, login}` — the **one** account whose MRs are this repo's queue. **Required on GitLab**, no default ([why](#the-queues-author)).                     |
+| Key                             | Effect                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------- |
+| `forge` _(root)_                | `github` (default) or `gitlab`.                                           |
+| `forgeHost` _(root)_            | [Forge host](#the-forge-and-its-host), derived if absent.                 |
+| `verify`, `verifyRefs` _(root)_ | [Project check and Git refs](#running-the-repos-checks).                  |
+| `mergeDeps.verify`              | Deprecated additional check. See [migration](#migrate-mergedepsverify).   |
+| `mergeDeps.merge`               | [Merge ceiling](#merge-modes). Default: `false`.                          |
+| `mergeDeps.confirm`             | [Confirmation policy](#confirmation). Default: `"major"`.                 |
+| `mergeDeps.cap`                 | Max finished or queued merges. Default: 5.                                |
+| `mergeDeps.zeroMinorIsMajor`    | [Tier](#reading-the-bump-level) a `0.x` minor as major. Default: `false`. |
+| `mergeDeps.gitlab.bot`          | [The one GitLab account](#the-queues-author), required on GitLab.         |
 
 Also reads the shared root `language` (report wording).
 
-On GitLab, read `mergeDeps.gitlab.bot` from the verified project's pushed default branch with `--revision` and `--committed-only` under the selected profile. Stop if absent ([the queue's author](#the-queues-author)).
+On GitLab, read `mergeDeps.gitlab.bot` from the verified project's pushed default branch with `--revision` and `--committed-only` under the selected profile. Stop if absent ([the queue's author](#the-queues-author)). On GitHub, the key is inert.
 
-**`mergeDeps.verify` falls back to the root `verify`.** Both answer the same question — "does this repo still pass its own checks?" — and a repo that has already written one should not write it twice. **Do not write the install into it.** Installing the head's lockfile is this skill's job, not the repo's ([Running the repo's checks](#running-the-repos-checks)) — a repo that has to remember the install is a repo that will forget it, and the failure is silent in the worst direction: on a machine with the tooling installed globally the command still runs, still reports green, and never touched the versions the PR pins. The override is for a genuinely **different command** — an audit, a narrower suite for dependency changes — never for setup.
+### Migrate `mergeDeps.verify`
 
-```bash
-# $resolved comes from the resolver — see "Reading the config" in this file.
-verify=$(printf '%s' "$resolved" | jq -er '.mergeDeps.verify // .verify // empty' 2>/dev/null) || verify=
-[ -n "$verify" ] || verify=   # neither key set → detect it, never skip the gate
-```
-
-Detection, and what an undetectable check command means here, are in [Running the repo's checks](#running-the-repos-checks) — including the install this skill owes the worktree before any of it means anything.
+Run a distinct legacy check after the project gate. To retire it, fold its coverage into root
+`verify` for implementation and review, or explicitly drop it. Redundancy requires an exact match
+to explicit root `verify` in every affected base and profile. Report pending decisions without editing config.
 
 <skills-config>
 
@@ -74,7 +69,7 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 - **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
 - **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
-- **`--revision REV`** reads repo config at a commit. Add `--committed-only` for evidence from the repo layer alone, under the selected profile. Missing config yields empty output. `--repo DIR` supplies clone context.
+- **`--revision REV`** pins the repo layer. `--committed-only` reads that layer under the selected profile. Without repo config, layered reads can still use private settings. `--repo DIR` supplies clone context.
 - **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
@@ -292,6 +287,51 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 
 </skills-verify-isolated>
 
+### Verify a dependency head
+
+On either forge, resolve once per run with `--with-provenance --revision HEAD`. If root `verify`
+has no readable command, detect the gate on the assessed head. Use one frozen install and toolchain
+for both checks. Pass effective root `verifyRefs` as `--ref` arguments. Review tiers have no effect.
+
+Run in a separate shell per request. Pass runner options in `"$@"`. Set `install` from the head's
+lockfile using the table above (`:` if none is needed). Set `detected` if detection finds a command.
+
+```sh
+# dependency-verification:begin
+verify=$(printf '%s' "$resolved" | jq -j '.verify | strings, "."') || exit 3
+legacy=$(printf '%s' "$resolved" | jq -j '(.mergeDeps | objects | .verify | strings), "."') || exit 3
+verify=${verify%.}
+legacy=${legacy%.}
+if [ -n "$legacy" ] && [ "$legacy" != "$verify" ]; then
+  printf '%s\n' 'Deprecated mergeDeps.verify awaits a maintainer decision.' >&2
+fi
+verify=${verify:-${detected:-}}
+if [ -z "$verify" ]; then
+  printf '%s\n' 'gate unavailable: no project verification command' >&2
+  exit 3
+fi
+[ "$verify" != "$legacy" ] || legacy=
+sh "$skill/templates/verify-run.sh" --commit "$sha" "$@" -- sh -c '
+  sh -c "$1"
+  install=$?
+  printf "Install exit: %s\n" "$install" >&2
+  [ "$install" -eq 0 ] || exit "$install"
+  sh -c "$2"
+  project=$?
+  legacy=0
+  [ -z "$3" ] || { sh -c "$3"; legacy=$?; }
+  printf "Project check exit: %s\n" "$project" >&2
+  [ -z "$3" ] || printf "Legacy check exit: %s\n" "$legacy" >&2
+  [ "$project" -eq 0 ] || exit "$project"
+  exit "$legacy"
+' sh "${install:?select the head’s install command}" "$verify" "$legacy"
+# dependency-verification:end
+```
+
+The suffix preserves trailing newlines for comparison. Record the runner verdict and exits
+before cleanup. Hold on failure or unavailability and continue the queue. Report pending migration
+even on an empty queue. Detection can deduplicate checks for a head. Removal requires exact explicit equivalence.
+
 <skills-forge>
 
 ## The forge and its host
@@ -435,7 +475,7 @@ This is why [assessment](#assessment-checklist) resolves checks **per PR against
 
 > A workflow gated on `on.pull_request.branches: [main]` runs for the security PR and **not** for the version PR. Two PRs from the same bot, one verified by CI and one not verified at all — and the unverified one shows a check list that is merely _shorter_, not obviously empty. That is the trap.
 
-**Corollary worth reporting:** a repo whose version updates land on a base its checks ignore has a **CI gap**, not a skill problem. `mergeDeps.verify` still runs there and its verdict is reported — but it is this run's own verdict and does **not** stand in for the checks that never ran: the request is held as `unknown`, and the report [names the gap](SKILL.md#6-report). Extending the workflow to that base is the fix.
+**Corollary worth reporting:** a repo whose version updates land on a base its checks ignore has a **CI gap**, not a skill problem. The project gate still runs there and its verdict is reported — but it is this run's own verdict and does **not** stand in for the checks that never ran: the request is held as `unknown`, and the report [names the gap](SKILL.md#6-report). Extending the workflow to that base is the fix.
 
 **On GitLab the split has a different cause and the same rule.** Renovate has no security-versus-version base divide — `vulnerabilityAlerts` MRs go to the same base as everything else — but `baseBranches` lets a repo point Renovate at several branches at once, and a queue spread across them looks identical from the outside. So the rule does not change: **read `target_branch` per MR**, never once per run.
 
@@ -784,7 +824,7 @@ After each merge, for every **remaining selected** request sharing that base:
 
 1. **Hand it back to the bot** — `@dependabot rebase` on GitHub, Renovate's rebase checkbox on GitLab (both [below](#handing-a-request-back)).
 2. **Re-read mergeability before the next merge.** A rebase is asynchronous; `mergeStateStatus` reverts to `UNKNOWN` on GitHub and `detailed_merge_status` to `checking` on GitLab, and [neither is a pass](#assessment-checklist).
-3. **Re-verify the rebased head.** The tree that `mergeDeps.verify` passed is not the tree that will land — a rebase produces a new one. Carrying the old verdict forward is the same mistake as calling an empty check list green.
+3. **Re-verify the rebased head.** A rebase produces a new tree. Re-establish local and forge evidence against its full SHA.
 
 A queue of three requests on one base is two rebases, and skipping them means merging two heads nobody verified.
 
@@ -812,7 +852,7 @@ The skill regenerates no lockfile by hand, on either forge, so a stale or confli
 | Identity    | `author.login` is `app/dependabot` — re-read per PR, never inherited from the search                                           | `author.id` is `mergeDeps.gitlab.bot.id` — re-read per MR, never inherited from `--author`                            |
 | Base        | `baseRefName`, and which workflows that base triggers                                                                          | `target_branch`, and whether any job admits `merge_request_event`                                                     |
 | Checks      | what ran and its verdict — plus, explicitly, **what did not run**                                                              | same; an empty pipeline list is the common shape of "did not run"                                                     |
-| Verify      | `mergeDeps.verify` exit status against the PR's own head                                                                       | same, against `refs/merge-requests/<iid>/head`                                                                        |
+| Verify      | Project and distinct legacy check exits against the PR's own head                                                              | same, against `refs/merge-requests/<iid>/head`                                                                        |
 | Mergeable   | `mergeStateStatus`; `UNKNOWN` is unresolved, not clean; `BEHIND` is a hand-back                                                | `detailed_merge_status`; `checking` is unresolved, `conflict`/`need_rebase` is the hand-back                          |
 | Update type | grouped / patch / minor / major, from the **diff** at the assessed head, checked against the branch group and the body's lines | same, checked against the branch and the body's table — and the [highest bump sets the tier](#reading-the-bump-level) |
 | Commits     | every commit's account is the bot's (`author.id`), none unreadable, and `pushes` is `bot`                                      | every push to the source branch is by `mergeDeps.gitlab.bot.id`                                                       |

@@ -63,6 +63,8 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0060](/adr/0060-let-the-work-loops-references-lose-repetition)                        | Let the work loop's references lose repetition                         | accepted   | 2026-12-07 |
 | [ADR-0061](/adr/0061-pilot-a-shared-core-for-standalone-skills)                            | Pilot a shared core for standalone skills                              | accepted   | 2026-12-19 |
 | [ADR-0062](/adr/0062-declare-skill-dependencies-beside-each-call)                          | Declare skill dependencies beside each call                            | accepted   | 2026-12-19 |
+| [ADR-0063](/adr/0063-use-project-verification-for-dependency-requests)                     | Use project verification for dependency requests                       | accepted   | 2026-12-19 |
+| [ADR-0064](/adr/0064-allow-global-defaults-with-scoped-refinement-grants)                  | Allow global defaults with scoped refinement grants                    | accepted   | 2026-12-20 |
 
 ## Numbers without a record
 
@@ -84,4 +86,3 @@ Landed records are not rewritten to fit a rule that came later, so the log says 
 
 - **Section order.** ADR-0048 and ADR-0049 put `Alternatives considered` before `Consequences`. They stay that way and are no precedent: a new record follows the template.
 - **Size.** Many records written before the size budget are longer than it allows. Length alone is no reason to touch an accepted record; a deliberate trim is `prune-adrs`' job.
-  | [ADR-0064](/adr/0064-allow-global-defaults-with-scoped-refinement-grants) | Allow global defaults with scoped refinement grants | accepted | 2026-12-20 |

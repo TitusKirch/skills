@@ -22,7 +22,8 @@
 #
 # --repo DIR names the checkout whose repo-local file and git context apply when the
 # config is read from a revision or a snapshot.
-# --revision REV reads the repository layer at that commit, with no output when absent.
+# --revision REV reads the repository layer at that commit. If absent, only
+# layered resolution can return settings.
 # --format names a snapshot's source format when its path does not carry the extension.
 # --document reads only the source mapping for editing, without resolving settings.
 # --comment-lines reads the line numbers of YAML comments in a document snapshot.
@@ -231,7 +232,7 @@ discover() {
   esac
 }
 
-# Use an immutable Git tree for the discovery as well as the read.
+# Discover and read the repo layer in the same Git tree.
 if [ -n "$revision" ]; then
   dir=$repo
   if [ -z "$dir" ]; then dir=$(git rev-parse --show-toplevel 2>/dev/null) || dir=; fi
@@ -240,10 +241,12 @@ if [ -n "$revision" ]; then
   paths=$(git -C "${dir:-.}" ls-tree --full-tree --name-only "$commit" -- \
     "$REPO_STEM.json" "$REPO_STEM.yaml" "$REPO_STEM.yml") ||
     revision_error "cannot list repo config files at $revision"
-  # The only possible words are the three fixed root filenames above.
+  # Only the three fixed filenames can appear.
   set -- $paths
   case $# in
-    0) [ "$mode" = grant-evidence ] || exit 0 ;;
+    0) case $mode:$committed_only in
+         document:* | *:true) exit 0 ;;
+       esac ;;
     1) config=$revision:$1
        blob=$commit:$1 ;;
     *) printf 'resolve-config: conflicting repo config files at %s:\n' "$revision" >&2
@@ -265,8 +268,8 @@ else
   else config=$(discover repo "${dir:+$dir/$REPO_STEM}"); fi
 fi
 
-# The main worktree's root, so a linked worktree shares its clone's local file. A bare
-# main worktree has no working tree to hold one. Outside git, the file sits beside the config.
+# Linked trees share the main tree's local file. Bare repos have none.
+# Outside Git, it sits beside the config.
 localfile=
 if [ "$replacement" = local ]; then
   localfile=$snapshot

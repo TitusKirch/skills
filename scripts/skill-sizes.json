@@ -1,13 +1,13 @@
 {
   "aboveLimit": {
-    "repo/merge-deps": 23373,
+    "repo/merge-deps": 22504,
     "repo/update-deps": 25361,
     "work/implement-issue-queue": 22483,
     "work/refine-issue-queue": 28902
   },
   "blocks": {
     "authority-block.md": 10220,
-    "config-block.md": 4886,
+    "config-block.md": 4880,
     "decision-block.md": 15647,
     "forge-block.md": 5649,
     "journey-block.md": 1765,
@@ -39,8 +39,8 @@
       "markdown": 45588
     },
     "repo/merge-deps": {
-      "skillMd": 23373,
-      "markdown": 83609
+      "skillMd": 22504,
+      "markdown": 82820
     },
     "repo/modernize-pr": {
       "skillMd": 7142,
@@ -204,7 +204,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 9560,
-      "markdown": 48935
+      "markdown": 49601
     },
     "meta/validate-skills": {
       "skillMd": 17239,

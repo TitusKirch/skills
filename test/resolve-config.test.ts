@@ -75,6 +75,60 @@ test('existing jq JSON input retains its scalar behavior before formatting', () 
   assert.equal(out.stdout, 'null\n');
 });
 
+test('a revision without committed config still resolves clone-local verification refs', () => {
+  const box = open(null);
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '--allow-empty',
+      '-qm',
+      'No committed config'
+    ],
+    { cwd: box.repo }
+  );
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.yaml'),
+    'verify: echo uncommitted\nmergeDeps:\n  verify: echo uncommitted legacy\n'
+  );
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.local.json'),
+    '{"verifyRefs":["origin/main"]}'
+  );
+
+  const result = resolve(box, {}, box.resolver, [
+    '--revision',
+    'HEAD',
+    '--with-provenance'
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(parse(result.stdout), {
+    profile: null,
+    selectedBy: null,
+    keys: [{ path: ['verifyRefs'], layer: 'local', profile: null }],
+    config: { verifyRefs: ['origin/main'] }
+  });
+  const document = resolve(box, {}, box.resolver, [
+    '--document',
+    '--revision',
+    'HEAD'
+  ]);
+  assert.equal(document.status, 0, document.stderr);
+  assert.equal(document.stdout, '');
+  const approval = resolve(box, {}, box.resolver, [
+    '--committed-only',
+    '--with-provenance',
+    '--revision',
+    'HEAD'
+  ]);
+  assert.equal(approval.status, 0, approval.stderr);
+  assert.equal(approval.stdout, '');
+});
+
 test('a committed config is resolved in the format at its own revision', () => {
   const box = open(null);
   const root = join(box.repo, '.tituskirch-skills');
