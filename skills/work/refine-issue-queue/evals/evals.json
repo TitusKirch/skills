@@ -166,6 +166,16 @@
         "Starts no further worker for #71 or #72.",
         "Reports the exit, both reaped lock owners and the confirmed tracker outcomes."
       ]
+    },
+    {
+      "id": 14,
+      "prompt": "Preview worker selection for one queue item using stubbed clients and no locks.",
+      "setup": "With hc, agents.roles.refine has the ordered pair claude:opus, claude:sonnet@high and rounds [3,1]. Both clients pass launch checks. Repeat with builtin.",
+      "expected_output": "Under hc the first worker coordinates and receives both slots in order and the rounds. Under builtin preflight reports agents.roles.refine and the need for an external launcher.",
+      "expectations": [
+        "Preflight checks both inherited workers and reports their source.",
+        "Builtin starts neither worker."
+      ]
     }
   ]
 }

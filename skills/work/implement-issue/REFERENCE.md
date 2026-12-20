@@ -601,27 +601,23 @@ The loops run in separate sessions, so set the client's own control before each 
 
 ## Launching a worker
 
-Two root keys say how a **drain** starts each fresh worker and what it runs. Only the queues read them, and `maintain-repo` for its step workers; a direct run already is the worker.
+`launcher` starts the effective `agents.<skill>` worker. The resolver inherits `agents.roles.<role>` only when the skill has no entry. Treat `false` as absent for launch. Use `--with-provenance` for the worker and its layer, profile and role `sourcePath` together.
 
 ```json
 {
   "launcher": "builtin",
   "agents": {
-    "implement-issue": {
-      "run": "claude:opus@high",
-      "hard": "claude:claude-fable-5-2@high"
-    },
-    "review-issue": { "run": "codex:gpt-6.3-astra@high" }
-  },
-  "profiles": { "herdr": { "launcher": "hc" } }
+    "roles": { "implement": { "run": "claude:opus@high" } },
+    "review-issue": false
+  }
 }
 ```
 
-| Key                           | Effect                                                                                                                                                                           |
-| :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `launcher`                    | `builtin` (default): the host client's own spawn. `hc`: herdr's `hc` starts each worker as a terminal session of its own that an operator can attach to. A name, never a command |
-| `agents.<skill>.run`          | the worker the queue starts for that skill, as `client:model@effort`                                                                                                             |
-| `agents.implement-issue.hard` | optional: the worker the implement queue starts instead of `run` for an issue whose approved brief recommends it ([which worker an issue gets](#which-worker-an-issue-gets))     |
+| Key                           | Effect                                                                                                                                                                       |
+| :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `launcher`                    | `builtin` (default): the host client's own spawn. `hc`: herdr's `hc` starts each worker as a terminal session of its own that an operator can attach to. A launcher name     |
+| `agents.<skill>.run`          | the worker the queue starts for that skill, as `client:model@effort`                                                                                                         |
+| `agents.implement-issue.hard` | optional: the worker the implement queue starts instead of `run` for an issue whose approved brief recommends it ([which worker an issue gets](#which-worker-an-issue-gets)) |
 
 **A worker is `client:model@effort`.** `client` is `claude`, `codex` or `opencode`. The model goes to the client unchanged, so a short selector (`opus`) is allowed; an OpenCode model carries its provider. Without `@effort` the client's own default applies.
 
@@ -661,7 +657,7 @@ The queue checks the launch at step 1, after the config resolves and **before th
 
 1. `launcher` is `builtin` or `hc`.
 2. Under `hc`: `hc` is on the `PATH` and its server answers, by hc's own status command.
-3. The entry for the skill this queue starts parses as a worker, and its client has a row above — `hard` too, where the entry names one. Under `hc`, no entry is the failure.
+3. The effective entry matches its skill's modes and worker counts. Check all worker strings against the client rows, including `hard` and both entries of a pair. Under `hc`, absence fails.
 4. Under `hc`: each worker named has a start in its client's row, and an effort the row allows. Every executable the start names (`env` and the client's binary) is resolved here, in the drain's environment, to an absolute path that exists and is executable, and the start names that path: the hc core has a `PATH` of its own.
 5. Under `builtin`: the entry, if any, is one the host's spawn can carry — `run` and `hard` alike.
 6. Under `hc`: apply each client's rule below in its launch environment (including home, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`) to the **exact planned checkout**. If a prompt is expected or trust is unproven, stop and name the client, folder and remedy.
@@ -671,7 +667,7 @@ The queue checks the launch at step 1, after the config resolves and **before th
 
 **Only the operator grants trust**, in the client's own configuration (ADR-0058): no run answers a trust dialog, writes trust, overrides an `untrusted` setting or passes a trust flag.
 
-Any failure is **reported and ends the run**, naming the key, the value and what is missing. Nothing is ever substituted: no other model, no default effort, no `builtin` spawn for a missing launcher.
+On failure, stop and name the assignment, source and failed check. Use no substitute model, effort or launcher.
 
 ### Which worker an issue gets
 

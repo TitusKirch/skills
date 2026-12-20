@@ -1,6 +1,7 @@
 ---
 name: compact-readme
 metadata:
+  worker-role: routine
   summary: Slims down an existing overstuffed README without losing information.
 description: Compacts an existing README so the install/run command is easy to find. Preserves facts by merging sections, folding details or linking to published docs, and keeps the kirchDev house style. Use to tighten, condense or declutter a README. Do not use to create one.
 allowed-tools:
@@ -27,7 +28,7 @@ Use the diagnosis and confirmation below in both modes. The ordinary transforms,
 ## Step 1 — Diagnose (measure before you cut)
 
 1. **Read the whole README** and count total lines (`wc -l README.md`).
-2. **Attribute the bulk** — which sections eat the most lines? Usual culprits: long feature bullet walls and big Configuration/Options tables.
+2. **Find the longest sections**, often feature lists and option tables.
 3. **Spot redundancy**, e.g.:
    - the tagline restated in hero + hook + a later sentence,
    - a runtime/requirement note ("needs Bun, `npx` won't work") repeated across hero, install, and a callout,

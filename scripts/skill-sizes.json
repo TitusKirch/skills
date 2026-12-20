@@ -1,9 +1,8 @@
 {
   "aboveLimit": {
-    "repo/merge-deps": 21877,
-    "repo/update-deps": 24648,
-    "work/implement-issue-queue": 20098,
-    "work/refine-issue-queue": 28902
+    "repo/merge-deps": 21863,
+    "repo/update-deps": 24641,
+    "work/refine-issue-queue": 28826
   },
   "blocks": {
     "authority-block.md": 9370,
@@ -38,15 +37,15 @@
     },
     "repo/maintain-repo": {
       "skillMd": 13256,
-      "markdown": 45016
+      "markdown": 44774
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2706,
       "markdown": 3187
     },
     "repo/merge-deps": {
-      "skillMd": 21877,
-      "markdown": 82193
+      "skillMd": 21863,
+      "markdown": 82179
     },
     "repo/modernize-pr": {
       "skillMd": 7142,
@@ -85,8 +84,8 @@
       "markdown": 42846
     },
     "repo/sync-manifest-links": {
-      "skillMd": 2857,
-      "markdown": 6076
+      "skillMd": 2843,
+      "markdown": 6062
     },
     "repo/sync-template": {
       "skillMd": 9559,
@@ -97,8 +96,8 @@
       "markdown": 4960
     },
     "repo/update-deps": {
-      "skillMd": 24648,
-      "markdown": 124108
+      "skillMd": 24641,
+      "markdown": 124101
     },
     "repo/verify-behavior": {
       "skillMd": 2666,
@@ -117,36 +116,36 @@
       "markdown": 31448
     },
     "work/implement-issue": {
-      "skillMd": 18340,
-      "markdown": 213567
+      "skillMd": 18338,
+      "markdown": 213424
     },
     "work/implement-issue-queue": {
-      "skillMd": 20098,
-      "markdown": 20675
+      "skillMd": 19884,
+      "markdown": 20461
     },
     "work/issue": {
       "skillMd": 12019,
       "markdown": 66580
     },
     "work/refine-issue": {
-      "skillMd": 17465,
-      "markdown": 104744
+      "skillMd": 17395,
+      "markdown": 104674
     },
     "work/refine-issue-queue": {
-      "skillMd": 28902,
-      "markdown": 29343
+      "skillMd": 28826,
+      "markdown": 29267
     },
     "work/report-loop": {
       "skillMd": 4994,
       "markdown": 52603
     },
     "work/review-issue": {
-      "skillMd": 16733,
-      "markdown": 110908
+      "skillMd": 16706,
+      "markdown": 110881
     },
     "work/review-issue-queue": {
-      "skillMd": 18226,
-      "markdown": 18631
+      "skillMd": 18030,
+      "markdown": 18435
     },
     "work/solve-problem": {
       "skillMd": 3408,
@@ -169,12 +168,12 @@
       "markdown": 1190
     },
     "docs/compact-readme": {
-      "skillMd": 7834,
-      "markdown": 12768
+      "skillMd": 7785,
+      "markdown": 12719
     },
     "docs/design-brand": {
       "skillMd": 1973,
-      "markdown": 9320
+      "markdown": 9303
     },
     "docs/prune-adrs": {
       "skillMd": 9773,
@@ -189,16 +188,16 @@
       "markdown": 37830
     },
     "docs/write-agent-instructions": {
-      "skillMd": 16941,
-      "markdown": 55879
+      "skillMd": 16906,
+      "markdown": 55844
     },
     "docs/write-contributing": {
-      "skillMd": 14766,
-      "markdown": 33268
+      "skillMd": 14639,
+      "markdown": 33141
     },
     "docs/write-docs": {
-      "skillMd": 8174,
-      "markdown": 48890
+      "skillMd": 8170,
+      "markdown": 48886
     },
     "docs/write-readme": {
       "skillMd": 7954,
@@ -209,8 +208,8 @@
       "markdown": 8368
     },
     "meta/tituskirch-skills-setup": {
-      "skillMd": 9508,
-      "markdown": 49190
+      "skillMd": 9476,
+      "markdown": 49137
     },
     "meta/validate-skills": {
       "skillMd": 17239,

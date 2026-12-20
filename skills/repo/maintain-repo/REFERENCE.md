@@ -180,15 +180,18 @@ Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run ta
 
 ## Steps as workers
 
-**A step with an entry under the root `agents` key runs as its own worker**, started through the root `launcher`. A step without one runs in the pass's own session, exactly as before. Either way the step's skill writes and does not commit, and the gate, the commit and the report stay with the pass.
+Start the effective step worker with `launcher`; absent or `false` uses this session. The step writes and the pass owns verification, commit and report.
 
 ```json
 {
   "launcher": "hc",
   "agents": {
-    "update-deps": { "escalate": ["claude:haiku@medium", "claude:opus@high"] },
-    "merge-deps": { "escalate": ["claude:haiku@medium", "claude:opus@high"] },
-    "write-docs": { "run": "claude:sonnet@medium" }
+    "roles": {
+      "dependencies": {
+        "escalate": ["claude:haiku@medium", "claude:opus@high"]
+      },
+      "reasoning": { "run": "claude:sonnet@medium" }
+    }
   }
 }
 ```
@@ -200,11 +203,11 @@ Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run ta
 | `escalate`, steps 1 and 2 | the first worker, and the second where the first hands on — [escalation](#escalation)                                                     |
 | `escalate`, steps 3–8     | this session — the plan and the report say the entry **has no effect** there, because only steps whose risky decisions are rules escalate |
 
-Start and check `client:model@effort` workers using **Launching a worker** in **Optional** `implement-issue`'s REFERENCE. If unavailable, mark worker-backed steps **skipped — worker unavailable**. An `escalate` entry on steps 3–8 runs its step without a worker.
+Start and check `client:model@effort` workers using **Launching a worker** in **Optional** `implement-issue`'s REFERENCE. If unavailable, mark worker-backed steps **skipped — worker unavailable**. Legacy escalation on steps 3–8 still uses this session, even with a role assignment.
 
 ### Before the plan is confirmed
 
-Set aside `escalate` on steps 3–8 and show in the plan that it has no effect. Preflight every other worker, including both escalation workers, using the work loops' launch checks. Attended workers must expose their confirmations to the human. The `hc` terminal does so and `builtin` cannot. A failed check skips the step as worker unavailable. Name the key, value and failed check in the plan and use no substitute.
+Set aside legacy escalation-only entries on steps 3–8 and report their lack of effect. Reject mixed modes. Preflight every assigned worker, including both escalation slots. Attended confirmations require the visible `hc` terminal. On failure mark the step worker unavailable and report the entry, source and failed check. Use no substitute.
 
 ### Starting and reading a worker
 

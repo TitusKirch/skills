@@ -1,6 +1,7 @@
 ---
 name: write-agent-instructions
 metadata:
+  worker-role: reasoning
   summary: Writes, migrates and cuts AGENTS.md down to the standing rules an agent cannot read from the repo — no TODOs.
 description: Writes and maintains a repo's `AGENTS.md` as the one minimal instruction file every coding agent reads — scaffolds it, folds a `CLAUDE.md` or another client's rules file into it, reconciles its commands and paths against the repo, and cuts an overgrown one. It holds only standing rules an agent cannot read out of the repo — the gate, the commands that need saying, what is never hand-edited, the traps. Open items, TODO lists, roadmaps and status notes such as "not final yet" never go in. Previews a plan, writes only after confirmation. For the contributor guide use write-contributing; for the README, write-readme. Use when the user wants to write, migrate, slim, clean up or check `AGENTS.md`, `CLAUDE.md` or agent instructions, or says things like "write the AGENTS.md", "migrate CLAUDE.md to AGENTS.md", "slim down the agent file", "AGENTS.md schreiben", "CLAUDE.md nach AGENTS.md", "AGENTS.md aufräumen".
 allowed-tools:
@@ -18,7 +19,7 @@ allowed-tools:
 
 # write-agent-instructions
 
-Coding agents load `AGENTS.md` in full before each task. Use plain Markdown for **current standing rules an agent cannot cheaply derive from the repo**.
+Use plain Markdown in `AGENTS.md` for current standing rules an agent cannot cheaply derive.
 
 ## What earns a line
 

@@ -1,6 +1,7 @@
 ---
 name: update-deps
 metadata:
+  worker-role: dependencies
   summary: Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.
 description: Updates a repo's dependencies locally with its own tooling — Node, PHP, Rust, Go, Java, containers, GitHub Actions, GitLab CI and project-local skills, monorepos included; minor by default, patch or major only when asked, release-age gates and pins honoured, advisories reported. To work through PRs a dependency bot already opened, use merge-deps; to ship a release, use release. Invoke manually only — plans first, never commits, pushes, opens a PR or merges. Use when the user wants to upgrade packages, runtimes, image tags, action refs or CI tools, check outdated packages or advisories, or says "update the deps", "upgrade everything", "Abhängigkeiten aktualisieren", "Pakete updaten".
 allowed-tools:
@@ -13,7 +14,7 @@ allowed-tools:
 
 # update-deps
 
-On manual invocation, plan updates to the newest versions allowed by repo tools, age gates, pins, constraints and registries. Default to minor. Require an explicit patch or major request and separate confirmation before writing. Deliver the verified, uncommitted tree and report holds with reasons. `merge-deps` handles existing bot requests.
+Plan updates on manual invocation. Repo tools, age gates, pins, constraints and registries set the limits. Default to minor. Require an explicit patch or major request and separate confirmation before writing. Return verified, uncommitted edits and explain holds. `merge-deps` handles existing bot requests.
 
 <skills-outcome>
 

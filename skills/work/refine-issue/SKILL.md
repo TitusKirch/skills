@@ -1,6 +1,7 @@
 ---
 name: refine-issue
 metadata:
+  worker-role: refine
   summary: Takes one filed issue to the point a human can approve it for the AI loop — finds the open decisions and closes them.
 description: Gets one filed issue ready for the AI work loop on GitHub, GitLab, Linear or local issue files — checks it against the repo today, flags a duplicate or an already-solved issue, finds the decisions an agent may not make alone and settles them with the human, writing the answers into the issue body. It never applies the approved label itself. Unattended or when asked for autonomous refinement, it settles what an implementer may decide and collects the rest as questions with a recommended answer, for one human approval. With a consensus pair configured, two workers refine it and only their disputes reach the human. To create or edit issues, use issue; to answer a list of decisions a run already named, use decide. Use when the user asks whether an issue is ready to hand over, wants one refined or its open questions settled, or says things like "is issue 42 ready", "refine issue 42", "Issue 42 vorbereiten", "Issue abklären".
 allowed-tools:
@@ -42,7 +43,7 @@ Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/
 - Use the [reading map](REFERENCE.md#reading-this-file) and the configured tracker recipe ([GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md)).
 - **Handed a profile by a queue or a consensus run, check it first**: before any lock, `sh "$skill/templates/resolve-config.sh" --explain` must report the profile the starter named, or none where it named none. Any other, or a config that does not resolve → end as `error`, nothing locked or written.
 - **Started as a consensus worker** — the prompt says so; a run that coordinates the pass is none — this run is **no pass**. After the profile check it follows [its own rules](REFERENCE.md#as-a-consensus-worker): it writes nothing, takes no lock, checks no pair, starts nothing, and ends with a `Consensus result`. The rest of this file is the pass's.
-- **Check `agents.refine-issue` first.** An entry has `run` or `consensus` (`rounds` only with consensus). Check both direct starts, or worker 2 using the queue's paths. Failure ends `error` before reading or claiming. Consensus requires both configured workers' results ([starting the pair](REFERENCE.md#starting-the-pair)).
+- **Preflight the resolved `agents.refine-issue`.** Check both direct starts, or worker 2 using the queue's paths. Invalid config or launch ends `error` before reads or claims. See [starting the pair](REFERENCE.md#starting-the-pair).
 - **An undecided feature gets one line, nothing more.** Where, in the [autonomous mode](#autonomous-mode), `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
 - **The approval gate may be off.** With `work.labels.approved: false` everything below still applies, and the report ends with the decisions that were closed instead of a label to apply.
 

@@ -144,7 +144,7 @@ Append `.json`, `.yaml` or `.yml` to each stem. Discover each layer independentl
 
 Use the discovered file. Default new files to JSON unless YAML is requested. Preserve format, layer, unrelated settings and comments. Decode YAML with `sh "$skill/templates/resolve-config.sh" --document --format yaml "$snapshot"`. Validate against the schema and layer rules, then compare decoded keys and the diff. After confirmation, recheck revision and discovery. Resolve again after writing.
 
-The global file accepts every schema setting. Set `fullGate` only in its base. Global project values default repo base and profile values. The usual profile precedence applies to `x-privateLayer` keys. Repo-local allows `$schema`, `x-privateLayer` and `x-repoLocalLayer` keys, including `verifyRefs`. Each `agents` entry comes whole from its winning layer.
+The global file accepts every schema setting. Set `fullGate` only in its base. Global project values default repo base and profile values. The usual profile precedence applies to `x-privateLayer` keys. Repo-local allows `$schema`, `x-privateLayer` and `x-repoLocalLayer` keys, including `verifyRefs`. Skill and role entries resolve whole by file with its profile overlay. The skill entry wins over its role, including `false`.
 
 Offer a confirmed move of committed machine keys where appropriate. Put shared values in the repository so the team and CI can reproduce them. A global approval applies only to refinement with a matching `work.refine.scope`. Other approvals and trust require committed evidence.
 
@@ -164,7 +164,7 @@ git check-ignore -q -- "$local_config" || echo not-ignored
 - **Not ignored** → confirm the rule separately. Use `gitignore-sync add tituskirch-skills` where the CLI manages `.gitignore`, or add the exact path to the committed `.gitignore`. If declined, stop.
 - **Found an untracked, unignored local file** → check reports it. Reconcile offers the same separate confirmed rule even without a config write.
 
-**Explain a value from its layer.** The resolver's `--explain` lists each leaf's layer and profile. `selectedBy` identifies the environment, CI detection or the private default. Report private sources without printing values.
+**Explain provenance** with `--explain`: layer, profile, inherited `sourcePath` and `selectedBy`. Report private sources without values.
 
 The global file lives outside the repo: write it only where the user asks for a personal default, and say in the plan that it applies to every repo they work in.
 
@@ -176,13 +176,15 @@ The global file lives outside the repo: write it only where the user asks for a 
    - **Auto-fix** mechanical drift in the repo file, including unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Exclude old skill names and legacy release endpoints. Offer `work.labels` renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag old defaults as pins removable after the tracker labels are renamed.
    - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, and missing or unusable settings. Check `pr.base`, templates, labels and teams. Linear intake requires `linear.team`. An effective Linear queue requires its team, required workspace, `work.linear.statuses` and `work.labels.repo`. Check that the selected `linear.workspace` is reachable.
    - **Report only** redundant defaults after inheritance, missing template labels and unknown global keys. Preserve deliberate settings and explicit declines. Use `--explain` to flag shared settings supplied only globally, including `verify` and `pr.base`, and recommend committing those the team or CI needs.
-   - **Report only** old skill keys in `agents` or `maintainRepo.schedule`, including profiles. Use the resolver's rename diagnostics to name their replacements. Leave the keys as written. The `work` section keeps its name.
+   - **Report only** renamed keys in `agents` or `maintainRepo.schedule`, including profiles. Use the resolver diagnostic and leave the keys as written.
    - **Report only** enabled `work.refine.append` on GitHub and GitLab, where it has no effect. Name `work.refine.replaceBody` and its authorization status from the read-only grant check in **Optional** `refine-issue`. If unavailable, report replacement authorization as unverified. Linear's connector determines append support at runtime.
-3. Preview the diff and write only confirmed config keys. Check only reports, separating new and pending feature offers.
+3. Preview the diff and write only confirmed keys. Check only reports.
 
-Check and reconcile report legacy entries and invalid or conflicting copies. Inspect both records, even with no base config. Exclude both legacy keys from preference proposals and automatic fixes. Give sync findings to the maintainer to resolve with `sync-template`. Setup owns only the offer history and can move it on separate attended confirmation.
+Compare stored worker entries (`--document`) with `--with-provenance`. Flag exceptions equal to their role. Legacy escalation outside dependencies uses this session and suppresses inheritance. Offer removal or replacement on confirmation, excluding it from auto-fixes. Consolidate only on request. Compare workers per skill and slot across layers and profiles. Show differences and ambiguities before confirming. Preserve layers.
 
-**Sweep template labels.** Read every `.github/ISSUE_TEMPLATE/*.{md,yml}` except the chooser's `config.yml`. Collect each template's `labels:` and split comma-separated Markdown front matter. Compare case-insensitively with the whole tracker catalogue (`gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate` on GitHub, or the configured Linear team's labels from the issue skill's cache). Report each missing label, its template and the closest match. Leave the repair to the maintainer. GitHub's web form drops unknown labels, and `gh issue create --label` rejects the create call.
+Inspect both repository records with or without config. Report legacy entries and invalid or conflicting copies separately. Exclude both legacy keys from preference proposals and automatic fixes. Leave sync findings to the maintainer using `sync-template`. Setup moves only offer history on separate attended confirmation.
+
+**Sweep template labels.** Compare issue-template frontmatter labels case-insensitively with the whole catalogue (`gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate` on GitHub, the issue skill's cache for Linear). Report missing labels, templates and closest matches for the maintainer to repair.
 
 ### Legacy dependency check
 

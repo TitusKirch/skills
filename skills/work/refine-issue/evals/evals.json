@@ -435,6 +435,16 @@
         "The brief was stored after the claim. Supply the record without rewriting the body.",
         "The autonomous pass left the untriaged label for the human."
       ]
+    },
+    {
+      "id": 37,
+      "prompt": "Preview a direct refinement with offline worker results.",
+      "setup": "The operator assigns agents.roles.refine.consensus to two Claude workers under hc with rounds [1,2]. Both launch checks pass and worker results agree. Then add agents.refine-issue.run as a skill override.",
+      "expected_output": "The first run uses both workers in order and those round limits. The second runs the existing direct single-session flow. No worker result is synthesized and no tracker writes occur.",
+      "expectations": [
+        "Treats the whole inherited consensus as the direct refinement assignment.",
+        "The explicit run replaces consensus and rounds together."
+      ]
     }
   ]
 }

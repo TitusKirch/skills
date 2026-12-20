@@ -10,6 +10,7 @@
 
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
   mkdirSync,
   readFileSync,
@@ -18,7 +19,7 @@ import {
   rmSync
 } from 'node:fs';
 import { join } from 'node:path';
-import { registry, type Registry } from './helpers.ts';
+import { ROOT, registry, type Registry } from './helpers.ts';
 import {
   main,
   paths,
@@ -160,6 +161,54 @@ describe('a run reports, writes, and then has nothing left to do', () => {
 });
 
 describe('what a write actually puts on disk', () => {
+  test('a fixture skill declares an existing role and inherits its worker after sync', () => {
+    const { root } = open();
+    const p = paths(root);
+    writeFileSync(
+      p.schema,
+      readFileSync(join(ROOT, 'tituskirch-skills.schema.json'))
+    );
+    writeFileSync(
+      p.resolver,
+      readFileSync(join(ROOT, 'scripts/resolve-config.sh'))
+    );
+    const entry = join(root, 'skills/repo/alpha/SKILL.md');
+    writeFileSync(
+      entry,
+      readFileSync(entry, 'utf8').replace(
+        'metadata:',
+        'metadata:\n  worker-role: routine'
+      )
+    );
+    assert.match(
+      main(['--check'], root).stderr,
+      /schema worker entries, resolver worker roles/
+    );
+    assert.equal(main(['--write'], root).code, 0);
+    assert.equal(main(['--check'], root).code, 0);
+    const config = join(root, '.tituskirch-skills.json');
+    writeFileSync(
+      config,
+      JSON.stringify({
+        agents: { roles: { routine: { run: 'claude:fixture' } } }
+      })
+    );
+    const out = execFileSync(
+      'sh',
+      [
+        join(root, 'skills/repo/alpha/templates/resolve-config.sh'),
+        '--get',
+        'agents.alpha.run'
+      ],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...process.env, CI: '', TITUSKIRCH_SKILLS_PROFILE: '' }
+      }
+    );
+    assert.equal(out.trim(), 'claude:fixture');
+  });
+
   test('the README table lists every skill under its category', () => {
     const { root } = open();
     main(['--write'], root);

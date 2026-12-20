@@ -2110,9 +2110,9 @@ describe('launcher and agents name how workers start and what they run', () => {
       'update-deps escalates'
     );
     accepts({ agents: { 'merge-deps': { escalate } } }, 'merge-deps escalates');
-    accepts(
+    rejects(
       { agents: { 'write-docs': { escalate } } },
-      'another step may carry one; the pass reports it as having no effect'
+      'only dependency steps support escalation'
     );
     rejects(
       { agents: { 'update-deps': { escalate: ['claude:haiku@medium'] } } },
@@ -2151,6 +2151,35 @@ describe('launcher and agents name how workers start and what they run', () => {
       },
       'a profile overlays a step entry'
     );
+  });
+
+  test('worker roles have fixed modes and skill exceptions can opt out', () => {
+    const pair = ['claude:haiku', 'claude:opus@high'];
+    accepts(
+      {
+        agents: {
+          roles: {
+            routine: { run: pair[0] },
+            design: { consensus: pair, rounds: 3 },
+            refine: { consensus: pair, rounds: [3, 1] },
+            dependencies: { escalate: pair }
+          },
+          'write-docs': false
+        }
+      },
+      'operator-assigned roles and a skill opt-out'
+    );
+    for (const roles of [
+      { other: { run: pair[0] } },
+      { routine: { escalate: pair } },
+      { review: { run: pair[0], hard: pair[1] } },
+      { implement: { hard: pair[1] } },
+      { design: { consensus: pair, rounds: [3, 1] } },
+      { refine: { run: pair[0], rounds: [3, 1] } },
+      { dependencies: { run: pair[0], escalate: pair } },
+      { reasoning: false }
+    ])
+      rejects({ agents: { roles } }, JSON.stringify(roles));
   });
 
   test('refine-issue runs as one worker or as two that must agree', () => {

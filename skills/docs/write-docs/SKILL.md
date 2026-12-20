@@ -1,6 +1,7 @@
 ---
 name: write-docs
 metadata:
+  worker-role: reasoning
   summary: Writes feature pages, scaffolds docs trees and reconciles their structure in the TitusKirch docs format.
 description: Writes feature documentation and reconciles a project's docs/ tree in the TitusKirch format — scaffolds the tree when it is missing, adds a page to the right section, reconciles pages without rewriting prose, previewed before writing. For an architecture decision, use write-adr; for cleaning up the ADR log, use prune-adrs. Use when the user wants to write, add, scaffold or update documentation, document a feature, or says things like "write the docs", "add a docs page", "document this", "Doku schreiben", "docs aktualisieren". Also offer it once a feature has cleared review and final approval, to document the shipped result as pages.
 allowed-tools:
@@ -14,7 +15,7 @@ allowed-tools:
 
 # write-docs
 
-Use Markdown with `title` and `description` frontmatter and numeric path prefixes. Read the [reference](REFERENCE.md) for section, locale, media and render rules, and copy a [template](templates/) when adding a page.
+Use Markdown with `title`, `description` and numeric path prefixes. Follow the [reference](REFERENCE.md) for section, locale, media and render rules. Use a [template](templates/) for new pages.
 
 ## Choose the job
 
@@ -22,7 +23,7 @@ Follow [Reading the config](REFERENCE.md#reading-the-config) before work. If `do
 
 - **Scaffold** when the `docs/` tree is missing. **Add or edit** when asked to document a topic. **Reconcile** when asked to align the tree with the format.
 - Offer add or edit after a feature reaches final approval, with the same plan → confirm → apply workflow. Honor previews and dry runs.
-- Read the live tree. Check for [released agent skills](REFERENCE.md#agent-installation) when scaffolding, updating setup or reconciling.
+- Check the live tree for [released agent skills](REFERENCE.md#agent-installation) when scaffolding, updating setup or reconciling.
 - Before a scaffold or reconcile, find the repo's [enforced docs rules](REFERENCE.md#enforced-docs-rules) and plan within them.
 - In duxt, use [released components](REFERENCE.md#duxt-components) and follow [site config rules](REFERENCE.md#duxt-site-config), including the published link check.
 
