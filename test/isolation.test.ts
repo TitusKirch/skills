@@ -1344,6 +1344,24 @@ describe('a unit result is one shape, not one per unit', () => {
   });
 });
 
+test('the requested outcome block ships with exactly the skills that own or hand off an outcome', () => {
+  assert.deepEqual(skillsWithTag('<skills-outcome>').sort(), [
+    'meta/tituskirch-skills-setup',
+    'repo/address-review',
+    'repo/atomic-commit',
+    'repo/maintain-repo',
+    'repo/merge-deps',
+    'repo/pull-request',
+    'repo/release',
+    'repo/sync-manifest-links',
+    'repo/update-deps',
+    'work/handoff',
+    'work/implement-issue',
+    'work/review-issue',
+    'work/supervise-repo'
+  ]);
+});
+
 describe('a decision record is one shape, not one per skill', () => {
   test('the tags on disk are exactly the roster', () => {
     assert.deepEqual(withDecisionBlock.sort(), [...DECISION_CARRIERS].sort());

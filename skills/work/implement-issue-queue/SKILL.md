@@ -65,6 +65,8 @@ Run the **selection query** (`implement-issue`'s REFERENCE) for every eligible i
 
 ### 5. Drain
 
+Follow **Requested outcome** in the implementer's SKILL.md. Pass its endpoint, limits, gates and progress to workers and relay any narrowing.
+
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
 For each issue, up to `work.cap`, start a **fresh worker** that runs `implement-issue` on exactly that issue — through the configured `launcher`, running the worker `agents.implement-issue` names for that issue, in the checkout this drain assigns it:
@@ -72,13 +74,13 @@ For each issue, up to `work.cap`, start a **fresh worker** that runs `implement-
 - **sequential** (`parallel: false`) — one worker at a time; **re-fetch** the next eligible issue each iteration.
 - **parallel** — follow **Rolling admission** in `implement-issue`'s REFERENCE with this queue's `templates/work-loop.sh`. Start in isolated issue worktrees and apply **Cleaning up worktrees** to trees this drain added after confirmed return. Check live mutexes in both branch strategies. On a shared branch, keep the push and review gates.
 
-**Pick each issue's worker right before starting it.** With an `agents.implement-issue` entry, give the approved text, its read checked, to `sh "$skill/templates/work-loop.sh" worker` on stdin: `run` by default, `hard` where it carries one agent-decided `Implement: hard` entry. Asking for a `hard` none configures, or carrying the entry twice, **holds** the issue — nothing written, out of this run's queue, named in the report; nothing falls back to `run`. **Which worker an issue gets** in `implement-issue`'s REFERENCE.
+**Pick the worker just before dispatch.** With `agents.implement-issue`, pass verified approved text on stdin to `sh "$skill/templates/work-loop.sh" worker`. It selects `run` by default or a configured `hard` for one agent-decided `Implement: hard`. Duplicate markers or missing `hard` hold the issue for this run with a reason and no write. See **Which worker an issue gets** in `implement-issue`'s REFERENCE.
 
 Use the configured model and effort or `builtin` defaults. Follow **Worker effort**, **Launching a worker** and **Worker usage records** in `implement-issue`'s REFERENCE, including failed starts.
 
 On a capacity deferral, record the returned claim and intervals, exclude the issue this drain and continue. If only capacity deferrals remain, report backpressure and wait at least `work.loop.wait` before a new drain.
 
-**Confirm the worker's unit result against the tracker**, including `approved` or `changesRequested` without a `head` for `brief changed`. Under `hc`, use `worker-result` as **Launching a worker** in `implement-issue`'s REFERENCE specifies. Reconcile indeterminate results in step 2. Never relaunch on that alone. A witnessed exit with no result allows reaping by worker run id and reconciling a verified claim without waiting. `gateUnavailable` and `error` stop the drain even without tracker confirmation. The worker checks the drain's profile before claiming.
+**Confirm unit results against the tracker**, including `approved` or `changesRequested` without a `head` for `brief changed`. Under `hc`, use `worker-result` (**Launching a worker** in `implement-issue`'s REFERENCE). Reconcile indeterminate results in step 2 without relaunching on that basis. A witnessed exit without a result permits immediate reap by worker id and verified-claim reconciliation. `gateUnavailable` and `error` stop even without tracker confirmation.
 
 **Every worker takes its own issue lock** before its lease, and in its own worktree its own tree lock (`parallel: true`). A worker that finds the issue lock held — a direct run got there first — returns `skipped`, and the drain takes the next issue. **Heartbeat the drain lock each iteration** (and the tree lock with it, sequential): re-stamping `refreshed` keeps a live drain, which no single shell spans, from reading as crashed. Release it **explicitly** at step 6, never by a shell-lifetime trap.
 
