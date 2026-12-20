@@ -32,7 +32,7 @@ allowed-tools:
 
 Turn the uncommitted work from a session into a clean series of **atomic Conventional Commits**. It commits them after your confirmation — or, when you ask it not to, just shows exactly what would go where.
 
-**Opted out?** Resolve config before planning. If `.commit == false`, report that atomic-commit is off and stop.
+Follow [Reading the config](REFERENCE.md#reading-the-config) before work. If `commit: false`, report the opt-out and stop. An absent block uses detection and defaults.
 
 ## Workflow
 
@@ -40,7 +40,9 @@ Turn the uncommitted work from a session into a clean series of **atomic Convent
 
 Use the [convention recipes](REFERENCE.md#detecting-conventions) in the active checkout. Apply enforceable rules and any applicable template first, compatible project guidance and configured exceptions next, then reliable history and names from the changed area. Default to Conventional Commits. Decide scope presence separately from legal names. Reuse an established legal alias or infer a bounded skill, package, app or feature directory, including a new one.
 
-Report the evidence and conflicts in the plan. Discard forbidden candidates, omit an optional scope when needed and stop before staging if a required constraint is unknown or no compliant message exists. The shared cache holds advisory observations. Resolve language independently using `commit.language`, the root `language`, matching subjects or English.
+On `--refresh` or an explicit refresh request, bypass the cache, detect conventions fresh and replace the saved observations.
+
+Report evidence and conflicts in the plan. Drop forbidden candidates, omit optional scopes when needed and stop before staging if a required rule is unknown or no message complies. Resolve language independently from `commit.language`, root `language`, existing subjects or English.
 
 ### 2. Survey the changes
 

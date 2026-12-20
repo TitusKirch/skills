@@ -339,7 +339,10 @@ Set both locale keys for multilingual docs. If `docs.locales` lists the resolved
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
-disabled=$(printf '%s' "$resolved" | jq -er 'if .docs == false then 1 else empty end' 2>/dev/null) || disabled=
+if printf '%s' "$resolved" | jq -e '.docs == false' >/dev/null; then
+  printf '%s\n' 'write-docs is disabled by docs: false.'
+  exit 0
+fi
 preset=$(printf '%s' "$resolved" | jq -er '.docs.preset // empty' 2>/dev/null) || preset=
 render=$(printf '%s' "$resolved" | jq -er '.docs.render // empty' 2>/dev/null) || render= # empty = portable; `null` and absent mean the same thing here
 lang=$(printf '%s' "$resolved" | jq -er '.docs.language // .language // empty' 2>/dev/null) || lang= # may be a { title, body } object, not a scalar

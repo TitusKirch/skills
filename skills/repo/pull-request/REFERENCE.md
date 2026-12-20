@@ -365,9 +365,10 @@ fi
 
 ## Title derivation (umbrella)
 
-- Use one commit's subject if it fits the title rules and language. Otherwise draft a single summary of the net change. Apply the selected plain or Conventional style to the remainder after any literal prefix.
-- For a Conventional umbrella title, use the most significant legal type, typically `feat` > `fix` > other types. Prefer a legal shared scope when using scopes, or select a legal scope for the net change. Mark breaking changes with `!` where the title supplies the Conventional squash subject.
-- Validate the complete title, including the prefix, against applicable title rules and squash commit/release constraints. Report rejected preferences and the compliant resolution in the plan. Stop before any affected write if no title satisfies the requirements.
+- Reuse a commit subject that fits the rules and language, or summarize the net change. Apply the selected style after any literal prefix.
+- For a Conventional title, use the most significant legal type, typically `feat` > `fix` > others. When using scopes, prefer a legal shared scope or one for the net change.
+- Include `!` in a Conventional PR or MR title if any commit has a header bang or `BREAKING CHANGE:` footer and the title rules allow it.
+- Validate the full title against title rules and any squash commit and release constraints. Report conflicts and their resolution in the plan. Stop before writing if no title complies.
 
 ## Body — filling the template
 

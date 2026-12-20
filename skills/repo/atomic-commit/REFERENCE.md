@@ -10,7 +10,7 @@ Run these against the actual repo before planning — the goal is to commit the 
 
 The advisory cache lives at `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions`. Both consumers use the same schema. The old `atomic-commit-cache` is obsolete.
 
-Use the hash and age as freshness checks. Confirm applicable rules from this checkout, including presets and overrides. Reuse a history sample only for the same HEAD and sample window, with complete fields and age under three days. Ignore incompatible or partial data. Read templates, resolved preferences and changed areas fresh. Label reused observations in the plan. Either consumer may refresh the block independently.
+Either consumer may refresh the cache independently. Read templates, resolved preferences and changed areas fresh. Reuse only complete samples from the same HEAD and window, under three days old. Label reused observations in the plan. On explicit refresh, skip cache reads, rerun detection and replace the observations.
 
 Read and validate:
 
@@ -61,7 +61,7 @@ echo "rules=$from_config history=$from_history"
 # convention-cache:end
 ```
 
-Each hit is provisional. Compare the cached `history_head` with the active HEAD before reusing a complete history sample. Read effective rules even on a hash hit, since presets and overrides can change independently.
+Verify `history_head` before reuse. Check effective rules in this checkout, including presets and overrides, even on a hash hit.
 
 Write fresh observations atomically through a temporary file in the cache directory. Substitute actual observations for the example values in this `key=value` block.
 
@@ -154,8 +154,12 @@ Keys this skill reads:
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
+if printf '%s' "$resolved" | jq -e '.commit == false' >/dev/null; then
+  printf '%s\n' 'atomic-commit is disabled by commit: false.'
+  exit 0
+fi
 lang=$(printf '%s' "$resolved" | jq -er '.commit.language // .language // empty' 2>/dev/null) || lang=
-scopes=$(printf '%s' "$resolved" | jq -er '.commit.scopes | select(. != null) | tostring' 2>/dev/null) || scopes=          # true|false|auto
+scopes=$(printf '%s' "$resolved" | jq -r '.commit.scopes | select(. != null)' 2>/dev/null) || scopes= # true|false|auto
 scope_vocab_cfg=$(printf '%s' "$resolved" | jq -er '(.commit.scopeVocab // []) | join(" ")' 2>/dev/null) || scope_vocab_cfg=
 instructions=$(printf '%s' "$resolved" | jq -er '.commit.instructions // empty' 2>/dev/null) || instructions=
 ```
