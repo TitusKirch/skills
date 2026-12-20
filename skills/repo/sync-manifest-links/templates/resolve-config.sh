@@ -228,7 +228,7 @@ discover() {
   esac
 }
 
-# Use an immutable Git tree for the discovery as well as the read.
+# Discover and read the repo layer in the same Git tree.
 if [ -n "$revision" ]; then
   dir=$repo
   if [ -z "$dir" ]; then dir=$(git rev-parse --show-toplevel 2>/dev/null) || dir=; fi
@@ -237,10 +237,10 @@ if [ -n "$revision" ]; then
   paths=$(git -C "${dir:-.}" ls-tree --full-tree --name-only "$commit" -- \
     "$REPO_STEM.json" "$REPO_STEM.yaml" "$REPO_STEM.yml") ||
     revision_error "cannot list repo config files at $revision"
-  # The only possible words are the three fixed root filenames above.
+  # Only the three fixed filenames can appear.
   set -- $paths
   case $# in
-    0) exit 0 ;;
+    0) [ "$mode" != document ] || exit 0 ;;
     1) config=$revision:$1
        blob=$commit:$1 ;;
     *) printf 'resolve-config: conflicting repo config files at %s:\n' "$revision" >&2
@@ -262,8 +262,8 @@ else
   else config=$(discover repo "${dir:+$dir/$REPO_STEM}"); fi
 fi
 
-# The main worktree's root, so a linked worktree shares its clone's local file. A bare
-# main worktree has no working tree to hold one. Outside git, the file sits beside the config.
+# Linked trees share the main tree's local file. Bare repos have none.
+# Outside Git, it sits beside the config.
 localfile=
 if [ "$replacement" = local ]; then
   localfile=$snapshot
@@ -527,7 +527,7 @@ read_layer() {
 }
 
 repo_input=$config
-if [ -n "$revision" ]; then
+if [ -n "$revision" ] && [ -n "$config" ]; then
   umask 077
   snapshot=$(mktemp) || revision_error "cannot stage a private snapshot of repo config $config"
   repo_input=$snapshot

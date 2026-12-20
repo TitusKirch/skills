@@ -19,10 +19,12 @@
 #       {truncated, queue}, plus held on GitHub. Exit 3: the label is off.
 #   work-loop.sh partition
 #       GitLab: {withheld, queue}, from the issue lists (JSON arrays) on stdin.
+#   work-loop.sh admit
+#       One parallel dispatch decision from a scoped queue and worker snapshot on stdin.
 #   work-loop.sh worker
 #       The worker an issue gets, from its approved revision on stdin: {"start":"today"},
 #       {"start":"run"|"hard","worker":…} or {"hold":…}.
-#   work-loop.sh worker-result [--drain <run> | --solo <run>] <hc address> <station> <issue> <lock ref> [<observation JSON>]
+#   work-loop.sh worker-result [--drain <run> | --solo <run> | --observe <run>] <hc address> <station> <issue> <lock ref> [<observation JSON>]
 #       Bounded wait and observation: {state, wait, result?, reason?, observation?}.
 #       state is working | result | indeterminate; wait preserves the full witnessed exit.
 #   work-loop.sh usage-start <run> <implement|review> <issue>
@@ -50,7 +52,7 @@
 #   work-loop.sh open-issues
 #       GitLab: every open issue of the project as one JSON array.
 #   work-loop.sh limits
-#       "<maxRounds> <hardCap>". Exit 3: an explicit hardCap below maxRounds.
+#       "<blocking ceiling or -> <entry ceiling>". Exit 3: incompatible explicit ceilings.
 #   work-loop.sh full-gate <implement | review> <run> <ref> [--branch NAME | --tree-run RUN] -- <runner…>
 #       Run a full local gate under the operator capacity and optional review branch lock.
 #   work-loop.sh tier <base rev> <head sha> [--ci]
@@ -1792,7 +1794,7 @@ PY
 worker-result)
   mode='' drain_run=''
   case ${1-} in
-    --drain | --solo) [ -n "${2-}" ] || usage; mode=$1 drain_run=$2; shift 2 ;;
+    --drain | --solo | --observe) [ -n "${2-}" ] || usage; mode=$1 drain_run=$2; shift 2 ;;
   esac
   [ "$#" -ge 4 ] && [ "$#" -le 5 ] || usage
   address=$1 station=$2 issue=$3 lock_ref=$4
@@ -1824,7 +1826,8 @@ worker-result)
         left=$((silent_at - started))
       fi
     fi
-    if [ "$left" -lt "$timeout" ]; then timeout=$((left > 0 ? left : 0)); fi
+    if [ "$mode" = --observe ]; then timeout=0
+    elif [ "$left" -lt "$timeout" ]; then timeout=$((left > 0 ? left : 0)); fi
   fi
   for poll in 1 2; do
     observation=
@@ -2135,6 +2138,53 @@ partition)
   partition gitlab
   ;;
 
+admit)
+  [ "$#" -eq 0 ] || usage
+  jq -sec '
+    def word: type == "string" and length > 0;
+    def count: type == "number" and . >= 0 and floor == .;
+    def words: type == "array" and all(.[]; word);
+    def row: type == "object" and (.ref | word) and (.mutex == null or (.mutex | words));
+    def occupied: .state == "starting" or .state == "live";
+    def unique_refs: (map(.ref) | unique | length) == length;
+    def valid:
+      type == "object" and has("scope") and (.scope == null or (.scope | words))
+      and (.cap | count) and (.concurrency | count and . > 0)
+      and (.stopped == null or (.stopped | word))
+      and (.candidates | type == "array" and unique_refs and all(.[];
+        row and (.wait == null or (.wait | (.reason | word) and (.until | word)))))
+      and (.attempts | type == "array" and all(.[];
+        row and (.state == "starting" or .state == "live" or .state == "ended" or .state == "noStart"))
+        and (map(select(occupied)) | unique_refs));
+    def waiting($reason; $until): {reason: $reason, until: $until};
+    def mutex_with($candidate):
+      any(.mutex[]?; . as $group | ($candidate.mutex // []) | index($group) != null);
+    if length != 1 or (.[0] | valid | not) then error("invalid admission snapshot") else .[0] end
+    | . as $run
+    | [.attempts[] | select(occupied)] as $active
+    | ([.attempts[] | select(.state != "noStart")] | length) as $reserved
+    | (.stopped // (first(.attempts[] | select(.state == "noStart") | "launch failed for \(.ref)") // null)) as $stop
+    | [.candidates[] | . as $candidate
+      | (first($active[] | select(.ref == $candidate.ref)) // null) as $owner
+      | (first($active[] | select(mutex_with($candidate))) // null) as $mutex
+      | {ref, wait: (
+        if $run.scope != null and ($run.scope | index($candidate.ref)) == null
+        then waiting("outside this drain"; "a new authorized drain")
+        elif $owner then waiting("worker already owns \($owner.ref)"; "worker completion and retry checks")
+        elif .wait then .wait
+        elif $run.scope != null and any($run.attempts[]; .ref == $candidate.ref and .state == "ended")
+        then waiting("already attempted in this drain"; "a new authorized drain")
+        elif $stop then waiting($stop; "reconciliation and a new drain")
+        elif $reserved >= $run.cap then waiting("launch cap"; "a new drain")
+        elif $mutex then waiting("mutex with \($mutex.ref)"; "that worker releases the slot")
+        elif ($active | length) >= $run.concurrency then waiting("all worker slots occupied"; "any worker releases a slot")
+        else null end)}] as $queue
+    | (first($queue[] | select(.wait == null) | .ref) // null) as $start
+    | {start: $start, waiting: [$queue[] | select(.wait != null) | {ref} + .wait],
+       action: (if $start then "start" elif ($active | length) > 0 then "wait" else "finish" end)}
+  '
+  ;;
+
 worker)
   config
   entry=$(printf '%s' "$resolved" | jq -c '.agents["implement-issue"] // null') || exit 1
@@ -2301,9 +2351,10 @@ limits)
   config
   limits=$(printf '%s' "$resolved" | jq -r '
     (if (.work | type) == "object" then .work.review else null end // {})
-    | (.maxRounds // 3) as $max | (.hardCap // ([5, $max] | max)) as $cap
-    | if $cap < $max then "rejected: work.review.hardCap \($cap) is below work.review.maxRounds \($max)"
-      else "\($max) \($cap)" end') || exit 1
+    | .maxRounds as $max | .hardCap as $cap
+    | if $max != null and $cap != null and $cap < $max
+      then "rejected: work.review.hardCap \($cap) is below work.review.maxRounds \($max)"
+      else "\($max // "-") \([6, ($cap // 6)] | min)" end') || exit 1
   case $limits in rejected*) printf '%s\n' "$limits" >&2; exit 3 ;; esac
   printf '%s\n' "$limits"
   ;;
