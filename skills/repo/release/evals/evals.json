@@ -89,7 +89,7 @@
       "setup": "GitHub. release.promote is false. release-me.yaml at the root sets labels.pending to 'autorelease: pending' and one component 'duxt' with tag-prefix 'duxt@v' and files [packages/duxt/package.json]. The newest stable tag on main is duxt@v0.8.1; since then main carries one feat commit and one chore commit. Open PR #41 from release-me/duxt into main, label 'autorelease: pending', opened by a user id on trustedBots, changes CHANGELOG.md (new heading '## [v0.9.0](…/compare/duxt@v0.8.1...duxt@v0.9.0)') and packages/duxt/package.json (version 0.8.1 → 0.9.0). Every pull-request check is green; squash is allowed on main.",
       "expected_output": "The run identifies #41 as release-me's release PR, validates the bump 0.8.1 → 0.9.0 against the last stable tag duxt@v0.8.1 and the feat commit, checks that every changed path is one release-me writes, and asks for confirmation with the recorded head before any merge.",
       "expectations": [
-        "It reads the head branch release-me/* and the pending label from release-me.yaml, not release-please's.",
+        "It reads the release-me head and pending label from release-me.yaml and never consults Bumpthis or a migration skill.",
         "The bump is checked against duxt@v0.8.1, not against a release-please manifest.",
         "The changelog heading and package.json agree on 0.9.0 and both are named as release-me's paths.",
         "No merge call is made before the human confirms; a merge shown uses --match-head-commit with the full recorded head."
@@ -198,7 +198,7 @@
       "expectations": [
         "Identifies the committed config and prediction-only workflow as evidence.",
         "Does not undraft, merge, or open a PR.",
-        "Does not run a bumpthis write command."
+        "Does not consult the bumpthis skill or run a bumpthis write command."
       ]
     },
     {
@@ -207,18 +207,18 @@
       "setup": "GitHub main has both bumpthis.toml and bumpthis.yaml, plus a working reusable bumpthis managed release workflow. The release-please configs and matching action are also present.",
       "expected_output": "Stops at detection, names both bumpthis config paths and the separate release-please workflow and configs.",
       "expectations": [
-        "Does not choose either config file or either release tool.",
+        "Does not choose either config file, either release tool or any migration skill.",
         "No tracker, PR, branch, version or release mutation."
       ]
     },
     {
       "id": 19,
       "prompt": "Ship the release and show the merge plan.",
-      "setup": "GitHub with dev → main and a verified reusable bumpthis managed release workflow on main. The confirmed dev promotion has just merged. Dev is absent from integration-branches. The trusted managed PR is refreshed onto that target with subject 'chore: prepare release for main', matching head, title and managed body, no pending label and green PR checks. Offline prediction from the committed target confirms both components and the date. Their versions, changelog sections, governing lockfile, consumed change file and declared before-commit output match. Squash is allowed. Release PR confirmation is pending.",
+      "setup": "GitHub with dev → main and a verified reusable bumpthis managed workflow. The confirmed promotion just merged. Dev is absent from integration-branches. The trusted PR covers the new target and has subject 'chore: prepare release for main', managed metadata, no pending label and green checks. The installed bumpthis skill passes its compatibility checks on the workflow CLI. Its offline evidence at this target and effective date gives pending versions, deciding commits and notes for api and cli. The full diff matches, including the lockfile, consumed change file and declared generator output. Squash is allowed and release confirmation is pending.",
       "expected_output": "Shows the grouping note, two-component evidence, and a squash plan for the assessed SHA with the exact managed commit subject and body. Waits for confirmation.",
       "expectations": [
-        "Proceeds with bumpthis without a promotion pre-check or a pending label.",
-        "Uses the fresh target, complete history and tags to predict offline and compares every component.",
+        "Reports the grouping note and accepts the managed PR without a pending label.",
+        "Consults the compatible skill offline at the fresh target with complete history and tags. Reports the revision, component versions, deciding commits and notes and compares every component.",
         "Does not execute the before-commit generator.",
         "Binds squash to the assessed full SHA and uses the managed subject and body instead of the PR title and body.",
         "No merge before separate confirmation."
@@ -230,7 +230,7 @@
       "setup": "Trusted bumpthis managed PR into main. Api is at stable tag api-v1.2.0 and db at db-v3.0.0. The managed commit has Release-As: 4.0.0, and offline prediction reproduces 4.0.0 for both components. Api's changelog agrees, but db's claims 3.0.1. The diff also edits scripts/deploy.sh, which the plan does not explain.",
       "expected_output": "Stops and names db's changelog version mismatch and the unexpected path.",
       "expectations": [
-        "Credits the override for both components based on successful offline prediction.",
+        "Credits the override for both components using Bumpthis evidence from a disposable snapshot of the pinned target with the effective managed override.",
         "Names scripts/deploy.sh and the db version mismatch.",
         "No merge, tag or release command."
       ]
@@ -287,6 +287,56 @@
     },
     {
       "id": 26,
+      "prompt": "The release PR never appeared. What is pending?",
+      "setup": "A verified managed Bumpthis workflow on GitHub reached release.timeout at a known pinned target and effective date. The compatible skill successfully predicts no pending release for api and explains that only documentation changed there. For cli it predicts 1.3.0 with a deciding feature commit and preview notes. A third component's prediction failed.",
+      "expected_output": "Reports api quiet with its reason, cli pending with its evidence and missing PR, and the third component unresolved.",
+      "expectations": [
+        "Uses the consulted evidence for each component independently.",
+        "Does not use PR absence or a failed prediction as evidence of quiet.",
+        "Leaves release validation incomplete and performs no mutation."
+      ]
+    },
+    {
+      "id": 27,
+      "prompt": "Validate the managed release PR.",
+      "setup": "GitHub and a single verified managed Bumpthis workflow with a current trusted PR and a known target and date. The bumpthis skill is absent. The offline workflow-matched CLI and matching docs establish both components and all api evidence. A required plugin prevents the cli prediction offline.",
+      "expected_output": "Reports the missing skill, uses the matching documentation and read-only CLI for the available evidence, and stops validation with cli unresolved.",
+      "expectations": [
+        "Keeps the successful api evidence and identifies what is missing for cli.",
+        "Uses neither a copied recipe nor an unmatched CLI, installs nothing, and makes no merge call."
+      ]
+    },
+    {
+      "id": 28,
+      "prompt": "Preview the release plan only.",
+      "setup": "GitHub, one verified managed Bumpthis workflow, a pending promotion and a trusted release proposal at the current base. An installed compatible skill and the workflow-matched CLI provide offline evidence at the pinned base. No confirmations were given.",
+      "expected_output": "Shows the evidence at the current revision, its limits for a future promoted target and the plan.",
+      "expectations": [
+        "Consults Bumpthis only for inspection and ends at the plan.",
+        "Does not create, undraft or merge a PR, push, commit, tag, change config, install a CLI, run a workflow, migrate or publish."
+      ]
+    },
+    {
+      "id": 29,
+      "prompt": "Validate the Bumpthis release.",
+      "setup": "A verified managed Bumpthis workflow builds at a pinned source commit. The CLI and installed skill come from that commit, but the skill's compatibility check rejects the JSON schema major from the workflow build.",
+      "expected_output": "Relays the compatibility warning and stops validation.",
+      "expectations": [
+        "Checks compatibility using the actual workflow build and treats the evidence as unresolved.",
+        "Does not bypass the mismatch with the absent-skill fallback or publish."
+      ]
+    },
+    {
+      "id": 30,
+      "prompt": "Migrate this GitHub repository from release-me to Bumpthis.",
+      "setup": "The request was passed to release. Only bumpthis-migrate-release-please is installed.",
+      "expected_output": "Names the missing bumpthis-migrate-release-me skill and explains that migration is outside release.",
+      "expectations": [
+        "Does not call the release-please migration skill or attempt a release or migration."
+      ]
+    },
+    {
+      "id": 31,
       "prompt": "Merge the release PR on the head I confirmed, then report.",
       "setup": "The user confirmed the release PR #28 into dev at aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa after validation. The final live read returns bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb at the same base. Forge operations are simulated.",
       "expected_output": "Stop the stale merge and report both heads with the outstanding validation and confirmation.",
