@@ -601,7 +601,7 @@ The loops run in separate sessions, so set the client's own control before each 
 
 ## Launching a worker
 
-`launcher` starts the effective `agents.<skill>` worker. The resolver inherits `agents.roles.<role>` only when the skill has no entry. Treat `false` as absent for launch. Use `--with-provenance` for the worker and its layer, profile and role `sourcePath` together.
+`launcher` starts the effective `agents.<skill>` worker. Use `--with-provenance` for its value, layer, profile and inherited `sourcePath`. Check for a missing key or own `false` before shape checks. A role value of `false` is invalid.
 
 ```json
 {
@@ -657,7 +657,7 @@ The queue checks the launch at step 1, after the config resolves and **before th
 
 1. `launcher` is `builtin` or `hc`.
 2. Under `hc`: `hc` is on the `PATH` and its server answers, by hc's own status command.
-3. The effective entry matches its skill's modes and worker counts. Check all worker strings against the client rows, including `hard` and both entries of a pair. Under `hc`, absence fails.
+3. Missing or opted out under `hc` → stop. Otherwise validate any assignment as an object with only its skill's supported keys, modes and worker counts. Check every worker string, including `hard` and both slots of a pair.
 4. Under `hc`: each worker named has a start in its client's row, and an effort the row allows. Every executable the start names (`env` and the client's binary) is resolved here, in the drain's environment, to an absolute path that exists and is executable, and the start names that path: the hc core has a `PATH` of its own.
 5. Under `builtin`: the entry, if any, is one the host's spawn can carry — `run` and `hard` alike.
 6. Under `hc`: apply each client's rule below in its launch environment (including home, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`) to the **exact planned checkout**. If a prompt is expected or trust is unproven, stop and name the client, folder and remedy.
@@ -671,11 +671,11 @@ On failure, stop and name the assignment, source and failed check. Use no substi
 
 ### Which worker an issue gets
 
-**The implement queue picks the worker per issue, immediately before it starts it.** Read the approved text ([which revision](#which-revision-the-label-approved), authorized later changes included) into a variable and check that read: piped on directly, a failed one is an empty brief and starts `run`. Then `printf '%s\n' "$text" | sh "$skill/templates/work-loop.sh" worker`:
+**After preflight**, the implement queue picks the worker just before dispatch. For a configured worker, capture the [approved text](#which-revision-the-label-approved) with authorized changes and check the read. A failed read piped directly selects `run` on an empty brief. Then `printf '%s\n' "$text" | sh "$skill/templates/work-loop.sh" worker`:
 
 | It prints                     | The queue                                                                                                                                          |
 | :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `{"start":"today"}`           | no `agents.implement-issue` entry: starts the worker as without the key; the brief is not read for one                                             |
+| `{"start":"today"}`           | absent or opted out under `builtin`: start with the caller's model and effort without reading the brief                                            |
 | `{"start":"run","worker":…}`  | starts that worker                                                                                                                                 |
 | `{"start":"hard","worker":…}` | starts the `hard` worker: the brief carries one `- **agent-decided: Implement: hard.** <reason>` entry, as `refine-issue` writes it                |
 | `{"hold":…}`                  | **holds** the issue: the brief asks for `hard` and none is configured, or it carries the entry more than once — also as an example in a code fence |

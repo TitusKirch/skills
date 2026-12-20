@@ -712,13 +712,13 @@ for pair in "global:$global" "repo:$config" "local:$localfile"; do
     done
     stop 14 "the config uses a name that no longer exists, and no old name is read as its new one."
   fi
+  # Consumers validate effective assignments, including malformed values, with provenance.
   invalid_roles=$(layer_jq -r --argjson roles "$AGENT_ROLES" '
     def invalid($at):
       .agents | objects | select(has("roles")) | .roles
       | if type != "object" or length == 0 then "\($at)agents.roles needs a nonempty role mapping"
         else to_entries[] | .key as $role |
           if ($roles | index($role)) == null then "\($at)agents.roles.\($role) names an unknown worker role"
-          elif (.value | type) != "object" then "\($at)agents.roles.\($role) needs a worker mapping"
           else empty end
         end;
     invalid(""), (.profiles | objects | to_entries[] | .key as $p | .value | objects | invalid("profiles.\($p)."))')

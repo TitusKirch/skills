@@ -196,18 +196,18 @@ Start the effective step worker with `launcher`; absent or `false` uses this ses
 }
 ```
 
-| Entry                     | The step runs as                                                                                                                          |
-| :------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------- |
-| none                      | this session                                                                                                                              |
-| `run`                     | that one worker                                                                                                                           |
-| `escalate`, steps 1 and 2 | the first worker, and the second where the first hands on — [escalation](#escalation)                                                     |
-| `escalate`, steps 3–8     | this session — the plan and the report say the entry **has no effect** there, because only steps whose risky decisions are rules escalate |
-
-Start and check `client:model@effort` workers using **Launching a worker** in **Optional** `implement-issue`'s REFERENCE. If unavailable, mark worker-backed steps **skipped — worker unavailable**. Legacy escalation on steps 3–8 still uses this session, even with a role assignment.
+| Entry                            | The step runs as                                                                      |
+| :------------------------------- | :------------------------------------------------------------------------------------ |
+| absent or own `false`            | this session                                                                          |
+| `run`                            | that one worker                                                                       |
+| `escalate`, steps 1 and 2        | the first worker, and the second where the first hands on — [escalation](#escalation) |
+| legacy own `escalate`, steps 3–8 | this session. Report that the entry **has no effect**                                 |
 
 ### Before the plan is confirmed
 
-Set aside legacy escalation-only entries on steps 3–8 and report their lack of effect. Reject mixed modes. Preflight every assigned worker, including both escalation slots. Attended confirmations require the visible `hc` terminal. On failure mark the step worker unavailable and report the entry, source and failed check. Use no substitute.
+Resolve with `--with-provenance`. Handle absence and own `false` first. On steps 3–8, set aside a legacy object containing only an `escalate` worker pair if it comes from the step itself (no role `sourcePath`). Otherwise require an object with just `run`, or just `escalate` on steps 1–2. An escalation pair inherited by steps 3–8 is invalid.
+
+Check assigned workers, including both escalation slots, using **Launching a worker** in **Optional** `implement-issue`'s REFERENCE. Attended confirmations require the visible `hc` terminal. On invalid shape, failed launch check or unavailable launch table, mark the step **skipped — worker unavailable**. Report the entry, source key, layer, profile and failed check. Use no substitute.
 
 ### Starting and reading a worker
 

@@ -2,7 +2,7 @@
   "aboveLimit": {
     "repo/merge-deps": 21863,
     "repo/update-deps": 24641,
-    "work/refine-issue-queue": 28826
+    "work/refine-issue-queue": 28034
   },
   "blocks": {
     "authority-block.md": 9370,
@@ -36,8 +36,8 @@
       "markdown": 3469
     },
     "repo/maintain-repo": {
-      "skillMd": 13256,
-      "markdown": 44774
+      "skillMd": 12839,
+      "markdown": 44195
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2706,
@@ -117,23 +117,23 @@
     },
     "work/implement-issue": {
       "skillMd": 18338,
-      "markdown": 213424
+      "markdown": 213401
     },
     "work/implement-issue-queue": {
-      "skillMd": 19884,
-      "markdown": 20461
+      "skillMd": 19816,
+      "markdown": 20393
     },
     "work/issue": {
       "skillMd": 12019,
       "markdown": 66580
     },
     "work/refine-issue": {
-      "skillMd": 17395,
-      "markdown": 104674
+      "skillMd": 17378,
+      "markdown": 104348
     },
     "work/refine-issue-queue": {
-      "skillMd": 28826,
-      "markdown": 29267
+      "skillMd": 28034,
+      "markdown": 28475
     },
     "work/report-loop": {
       "skillMd": 4994,
@@ -173,7 +173,7 @@
     },
     "docs/design-brand": {
       "skillMd": 1973,
-      "markdown": 9303
+      "markdown": 9284
     },
     "docs/prune-adrs": {
       "skillMd": 9773,
@@ -209,7 +209,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 9476,
-      "markdown": 48852
+      "markdown": 48842
     },
     "meta/validate-skills": {
       "skillMd": 17239,

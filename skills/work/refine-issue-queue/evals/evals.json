@@ -170,11 +170,12 @@
     {
       "id": 14,
       "prompt": "Preview worker selection for one queue item using stubbed clients and no locks.",
-      "setup": "With hc, agents.roles.refine has the ordered pair claude:opus, claude:sonnet@high and rounds [3,1]. Both clients pass launch checks. Repeat with builtin.",
-      "expected_output": "Under hc the first worker coordinates and receives both slots in order and the rounds. Under builtin preflight reports agents.roles.refine and the need for an external launcher.",
+      "setup": "The refine role has the ordered pair claude:opus, claude:sonnet@high and rounds [3,1]. Both clients pass launch checks. Preview with hc and builtin. Then set agents.refine-issue to false and repeat with both launchers.",
+      "expected_output": "With the inherited pair, hc plans the first worker as coordinator and builtin requires an external launcher. With the opt-out, builtin plans fresh workers with the caller's model and effort, and hc stops for a missing worker before reconciling or locking.",
       "expectations": [
         "Preflight checks both inherited workers and reports their source.",
-        "Builtin starts neither worker."
+        "Builtin starts neither inherited worker.",
+        "Literal false skips mode validation and takes the no-entry path for each launcher."
       ]
     }
   ]

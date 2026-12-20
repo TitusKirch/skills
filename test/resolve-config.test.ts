@@ -1783,6 +1783,41 @@ describe('private layers', () => {
       );
     });
 
+    test('malformed role assignments retain their provenance beside a legacy escalation', () => {
+      for (const reasoning of [{ escalate: pair }, false, null]) {
+        const box = open(null);
+        writeGlobal(box, { agents: { 'write-docs': { escalate: pair } } });
+        const configFile = {
+          profiles: { p: { agents: { roles: { reasoning } } } }
+        };
+        if (reasoning === null) commit(box, configFile);
+        else writeLocal(box, configFile);
+        const result = resolve(
+          box,
+          { TITUSKIRCH_SKILLS_PROFILE: 'p' },
+          box.resolver,
+          ['--with-provenance']
+        );
+        assert.equal(result.status, 0, result.stderr);
+        const { config, keys } = JSON.parse(result.stdout);
+        assert.deepEqual(config.agents['write-docs'], { escalate: pair });
+        assert.deepEqual(config.agents['write-agent-instructions'], reasoning);
+        const suffix = reasoning ? ['escalate'] : [];
+        assert.deepEqual(
+          keys.find(
+            ({ path }: { path: string[] }) =>
+              path[1] === 'write-agent-instructions'
+          ),
+          {
+            path: ['agents', 'write-agent-instructions', ...suffix],
+            sourcePath: ['agents', 'roles', 'reasoning', ...suffix],
+            layer: reasoning === null ? 'repo' : 'local',
+            profile: 'p'
+          }
+        );
+      }
+    });
+
     test('an unknown role is reported with its source even in an inactive profile', () => {
       const box = open(null);
       writeLocal(box, {

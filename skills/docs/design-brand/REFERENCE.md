@@ -2,7 +2,7 @@
 
 ## Config
 
-Resolve `launcher`, `attended` and effective `agents.design-brand` from the consuming repo. This can inherit `agents.roles.design`.
+Resolve `launcher`, `attended` and effective `agents.design-brand` with `--with-provenance`.
 
 ```json
 {
@@ -17,7 +17,7 @@ Resolve `launcher`, `attended` and effective `agents.design-brand` from the cons
 }
 ```
 
-Before launch require exactly two supported `client:model@effort` worker strings (effort optional) and, if set, a positive integer `rounds` (default 2). Report missing or invalid fields with the worker and source. Use only this pair.
+Before launch require an object with just `consensus` (two supported `client:model@effort` workers) and optional positive integer `rounds` (default 2). Absence or own `false` leaves the pair missing. Report missing or invalid settings with their source.
 
 <skills-config>
 

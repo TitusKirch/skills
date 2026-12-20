@@ -439,11 +439,12 @@
     {
       "id": 37,
       "prompt": "Preview a direct refinement with offline worker results.",
-      "setup": "The operator assigns agents.roles.refine.consensus to two Claude workers under hc with rounds [1,2]. Both launch checks pass and worker results agree. Then add agents.refine-issue.run as a skill override.",
-      "expected_output": "The first run uses both workers in order and those round limits. The second runs the existing direct single-session flow. No worker result is synthesized and no tracker writes occur.",
+      "setup": "The operator assigns agents.roles.refine.consensus to two Claude workers under hc with rounds [1,2]. Both launch checks pass and worker results agree. Repeat with a skill override of agents.refine-issue.run, then with agents.refine-issue set to false.",
+      "expected_output": "The inherited pair runs in order with the configured round limits. Both overrides use direct single-session refinement. The false override passes preflight without checking a worker or looking for a mode. No tracker writes occur.",
       "expectations": [
         "Treats the whole inherited consensus as the direct refinement assignment.",
-        "The explicit run replaces consensus and rounds together."
+        "The explicit run replaces consensus and rounds together.",
+        "Literal false behaves like no entry even under hc on a direct run."
       ]
     }
   ]

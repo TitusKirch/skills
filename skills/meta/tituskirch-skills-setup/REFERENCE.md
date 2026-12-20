@@ -181,7 +181,7 @@ The global file lives outside the repo: write it only where the user asks for a 
    - **Report only** enabled `work.refine.append` on GitHub and GitLab, where it has no effect. Name `work.refine.replaceBody` and its authorization status from the read-only grant check in **Optional** `refine-issue`. If unavailable, report replacement authorization as unverified. Linear's connector determines append support at runtime.
 3. Preview the diff and write only confirmed keys. Check only reports.
 
-Compare stored worker entries (`--document`) with `--with-provenance`. Flag exceptions equal to their role. Legacy escalation outside dependencies uses this session and suppresses inheritance. Offer removal or replacement on confirmation, excluding it from auto-fixes. Consolidate only on request. Compare workers per skill and slot across layers and profiles. Show differences and ambiguities before confirming. Preserve layers.
+Compare stored worker entries (`--document`) with `--with-provenance`. Flag redundant exceptions and cite the source of invalid entries. Only legacy own escalation outside dependencies uses the pass session. Offer removal or replacement on confirmation without auto-fixing it. Consolidate on request. Compare workers per skill and slot across layers and profiles. Show differences before confirming and preserve layers.
 
 Inspect both repository records with or without config. Report legacy entries and invalid or conflicting copies separately. Exclude both legacy keys from preference proposals and automatic fixes. Leave sync findings to the maintainer using `sync-template`. Setup moves only offer history on separate attended confirmation.
 
