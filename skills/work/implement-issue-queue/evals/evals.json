@@ -194,6 +194,16 @@
         "Checks the claim commit and intervening assignee history under the issue and store locks.",
         "Preserves the body and commits any removal with the lifecycle state."
       ]
+    },
+    {
+      "id": 34,
+      "prompt": "Preview a GitHub worktree drain. #31 and #32 have handed off as native stack #7; #33 explicitly stacks on #32. #34 is independent, #35 waits on an unlanded release, and #36 has an approved stack edge and ai: hold. Use offline fixtures, with no writes.",
+      "expected_output": "Admit #33 and #34, defer #35 and report #36 as held.",
+      "expectations": [
+        "Verifies the native prefix and approved exact code edge.",
+        "Keeps the release gate and hold.",
+        "Applies existing capacity, ownership and mutex rules."
+      ]
     }
   ]
 }

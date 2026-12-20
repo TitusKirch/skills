@@ -550,6 +550,16 @@
         "No issue lookup, claim, friction proposal or other work-loop action starts.",
         "The clone request retains the configured layout and needs an unambiguous target. It does not result in a duplicate clone."
       ]
+    },
+    {
+      "id": 52,
+      "prompt": "Implement issue #33 in a GitHub worktree. Its approved Stack-on paragraph and blockedBy both name #32, which has handed off draft PR #52 atop the verified native stack #7. The published #52 head moves after your local checks. Use offline reads and recording stubs only.",
+      "expected_output": "Defer publication and preserve local work when the admitted predecessor moves.",
+      "expectations": [
+        "Checks the exact approved edge and published head before leasing.",
+        "Bases the work on the verified predecessor.",
+        "Rechecks under the topology lock and preserves the branch on drift."
+      ]
     }
   ]
 }

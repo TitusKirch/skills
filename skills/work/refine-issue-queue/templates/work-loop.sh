@@ -19,6 +19,8 @@
 #       {truncated, queue}, plus held on GitHub. Exit 3: the label is off.
 #   work-loop.sh partition
 #       GitLab: {withheld, queue}, from the issue lists (JSON arrays) on stdin.
+#   work-loop.sh stack-check <start | bind | landing>
+#       Verify a GitHub worktree snapshot from stdin. Prints a native binding or a reason to stop.
 #   work-loop.sh admit
 #       One parallel dispatch decision from a scoped queue and worker snapshot on stdin.
 #   work-loop.sh worker
@@ -2136,6 +2138,203 @@ $changes"
 partition)
   inputs gitlab
   partition gitlab
+  ;;
+
+# Stack snapshot (GitHub worktree only)
+#
+# Supply facts from one fresh read, never from a proposal or a PR's description alone:
+# - repoId and trunk: numeric repository identity and configured pr.base. Use this same
+#   GitHub host/repo and matching origin for all reads. issue is the selected issue number.
+# - issues: {number,state,held,lifecycle,handoff,prerequisites,approval} for the selected
+#   issue and each predecessor. Read open/closed and the full label set, using configured
+#   labels and normal eligibility and authority rules. Contradictions fail the read.
+#   handoff requires the completed implement hand-off for this very PR and published head,
+#   recorded by the owning workflow, in addition to the predecessor's current lifecycle.
+# - prerequisites: complete blockedBy (page the GraphQL connection, check errors and
+#   identity); entries {repoId,number,landed}. Use ordinary landing proof and retain any
+#   unreadable/unsatisfied edge as a deferral. Ignore parent/subissue ordering here.
+# - approval: {parent,revision} only for an exact, top-level paragraph Stack-on: OWNER/REPO#N
+#   in the authorized approved revision (one declaration, outside code/quotes). Read the
+#   revision with approved github, verify the approver as usual, and fingerprint its exact
+#   text with git hash-object --stdin (SHA-1). Re-resolve on each pass. Do not infer this
+#   from other text, editor-only changes, comments, a milestone or the blockedBy edge.
+#   The declaration authorizes stacking a code dependency and the ordinary native
+#   linkage needed for it, within the pull-request ownership and write guards.
+# - pulls: same-repo issue timeline candidates, read via repos/OWNER/REPO/pulls/NUMBER;
+#   carry all candidates in the issue branch namespace (including closed/merged/forks)
+#   with the selected issue number added as issue. Never pick one among multiple matches.
+# - native: exhaustive native membership reads from pull-request's GitHub recipe. Read all
+#   candidate members, not just the child. Require consistent membership, one stack ID
+#   and number, fresh detailed response, linked prefix/suffix, and same PR metadata from
+#   each independent read. Only a complete, supported empty lookup gives JSON null.
+# - refs: branch name -> SHA from a fresh remote ref read, for all open members and
+#   trunk; ancestry: [parentSHA,childSHA] pairs proven with git merge-base --is-ancestor
+#   on fetched immutable objects, agreeing with the API bases; equality is insufficient.
+# - previous: null, or the binding for the evidence being used. Record it in the hand-off
+#   and verdict next to exact-head evidence. On a fresh review after drift, use history
+#   (the last authoritative hand-off or verdict) to establish continuity. landed lists PR
+#   numbers proved merged by an authorized actor into trunk. Include earlier recorded
+#   layers in landing reads even if GitHub removed them. For a root review, trunkBase
+#   is its unique merge base with the published trunk. Never reuse old gate or CI evidence
+#   on a refreshed binding. An unchanged child SHA alone is insufficient.
+#
+# A snapshot failure stops only that layer. Selection keeps it unleased; work underway
+# uses its lease-return/blocked route. Before a native write, also re-prove the #711
+# plan, actor, ownership, old stack prefix, strict ancestry of the proposed head and
+# unique matching draft. Any partly completed write is reconciled from fresh live
+# reads, reusing verified artifacts and never retargeting or rewriting branches.
+
+stack-check)
+  [ "$#" -eq 1 ] || usage
+  case $1 in start | bind | landing) ;; *) usage ;; esac
+  jq -sec --arg mode "$1" '
+    def positive: type == "number" and . > 0 and floor == .;
+    def sha: type == "string" and test("\\A[0-9a-f]{40}\\z");
+    def branch: type == "string" and length > 0;
+    def distinct: length == (unique | length);
+    def stop($reason): $reason + "\n" | halt_error(1);
+
+    (if length != 1 then stop("missing stack snapshot") else first end) as $s
+    | def ticket($n):
+        [$s.issues[] | select(.number == $n)]
+        | if length == 1 then first else stop("missing or ambiguous issue #\($n)") end;
+      def pull($n):
+        [$s.pulls[] | select(.issue == $n)]
+        | if length == 1 then first else stop("missing or ambiguous PR for issue #\($n)") end;
+      def identity:
+        {issue, pr: .number, branch: .head.ref, sha: .head.sha};
+      def same_repo:
+        .head.repo.id == $s.repoId and .base.repo.id == $s.repoId;
+      def valid_pull($n):
+        (.issue | positive) and (.number | positive) and same_repo
+        and (.head.ref | startswith("ai/\($n)-")) and (.head.sha | sha)
+        and (.base.ref | branch) and .head.ref != $s.trunk;
+      def live:
+        .state == "open" and .merged_at == null and $s.refs[.head.ref] == .head.sha;
+      def handoff:
+        .state == "open" and .held == false and .handoff == true
+        and (.lifecycle | IN("awaitingReview", "reviewing", "accepted"));
+      def pending:
+        if (.prerequisites | type) != "array" or any(.prerequisites[];
+          (.number | positive | not) or (.repoId | positive | not) or (.landed | type) != "boolean")
+        then stop("unreadable prerequisites for issue #\(.number)")
+        else [.prerequisites[] | select(.landed == false)] end;
+      def parent($edges):
+        if ($edges | length) == 1 and $edges[0].repoId == $s.repoId
+          and $edges[0].number == .approval.parent and (.approval.revision | sha)
+        then $edges[0].number
+        else stop("issue #\(.number) has an unlanded dependency without one authorized stack edge") end;
+      def walk($n; $seen; $published):
+        if ($seen | index($n)) != null then stop("stack dependency cycle at issue #\($n)") else . end
+        | ticket($n) as $issue | ($issue | pending) as $edges
+        | if $issue.held != false or $issue.state != "open" then stop("issue #\($n) is held or closed")
+          elif ($seen | length) > 0 and ($issue | handoff | not)
+          then stop("predecessor issue #\($n) has no eligible handoff") else . end
+        | (if ($edges | length) == 0 then []
+           else ($issue | parent($edges)) as $p | walk($p; $seen + [$n]; true) end) as $below
+        | if $published then
+            pull($n) as $pr
+            | if ($pr | valid_pull($n) and live | not) then stop("PR #\($pr.number) has an invalid or unpublished head")
+              elif ($below | length) == 0 then
+                if $pr.base.ref == $s.trunk then . else stop("PR #\($pr.number) does not target trunk") end
+              elif $pr.base.ref != $below[-1].branch or
+                (any($s.ancestry[]; . == [$below[-1].sha, $pr.head.sha]) | not) or $below[-1].sha == $pr.head.sha
+              then stop("PR #\($pr.number) diverges from its published predecessor") else . end
+            | $below + [$pr | identity + {base: .base.ref, revision: ($issue.approval.revision // null)}]
+          elif ($below | length) == 0 then stop("no unlanded stack predecessor") else $below end;
+      def member:
+        {pr: .number, branch: .head.ref, sha: .head.sha, base: .base.ref};
+      def verified_merge($layer):
+        pull($layer.issue)
+        | valid_pull($layer.issue) and identity == ($layer | del(.base, .revision))
+          and .state == "closed" and (.merged_at | branch) and .base.ref == $s.trunk
+          and ($s.landed | index($layer.pr)) != null;
+      def prefix_removed($chain):
+        $s.history.layers as $history
+        | [$history[] | . as $old | select(all($chain[]; .issue != $old.issue))];
+      def continuity($chain):
+        if $s.history == null then .
+        else
+          $s.history as $old | prefix_removed($chain) as $removed
+          | if $old.repoId != $s.repoId or $old.trunk != $s.trunk or $old.issue != $s.issue
+              or ($old.stack.id | positive | not) or ($old.stack.number | positive | not)
+              or ($s.native != null and ($old.stack != ($s.native | {id, number})))
+            then stop("native stack identity changed while reconciling")
+            elif any(($old.landedLayers // [])[], $removed[]; verified_merge(.) | not)
+            then stop("removed predecessor lacks a matching authorized trunk merge")
+            elif ($old.layers | map({issue, pr, branch})) !=
+              (($removed + $chain) | map({issue, pr, branch}))
+            then stop("remaining stack order or PR identity changed") else . end
+        end;
+      def draft_to_reuse($parent):
+        if any($s.pulls[]; .issue == $s.issue) then
+          pull($s.issue)
+          | if valid_pull($s.issue) and live and .draft == true and .base.ref == $parent.branch
+              and .head.sha != $parent.sha and (.head.sha as $tip | any($s.ancestry[]; . == [$parent.sha, $tip]))
+            then identity else stop("existing child PR does not match the unpublished layer plan") end
+        else null end;
+      def binding($chain):
+        {repoId: $s.repoId, trunk: $s.trunk, issue: $s.issue,
+         revision: (ticket($s.issue) | .approval.revision // null),
+         stack: (if $s.native == null then $s.history.stack else ($s.native | {id, number}) end),
+         diffBase: (if $mode == "start" then $chain[-1].sha
+           elif ($chain | length) > 1 then $chain[-2].sha
+           elif ($s.trunkBase | sha) and $s.trunkBase != $chain[-1].sha then $s.trunkBase
+           else stop("missing distinct trunk merge base") end),
+         parent: ($chain[if $mode == "start" then -1 else -2 end] | del(.base, .revision)),
+         draft: (if $mode == "start" then draft_to_reuse($chain[-1]) else null end),
+         layers: $chain,
+         landedLayers: (if $s.history == null then []
+           else ($s.history.landedLayers // []) + prefix_removed($chain) end)};
+      def landing:
+        $s.previous as $accepted
+        | if ($accepted | type) != "object" or $accepted.action != "bound"
+            or $accepted.repoId != $s.repoId or $accepted.trunk != $s.trunk or $accepted.issue != $s.issue
+            or ($accepted.stack.id | positive | not) or ($accepted.stack.number | positive | not)
+            or ($accepted.layers | type) != "array" or $accepted.layers[-1].issue != $s.issue
+            or (ticket($s.issue) |
+              .held != false or .lifecycle != "accepted" or .state != "open"
+              or (.approval.revision // null) != $accepted.revision)
+          then stop("missing matching stack acceptance") else . end
+        | if any(($accepted.landedLayers // [])[], $accepted.layers[]; verified_merge(.) | not)
+          then stop("accepted stack layers lack authorized matching trunk merges")
+          else $accepted + {action: "landed"} end;
+      def membership($chain):
+        if $s.native == null then
+          if $mode == "start" and ($chain | length) == 1 then "create"
+          elif $mode == "bind" and $s.history != null and ($chain | length) == 1 and (prefix_removed($chain) | length) > 0
+          then "bound"
+          else stop("missing native stack membership") end
+        else
+          $s.native as $native | $native.pull_requests as $members
+          | if ($native.id | positive | not) or ($native.number | positive | not)
+              or $native.open != true or $native.base.ref != $s.trunk or ($members | type) != "array"
+              or ($members | length) < 1 or ([$members[].number] | distinct | not)
+              or ([$members[].head.ref] | distinct | not)
+              or any(range(0; $members | length); . as $i | $members[$i] |
+                (.number | positive | not) or (same_repo | not)
+                or .base.ref != (if $i == 0 then $s.trunk else $members[$i-1].head.ref end))
+              or [$members[:($chain|length)][] | member] != [$chain[] | del(.issue, .revision)]
+            then stop("native stack order, trunk, parent or head does not match the issue chain")
+            elif $mode == "start" and ($members | length) != ($chain | length)
+            then stop("the predecessor is not the native stack tip")
+            elif $mode == "start" then "append" else "bound" end
+        end;
+
+      if ($s.repoId | positive | not) or ($s.trunk | branch | not) or ($s.issue | positive | not)
+        or ($s | any(.issues, .pulls, .ancestry; type != "array"))
+        or ($s.refs | type) != "object" or ($s.refs[$s.trunk] | sha | not)
+        or ($s.landed | type) != "array" or ($s | has("native") | not)
+      then stop("invalid stack snapshot") else . end
+      | if $mode == "landing" then landing else
+        walk($s.issue; []; $mode != "start") as $chain
+      | continuity($chain)
+      | membership($chain) as $action
+      | binding($chain) as $current
+      | if $s.previous != null and ($s.previous | del(.action)) != $current
+        then stop("stack evidence changed; refresh the parent-to-layer diff, gate and CI")
+        else $current + {action: $action} end
+        end'
   ;;
 
 admit)

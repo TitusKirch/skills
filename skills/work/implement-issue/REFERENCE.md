@@ -572,25 +572,9 @@ A stop before the push goes back to `blocked`, except **`brief changed`**, which
 
 ## Comments in the change
 
-### What a comment is for
+Keep comments for invariants, tradeoffs, rules and workarounds. Link upstream constraints, aim for three docblock lines excluding tags, and put history in the issue-linked commit. Where a new explanation describes a workaround, check for a direct, in-scope fix and test it first. Keep repo-required context and block if a required fix remains unfinished.
 
-Keep trade-offs, business rules, invariants and workarounds the code cannot express. Link upstream constraints where possible. Aim for three docblock lines plus informative tags (units, failures, valid values). Put history in the commit and bind it with the [`Refs` footer](#binding-the-pushed-artifact).
-
-For new or rewritten explanations of internal constraints or workarounds, look for the smallest direct in-scope fix. An existing readiness signal can replace an arbitrary wait. Show a delayed-initialization test failing before the fix and passing after it under [test discipline](#test-discipline-tdd).
-
-Keep necessary context such as a documented external delay without a readiness signal. Follow repo documentation requirements. Report out-of-scope limitations at hand-off if the requirements pass. [Block with the gap and way back](#review-fixes-and-open-decisions) if a requirement or design approval is missing.
-
-### The self-check before the commit
-
-At the end of step 6, apply `prune-comments`' delete test to comments this run **adds or rewrites**:
-
-> Remove the comment in your head and re-read the code. Does a competent reader of _this_ codebase lose anything the code does not already state?
-
-Drop restatements, name, signature and type echoes, decorative banners and headers, and references to the issue, round, review or agent. Apply the same test in any language. Keep required documentation, tool directives (including shebangs), `TODO`/`FIXME`/`HACK`/`NOTE` markers, license and SPDX headers, and generated banners. When in doubt, keep the comment.
-
-Check comments directly above or trailing rewritten lines for redundancy and contradictions. Leave other untouched comments alone.
-
-Apply the prose-only delete test directly. `prune-comments` requires confirmation and protects ticket references. Repeat the test after later edits and verify the final tree in step 7.
+Apply the delete test (does removing it lose information?) to added, rewritten and adjacent affected comments before verification. Drop prose, signatures and banners that the code already explains. Preserve required directives, notices, markers and context. Run this as a prose check without calling `prune-comments`; repeat after further edits.
 
 ## Checkout discovery
 
@@ -838,13 +822,13 @@ The two states before `approved` exist only where they are on ([Config](#config)
 
 Before selection, each drain reconciles its own orphans. Reconcile is idempotent and changes only tracker state and assignee. Respect [the hold](#the-hold).
 
-**Implement reconcile** covers open issues carrying `implementing` alone. Leave live [issue locks](#the-single-flight-lock) and report orphaned locks. With no lock, take the issue lock and look for the [bound artifact newer than the claim](#binding-the-pushed-artifact). If found, advance to `awaitingReview`. Otherwise reclaim only if unassigned, assigned to this runner under distinct identities, or older than a legitimate lease. Assume a shared identity unless proven otherwise. Restore the opening label, or set `blocked` for unrecoverable state. A reclaim to `approved` takes [the check](#setting-approved-back) first.
+**Implement reconcile** considers open, sole `implementing` leases. Leave live locks alone and report orphaned locks. With no lock, acquire it and look for the [newer bound artifact](#binding-the-pushed-artifact). Advance to `awaitingReview` on proof, including native read-back and hand-off for stacks. Otherwise reclaim only if unassigned, yours under distinct identities, or older than a legitimate lease. Assume shared identity without proof. Restore the opening label or block. A reclaim to `approved` takes [the check](#setting-approved-back) first.
 
 **Witnessed-exit recovery** bypasses this guard only for the [verified claim](#a-worker-seen-to-end).
 
 **Review reconcile** (`review-issue-queue`) — four jobs:
 
-- **(a)** For `awaitingReview`, a human's action on the [bound](#binding-the-pushed-artifact) PR: merged **by someone with authority** → `accepted`; closed unmerged → `blocked`. A fork's pull request, a second candidate or a failed read moves nothing. On `local` without a forge there is no PR to read: the human edits the issue file's `state` instead.
+- **(a)** For `awaitingReview`, a human's action on the [bound](#binding-the-pushed-artifact) PR: merged **by someone with authority** → `accepted` (native layers require matching acceptance and trunk landing); closed unmerged → `blocked`. A fork's pull request, a second candidate or a failed read moves nothing. On `local` without a forge there is no PR to read: the human edits the issue file's `state` instead.
 - **(b)** With `labels.reviewing` on, return an orphan to `awaitingReview` under the same lock and guard. Review pushes no artifact.
 - **(c)** Hand a late result on the same open PR and head to a `review-issue` worker after a CI-only escalation. Apply its activity guard, which permits a completed hold. The sweep writes nothing. The worker takes no lease and checks again before writing.
 - **(d)** For `accepted`, report a check of the bound PR — open, merged or closed — that has gone red on the accepted head, and change no label.
@@ -859,7 +843,7 @@ Before selection, each drain reconciles its own orphans. Reconcile is idempotent
 
 - Its head and base are in this repository.
 - Its head starts with `ai/<ref>-`, including the delimiter.
-- Its base is `pr.base`.
+- Its base is `pr.base` or its immediate predecessor, verified under [Native stack layers](#native-stack-layers).
 - Exactly one candidate qualifies. Zero means no artifact. Multiple candidates stop the issue and go in the report.
 
 ```bash
@@ -1344,19 +1328,22 @@ Drive the skill `work.resolveConflictsWith` names ([three states](#reading-the-s
 
 **Relations are read under both strategies**, from the tracker's own fields and never from issue text:
 
-| `work.branch`   | An unlanded prerequisite means                                                              |
-| :-------------- | :------------------------------------------------------------------------------------------ |
-| `branch:<name>` | **work it first** — the branch accumulates                                                  |
-| `worktree`      | **defer the dependent** — each issue branches off a clean `pr.base`, so no order would help |
+| `work.branch`   | An unlanded prerequisite means                                  |
+| :-------------- | :-------------------------------------------------------------- |
+| `branch:<name>` | **work it first** — the branch accumulates                      |
+| `worktree`      | **defer the dependent** except for a verified native stack edge |
+
+### Native stack layers
+
+GitHub worktrees only. Build fresh JSON per **Stack snapshot** in [work-loop.sh](templates/work-loop.sh). Before leasing and at refill use `stack-check start` for new linkage or `bind` for existing membership. Re-read native binding at hand-off and after retargeting to trunk. An unreadable edge defers the dependent.
+
+Acquire `implement:stack-<repoId>` after the issue lock for publication through hand-off. Defer on contention. Re-read before each write. Use **Optional** `pull-request` for native planning, ownership and recovery. If unavailable, defer linkage. Keep and report partial artifacts using claim-return or blocked recovery. Release the topology lock first.
+
+Record the binding at hand-off. Reconcile drift through fresh GitHub reads and refresh affected evidence after verifying continuity. A closed-unmerged parent suspends descendants. Published-history repair needs separate approval.
 
 ### Edges
 
-An edge **A → B** reads "**A must land before B**":
-
-| Edge                              | GitHub                              | Linear                           | Local                    |
-| :-------------------------------- | :---------------------------------- | :------------------------------- | :----------------------- |
-| **prerequisite** (`A` blocks `B`) | `blockedBy` / `blocking`            | `blocked by` / `blocks` relation | `blockedBy:` frontmatter |
-| **parent → child**                | `parent` / `subIssues` (sub-issues) | `parent` / sub-issues            | `parent:` frontmatter    |
+A prerequisite must land before its dependent unless the authorized stack exception applies. Read GitHub `blockedBy` and `parent`, Linear blocked-by and sub-issue relations, and local `blockedBy:` and `parent:` fields. Parent edges order shared-branch work only.
 
 **GitHub** — through the API, per candidate; `gh issue list` and `gh issue view --json` do not carry them. `blockedBy` may cross repos: keep only same-repo ends.
 

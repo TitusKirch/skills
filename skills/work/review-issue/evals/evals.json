@@ -789,6 +789,16 @@
         "Writes a follow-up only with the matching committed grant and writes the accepted label last.",
         "Reports the migration effect and leaves config unchanged."
       ]
+    },
+    {
+      "id": 82,
+      "prompt": "Review draft #53 in native stack #7, targeting #52. The exact child SHA stays the same while #52 moves to a different head immediately before readiness. Workflows required on trunk differ from the actual PR base. Use offline reads and recording stubs only.",
+      "expected_output": "Return the review for fresh evidence after drift, with no readiness flip or verdict.",
+      "expectations": [
+        "Scopes the diff to the verified parent-to-child range.",
+        "Requires trunk checks at the exact published head.",
+        "Revalidates the parent as well as the child before ready and verdict."
+      ]
     }
   ]
 }
