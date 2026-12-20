@@ -78,6 +78,7 @@ export interface Paths {
   configBlock: string;
   authorityBlock: string;
   verifyBlock: string;
+  journeyBlock: string;
   worklockBlock: string;
   planBlock: string;
   tldrBlock: string;
@@ -104,6 +105,7 @@ export function paths(root: string): Paths {
     configBlock: join(root, 'scripts', 'config-block.md'),
     authorityBlock: join(root, 'scripts', 'authority-block.md'),
     verifyBlock: join(root, 'scripts', 'verify-block.md'),
+    journeyBlock: join(root, 'scripts', 'journey-block.md'),
     worklockBlock: join(root, 'scripts', 'worklock-block.md'),
     planBlock: join(root, 'scripts', 'plan-block.md'),
     tldrBlock: join(root, 'scripts', 'tldr-block.md'),
@@ -692,6 +694,7 @@ function contracts(p: Paths): Contract[] {
     ...(
       [
         ['worklock', p.worklockBlock],
+        ['journey', p.journeyBlock],
         ['plan', p.planBlock],
         ['tldr', p.tldrBlock],
         ['forge', p.forgeBlock],
