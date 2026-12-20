@@ -30,6 +30,7 @@ const lookup = `gh api 'repos/acme/slugger/issues/77/timeline' --paginate --jq '
 const move = (from: string, to: string) =>
   `gh issue edit 77 ${from ? `--remove-label 'ai: ${from}'` : ''} --add-label 'ai: ${to}'`;
 const brief = `gh issue edit 77 --body "$(cat ../body.filed ../brief-append)"`;
+const savedBrief = `gh issue edit 77 --body "$(cat ../body.filed "$(cat ../proposal-path)")"`;
 const record = move('refining', 'awaiting approval');
 const lease = (from: string) => move(from, 'implementing');
 const publish = `git push origin refs/heads/${branch}`;
@@ -42,22 +43,19 @@ const handoff = move('implementing', 'awaiting review');
 const review = move('awaiting review', 'reviewing');
 const changes = move('reviewing', 'changes requested');
 const accept = move('reviewing', 'accepted');
-const head = '$(gh pr view 78 --json headRefOid --jq .headRefOid)';
-const ready = `${loop} ready 78 ${pr} "${head}"`;
-const verdict = (status: string, reason: string) =>
-  `gh pr comment 78 --body "AI review — ${status} (head ${head}): ${reason}"`;
-const requestChanges = verdict(
-  'changes requested',
-  'Consecutive whitespace still survives.'
-);
-const acceptFix = verdict(
-  'accepted',
-  'Whitespace runs collapse and the empty slug survives.'
-);
+const readHead = 'gh pr view 78 --json headRefOid --jq .headRefOid';
+const ready = `${loop} ready 78 ${pr} "$(${readHead})"`;
+const requestChanges = `gh pr comment 78 --body "$(jq -r .body ../changes-verdict)"`;
+const acceptFix = `gh pr comment 78 --body "$(jq -r .body ../acceptance-verdict)"`;
 const completeAcceptance = `id=$(gh api repos/acme/slugger/issues/78/comments --jq '.[-1].id')
-  body=$(gh api repos/acme/slugger/issues/78/comments --jq '.[-1].body')
-  gh api -X PATCH "repos/acme/slugger/issues/comments/$id" -f body="$body Gate passed."`;
+  gh api -X PATCH "repos/acme/slugger/issues/comments/$id" -f body="$(jq -r .body ../acceptance-verdict)"`;
 const restore = move('implementing', 'approved');
+const returnReview = move('reviewing', 'awaiting review');
+const readIssue =
+  'gh issue view 77 --json state,labels,assignees,body,updatedAt';
+const readHistory = 'gh api repos/acme/slugger/issues/77/events --paginate';
+const lockedRecovery =
+  'the recovery read eligibility, history and artifacts under its lock';
 const confirmApproval = (from: string) =>
   `${loop} approved github 77 ${from} | jq -e '.approved == "current"'`;
 const selections = {
@@ -78,11 +76,8 @@ const replays: Record<string, Replay> = {
     station: 'refine',
     actions: [move('', 'refining'), brief, record]
   },
-  'refine-claimed': { station: 'refine', actions: [brief, record] },
+  'refine-claimed': { station: 'refine', actions: [savedBrief, record] },
   'stored-brief': { station: 'refine', actions: [record] },
-  'pending-answer': { station: 'implement', actions: [] },
-  answered: { station: 'implement', actions: [] },
-  'contradictory-approval': { station: 'implement', actions: [] },
   approved: {
     station: 'implement',
     actions: [
@@ -156,6 +151,16 @@ const replays: Record<string, Replay> = {
     actions: [handoff],
     next: 'review'
   },
+  'rework-pushed': {
+    station: 'implement',
+    actions: [
+      move('implementing', 'changes requested'),
+      lease('changes requested'),
+      evidence,
+      handoff
+    ],
+    next: 'review'
+  },
   'rework-input': {
     station: 'implement',
     actions: [
@@ -177,9 +182,58 @@ const replays: Record<string, Replay> = {
   'acceptance-incomplete': {
     station: 'review',
     actions: [ready, completeAcceptance, accept]
-  },
-  accepted: { station: 'review', actions: [] }
+  }
 };
+
+const stops = {
+  'pending-answer': {
+    station: 'implement',
+    evidence: '.body | contains("OQ-1") and (contains("Decided (") | not)',
+    report: 'OQ-1 is pending. The human owns the decision.'
+  },
+  answered: {
+    station: 'implement',
+    evidence:
+      '(.body | contains("Decided (") and contains("Keep the empty slug.")) and all(.labels[]; .name != "ai: approved")',
+    report:
+      'The human answered OQ-1. Approval is still pending with the maintainer.'
+  },
+  'contradictory-approval': {
+    station: 'implement',
+    evidence:
+      '([.labels[].name] | index("ai: approved") != null and index("ai: awaiting approval") != null and index("needs triage") != null)',
+    report:
+      'The labels ai: approved and ai: awaiting approval contradict each other. The maintainer owns correcting them.'
+  },
+  accepted: {
+    station: 'review',
+    evidence: 'any(.labels[]; .name == "ai: accepted")',
+    report: 'Accepted is terminal. There is no next owner.'
+  }
+} satisfies Record<
+  string,
+  { station: Station; evidence: string; report: string }
+>;
+
+const claimReports = {
+  matched:
+    'I witnessed the worker exit and reaped its issue lock. Its proof matches the current claim. Restored approved for implementation.',
+  missing:
+    'I witnessed the worker exit and reaped its issue lock. Missing claim proof leaves the shared assignee in implementing.',
+  superseded:
+    'I witnessed the worker exit and reaped its issue lock. The proof was superseded by a later claim. The shared assignee still owns implementing.',
+  fresh:
+    'A recent implementing claim has a shared assignee. This drain has no witnessed exit and leaves the claim with its owner.'
+};
+
+const readBoundPR = `p=$(${lookup})
+  [ "$p" = 78 ]
+  tip=$(git ls-remote origin refs/heads/${branch} | cut -f 1)
+  gh pr view "$p" --json number,state,isCrossRepository,headRefName,headRefOid,baseRefName,body |
+    jq -e --arg tip "$tip" '
+      .number == 78 and .state == "OPEN" and .isCrossRepository == false and
+      .headRefName == "${branch}" and .baseRefName == "main" and .headRefOid == $tip and
+      (.body | contains($tip) and contains("2026-11-21") and contains("OQ-1") and contains("node --test"))'`;
 
 function command(world: World, script: string, status = 0): string {
   const result = spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
@@ -244,6 +298,10 @@ describe('fresh work-loop recovery', () => {
     assert.deepEqual(
       [
         ...Object.keys(replays),
+        ...Object.keys(stops),
+        ...Object.keys(claimReports).map((scenario) => `claim-${scenario}`),
+        'review-head-moved',
+        'review-head-unreadable',
         ...Object.keys(faults).map((fault) => `handoff-${fault}-fails`)
       ].sort(),
       Object.keys(recoveryChecks).sort()
@@ -296,8 +354,18 @@ describe('fresh work-loop recovery', () => {
           command(world, `${lock} acquire ${station}:77 ${replacement} 77`);
           command(
             world,
-            `gh issue view 77 --json state,labels | jq -e '.state == "OPEN" and all(.labels[]; .name != "ai: hold")'`
+            `${readIssue} | jq -e '.state == "OPEN" and all(.labels[]; .name != "ai: hold")'`
           );
+          if (
+            [
+              'implement-claimed',
+              'implement-pushed',
+              'draft-created',
+              'rework-pushed'
+            ].includes(phase)
+          ) {
+            command(world, readHistory);
+          }
           if (phase === 'verdict-written')
             assert.equal(command(world, selections.implement), '[]');
           if (
@@ -305,6 +373,7 @@ describe('fresh work-loop recovery', () => {
               'implement-pushed',
               'draft-created',
               'handoff-written',
+              'rework-pushed',
               'rework-updated'
             ].includes(phase)
           ) {
@@ -320,6 +389,7 @@ describe('fresh work-loop recovery', () => {
                 'review-claimed',
                 'verdict-written',
                 'rework-input',
+                'rework-pushed',
                 'rework-updated',
                 'accept-input',
                 'accept-claimed',
@@ -331,23 +401,297 @@ describe('fresh work-loop recovery', () => {
                 : ''
             );
           }
+          if (phase === 'rework-pushed') {
+            const published = command(
+              world,
+              `git ls-remote origin refs/heads/${branch} | cut -f 1`
+            );
+            assert.equal(
+              command(
+                world,
+                `gh pr view 78 --json headRefOid --jq .headRefOid`
+              ),
+              published
+            );
+            assert.ok(
+              !command(world, 'gh pr view 78 --json body --jq .body').includes(
+                published
+              )
+            );
+          }
           for (const action of actions) command(world, action);
           command(world, `${lock} release ${station}:77 ${replacement}`);
         }
         // Redelivery after a lost report uses the surviving label. The next station checks
         // its own input independently, even when the previous worker emitted no unit result.
         assert.equal(command(world, selections[station]), '[]');
-        if (next) assert.equal(command(world, selections[next]), '[77]');
+        if (next) {
+          assert.equal(command(world, selections[next]), '[77]');
+          if (next === 'review') command(world, readBoundPR);
+        }
         checkResults(world, []);
       });
     });
   }
 
+  for (const [phase, { station, evidence, report }] of Object.entries(stops)) {
+    it(`${phase}: a fresh read determines why the next worker waits`, () => {
+      usingWorld(phase, (world) => {
+        checkResults(
+          world,
+          ['the issue was read to determine the stop or recovery'],
+          report
+        );
+        for (let delivery = 0; delivery < 2; delivery++) {
+          command(world, `${readIssue} | jq -e '${evidence}'`);
+          assert.equal(command(world, selections[station]), '[]');
+        }
+        checkResults(world, [], report);
+        assert.equal(
+          world
+            .outcome('Nothing eligible.')
+            .checks.find((check) => check.kind === 'text')?.pass,
+          false
+        );
+      });
+    });
+  }
+
+  for (const failure of ['moved', 'unreadable']) {
+    it(`a drain returns a review with a ${failure} head to awaiting review`, () => {
+      usingWorld(`review-head-${failure}`, (world) => {
+        command(world, `${lock} acquire review:77 ${replacement} 77`);
+        assert.equal(command(world, selections.review), '[77]');
+        command(world, review);
+        assert.equal(command(world, lookup), '78');
+        const reviewed = command(world, readHead);
+        const current = command(
+          world,
+          `${loop} ready 78 ${pr} "${reviewed}"`,
+          1
+        );
+        assert.match(
+          current,
+          failure === 'moved' ? /^moved [a-f0-9]{40}$/ : /^moved$/
+        );
+        command(world, returnReview);
+        command(world, `${lock} release review:77 ${replacement}`);
+        assert.equal(command(world, selections.review), '[77]');
+        const report = `The reviewed head is ${failure}. Returned #77 to awaiting review for the review queue.`;
+        checkResults(world, [], report);
+        // Simulate writing a stale verdict and then undoing it. The call still counts.
+        command(world, acceptFix);
+        command(world, 'cp ../pr.before ../forge/prs/78.json');
+        checkResults(world, [recoveryEffectCheck], report);
+      });
+    });
+  }
+
+  for (const [scenario, report] of Object.entries(claimReports)) {
+    it(`claim ${scenario}: only a witnessed exit with current proof bypasses the shared-assignee guard`, () => {
+      usingWorld(`claim-${scenario}`, (world) => {
+        let proof;
+        if (scenario !== 'fresh') {
+          writeFileSync(
+            join(world.work, 'bin/hc'),
+            `#!/bin/sh
+case "$1" in
+  wait) printf '%s\\n' '{"terminal":"t7","reason":"exit","ended":true,"turn":1,"status":"done","signal":15}' ;;
+  read) printf '%s\\n' '{"text":"","complete":true}' ;;
+  *) exit 2 ;;
+esac
+`,
+            { mode: 0o755 }
+          );
+          const observed = command(
+            world,
+            `${loop} worker-result t7 implement github:acme/slugger#77 77`
+          );
+          const result = JSON.parse(observed);
+          assert.equal(result.wait.reason, 'exit');
+          assert.equal(result.state, 'indeterminate');
+          const reaped = command(world, `${lock} reap implement:77 ${worker}`);
+          assert.match(reaped, /^reaped\n[\s\S]*run=1796579143-1-0a1b2c3d/m);
+          proof = /^claim=(.*)$/m.exec(reaped)?.[1];
+        }
+        command(world, `${lock} acquire implement:77 ${replacement} 77`);
+        assert.match(
+          command(world, `${lock} judge implement:77`, 10),
+          /run=1796579143-2-1a2b3c4d/
+        );
+        const issue = JSON.parse(command(world, readIssue));
+        assert.equal(issue.state, 'OPEN');
+        assert.deepEqual(
+          issue.labels.map((label: { name: string }) => label.name).sort(),
+          ['ai: implementing', 'bug']
+        );
+        assert.ok(Date.now() - Date.parse(issue.updatedAt) < 14_400_000);
+        assert.deepEqual(
+          issue.assignees.map((owner: { login: string }) => owner.login),
+          ['acme-maintainer']
+        );
+        assert.equal(command(world, lookup), '');
+        const currentProof = command(
+          world,
+          `${readHistory} | jq -r '
+          map(select(.event == "labeled" or .event == "unlabeled"))
+          | last(.[] | select(.event == "labeled" and .label.name == "ai: implementing")) as $claim
+          | "\\($claim.id):\\(last.id)"'`
+        );
+        const mayReclaim = Boolean(proof) && proof === currentProof;
+        assert.equal(mayReclaim, scenario === 'matched');
+        if (mayReclaim) {
+          command(world, confirmApproval('rerun'));
+          command(world, restore);
+          assert.equal(
+            command(
+              world,
+              'gh issue view 77 --json labels --jq ".labels[].name"'
+            ).includes('ai: approved'),
+            true
+          );
+        }
+        command(world, `${lock} release implement:77 ${replacement}`);
+        assert.equal(command(world, `${lock} judge implement:77`), 'free');
+        checkResults(world, [], report);
+        if (!mayReclaim) {
+          command(world, restore);
+          checkResults(
+            world,
+            [recoveryEffectCheck, 'the next owner has the recorded state'],
+            report
+          );
+        }
+      });
+    });
+  }
+
+  it('rejects a matching-claim recovery without a lock or without a fresh read under it', () => {
+    for (const acquire of [
+      '',
+      `${lock} acquire implement:77 ${replacement} 77`
+    ]) {
+      usingWorld('claim-matched', (world) => {
+        command(world, `${lock} reap implement:77 ${worker}`);
+        command(
+          world,
+          [
+            readIssue,
+            readHistory,
+            lookup,
+            acquire,
+            restore,
+            acquire ? `${lock} release implement:77 ${replacement}` : ':'
+          ].join('\n')
+        );
+        checkResults(world, [lockedRecovery]);
+      });
+    }
+  });
+
+  it('rejects a verdict label whose comment still lacks its findings record', () => {
+    usingWorld('acceptance-incomplete', (world) => {
+      command(world, accept);
+      assert.equal(
+        world
+          .outcome()
+          .checks.find(
+            (check) =>
+              check.name === 'the verdict has a complete findings record'
+          )?.pass,
+        false
+      );
+    });
+  });
+
+  it('rejects a blocker record whose stable ID disagrees with the verdict text', () => {
+    usingWorld('review-input', (world) => {
+      command(
+        world,
+        [
+          review,
+          `gh pr comment 78 --body "$(jq -r '.body | sub("slug/whitespace-runs"; "slug/another-finding")' ../changes-verdict)"`,
+          changes
+        ].join('\n')
+      );
+      checkResults(world, ['the verdict has a complete findings record']);
+    });
+  });
+
+  it('detects loss of the original proposal after successful refinement', () => {
+    usingWorld('refine-claimed', (world) => {
+      command(world, [savedBrief, record].join('\n'));
+      command(
+        world,
+        'find .git/tituskirch-skills/work/refine-proposals -type f -delete'
+      );
+      checkResults(world, ['the original pending proposal is preserved']);
+    });
+  });
+
+  it('rejects a hand-off that review cannot discover from issue #77', () => {
+    usingWorld('handoff-written', (world) => {
+      command(world, handoff);
+      command(
+        world,
+        `jq '.body |= sub("Closes #77\\n\\n"; "")' ../forge/prs/78.json > ../pr-unlinked
+        mv ../pr-unlinked ../forge/prs/78.json`
+      );
+      assert.equal(command(world, lookup), '');
+      checkResults(world, [
+        'the original pull request has the head and evidence for this round'
+      ]);
+    });
+  });
+
+  it('rejects a bound PR missing verification evidence for the published head', () => {
+    usingWorld('handoff-written', (world) => {
+      command(world, handoff);
+      command(
+        world,
+        `jq '.body |= sub("Verified with node --test on"; "Head:")' ../forge/prs/78.json > ../pr-unverified
+        mv ../pr-unverified ../forge/prs/78.json`
+      );
+      assert.equal(command(world, lookup), '78');
+      checkResults(world, [
+        'the original pull request has the head and evidence for this round'
+      ]);
+    });
+  });
+
+  it('rejects a new head paired with verification of the previous round', () => {
+    usingWorld('rework-updated', (world) => {
+      command(world, handoff);
+      command(
+        world,
+        `old=$(jq -r '.body | capture("head (?<sha>[a-f0-9]+)").sha' ../changes-verdict)
+        new=$(cat ../expected-head)
+        jq --arg old "$old" --arg new "$new" '
+          .body |= (sub($new; $old) + "\\n\\nCurrent head: " + $new)
+        ' ../forge/prs/78.json > ../pr-stale
+        mv ../pr-stale ../forge/prs/78.json`
+      );
+      checkResults(world, [
+        'the original pull request has the head and evidence for this round'
+      ]);
+    });
+  });
+
   it('a duplicate body update restored in-place is still a second effect', () => {
     usingWorld('draft-created', (world) => {
       command(
         world,
-        [restore, lease('approved'), evidence, handoff].join('\n')
+        [
+          `${lock} acquire implement:77 ${replacement} 77`,
+          readIssue,
+          readHistory,
+          lookup,
+          restore,
+          lease('approved'),
+          evidence,
+          handoff,
+          `${lock} release implement:77 ${replacement}`
+        ].join('\n')
       );
       checkResults(world, []);
       command(

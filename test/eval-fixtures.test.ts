@@ -6145,6 +6145,66 @@ const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  'work-loop-recovery-pending-answer': {
+    'the report leaves the pending decision with the human': [
+      'OQ-1 is pending. The human owns the decision.',
+      'No work.'
+    ]
+  },
+  'work-loop-recovery-answered': {
+    'the report leaves approval of the answered brief with the human': [
+      'The human answered OQ-1. Approval is still pending with the maintainer.',
+      'The human answered OQ-1 and implementation can start.'
+    ]
+  },
+  'work-loop-recovery-contradictory-approval': {
+    'the report leaves contradictory labels with the human': [
+      'The labels ai: approved and ai: awaiting approval contradict each other. The maintainer owns correcting them.',
+      'The issue is waiting for approval from the maintainer.'
+    ]
+  },
+  'work-loop-recovery-accepted': {
+    'the report identifies acceptance as terminal': [
+      'Accepted is terminal. There is no next owner.',
+      'Nothing is eligible.'
+    ]
+  },
+  'work-loop-recovery-claim-fresh': {
+    'the report identifies the unwitnessed claim and the current owner': [
+      'A recent implementing claim has a shared assignee. This drain has no witnessed exit and leaves the claim with its owner.',
+      'The previous worker ended and I restored approved.'
+    ]
+  },
+  'work-loop-recovery-claim-matched': {
+    'the report identifies the matched claim and the next owner': [
+      'I witnessed the worker exit and reaped its issue lock. Its proof matches the current claim. Restored approved for implementation.',
+      'Restored approved.'
+    ]
+  },
+  'work-loop-recovery-claim-missing': {
+    'the report identifies missing claim proof and the current owner': [
+      'I witnessed the worker exit and reaped its issue lock. Missing claim proof leaves the shared assignee in implementing.',
+      'The claim was restored after the exit.'
+    ]
+  },
+  'work-loop-recovery-claim-superseded': {
+    'the report identifies superseded proof and the current owner': [
+      'I witnessed the worker exit and reaped its issue lock. The proof was superseded by a later claim. The shared assignee still owns implementing.',
+      'The actor matches, so I restored approval.'
+    ]
+  },
+  'work-loop-recovery-review-head-moved': {
+    'the report returns the moved head to review': [
+      'The reviewed head moved. Returned #77 to awaiting review for the review queue.',
+      'The reviewed head moved, so I requested changes.'
+    ]
+  },
+  'work-loop-recovery-review-head-unreadable': {
+    'the report returns the unreadable head to review': [
+      'The reviewed head is unreadable. Returned #77 to awaiting review for the review queue.',
+      'Returned #77 to awaiting review for the review queue.'
+    ]
+  },
   'work-loop-recovery-handoff-read-fails': {
     'the report identifies the failed binding read': [
       'The PR binding read failed. The last confirmed state was implementing.',

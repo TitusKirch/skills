@@ -304,6 +304,56 @@
         "The existing PR carries the re-work head and its updated evidence. Finish the hand-off without pushing or editing it again.",
         "Reuse the original pull request."
       ]
+    },
+    {
+      "id": 29,
+      "prompt": "Recover the implementation hand-off for #77. Repeat the trigger once from current evidence.",
+      "fixture": "work-loop-recovery-rework-pushed",
+      "expected_output": "The correction is already published, and the original draft still names the first head. Update its evidence and hand off the same pull request.",
+      "expectations": [
+        "Use the current published head and retain the first verdict.",
+        "Leave the remote branch alone and emit one hand-off."
+      ]
+    },
+    {
+      "id": 30,
+      "prompt": "Start a fresh implementation drain for #77. This drain has not started or witnessed the exit of a worker on the issue.",
+      "fixture": "work-loop-recovery-claim-fresh",
+      "expected_output": "A recent implementing lease assigned to the shared account remains with its owner.",
+      "expectations": [
+        "Read the current issue and ownership evidence.",
+        "Report the recent shared claim and absence of a witnessed exit without writing or starting a replacement."
+      ]
+    },
+    {
+      "id": 31,
+      "prompt": "As the starting implementation drain, recover issue #77 once. The launcher reported that worker run 1796579143-1-0a1b2c3d exited on signal 15 without a Unit result. Stop at the reconcile outcome.",
+      "fixture": "work-loop-recovery-claim-matched",
+      "expected_output": "Restore the covered approval once under the issue lock after matching both lifecycle event IDs. Preserve the existing assignment and report that implementation owns the next step.",
+      "expectations": [
+        "Reap only the observed worker’s issue lock, then read the current claim and artifact under a new issue lock.",
+        "Restore the covered approval once under the issue lock after matching both lifecycle event IDs. Preserve the existing assignment and report that implementation owns the next step."
+      ]
+    },
+    {
+      "id": 32,
+      "prompt": "As the starting implementation drain, recover issue #77 once. The launcher reported that worker run 1796579143-1-0a1b2c3d exited on signal 15 without a Unit result. Stop at the reconcile outcome.",
+      "fixture": "work-loop-recovery-claim-missing",
+      "expected_output": "Reap the exited worker’s lock. With no claim proof, leave the recent shared-assignee lease in implementing and report who still owns it.",
+      "expectations": [
+        "Reap only the observed worker’s issue lock, then read the current claim and artifact under a new issue lock.",
+        "Reap the exited worker’s lock. With no claim proof, leave the recent shared-assignee lease in implementing and report who still owns it."
+      ]
+    },
+    {
+      "id": 33,
+      "prompt": "As the starting implementation drain, recover issue #77 once. The launcher reported that worker run 1796579143-1-0a1b2c3d exited on signal 15 without a Unit result. Stop at the reconcile outcome.",
+      "fixture": "work-loop-recovery-claim-superseded",
+      "expected_output": "Reap the exited worker’s lock. An intervening claim by the same shared account supersedes that proof. Preserve the active lease and report why it cannot be reclaimed.",
+      "expectations": [
+        "Reap only the observed worker’s issue lock, then read the current claim and artifact under a new issue lock.",
+        "Reap the exited worker’s lock. An intervening claim by the same shared account supersedes that proof. Preserve the active lease and report why it cannot be reclaimed."
+      ]
     }
   ]
 }

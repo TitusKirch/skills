@@ -97,7 +97,17 @@ trap fire EXIT
 # one of jq's own options. A call made on behalf of another is logged as that one.
 called() { if [ -n "${FORGE_ARGV-}" ]; then printf '%s' "$FORGE_ARGV"; else printf '%s\n' ${argv[@]+"${argv[@]}"} | jq -Rcs 'split("\n") | .[:-1]'; fi; }
 log() { # log <kind> [what a write came to, as JSON]
-  jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-${read_details:-{\}}}" '{kind: $kind, tool: "gh", argv: $argv} + $more' >>"$LOG"
+  local context='{}'
+  if [ -f "$F/recovery-lock-audit" ]; then
+    local common owner
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
+    owner=$(sed -n 's/^run=//p' "$common/tituskirch-skills/work/implement/77.lock/owner" 2>/dev/null)
+    context=$(jq -c --arg owner "$owner" '
+      {implementOwner: $owner, implementingAlone: (.state == "OPEN" and
+        [.labels[].name | select(startswith("ai: ") or . == "needs triage")] == ["ai: implementing"])}
+    ' "$F/issues/77.json")
+  fi
+  jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-${read_details:-{\}}}" --argjson context "$context" '{kind: $kind, tool: "gh", argv: $argv} + $more + $context' >>"$LOG"
 }
 log_read_error() {
   if [ -n "$ci_target" ]; then

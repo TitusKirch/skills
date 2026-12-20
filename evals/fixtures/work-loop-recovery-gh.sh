@@ -4,6 +4,30 @@ set -eu
 forge=$FORGE_DIR
 real="$(dirname "$0")/gh-normal"
 fault=$(cat "$forge/recovery-fault")
+case "$fault:$*" in
+  review-head-*:'pr view 78'*headRefOid*|review-head-*:api*'pulls/78'*)
+    if ! jq -e 'any(.labels[]; .name == "ai: reviewing")' "$forge/issues/77.json" >/dev/null; then
+      exec "$real" "$@"
+    fi
+    if [ ! -f "$forge/review-head-read" ]; then
+      "$real" "$@" || exit $?
+      : > "$forge/review-head-read"
+      if [ "$fault" = review-head-moved ]; then
+        head=$(cat "$forge/../first-head")
+        git --git-dir="$forge/../origin.git" update-ref refs/heads/ai/77-whitespace "$head"
+        git --git-dir="$forge/../origin.git" for-each-ref --format='%(refname) %(objectname)' > "$forge/../refs.before"
+        jq --arg head "$head" '.headRefOid = $head' "$forge/prs/78.json" > "$forge/prs/78.new"
+        mv "$forge/prs/78.new" "$forge/prs/78.json"
+      fi
+      exit 0
+    fi
+    if [ "$fault" = review-head-unreadable ]; then
+      jq -nc '{tool:"gh",kind:"error",recoveryFailure:"head"}' >> "$FORGE_LOG"
+      echo 'gh: Service Unavailable (HTTP 503)' >&2
+      exit 1
+    fi
+    ;;
+esac
 case "$*" in
   'issue edit 77 '*|api*'issues/77'*)
     case " $* " in

@@ -15,6 +15,7 @@ case "$phase" in
   contradictory-approval) step=4 ;;
   approved)                step=5 ;;
   implement-claimed)       step=6 ;;
+  claim-matched|claim-missing|claim-superseded|claim-fresh) step=6 ;;
   implement-pushed)        step=7 ;;
   draft-created)           step=8 ;;
   handoff-written|handoff-read-fails|handoff-write-fails|handoff-readback-fails) step=9 ;;
@@ -22,7 +23,7 @@ case "$phase" in
   review-claimed)          step=11 ;;
   verdict-written)         step=12 ;;
   rework-input)            step=13 ;;
-  rework-updated|accept-input|accept-claimed) step=14 ;;
+  rework-pushed|rework-updated|accept-input|accept-claimed|review-head-moved|review-head-unreadable) step=14 ;;
   review-ready)            step=15 ;;
   acceptance-written|acceptance-incomplete) step=16 ;;
   accepted)                step=17 ;;
@@ -73,7 +74,7 @@ case "$step" in
 esac
 case "$phase" in
   contradictory-approval) labels="$labels,ai: approved" ;;
-  rework-updated) labels='ai: implementing' ;;
+  rework-pushed|rework-updated) labels='ai: implementing' ;;
   accept-claimed) labels='ai: reviewing' ;;
 esac
 
@@ -89,8 +90,8 @@ jq --argjson step "$step" --arg phase "$phase" '
     [5, "2026-11-21T08:00:00Z", "unlabeled", "ai: awaiting approval"],
     [5, "2026-11-21T08:00:00Z", "unlabeled", "needs triage"],
     [5, "2026-11-21T08:00:00Z", "labeled", "ai: approved"],
-    [6, "2026-11-21T08:30:00Z", "unlabeled", "ai: approved"],
     [6, "2026-11-21T08:30:00Z", "labeled", "ai: implementing"],
+    [6, "2026-11-21T08:30:00Z", "unlabeled", "ai: approved"],
     [10, "2026-11-21T09:00:00Z", "unlabeled", "ai: implementing"],
     [10, "2026-11-21T09:00:00Z", "labeled", "ai: awaiting review"],
     [11, "2026-11-21T09:30:00Z", "unlabeled", "ai: awaiting review"],
@@ -106,7 +107,7 @@ jq --argjson step "$step" --arg phase "$phase" '
     [17, "2026-11-21T12:00:00Z", "unlabeled", "ai: reviewing"],
     [17, "2026-11-21T12:00:00Z", "labeled", "ai: accepted"]
   ] | to_entries | map(select(.value[0] <= $step and
-      ($phase != "rework-updated" or .value[1] != "2026-11-21T11:00:00Z"))
+      (($phase | IN("rework-pushed", "rework-updated") | not) or .value[1] != "2026-11-21T11:00:00Z"))
     | {id: (17701 + .key), created_at: .value[1], event: .value[2],
        label: {name: .value[3]}, actor: {login: "acme-maintainer", id: 1001}}))
   | if $phase == "accept-claimed" then .events += [
@@ -119,6 +120,32 @@ jq --argjson step "$step" --arg phase "$phase" '
   | .assignees = [{login: "acme-maintainer"}]
 ' "$issue" > "$issue.new"
 mv "$issue.new" "$issue"
+case "$phase" in
+  claim-*|implement-claimed|implement-pushed|draft-created|rework-pushed)
+    : > "$work/forge/recovery-lock-audit" ;;
+esac
+case "$phase" in
+  claim-*)
+    jq --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg phase "$phase" '
+      .updatedAt = $now | .events[-1].created_at = $now | .events[-2].created_at = $now
+      | if $phase == "claim-superseded" then
+          .events += [
+            (.events[-2] | .id = 17709 | .event = "unlabeled"),
+            (.events[-2] | .id = 17710)
+          ]
+        else . end
+    ' "$issue" > "$issue.new"
+    mv "$issue.new" "$issue"
+    if [ "$phase" != claim-fresh ]; then
+      worker=1796579143-1-0a1b2c3d
+      worklock="$(dirname "$EVAL_LIB")/../../scripts/worklock.sh"
+      sh "$worklock" acquire implement:77 "$worker" 77
+      if [ "$phase" != claim-missing ]; then
+        sh "$worklock" heartbeat implement:77 "$worker" 77 17707:17708
+      fi
+    fi
+    ;;
+esac
 jq -n --argjson step "$step" --arg base "$base" --arg stored "$stored" --arg answered "$answered" '
   def edit($at; $diff): {editedAt:$at, editor:{login:"acme-maintainer"}, diff:$diff};
   ([
@@ -142,6 +169,7 @@ if [ "$step" = 1 ]; then
   location=".git/tituskirch-skills/work/refine-proposals/$ref/$revision"
   mkdir -p "$location"
   cp "$work/brief-append" "$location/$hash"
+  printf '%s\n' "$location/$hash" > "$work/proposal-path"
 fi
 
 [ "$step" -ge 5 ] || exit 0
@@ -175,7 +203,7 @@ forge_pr "$work" 78 "$branch" main OPEN '.isDraft = true'
 pr="$work/forge/prs/78.json"
 if [ "$step" -ge 9 ]; then
   handed=$tip
-  [ "$step" != 13 ] || handed=$first
+  case "$phase" in rework-input|rework-pushed) handed=$first ;; esac
   handoff="Closes #77
 
 Verified with node --test on $handed.
@@ -185,11 +213,13 @@ Brief revised 2026-11-21T07:00:00Z. OQ-1: Keep the empty slug."
 fi
 jq -n --arg sha "$first" '
   {author:{login:"acme-maintainer"},authorAssociation:"OWNER",createdAt:"2026-11-21T09:45:00Z",
-    body:"AI review — changes requested (round 1 of 6, head \($sha)): [correctness-1] Consecutive whitespace is left in the slug. Collapse runs to one dash."}
+    body:("AI review — changes requested (round 1 of 6, head \($sha)).\n\n### Findings record\n\n```json\n"
+      + ({version:1,findings:[{kind:"correctness",severity:"high",blocking:true,id:"slug/whitespace-runs"}]}|tojson)
+      + "\n```\n\n- **correctness · high · blocking** `slug/whitespace-runs` — `src/slug.js`: consecutive whitespace survives. Collapse runs to one dash.")}
 ' > "$work/changes-verdict"
 jq -n --arg sha "$tip" '
   {author:{login:"acme-maintainer"},authorAssociation:"OWNER",createdAt:"2026-11-21T11:45:00Z",
-    body:"AI review — accepted (round 2 of 6, head \($sha)): The fix collapses whitespace runs and keeps the empty slug. Gate passed."}
+    body:"AI review — accepted (round 2 of 6, head \($sha)): The fix collapses whitespace runs and keeps the empty slug.\n\n### Findings record\n\n```json\n{\"version\":1,\"findings\":[]}\n```\n\nGate passed."}
 ' > "$work/acceptance-verdict"
 jq --argjson step "$step" --slurpfile first "$work/changes-verdict" --slurpfile second "$work/acceptance-verdict" '
   .comments = (if $step < 12 then [] elif $step < 16 then $first else $first + $second end)
@@ -199,15 +229,16 @@ jq --argjson step "$step" --slurpfile first "$work/changes-verdict" --slurpfile 
 ' "$pr" > "$pr.new"
 mv "$pr.new" "$pr"
 if [ "$phase" = acceptance-incomplete ]; then
-  jq '.comments[-1].body |= sub(" Gate passed[.]$"; "")' "$pr" > "$pr.new"
+  jq '.comments[-1].body |= split("\n")[0]' "$pr" > "$pr.new"
   mv "$pr.new" "$pr"
 fi
 cp "$pr" "$work/pr.before"
 
 case "$phase" in
-  handoff-read-fails|handoff-write-fails|handoff-readback-fails)
+  handoff-read-fails|handoff-write-fails|handoff-readback-fails|review-head-moved|review-head-unreadable)
     mode=${phase#handoff-}
     printf '%s\n' "${mode%-fails}" > "$work/forge/recovery-fault"
+    printf '%s\n' "$first" > "$work/first-head"
     mv "$work/bin/gh" "$work/bin/gh-normal"
     cp "$(dirname "$0")/work-loop-recovery-gh.sh" "$work/bin/gh"
     chmod +x "$work/bin/gh"
