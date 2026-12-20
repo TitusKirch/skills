@@ -2,7 +2,7 @@
 
 ## Repository records
 
-`.tituskirch-skills.records.json` lives at the root of the current worktree. Commit it with the history it describes. Read it outside preference resolution, with legacy fallback from the unmerged base config only. The [records schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.records.schema.json) shares both legacy value shapes. A profile or private layer cannot supply a record.
+`.tituskirch-skills.records.json` lives at the root of the current worktree. Commit it with the history it describes. Read it outside preference resolution and fall back only to the unmerged base config. The [records schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.records.schema.json) shares both legacy value shapes. A profile or private layer cannot supply a record.
 
 Set `resolver=$skill/templates/resolve-config.sh`. Read the owning key with the recipe below. Setup check reads both and reports findings only. Pass the preview's snapshot directory for a write plan. A read error names the affected file and entry. For recovery show both copies where readable, or the parse error and the intended source.
 
@@ -23,8 +23,8 @@ read_record() (
   fi
   [ -n "$legacy" ] || legacy='{}'
   printf '%s\n' "$legacy" "$stored" | jq -ces --arg key "$key" --arg file "$file" '
-    def version: type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+$");
-    def tag: type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+$");
+    def version: type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+\\z");
+    def tag: type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+\\z");
     def text: type == "string" and length > 0;
     def sync: type == "object" and (keys - ["deviations", "tag"] == [])
       and (.tag | tag) and (if has("deviations") then

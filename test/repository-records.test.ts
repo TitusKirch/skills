@@ -122,6 +122,45 @@ test('missing history and corrupt history produce different results', () => {
   assert.match(broken.stderr, /records\.json: unreadable records/);
 });
 
+for (const [filename, invalid] of [
+  [records, /records\.json: invalid /],
+  ['.tituskirch-skills.json', /base config: invalid legacy /]
+] as const) {
+  const cases = [
+    ['featuresOffered', owners[0], 'featuresOffered', '1.0.0\n'],
+    ['syncTemplate.tag', owners[1], 'syncTemplate', { tag: 'v1.0.0\n' }],
+    [
+      'syncTemplate.deviations[].revision',
+      owners[1],
+      'syncTemplate',
+      {
+        tag: 'v1.0.0',
+        deviations: [
+          {
+            item: 'README.md',
+            verdict: 'skip',
+            reason: 'Local docs',
+            revision: 'v1.1.0\n'
+          }
+        ]
+      }
+    ]
+  ] as const;
+
+  for (const [field, owner, key, value] of cases) {
+    test(`${filename} rejects a trailing newline in ${field}`, () => {
+      const cwd = mkdtempSync(join(scratch, 'version-'));
+      git(cwd, 'init', '-q');
+      writeFileSync(join(cwd, filename), JSON.stringify({ [key]: value }));
+
+      const result = read(cwd, owner, key);
+      assert.notEqual(result.status, 0, result.stdout);
+      assert.match(result.stderr, invalid);
+      assert.ok(result.stderr.includes(key), result.stderr);
+    });
+  }
+}
+
 test('an interrupted YAML move can resume only when both copies agree', () => {
   const cwd = mkdtempSync(join(scratch, 'legacy-'));
   git(cwd, 'init', '-q');

@@ -1,5 +1,5 @@
 {
-  "total": 2048806,
+  "total": 2048800,
   "aboveLimit": {
     "repo/merge-deps": 23794,
     "repo/update-deps": 25361,
@@ -12,7 +12,7 @@
     "decision-block.md": 15647,
     "forge-block.md": 5649,
     "plan-block.md": 1818,
-    "records-block.md": 5444,
+    "records-block.md": 5438,
     "result-block.md": 12969,
     "tldr-block.md": 2199,
     "verify-block.md": 14588,
