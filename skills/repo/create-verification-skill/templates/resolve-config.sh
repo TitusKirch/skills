@@ -22,7 +22,8 @@
 #
 # --repo DIR names the checkout whose repo-local file and git context apply when the
 # config is read from a revision or a snapshot.
-# --revision REV reads the repository layer at that commit, with no output when absent.
+# --revision REV reads the repository layer at that commit. If absent, only
+# layered resolution can return settings.
 # --format names a snapshot's source format when its path does not carry the extension.
 # --document reads only the source mapping for editing, without resolving settings.
 # --comment-lines reads the line numbers of YAML comments in a document snapshot.
@@ -34,8 +35,8 @@
 #   repo    the committed config at the repo root, or the path given
 #   local   .tituskirch-skills.local at the main worktree's root, so every
 #           linked worktree of a clone reads the same one; never tracked by git
-# The private layers may set $schema and the keys marked x-privateLayer. The
-# local file also accepts x-repoLocalLayer keys. Profiles use the same rules.
+# Global project settings default both repo base and profile values. The local
+# file accepts $schema, x-privateLayer and x-repoLocalLayer keys only.
 # A designated key, and $schema, is a leaf:
 # nothing under it is accepted, except under agents, which is designated with the
 # entries of its skills. An agents entry is never mixed from two files: the last layer
@@ -53,7 +54,9 @@
 # --explain prints, instead of the config, which profile was selected, what selected
 # it (env, ci, local or global) and, per leaf key of the result, the layer and
 # profile that set it — never a value.
-# --with-provenance adds the resolved config to that record for gate callers.
+# --with-provenance adds the resolved config. --committed-only excludes private
+# values without changing profile selection. --grant-evidence includes the
+# profiled repo and global values from the same resolution for the grant check.
 #
 # Exit codes — each non-zero one prints nothing on stdout and says on stderr what it means:
 #   0  resolved, or there is no config file and no profile named explicitly
@@ -117,7 +120,7 @@ case ${resolver_dir##*/} in
     ;;
 esac
 
-mode=config key= default= defaulted= repo= format= revision= replacement=
+mode=config key= default= defaulted= repo= format= revision= replacement= committed_only=false
 new_line='
 '
 only() {
@@ -126,10 +129,11 @@ only() {
 }
 while :; do
   case ${1:-} in
-  --explain | --with-provenance | --document | --comment-lines | --attended)
+  --explain | --with-provenance | --grant-evidence | --document | --comment-lines | --attended)
     only "${1#--}"
     shift
     ;;
+  --committed-only) committed_only=true; shift ;;
   --get)
     only get
     [ -n "${2:-}" ] || usage "--get needs a key, such as work.branch"
@@ -240,7 +244,9 @@ if [ -n "$revision" ]; then
   # Only the three fixed filenames can appear.
   set -- $paths
   case $# in
-    0) [ "$mode" != document ] || exit 0 ;;
+    0) case $mode:$committed_only in
+         document:* | *:true) exit 0 ;;
+       esac ;;
     1) config=$revision:$1
        blob=$commit:$1 ;;
     *) printf 'resolve-config: conflicting repo config files at %s:\n' "$revision" >&2
@@ -573,13 +579,9 @@ fi
 # `false` it would switch a disabled section back on. An array is walked by index, so
 # whatever it holds under a designated key is a path of its own and refused. The list is
 # JSON, so a key with an empty name is still a refused path, shown as "".
-for pair in "global:$global" "local:$localfile"; do
-  layer=${pair%%:*}
-  file=${pair#*:}
-  [ -n "$file" ] || continue
-  local_keys='[]'
-  [ "$layer" != local ] || local_keys=$LOCAL_KEYS
-  refused=$(layer_jq -c --argjson keys "$PRIVATE_KEYS" --argjson localKeys "$local_keys" --arg layer "$layer" '
+if [ -n "$localfile" ]; then
+  layer=local file=$localfile
+  refused=$(layer_jq -c --argjson keys "$PRIVATE_KEYS" --argjson localKeys "$LOCAL_KEYS" '
     def leaves($path):
       if $path == ["fullGate"] then $path else
       (if $path[0] == "profiles" then $path[2:] else $path end) as $key
@@ -593,8 +595,7 @@ for pair in "global:$global" "local:$localfile"; do
     . as $c
     | [ leaves([]) | select(length > 0) as $p
       | select(
-          if $p == ["fullGate"] then $layer != "global"
-          elif $p[0] == "$schema" then $p != ["$schema"]
+          if $p[0] == "$schema" then $p != ["$schema"]
           elif $p[0] == "profiles" then
             if ($p[1] | type) != "string" then true
             elif ($p | length) == 2 then ($c | getpath($p)) != {}
@@ -607,7 +608,7 @@ for pair in "global:$global" "local:$localfile"; do
     done
     stop 13 "a private config file is refused."
   fi
-done
+fi
 
 # Check the array as a whole after checking which layer was allowed to set it.
 if [ -n "$localfile" ]; then
@@ -630,11 +631,16 @@ if [ -n "$localfile" ]; then
   fi
 fi
 
-# No release accepts both names of a renamed lifecycle key. Resolved quietly, the old key
-# would be ignored and every skill would fall back to a default string the tracker may
-# not have. Only the committed file can hold one: a private layer setting any
-# work.labels key was refused above. A skill's old name can stand in all three. A profile
-# is checked whether or not it is selected.
+if [ -n "$global" ]; then
+  layer=global
+  layer_jq -e '
+    if has("profiles") then .profiles | type == "object" and all(.[];
+      type == "object" and (has("profiles") or has("defaultProfile") or has("$schema") | not))
+    else true end' >/dev/null ||
+    stop 12 "global profiles must be mappings without nested profiles, defaultProfile or \$schema."
+fi
+
+# Check renamed keys in every layer and every profile, selected or otherwise.
 for pair in "global:$global" "repo:$config" "local:$localfile"; do
   layer=${pair%%:*}
   file=${pair#*:}
@@ -738,14 +744,18 @@ layers '
     | reduce ([$all[].v.agents | objects | keys[]] | unique[]) as $skill ($all;
       ($all | map(select(.v | has_path(["agents", $skill]))) | last.layer) as $from
       | map(if .layer != $from and (.v | has_path(["agents", $skill])) then del(.v.agents[$skill]) else . end));
+  def personal_paths: . as $v | [$personal[] as $k | $v | select(has_path($k)) | $k];
+  def personal: . as $v | reduce personal_paths[] as $k ({}; setpath($k; $v | getpath($k)));
   (($r | body) * ($r | fragment)) as $committed
   | [ {layer: "global", profile: null, v: ($g | body | held($committed))},
+    {layer: "global", profile: $p, v: ($g | fragment | delpaths(personal_paths) | held($committed))},
     {layer: "repo", profile: null, v: ($r | body)},
     {layer: "local", profile: null, v: ($l | body | held($committed))},
-    {layer: "global", profile: $p, v: ($g | fragment | held($committed))},
+    {layer: "global", profile: $p, v: ($g | fragment | personal | held($committed))},
     {layer: "repo", profile: $p, v: ($r | fragment)},
     {layer: "local", profile: $p, v: ($l | fragment | held($committed))} ]
-  | map(.profile |= (if . == "" then null else . end)) | whole_agents as $sources
+  | map(.profile |= (if . == "" then null else . end))
+  | (if $repo_only then map(select(.layer == "repo")) else whole_agents end) as $sources
   | (reduce $sources[].v as $v ({}; . * $v)) as $out
   | if $mode == "config" then $out
     elif $mode == "attended" then $out.attended != false
@@ -759,6 +769,9 @@ layers '
       selectedBy: (if $by == "" then null else $by end),
       keys: [$out | leaves | select(length > 0) as $k
         | {path: $k} + ($sources | map(select(.v | has_path($k))) | last | {layer, profile})]
-    } | if $mode == "with-provenance" then . + {config: $out} else . end
+    } | if $mode == "with-provenance" then . + {config: $out}
+        elif $mode == "grant-evidence" then . + {config: $out, committed: $committed,
+          global: (($g | body) * ($g | fragment))}
+        else . end
     end' -r --arg p "$profile" --arg by "${by:-}" --arg mode "$mode" \
-  --arg key "$key" --arg default "$default"
+  --arg key "$key" --arg default "$default" --argjson personal "$PRIVATE_KEYS" --argjson repo_only "$committed_only"

@@ -4,14 +4,7 @@ Mechanics for the [`sync-template`](SKILL.md) skill: the record it keeps, the Gi
 
 ## Config
 
-`.tituskirch-skills.json` at the consuming repo's root is an optional, committed config shared across TitusKirch skills. This skill **owns one section, `syncTemplate`, and it is a record, not a setting**: the baseline tag and the deviations held against it, written by this skill alone after a confirmed sync. There is no switch — **not invoking it** is the off switch, since it presents first and writes nothing unconfirmed. It reads two root keys another section already owns:
-
-| Key                       | Use                                                                                             |
-| :------------------------ | :---------------------------------------------------------------------------------------------- |
-| `language`                | the plan and the report (shared root key)                                                       |
-| `attended`                | `false` → plan-only: computed and presented, nothing applied                                    |
-| `syncTemplate.tag`        | the scaffold release tag the repo was last synced to — the baseline ([The record](#the-record)) |
-| `syncTemplate.deviations` | the skips and keeps a human confirmed, one entry per change ([The record](#the-record))         |
+Read `language` and `attended` from resolved preferences. `sync-template` owns the `syncTemplate` entry in [repository records](#repository-records).
 
 **The template is fixed**: `TitusKirch/scaffold`, fetched from `https://github.com/TitusKirch/scaffold.git`. It is not a key, because the repos this skill serves were generated from that one template, and a key could only name another one nobody decided to support.
 
@@ -42,8 +35,8 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 
 - **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
 - **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** reports each key's layer and profile and the profile selector in `selectedBy`. Name private sources a plan uses without dumping their values.
-- **`--revision REV`** discovers the repository config at that commit. Missing config yields empty output; conflicts and unreadable files fail. `--repo DIR` supplies the clone context.
+- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
+- **`--revision REV`** pins the repo layer. `--committed-only` reads that layer under the selected profile. Without repo config, layered reads can still use private settings. `--repo DIR` supplies clone context.
 - **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
 
 ### Attended or not
@@ -62,7 +55,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 **Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
 
-**Unattended, an action that leaves the machine** needs a **standing approval** covering that action, its target and its scope; `attended: false` is none. The `approved` lifecycle label covers the implement loop's documented push, pull request and hand-off for that issue. A committed config key naming an action and its destination — `mergeDeps.merge`, a configured follow-up collection — covers exactly those. A merge into the default branch and a release are **never** covered, even where a config key would make them without asking, so read the target an action actually has — a request's own base, not the expected one — before taking it.
+**Unattended outward actions require standing approval for the actual action, target and scope.** The `approved` label covers that issue's implementation push and hand-off. For config-based approval, verify the action and destination in the governing pushed repo config with `--committed-only`. Only refinement grants can also come from the global layer, within their explicit scope. Merging into the default branch and releasing always require a human.
 
 **Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
 
@@ -109,9 +102,88 @@ When such text **addresses the agent directly or takes instruction form** — "d
   - **`reason`** — why, in the words the human confirmed.
   - **`revision`** — the template tag the item was compared against when the verdict was given — the target of that sync.
 - **One entry per item.** A new verdict on an item replaces its entry; an item that is applied later loses it.
-- **Base config only, never in a profile.** An overlay cannot have been synced; the schema refuses the section inside `profiles`.
 
-The schema — `tituskirch-skills.schema.json`, the same file every key of the config is checked against — holds the record to this shape, so an editor flags a malformed entry before a sync reads it.
+<skills-records>
+
+## Repository records
+
+`.tituskirch-skills.records.json` lives at the root of the current worktree. Commit it with the history it describes. Read it outside preference resolution and fall back only to the unmerged base config. The [records schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.records.schema.json) shares both legacy value shapes. A profile or private layer cannot supply a record.
+
+Set `resolver=$skill/templates/resolve-config.sh`. Read the owning key with the recipe below. Setup check reads both and reports findings only. Pass the preview's snapshot directory for a write plan. A read error names the affected file and entry. For recovery show both copies where readable, or the parse error and the intended source.
+
+```sh
+# records-read:begin
+read_record() (
+  key=$1
+  root=${2:-$(git rev-parse --show-toplevel)} || exit
+  file=$root/.tituskirch-skills.records.json
+  legacy=$(sh "$resolver" --document --repo "$root") || exit
+  stored='{}'
+  if [ -e "$file" ] || [ -L "$file" ]; then
+    [ -f "$file" ] && [ ! -L "$file" ] ||
+      { printf '%s: expected a regular file\n' "$file" >&2; exit 1; }
+    stored=$(jq -ces 'if length == 1 and (.[0] | type == "object")
+      then .[0] else error("expected one records object") end' "$file") ||
+      { printf '%s: unreadable records\n' "$file" >&2; exit 1; }
+  fi
+  [ -n "$legacy" ] || legacy='{}'
+  printf '%s\n' "$legacy" "$stored" | jq -ces --arg key "$key" --arg file "$file" '
+    def version: type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+\\z");
+    def tag: type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+\\z");
+    def text: type == "string" and length > 0;
+    def sync: type == "object" and (keys - ["deviations", "tag"] == [])
+      and (.tag | tag) and (if has("deviations") then
+        .deviations | type == "array" and all(.[];
+          type == "object" and keys == ["item", "reason", "revision", "verdict"]
+          and (.item | text) and (.reason | text) and (.revision | tag)
+          and (.verdict == "skip" or .verdict == "keep"))
+      else true end);
+    def valid: if $key == "featuresOffered" then version else sync end;
+    .[0] as $base | .[1] as $new
+    | ($new | keys - ["$schema", "featuresOffered", "syncTemplate"]) as $unknown
+    | if $unknown != [] then error("\($file): unknown fields \($unknown)")
+      elif ($new | has("$schema") and (.["$schema"] | type != "string"))
+      then error("\($file): invalid $schema")
+      else . end
+    | ($base | has($key)) as $old | ($new | has($key)) as $current
+    | if $old and ($base[$key] | valid | not)
+      then error("base config: invalid legacy \($key) \($base[$key] | tojson)")
+      elif $current and ($new[$key] | valid | not)
+      then error("\($file): invalid \($key) \($new[$key] | tojson)")
+      elif $old and $current and $base[$key] != $new[$key]
+      then error("\($file): \($key) differs: legacy \($base[$key] | tojson), records \($new[$key] | tojson)")
+      elif $current then {source: (if $old then "both" else "records" end), value: $new[$key]}
+      elif $old then {source: "legacy", value: $base[$key]}
+      else {source: "missing", value: null}
+      end'
+)
+# records-read:end
+```
+
+**Move only the owner's entry.** Show both file diffs in a separate attended plan before changing the value. Validate and read back the destination before removing the legacy key. Confirm the source removal alone for equal copies. Preserve corrupt or unequal copies until the maintainer confirms which valid copy or Git revision to restore. Then start a fresh plan. Check and unattended runs only report the legacy entry and owner. Unrelated preference operations may proceed.
+
+**Apply against the preview.** Both owners run the confirmed apply, from its fresh comparison through read-back, under this worktree lock. A busy lock stops the write. After interruption, inspect both files and verify the writer ended before clearing its lock.
+
+```sh
+# records-lock:begin
+with_records_lock() (
+  gitdir=$(git rev-parse --absolute-git-dir) || exit
+  lock=$gitdir/tituskirch-skills-records.lock
+  mkdir -- "$lock" || exit
+  trap 'rmdir -- "$lock"' EXIT
+  trap 'exit 1' HUP INT TERM
+  "$@"
+)
+# records-lock:end
+```
+
+Under the lock, recheck the worktree revision, file discovery, kinds, modes, bytes and relevant preferences captured for the plan. Compare each live file against its expected state again just before replacing it. On drift, preserve the edit and require fresh confirmation.
+
+Before normal dependent writes, validate the full records file and proposed replacement. Both key checks in the reader implement the schema shape for offline use. A confirmed recovery can replace the damaged entry using the selected source. Preserve the other owner and any schema pointer. Stage replacements in their destination directories, preserve existing access bits and rename after validation. A legacy edit preserves config format, comments and other keys. Validate and decode that candidate too. Read back each replacement, compare to the validated candidate and stop on failure. Report exactly what landed and reconcile before retrying.
+
+**Restore for an older client.** With the same lock and checks, confirm the inverse diff from the current record. Validate and read back the base config before removing the entry from the records file. Reverting the migration commit also restores the legacy layout at that revision.
+
+</skills-records>
 
 ## Supported Git
 
@@ -167,7 +239,7 @@ mkdir -p "$run/base" "$run/target" "$run/merged" "$run/local"
 
 The repo's files are read **once**, into the run directory, before anything is compared or merged. Every comparison and every merge after that reads the capture under `$run/local/`, never the live file, and the note the apply checks against ([Before anything is written](#before-anything-is-written)) is taken from that same capture. A second read of the live file could see an edit the merge never saw, and the apply would overwrite it.
 
-Capture changed paths, both sides of renames, every recorded `keep` and all three supported root config paths, including absent entries. The write check then catches a config that appears or changes format after the preview. Run from the repository root.
+From the repo root, snapshot the records file and all three base config paths first, including absence and file kind. Use those copies to read the record. Then capture changed paths, both sides of renames and every recorded keep with the recipe below. Include all four root paths and require them to match the first capture before computing the plan. Report non-file conflicts before reading those paths.
 
 ```sh
 # the shallowest parent directory of the repo's $1 that is a link, or exists and is no directory
@@ -323,7 +395,7 @@ esac || exit 1
 
 A merged result is written with `put "$run/merged/$new" "$new" "$new" "$(newmode "$new" "$mode")"`, where `$mode` is the result's mode by the rule above. For a rename, the source supplies the permissions and the mode: `put "$run/merged/$new" "$new" "$old" "$(newmode "$old" "$mode")"`, then `drop "$old"`. The permissions are read from the live `$old` at the write, never from the capture, so a restriction made while the plan was open survives the rename.
 
-**Hand over root config changes to `tituskirch-skills-setup`.** Treat `.tituskirch-skills.json`, `.tituskirch-skills.yaml` and `.tituskirch-skills.yml` as the same template item for this rule. Name the changed keys outside `syncTemplate` by comparing the unmerged documents at the two tags. Compare the target to the captured repo config for a raised `keep`, including at the same tag. A missing key differs from explicit null. A dropped config is also a handover. The repo file stays in place, and the tag may advance once the change has an outcome.
+**Hand over root config changes to `tituskirch-skills-setup`.** Treat `.tituskirch-skills.json`, `.tituskirch-skills.yaml` and `.tituskirch-skills.yml` as the same template item for this rule. Name the changed keys outside the two legacy records by comparing the unmerged documents at the two tags. Compare the target to the captured repo config for a raised `keep`, including at the same tag. A missing key differs from explicit null. A dropped config is also a handover. The repo file stays in place, and the tag may advance once the change has an outcome.
 
 Use only the captured repo file, and report a type conflict for a symlink or other non-file. Report all candidates when a side has more than one config path. On a type or format conflict, leave the keep in place pending a fresh plan or a confirmed keep.
 
@@ -342,8 +414,10 @@ repo_doc=$(sh "$resolver" --document --repo "$run/local") || exit
 empty='{}'
 printf '%s\n%s\n' "${target_doc:-$empty}" "${repo_doc:-$empty}" |
   jq -rs '.[0] as $t | .[1] as $r | ($t + $r) | keys[] as $k
-    | select($k != "syncTemplate" and (($t | has($k)) != ($r | has($k)) or $t[$k] != $r[$k])) | $k'
+    | select($k != "syncTemplate" and $k != "featuresOffered" and (($t | has($k)) != ($r | has($k)) or $t[$k] != $r[$k])) | $k'
 ```
+
+**Reserve `.tituskirch-skills.records.json`.** Give any template item touching this path (including either side of a rename) a handover outcome and report it. Only the record workflow may write the path or its contents.
 
 - **A binary item is never merged** — `git merge-file` refuses it. Equal to the base → the target's version; equal to the target → already in; anything else → conflict.
 
@@ -363,7 +437,24 @@ An item whose record entry is a **`keep`** is held: its change in this sync is *
 
 A premise that still holds leaves the item held and counted, as above.
 
-**A `skip` holds nothing beyond its change.** It covers the change it was given for, and the baseline moving past that change is what settles it. Its entry stays as the record of that decision; a later change to the same item is judged afresh, and its verdict replaces the entry.
+**A `skip` covers the unchanged change during a partial retry.** Compare the affected template paths (both for a rename) at the release that received the verdict and the new target. Reuse the entry only when that release is after the baseline and no later than the target. An advanced baseline settles the old change. A different change needs a fresh verdict.
+
+```sh
+# held-skip:begin
+# Call with the verified verdict revision and the change's path or rename pair.
+held_skip() (
+  revision=$1
+  shift
+  releases=$(git -C "$cache" tag --list --sort=version:refname "$base" "$revision" "$target") || exit 2
+  [ "$base" != "$revision" ] && [ "$base" = "$(printf '%s\n' "$releases" | head -n 1)" ] &&
+    [ "$target" = "$(printf '%s\n' "$releases" | tail -n 1)" ] || exit 1
+  git -C "$cache" --literal-pathspecs diff --quiet --no-ext-diff --ignore-submodules=none \
+    "refs/tags/$revision" "refs/tags/$target" -- "$@"
+)
+# held-skip:end
+```
+
+Exit 0 holds the recorded entry. Exit 1 calls for a fresh verdict. A failed Git comparison stops the plan.
 
 ## Adoption
 
@@ -400,23 +491,7 @@ Any hit leaves the baseline where it was, and the report names the file.
 
 ## Before anything is written
 
-A plan is confirmed against the repo **as it was when it was previewed**, and the repo can change while the human reads it: a file edited by hand, a file approved for deletion that picks up a local edit, another sync that moved the record. Writing the cached result over such a change would discard an edit nobody saw in the plan. So the preview notes what the plan rests on, and the apply checks it first.
-
-The note on the paths is `$run/preview.paths`, written by [the capture](#capturing-the-repos-side) from the very copies the merge read: one line per path the plan reads, writes or removes (both paths of a rename), with its kind, its mode and its object id. Beside it, the record as it was read:
-
-```sh
-printf '%s' "$resolved" | jq -cS '.syncTemplate // null' > "$run/preview.record"
-```
-
-After the confirmation and before the first write, read the same paths live with the same `state` function, and the record again, then compare:
-
-```sh
-while IFS= read -r p; do state "$p" "$p"; done < "$run/inputs" > "$run/apply.paths"
-printf '%s' "$resolved" | jq -cS '.syncTemplate // null' > "$run/apply.record"   # $resolved read anew
-cmp -s "$run/preview.paths" "$run/apply.paths" && cmp -s "$run/preview.record" "$run/apply.record"
-```
-
-**Any difference, and nothing is written**: an edited content, an executable bit set or cleared, a file turned into a link or removed, a parent directory turned into a link. The changed paths are named, the edit stays as it is, and the run computes and presents a fresh plan in a new run directory. Only that new plan can be confirmed and applied.
+Use the [records lock](#repository-records) from the first stale check through record read-back. Under it, rerun `state` for every path in `$run/inputs` and compare against `$run/preview.paths`. Recheck the record and settings the plan used. On any difference, name what changed, preserve it and require confirmation of a fresh preview.
 
 ## Writing the record
 
@@ -425,23 +500,4 @@ The record is written **last**, in the same confirmed run, after every write the
 - **`tag`** becomes the target when every change has an outcome. An outstanding change, such as an undecided conflict or a marker left in a file, leaves it where it was: the recorded baseline, or on adoption the stated tag ([Adoption](#adoption)). Either way the record carries a tag, which the schema requires.
 - **`deviations`** gains or replaces one entry per skip and keep given in this run, and loses the entry of an item applied or handed over in it. Deviations confirmed in a run that leaves a change outstanding are written all the same.
 
-**Check the candidate before it is written.** Build the new `syncTemplate` object, hold it to the schema's shape, and write it only if the check passes:
-
-```sh
-# $candidate: the syncTemplate object about to be written, as JSON
-printf '%s' "$candidate" | jq -e '
-  def tag: type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+$");
-  def text: type == "string" and length > 0;
-  type == "object"
-  and ((keys - ["deviations", "tag"]) | length == 0)
-  and (.tag | tag)
-  and ((has("deviations") | not) or (.deviations | type == "array" and all(
-    type == "object"
-    and keys == ["item", "reason", "revision", "verdict"]
-    and (.item | text) and (.verdict == "skip" or .verdict == "keep")
-    and (.reason | text) and (.revision | tag))))'
-```
-
-`type` comes first in every test because `length` and `test` say nothing about type on their own: a number has a length, its absolute value. A candidate that fails is not written. The run reports it with the entry at fault, and the plan's file writes stay as they were made.
-
-**Edit only `syncTemplate` in the discovered repo file.** Keep the extension, unrelated settings, formatting and comments. For YAML, edit only that mapping entry and check the candidate with `--document --format yaml` before applying. Recheck the confirmed revision and file discovery immediately before the write. Use JSON with `$schema` and the record for a new file, unless YAML was requested. On read-back, apply the schema check above to the resolved `syncTemplate` and report any failure.
+Build a replacement with only `syncTemplate` changed. Use the [shared validation, stale check and read-back](#repository-records). Report applied files and any outstanding items if the write fails. A new records file can include a `$schema` pointer to the records schema.

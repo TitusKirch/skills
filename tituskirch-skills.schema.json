@@ -74,9 +74,9 @@
       "description": "The interview engine this repo's skills drive when they put questions to a human — the drafting skills before a draft hardens (issue on a thin request, refine-issue on an issue's open decisions), and decide when it closes the decisions a run has already named. It lives at the root, not in a skill section, because several skills drive it and an interview style is a property of the repo: a per-skill key would duplicate the same value and let the copies drift apart. It applies to attended runs only: attended: false turns every interview off whatever this key says."
     },
     "featuresOffered": {
-      "type": "string",
-      "pattern": "^\\d+\\.\\d+\\.\\d+$",
-      "description": "The version of the feature catalogue (tituskirch-skills-setup's templates/features.json) that the last attended feature offer showed — written by tituskirch-skills-setup alone, together with the answers of that offer, and by no other skill. It is what tells an update's new features from ones already offered: an undecided feature whose since is newer than this version was introduced after the last offer and is named as new; one at or below it was offered before and stays pending. It records no answer — a deferred feature stays unset and is offered again. Absent → no offer recorded yet, and every undecided feature is pending. Base config only, never in a profile: an overlay cannot have been shown an offer."
+      "$ref": "#/$defs/featureOfferRecord",
+      "deprecated": true,
+      "description": "Legacy root record. tituskirch-skills-setup reads this while the repository records file has no featuresOffered entry and moves it only after attended confirmation."
     },
     "attended": {
       "type": "boolean",
@@ -127,47 +127,9 @@
       ]
     },
     "syncTemplate": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["tag"],
-      "description": "sync-template's committed record of the scaffold template (TitusKirch/scaffold) in this repo — written by sync-template alone, after a confirmed sync, and by no other skill. It is a record of facts, not a setting: there is no switch, and absent only means no baseline is recorded yet, which a sync answers by asking the maintainer for the tag the repo was generated from, never by inferring one. Base config only, never in a profile: an overlay cannot have been synced.",
-      "properties": {
-        "tag": {
-          "type": "string",
-          "pattern": "^v\\d+\\.\\d+\\.\\d+$",
-          "description": "The scaffold release tag this repo was last synced to — the baseline the next sync computes the template change from. Written on adoption from the tag the maintainer states, and advanced only when a sync has given every change in it an outcome."
-        },
-        "deviations": {
-          "type": "array",
-          "description": "One entry per template change a human decided not to take, so it is not raised again. A skip covers that one change: the item's next upstream change is judged afresh. A keep is a deliberate local deviation and holds until the template's item or the local policy behind it materially changes. Applied changes leave no entry.",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["item", "verdict", "reason", "revision"],
-            "properties": {
-              "item": {
-                "type": "string",
-                "minLength": 1,
-                "description": "The affected template item: a path in the template, relative to its root, as the template's own tree names it."
-              },
-              "verdict": {
-                "enum": ["skip", "keep"],
-                "description": "skip — the change does not fit this repo; keep — the repo deliberately deviates from the template here."
-              },
-              "reason": {
-                "type": "string",
-                "minLength": 1,
-                "description": "Why the change was not taken, in the words the human confirmed."
-              },
-              "revision": {
-                "type": "string",
-                "pattern": "^v\\d+\\.\\d+\\.\\d+$",
-                "description": "The scaffold release tag the item was compared against when the verdict was given."
-              }
-            }
-          }
-        }
-      }
+      "$ref": "#/$defs/syncTemplateRecord",
+      "deprecated": true,
+      "description": "Legacy root record. sync-template reads this while the repository records file has no syncTemplate entry and moves it only after attended confirmation."
     },
     "mergeDeps": {
       "description": "merge-deps skill settings, or false to disable the merge-deps skill for the repo. Absent is not disabled — it means report-only, since mergeDeps.merge defaults to false. Named mergeDeps (not deps) to disambiguate against the separate update-deps skill: this section is only ever about merging the dependency-bot request queue. Scope is fixed to a single author: on GitHub the constant app/dependabot, deliberately not configurable; on GitLab the one identity mergeDeps.gitlab.bot names, since no constant exists there. Either way it is one author and never a selector — the key can only narrow.",
@@ -294,7 +256,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/profile"
       },
-      "description": "Named execution-context overlays. Definitions merge by name in global, committed, then repo-local order. Private profile fragments follow their file's layer rules: x-privateLayer in either private file, and x-repoLocalLayer in the repo-local file. Selected by TITUSKIRCH_SKILLS_PROFILE, then truthy CI for \"ci\", then the repo-local defaultProfile, then the global one. The selected profile overlays the merged layers once and last: objects merge recursively, arrays and scalars replace, and explicit null sets null. With no selected profile or an undefined implicit profile, the base config applies. An explicit undefined TITUSKIRCH_SKILLS_PROFILE is an error (exit 11). Profiles do not nest or appear in resolved output."
+      "description": "Named execution-context overlays. The global file accepts the same settings as the repo. Its project settings default both repo base and profile values. The machine keys marked x-privateLayer and the repo-local layer retain their usual profile-over-base precedence. Repo-local fragments may set x-privateLayer and x-repoLocalLayer keys. Selection uses TITUSKIRCH_SKILLS_PROFILE, truthy CI for ci, repo-local defaultProfile, then global defaultProfile. With no selected profile or an undefined implicit profile, the base applies. An explicit unknown profile exits 11. Profiles do not nest or appear in resolved output."
     },
     "defaultProfile": {
       "type": "string",
@@ -389,6 +351,52 @@
     ]
   },
   "$defs": {
+    "featureOfferRecord": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "syncTemplateRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tag"],
+      "properties": {
+        "tag": {
+          "type": "string",
+          "pattern": "^v\\d+\\.\\d+\\.\\d+$",
+          "description": "The scaffold release tag this repo was last synced to — the baseline the next sync computes the template change from. Written on adoption from the tag the maintainer states, and advanced only when a sync has given every change in it an outcome."
+        },
+        "deviations": {
+          "type": "array",
+          "description": "One entry per template change a human decided not to take, so it is not raised again. A skip covers that one change: the item's next upstream change is judged afresh. A keep is a deliberate local deviation and holds until the template's item or the local policy behind it materially changes. Applied changes leave no entry.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item", "verdict", "reason", "revision"],
+            "properties": {
+              "item": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The affected template item: a path in the template, relative to its root, as the template's own tree names it."
+              },
+              "verdict": {
+                "enum": ["skip", "keep"],
+                "description": "skip — the change does not fit this repo; keep — the repo deliberately deviates from the template here."
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Why the change was not taken, in the words the human confirmed."
+              },
+              "revision": {
+                "type": "string",
+                "pattern": "^v\\d+\\.\\d+\\.\\d+$",
+                "description": "The scaffold release tag the item was compared against when the verdict was given."
+              }
+            }
+          }
+        }
+      }
+    },
     "launcher": {
       "type": "string",
       "enum": ["builtin", "hc"],
@@ -1552,7 +1560,62 @@
             "replaceBody": {
               "type": "boolean",
               "default": false,
-              "description": "Separate committed and pushed approval for autonomous refinement to replace an issue body on GitHub, GitLab, or Linear without native append. It permits sending the exact revision read followed by the proposed blocks and accepts the risk of overwriting an edit made between the last read and the write. The pass checks and reads back the revision, reports detected overwritten text, and never retries or rolls back an unconfirmed write. The append grant cannot authorize a replacement."
+              "description": "Separate approval for autonomous whole-body replacement on GitHub, GitLab, or Linear without native append. Like append, it requires pushed repository approval or a global grant with matching scope. It allows sending the exact revision read plus the blocks, accepting the race between the last compare and replacement. The pass reads back the revision, reports replaced edits it detects, and leaves unconfirmed writes to the operator."
+            },
+            "scope": {
+              "type": "array",
+              "description": "Destinations covered by global refinement grants. Read from the same global file and selected profile as the grant. An empty or missing list grants nothing. Forge matches bind origin's host and full project or namespace. Linear binds the workspace, team and any configured repo label. Local binds the physical absolute path of the issue store.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["tracker", "host"],
+                    "oneOf": [
+                      { "required": ["project"] },
+                      { "required": ["namespace"] }
+                    ],
+                    "properties": {
+                      "tracker": { "enum": ["github", "gitlab"] },
+                      "host": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9.-]+$"
+                      },
+                      "project": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)+$"
+                      },
+                      "namespace": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*$"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["tracker", "workspace", "team"],
+                    "properties": {
+                      "tracker": { "const": "linear" },
+                      "workspace": { "type": "string", "minLength": 1 },
+                      "team": { "type": "string", "minLength": 1 },
+                      "repo": { "type": ["string", "boolean"] }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["tracker", "store"],
+                    "properties": {
+                      "tracker": { "const": "local" },
+                      "store": {
+                        "type": "string",
+                        "pattern": "^(/|[A-Za-z]:/).+"
+                      }
+                    }
+                  }
+                ]
+              }
             }
           }
         },

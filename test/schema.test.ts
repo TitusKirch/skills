@@ -17,9 +17,8 @@ import { ROOT } from './helpers.ts';
 const schema = JSON.parse(
   readFileSync(join(ROOT, 'tituskirch-skills.schema.json'), 'utf8')
 ) as AnySchema;
-const validate = new Ajv2020({ strict: false, allErrors: true }).compile(
-  schema
-);
+const ajv = new Ajv2020({ strict: false, allErrors: true });
+const validate = ajv.compile(schema);
 
 const why = () =>
   (validate.errors ?? [])
@@ -34,6 +33,33 @@ const rejects = (config: unknown, note: string) =>
     false,
     `${note} — was accepted but should not be`
   );
+
+test('repository records accept both owners and refuse preferences', () => {
+  const validateRecords = ajv.compile(
+    JSON.parse(
+      readFileSync(join(ROOT, 'tituskirch-skills.records.schema.json'), 'utf8')
+    ) as AnySchema
+  );
+  const both = {
+    featuresOffered: '0.31.0',
+    syncTemplate: {
+      tag: 'v0.5.0',
+      deviations: [
+        {
+          item: 'renovate.json',
+          verdict: 'keep',
+          reason: 'we use Dependabot',
+          revision: 'v0.6.0'
+        }
+      ]
+    }
+  };
+  assert.ok(validateRecords(both));
+  assert.ok(validateRecords({}));
+  assert.equal(validateRecords({ ...both, work: false }), false);
+  assert.equal(validateRecords({ featuresOffered: null }), false);
+  assert.equal(validateRecords({ syncTemplate: { deviations: [] } }), false);
+});
 
 describe('configs that actually exist', () => {
   test("this repo's own config validates", () => {
@@ -1698,6 +1724,31 @@ describe('verify refs — the Git history the gate needs', () => {
 // blocks to an issue body. Off by default: an autonomous run without it returns the
 // proposal and the pending write in its report and writes nothing.
 describe("refine-issue's standing approval to append refinement blocks", () => {
+  test('global scope names exact forge, workspace or store destinations', () => {
+    const config = (scope: unknown[]) => ({ work: { refine: { scope } } });
+    accepts(
+      config([
+        { tracker: 'github', host: 'github.com', namespace: 'octo' },
+        {
+          tracker: 'gitlab',
+          host: 'git.example.org',
+          project: 'group/sub/repo'
+        },
+        { tracker: 'linear', workspace: 'octo', team: 'ENG', repo: false },
+        { tracker: 'local', store: '/checkout/.agents/issues' }
+      ]),
+      'one scope can list multiple explicit destinations'
+    );
+    for (const scope of [
+      { tracker: 'github', namespace: 'octo' },
+      { tracker: 'github', host: 'github.com', namespace: '*' },
+      { tracker: 'github', host: 'github.com', project: 'a/b', namespace: 'a' },
+      { tracker: 'linear', workspace: 'octo' },
+      { tracker: 'local', store: '.agents/issues' }
+    ])
+      rejects(config([scope]), 'an incomplete or ambiguous scope');
+  });
+
   test('a boolean under work.refine, off by default, sayable in a profile', () => {
     accepts({ work: { refine: { append: true } } }, 'the approval granted');
     accepts(

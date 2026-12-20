@@ -110,7 +110,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`write-readme`](docs/write-readme/REFERENCE.md#config) — `attended`, `docs.url`, `docs.render`
 - [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs`, `docs.url`, `docs.render`
 - [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `forge`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
-- [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`, `syncTemplate.*` (a record it writes, not a setting)
+- [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`
 - [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `pr.base`
 - [`implement-issue-queue`](work/implement-issue/REFERENCE.md#config) — shares `implement-issue`'s `work.*` config
 - [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `work.review.*`
@@ -125,6 +125,8 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language`, `attended` (owns no section of its own)
 
 `tituskirch-skills-setup` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
+
+`tituskirch-skills-setup` and `sync-template` share a separate records contract for the committed `.tituskirch-skills.records.json`. The two legacy keys remain valid in base config during migration. Operational records use the [records schema](../tituskirch-skills.records.schema.json) outside config resolution.
 
 Auto-detected data (commit conventions, issue catalogs) is cached separately under `tituskirch-skills/` in the git common dir — never committed, TTL-disposable.
 
@@ -161,7 +163,7 @@ The resolver exists because a repo may define **profiles** — named overlays me
 
 **How the config resolves is the script's, not the block's.** `--get KEY --default VALUE` reads one key and tells `false` from absent, `--attended` says whether a human is there, `--explain` names the layer behind each value, and every non-zero exit says on stderr what it means. The block only says how to call it, so a new resolution rule goes into the script and `test/resolve-config.test.ts`. Where a config file exists the script needs `jq`: without it, it stops and prints the install command for Windows, macOS and Linux, and no skill reads the file by hand instead. Without a config file it needs nothing.
 
-It also layers the two **private** files around the committed one — the user's global `~/.config/tituskirch-skills/config.json` (under `$XDG_CONFIG_HOME` where set) and the clone's uncommitted `.tituskirch-skills.local.json` — so a setting true for one person or one machine stays out of the file everyone shares. A private file may set only the keys the schema marks `x-privateLayer`; the resolver carries that list as `PRIVATE_KEYS`, and `test/resolve-config.test.ts` holds the two equal.
+Each layer can use JSON or YAML. The global `tituskirch-skills/config` file under `$XDG_CONFIG_HOME` or `~/.config` can set any schema key. Its project settings default both the repository base and its selected profile. The main worktree's untracked `.tituskirch-skills.local` file accepts `$schema` and keys marked `x-privateLayer` or `x-repoLocalLayer`. Personal settings keep their usual precedence. Use `--committed-only` for repository approval and trust evidence. Scoped global refinement grants are the exception.
 
 **Nobody at the terminal is a profile too.** The root `attended` key (default `true`) says whether a human is there to answer, and every skill reads it through the resolver, so the answer is the same in Claude Code, Codex and OpenCode — where `disallowed-tools` binds Claude Code alone. No profile is built in; this is the one to copy, selected with `TITUSKIRCH_SKILLS_PROFILE=unattended`, and `tituskirch-skills-setup` offers to scaffold it:
 

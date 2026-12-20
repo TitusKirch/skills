@@ -321,7 +321,7 @@ describe('the total pays for every growth', () => {
   });
 });
 
-describe('the integration candidate is measured against its event predecessor', () => {
+describe('the integration candidate is measured against its trusted predecessor', () => {
   const setTarget = (
     box: ReturnType<typeof settled>,
     branch: 'dev' | 'main',
@@ -376,13 +376,16 @@ describe('the integration candidate is measured against its event predecessor', 
   };
 
   test('both merge orders catch two changes spending the same cut', () => {
-    const { box, topics } = competingCuts();
+    const { box, predecessor, topics } = competingCuts();
     for (const [base, head] of [topics, [...topics].reverse()]) {
       setTarget(box, 'dev', base!);
       box.git('switch', '--detach', '-q', base!);
       box.git('merge', '--no-ff', '--no-edit', head!);
       const event = {
-        pull_request: { base: { ref: 'dev', sha: base }, head: { sha: head } }
+        pull_request: {
+          base: { ref: 'dev', sha: predecessor },
+          head: { sha: head }
+        }
       };
       assert.match(
         eventCheck(box, 'pull_request', event).stderr,
@@ -395,7 +398,7 @@ describe('the integration candidate is measured against its event predecessor', 
     }
   });
 
-  test('moving main invalidates the old promotion candidate with the same PR head', () => {
+  test('moving main during a run keeps the checked-out promotion baseline', () => {
     const {
       box,
       predecessor,
@@ -412,22 +415,73 @@ describe('the integration candidate is measured against its event predecessor', 
     };
     assert.equal(eventCheck(box, 'pull_request', event).code, 0);
 
-    setTarget(box, 'main', base);
-    assert.match(
-      eventCheck(box, 'pull_request', event).stderr,
-      /target main moved/
+    const remote = join(dirname(box.root), 'origin.git');
+    box.git('clone', '--quiet', '--bare', '.', remote);
+    box.git('remote', 'set-url', 'origin', remote);
+    const tip = box.git(
+      '-C',
+      remote,
+      'commit-tree',
+      `${base}^{tree}`,
+      '-p',
+      base,
+      '-m',
+      'Advance main'
     );
+    box.git('-C', remote, 'update-ref', 'refs/heads/main', tip);
+    assert.equal(eventCheck(box, 'pull_request', event).stderr, '');
 
     box.git('switch', '--detach', '-q', base);
     box.git('merge', '--no-ff', '--no-edit', head);
-    event.pull_request.base.sha = base;
     assert.match(
       eventCheck(box, 'pull_request', event).stderr,
       /1 over the total of/
     );
   });
 
-  test('independent cuts pass in both promotion merge orders', () => {
+  test('a foreign target parent is rejected even when it matches the event base', () => {
+    const {
+      box,
+      predecessor,
+      topics: [foreign, head]
+    } = competingCuts();
+    setTarget(box, 'dev', predecessor);
+    box.git('switch', '--detach', '-q', foreign);
+    box.git('merge', '--no-ff', '--no-edit', head);
+    assert.match(
+      eventCheck(box, 'pull_request', {
+        pull_request: {
+          base: { ref: 'dev', sha: foreign },
+          head: { sha: head }
+        }
+      }).stderr,
+      /target parent is not in the history of origin\/dev/
+    );
+  });
+
+  test('an unverifiable target branch fails closed', () => {
+    const {
+      box,
+      predecessor,
+      topics: [head]
+    } = competingCuts();
+    setTarget(box, 'main', predecessor);
+    box.git('switch', '--detach', '-q', predecessor);
+    box.git('merge', '--no-ff', '--no-edit', head);
+    const event = {
+      pull_request: {
+        base: { ref: 'main', sha: predecessor },
+        head: { sha: head }
+      }
+    };
+    box.git('update-ref', '-d', 'refs/heads/main');
+    assert.match(
+      eventCheck(box, 'pull_request', event).stderr,
+      /Cannot verify skill size baseline.*refs\/heads\/main/s
+    );
+  });
+
+  test('independent cuts pass when main advances before the candidate is built', () => {
     const box = settled();
     const skills = ['alpha', 'beta'] as const;
     for (const skill of skills) {
@@ -451,7 +505,10 @@ describe('the integration candidate is measured against its event predecessor', 
       box.git('switch', '--detach', '-q', base!);
       box.git('merge', '--no-ff', '--no-edit', head!);
       const event = {
-        pull_request: { base: { ref: 'main', sha: base }, head: { sha: head } }
+        pull_request: {
+          base: { ref: 'main', sha: predecessor },
+          head: { sha: head }
+        }
       };
       assert.equal(eventCheck(box, 'pull_request', event).stderr, '');
     }
