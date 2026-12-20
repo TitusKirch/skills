@@ -75,6 +75,45 @@ test('existing jq JSON input retains its scalar behavior before formatting', () 
   assert.equal(out.stdout, 'null\n');
 });
 
+test('committed docs presets still resolve in the base and a selected profile', () => {
+  const box = open(null, 'docs/write-docs');
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.yaml'),
+    'docs:\n  preset: cli\n  render: duxt\nprofiles:\n  api:\n    docs:\n      preset: service\n'
+  );
+  execFileSync('git', ['add', '.tituskirch-skills.yaml'], { cwd: box.repo });
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-qm',
+      'Commit legacy docs presets'
+    ],
+    { cwd: box.repo }
+  );
+
+  const args = ['--committed-only', '--revision', 'HEAD', '--get', 'docs'];
+  const base = resolve(box, {}, box.resolver, args);
+  assert.equal(base.status, 0, base.stderr);
+  assert.deepEqual(parse(base.stdout), { preset: 'cli', render: 'duxt' });
+
+  const profile = resolve(
+    box,
+    { TITUSKIRCH_SKILLS_PROFILE: 'api' },
+    box.resolver,
+    args
+  );
+  assert.equal(profile.status, 0, profile.stderr);
+  assert.deepEqual(parse(profile.stdout), {
+    preset: 'service',
+    render: 'duxt'
+  });
+});
+
 test('a revision without committed config still resolves clone-local verification refs', () => {
   const box = open(null);
   execFileSync(
