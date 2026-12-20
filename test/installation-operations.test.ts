@@ -8,6 +8,7 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -274,6 +275,42 @@ test('doctor reports a missing managed release alongside a healthy skill', (t) =
 
   cpSync(join(root, 'backup'), release, { recursive: true });
   assert.match(status(0, 'doctor', '--scope', scope), /alpha: runnable/);
+});
+
+test('doctor reports a stale managed link after a project moves until it is repaired', (t) => {
+  const root = fixture(t);
+  const project = join(root, 'project');
+  const scope = join(project, '.agents', 'skills');
+  const source = join(root, 'release');
+  skill(source, 'alpha');
+  skill(scope, 'beta');
+  const install = ['--source', source, '--skill', 'alpha', '--apply'];
+  status(0, 'install', '--scope', scope, ...install);
+
+  const moved = join(root, 'moved');
+  renameSync(project, moved);
+  const movedScope = join(moved, '.agents', 'skills');
+  const link = join(movedScope, 'alpha');
+  const staleTarget = readlinkSync(link);
+  const doctor = ['doctor', '--scope', movedScope];
+  const report = status(1, ...doctor);
+  assert.match(report, /alpha: dangling/);
+  assert.ok(report.includes(link));
+  assert.match(report, /Repair the named scope/);
+  assert.match(report, /beta: runnable/);
+  assert.equal(status(1, ...doctor), report);
+  assert.equal(readlinkSync(link), staleTarget);
+
+  assert.match(
+    status(1, 'install', '--scope', movedScope, ...install),
+    /alpha: foreign or unproven installation/
+  );
+  assert.equal(readlinkSync(link), staleTarget);
+  renameSync(link, join(root, 'stale-alpha'));
+  status(0, 'install', '--scope', movedScope, ...install);
+  const repaired = status(0, ...doctor);
+  assert.match(repaired, /alpha: runnable/);
+  assert.match(repaired, /beta: runnable/);
 });
 
 test('doctor identifies a copied workflow under the wrong name until it is repaired', (t) => {

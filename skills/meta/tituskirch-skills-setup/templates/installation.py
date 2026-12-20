@@ -120,8 +120,12 @@ def suite_workflow(path):
     if not source:
         return False
     scope = path.parent.resolve()
-    if source.parent.parent == scope.parent and source.parent.name.startswith(generation_prefix(scope)):
-        return True
+    if source.parent.name.startswith(generation_prefix(scope)):
+        if source.parent.parent == scope.parent:
+            return True
+        # A project move can leave an absolute activation link pointing to its old release.
+        if path.is_symlink() and source.name == path.name and not path.exists():
+            return True
     # Development installs link a folder or its entries into the checkout's skill tree.
     return (source.parent.parent.name == "skills"
             and source.parent.name in ("docs", "meta", "repo", "work")) or (
