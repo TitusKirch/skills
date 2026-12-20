@@ -14,7 +14,7 @@ allowed-tools:
 
 # compact-readme
 
-Resolve [config](REFERENCE.md#config), then read and measure the README. Preserve every fact. If it is missing, use **Optional** `write-readme` or report its absence and stop.
+Resolve [config](REFERENCE.md#config). No README? Use **Optional** `write-readme` or report its absence and stop.
 
 ## Hosted docs
 
@@ -104,7 +104,7 @@ Before writing, show the **diagnosis + planned cuts**, then ask:
 1. **Aggressiveness** — light / medium / aggressive.
 2. **Full feature list without hosted docs** — collapse into `<details>` _(recommended default)_ or move to `docs/` where the [resolved config](REFERENCE.md#config) allows it.
 
-Then apply, and end with the before/after visible-line count and the "what moved where" summary.
+[Recheck URL inference](REFERENCE.md#published-documentation-url) before editing. Report the visible-line delta and what moved.
 
 ## Reference
 

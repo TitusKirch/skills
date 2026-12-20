@@ -9,7 +9,7 @@
     "authority-block.md": 9370,
     "config-block.md": 4880,
     "decision-block.md": 15647,
-    "docs-url-block.md": 945,
+    "docs-url-block.md": 929,
     "forge-block.md": 5649,
     "journey-block.md": 1487,
     "outcome-block.md": 2899,
@@ -170,8 +170,8 @@
       "markdown": 1190
     },
     "docs/compact-readme": {
-      "skillMd": 7774,
-      "markdown": 12367
+      "skillMd": 7743,
+      "markdown": 12336
     },
     "docs/design-brand": {
       "skillMd": 1973,
@@ -202,8 +202,8 @@
       "markdown": 45688
     },
     "docs/write-readme": {
-      "skillMd": 7508,
-      "markdown": 29075
+      "skillMd": 7501,
+      "markdown": 29068
     },
     "meta/report-skill-friction": {
       "skillMd": 4465,
@@ -211,7 +211,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 9370,
-      "markdown": 48730
+      "markdown": 48694
     },
     "meta/validate-skills": {
       "skillMd": 17239,

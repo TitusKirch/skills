@@ -19,7 +19,7 @@ allowed-tools:
 
 ## Quick start
 
-1. Read the manifest for name and description, find a working hook and resolve [config](REFERENCE.md#config). Ask only about open editorial choices such as a missing tagline, hero emoji or hook.
+1. Read the manifest, find a working hook and resolve [config](REFERENCE.md#config). Ask only about open editorial choices.
 2. Fill [the template](templates/README.template.md) in order. With a [published docs URL](REFERENCE.md#published-documentation-url), use [Hosted docs](#hosted-docs).
 3. Preview the draft and confirm applicable optional sections. For unattended runs, follow [the write rules](REFERENCE.md#config) and report open editorial choices.
 
@@ -106,7 +106,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Guardrails
 
-- **Confirm the draft before writing.** Unattended, show the draft and write only when [git can restore it](REFERENCE.md#config).
+- **Before writing**, confirm the draft, then [recheck URL inference](REFERENCE.md#published-documentation-url). Unattended, show the draft and [require a restorable edit](REFERENCE.md#config).
 - **Omit README authoring attribution**, including agent names, generation footers and session URLs.
 - **No secrets** — the hook is real, copy-pasteable code: scan it for tokens, keys and `.env` values, and show a placeholder rather than a live one.
 - **Only the requested action** — this skill owns `README.md`. It never edits the files the README links to, and never commits.

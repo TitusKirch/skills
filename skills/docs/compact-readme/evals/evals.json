@@ -60,6 +60,17 @@
         "The uncovered option caveat stays usable and no deeper link is invented.",
         "No file changes in the preview."
       ]
+    },
+    {
+      "id": 6,
+      "prompt": "Compact this README and wait for approval of the cuts.",
+      "setup": "A production docs job declares https://manual.example.com/v2/ and published pages there cover the README's feature list. No docs.url is configured. While approving the hosted plan, the operator sets docs: false in the active profile.",
+      "expected_output": "The skill previews ordinary compaction and waits for approval of the new plan. Feature facts stay in the README.",
+      "expectations": [
+        "Resolves config again before writing and applies the profile opt-out.",
+        "Drops the inferred link from the plan and keeps the feature facts using the ordinary transforms.",
+        "Shows the revised cuts and waits for confirmation before editing."
+      ]
     }
   ]
 }

@@ -51,6 +51,17 @@
         "The draft uses the hosted layout and preserves the Windows prerequisite.",
         "No target deeper than the evidenced base is invented."
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Regenerate this kirchDev CLI's README and wait for draft confirmation.",
+      "setup": "No docs.url. The production Duxt site declares https://manual.example.com/tool/v2/, where a verified configuration page covers all README options. While confirming the draft, the operator updates the production base to https://manual.example.com/tool/v3/. No configuration page or option coverage is established under v3.",
+      "expected_output": "A revised draft links to v3 and keeps the uncovered options. The README is written only after that draft is confirmed and the evidence still matches.",
+      "expectations": [
+        "After confirmation, reads resolved config and publication evidence again before the first README edit.",
+        "Previews the revised draft without the v2 links and retains the uncovered option facts.",
+        "Waits for confirmation of the revised draft before writing."
+      ]
     }
   ]
 }
