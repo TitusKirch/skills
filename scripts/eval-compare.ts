@@ -35,7 +35,10 @@ interface Execution {
   companionDigest: string;
   permissionDigest: string;
 }
-export type Usage = Pick<Result, 'duration_ms' | 'tokens' | 'cost_usd'>;
+export type Usage = Pick<
+  Result,
+  'duration_ms' | 'tokens' | 'cost_usd' | 'distribution'
+>;
 export type Match = Pick<
   Result,
   | 'skill'

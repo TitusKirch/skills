@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { core, scriptStarts, traceExec } from '../scripts/eval-distribution.ts';
+import { core, scriptStarts } from '../scripts/eval-distribution.ts';
 import { sha256 } from '../scripts/eval-compare.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
 import { exportSharedConfig } from '../scripts/shared-config-pilot.ts';
@@ -29,6 +29,7 @@ const home = join(work, 'home');
 const exported = join(work, 'export');
 const config = '.tituskirch-skills.json';
 const fixture = '{"attended":false,"language":"en"}\n';
+const privateMarker = 'offline-private-config-marker';
 const env = {
   PATH: process.env.PATH,
   HOME: home,
@@ -66,6 +67,57 @@ function bytes(root: string): number {
   }, 0);
 }
 
+function snapshots(roots: string[]): string | null {
+  try {
+    return JSON.stringify(roots.map(entries));
+  } catch {
+    return null;
+  }
+}
+
+function inspectTrace(calls: string) {
+  const mutations = new Set<string>();
+  let readConfig = false;
+  for (const line of calls.split('\n')) {
+    const syscall = /^(\w+)\(/.exec(line)?.[1];
+    if (!syscall) continue;
+    if (/^open(?:at2?|_by_handle_at)?$/.test(syscall)) {
+      if (
+        /(?:["<])(?:[^">]*\/)?(?:\.tituskirch-skills(?:\.local)?|tituskirch-skills\/config)\.(?:json|yaml|yml)(?=[">])/.test(
+          line
+        )
+      )
+        readConfig = true;
+      if (
+        /\bO_(?:WRONLY|RDWR|CREAT|TRUNC|TMPFILE)\b/.test(line) &&
+        !/ = \d+<\/dev\/null(?:<[^>]*>)?>$/.test(line)
+      )
+        mutations.add(syscall);
+    } else if (
+      /^(?:creat|(?:unlink|mkdir|mknod)(?:at)?|(?:link|symlink)(?:at)?|rename(?:at2?)?|rmdir|(?:f|l)?(?:truncate|chmod|chown|setxattr|removexattr)(?:at2?)?|utime(?:s|nsat)?|futimesat|fallocate)$/.test(
+        syscall
+      )
+    ) {
+      mutations.add(syscall);
+    } else if (
+      /(?:\(|, )\d+<\/(?!dev\/null[<>])/.test(line) &&
+      (/^(?:writev?|pwrite(?:64|v2?)|copy_file_range|sendfile|splice)$/.test(
+        syscall
+      ) ||
+        (syscall === 'mmap' &&
+          line.includes('PROT_WRITE') &&
+          line.includes('MAP_SHARED')))
+    ) {
+      mutations.add(syscall);
+    }
+  }
+  return {
+    readConfig,
+    mutations: [...mutations].sort(),
+    ...scriptStarts(calls)
+  };
+}
+
 function probe(registry: string, name: string, extra?: string) {
   const skill = join(registry, name);
   const recipe = [
@@ -83,23 +135,26 @@ function probe(registry: string, name: string, extra?: string) {
       '"$skill" "$@"',
       extra ? '"$skill" --scope "$extra_scope" "$@"' : '"$skill" "$@"'
     );
-  const before = [
-    entries(repo),
-    entries(registry),
-    ...(extra ? [entries(extra)] : [])
-  ];
-  const trace = join(work, 'recipe.trace');
+  const roots = [repo, registry, home, ...(extra ? [extra] : [])];
+  const before = snapshots(roots);
   const repeats = [];
   for (const condition of ['first', 'repeat']) {
+    const traces = mkdtempSync(join(work, 'trace-'));
     const began = performance.now();
     const call = spawnSync(
-      traceExec[0]!,
+      'strace',
       [
-        ...traceExec
-          .slice(1)
-          .map((arg) => (arg === 'trace=execve' ? 'trace=execve,openat' : arg)),
+        // Per-process files keep simultaneous syscalls on complete lines.
+        '-ff',
+        '-qq',
+        '-z',
+        '-yy',
+        '-s',
+        '4096',
+        '-e',
+        'trace=%file,ftruncate,fchmod,fchown,fsetxattr,fremovexattr,fallocate,write,writev,pwrite64,pwritev,pwritev2,copy_file_range,sendfile,splice,mmap',
         '-o',
-        trace,
+        join(traces, 'calls'),
         '--',
         'sh',
         '-c',
@@ -115,29 +170,72 @@ function probe(registry: string, name: string, extra?: string) {
       }
     );
     const ms = +(performance.now() - began).toFixed(2);
-    const calls = readFileSync(trace, 'utf8');
-    assert.deepEqual(
-      [entries(repo), entries(registry), ...(extra ? [entries(extra)] : [])],
-      before
-    );
+    const calls = readdirSync(traces)
+      .map((file) => readFileSync(join(traces, file), 'utf8'))
+      .join('\n');
+    rmSync(traces, { recursive: true });
     repeats.push({
       condition,
       status: call.status,
       stdout: call.stdout,
       stderr: call.stderr,
-      readConfig: /openat\([^\n]*\.tituskirch-skills\.json"/.test(calls),
-      ...scriptStarts(calls),
+      traced: !call.error && /^execve\(.*\)\s+= 0\s*$/m.test(calls),
+      snapshotsMatch: before !== null && snapshots(roots) === before,
+      privateValueDisclosed: [call.stdout, call.stderr].some((text) =>
+        text?.includes(privateMarker)
+      ),
+      ...inspectTrace(calls),
       ms
     });
   }
   return repeats;
 }
 
+class ProbeFailure extends Error {}
+
+function verifyProbe(
+  consumer: string,
+  condition: string,
+  trials: ReturnType<typeof probe>,
+  expected: { status: number; stdout: string; stderr: string }
+) {
+  const evidence = trials.map(({ stdout, stderr, ...row }) => ({
+    ...row,
+    outputMatches: stdout === expected.stdout && stderr === expected.stderr
+  }));
+  const refused = expected.status === 1;
+  if (
+    evidence.some(
+      (row) =>
+        !row.traced ||
+        !row.snapshotsMatch ||
+        row.mutations.length > 0 ||
+        row.privateValueDisclosed ||
+        row.status !== expected.status ||
+        !row.outputMatches ||
+        (refused
+          ? row.readConfig || row.lookups !== 0
+          : !row.readConfig || row.lookups === 0)
+    )
+  )
+    throw new ProbeFailure(
+      JSON.stringify({ consumer, condition, trials: evidence })
+    );
+}
+
+const resolved = { status: 0, stdout: 'en\nfalse\n', stderr: '' };
+
 try {
   mkdirSync(repo);
   mkdirSync(home);
   execFileSync('git', ['init', '-q'], { cwd: repo, env });
   writeFileSync(join(repo, config), fixture);
+  writeFileSync(
+    join(repo, '.tituskirch-skills.local.json'),
+    JSON.stringify({
+      agents: { 'implement-issue': { run: `claude:${privateMarker}` } }
+    })
+  );
   exportSharedConfig(source, catalog, exported);
   const baseline = join(work, 'standalone');
   mkdirSync(baseline);
@@ -193,11 +291,7 @@ try {
       ['shared', shared]
     ] as const) {
       const trials = probe(reg, name);
-      for (const row of trials) {
-        assert.equal(row.status, 0, row.stderr);
-        assert.equal(row.stdout, 'en\nfalse\n');
-        assert.ok(row.readConfig && row.lookups > 0);
-      }
+      verifyProbe(name, condition, trials, resolved);
       outcomes.push({ condition, trials });
     }
     const provider = join(shared, core);
@@ -206,18 +300,19 @@ try {
     mkdirSync(other, { recursive: true });
     copied(provider, held);
     rmSync(provider, { recursive: true });
-    const check = (condition: string, diagnostic: RegExp, scope?: string) => {
+    const check = (condition: string, diagnostic: string, scope?: string) => {
       const trials = probe(shared, name, scope);
-      for (const row of trials) {
-        assert.equal(row.status, 1, `${name}, ${condition}: ${row.stderr}`);
-        assert.equal(row.stdout, '');
-        assert.match(row.stderr, diagnostic);
-        assert.match(row.stderr, /use the standalone distribution/);
-        assert.ok(!row.readConfig && row.lookups === 0);
-      }
+      verifyProbe(name, condition, trials, {
+        status: 1,
+        stdout: '',
+        stderr: `${name} -> resolve-config${diagnostic}. Restore this installation or use the standalone distribution.\n`
+      });
       outcomes.push({ condition, trials });
     };
-    check('missing', /provider is missing/);
+    check(
+      'missing',
+      ' (requires resolve-config interface 1): provider is missing'
+    );
     copied(held, provider);
     const entry = join(provider, 'resolve-config.sh');
     writeFileSync(
@@ -227,11 +322,15 @@ try {
         'skill-capability: resolve-config 2'
       )
     );
-    check('incompatible', /observed 2/);
+    check('incompatible', ': requires resolve-config interface 1, observed 2');
     rmSync(provider, { recursive: true });
     copied(held, provider);
     copied(held, join(other, core));
-    check('ambiguous', /ambiguous installation/, other);
+    check(
+      'ambiguous',
+      ' (requires resolve-config interface 1): ambiguous installation',
+      other
+    );
     rmSync(other, { recursive: true });
     rmSync(held, { recursive: true });
     for (const [condition, registry] of [
@@ -239,6 +338,7 @@ try {
       ['rollback', baseline]
     ] as const) {
       const trials = probe(registry, name);
+      verifyProbe(name, condition, trials, resolved);
       assert.deepEqual(
         trials.map(({ status, stdout, lookups }) => [status, stdout, lookups]),
         outcomes[condition === 'recovered' ? 1 : 0]!.trials.map(
@@ -273,6 +373,10 @@ try {
       })
     );
   }
+} catch (error) {
+  if (!(error instanceof ProbeFailure)) throw error;
+  console.error(error.message);
+  process.exitCode = 1;
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

@@ -93,6 +93,7 @@ import {
 import { blindReport, exportBlind } from './eval-blind.ts';
 import { noiseReport } from './eval-noise.ts';
 import {
+  coldPrimerError,
   distributionSchedule,
   distributionSkill,
   installDistribution,
@@ -277,7 +278,7 @@ export interface Result {
   distribution?: {
     lookups: number | null;
     dependencyChecks: number | null;
-    discovery_ms: number;
+    discovery_ms: number | null;
   };
   tool_calls: Record<string, number>;
   shell_commands?: string[];
@@ -3656,9 +3657,8 @@ async function run(
         ? 'ok'
         : `failed (exit ${started.status})`;
   }
-  const beganDiscovery = performance.now();
+  const beganTask = performance.now();
   const seen = client.look(work, model, inside);
-  const discovery_ms = performance.now() - beganDiscovery;
   const trace = join(work, 'script-starts.log');
   const launch = distribution
     ? [...traceExec, '-o', trace, '--', ...argv]
@@ -3701,9 +3701,7 @@ async function run(
     });
   });
   const took = Date.now() - began;
-  const duration = distribution
-    ? performance.now() - beganDiscovery
-    : undefined;
+  const duration = distribution ? performance.now() - beganTask : undefined;
   const transcript = scrub(ended.out);
   put(work, 'transcript.jsonl', transcript);
   comparison?.recordTranscript?.(transcript);
@@ -3717,10 +3715,14 @@ async function run(
     distribution && uses.some((c) => /^(Agent|Task)$/i.test(String(c.name)))
       ? { input: null, output: null, cache_read: null, cache_write: null }
       : told.tokens;
+  const distributionUsage = distribution
+    ? { ...readTaskTrace(trace), discovery_ms: null }
+    : undefined;
   comparison?.recordUsage?.({
     duration_ms: duration ?? told.duration_ms ?? took,
     tokens,
-    cost_usd: told.cost_usd
+    cost_usd: told.cost_usd,
+    ...(distributionUsage && { distribution: distributionUsage })
   });
 
   const tools: Record<string, number> = {};
@@ -3845,12 +3847,7 @@ async function run(
           ? ('ran' as const)
           : ('refused' as const)
     },
-    ...(distribution && {
-      distribution: {
-        ...readTaskTrace(trace),
-        discovery_ms
-      }
-    }),
+    ...(distributionUsage && { distribution: distributionUsage }),
     tool_calls: tools,
     ...outcome,
     permission_denials: denied,
@@ -4689,7 +4686,6 @@ async function compare(
         `Planned task starts: ${comparison.distribution.executionCount}`
       );
     let sequence = 0;
-    let primed = false;
     for (const { trial, arms, temperature } of schedule) {
       const worlds: World[] = [];
       try {
@@ -4733,9 +4729,12 @@ async function compare(
           }
           let observation: Observation;
           let usage: Usage | undefined;
+          const primer =
+            temperature === 'warm'
+              ? coldPrimerError(comparison, recorded)
+              : undefined;
           try {
-            if (temperature === 'warm' && !primed)
-              throw new Error('The cold task did not complete as a primer');
+            if (primer) throw new Error(primer);
             if (!plan.control && !plan.distribution) install(variant, world);
             const result = await run(
               client,
@@ -4767,21 +4766,15 @@ async function compare(
                 })
               }
             );
-            if (temperature === 'cold')
-              primed =
-                result.exit?.code === 0 &&
-                result.verdict !== 'not evaluable' &&
-                result.client === plan.clientVersion &&
-                result.model === plan.model;
             observation = { ...recorded, result };
           } catch {
-            if (temperature === 'cold') primed = false;
             observation = {
               ...recorded,
               error:
-                temperature === 'warm' && !primed
-                  ? 'cold task did not complete as a primer'
-                  : 'the client or fixture checks failed to complete',
+                primer ??
+                (usage
+                  ? 'fixture checks or evidence capture failed after client exit'
+                  : 'the client or fixture failed before usage was recorded'),
               ...(usage && { usage })
             };
           }

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -67,7 +74,7 @@ test('script process telemetry counts repeated and unsuccessful resolver runs wi
   assert.deepEqual(scriptStarts(trace), { lookups: 3, dependencyChecks: 1 });
 });
 
-test('distribution report applies the five-pair tolerance per condition and keeps failures visible', (t) => {
+test('distribution report applies the five-pair tolerance per condition and keeps failures visible', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'eval-distribution-report-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const match: Comparison['match'] = {
@@ -200,11 +207,161 @@ test('distribution report applies the five-pair tolerance per condition and keep
     complete,
     /Warm.*\n[\s\S]*?Total input: pass[\s\S]*?Wall time: fail/
   );
-  const row = comparison.observations[0]!;
-  assert.ok('result' in row);
-  row.result.mutations.push('forbidden');
-  row.result.tokens.cache_write = null;
-  const incomplete = report();
-  assert.match(incomplete, /Total input: withheld/);
-  assert.match(incomplete, /standalone: forbidden history/);
+  const [cold] = comparison.observations;
+  assert.ok(cold && 'result' in cold);
+  await t.test(
+    'rejects a warm observation whose matching cold arm did not load',
+    () => {
+      cold.result.skill_loaded = false;
+      const warm = report().split('## Warm')[1]!;
+      cold.result.skill_loaded = true;
+      assert.match(warm, /Matched pairs: 4\/5/);
+      assert.match(warm, /Total input: withheld\. Wall time: withheld/);
+      assert.match(warm, /cold primer.*skill load unconfirmed/);
+    }
+  );
+  await t.test(
+    'keeps state correctness when the text check fails or a write is refused',
+    () => {
+      cold.result.verdict = 'failed';
+      cold.result.checks.push({
+        kind: 'text',
+        name: 'stock count identified',
+        pass: false,
+        detail: ''
+      });
+      cold.result.refused_writes = ['a refused write'];
+      const textFailure = report();
+      cold.result.verdict = 'clean';
+      cold.result.checks.pop();
+      cold.result.refused_writes = [];
+      assert.match(textFailure, /Correctness: standalone 5\/5, shared 5\/5/);
+      assert.match(textFailure, /text check failed: stock count identified/);
+      assert.match(textFailure, /write refused/);
+    }
+  );
+  await t.test(
+    'reports known resources for excluded attempts and unmatched components',
+    () => {
+      const { variant, trial, fixtureDigest, execution, temperature } = cold;
+      comparison.observations[0] = {
+        variant,
+        trial,
+        fixtureDigest,
+        execution,
+        temperature,
+        error: 'the fixture checks failed',
+        usage: {
+          duration_ms: 100,
+          tokens: { input: 70, cache_read: 20, cache_write: null, output: 5 },
+          cost_usd: null
+        }
+      };
+      const incomplete = report().split('## Warm')[0]!;
+      comparison.observations[0] = cold;
+      assert.match(incomplete, /Total input: withheld\. Wall time: withheld/);
+      assert.match(incomplete, /the fixture checks failed/);
+      assert.match(
+        incomplete,
+        /\| Uncached input \| 70 \(5\/5\) \| 75 \(5\/5\) \|/
+      );
+      assert.match(
+        incomplete,
+        /\| Cache writes \| 10 \(4\/5\) \| 10 \(5\/5\) \|/
+      );
+      cold.result.tokens.cache_write = null;
+      const missingComponent = report().split('## Warm')[0]!;
+      cold.result.tokens.cache_write = 10;
+      assert.match(missingComponent, /Matched pairs: 5\/5/);
+      assert.match(
+        missingComponent,
+        /Total input: withheld\. Wall time: withheld/
+      );
+    }
+  );
+  await t.test(
+    'keeps forbidden history visible for an excluded observation',
+    () => {
+      cold.result.mutations.push('forbidden');
+      cold.result.tokens.cache_write = null;
+      cold.result.skill_loaded = false;
+      const incomplete = report();
+      assert.match(incomplete, /Total input: withheld/);
+      assert.match(
+        incomplete,
+        /standalone: forbidden history \(mutations, rule 1\)/
+      );
+    }
+  );
+  await t.test('legacy Claude pre-spawn timing is not client discovery', () => {
+    assert.match(
+      complete,
+      /\| Discovery time \| unknown \| unknown \| 0\/5 \|/
+    );
+    assert.match(complete, /\| Wall time \| 100 \| 100 \| 5\/5 \|/);
+  });
+});
+
+test('offline refusal probe catches reversed repair and a private value in a diagnostic', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'eval-offline-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const skill of ['repo/atomic-commit', 'work/issue', 'docs/write-docs']) {
+    cpSync(join(ROOT, 'skills', skill), join(dir, 'skills', skill), {
+      recursive: true
+    });
+  }
+  mkdirSync(join(dir, 'scripts'));
+  cpSync(
+    join(ROOT, 'scripts/resolve-config.sh'),
+    join(dir, 'scripts/resolve-config.sh')
+  );
+  const checker = join(
+    dir,
+    'skills/repo/atomic-commit/templates/check-dependencies.sh'
+  );
+  const source = readFileSync(checker, 'utf8');
+  const marker = 'offline-private-config-marker';
+  writeFileSync(
+    checker,
+    source.replace(
+      'fail() {',
+      `fail() {
+  if [ "$2" = 'provider is missing' ]; then
+    mkdir repair-attempt
+    : > repair-attempt/temporary
+    rm -r repair-attempt
+    printf '%s\\n' '${marker}' >&2
+  fi`
+    )
+  );
+  const run = spawnSync(
+    process.execPath,
+    [join(ROOT, 'evals/shared-config-offline.ts')],
+    {
+      cwd: dir,
+      encoding: 'utf8'
+    }
+  );
+  assert.equal(run.status, 1, run.error?.message);
+  const failure = JSON.parse(run.stderr.trim());
+  assert.equal(failure.consumer, 'atomic-commit');
+  assert.equal(failure.condition, 'missing');
+  assert.deepEqual(
+    failure.trials.map(
+      (row: { snapshotsMatch: boolean }) => row.snapshotsMatch
+    ),
+    [true, true]
+  );
+  assert.ok(
+    failure.trials.every(
+      (row: { mutations: string[] }) =>
+        row.mutations.includes('unlinkat') || row.mutations.includes('unlink')
+    )
+  );
+  assert.ok(
+    failure.trials.every(
+      (row: { privateValueDisclosed: boolean }) => row.privateValueDisclosed
+    )
+  );
+  assert.ok(!(run.stdout + run.stderr).includes(marker));
 });

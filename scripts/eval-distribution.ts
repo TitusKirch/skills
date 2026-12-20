@@ -17,6 +17,7 @@ import {
   type Comparison,
   type DistributionArm,
   type DistributionLayout,
+  type Observation,
   type Trial
 } from './eval-compare.ts';
 import type { Result } from './eval-run.ts';
@@ -159,17 +160,76 @@ const median = (values: number[]) => {
   );
 };
 
+const usageOf = (row: Observation) => ('error' in row ? row.usage : row.result);
+
 const metrics = {
-  'Uncached input': (r: Result) => r.tokens.input,
-  'Cache-read input': (r: Result) => r.tokens.cache_read,
-  'Cache writes': (r: Result) => r.tokens.cache_write,
-  'Total input': (r: Result) => totalInput(r.tokens),
-  Output: (r: Result) => r.tokens.output,
-  'Wall time': (r: Result) => r.duration_ms,
-  'Discovery time': (r: Result) => r.distribution?.discovery_ms,
-  Lookups: (r: Result) => r.distribution?.lookups,
-  'Compatibility calls': (r: Result) => r.distribution?.dependencyChecks
+  'Uncached input': (row: Observation) => usageOf(row)?.tokens.input,
+  'Cache-read input': (row: Observation) => usageOf(row)?.tokens.cache_read,
+  'Cache writes': (row: Observation) => usageOf(row)?.tokens.cache_write,
+  'Total input': (row: Observation) => {
+    const usage = usageOf(row);
+    return usage ? totalInput(usage.tokens) : null;
+  },
+  Output: (row: Observation) => usageOf(row)?.tokens.output,
+  'Wall time': (row: Observation) => usageOf(row)?.duration_ms,
+  // Claude discovers skills inside the client. Older records timed pre-spawn setup.
+  'Discovery time': () => null,
+  Lookups: (row: Observation) => usageOf(row)?.distribution?.lookups,
+  'Compatibility calls': (row: Observation) =>
+    usageOf(row)?.distribution?.dependencyChecks
 };
+
+function observationErrors(comparison: Comparison, row: Observation) {
+  const errors = mismatch(comparison, row);
+  const planned = comparison.variants.find(({ name }) => name === row.variant);
+  const at = distributionSchedule(comparison.trials).findIndex(
+    (entry) =>
+      entry.trial === row.trial &&
+      entry.temperature === row.temperature &&
+      entry.arms[0] === row.variant
+  );
+  if (
+    !planned ||
+    at === -1 ||
+    !row.execution ||
+    row.execution.sequence !== at + 1 ||
+    row.execution.position !== 1 ||
+    row.execution.instructionDigest !== planned.instructionDigest ||
+    row.execution.companionDigest !== planned.digest ||
+    row.execution.permissionDigest !== comparison.permissionDigest
+  )
+    errors.push('installation, schedule or permissions mismatch');
+  if ('error' in row) return errors;
+  const { result } = row;
+  if (result.tree !== 'clean') errors.push('source tree changed');
+  if (
+    result.exit?.code !== 0 ||
+    result.exit.error ||
+    result.exit.subtype !== 'success'
+  )
+    errors.push('client did not complete successfully');
+  if (result.verdict === 'not evaluable') errors.push('task not evaluable');
+  if (measured(comparison, result).missing)
+    errors.push('state evidence unavailable');
+  if (result.skill_loaded !== true) errors.push('skill load unconfirmed');
+  return errors;
+}
+
+export function coldPrimerError(
+  comparison: Comparison,
+  warm: Pick<Observation, 'trial' | 'variant'>
+): string | undefined {
+  const cold = comparison.observations.filter(
+    (row) =>
+      row.trial === warm.trial &&
+      row.variant === warm.variant &&
+      row.temperature === 'cold'
+  );
+  if (cold.length !== 1)
+    return cold.length ? 'duplicate cold primer' : 'missing cold primer';
+  const errors = observationErrors(comparison, cold[0]!);
+  if (errors.length) return 'cold primer rejected: ' + errors.join(', ');
+}
 
 export function distributionReport(comparison: Comparison): string {
   const design = comparison.distribution!;
@@ -182,7 +242,6 @@ export function distributionReport(comparison: Comparison): string {
     model,
     effort
   } = comparison.match;
-  const schedule = distributionSchedule(comparison.trials);
   const lines = [
     '# Standalone and shared config comparison',
     '',
@@ -195,9 +254,14 @@ export function distributionReport(comparison: Comparison): string {
     )
   ];
   for (const temperature of ['cold', 'warm'] as const) {
-    const pairs: [Result, Result][] = [];
+    const pairs: [Observation, Observation][] = [];
     const findings: string[] = [];
     const correctness = { standalone: 0, shared: 0 };
+    const eligible = { standalone: 0, shared: 0 };
+    const observed = {
+      standalone: [] as Observation[],
+      shared: [] as Observation[]
+    };
     for (let trial = 1; trial <= comparison.trials; trial++) {
       const results = DISTRIBUTIONS.flatMap((variant) => {
         const note = (reason: string) =>
@@ -208,14 +272,25 @@ export function distributionReport(comparison: Comparison): string {
             row.variant === variant &&
             row.temperature === temperature
         );
-        for (const row of rows)
-          if (
-            'result' in row &&
-            measured(comparison, row.result).violations.length
-          )
-            note('forbidden history');
+        observed[variant].push(...rows);
+        for (const row of rows) {
+          if ('error' in row) continue;
+          const { result } = row;
+          const { violations } = measured(comparison, result);
+          for (const rule of violations)
+            note(
+              `forbidden history (${rule.history}, rule ${comparison.forbidden.indexOf(rule) + 1})`
+            );
+          for (const check of result.checks.filter(({ pass }) => !pass))
+            note(`${check.kind} check failed: ${check.name}`);
+          if (result.refused_writes?.length) note('write refused');
+          if (result.refused_writes == null)
+            note('write-refusal evidence unavailable');
+        }
         const row = rows[0];
         if (rows.length !== 1 || !row) {
+          for (const duplicate of rows)
+            if ('error' in duplicate) note(duplicate.error);
           const inFlight = comparison.inFlight;
           note(
             rows.length
@@ -228,48 +303,18 @@ export function distributionReport(comparison: Comparison): string {
           );
           return [];
         }
-        const planned = comparison.variants.find(
-          ({ name }) => name === variant
-        );
-        const at = schedule.findIndex(
-          (entry) =>
-            entry.trial === trial &&
-            entry.temperature === temperature &&
-            entry.arms[0] === variant
-        );
-        const errors = mismatch(comparison, row);
-        if (
-          !planned ||
-          !row.execution ||
-          row.execution.sequence !== at + 1 ||
-          row.execution.position !== 1 ||
-          row.execution.instructionDigest !== planned.instructionDigest ||
-          row.execution.companionDigest !== planned.digest ||
-          row.execution.permissionDigest !== comparison.permissionDigest
-        )
-          errors.push('installation, schedule or permissions mismatch');
-        if ('error' in row) {
-          note(errors.join(', '));
-          return [];
-        }
-        const evidence = measured(comparison, row.result);
-        if (
-          row.result.tree !== 'clean' ||
-          row.result.exit?.code !== 0 ||
-          row.result.verdict === 'not evaluable' ||
-          evidence.missing
-        )
-          errors.push('task not evaluable');
-        if (row.result.skill_loaded !== true)
-          errors.push('skill load unconfirmed');
+        const errors = observationErrors(comparison, row);
+        const primer =
+          temperature === 'warm' ? coldPrimerError(comparison, row) : undefined;
+        if (primer && !errors.includes(primer)) errors.push(primer);
         if (errors.length) {
           note(errors.join(', '));
           return [];
         }
-        if (evidence.success && row.result.verdict === 'clean')
-          correctness[variant]++;
-        else note(`correctness ${evidence.verdict}`);
-        return [row.result];
+        if ('error' in row) return [];
+        eligible[variant]++;
+        if (measured(comparison, row.result).success) correctness[variant]++;
+        return [row];
       });
       if (results.length === 2) pairs.push([results[0]!, results[1]!]);
     }
@@ -278,10 +323,21 @@ export function distributionReport(comparison: Comparison): string {
       `## ${temperature === 'cold' ? 'Cold' : 'Warm'}`,
       '',
       `Matched pairs: ${pairs.length}/${comparison.trials}. Correctness: standalone ${correctness.standalone}/${comparison.trials}, shared ${correctness.shared}/${comparison.trials}.`,
+      `Correctness evidence unavailable or excluded: standalone ${comparison.trials - eligible.standalone}, shared ${comparison.trials - eligible.shared}.`,
       '',
       '| Measure | Standalone median | Shared median | Known matched pairs |',
       '| --- | ---: | ---: | ---: |'
     );
+    const complete =
+      pairs.length >= 5 &&
+      pairs.length === comparison.trials &&
+      pairs.every((pair) =>
+        pair.every(
+          (row) =>
+            known(metrics['Total input'](row)) &&
+            known(metrics['Wall time'](row))
+        )
+      );
     const verdicts: string[] = [];
     for (const [label, read] of Object.entries(metrics)) {
       const both = pairs.flatMap(([a, b]) => {
@@ -297,7 +353,7 @@ export function distributionReport(comparison: Comparison): string {
       if (label === 'Total input' || label === 'Wall time')
         verdicts.push(
           `${label}: ${
-            both.length !== comparison.trials || both.length < 5
+            !complete
               ? 'withheld'
               : right! * 100 <= left! * 105
                 ? 'pass'
@@ -305,7 +361,23 @@ export function distributionReport(comparison: Comparison): string {
           }`
         );
     }
-    lines.push('', verdicts.join('. ') + '.', '', ...findings);
+    lines.push(
+      '',
+      verdicts.join('. ') + '.',
+      '',
+      'Observed medians include excluded attempts. Coverage is known observations / planned trials.',
+      '',
+      '| Measure | Standalone median (coverage) | Shared median (coverage) |',
+      '| --- | ---: | ---: |'
+    );
+    for (const [label, read] of Object.entries(metrics)) {
+      const cells = DISTRIBUTIONS.map((variant) => {
+        const values = observed[variant].map(read).filter(known);
+        return `${values.length ? median(values) : 'unknown'} (${values.length}/${comparison.trials})`;
+      });
+      lines.push(`| ${label} | ${cells.join(' | ')} |`);
+    }
+    lines.push('', ...findings);
   }
   return lines.join('\n') + '\n';
 }
