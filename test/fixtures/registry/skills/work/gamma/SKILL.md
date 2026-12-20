@@ -56,3 +56,9 @@ stale journey body
 Stale outcome body.
 
 </skills-outcome>
+
+<skills-docs-url>
+
+stale published docs body
+
+</skills-docs-url>
