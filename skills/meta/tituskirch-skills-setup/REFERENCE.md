@@ -114,7 +114,7 @@ git check-ignore -q -- "$local_config" || echo not-ignored
 ```
 
 - **Tracked** → never write it: the resolver refuses it. Say so and offer `git rm --cached` plus the ignore rule, both after confirmation.
-- **Not ignored** → offer the rule first as its own confirmed step. Use `gitignore-sync add tituskirch-skills` (or its skill) where it manages `.gitignore`, otherwise add the exact path to the committed `.gitignore`. If declined, stop the local config write.
+- **Not ignored** → confirm the rule separately. Use `gitignore-sync add tituskirch-skills` where the CLI manages `.gitignore`, or add the exact path to the committed `.gitignore`. If declined, stop.
 - **Found an untracked, unignored local file** → check reports it. Reconcile offers the same separate confirmed rule even without a config write.
 
 **Explain a surprising value from its layer.** `sh "$skill/templates/resolve-config.sh" --explain`, `$skill` being this skill's directory, prints per resolved leaf key the layer and profile that set it, never a value; `selectedBy` names what selected the profile: the environment, CI detection or the `local` or `global` default. In a check or reconcile report, name only the private layer a finding rests on — never print the private files whole.
@@ -137,16 +137,16 @@ Desired-state, idempotent — a `--fix` linter for the config. **check** is the 
 
 ## Conversion
 
-Use the canonical schema and run from the target checkout. Pass `global`, `repo` or `local` and `json`, `yaml` or `yml`. Default to `yaml` for YAML.
+From the target checkout, use the canonical schema with the bundled [validator](templates/config-schema.jq). Choose `global`, `repo` or `local` and `json`, `yaml` (default for YAML) or `yml`.
 
 ```sh
 sh "$skill/templates/convert-config.sh" plan "$layer" "$format" "$schema"
 sh "$skill/templates/convert-config.sh" apply "$layer" "$format" "$token" "$schema"
 ```
 
-Show the plan. Use its token only after the user confirms the shown paths, recovery location and losses. Private plans show comment line numbers without text or values. Preview or a declined plan ends there. A local destination must be ignored and untracked in the main worktree. Confirm any needed ignore rule separately, then preview again.
+Show the plan and use its token only after confirmation. Private previews disclose comment line numbers only. Global recovery storage must be outside Git worktrees. A global or local destination inside Git must be ignored and untracked. Confirm ignore rules separately and preview again.
 
-On interruption or a resolver conflict, run `sh "$skill/templates/convert-config.sh" status "$layer"` and show its paths and actions. With fresh confirmation, run `complete "$layer" "$token" "$schema"` or `restore "$layer" "$token" "$schema"`. If ownership or bytes changed, follow the report's manual recovery steps and preserve the intervening work.
+After interruption or a resolver conflict, show the result of `sh "$skill/templates/convert-config.sh" status "$layer"`. With fresh confirmation, run `complete "$layer" "$token" "$schema"` or `restore "$layer" "$token" "$schema"`. Follow the manual steps if the report names intervening work, including any file retained during retirement.
 
 Report the retained original's path and hash. To restore after success, confirm both paths, stage the retained bytes privately beside the original, and publish without replacing a file before retiring the converted file. Verify exactly one config resolves. Only the user removes the retained original. Keep private recovery data outside Git. Commit a repository conversion's deletion and addition together.
 

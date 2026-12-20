@@ -354,7 +354,7 @@ const switchBoundaries = [
   ['writing a candidate', 'cp', '*/preparing.*', 'source'],
   ['staging a candidate', 'link', '*/candidate', 'source'],
   ['publishing', 'link', '', 'both'],
-  ['retiring the source', 'rm', 'SOURCE', 'destination'],
+  ['retiring the source', 'mv', 'SOURCE', 'destination'],
   ['recording completion', 'mv', '*/completed', 'destination'],
   ['removing staging files', 'rm', '*/restored', 'destination'],
   ['clearing the record', 'rm', '*/pending', 'completed']
@@ -443,6 +443,149 @@ for (const layer of configLayers) {
   }
 }
 
+test('global conversion keeps recovery bytes out of a dotfiles index', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).global;
+  const source = stem + '.yml';
+  const original = '# private comment\nattended: false\n';
+  writeFileSync(source, original);
+  const consent = token(box.checked('plan', 'global', 'json'));
+  execFileSync('git', ['init', '-q', box.xdg]);
+  writeFileSync(join(box.xdg, '.gitignore'), '/tituskirch-skills/\n');
+
+  const plan = box.run('plan', 'global', 'json');
+  const apply = box.run('apply', 'global', 'json', consent);
+  execFileSync('git', ['-C', box.xdg, 'add', '-A']);
+  const staged = execFileSync(
+    'git',
+    ['-C', box.xdg, 'diff', '--cached', '--name-only'],
+    {
+      encoding: 'utf8'
+    }
+  );
+  assert.equal(staged.trim(), '.gitignore');
+  for (const result of [plan, apply]) {
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(
+      result.stderr,
+      /global recovery .* must be outside a Git worktree/
+    );
+  }
+  assert.equal(readFileSync(source, 'utf8'), original);
+  assert.equal(existsSync(stem + '.json'), false);
+  assert.equal(
+    existsSync(join(box.xdg, '.tituskirch-skills-conversion')),
+    false
+  );
+});
+
+test('global conversion checks a destination in a separate config checkout', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).global;
+  const configRepo = join(box.xdg, 'tituskirch-skills');
+  execFileSync('git', ['init', '-q', configRepo]);
+  writeFileSync(stem + '.json', '{"attended":false}');
+  const result = box.run('plan', 'global', 'yaml');
+  assert.match(result.stderr, /config\.yaml must be ignored first/);
+  assert.equal(existsSync(stem + '.yaml'), false);
+
+  writeFileSync(join(configRepo, '.gitignore'), '/config.yaml\n');
+  writeFileSync(stem + '.yaml', 'attended: false\n');
+  execFileSync('git', ['-C', configRepo, 'add', '-f', 'config.yaml']);
+  renameSync(stem + '.yaml', join(box.xdg, 'saved.yaml'));
+  const tracked = box.run('plan', 'global', 'yaml');
+  assert.match(tracked.stderr, /config\.yaml is tracked/);
+  execFileSync('git', ['-C', configRepo, 'rm', '--cached', 'config.yaml']);
+  const consent = token(box.checked('plan', 'global', 'yaml'));
+  box.checked('apply', 'global', 'yaml', consent);
+  const staged = execFileSync(
+    'git',
+    ['-C', configRepo, 'ls-files', '--others', '--exclude-standard'],
+    {
+      encoding: 'utf8'
+    }
+  );
+  assert.equal(staged.trim(), '.gitignore');
+  assert.equal(existsSync(stem + '.yaml'), true);
+});
+
+test('a local save during the final Git check is preserved for recovery', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).local;
+  const source = stem + '.json';
+  const destination = stem + '.yaml';
+  const original = '{"verifyRefs":["private-original"]}';
+  const edit = '{"verifyRefs":["private-editor-save"]}';
+  writeFileSync(join(box.repo, '.gitignore'), '.tituskirch-skills.local.*\n');
+  writeFileSync(source, original);
+  const consent = token(box.checked('plan', 'local', 'yaml'));
+  const editorFile = join(box.xdg, 'editor-save');
+  writeFileSync(editorFile, edit);
+  box.hook(
+    'git',
+    `if [ "$3" = check-ignore ] && [ -f '${destination}' ] && [ -f '${editorFile}' ]; then
+  mv '${editorFile}' '${source}'
+fi
+exec "$real" "$@"`
+  );
+  const result = box.run('apply', 'local', 'yaml', consent);
+  assert.equal(existsSync(editorFile), false, 'the concurrent save ran');
+  assert.equal(result.status, 1, result.stdout);
+  box.unhook();
+  const status = box.run('status', 'local');
+  assert.equal(status.status, 1);
+  for (const path of [source, destination])
+    assert.ok(status.stderr.includes(path));
+  assert.match(status.stderr, /manual recovery/);
+  const retained = /^Retained original: (.+)$/m.exec(status.stderr)?.[1];
+  const saved = /^Retained file: (.+)$/m.exec(status.stderr)?.[1];
+  assert.ok(retained && saved, status.stderr);
+  assert.equal(readFileSync(retained, 'utf8'), original);
+  assert.equal(readFileSync(saved, 'utf8'), edit);
+  assert.doesNotMatch(
+    result.stdout + result.stderr + status.stderr,
+    /private-editor-save/
+  );
+});
+
+test('restore preserves a replacement destination saved as retirement starts', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).repo;
+  const source = stem + '.json';
+  const destination = stem + '.yaml';
+  const original = '{"work":false}';
+  writeFileSync(source, original);
+  const consent = token(box.checked('plan', 'repo', 'yaml'));
+  box.hook(
+    'link',
+    `"$real" "$@" || exit $?\n[ "$2" != '${destination}' ] || kill -KILL "$PPID"`
+  );
+  assert.equal(box.run('apply', 'repo', 'yaml', consent).signal, 'SIGKILL');
+  box.unhook();
+  const recovery = token(box.checked('status', 'repo'));
+  const replacement = destination + '.save';
+  // Even a byte-identical save is a different file.
+  const published = readFileSync(destination, 'utf8');
+  writeFileSync(replacement, published);
+  const inode = statSync(replacement, { bigint: true }).ino;
+  for (const command of ['mv', 'rm']) {
+    const editorMove = command === 'mv' ? '"$real"' : 'mv';
+    box.hook(
+      command,
+      `if [ "$1" = '${destination}' ]; then ${editorMove} '${replacement}' "$1"; fi
+exec "$real" "$@"`
+    );
+  }
+  const result = box.run('restore', 'repo', recovery);
+  assert.equal(existsSync(replacement), false, 'the concurrent save ran');
+  assert.equal(result.status, 1, result.stdout);
+  const saved = /^Retained file: (.+)$/m.exec(result.stderr)?.[1];
+  assert.ok(saved, result.stderr);
+  assert.equal(statSync(saved, { bigint: true }).ino, inode);
+  assert.equal(readFileSync(saved, 'utf8'), published);
+  assert.equal(readFileSync(source, 'utf8'), original);
+});
+
 test('interrupted local staging cannot add private bytes to the Git index', (t) => {
   const box = fixture(t);
   const source = join(box.repo, '.tituskirch-skills.local.json');
@@ -482,7 +625,7 @@ test('an interrupted restore of a private config resumes with fresh confirmation
   const before = resolve(box);
   const consent = token(box.checked('plan', 'local', 'yaml'));
   box.hook(
-    'rm',
+    'mv',
     `"$real" "$@" || exit $?\n[ "$1" != '${source}' ] || kill -KILL "$PPID"`
   );
   assert.equal(box.run('apply', 'local', 'yaml', consent).signal, 'SIGKILL');
@@ -504,6 +647,14 @@ test('an interrupted restore of a private config resumes with fresh confirmation
     box.run('restore', 'local', firstRecovery).stderr,
     /recovery state changed/
   );
+  const secondRecovery = token(box.checked('status', 'local'));
+  box.hook(
+    'mv',
+    `"$real" "$@" || exit $?\n[ "$1" != '${destination}' ] || kill -KILL "$PPID"`
+  );
+  assert.equal(box.run('restore', 'local', secondRecovery).signal, 'SIGKILL');
+  box.unhook();
+  assert.deepEqual(resolve(box), before);
   box.checked('restore', 'local', token(box.checked('status', 'local')));
   assert.equal(readFileSync(source, 'utf8'), original);
   assert.equal(existsSync(destination), false);
@@ -519,7 +670,7 @@ test('publishing and restoring a repository config keep its permission bits', (t
   chmodSync(source, 0o644);
   const consent = token(box.checked('plan', 'repo', 'yaml'));
   box.hook(
-    'rm',
+    'mv',
     `"$real" "$@" || exit $?\n[ "$1" != '${source}' ] || kill -KILL "$PPID"`
   );
   assert.equal(box.run('apply', 'repo', 'yaml', consent).signal, 'SIGKILL');
@@ -639,7 +790,7 @@ test('a failed source retirement rolls back the published file', (t) => {
   const before = resolve(box);
   const consent = token(box.checked('plan', 'repo', 'yaml'));
   box.hook(
-    'rm',
+    'mv',
     `case "$1" in */.tituskirch-skills.json) exit 1 ;; esac
     exec "$real" "$@"`
   );

@@ -96,12 +96,29 @@ validate() {
     ($schema | length) == 1 and valid($schema[0]; $schema[0])
   ' "$1" >/dev/null 2>&1 || die "$2 fails the config schema"
 }
-local_path() {
-  [ "$layer" = local ] || return 0
-  if git -C "$directory" ls-files --error-unmatch -- "${1##*/}" >/dev/null 2>&1; then
+git_at() (
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+  git -C "$@"
+)
+in_worktree() { git_at "$1" rev-parse --show-toplevel >/dev/null 2>&1; }
+global_storage() {
+  [ "$layer" = global ] || return 0
+  for location in "$(dirname "$storage")" "$storage" "$space"; do
+    [ ! -L "$location" ] || die "global recovery path $location is a symlink"
+    if [ -d "$location" ] && in_worktree "$location"; then
+      die "global recovery location $storage must be outside a Git worktree"
+    fi
+  done
+}
+private_path() {
+  case $layer in
+    repo) return 0 ;;
+    global) in_worktree "$directory" || return 0 ;;
+  esac
+  if git_at "$directory" ls-files --error-unmatch -- "${1##*/}" >/dev/null 2>&1; then
     die "$1 is tracked"
   fi
-  git -C "$directory" check-ignore -q -- "${1##*/}" || die "$1 must be ignored first"
+  git_at "$directory" check-ignore -q -- "${1##*/}" || die "$1 must be ignored first"
 }
 
 # Quote keys and strings. Render only block collections and scalar spellings the resolver accepts.
@@ -143,11 +160,12 @@ prepare() {
 }
 
 plan() {
+  global_storage
   source=$(scan)
   regular "$source" || die "expected one regular $layer config at $stem (.json, .yaml, .yml); found: ${source:-none}"
   case ${source##*.}:$format in json:json|yaml:yaml|yaml:yml|yml:yml|yml:yaml) die 'choose the other format' ;; esac
   destination=$stem.$format
-  local_path "$destination"
+  private_path "$destination"
   digest=$(hash "$source")
   source_inode=$(inode "$source")
   mode=$(repository_mode "$source")
@@ -197,6 +215,7 @@ writer_start() {
 }
 
 lock() {
+  global_storage
   mkdir -p "$space"
   host=$(fingerprint "$(uname -n)")
   start=$(writer_start "$$") || start=unknown
@@ -251,37 +270,47 @@ recovery_error() {
   printf 'convert-config: %s\nSource: %s\nDestination: %s\nPresent:\n%s\nRetained original: %s/bytes\nPending record: %s\n' \
     "$1" "$source" "$destination" "$(scan)" "$backup" "$pending" >&2
   if [ -d "$stage" ]; then printf 'Staged files: %s\n' "$stage" >&2; fi
+  for saved in "$stage"/retired.*/"$name".*; do
+    if exists "$saved"; then printf 'Retained file: %s\n' "$saved" >&2; fi
+  done
   printf '%s\n' \
     'Stop conversion writers before manual recovery. Preserve intervening files in protected storage.' \
-    'Keep one chosen config active, or copy back the retained original if needed, and verify ordinary resolution.' \
+    'Keep one chosen config active. To use a retained copy, preserve the current files before putting the copy back.' \
+    'Then verify ordinary resolution.' \
     "Then archive the pending record under an unused name in $backup before retrying." >&2
   exit 1
 }
 
+check_owned() {
+  regular "$2" || recovery_error "unexpected path $2"
+  case $1 in
+    "$source")
+      cmp -s "$2" "$backup/bytes" || recovery_error "intervening edit at $2"
+      if [ "$(inode "$2")" != "$source_inode" ] &&
+        ! [ "$2" -ef "$restored" ] && ! settled "$1" "$2"; then
+        recovery_error "intervening replacement at $2"
+      fi ;;
+    "$destination")
+      [ "$(hash "$2")" = "$converted" ] || recovery_error "intervening edit at $2"
+      if ! [ "$2" -ef "$candidate" ] && ! settled "$1" "$2"; then
+        recovery_error "cannot prove ownership of $2"
+      fi ;;
+    *) recovery_error "competing file $2" ;;
+  esac
+  if [ -n "$mode" ] && [ "$(repository_mode "$2")" != "$mode" ]; then
+    recovery_error "intervening permission change at $2"
+  fi
+}
+
 inspect() {
+  for saved in "$stage"/retired.*/"$name".*; do
+    if exists "$saved"; then check_owned "$directory/${saved##*/}" "$saved"; fi
+  done
   state=
   for path in "$stem.json" "$stem.yaml" "$stem.yml"; do
     exists "$path" || continue
-    regular "$path" || recovery_error "unexpected path $path"
-    case $path in
-      "$source")
-        cmp -s "$path" "$backup/bytes" || recovery_error "intervening edit at $path"
-        if [ "$(inode "$path")" != "$source_inode" ] &&
-          ! [ "$path" -ef "$restored" ] && ! settled "$path"; then
-          recovery_error "intervening replacement at $path"
-        fi
-        state=${state}s ;;
-      "$destination")
-        [ "$(hash "$path")" = "$converted" ] || recovery_error "intervening edit at $path"
-        if ! [ "$path" -ef "$candidate" ] && ! settled "$path"; then
-          recovery_error "cannot prove ownership of $path"
-        fi
-        state=${state}d ;;
-      *) recovery_error "competing file $path" ;;
-    esac
-    if [ -n "$mode" ] && [ "$(repository_mode "$path")" != "$mode" ]; then
-      recovery_error "intervening permission change at $path"
-    fi
+    check_owned "$path" "$path"
+    if [ "$path" = "$source" ]; then state=${state}s; else state=${state}d; fi
   done
   case $state in ds) state=sd ;; '') recovery_error "neither $source nor $destination is active" ;; esac
 }
@@ -306,7 +335,14 @@ stage_bytes() {
 }
 
 settled() {
-  [ -f "$backup/completed" ] && [ "$(cat "$backup/completed")" = "$(fingerprint "$1" "$(inode "$1")")" ]
+  [ -f "$backup/completed" ] && [ "$(cat "$backup/completed")" = "$(fingerprint "$1" "$(inode "$2")")" ]
+}
+
+retire() {
+  # A writer lock cannot stop an editor. Check the inode that was actually moved.
+  retired=$(mktemp -d "$stage/retired.XXXXXXXX") || return 1
+  mv "$1" "$retired/${1##*/}" || return 1
+  check_owned "$1" "$retired/${1##*/}"
 }
 
 finish() {
@@ -317,6 +353,11 @@ finish() {
   fingerprint "$1" "$(inode "$1")" >"$backup/finishing"
   mv -f "$backup/finishing" "$backup/completed"
   if [ -d "$stage" ]; then
+    for retired in "$stage"/retired.*; do
+      [ -d "$retired" ] || continue
+      rm -f "$retired/${source##*/}" "$retired/${destination##*/}" &&
+        rmdir "$retired" || recovery_error "could not clear $retired"
+    done
     rm -f "$candidate" "$restored" "$stage"/preparing.*
     rmdir "$stage"
   fi
@@ -331,18 +372,18 @@ restore() {
   fi
   inspect
   if [ "$state" = d ]; then
-    local_path "$source"
+    private_path "$source"
     stage_bytes "$backup/bytes" "$restored"
     link "$restored" "$source" || recovery_error "cannot restore $source without replacing a file"
   fi
   inspect
-  if [ "$state" = sd ]; then rm "$destination"; fi
+  if [ "$state" = sd ]; then retire "$destination" || recovery_error "could not retire $destination"; fi
   finish "$source" || recovery_error "restored $source, but ordinary resolution failed"
 }
 
 complete() {
   inspect
-  local_path "$destination"
+  private_path "$destination"
   if [ "$state" = s ]; then
     stage_bytes "$scratch/render" "$candidate"
     inspect
@@ -357,8 +398,8 @@ complete() {
     fi
   fi
   inspect
-  local_path "$destination"
-  if [ "$state" = sd ] && ! rm "$source"; then
+  private_path "$destination"
+  if [ "$state" = sd ] && ! retire "$source"; then
     restore >&2
     die "could not retire $source"
   fi
@@ -411,7 +452,7 @@ case $action in
       recovery_error "missing or changed original at $backup/bytes"
     inspect
     staged=$(
-      for path in "$candidate" "$restored" "$stage"/preparing.*; do
+      for path in "$candidate" "$restored" "$stage"/preparing.* "$stage"/retired.*/"$name".*; do
         if exists "$path"; then
           regular "$path" || recovery_error "unexpected recovery file $path"
           printf '%s %s\n' "$path" "$(hash "$path")"

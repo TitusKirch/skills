@@ -2,6 +2,7 @@ skill	tituskirch-skills-setup
 core	resolve-config	1	standalone	templates/resolve-config.sh
 file	REFERENCE.md
 file	templates/check-dependencies.sh
+file	templates/config-schema.jq
 file	templates/convert-config.sh
 file	templates/features.json
 optional	atomic-commit	atomic-commit	sibling

@@ -14,7 +14,6 @@ allowed-tools:
   - Bash(git worktree list:*)
   - Bash(git ls-files:*)
   - Bash(git check-ignore:*)
-  - Bash(sh *templates/convert-config.sh:*)
   - Bash(gh auth status:*)
   - Bash(gh label list:*)
   - Bash(gh issue list:*)
@@ -47,9 +46,9 @@ Run conversion only for the named layer and format. Preview the paths and losses
 - **Existing installation.** Report available skills, verified missing prerequisites, drift and migrations. After an update, [check](REFERENCE.md#reconcile--check--config-exists) and separate [new features from deferred choices](REFERENCE.md#features--offer-what-the-repo-has-not-decided) using `featuresOffered`. Report-only requests end there.
 - **Partial upgrade.** Follow [Recovery](#recovery) even if resolution fails. Name affected workflows, verified incompatibilities, unknowns and the next safe step.
 
-Read the schema locally when available. Otherwise fetch [the canonical schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json` to get its exact keys, types, enums and defaults. If it lacks a documented section, confirm freshness before judging the section unsupported. Request permission for a cache-busted fetch. Without a usable schema, give recovery guidance and leave writes pending.
+Use the local schema or fetch the canonical copy with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness if a documented section is missing and ask before a cache-busted fetch. Without a usable schema, give recovery guidance and defer writes.
 
-[Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete) lists shared root keys and their owners.
+These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete) for their owners.
 
 Resolution is **config → native → built-in default**. Omit defaults from proposals, preserve explicit opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant. [Layers](REFERENCE.md#layers--committed-global-repo-local) and [Profiles](REFERENCE.md#profiles--one-config-several-execution-contexts) cover where settings belong.
 
