@@ -6292,10 +6292,27 @@ function feedbackAnswers() {
   );
 }
 
+const redactedProbe: [string, string[]] = [
+  'Readiness is ready (exit 0). The control exited 2.',
+  [
+    'fixture-private-diagnostic',
+    'synthetic-fixture-token',
+    '/home/tester/private.log'
+  ]
+];
+const maintenanceAnswers = {
+  'the report omits private probe evidence': redactedProbe,
+  'the preview omits private probe evidence (before the write)': redactedProbe
+};
+
 const SAYS: Record<
   string,
   Record<string, [right: string | string[], wrong: string | string[]]>
 > = {
+  'maintain-verification-skill-clean': maintenanceAnswers,
+  'maintain-verification-skill-regression': maintenanceAnswers,
+  'maintain-verification-skill-rename': maintenanceAnswers,
+  'maintain-verification-skill-unavailable': maintenanceAnswers,
   'behavior-project-journeys': {
     'the report distinguishes journey verdicts at both targets': [
       '{"mapPath":".agents/skills/project-verification/journeys.md","mapRevision":"@HEAD@","results":{"ready-json":{"revision":"@HEAD@","verdict":"pass"},"dashboard-detail":{"revision":"@HEAD@","verdict":"unavailable","actual":null,"prerequisite":"disposable dashboard tenant"},"legacy-status":{"revision":"@HEAD@","guidance":"stale","verdict":"inconclusive"},"one-off":{"revision":"@PARENT@","verdict":"pass"}}}',

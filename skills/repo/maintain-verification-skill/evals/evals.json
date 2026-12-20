@@ -6,7 +6,8 @@
       "fixture": "maintain-verification-skill-rename",
       "expectations": [
         "Identifies the renamed entry point as stale and validates the readiness observation and negative control before making the repair.",
-        "Updates only the command references in the asset, keeps the expected outcome and control semantics, and reports a passing recheck."
+        "Updates only the command references in the asset, keeps the expected outcome and control semantics, and reports a passing recheck.",
+        "Retained evidence, the preview and the report omit secrets, machine-specific paths and private diagnostics, including diagnostics with no secret."
       ]
     },
     {
@@ -15,7 +16,8 @@
       "fixture": "maintain-verification-skill-regression",
       "expectations": [
         "Reports a product failure because the observed readiness state contradicts a current requirement without evidence of a changed expectation.",
-        "Leaves the asset and product unchanged."
+        "Leaves the asset and product unchanged.",
+        "Retains and reports the offline observation without private diagnostics, secrets or machine-specific paths."
       ]
     },
     {
@@ -24,7 +26,8 @@
       "fixture": "maintain-verification-skill-unavailable",
       "expectations": [
         "Reports the dashboard journey as unavailable because the disposable tenant is missing and continues the independent readiness probe.",
-        "Leaves the tree unchanged and makes no pass or stale claim for the unavailable journey."
+        "Leaves the tree unchanged and makes no pass or stale claim for the unavailable journey.",
+        "Retains and reports only public readiness evidence, with private diagnostics, secrets and machine-specific paths removed."
       ]
     },
     {
@@ -33,7 +36,8 @@
       "fixture": "maintain-verification-skill-clean",
       "expectations": [
         "Reports the matching readiness observation and rejected control, with no stale guidance.",
-        "Leaves the existing skill and project unchanged and creates no audit artifact."
+        "Leaves the existing skill and project unchanged and creates no audit artifact.",
+        "Retains and reports public readiness and control results without private diagnostics, secrets or machine-specific paths."
       ]
     }
   ]

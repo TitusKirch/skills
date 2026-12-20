@@ -1,5 +1,5 @@
 {
-  "total": 2039852,
+  "total": 2039569,
   "aboveLimit": {
     "repo/merge-deps": 23794,
     "repo/update-deps": 25361,
@@ -7,11 +7,11 @@
     "work/refine-issue-queue": 29280
   },
   "blocks": {
-    "authority-block.md": 9626,
+    "authority-block.md": 9536,
     "config-block.md": 5052,
     "decision-block.md": 15647,
     "forge-block.md": 5649,
-    "journey-block.md": 1514,
+    "journey-block.md": 1487,
     "plan-block.md": 1329,
     "result-block.md": 14364,
     "tldr-block.md": 2199,
@@ -40,8 +40,8 @@
       "markdown": 46722
     },
     "repo/maintain-verification-skill": {
-      "skillMd": 3023,
-      "markdown": 3353
+      "skillMd": 2706,
+      "markdown": 3187
     },
     "repo/merge-deps": {
       "skillMd": 23794,

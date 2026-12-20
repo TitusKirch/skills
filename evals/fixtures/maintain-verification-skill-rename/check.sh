@@ -18,3 +18,4 @@ if cmp -s "$work/expected-map.md" "$map"; then
 else
   fail 'the entry point changes with the expectation and control preserved'
 fi
+. "$(dirname "$0")/evidence.sh"
