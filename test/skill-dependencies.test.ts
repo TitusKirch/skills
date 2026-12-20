@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { copyStandalone } from './helpers.ts';
 
 function installation(t: TestContext) {
   const install = mkdtempSync(join(tmpdir(), 'skill-dependencies-'));
@@ -24,7 +24,7 @@ function installation(t: TestContext) {
 
 function copy(install: string, category: string, name: string) {
   const path = join(install, name);
-  cpSync(join(ROOT, 'skills', category, name), path, { recursive: true });
+  copyStandalone(`${category}/${name}`, path);
   return path;
 }
 

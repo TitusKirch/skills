@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { World } from '../scripts/eval-run.ts';
 import { describe, it } from './farm.ts';
-import { ROOT } from './helpers.ts';
+import { ROOT, checkoutRuntime, copyStandalone } from './helpers.ts';
 import {
   recoveryChecks,
   recoveryEffectCheck,
@@ -15,8 +15,8 @@ import {
 } from './work-loop-recovery-cases.ts';
 import { fresh } from './worlds.ts';
 
-const loop = `sh '${join(ROOT, 'skills/work/implement-issue/templates/work-loop.sh')}'`;
-const lock = `sh '${join(ROOT, 'skills/work/implement-issue/templates/worklock.sh')}'`;
+const loop = 'sh "$WORKFLOW_SKILL/templates/work-loop.sh"';
+const lock = 'sh "$WORKFLOW_SKILL/templates/worklock.sh"';
 const worker = '1796579143-1-0a1b2c3d';
 const replacement = '1796579143-2-1a2b3c4d';
 const pr = 'github.com/acme/slugger';
@@ -333,10 +333,14 @@ const replays: Record<string, Replay> = {
 };
 
 function command(world: World, script: string, status = 0): string {
+  const skill =
+    world.env.WORKFLOW_SKILL ?? join(ROOT, 'skills/work/implement-issue');
   const result = spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
     cwd: world.repo,
     env: {
       ...world.env,
+      ...(world.env.WORKFLOW_SKILL ? {} : checkoutRuntime(skill)),
+      WORKFLOW_SKILL: skill,
       TMPDIR: world.work,
       XDG_CONFIG_HOME: join(world.work, 'config')
     },
@@ -356,9 +360,18 @@ function checkResults(world: World, expected: string[], said?: string) {
   );
 }
 
-function usingWorld(phase: string, act: (world: World) => void) {
+function usingWorld(
+  phase: string,
+  act: (world: World) => void,
+  standalone = false
+) {
   const world = fresh(recoveryFixture(phase));
   try {
+    if (standalone) {
+      const skill = join(world.work, 'standalone', 'implement-issue');
+      copyStandalone('work/implement-issue', skill);
+      world.env.WORKFLOW_SKILL = skill;
+    }
     act(world);
   } finally {
     world.remove();
@@ -677,40 +690,51 @@ describe('fresh work-loop recovery', () => {
   });
 
   for (const [phase, { station, actions, next }] of Object.entries(replays)) {
-    it(`${phase}: a fresh worker and duplicate delivery leave only the intended effects`, () => {
-      usingWorld(phase, (world) => {
-        if (actions.length) {
-          // A duplicate while the first worker holds the issue does not reach the tracker.
-          command(world, `${lock} acquire ${station}:77 ${worker} 77`);
-          assert.match(
-            command(
-              world,
-              `${lock} acquire ${station}:77 ${replacement} 77`,
-              10
-            ),
-            /^held\n[\s\S]*\nrun=1796579143-1-0a1b2c3d/m
-          );
-          assert.equal(
-            log(world, '[.[] | select(.kind=="write")] | length'),
-            '0'
-          );
-          command(world, `${lock} release ${station}:77 ${worker}`);
-          if (station !== 'implement') command(world, acquire(`${station}:77`));
-          command(world, actions.join('\n'));
-          if (station !== 'implement') command(world, release(`${station}:77`));
-        }
-        // Redelivery after a lost report uses the surviving label. The next station checks
-        // its own input independently, even when the previous worker emitted no unit result.
-        assert.equal(command(world, selections[station]), '[]');
-        if (next) {
-          assert.equal(command(world, selections[next]), '[77]');
-          if (next === 'review')
-            command(world, phase === 'rework-pushed' ? bindPR : readBoundPR);
-        }
-        checkResults(world, []);
-        checkReadControls(world, phase);
-      });
-    });
+    const replay = (standalone: boolean) => {
+      usingWorld(
+        phase,
+        (world) => {
+          if (actions.length) {
+            // A duplicate while the first worker holds the issue does not reach the tracker.
+            command(world, `${lock} acquire ${station}:77 ${worker} 77`);
+            assert.match(
+              command(
+                world,
+                `${lock} acquire ${station}:77 ${replacement} 77`,
+                10
+              ),
+              /^held\n[\s\S]*\nrun=1796579143-1-0a1b2c3d/m
+            );
+            assert.equal(
+              log(world, '[.[] | select(.kind=="write")] | length'),
+              '0'
+            );
+            command(world, `${lock} release ${station}:77 ${worker}`);
+            if (station !== 'implement')
+              command(world, acquire(`${station}:77`));
+            command(world, actions.join('\n'));
+            if (station !== 'implement')
+              command(world, release(`${station}:77`));
+          }
+          // Redelivery after a lost report uses the surviving label. The next station checks
+          // its own input independently, even when the previous worker emitted no unit result.
+          assert.equal(command(world, selections[station]), '[]');
+          if (next) {
+            assert.equal(command(world, selections[next]), '[77]');
+            if (next === 'review')
+              command(world, phase === 'rework-pushed' ? bindPR : readBoundPR);
+          }
+          checkResults(world, []);
+          checkReadControls(world, phase);
+        },
+        standalone
+      );
+    };
+    it(`${phase}: a fresh worker and duplicate delivery leave only the intended effects`, () =>
+      replay(false));
+    if (['approved', 'implement-claimed', 'review-ready'].includes(phase))
+      it(`${phase}: standalone produces the same authorized effects`, () =>
+        replay(true));
   }
 
   for (const [phase, { station, evidence, report }] of Object.entries(stops)) {

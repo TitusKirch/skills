@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Paths, Skill } from './gen-skills.ts';
+import { coreName, sharedHelpers } from './shared-work-helpers.ts';
 
 const resolver = 'templates/resolve-config.sh';
 const checker = 'templates/check-dependencies.sh';
@@ -130,12 +131,31 @@ export function syncDependencies(
     const needsChecker =
       hasResolver || required.length > 0 || optional.length > 0;
     const resolverVersion = integrationConsumers.has(skill.name) ? 2 : 1;
+    const shared =
+      read(join(paths.root, 'scripts/shared-helper-entry.sh')) === undefined
+        ? []
+        : sharedHelpers(
+            new Set([
+              ...(hasResolver ? ['resolve-config.sh'] : []),
+              ...files.map((file) => file.replace(/^templates\//, ''))
+            ])
+          );
     const rows = [
       `skill\t${skill.name}`,
-      ...(hasResolver
-        ? [`core\tresolve-config\t${resolverVersion}\tstandalone\t${resolver}`]
-        : []),
-      ...(needsChecker ? [...files, checker] : files)
+      ...(shared.length
+        ? shared.map(
+            (name) =>
+              `core\t${name}\t${name === 'resolve-config' ? resolverVersion : 1}\tshared\t${coreName}`
+          )
+        : hasResolver
+          ? [
+              `core\tresolve-config\t${resolverVersion}\tstandalone\t${resolver}`
+            ]
+          : []),
+      ...(needsChecker
+        ? [...files, checker, ...(shared.length ? [resolver] : [])]
+        : files
+      )
         .toSorted()
         .map((file) => `file\t${file}`),
       ...required.map((name) => `required\t${name}`),

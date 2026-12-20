@@ -29,7 +29,7 @@ Drain approved and changes-requested issues through fresh `implement-issue` work
 
 ### 1. Load config & lock
 
-- **Required** `implement-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
+- **Required** `implement-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - Resolve config with [`templates/resolve-config.sh`](templates/resolve-config.sh) as `implement-issue`'s REFERENCE states under **Reading the config**. Use `work.tracker`, then `issue.tracker`. For native trackers verify the repository — **The forge and its host** there. Carry the identity and any explicit target into reads and worker prompts.
 - **Under `tracker: local`, check the shared branch next, in a preview too**: `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → stop and report the settings it names, nothing locked or written (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
 - Once per drain, point out applicable unset `work.parallel` and `verifyCi` with one line each naming `tituskirch-skills-setup`. See **CI opt-in notice** in implement's REFERENCE. Workers stay quiet; take defaults and write no config.

@@ -1,4 +1,5 @@
 #!/bin/sh
+# skill-capability: work-loop 1
 # The work loops' fixed procedures, one command each. It reads the config through the
 # resolve-config.sh beside it; run it inside the repository being worked on.
 #

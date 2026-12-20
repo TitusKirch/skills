@@ -27,7 +27,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { after, describe, it } from './farm.ts';
-import { belowFirstLine, forgeIdentity, ROOT } from './helpers.ts';
+import {
+  belowFirstLine,
+  checkoutRuntime,
+  forgeIdentity,
+  ROOT
+} from './helpers.ts';
 
 const skill = join(ROOT, 'skills/work/refine-issue');
 const dirs: string[] = [];
@@ -51,6 +56,7 @@ const run = (
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       TITUSKIRCH_SKILLS_PROFILE: '',
+      ...checkoutRuntime(skill),
       CI: '',
       PATH: `${join(dirname(cwd), 'forge-bin')}:${process.env.PATH}`,
       ...env
@@ -1203,7 +1209,7 @@ describe('local: taking the claim back after the append commits the state alone'
     for (const [tool, call] of [
       ['mktemp', ''],
       ['cp', ''],
-      ['awk', ''],
+      ['awk', 'fm = 1'],
       ['tail', ''],
       ['wc', ''],
       ['git', 'ls-files'],
@@ -1479,7 +1485,12 @@ describe('local: a stale claim is read against the revision the claim committed'
         s.dir,
         ['stale-brief', s.dir, s.file],
         '',
-        broken(s.dir, tool, '', `echo x >> '${s.file}'`)
+        broken(
+          s.dir,
+          tool,
+          tool === 'awk' ? 'exit substr' : '',
+          `echo x >> '${s.file}'`
+        )
       );
       assert.equal(done.stdout, `stored ${judged}\n`, tool);
       writeFileSync(s.file, before);
@@ -2371,7 +2382,11 @@ describe('local: a printed block stops where its read fails', () => {
         '-c',
         `skill='${skill}' main='${s.dir}' f='${s.file}' snapshot='${s.file}' block='Decided:\n\n'\n${code}\n${then}`
       ],
-      { cwd: s.dir, encoding: 'utf8', env: { ...process.env, ...env } }
+      {
+        cwd: s.dir,
+        encoding: 'utf8',
+        env: { ...process.env, ...checkoutRuntime(skill), ...env }
+      }
     );
   };
 

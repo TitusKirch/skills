@@ -1,4 +1,5 @@
 #!/bin/sh
+# skill-capability: worklock 1
 # The work loops' single-flight lock, as one command per step.
 #
 #   worklock.sh id                               print a new run id

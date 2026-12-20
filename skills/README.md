@@ -140,13 +140,13 @@ Auto-detected data (commit conventions, issue catalogs) is cached separately und
 
 **A skill may not link out of its own folder.** It can be installed on its own, so a link to another skill, to this file, or to anything at the repo root resolves to nothing on the installed copy. Whatever several skills need, each one has to carry.
 
-So the config contract is written once in [`scripts/config-block.md`](../scripts/config-block.md) and mirrored by `pnpm skills:sync` into every skill that opts in by carrying a `<skills-config>` element. [`scripts/resolve-config.sh`](../scripts/resolve-config.sh) is copied to `templates/` in every skill that **names** it — every block host does, and so do the two queue skills, which delegate the contract's prose and still have to run the script. `pnpm skills:check` fails the moment a copy drifts, so the duplication is mechanical rather than something to maintain.
+The config contract lives in [`scripts/config-block.md`](../scripts/config-block.md). `pnpm skills:sync` mirrors it into each `<skills-config>` block. Every skill that names [`scripts/resolve-config.sh`](../scripts/resolve-config.sh) receives a bundled copy or a shared entry. `pnpm skills:check` detects drift.
 
-**The verification runner ships the same way.** [`scripts/verify-run.sh`](../scripts/verify-run.sh) is copied to `templates/` in every skill that carries the verify block (`scripts/verify-block.md` names it): one command, run against a source snapshot inside a bubblewrap namespace, ending green, red or **unavailable** with a one-line record of what it ran on. Where the repo declares `verifyRefs`, the snapshot is a Git repository of its own that holds those refs. The block used to ask each run to build such a boundary itself; one improvised a sandbox that resolved another `node` than the session's, and another reported "not isolated" and pushed. `test/verify-run.test.ts` runs the script for real.
+[`scripts/verify-run.sh`](../scripts/verify-run.sh) runs one command against a source snapshot inside a bubblewrap namespace. Its record binds green, red or unavailable to the source it used. With `verifyRefs`, the snapshot is a Git repository with those refs.
 
-**The work loops' lock ships the same way, as a script.** [`scripts/worklock.sh`](../scripts/worklock.sh) is copied to `templates/` in the skills that take a lock — the work-loop units and their queues, and `supervise-repo` for its upkeep — and the lock spec (`scripts/worklock-block.md`) names its calls instead of printing a recipe. A lock is three operations that have to be exactly right, and a client that checks every command before it runs refuses them spelled out: the quoting cannot be checked ahead of time, and a write under `.git/` counts as an edit of a sensitive file. One call of one script is a command it can check.
+[`scripts/worklock.sh`](../scripts/worklock.sh) owns the checkout's lock operations. The mirrored lock spec names the script so a client can check and run one command per operation.
 
-**The work loops' fixed procedures ship the same way.** [`scripts/work-loop.sh`](../scripts/work-loop.sh) is copied to `templates/` in the three units and their queues: the selections, the approved revision, the worker choice, the feedback mode, the queue base, an issue's commit range, the kept work, the review's counts, limits, gate size, CI wait and hint routing, and refinement's candidates, append grant and `local` writes, one command each. `test/work-loop-recipes.test.ts` and `test/refine-issue-recipes.test.ts` run them.
+[`scripts/work-loop.sh`](../scripts/work-loop.sh) owns the fixed procedures used by the work loops and their coordinators. Each procedure is one command.
 
 **The brand renderer** lives at [`scripts/brand.py`](../scripts/brand.py). `pnpm skills:sync` copies it into `build-brand` and `design-brand` for builds and previews.
 
@@ -249,9 +249,17 @@ Keep the successful bindings in memory. Use the returned provider paths and pass
 
 Check enabled optional branches with `--optional <name-or-config-key>` and pass an explicit selection with `--candidate "$value"`. For fixed integrations, pass the declared binding alone when enabled. Skip discovery when disabled. On validation failure, take its documented fallback. The check never reads config values or operates on unrelated installations. Tools, CLIs and MCP servers still use their workflow's availability checks.
 
+### Shared work helpers
+
+The default distribution for the 26 work-helper consumers binds the resolver and the helpers each skill executes to `tituskirch-core`. The shipped entry points keep their `templates/` paths. The actual implementations come from the versioned provider under `cores/tituskirch-core/`. The remaining skills keep their existing bindings. [ADR-0069](../docs/99.adr/0069-share-work-loop-helpers-through-the-core.md)
+
+Use the setup install operation with the release's skill category directories and `cores/` as source roots. Select one workflow or the suite. A manual copy needs the required sibling folders and the core from the same release in an active registry root. `pnpm skills:link` links the core and the skills together. Use setup's `doctor` to check the selected scope.
+
+To roll back, finish existing runs and run `pnpm skills:sync --standalone /path/to/new-directory` from the same synced checkout. Run setup's install operation with that directory as the source, previewing the replacement before applying. Each selected workflow then uses bundled scripts, including when the core is absent. Existing checkout state and config carry across the return.
+
 ### Shared config pilot
 
-The regular catalog and installer deliver standalone skills. To generate the opt-in variants of `atomic-commit`, `issue` and `write-docs` from a synced checkout, run `pnpm skills:sync --shared-config /path/to/new-pilot-directory`. The output contains three replacement skill folders and `tituskirch-core`, which ships the versioned resolver. The generator requires a fresh destination.
+To reproduce the config pilot in isolation, run `pnpm skills:sync --shared-config /path/to/new-pilot-directory`. The output contains opt-in variants of `atomic-commit`, `issue` and `write-docs` with a resolver-only core. Use a fresh destination and an isolated registry.
 
 For an isolated trial, copy or link the selected variant into the test client's skills root. Put `tituskirch-core` in that root or in another active skills root, passing the latter as `--scope` in the installed recipe. Keep one provider visible to the consumer. To return to standalone, replace each trial skill folder with its regular distribution and remove the trial core. The repo config is the same in both variants.
 

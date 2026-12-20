@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { forgeIdentity, ROOT } from './helpers.ts';
+import { checkoutRuntime, forgeIdentity, ROOT } from './helpers.ts';
 
 const SKILL = join(ROOT, 'skills/work/supervise-repo');
 const LOCK = join(ROOT, 'scripts/worklock.sh');
@@ -93,7 +93,7 @@ function checkout() {
     const r = spawnSync('sh', ['-c', script], {
       cwd: dir,
       encoding: 'utf8',
-      env: { ...env, skill: SKILL, ...vars }
+      env: { ...env, ...checkoutRuntime(SKILL), skill: SKILL, ...vars }
     });
     return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
   };

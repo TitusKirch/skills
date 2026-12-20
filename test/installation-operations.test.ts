@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { ROOT, bindRuntime, copyStandalone } from './helpers.ts';
 
 const tool = join(
   ROOT,
@@ -62,6 +62,76 @@ function status(expected: number, ...args: string[]) {
   assert.equal(out.status, expected, out.report);
   return out.report;
 }
+
+test('the release installer activates the shared closure and can replace it with a standalone export', (t) => {
+  const root = fixture(t);
+  const scope = join(root, 'skills');
+  const roots = [
+    'skills/work',
+    'skills/repo',
+    'skills/docs',
+    'skills/meta',
+    'cores'
+  ].flatMap((path) => ['--source', join(ROOT, path)]);
+  const selected = [
+    'install',
+    '--scope',
+    scope,
+    '--skill',
+    'review-issue-queue'
+  ];
+  status(0, ...selected, ...roots, '--apply');
+  assert.deepEqual(readdirSync(scope).sort(), [
+    'implement-issue',
+    'review-issue',
+    'review-issue-queue',
+    'tituskirch-core'
+  ]);
+  const active = ['doctor', '--scope', scope];
+  assert.match(status(0, ...active), /verify-run.*requires 1.*offers 1/);
+  const queue = join(scope, 'review-issue-queue');
+  const resolved = spawnSync(
+    'sh',
+    [join(queue, 'templates/resolve-config.sh'), '--attended'],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, ...bindRuntime(queue) }
+    }
+  );
+  assert.equal(resolved.status, 0, resolved.stderr);
+  assert.match(resolved.stdout, /^(true|false)\n$/);
+
+  const standalone = join(root, 'standalone');
+  const exported = spawnSync(
+    process.execPath,
+    [join(ROOT, 'scripts/gen-skills.ts'), '--standalone', standalone],
+    { encoding: 'utf8' }
+  );
+  assert.equal(exported.status, 0, exported.stderr);
+  status(0, ...selected, '--source', standalone, '--apply');
+  assert.match(status(0, ...active), /verify-run.*standalone/);
+  const clean = join(root, 'return');
+  status(
+    0,
+    'install',
+    '--scope',
+    clean,
+    '--skill',
+    'review-issue-queue',
+    '--source',
+    standalone,
+    '--apply'
+  );
+  assert.deepEqual(readdirSync(clean).sort(), [
+    'implement-issue',
+    'review-issue',
+    'review-issue-queue'
+  ]);
+  const returned = status(0, 'doctor', '--scope', clean);
+  assert.match(returned, /review-issue-queue.*runnable/);
+  assert.match(returned, /verify-run.*standalone/);
+});
 
 test('doctor reads a copied skill with no core, then reports exactly the bound interface', (t) => {
   const root = fixture(t);
@@ -181,8 +251,7 @@ test('a full install rejects an empty or dangling release entry before writing',
 
 test('doctor keeps external optional integrations informational', (t) => {
   const scope = join(fixture(t), 'skills');
-  const source = join(ROOT, 'skills/work/implement-issue');
-  cpSync(source, join(scope, 'implement-issue'), { recursive: true });
+  copyStandalone('work/implement-issue', join(scope, 'implement-issue'));
   write(
     join(scope, 'diagnosing-bugs/SKILL.md'),
     '---\nname: diagnosing-bugs\n---\n'

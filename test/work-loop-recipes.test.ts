@@ -21,7 +21,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { describe, it } from './farm.ts';
-import { belowFirstLine, forgeIdentity, ROOT } from './helpers.ts';
+import {
+  belowFirstLine,
+  checkoutRuntime,
+  forgeIdentity,
+  ROOT
+} from './helpers.ts';
 import { build } from './worlds.ts';
 
 const WORK_LOOP = 'scripts/work-loop.sh';
@@ -4008,7 +4013,8 @@ describe('the local recipes hold on their own', () => {
             env: {
               ...process.env,
               ...vars,
-              skill: join(ROOT, 'skills/work', skill)
+              skill: join(ROOT, 'skills/work', skill),
+              ...checkoutRuntime(join(ROOT, 'skills/work', skill))
             }
           })
       });
@@ -4198,7 +4204,11 @@ describe('an implement run on local files stops where its shared branch is not t
       const done = spawnSync('sh', ['-c', command], {
         cwd: dir,
         encoding: 'utf8',
-        env: { ...bare(dir), skill: join(ROOT, 'skills/work', skill) }
+        env: {
+          ...bare(dir),
+          skill: join(ROOT, 'skills/work', skill),
+          ...checkoutRuntime(join(ROOT, 'skills/work', skill))
+        }
       });
       return [done.status, done.stdout, done.stderr] as const;
     } finally {
@@ -5232,7 +5242,11 @@ cat "$label-$page"
         {
           cwd: dir,
           encoding: 'utf8',
-          env: { ...bare(dir), PATH: `${join(dir, 'bin')}:${process.env.PATH}` }
+          env: {
+            ...bare(dir),
+            ...checkoutRuntime(IMPLEMENT),
+            PATH: `${join(dir, 'bin')}:${process.env.PATH}`
+          }
         }
       );
       return {
@@ -5465,6 +5479,8 @@ esac
           ({ command, calls }) =>
             // It pushes: supervise-repo's suite gives it the remote it needs.
             !command.includes('# upkeep-push:begin') &&
+            // The shared bootstrap is exercised by shared-work-helpers.test.ts.
+            !command.includes('TITUSKIRCH_RUNTIME_BINDINGS=') &&
             calls.every(([, , script]) => RUN.includes(script ?? ''))
         );
         assert.ok(commands.length > 0, 'no printed command found');
@@ -5515,6 +5531,7 @@ set -e -- ready\n${drain}${filled}`
               encoding: 'utf8',
               env: {
                 ...bare(dir),
+                ...checkoutRuntime(join(skills, skill)),
                 PATH: `${join(dir, 'bin')}:${process.env.PATH}`
               }
             }

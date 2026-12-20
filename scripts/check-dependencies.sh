@@ -6,10 +6,55 @@ set -eu
 consumer=$1
 shift
 consumer=${consumer%/}
+if [ "${1-}" = --shared-helper ]; then
+  helper=$2
+  shift 2
+  check_runtime() {
+    sh "$0" "$consumer" "$@"
+  }
+  if [ "$helper" = resolve-config ] && [ "${1-}" = --bind ]; then
+    shift
+    exec sh "$0" "$consumer" "$@"
+  fi
+  bindings=${TITUSKIRCH_RUNTIME_BINDINGS-}
+  if [ -z "$bindings" ]; then
+    printf '%s: validate the shared runtime with templates/resolve-config.sh --bind before starting. Restore this installation or use the standalone distribution.\n' "$helper" >&2
+    exit 1
+  fi
+  entry=$(printf '%s\n' "$bindings" | command -p awk -F '\t' -v key="$helper" '
+    $1 == "shared" && $2 == key && !seen[$3]++ { print $3; found++ }
+    END { if (found != 1) exit 1 }
+  ') || {
+    printf '%s: missing shared runtime binding. Restore this installation or use the standalone distribution.\n' "$helper" >&2
+    exit 1
+  }
+  if ! check_runtime --recheck "$bindings" >/dev/null; then
+    case "$helper/${1-}" in
+      worklock/heartbeat | worklock/release)
+        # An unrelated break in the graph cannot swap the provider used for cleanup.
+        original_lock=$(printf '%s\n' "$bindings" | command -p awk -F '\t' '
+          $1 == "shared" && ($2 == "worklock" || $2 == "resolve-config") &&
+            !seen[$2 FS $3 FS $4]++ { print $3 FS $4; count++ }
+          END { if (count != 2) exit 1 }
+        ') || exit 1
+        while IFS="$(printf '\t')" read -r original checksum; do
+          [ "$(command -p readlink -f "$original")" = "$original" ] &&
+            [ "$(cksum < "$original")" = "$checksum" ] || exit 1
+        done << EOF
+$original_lock
+EOF
+        ;;
+      *) exit 1 ;;
+    esac
+  fi
+  exec sh "$entry" "$@"
+fi
 case $consumer in
   */*) scopes=${consumer%/*} ;;
   *) scopes=. ;;
 esac
+scopes="$scopes
+${TITUSKIRCH_RUNTIME_SCOPES-}"
 tab=$(printf '\t')
 core_only= optional= candidate= explicit= previous= substitutes= inventory=
 usage() {
@@ -221,15 +266,30 @@ visit() (
     fail "$chain" 'dependency declaration is missing'
   rows=$(manifest "$directory" "$expected") ||
     fail "$chain" 'dependency declaration is missing or malformed'
+  # Helpers call the resolver and lock by filename in their provider directory.
+  # Validate those same paths before allowing any helper from that directory.
+  shared_helpers=$(printf '%s\n' "$rows" | awk -F '\t' '
+    $1 == "core" && $4 == "shared" && $2 ~ /^(work-loop|worklock|verify-run)$/ { print $5 }
+  ')
+  if [ -n "$shared_helpers" ]; then
+    resolver_provider=$(printf '%s\n' "$rows" | awk -F '\t' '
+      $1 == "core" && $2 == "resolve-config" && $4 == "shared" { print $5 }
+    ')
+    for helper_provider in $shared_helpers; do
+      [ "$helper_provider" = "$resolver_provider" ] ||
+        fail "$chain -> resolve-config" 'shared helpers must use the same provider as the resolver'
+    done
+  fi
   record skill "$expected" "$skill_file" "$chain" || exit "$?"
   record file "$expected" "$declaration" "$chain" || exit "$?"
   while IFS="$tab" read -r kind key version binding entry; do
     case $kind in
       core)
         if [ -n "$core_only" ]; then
-          [ "$key/$binding/$entry" = 'resolve-config/standalone/templates/resolve-config.sh' ] ||
-            fail "$chain -> resolve-config" 'bundled resolver binding is missing or incompatible'
-          resolved=1
+          [ "$key" = resolve-config ] || continue
+          [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
+            fail "$chain -> $key" 'bundled capability binding is missing or incompatible'
+          [ "$key" != resolve-config ] || resolved=1
         fi
         capability "$directory" "$key" "$version" "$binding" "$entry" "$chain" || exit "$?"
         ;;
@@ -323,8 +383,24 @@ normalize_plan() {
     provider[$2]=$3
     chain[$2]=$5
     version[$2]=$6
+    if ($2 ~ /^(resolve-config|work-loop|worklock|verify-run)$/) {
+      dir=$3
+      sub(/\/[^/]+$/, "", dir)
+      folder[$2]=dir
+    }
   }
   NF && !seen[$1 FS $2 FS $3 FS $4 FS $6]++ { print }
+  END {
+    for (name in folder) {
+      if (name == "resolve-config") continue
+      if (folder[name] != folder["resolve-config"] ||
+          provider[name] != folder[name] "/" name ".sh" ||
+          provider["resolve-config"] != folder[name] "/resolve-config.sh") {
+        printf "%s and resolve-config must be adjoining entries of one provider\n", chain[name]
+        exit 1
+      }
+    }
+  }
   '
 }
 plan=$(printf '%s\n%s\n' "$required_plan" "$optional_plan" | normalize_plan) ||

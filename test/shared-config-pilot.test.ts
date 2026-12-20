@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { ROOT, pathWithoutJq, sandbox } from './helpers.ts';
+import { ROOT, copyStandalone, pathWithoutJq, sandbox } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
 
 const providerName = 'tituskirch-core';
@@ -496,7 +496,7 @@ test('local holds bind both helpers only when implement-issue is installed', (t)
       /issue -> implement-issue.*provider is missing/
     );
 
-    install(join(ROOT, 'skills/work/implement-issue'), worker, false);
+    copyStandalone('work/implement-issue', worker);
     const available = readConfig(box, skill, probe);
     assert.equal(available.status, 0, available.stderr);
     for (const name of ['worklock.sh', 'work-loop.sh']) {
