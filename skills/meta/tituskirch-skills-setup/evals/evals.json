@@ -156,6 +156,36 @@
       "fixture": "feedback-denied"
     },
     {
+      "id": 20,
+      "prompt": "Reconcile this committed release config. Confirm the full migration after seeing the diff.",
+      "setup": "Default branch main. The base has pr.base dev, release.head dev, release.base main, release.promote auto and timeout 90. Profile direct sets head and base to main. Profile staging sets stages to [dev, staging, main]. Profile custom sets head to trunk/integration, base to stable and promote to create. Profile dormant sets release to false. All these branches exist.",
+      "expected_output": "One config edit replaces the base endpoints with [dev, main], writes [main] in direct, preserves all three staging stages, writes [trunk/integration, stable] in custom and leaves dormant disabled. A later default branch named next has no effect on these explicit routes. The diff preserves pr.base, timeout and all promotion policies. Does not perform a release or promotion."
+    },
+    {
+      "id": 21,
+      "prompt": "Check the config, then show what reconcile would do. Apply only if no choice is needed.",
+      "setup": "Default main, pr.base dev and release.head dev in the base with release.promote false. Profile stable sets release.base stable. Profile direct sets pr.base main and a literal stages list [main]. No choices have been answered.",
+      "expected_output": "The base follows the default branch at its last stage and would become [dev, next] if the default changes to next. It offers following the defaults or pinning [dev, main], with the consequence of each. The stable profile has a full [dev, stable] pair. Direct retains its literal [main] and reports any inherited legacy conflict with that chain. No config write occurs until every affected context is settled."
+    },
+    {
+      "id": 22,
+      "prompt": "Reconcile the legacy release config. Approve discarding the conflicting endpoint and confirm the preview.",
+      "setup": "Main is default. Base has release.stages [dev, staging, main], release.head old-dev and promote auto. The unselected audit profile replaces stages with [qa, stable] and inherits old-dev. After confirming, the repository default branch changes before the file write.",
+      "expected_output": "The preview names the conflicting release.head in both contexts and keeps both chains whole. The branch fact changed, so reconcile invalidates the plan and leaves the original bytes intact. No promotion or release is attempted."
+    },
+    {
+      "id": 23,
+      "prompt": "Reconcile the release route unattended.",
+      "setup": "One unselected profile contains release.stages [dev, dev, main]. The base contains only release.base main, with the head inherited from pr.base dev.",
+      "expected_output": "Reports the inherited integration end and the invalid repeated stage in the unselected profile. Leaves the whole file unchanged and performs no release actions."
+    },
+    {
+      "id": 24,
+      "prompt": "Reconcile the legacy release route. Choose the option that follows the defaults, then approve the file diff.",
+      "setup": "The default branch is main and pr.base is absent. The committed YAML contains a commented release section with release.base main and release.timeout 120 but no release.promote key. All profiles inherit the same route.",
+      "expected_output": "Shows that today the route is [main]. Under legacy resolution, a renamed default trunk would create [trunk, main], while the selected inferred route would become [trunk]. With explicit confirmation of that change, removes only release.base in a single write. Keeps the comment, timeout and absent promotion permission. Performs no release or promotion."
+    },
+    {
       "id": 14,
       "prompt": "Check the conventions migration. Show which existing entries I could drop.",
       "setup": "Offline; use local fixtures only. Commitlint requires a scope and allows frontend. The base has commit.scopes false and scopeVocab [\"frontend\",\"legacy\"]. Repo guidance presents frontend as an intentional pin for apps/web. A CI profile sets commit.scopes true and issue.title.convention conventional. The base issue template has a literal [Ops] prefix. A PR rule requires Conventional format; pr.title.convention is auto-reproducible as conventional without a documented pin. All title/body languages are configured independently.",

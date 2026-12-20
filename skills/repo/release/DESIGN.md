@@ -14,7 +14,7 @@ Release design record, first captured in the ADR log on 2026-08-26. [REFERENCE.m
 - **Merge promotions and query release PR methods.** A promotion merge preserves individual commits for release-please. A conflicting ruleset is a misconfiguration. Release PR squash is a convention, and release-please can tag by either method. Branch rules apply to both kinds of PR, so query `rules/branches/<base>` for release PR methods. A config key could contradict the forge.
 - **Delegate `"create"` to `pull-request`.** One skill owns PR creation, as in `implement-issue`.
 - **Bound each wait with `timeout` (default 600s).** A release PR may never appear. The check run ends independently.
-- **Use an ordered `release.stages` array with the release branch last.** `[head, base]` retains the two-branch shorthand without migration. Named slots cap the chain at three and hide ordering. Edge lists add graph validation for no benefit to a linear chain.
+- **Use an ordered `release.stages` array with the release branch last.** Two branches fit the same array as a direct or staged release. Named slots cap the chain at three and hide ordering. Edge lists add graph validation for no benefit to a linear chain.
 - **Promote the topmost pending edge per invocation.** One open promotion PR at a time and one confirmation per merge preserve the human gates. Earlier stages accumulate changes. Versioning belongs on `base`. Staging prereleases are deferred because they require manifest ownership and would break merge-commit flow-back.
 - **Keep trigger wiring with the repo.** Static `on.*.branches` cannot read skill config. Document a broad trigger with an in-job gate. The repo's default branch supplies the default `base` regardless of its name.
 

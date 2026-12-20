@@ -60,7 +60,7 @@ Show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) in
 
 Diagnose installation health before config preflight. Run the bundled [installation script](templates/installation.py) with `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>`. Add each other active registry root with `--additional-scope`. Report affected workflows, compatible core interfaces and scope. Use the client's fresh-session check for discovery.
 
-For incompatible or partial installs, preview the matching release and give its repair or standalone recovery command. Applying an installation plan requires separate explicit consent. Restore the complete standalone setup folder if the diagnostic script or its checker is missing. For resolver failure, report its reason and use read-only reconcile or check, including renamed keys on exit 14.
+For incompatible or partial installs, preview the matching release and give its repair or standalone recovery command. Applying an installation plan requires separate explicit consent. Restore the complete standalone setup folder if the diagnostic script or its checker is missing. On resolver failure, report its reason. For removed release endpoints, use the [release migration](REFERENCE.md#migrate-legacy-release-routes). Other failures use read-only reconcile or check.
 
 ## Upgrade from a former name
 
@@ -78,7 +78,7 @@ Keep the same verb suffix, for example `reconcile`. Check `agents` and `maintain
 - **Linked checkout** — update the checkout and rerun `pnpm skills:link` to refresh links and clear stale links owned by that checkout.
 - **Manual copy** — copy the entire `skills/meta/tituskirch-skills-setup/` folder to the same skill directory scope as before.
 
-For an obsolete copy still present, inspect its installer, folder or link target and remove only the copy you own in that scope. Leave foreign installations alone. Reload skill discovery in the client. A mixed installation with unverified components still follows [Recovery](#recovery).
+Inspect an obsolete copy before removing it. Remove only copies you own in the selected scope, then reload discovery. Use [Recovery](#recovery) for unverified components.
 
 ## Confirm and apply
 
