@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -13,6 +14,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { ROOT } from './helpers.ts';
+
+const standaloneGate = 'pnpm check && node --test test/line-endings.test.ts';
 
 function history(t: TestContext) {
   const cwd = mkdtempSync(join(tmpdir(), 'verification-policy-'));
@@ -47,19 +50,22 @@ function history(t: TestContext) {
     write(path, '');
     copyFileSync(join(ROOT, path), join(cwd, path));
   }
+  write('CODE_OF_CONDUCT.md', 'Prose');
   write('SECURITY.md', 'Prose');
   return { cwd, git, write, commit, select, base: commit() };
 }
 
-test('isolated prose selects the local prose checks from the merge base', (t) => {
-  const { git, write, commit, select } = history(t);
-  git('switch', '-qc', 'topic');
-  write('SECURITY.md', 'Updated prose');
-  const head = commit();
-  git('switch', '-q', 'base');
-  write('scripts/resolve-config.sh', 'Unrelated base change');
-  assert.equal(select(commit(), head)?.verify, 'pnpm check');
-});
+for (const path of ['CODE_OF_CONDUCT.md', 'SECURITY.md']) {
+  test(`${path} selects the local prose and line-ending checks from the merge base`, (t) => {
+    const { git, write, commit, select } = history(t);
+    git('switch', '-qc', 'topic');
+    write(path, 'Updated prose');
+    const head = commit();
+    git('switch', '-q', 'base');
+    write('scripts/resolve-config.sh', 'Unrelated base change');
+    assert.equal(select(commit(), head)?.verify, standaloneGate);
+  });
+}
 
 test('skill prose runs the dependent checks and can share a PR with standalone prose', (t) => {
   const { base, write, commit, select } = history(t);
@@ -94,19 +100,58 @@ test('unclassified paths, policy changes, empty diffs and unreadable refs requir
 test('a deletion counts and a rename out of the allowlist requires the full gate', (t) => {
   const { base, git, commit, select } = history(t);
   git('rm', 'SECURITY.md');
-  assert.equal(select(base, commit())?.verify, 'pnpm check');
+  assert.equal(select(base, commit())?.verify, standaloneGate);
   git('switch', '--detach', base);
   git('mv', 'SECURITY.md', 'unclassified.md');
   assert.equal(select(base, commit()), null);
 });
 
-test('the skill prose command names every required cross-skill test', () => {
-  const manifest = JSON.parse(
-    readFileSync(join(ROOT, 'package.json'), 'utf8')
-  ) as {
+const scripts = (
+  JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
     scripts: Record<string, string>;
-  };
-  const script = manifest.scripts['test:skill-prose'] ?? '';
+  }
+).scripts;
+
+test('the selected skill prose checks reject an unsupported flag in a design example', (t) => {
+  const { base, cwd, write, commit, select } = history(t);
+  const design = 'skills/docs/write-contributing/DESIGN.md';
+  write(design, '# Design\n\n`glab api projects --jq .`\n');
+  const selected = select(base, commit())?.verify;
+  assert.ok(selected);
+  const task = /^pnpm (\S+)$/.exec(selected.split(' && ').at(-1) ?? '')?.[1];
+  assert.ok(task);
+  const recipe = 'test/work-loop-recipes.test.ts';
+  const [runner, mode, ...files] = scripts[task]?.split(' ') ?? [];
+  assert.equal(runner, 'node');
+  assert.equal(mode, '--test');
+  const focused = files.filter((file) => file === recipe);
+  assert.deepEqual(focused, [recipe], `${task} omits ${recipe}`);
+
+  for (const dir of ['skills', 'scripts', 'test'])
+    cpSync(join(ROOT, dir), join(cwd, dir), { recursive: true });
+  const {
+    CI_TEST_CASE_SHARD: _shard,
+    CI_TEST_CASE_FILES: _files,
+    NODE_TEST_CONTEXT: _context,
+    ...env
+  } = process.env;
+  const run = () =>
+    spawnSync(
+      process.execPath,
+      [mode, '--test-name-pattern=no skill prints', ...focused],
+      { cwd, encoding: 'utf8', env }
+    );
+  write(design, '# Design\n\n`glab api projects`\n');
+  const valid = run();
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+  write(design, '# Design\n\n`glab api projects --jq .`\n');
+  const invalid = run();
+  assert.equal(invalid.status, 1, invalid.stdout + invalid.stderr);
+  assert.ok(invalid.stdout.includes(`${design}:3`), invalid.stdout);
+});
+
+test('the skill prose command names every required cross-skill test', () => {
+  const script = scripts['test:skill-prose'] ?? '';
   for (const file of [
     'allowed-tools',
     'anchors',
@@ -114,9 +159,11 @@ test('the skill prose command names every required cross-skill test', () => {
     'gen-skills',
     'install',
     'isolation',
+    'line-endings',
     'skill-dependencies',
     'skill-sizes',
-    'skill-statements'
+    'skill-statements',
+    'work-loop-recipes'
   ]) {
     assert.ok(script.split(' ').includes(`test/${file}.test.ts`), file);
   }

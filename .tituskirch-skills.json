@@ -33,7 +33,7 @@
     {
       "name": "Standalone prose",
       "paths": ["CODE_OF_CONDUCT.md", "SECURITY.md"],
-      "verify": "pnpm check"
+      "verify": "pnpm check && node --test test/line-endings.test.ts"
     },
     {
       "name": "Skill reference and design prose",
