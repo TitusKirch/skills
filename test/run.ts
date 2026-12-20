@@ -2,6 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { globSync, mkdtempDisposableSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { run } from 'node:test';
+import { spec } from 'node:test/reporters';
 import { readShard } from './shard.ts';
 
 const pattern = 'test/*.test.ts';
@@ -19,28 +22,11 @@ const partitioned = [
   'test/work-loop-recipes.test.ts'
 ];
 
-function run(
-  files: string[],
-  caseShard?: string,
-  compileCache?: string
-): number {
-  const concurrency =
-    caseShard === undefined
-      ? []
-      : [`--test-concurrency=${availableParallelism()}`];
+function runCli(files: string[], defaults: string[] = []): number {
   const result = spawnSync(
     process.execPath,
-    ['--test', ...concurrency, ...flags, ...files],
-    {
-      stdio: 'inherit',
-      env: {
-        ...process.env,
-        NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE ?? compileCache,
-        CI_TEST_CASE_SHARD: caseShard,
-        CI_TEST_CASE_FILES:
-          caseShard === undefined ? undefined : [...partitioned].join('\n')
-      }
-    }
+    ['--test', ...defaults, ...flags, ...files],
+    { stdio: 'inherit' }
   );
   if (result.error) throw result.error;
   if (result.signal) console.error(`Test runner ended with ${result.signal}`);
@@ -48,7 +34,9 @@ function run(
 }
 
 if (shard === undefined) {
-  process.exitCode = run([pattern]);
+  delete process.env.CI_TEST_CASE_SHARD;
+  delete process.env.CI_TEST_CASE_FILES;
+  process.exitCode = runCli([pattern]);
 } else {
   const { index, total } = readShard(shard);
   const files = globSync(pattern).sort();
@@ -61,5 +49,18 @@ if (shard === undefined) {
     throw new Error(`No test files selected for shard ${shard}`);
   // Fixtures start many short-lived Node processes against the same source.
   using cache = mkdtempDisposableSync(join(tmpdir(), 'skills-test-cache-'));
-  process.exitCode = run(selected, shard, cache.path);
+  process.env.NODE_COMPILE_CACHE ??= cache.path;
+  process.env.CI_TEST_CASE_SHARD = shard;
+  process.env.CI_TEST_CASE_FILES = partitioned.join('\n');
+  const concurrency = availableParallelism();
+  if (flags.length) {
+    process.exitCode = runCli(selected, [`--test-concurrency=${concurrency}`]);
+  } else {
+    // The CLI sorts paths. The API starts files in the order they are supplied.
+    const tests = run({ files: selected, concurrency });
+    tests.on('test:summary', ({ success }) => {
+      if (!success) process.exitCode = 1;
+    });
+    await pipeline(tests, spec(), process.stdout, { end: false });
+  }
 }
