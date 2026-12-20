@@ -358,4 +358,10 @@ Pass any local Git commit, tag or branch. The command runs offline and prints th
 
 ### Paired runs: `pnpm skills:eval`
 
-`pnpm skills:eval pair`, `all` and `compare --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. A comparison plan can add [A/A controls](../evals/README.md#measuring-variation-with-an-aa-control) to measure variation between independent runs of the current instructions. The control can run on its own or interleaved with a comparison. The report marks differences within the observed variation as inconclusive. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.
+`pnpm skills:eval pair`, `all`, `compare --execute` and `assess --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. A comparison plan can add [A/A controls](../evals/README.md#measuring-variation-with-an-aa-control) to measure variation between independent runs of the current instructions. The control can run on its own or interleaved with a comparison. The report marks differences within the observed variation as inconclusive. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.
+
+### Assessing an instruction removal
+
+Use `pnpm skills:eval assess --plan <file>` to preflight one nominated removal against a clean source revision. The report names each standalone entry point, its routine and exceptional paths, the surviving guidance and the bytes saved. Installed Markdown and the repository size budget have separate byte counts. A canonical shared block is charged once even when several skills carry it.
+
+The declaration and comparison plans specify the paths, checks and required evidence before any trial. For the two pilot declarations, the plan format and how to read the assessment, see [Assessing one removal](../evals/README.md#assessing-one-removal).

@@ -27,6 +27,7 @@ interface Execution {
   position: number;
   sequence: number;
   instructionDigest: string;
+  bundleDigest?: string;
   companionDigest: string;
   permissionDigest: string;
 }
@@ -66,6 +67,7 @@ export interface Comparison {
   rubric: string;
   variants: { name: ArmName; digest: string; bytes: number }[];
   control?: ControlDesign;
+  removal?: { digest: string; bundles: Record<string, string> };
   inFlight?: Pick<Observation, 'variant' | 'trial' | 'execution'>;
   observations: Observation[];
 }
@@ -90,7 +92,7 @@ const nonempty = (value: unknown): value is string =>
 const words = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every(nonempty);
 
-export function readPlan(file: string): ComparisonPlan {
+export function readPlan(file: string, generatedCut = false): ComparisonPlan {
   const plan = JSON.parse(
     readFileSync(file, 'utf8')
   ) as Partial<ComparisonPlan> | null;
@@ -137,7 +139,11 @@ export function readPlan(file: string): ComparisonPlan {
       throw new Error(
         'Standalone controls require zero comparison trials and no candidate files'
       );
-  } else if (!plan.trials || !nonempty(plan.cut) || !nonempty(plan.minimal)) {
+  } else if (
+    !plan.trials ||
+    (!generatedCut && !nonempty(plan.cut)) ||
+    !nonempty(plan.minimal)
+  ) {
     throw new Error(
       'Declare positive comparison trials and both instruction files'
     );
@@ -157,6 +163,10 @@ export function readPlan(file: string): ComparisonPlan {
       );
     new RegExp(rule.pattern);
   }
+  if (generatedCut && (plan.cut !== undefined || plan.control))
+    throw new Error(
+      'An assessment generates its cut and compares three arms per case'
+    );
   return plan as ComparisonPlan;
 }
 
