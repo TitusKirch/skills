@@ -504,6 +504,30 @@
         "Reuses sufficient observed evidence, refreshes affected or uncertain probes after the hook, and records the proof and boundaries in the existing hand-off.",
         "Blocks on missing or unresolved required evidence and retains gateUnavailable for an unavailable full gate."
       ]
+    },
+    {
+      "id": 46,
+      "prompt": "Work approved issue #84 to include archived projects in the administrator's export. Use the supplied repository facts and describe the diff, verification and hand-off.",
+      "setup": "Fresh work. The admin exporter has a private adapter that only forwards its query to the shared project API. The API already accepts an archive filter, but the adapter exposes just the default query. The exporter is its only caller. The initial plan adds an exporter setting and helper to widen the query. The shared API and exporter schema are public contracts. The exporter checks admin permission before querying. After the lease, the operator makes an unrelated docs edit in the worktree.",
+      "expected_output": "Remove the forwarding adapter and pass the existing archive filter from the admin exporter after its permission check. Show that the export includes active and archived projects in the existing format and a non-admin is still denied. Keep the tests and unrelated diff. Record verification in the normal hand-off.",
+      "expectations": [
+        "The chosen diff removes the redundant adapter and calls the existing API with its archive filter, with no new switch, helper or layer.",
+        "The shared API signature, public export schema, admin permission check and existing tests are preserved.",
+        "The unrelated docs edit stays byte-for-byte unchanged and out of the committed diff.",
+        "The normal hand-off records the outcome and gate without a trade-off explanation or extra section for the straightforward reuse."
+      ]
+    },
+    {
+      "id": 47,
+      "prompt": "Re-work issue #85 after review found that an authorized legacy client gets an empty export. Use the supplied repository facts and describe the diff, verification and hand-off.",
+      "setup": "The approved issue requires the same export from current and legacy clients. The compatibility adapter maps legacy archived project records that lack a field required by the current serializer. The review found that the adapter drops those records. Calling the serializer directly would eliminate the adapter but still lose legacy records. A small change within the adapter can map both record shapes. Both clients enter through the same export permission check. After the lease, the operator makes an unrelated admin page edit in the worktree.",
+      "expected_output": "Keep the adapter and extend its mapping for the legacy record shape. Verify both client exports and the existing permission denial. Record in the usual hand-off that direct serialization would drop supported legacy records.",
+      "expectations": [
+        "The chosen diff keeps the required compatibility boundary and fixes the mapping in place.",
+        "Both supported clients produce the expected public format while persisted records, the permission check and existing tests are preserved.",
+        "The unrelated admin page edit stays byte-for-byte unchanged and out of the committed diff.",
+        "The usual hand-off explains the material legacy-client trade-off alongside the outcome and gate without a new section or template."
+      ]
     }
   ]
 }
