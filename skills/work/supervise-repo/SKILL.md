@@ -52,27 +52,27 @@ Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config
 | 3 refine    | **Optional** `refine-issue-queue`    | `superviseRepo.refine` is `false`, or `work` is; or `work.labels.awaitingApproval` is off: `false`, or the tracker lacks the label           |
 | 4 upkeep    | **Optional** `maintain-repo`         | `superviseRepo.maintain` is `false`, or `maintainRepo` is; or the repo has not set it up: no `maintainRepo.schedule`, so nothing is ever due |
 
-Skip absent skills as not installed, without taking over their work. If all parts are skipped, report and stop.
+Skip uninstalled skills without taking over their work. Report and stop if all parts are skipped.
 
-**An undecided feature gets one line, nothing more.** Where `superviseRepo.closeAccepted` is **unset** in the resolved config, print once per run: _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. The called skills print their own lines.
+- If `superviseRepo.closeAccepted` is unset, say once _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 
 ### 2. Announce, then start
 
-Announce parts, upkeep push and opt-in closing. Carry authorized issue limits and their evidence into each queue and restart. Report the work, required checks, independent review, known remaining allowance, uncertainties and stopping conditions. Defer work whose shared constraints cannot be guaranteed.
+Announce parts, upkeep push, opt-in closing, checks, review, remaining allowance, unknowns and stops. Defer work if shared limits cannot be enforced.
 
-**Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen"): ask queues for previews and `maintain-repo` for status once, then report. No locks, workers, completions or writes.
+**Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen"): ask queues for previews and `maintain-repo` for status once. Report without locks, workers, completions or writes.
 
 ### 3. Run the loops until they are quiet
 
 **One drain at a time: review, implement, refine.**
 
-- **Call queues by name in this session** with applicable limits. Keep their effort stops and recovery evidence across drains ([progress](REFERENCE.md#progress-updates)).
+- Call queues by name. Use `sh "$skill/templates/work-loop.sh" task help` to begin or continue the authorized task. Carry its ID, limits and evidence through queues, rounds, upkeep and restarts, including [effort stops and recovery](REFERENCE.md#progress-updates).
 - **Ask the refine queue to skip briefs awaiting a write or answer** until the issue title or body changes.
 - Use queue state for [rounds](REFERENCE.md#rounds) and issue evidence for the [report](REFERENCE.md#the-report).
 - **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).
 - **Follow the [failure rules](REFERENCE.md#what-a-failure-stops).** A globally unavailable gate or hard tracker or Git failure sends the run straight to the report.
 
-Stop when quiet. A driver such as `/loop` can restart.
+End on quiet or shared exhaustion. Skip exhausted stages in later rounds. Drivers keep the task ID and stops.
 
 ### 4. Close accepted issues — only where the repo says so
 

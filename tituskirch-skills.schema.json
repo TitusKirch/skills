@@ -214,6 +214,11 @@
     "links": {
       "$ref": "#/$defs/linksShape"
     },
+    "taskAllowance": {
+      "$ref": "#/$defs/taskAllowance",
+      "x-repoLocalLayer": true,
+      "description": "Optional maximum ordinary admissions across one authorized batch task, including its drains, stages and restarts. Absent gives no shared ceiling. Applicable config layers, profiles and request limits can only tighten it. Grants no authority and leaves merge and concurrency limits independent."
+    },
     "work": {
       "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",
       "oneOf": [
@@ -354,6 +359,10 @@
     ]
   },
   "$defs": {
+    "taskAllowance": {
+      "type": "integer",
+      "minimum": 1
+    },
     "featureOfferRecord": {
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+$"
@@ -922,7 +931,7 @@
           "type": "integer",
           "minimum": 1,
           "default": 5,
-          "description": "Max PRs merged per run; a merge the forge accepted but only queued counts too. Default: 5."
+          "description": "Max accepted or completed merge submissions per task, including restarts and queued merges. Default: 5."
         },
         "zeroMinorIsMajor": {
           "type": "boolean",
@@ -1063,7 +1072,9 @@
           "type": "integer",
           "minimum": 1,
           "default": 10,
-          "description": "The most issues one run assesses, newest first. The report names how many were left for the next run."
+          "deprecated": true,
+          "x-repoLocalLayer": true,
+          "description": "Legacy triage assessment ceiling. An explicit setting also caps triage across all drains of the task. Absent retains the per-run default of 10."
         }
       }
     },
@@ -1252,7 +1263,9 @@
           "type": "integer",
           "minimum": 1,
           "default": 10,
-          "description": "Max issues a single drain works across the whole run (mandatory bound) — throughput, not simultaneity. How many of them run at once is work.concurrency. Default: 10."
+          "deprecated": true,
+          "x-repoLocalLayer": true,
+          "description": "Legacy per-loop admission ceiling. An explicit setting also caps that loop across all drains of the task. Absent retains the per-drain default of 10. The shared allowance and concurrency are independent."
         },
         "concurrency": {
           "type": "integer",
@@ -1835,6 +1848,9 @@
         },
         "links": {
           "$ref": "#/$defs/linksShape"
+        },
+        "taskAllowance": {
+          "$ref": "#/$defs/taskAllowance"
         },
         "work": {
           "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",

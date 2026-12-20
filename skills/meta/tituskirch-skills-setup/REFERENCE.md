@@ -22,7 +22,7 @@ Report an unsupported forge rather than proposing a section it cannot serve. Set
 for a non-public host. Use a bare hostname with optional port, including for GitHub Enterprise and
 self-hosted GitLab.
 
-Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust` and `defaultProfile`. Propose `verify` from the repo's check command and `verifyRefs` for Git history it needs. Offer `verifyTiers`, `launcher`, `agents` and `preview` only on request.
+Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `taskAllowance`, `trustedBots`, `trust` and `defaultProfile`. Propose `verify` from the repo's check command and `verifyRefs` for Git history it needs. Offer `verifyTiers`, `launcher`, `agents` and `preview` only on request.
 
 The legacy root records `featuresOffered` and `syncTemplate` follow the [records migration](#repository-records).
 
@@ -41,12 +41,12 @@ The legacy root records `featuresOffered` and `syncTemplate` follow the [records
 - **`maintainRepo.schedule`** — offer `true` for default intervals or `false` to decline. Use `{ "<step>": { "days": <n> } }` for custom steps or intervals. Ordinary upkeep needs no schedule.
 - **`links.chat`** — write the project's chat URL only where supplied. `sync-manifest-links` uses it for supported package metadata.
 - **`docs`** — `false` opts out. Language inherits root. Offer `instructions` for wording and `render` for a stated target. Portable Markdown is the default. A multi-repo site may render the tree externally.
-- **`work`** — configure only for a repo that runs the queue. Use the tracker and feedback rules below. Set `cap` (default 10), `branch` (default `worktree`) and lifecycle labels as needed. On `local` the schema needs no extra keys. Lifecycle config keys still name the file's `state` values, and label strings go unused. The labels `needs triage`, `ai: refining`, `ai: awaiting approval` and `ai: reviewing` are on where the tracker has them. Name missing labels for the human to create. Set a key only for a different spelling or `false`. On `local` these states are on only where configured. Leave `reviewing` off there.
+- **`work`** — only for a repo running queues. Set `branch` as needed (default `worktree`). Set lifecycle labels only for a different spelling or `false`. Report required missing labels. Local state keys apply only where configured, without label strings. Leave local `reviewing` off.
   - **Linear workflow state.** Offer `linear.states` using real team states. With no map the queue moves labels only. Use a pre-release state such as Ready for release for `accepted` and include it in `statuses` so a human can hand the issue back by relabelling it. Map terminal `done` only if a writer uses it: Linear's integration when `pr.base` is the default branch, or the repo’s release skill. Otherwise leave it unmapped.
   - **Linear automation.** Mapped states are best-effort writes. Linear's GitHub integration writes the same field on PR events regardless of labels. Turn that automation off and keep `statuses` wide enough for all legitimate eligible states, including human moves. Extend it to cover automation states only with a real approval label. With `labels.approved: false`, silence the automation or restore a positive label gate. Unmapping `linear.states` leaves selection by `statuses` in force.
 
 - **`trust`** — omit it for most repos: `trust.refine` and `trust.test` both default to `authority`, the author-authority rule as written. Propose `"manual"` for `refine` only when the user wants every issue, the maintainers' own included, to wait for an explicit adoption before refinement, and for `test` only when every pull request's head, the maintainers' own included, should wait for an approval naming its SHA before `review-external-pr` runs its checks. It can only tighten — there is no value that lets an author below the authority rule through — and it is never written into a profile, which the schema refuses.
-- **`triageInbox`** — only when the repo wants new issues triaged. `comment` is the key worth asking about: it defaults to `false` (assess and report only), so a repo that wants the assessment posted on its issues **must say so** — the same opt-in shape as `mergeDeps.merge`. `cap` defaults to 10 — omit it unless overriding.
+- **`triageInbox`** — offer `comment` only for repos triaging new issues. It defaults to report-only. Posting needs express opt-in.
 - **`superviseRepo`** — only when the repo wants something other than the defaults: `refine`, `implement`, `review` and `maintain` are all `true`, so write one only to switch that part off. `closeAccepted` is the key worth asking about: it defaults to `false` (accepted issues stay open), and `true` is the repo's standing approval for closing the issues a supervised run accepted.
 - **`attended`** — defaults to `true`. Set `false` in the selected unattended profile or in the [repo-local file](#layers--committed-global-repo-local) for a machine used only unattended.
 - **`profiles`** — write one only when the user names the context and changes. Offer the [unattended profile](#the-unattended-profile) for a work loop or named unattended runner when no profile sets `attended: false`. A decline writes nothing.
@@ -193,6 +193,10 @@ One unambiguous base suffices. Keep its domain and full path. Report the URL and
 After any confirmation or wait and before each README edit that relies on inference, resolve config again and recheck publication evidence. On change, reassess layout, links and coverage, then preview and confirm under the skill's write rules.
 
 </skills-docs-url>
+
+### Batch limits
+
+Offer no batch allowance or legacy assessment cap. Write `taskAllowance` only on explicit request. Check and reconcile use the resolver's `--task-limits` for base and profiles. Report effective ceilings and deprecated `work.cap` and `triageInbox.cap` in their original layers. Preserve both keys and `mergeDeps.cap` until the operator explicitly changes them.
 
 ### Legacy dependency check
 

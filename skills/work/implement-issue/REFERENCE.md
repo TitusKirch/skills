@@ -72,7 +72,7 @@ Implement owns `{approved | changesRequested} → implementing → awaitingRevie
 | Key                                       | Effect                                                                                                                                                                  |
 | :---------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `work.tracker`                            | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                  |
-| `work.cap`                                | max issues a single drain works across the run (default 10) — [Cap and concurrency](#cap-and-concurrency)                                                               |
+| `work.cap`                                | deprecated per-loop ceiling across a task when explicit (otherwise 10 per drain) — [Cap and concurrency](#cap-and-concurrency)                                          |
 | `work.concurrency`                        | max workers running **at once** under `parallel: true`; defaults to `work.cap`, inert when `parallel` is `false`                                                        |
 | `work.branch`                             | `worktree` (own branch + PR per issue) or `branch:<name>` (all issues on one shared branch, e.g. `branch:dev`)                                                          |
 | `work.parallel`                           | `false` sequential / `true` concurrent — independent of `branch` ([Branch strategy](#branch-strategy))                                                                  |
@@ -123,11 +123,7 @@ Run `sh "$skill/templates/work-loop.sh" skill <integration>` with `diagnosing-bu
 
 ### Cap and concurrency
 
-**`cap`** bounds issues worked in a drain. **`concurrency`** bounds live workers, each costing a worktree, install and tracker calls.
-
-- `concurrency` defaults to `cap` and never raises it: the lower of the two applies.
-- It is inert when `parallel` is `false`.
-- See [rolling admission](#rolling-admission) for parallel implementation and review.
+Each drain caps at 10. Explicit `work.cap` can tighten it and caps each loop across the task. Root `taskAllowance` can tighten all stages together. Parallelism uses `work.concurrency` (defaults to resolved `work.cap` or 10). See [rolling admission](#rolling-admission).
 
 ### The board has a second writer
 
@@ -1217,13 +1213,14 @@ sh "$skill/templates/worklock.sh" wait push:dev "$run" 42   # 0 this run's turn 
 
 ## Queue state
 
-Each queue's final step names its state as exactly one of these, so that a repeating driver — `/loop`, a cron job, a human — knows what to do. The skill calls no driver API.
+A queue reports one state to its driver. Keep the task ID across drains.
 
-| State            | Means                                                                              | What a repeating driver does           |
-| :--------------- | :--------------------------------------------------------------------------------- | :------------------------------------- |
-| `work remaining` | an issue the loop can take now, cap reached or not, or a late CI result to hand on | **run again immediately** — never wait |
-| `backpressure`   | nothing eligible now, but the counterpart loop can still produce this loop's input | **wait, then re-check** (below)        |
-| `quiescent`      | nothing eligible, and nothing anywhere can still become eligible                   | **stop**                               |
+| State            | Means                                                                              | What a repeating driver does    |
+| :--------------- | :--------------------------------------------------------------------------------- | :------------------------------ |
+| `exhausted`      | eligible work remains at a shared or stage ceiling                                 | stop the affected scope         |
+| `work remaining` | the next drain can take an eligible issue or late CI result                        | run again with the same task ID |
+| `backpressure`   | nothing eligible now, but the counterpart loop can still produce this loop's input | **wait, then re-check** (below) |
+| `quiescent`      | nothing eligible, and nothing anywhere can still become eligible                   | **stop**                        |
 
 1. **Settle the cap first.** Cap reached is not queue empty.
 2. **Query the tracker again before any wait**, after the last issue finished — in a parallel drain, after its last worker landed. Wait only if it finds none to take now. That is never one withheld, held, deferred or skipped, nor one this run itself left in its input state, unless its head or brief changed since; and it is none at all once `gate unavailable` or a hard error stopped the drain.
@@ -1400,7 +1397,7 @@ Parallel implementation and review keep drain locks, claims, checkouts and branc
 
 1. **Scope.** A one-shot drain revalidates its initial authorized set, including temporary dependency deferrals. Admit new hand-offs and returned reviews only in authorized continuous operation and within the original issue list and filters. Keep late CI first. Recheck holds, contradictions, prerequisites, live leases and retry exclusions.
 2. **Refill.** On startup, hand-off, completion or bounded wake, process failures then run `printf '%s\n' "$admission" | sh "$skill/templates/work-loop.sh" admit`. Pass `cap`, `concurrency`, `scope` (initial refs, or null for a filtered continuous selection), ordered `candidates` and this drain's `attempts`. Candidate rows carry string `ref`, optional `mutex` keys and optional `wait: {reason, until}`. Repeat until no `start` remains. Report `waiting` reasons and clearing events, including work left at cap.
-3. **Account.** Before dispatching `start`, record its worker run id and attempt row (`ref`, optional `mutex`, `state: "starting"`). Update that row to `live` on confirmed start. Both reserve capacity and allowance. A hand-off keeps both. Confirmed completion or witnessed exit with recovery moves it to `ended`, freeing the slot while counting the start. Only proven no-start becomes `noStart` and frees both. Uncertain ownership keeps its reservation pending reconciliation. On launch failure, hard error or unavailable gate, retain `stopped` with the reason. Observe active peers and preserve unpublished work. Report unresolved reservations if recovery reaches its bound.
+3. **Account.** Before dispatching `start`, record its worker run id and attempt row (`ref`, optional `mutex`, `state: "starting"`). Update that row to `live` on confirmed start. Both reserve capacity and allowance. A hand-off keeps both. Confirmed completion or witnessed exit with recovery moves it to `ended`, freeing the slot while counting the start. A proven no-start frees the dispatch slot. Keep its durable admission charged. Uncertain ownership keeps its reservation pending reconciliation. On launch failure, hard error or unavailable gate, retain `stopped` with the reason. Observe active peers and preserve unpublished work. Report unresolved reservations if recovery reaches its bound.
 4. **Wait.** On `action: "wait"`, heartbeat and bound the wait by 15 seconds or the next heartbeat or stall deadline. Under `hc`, run `hc wait --children any --json --timeout "$seconds"` once. Check signaled and pending workers with `worker-result --observe <run> <address> <station> <issue> <ref> [<observation>]`; keep observations and exit evidence per worker. Under `builtin`, launch independent tasks and use individual completion events or wait-for-any. A handle still occupies a slot; a host with only a batch barrier stops admissions and reports the missing capability. On hand-off, completion or timeout, refresh tracker evidence and refill. Once peers settle, use [queue state](#queue-state) and release the lock before between-drain waits.
 
 ## Setup

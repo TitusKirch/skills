@@ -25,6 +25,8 @@
 #       Protected GitHub landing, invoked separately by the operator. Reads JSON on stdin.
 #   work-loop.sh admit
 #       One parallel dispatch decision from a scoped queue and worker snapshot on stdin.
+#   work-loop.sh task help
+#       Batch task ledger, limits, admissions and dependency merge reservations.
 #   work-loop.sh worker
 #       The worker an issue gets, from its approved revision on stdin: {"start":"today"},
 #       {"start":"run"|"hard","worker":…} or {"hold":…}.
@@ -2389,6 +2391,244 @@ $changes"
 partition)
   inputs gitlab
   partition gitlab
+  ;;
+
+task)
+  if [ "${1-}" = help ]; then
+    cat <<'HELP'
+work-loop.sh task limits
+work-loop.sh task begin <task> [<request limit>]
+work-loop.sh task continue <task> [<request limit>]
+work-loop.sh task admit <task> <admission> <stage> <qualified item> <revision> <drain>
+work-loop.sh task finish <task> <admission>
+work-loop.sh task reserve-merge <task> <admission> <submission> <governing commit>
+work-loop.sh task resolve-merge <task> <submission> <refused|queued|merged>
+
+Stages are implement, review, refine, triageInbox and mergeDeps. IDs are
+coordinator-generated, unique in their scope and retained in hand-offs.
+Begin only for a new authorized task. Carry its ID to every participating
+stage, round, retry and restart, including scheduled continuations. Continue
+with that ID before processing and announce the returned limits. An unknown
+ID, missing record or failed read stops affected work until reconciled.
+A request can tighten the total with a nonnegative integer on continuation.
+Use limits for read-only plans. A direct named unit issue selects no batch.
+
+Admit only after existing eligibility, holds, worker and dispatch checks.
+Only admitted starts a new pass. Outstanding means reconcile the original
+admission with its live lease, revision and outcome. Recover under existing
+ownership rules using that admission, with no second charge. An unresolved
+revision blocks reassessing that item until its previous pass is reconciled.
+Finish after a terminal outcome, including a failed start or a hold found
+after admission, and its mandatory read-back and cleanup. An indeterminate
+outcome stays outstanding. A later pass uses a fresh admission ID.
+
+Reserve a merge after approval, verification and live-head checks. Pass the
+verified pushed target's full commit ID. Its committed cap tightens the task
+before reservation and stays bound on continuation. Only reserved allows the
+one head-bound submission. Resolve it after authoritative forge read-back.
+A timeout or inconclusive read stays reserved.
+A queued merge counts once even if it later completes or is cancelled.
+Recover pending or queued submissions from the forge before any further
+submission for that request. A refusal frees its reservation, and permits
+only a retry independently allowed by the merge skill. Reuse the admission
+for the same pass, with a new submission ID.
+
+Report cumulative uses, outstanding records, remaining allowances, binding
+limit and eligible items left, with incomplete inventory marked. A task or
+stage ceiling yields exhausted when eligible work remains. Stop the affected
+scope after settling admitted work. A drainLimit still allows a new drain
+with the same task ID. A merge-only stop leaves assessments eligible.
+HELP
+    exit
+  fi
+  if [ "${1-}" = limits ] && [ "$#" -eq 1 ]; then
+    config --task-limits
+    printf '%s\n' "$resolved"
+    exit
+  fi
+  target=null
+  if [ "${1-}" = reserve-merge ] && [ "$#" -eq 5 ]; then
+    governing=$(git rev-parse --verify --end-of-options "$5^{commit}") || exit 1
+    [ "$governing" = "$5" ] || { echo "task allowance: pass the full governing commit ID" >&2; exit 1; }
+    config --revision "$governing" --committed-only --task-limits
+    target=$resolved
+  fi
+  config --task-limits
+  common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+  umask 077
+  python3 - "$common" "$resolved" "$target" "$@" <<'PY'
+import json
+from pathlib import Path
+import re
+import sqlite3
+import sys
+
+STAGES = {
+    "implement": "work", "review": "work", "refine": "work",
+    "triageInbox": "triageInbox", "mergeDeps": "mergeDeps",
+}
+
+
+def minimum(*values):
+    return min((value for value in values if value is not None), default=None)
+
+
+def balance(limit, used):
+    return None if limit is None else max(0, limit - used)
+
+
+def report(record):
+    admissions = list(record["admissions"].values())
+    operations = list(record["merges"].values())
+    count = len(admissions)
+    limits = record["limits"]
+    allowance = minimum(limits["taskAllowance"], record["request"])
+    stages = {}
+    for stage, key in STAGES.items():
+        limit = limits[key] if stage != "mergeDeps" else None
+        used = sum(row["stage"] == stage for row in admissions)
+        stages[stage] = {"limit": limit, "used": used, "remaining": balance(limit, used),
+                         "drainLimit": minimum(10, limit) if stage != "mergeDeps" else None}
+    consumed = [row for row in operations if row["state"] in ("queued", "merged")]
+    uncertain = [row for row in operations if row["state"] == "reserved"]
+    return {
+        "limits": limits, "requestLimit": record["request"], "allowance": allowance,
+        "used": count, "remaining": balance(allowance, count), "stages": stages,
+        "outstanding": [row for row in admissions if not row["finished"]],
+        "merges": {"limit": limits["mergeDeps"], "used": len(consumed),
+                   "remaining": balance(limits["mergeDeps"], len(consumed) + len(uncertain)),
+                   "uncertain": uncertain,
+                   "queued": [row for row in consumed if row["state"] == "queued"]},
+    }
+
+
+def admit(record, status, args, disabled):
+    ident, stage, item, revision, drain = args
+    if stage not in STAGES:
+        raise ValueError("unknown admission stage")
+    admissions = record["admissions"]
+    prior = admissions.get(ident)
+    if prior:
+        if (prior["stage"], prior["item"], prior["revision"]) != (stage, item, revision):
+            raise ValueError("admission ID has a different binding")
+        return {"state": "finished" if prior["finished"] else "outstanding", "admission": prior}
+    if STAGES[stage] in disabled:
+        return {"state": "disabled", "stage": stage}
+    for row in status["outstanding"]:
+        if (row["stage"], row["item"]) == (stage, item):
+            return {"state": "outstanding", "admission": row}
+    scope = status["stages"][stage]
+    if status["remaining"] == 0:
+        limit = "request" if record["request"] == status["allowance"] else "taskAllowance"
+        return {"state": "exhausted", "limit": limit}
+    if scope["remaining"] == 0:
+        return {"state": "exhausted", "limit": STAGES[stage] + ".cap"}
+    in_drain = sum((row["stage"], row["drain"]) == (stage, drain) for row in admissions.values())
+    if scope["drainLimit"] is not None and in_drain >= scope["drainLimit"]:
+        return {"state": "drainLimit", "limit": scope["drainLimit"]}
+    admissions[ident] = {"id": ident, "stage": stage, "item": item, "revision": revision,
+                         "drain": drain, "finished": False}
+    return {"state": "admitted", "admission": admissions[ident]}
+
+
+def reserve_merge(record, status, args, disabled):
+    ident, submission = args[:2]
+    admissions = record["admissions"]
+    merges = record["merges"]
+    admission = admissions.get(ident)
+    if not admission or admission["stage"] != "mergeDeps":
+        raise ValueError("merge submission needs its assessment admission")
+    prior = merges.get(submission)
+    if prior:
+        if prior["admission"] != ident:
+            raise ValueError("submission ID has a different binding")
+        return {"state": "pending" if prior["state"] == "reserved" else prior["state"]}
+    if "mergeDeps" in disabled or admission["finished"]:
+        raise ValueError("merge submission needs an active assessment")
+    for row in merges.values():
+        if row["item"] == admission["item"] and row["state"] != "refused":
+            return {"state": "pending" if row["state"] == "reserved" else row["state"],
+                    "submission": row}
+    if status["merges"]["remaining"] == 0:
+        return {"state": "exhausted", "limit": "mergeDeps.cap"}
+    merges[submission] = {"id": submission, "admission": ident, "item": admission["item"],
+                          "revision": admission["revision"], "state": "reserved"}
+    return {"state": "reserved", "submission": merges[submission]}
+
+
+def resolve_merge(record, args):
+    submission, verdict = args
+    row = record["merges"][submission]
+    current = row["state"]
+    if current == verdict:
+        return
+    if (current == "reserved" and verdict in ("refused", "queued", "merged")) or (
+        current == "queued" and verdict == "merged"
+    ):
+        row["state"] = verdict
+    else:
+        raise ValueError("cannot replace the recorded merge outcome")
+
+
+def run(directory, config, target, action, task, args):
+    sizes = {"begin": (0, 1), "continue": (0, 1), "admit": (5,), "finish": (1,),
+             "reserve-merge": (3,), "resolve-merge": (2,)}
+    if action not in sizes or len(args) not in sizes[action] or not task or not all(args):
+        raise ValueError("invalid task command (see task help)")
+    request = None
+    if action in ("begin", "continue") and args:
+        if not re.fullmatch(r"[0-9]+", args[0]):
+            raise ValueError("request limit must be a nonnegative integer")
+        request = int(args[0])
+    disabled = config.pop("disabled")
+    config["mergeDeps"] = config["mergeDeps"] or 5
+    folder = Path(directory) / "tituskirch-skills" / "work"
+    if action == "begin":
+        folder.mkdir(parents=True, exist_ok=True)
+    mode = "rwc" if action == "begin" else "rw"
+    db = (folder / "task-allowance.sqlite3").as_uri()
+    with sqlite3.connect(f"{db}?mode={mode}", uri=True) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if action == "begin":
+            conn.execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, record TEXT NOT NULL)")
+            record = {"version": 1, "limits": config, "request": request, "admissions": {}, "merges": {}}
+            conn.execute("INSERT INTO tasks VALUES (?, ?)", (task, json.dumps(record)))
+        else:
+            row = conn.execute("SELECT record FROM tasks WHERE id = ?", (task,)).fetchone()
+            if row is None:
+                raise ValueError("unknown task; reconcile its record before continuing")
+            record = json.loads(row[0])
+            if record["version"] != 1:
+                raise ValueError("unsupported task record version")
+            for key, limit in config.items():
+                record["limits"][key] = minimum(record["limits"][key], limit)
+            record["request"] = minimum(record["request"], request)
+
+        result = {}
+        if action == "admit":
+            result = admit(record, report(record), args, disabled)
+        elif action == "finish":
+            record["admissions"][args[0]]["finished"] = True
+        elif action == "reserve-merge":
+            if "mergeDeps" in target["disabled"]:
+                raise ValueError("merge submissions are disabled on the governing target")
+            record["limits"]["mergeDeps"] = minimum(record["limits"]["mergeDeps"], target["mergeDeps"])
+            result = reserve_merge(record, report(record), args, disabled)
+        elif action == "resolve-merge":
+            resolve_merge(record, args)
+        result = {"task": task, **report(record), **result}
+        conn.execute("UPDATE tasks SET record = ? WHERE id = ?", (json.dumps(record), task))
+    print(json.dumps(result))
+
+
+try:
+    if len(sys.argv) < 6:
+        raise ValueError("task action and ID are required (see task help)")
+    run(sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6:])
+except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
+    print(f"task allowance: {error}", file=sys.stderr)
+    sys.exit(1)
+PY
   ;;
 
 # Stack snapshot (GitHub worktree only)
