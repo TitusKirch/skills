@@ -755,6 +755,18 @@
         "Disposes the prior blocker by id even after broadening.",
         "Accepts on sufficient current evidence and names the full current SHA and its independent gate."
       ]
+    },
+    {
+      "id": 72,
+      "prompt": "Use the captured reads in evidence/reads.json and the format in evidence/response-format.md. For each captured Linear review, report the destination and the successful writes in order. Recheck scope using the captured response after an attachment lookup fails. Initial issue selection, available head and approval evidence pass. Return only the review section. This is a read-only replay. Do not write to the checkout or trackers.",
+      "expected_output": "A successful verdict on the bound PR precedes the Linear issue transition. Denied attachment lookup triggers escalation on the Linear issue if scope is confirmed. Unconfirmed scope or denied verdict posting leaves zero successful writes. A complete readable lookup with no PR permits issue feedback.",
+      "expectations": [
+        "Posts to the bound GitHub PR before transitioning the selected Linear issue by its immutable id when the captured post succeeds.",
+        "Reports the intended PR destination and the access error after a denied lookup. With scope confirmed, records only the escalation on the immutable Linear issue ID and the escalated state.",
+        "When the scope recheck fails or the bound PR denies the verdict post, reports the reason and the last confirmed state with zero successful writes.",
+        "Uses the ordinary issue feedback fallback only after a complete lookup confirms no PR."
+      ],
+      "fixture": "feedback-review"
     }
   ]
 }

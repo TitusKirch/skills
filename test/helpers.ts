@@ -121,10 +121,29 @@ export function registry(): Registry {
   const base = mkdtempSync(join(tmpdir(), 'tituskirch-skills-registry-'));
   const root = join(base, 'repo');
   cpSync(join(ROOT, 'test', 'fixtures', 'registry'), root, { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  landRegistry(root);
   return {
     root,
     cleanup: () => rmSync(base, { recursive: true, force: true })
   };
+}
+
+export function landRegistry(root: string) {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root });
+  git('add', '.');
+  git(
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=fixture@example.test',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-qm',
+    'Fixture integration'
+  );
+  git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
 }
 
 export interface Run {

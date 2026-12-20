@@ -1,0 +1,970 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
+import { join } from 'node:path';
+import { ROOT, sandbox, resolve } from './helpers.ts';
+
+const schema = join(ROOT, 'tituskirch-skills.schema.json');
+
+function fixture(t: { after: (fn: () => void) => void }) {
+  const box = sandbox(null, 'meta/tituskirch-skills-setup');
+  t.after(box.cleanup);
+  const script = join(box.skill, 'templates/convert-config.sh');
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    XDG_CONFIG_HOME: box.xdg,
+    CI: 'false',
+    TITUSKIRCH_SKILLS_PROFILE: ''
+  };
+  const run = (...args: string[]) =>
+    spawnSync(
+      'sh',
+      [script, ...args, ...(args[0] === 'status' ? [] : [schema])],
+      {
+        cwd: box.repo,
+        encoding: 'utf8',
+        env
+      }
+    );
+  const hook = (command: string, code: string) => {
+    const bin = join(box.xdg, 'bin');
+    mkdirSync(bin, { recursive: true });
+    const real = execFileSync('sh', ['-c', `command -v ${command}`], {
+      encoding: 'utf8'
+    }).trim();
+    writeFileSync(join(bin, command), `#!/bin/sh\nreal='${real}'\n${code}\n`, {
+      mode: 0o700
+    });
+    env.PATH = bin + ':' + process.env.PATH;
+  };
+  const unhook = () => {
+    env.PATH = process.env.PATH;
+  };
+  const checked = (...args: string[]) => {
+    const result = run(...args);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  return { ...box, run, checked, hook, unhook, script, env };
+}
+
+const token = (plan: string) => {
+  const match = /^Confirm: (\w+)$/m.exec(plan);
+  assert.ok(match, plan);
+  return match[1]!;
+};
+
+const configLayers = ['global', 'repo', 'local'] as const;
+
+function layerPaths(box: ReturnType<typeof fixture>) {
+  const global = join(box.xdg, 'tituskirch-skills');
+  mkdirSync(global, { recursive: true });
+  const repo = join(box.repo, '.tituskirch-skills');
+  return { global: join(global, 'config'), repo, local: repo + '.local' };
+}
+
+const documents = {
+  global: {
+    json: {
+      attended: false,
+      defaultProfile: 'fast',
+      profiles: {
+        fast: { agents: { 'implement-issue': { run: 'codex:hidden-value' } } }
+      }
+    },
+    yaml: '# hidden-comment\nattended: false # hidden-inline\ndefaultProfile: fast\nprofiles:\n  fast:\n    agents:\n      implement-issue:\n        run: "codex:hidden-value"\n'
+  },
+  repo: {
+    json: {
+      work: false,
+      verifyRefs: null,
+      profiles: { ci: { verifyRefs: ['origin/dev', 'origin/main'] } }
+    },
+    yaml: '# shared\nwork: false # off\nverifyRefs: null\nprofiles:\n  ci:\n    verifyRefs: [origin/dev, origin/main]\n'
+  },
+  local: {
+    json: {
+      verifyRefs: ['origin/private'],
+      profiles: { inactive: { verifyRefs: null } }
+    },
+    yaml: '# hidden-comment\nverifyRefs: [origin/private] # hidden-inline\nprofiles:\n  inactive:\n    verifyRefs: null\n'
+  }
+};
+
+for (const layer of configLayers) {
+  for (const [first, second] of [
+    ['json', 'yaml'],
+    ['yml', 'json']
+  ] as const) {
+    test(`${layer} round-trips ${first} → ${second} → ${first} with typed settings and provenance`, (t) => {
+      const box = fixture(t);
+      const stems = layerPaths(box);
+      const source = stems[layer] + '.' + first;
+      const destination = stems[layer] + '.' + second;
+      const document = documents[layer];
+      const original =
+        first === 'json' ? JSON.stringify(document.json) + '\n' : document.yaml;
+      writeFileSync(
+        join(box.repo, '.gitignore'),
+        '.tituskirch-skills.local.*\n'
+      );
+      for (const other of configLayers) {
+        if (other !== layer)
+          writeFileSync(stems[other] + '.yml', documents[other].yaml);
+      }
+      writeFileSync(source, original);
+
+      const effective = () =>
+        ['', 'ci', 'fast', 'inactive'].map((profile) => {
+          const response = resolve(
+            box,
+            { TITUSKIRCH_SKILLS_PROFILE: profile, CI: 'false' },
+            box.resolver,
+            ['--with-provenance']
+          );
+          assert.equal(response.status, 0, response.stderr);
+          return JSON.parse(response.stdout);
+        });
+      const typed = (path: string) => {
+        const response = resolve(box, {}, box.resolver, ['--document', path]);
+        assert.equal(response.status, 0, response.stderr);
+        assert.deepEqual(JSON.parse(response.stdout), document.json);
+      };
+      const before = effective();
+      const preview = box.checked('plan', layer, second);
+      assert.ok(preview.includes(source));
+      assert.ok(preview.includes(destination));
+      if (first === 'yml') {
+        assert.deepEqual(
+          [...preview.matchAll(/^Discarded comment at line (\d+)/gm)].map(
+            (match) => match[1]
+          ),
+          ['1', '2']
+        );
+      }
+      if (layer !== 'repo')
+        assert.doesNotMatch(preview, /hidden-|origin\/private/);
+      assert.equal(readFileSync(source, 'utf8'), original);
+      assert.equal(existsSync(destination), false);
+      assert.match(box.checked('status', layer), /No recorded conversion/);
+      const result = box.checked('apply', layer, second, token(preview));
+      const backup = /^Original: (.+)$/m.exec(result)?.[1];
+      assert.ok(backup, result);
+      assert.equal(readFileSync(backup, 'utf8'), original);
+      assert.equal(existsSync(source), false);
+      typed(destination);
+      assert.deepEqual(effective(), before);
+
+      box.checked(
+        'apply',
+        layer,
+        first,
+        token(box.checked('plan', layer, first))
+      );
+      assert.equal(existsSync(destination), false);
+      typed(source);
+      assert.deepEqual(effective(), before);
+      for (const other of configLayers) {
+        if (other !== layer)
+          assert.equal(
+            readFileSync(stems[other] + '.yml', 'utf8'),
+            documents[other].yaml
+          );
+      }
+    });
+  }
+}
+
+test('stale consent, an equivalent competing file and invalid source leave the layer intact', (t) => {
+  const box = fixture(t);
+  const stem = join(box.repo, '.tituskirch-skills');
+  const source = stem + '.json';
+  writeFileSync(source, '{"work":false}');
+  const consent = token(box.checked('plan', 'repo', 'yaml'));
+  writeFileSync(source, '{"work":false}\n');
+  assert.match(
+    box.run('apply', 'repo', 'yaml', consent).stderr,
+    /fresh confirmation/
+  );
+  assert.equal(existsSync(stem + '.yaml'), false);
+  writeFileSync(stem + '.yml', 'work: false\n');
+  assert.match(
+    box.run('apply', 'repo', 'yaml', consent).stderr,
+    /\.json[\s\S]*\.yml/
+  );
+  assert.match(box.checked('status', 'repo'), /No recorded conversion/);
+  assert.equal(readFileSync(stem + '.yml', 'utf8'), 'work: false\n');
+
+  const invalid = fixture(t);
+  const bad = join(invalid.repo, '.tituskirch-skills.json');
+  writeFileSync(bad, '{"profiles":{"inactive":{"work":{"branch":"unknown"}}}}');
+  assert.match(
+    invalid.run('plan', 'repo', 'yaml').stderr,
+    /fails the config schema/
+  );
+  assert.equal(
+    existsSync(join(invalid.repo, '.tituskirch-skills.yaml')),
+    false
+  );
+});
+
+test('missing or declined confirmation leaves the preview entirely read-only', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).repo;
+  writeFileSync(stem + '.json', '{"work":false}');
+  const before = resolve(box);
+  box.checked('plan', 'repo', 'yaml');
+  for (const approval of ['', 'declined']) {
+    assert.match(
+      box.run('apply', 'repo', 'yaml', approval).stderr,
+      /fresh confirmation/
+    );
+  }
+  assert.equal(readFileSync(stem + '.json', 'utf8'), '{"work":false}');
+  assert.equal(existsSync(stem + '.yaml'), false);
+  assert.equal(existsSync(join(box.repo, '.git', 'tituskirch-skills')), false);
+  assert.deepEqual(resolve(box), before);
+});
+
+test('missing, malformed and ambiguous sources are refused without staging', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).repo;
+  assert.match(box.run('plan', 'repo', 'yaml').stderr, /found: none/);
+  writeFileSync(stem + '.json', '{"work":');
+  assert.match(
+    box.run('plan', 'repo', 'yaml').stderr,
+    /\.json is refused by the resolver/
+  );
+  assert.equal(readFileSync(stem + '.json', 'utf8'), '{"work":');
+  writeFileSync(stem + '.json', '{"work":false}');
+  assert.match(
+    box.run('plan', 'repo', 'json').stderr,
+    /choose the other format/
+  );
+  writeFileSync(stem + '.yml', 'work: false\n');
+  const conflict = box.run('plan', 'repo', 'yaml');
+  assert.notEqual(conflict.status, 0);
+  assert.ok(conflict.stderr.includes(stem + '.json'));
+  assert.ok(conflict.stderr.includes(stem + '.yml'));
+  assert.equal(readFileSync(stem + '.json', 'utf8'), '{"work":false}');
+  assert.equal(readFileSync(stem + '.yml', 'utf8'), 'work: false\n');
+  assert.equal(existsSync(stem + '.yaml'), false);
+  assert.equal(existsSync(join(box.repo, '.git', 'tituskirch-skills')), false);
+});
+
+const candidateFaults = [
+  [
+    'invalid destination',
+    '*" --document --format yaml "*/render',
+    '{"work":{"branch":"unknown"}}',
+    /\.yaml fails the config schema/
+  ],
+  [
+    'typed mismatch',
+    '*" --document --format yaml "*/render',
+    '{"verifyRefs":null}',
+    /format changes typed settings/
+  ],
+  [
+    'effective mismatch',
+    '*" --replace-layer repo --format yaml "*/render',
+    '',
+    /format changes effective settings or provenance/
+  ]
+] as const;
+
+for (const [failure, selector, replacement, diagnostic] of candidateFaults) {
+  test(`apply refuses ${failure} before changing the active layer`, (t) => {
+    const box = fixture(t);
+    const stem = layerPaths(box).repo;
+    const source = stem + '.json';
+    const dest = stem + '.yaml';
+    writeFileSync(source, '{"work":false}');
+    const before = resolve(box);
+    const consent = token(box.checked('plan', 'repo', 'yaml'));
+    const output = replacement
+      ? `printf '%s\n' '${replacement}'`
+      : `"$real" "$@" | jq '.keys = []'`;
+    box.hook(
+      'sh',
+      `case "$*" in ${selector}) ${output}; exit $?;; esac\nexec "$real" "$@"`
+    );
+    const result = box.run('apply', 'repo', 'yaml', consent);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, diagnostic);
+    assert.ok(result.stderr.includes(dest));
+    box.unhook();
+    assert.equal(readFileSync(source, 'utf8'), '{"work":false}');
+    assert.equal(existsSync(dest), false);
+    assert.deepEqual(resolve(box), before);
+    assert.match(box.checked('status', 'repo'), /No recorded conversion/);
+  });
+}
+
+test('a source edit during lock acquisition invalidates confirmed bytes', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).repo;
+  const source = stem + '.json';
+  writeFileSync(source, '{"work":false}');
+  const consent = token(box.checked('plan', 'repo', 'yaml'));
+  box.hook(
+    'mkdir',
+    `"$real" "$@" || exit $?\ncase "$1" in */writer.*) printf '%s\n' '{"verifyRefs":null}' > '${source}';; esac`
+  );
+  const result = box.run('apply', 'repo', 'yaml', consent);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /changed paths or bytes since preview/);
+  assert.equal(readFileSync(source, 'utf8'), '{"verifyRefs":null}\n');
+  assert.equal(existsSync(stem + '.yaml'), false);
+  assert.match(box.checked('status', 'repo'), /No recorded conversion/);
+});
+
+test('a private layer needs allowed settings and an ignored, untracked destination', (t) => {
+  const box = fixture(t);
+  const source = join(box.repo, '.tituskirch-skills.local.json');
+  const dest = '.tituskirch-skills.local.yaml';
+  writeFileSync(source, '{"work":false}');
+  assert.match(box.run('plan', 'local', 'yaml').stderr, /must be ignored/);
+  writeFileSync(join(box.repo, '.gitignore'), dest + '\n');
+  assert.match(
+    box.run('plan', 'local', 'yaml').stderr,
+    /refused by the resolver/
+  );
+  writeFileSync(source, '{"verifyRefs":null}');
+  writeFileSync(join(box.repo, dest), '{}\n');
+  execFileSync('git', ['add', '-f', dest], { cwd: box.repo });
+  execFileSync('rm', [join(box.repo, dest)]);
+  assert.match(box.run('plan', 'local', 'yaml').stderr, /is tracked/);
+  assert.equal(readFileSync(source, 'utf8'), '{"verifyRefs":null}');
+});
+
+const switchBoundaries = [
+  ['retaining bytes', 'cp', '*/original.*/bytes', 'retained'],
+  ['recording intent', 'link', '*/pending', 'source'],
+  ['writing a candidate', 'cp', '*/preparing.*', 'source'],
+  ['staging a candidate', 'link', '*/candidate', 'source'],
+  ['publishing', 'link', '', 'both'],
+  ['retiring the source', 'mv', 'SOURCE', 'destination'],
+  ['recording completion', 'mv', '*/completed', 'destination'],
+  ['removing staging files', 'rm', '*/restored', 'destination'],
+  ['clearing the record', 'rm', '*/pending', 'completed']
+] as const;
+
+for (const layer of configLayers) {
+  for (const [boundary, command, pattern, expected] of switchBoundaries) {
+    test(`${layer} keeps a valid config or explicit conflict after interruption while ${boundary}`, (t) => {
+      const box = fixture(t);
+      const stem = layerPaths(box)[layer];
+      const source = stem + '.yml';
+      const destination = stem + '.json';
+      const { json, yaml } = documents[layer];
+      writeFileSync(
+        join(box.repo, '.gitignore'),
+        '.tituskirch-skills.local.*\n'
+      );
+      writeFileSync(source, yaml);
+      const before = resolve(box);
+      assert.equal(before.status, 0, before.stderr);
+      const consent = token(box.checked('plan', layer, 'json'));
+      const match =
+        expected === 'both'
+          ? `[ "$2" = '${destination}' ]`
+          : `for path do case "$path" in ${pattern === 'SOURCE' ? `'${source}'` : pattern}) return 0;; esac; done; return 1`;
+      box.hook(
+        command,
+        `"$real" "$@" || exit $?\nshould_cut() { ${match}; }\nif should_cut "$@"; then kill -KILL "$PPID"; fi`
+      );
+      const interrupted = box.run('apply', layer, 'json', consent);
+      assert.equal(interrupted.signal, 'SIGKILL', interrupted.stderr);
+      box.unhook();
+      assert.equal(
+        existsSync(source),
+        ['retained', 'source', 'both'].includes(expected)
+      );
+      assert.equal(
+        existsSync(destination),
+        ['both', 'destination', 'completed'].includes(expected)
+      );
+      const after = resolve(box);
+      if (expected === 'both') {
+        assert.equal(after.status, 12, after.stderr);
+        assert.equal(after.stdout, '');
+        assert.ok(after.stderr.includes(source));
+        assert.ok(after.stderr.includes(destination));
+      } else assert.deepEqual(after, before);
+
+      const report = box.checked('status', layer);
+      if (expected === 'retained' || expected === 'completed') {
+        assert.match(report, /No recorded conversion/);
+        if (expected === 'retained') {
+          const retained = /^Retained preparation: (.+)$/m.exec(report)?.[1];
+          assert.ok(retained, report);
+          assert.equal(readFileSync(join(retained, 'bytes'), 'utf8'), yaml);
+        } else {
+          assert.deepEqual(JSON.parse(readFileSync(destination, 'utf8')), json);
+        }
+        return;
+      }
+
+      assert.match(report, /Complete or restore/);
+      if (
+        boundary === 'writing a candidate' ||
+        boundary === 'staging a candidate'
+      ) {
+        assert.match(report, /Staged files:/);
+      }
+      const recovery =
+        boundary === 'retiring the source' ? 'complete' : 'restore';
+      const result = box.checked(recovery, layer, token(report));
+      const backup = /^Original: (.+)$/m.exec(result)?.[1];
+      assert.ok(backup, result);
+      assert.equal(readFileSync(backup, 'utf8'), yaml);
+      assert.equal(existsSync(join(backup, '..', 'stage')), false);
+      if (recovery === 'complete') {
+        assert.equal(existsSync(source), false);
+        assert.deepEqual(JSON.parse(readFileSync(destination, 'utf8')), json);
+      } else {
+        assert.equal(readFileSync(source, 'utf8'), yaml);
+        assert.equal(existsSync(destination), false);
+      }
+      assert.deepEqual(resolve(box), before);
+      assert.match(box.checked('status', layer), /No recorded conversion/);
+    });
+  }
+}
+
+test('global conversion keeps recovery bytes out of a dotfiles index', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).global;
+  const source = stem + '.yml';
+  const original = '# private comment\nattended: false\n';
+  writeFileSync(source, original);
+  const consent = token(box.checked('plan', 'global', 'json'));
+  execFileSync('git', ['init', '-q', box.xdg]);
+  writeFileSync(join(box.xdg, '.gitignore'), '/tituskirch-skills/\n');
+
+  const plan = box.run('plan', 'global', 'json');
+  const apply = box.run('apply', 'global', 'json', consent);
+  execFileSync('git', ['-C', box.xdg, 'add', '-A']);
+  const staged = execFileSync(
+    'git',
+    ['-C', box.xdg, 'diff', '--cached', '--name-only'],
+    {
+      encoding: 'utf8'
+    }
+  );
+  assert.equal(staged.trim(), '.gitignore');
+  for (const result of [plan, apply]) {
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(
+      result.stderr,
+      /global recovery .* must be outside a Git worktree/
+    );
+  }
+  assert.equal(readFileSync(source, 'utf8'), original);
+  assert.equal(existsSync(stem + '.json'), false);
+  assert.equal(
+    existsSync(join(box.xdg, '.tituskirch-skills-conversion')),
+    false
+  );
+});
+
+test('global conversion checks a destination in a separate config checkout', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).global;
+  const configRepo = join(box.xdg, 'tituskirch-skills');
+  execFileSync('git', ['init', '-q', configRepo]);
+  writeFileSync(stem + '.json', '{"attended":false}');
+  const result = box.run('plan', 'global', 'yaml');
+  assert.match(result.stderr, /config\.yaml must be ignored first/);
+  assert.equal(existsSync(stem + '.yaml'), false);
+
+  writeFileSync(join(configRepo, '.gitignore'), '/config.yaml\n');
+  writeFileSync(stem + '.yaml', 'attended: false\n');
+  execFileSync('git', ['-C', configRepo, 'add', '-f', 'config.yaml']);
+  renameSync(stem + '.yaml', join(box.xdg, 'saved.yaml'));
+  const tracked = box.run('plan', 'global', 'yaml');
+  assert.match(tracked.stderr, /config\.yaml is tracked/);
+  execFileSync('git', ['-C', configRepo, 'rm', '--cached', 'config.yaml']);
+  const consent = token(box.checked('plan', 'global', 'yaml'));
+  box.checked('apply', 'global', 'yaml', consent);
+  const staged = execFileSync(
+    'git',
+    ['-C', configRepo, 'ls-files', '--others', '--exclude-standard'],
+    {
+      encoding: 'utf8'
+    }
+  );
+  assert.equal(staged.trim(), '.gitignore');
+  assert.equal(existsSync(stem + '.yaml'), true);
+});
+
+test('a local save during the final Git check is preserved for recovery', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).local;
+  const source = stem + '.json';
+  const destination = stem + '.yaml';
+  const original = '{"verifyRefs":["private-original"]}';
+  const edit = '{"verifyRefs":["private-editor-save"]}';
+  writeFileSync(join(box.repo, '.gitignore'), '.tituskirch-skills.local.*\n');
+  writeFileSync(source, original);
+  const consent = token(box.checked('plan', 'local', 'yaml'));
+  const editorFile = join(box.xdg, 'editor-save');
+  writeFileSync(editorFile, edit);
+  box.hook(
+    'git',
+    `if [ "$3" = check-ignore ] && [ -f '${destination}' ] && [ -f '${editorFile}' ]; then
+  mv '${editorFile}' '${source}'
+fi
+exec "$real" "$@"`
+  );
+  const result = box.run('apply', 'local', 'yaml', consent);
+  assert.equal(existsSync(editorFile), false, 'the concurrent save ran');
+  assert.equal(result.status, 1, result.stdout);
+  box.unhook();
+  const status = box.run('status', 'local');
+  assert.equal(status.status, 1);
+  for (const path of [source, destination])
+    assert.ok(status.stderr.includes(path));
+  assert.match(status.stderr, /manual recovery/);
+  const retained = /^Retained original: (.+)$/m.exec(status.stderr)?.[1];
+  const saved = /^Retained file: (.+)$/m.exec(status.stderr)?.[1];
+  assert.ok(retained && saved, status.stderr);
+  assert.equal(readFileSync(retained, 'utf8'), original);
+  assert.equal(readFileSync(saved, 'utf8'), edit);
+  assert.doesNotMatch(
+    result.stdout + result.stderr + status.stderr,
+    /private-editor-save/
+  );
+});
+
+test('restore preserves a replacement destination saved as retirement starts', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).repo;
+  const source = stem + '.json';
+  const destination = stem + '.yaml';
+  const original = '{"work":false}';
+  writeFileSync(source, original);
+  const consent = token(box.checked('plan', 'repo', 'yaml'));
+  box.hook(
+    'link',
+    `"$real" "$@" || exit $?\n[ "$2" != '${destination}' ] || kill -KILL "$PPID"`
+  );
+  assert.equal(box.run('apply', 'repo', 'yaml', consent).signal, 'SIGKILL');
+  box.unhook();
+  const recovery = token(box.checked('status', 'repo'));
+  const replacement = destination + '.save';
+  // Even a byte-identical save is a different file.
+  const published = readFileSync(destination, 'utf8');
+  writeFileSync(replacement, published);
+  const inode = statSync(replacement, { bigint: true }).ino;
+  for (const command of ['mv', 'rm']) {
+    const editorMove = command === 'mv' ? '"$real"' : 'mv';
+    box.hook(
+      command,
+      `if [ "$1" = '${destination}' ]; then ${editorMove} '${replacement}' "$1"; fi
+exec "$real" "$@"`
+    );
+  }
+  const result = box.run('restore', 'repo', recovery);
+  assert.equal(existsSync(replacement), false, 'the concurrent save ran');
+  assert.equal(result.status, 1, result.stdout);
+  const saved = /^Retained file: (.+)$/m.exec(result.stderr)?.[1];
+  assert.ok(saved, result.stderr);
+  const savedFile = openSync(saved, 'r');
+  try {
+    assert.equal(fstatSync(savedFile, { bigint: true }).ino, inode);
+    assert.equal(readFileSync(savedFile, 'utf8'), published);
+  } finally {
+    closeSync(savedFile);
+  }
+  assert.equal(readFileSync(source, 'utf8'), original);
+});
+
+test('interrupted local staging cannot add private bytes to the Git index', (t) => {
+  const box = fixture(t);
+  const source = join(box.repo, '.tituskirch-skills.local.json');
+  const destination = join(box.repo, '.tituskirch-skills.local.yaml');
+  writeFileSync(
+    join(box.repo, '.gitignore'),
+    '.tituskirch-skills.local.json\n.tituskirch-skills.local.yaml\n'
+  );
+  writeFileSync(source, '{"verifyRefs":["private-ref"]}');
+  const consent = token(box.checked('plan', 'local', 'yaml'));
+  box.hook(
+    'link',
+    `"$real" "$@" || exit $?
+    case "$2" in */candidate) kill -KILL "$PPID";; esac`
+  );
+  assert.equal(box.run('apply', 'local', 'yaml', consent).signal, 'SIGKILL');
+  box.unhook();
+  assert.equal(existsSync(destination), false);
+  execFileSync('git', ['add', '-A'], { cwd: box.repo });
+  assert.equal(
+    execFileSync('git', ['ls-files'], { cwd: box.repo, encoding: 'utf8' }),
+    '.gitignore\n'
+  );
+  const recovery = token(box.checked('status', 'local'));
+  box.checked('restore', 'local', recovery);
+  assert.equal(readFileSync(source, 'utf8'), '{"verifyRefs":["private-ref"]}');
+});
+
+test('an interrupted restore of a private config resumes with fresh confirmation', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).local;
+  const source = stem + '.json';
+  const destination = stem + '.yaml';
+  const original = '{"verifyRefs":["private-ref"]}';
+  writeFileSync(join(box.repo, '.gitignore'), '.tituskirch-skills.local.*\n');
+  writeFileSync(source, original);
+  const before = resolve(box);
+  const consent = token(box.checked('plan', 'local', 'yaml'));
+  box.hook(
+    'mv',
+    `"$real" "$@" || exit $?\n[ "$1" != '${source}' ] || kill -KILL "$PPID"`
+  );
+  assert.equal(box.run('apply', 'local', 'yaml', consent).signal, 'SIGKILL');
+  box.unhook();
+  assert.equal(existsSync(source), false);
+  assert.deepEqual(resolve(box), before);
+  const firstRecovery = token(box.checked('status', 'local'));
+
+  box.hook(
+    'link',
+    `"$real" "$@" || exit $?\n[ "$2" != '${source}' ] || kill -KILL "$PPID"`
+  );
+  assert.equal(box.run('restore', 'local', firstRecovery).signal, 'SIGKILL');
+  box.unhook();
+  assert.equal(readFileSync(source, 'utf8'), original);
+  assert.equal(existsSync(destination), true);
+  assert.equal(resolve(box).status, 12);
+  assert.match(
+    box.run('restore', 'local', firstRecovery).stderr,
+    /recovery state changed/
+  );
+  const secondRecovery = token(box.checked('status', 'local'));
+  box.hook(
+    'mv',
+    `"$real" "$@" || exit $?\n[ "$1" != '${destination}' ] || kill -KILL "$PPID"`
+  );
+  assert.equal(box.run('restore', 'local', secondRecovery).signal, 'SIGKILL');
+  box.unhook();
+  assert.deepEqual(resolve(box), before);
+  box.checked('restore', 'local', token(box.checked('status', 'local')));
+  assert.equal(readFileSync(source, 'utf8'), original);
+  assert.equal(existsSync(destination), false);
+  assert.deepEqual(resolve(box), before);
+});
+
+test('publishing and restoring a repository config keep its permission bits', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).repo;
+  const source = stem + '.json';
+  const destination = stem + '.yaml';
+  writeFileSync(source, '{"work":false}');
+  chmodSync(source, 0o644);
+  const consent = token(box.checked('plan', 'repo', 'yaml'));
+  box.hook(
+    'mv',
+    `"$real" "$@" || exit $?\n[ "$1" != '${source}' ] || kill -KILL "$PPID"`
+  );
+  assert.equal(box.run('apply', 'repo', 'yaml', consent).signal, 'SIGKILL');
+  box.unhook();
+  assert.equal(statSync(destination).mode & 0o777, 0o644);
+  box.checked('restore', 'repo', token(box.checked('status', 'repo')));
+  assert.equal(statSync(source).mode & 0o777, 0o644);
+  assert.equal(existsSync(destination), false);
+});
+
+test('recovery clears dead writer records, including after a PID is reused', (t) => {
+  const box = fixture(t);
+  const stem = layerPaths(box).repo;
+  writeFileSync(stem + '.json', '{"work":false}');
+  const consent = token(box.checked('plan', 'repo', 'yaml'));
+  box.hook(
+    'link',
+    `"$real" "$@" || exit $?\ncase "$2" in */pending) kill -KILL "$PPID";; esac`
+  );
+  assert.equal(box.run('apply', 'repo', 'yaml', consent).signal, 'SIGKILL');
+  box.unhook();
+  const report = box.checked('status', 'repo');
+  const storage = /^Retained original: (.+)\/original\.[^/]+\/bytes$/m.exec(
+    report
+  )?.[1];
+  assert.ok(storage, report);
+  const dead = readdirSync(storage).find((name) => name.startsWith('writer.'));
+  assert.ok(dead);
+  const [, host] = dead.split('.');
+  // Another running process now has the recorded PID, with a different start time.
+  mkdirSync(join(storage, `writer.${host}.${process.pid}.different-start`));
+  box.checked('restore', 'repo', token(report));
+  assert.deepEqual(
+    readdirSync(storage).filter((name) => name.startsWith('writer.')),
+    []
+  );
+  assert.equal(readFileSync(stem + '.json', 'utf8'), '{"work":false}');
+  assert.equal(existsSync(stem + '.yaml'), false);
+});
+
+test('a concurrent apply keeps the first conversion and refuses a different extension', async (t) => {
+  const box = fixture(t);
+  const source = join(box.repo, '.tituskirch-skills.json');
+  writeFileSync(source, '{"work":false}');
+  const first = token(box.checked('plan', 'repo', 'yaml'));
+  const second = token(box.checked('plan', 'repo', 'yml'));
+  const ready = join(box.xdg, 'ready');
+  const go = join(box.xdg, 'go');
+  box.hook(
+    'link',
+    `case "$2" in */pending)
+    touch '${ready}'
+    while [ ! -f '${go}' ]; do sleep 0.02; done ;;
+  esac
+  exec "$real" "$@"`
+  );
+  const winner = spawn(
+    'sh',
+    [box.script, 'apply', 'repo', 'yaml', first, schema],
+    {
+      cwd: box.repo,
+      env: box.env,
+      stdio: 'ignore'
+    }
+  );
+  const result = new Promise((resolve) => winner.once('exit', resolve));
+  try {
+    for (let attempt = 0; attempt < 300 && !existsSync(ready); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.ok(existsSync(ready), 'first writer must reach publication');
+    const rejected = box.run('apply', 'repo', 'yml', second);
+    assert.match(rejected.stderr, /live writer/);
+    assert.equal(existsSync(join(box.repo, '.tituskirch-skills.yml')), false);
+  } finally {
+    writeFileSync(go, '');
+    await result;
+  }
+  assert.equal(await result, 0);
+  assert.equal(
+    readFileSync(join(box.repo, '.tituskirch-skills.yaml'), 'utf8'),
+    '"work": false\n'
+  );
+  assert.equal(existsSync(source), false);
+});
+
+test('recovery refuses a competing destination even when its bytes are identical', (t) => {
+  const box = fixture(t);
+  const source = join(box.repo, '.tituskirch-skills.json');
+  const destination = join(box.repo, '.tituskirch-skills.yaml');
+  writeFileSync(source, '{"work":false}');
+  const consent = token(box.checked('plan', 'repo', 'yaml'));
+  box.hook(
+    'link',
+    `"$real" "$@" || exit $?
+    case "$2" in *.yaml) kill -KILL "$PPID";; esac`
+  );
+  assert.equal(box.run('apply', 'repo', 'yaml', consent).signal, 'SIGKILL');
+  box.unhook();
+  assert.equal(resolve(box).status, 12);
+  const recovery = token(box.checked('status', 'repo'));
+  const published = readFileSync(destination, 'utf8');
+  execFileSync('rm', [destination]);
+  writeFileSync(destination, published);
+  assert.match(
+    box.run('restore', 'repo', recovery).stderr,
+    /cannot prove ownership/
+  );
+  assert.equal(readFileSync(source, 'utf8'), '{"work":false}');
+  assert.equal(readFileSync(destination, 'utf8'), published);
+});
+
+test('a failed source retirement rolls back the published file', (t) => {
+  const box = fixture(t);
+  const source = join(box.repo, '.tituskirch-skills.json');
+  writeFileSync(source, '{"work":false}');
+  const before = resolve(box);
+  const consent = token(box.checked('plan', 'repo', 'yaml'));
+  box.hook(
+    'mv',
+    `case "$1" in */.tituskirch-skills.json) exit 1 ;; esac
+    exec "$real" "$@"`
+  );
+  const result = box.run('apply', 'repo', 'yaml', consent);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /could not retire/);
+  assert.deepEqual(resolve(box), before);
+  assert.equal(existsSync(join(box.repo, '.tituskirch-skills.yaml')), false);
+  assert.match(box.checked('status', 'repo'), /No recorded conversion/);
+});
+
+for (const fault of ['publish', 'verify']) {
+  test(`a failed ${fault} restores the one active source and clears the pending conversion`, (t) => {
+    const box = fixture(t);
+    const stem = layerPaths(box).repo;
+    const source = stem + '.json';
+    const destination = stem + '.yaml';
+    const original = '{"work":false}';
+    writeFileSync(source, original);
+    const before = resolve(box);
+    const consent = token(box.checked('plan', 'repo', 'yaml'));
+    if (fault === 'publish') {
+      box.hook(
+        'link',
+        `[ "$2" != '${destination}' ] || exit 1\nexec "$real" "$@"`
+      );
+    } else {
+      box.hook(
+        'sh',
+        `if [ "$2" = --with-provenance ] && [ ! -e '${source}' ] && [ -e '${destination}' ]; then\n  case "$*" in *--replace-layer*) ;; *) exit 12;; esac\nfi\nexec "$real" "$@"`
+      );
+    }
+    const result = box.run('apply', 'repo', 'yaml', consent);
+    assert.notEqual(result.status, 0);
+    assert.match(
+      result.stderr,
+      fault === 'publish'
+        ? /could not publish/
+        : /failed verification; restored the original/
+    );
+    box.unhook();
+    assert.equal(readFileSync(source, 'utf8'), original);
+    assert.equal(existsSync(destination), false);
+    assert.deepEqual(resolve(box), before);
+    assert.match(box.checked('status', 'repo'), /No recorded conversion/);
+  });
+}
+
+for (const intervening of [
+  'destination edit',
+  'third file',
+  'competing publication'
+]) {
+  test(`recovery preserves an intervening ${intervening}`, (t) => {
+    const box = fixture(t);
+    const stem = layerPaths(box).repo;
+    const source = stem + '.json';
+    const destination = stem + '.yaml';
+    const third = stem + '.yml';
+    const original = '{"work":false}';
+    const changed = 'verifyRefs: null\n';
+    writeFileSync(source, original);
+    const consent = token(box.checked('plan', 'repo', 'yaml'));
+    if (intervening === 'competing publication') {
+      box.hook(
+        'link',
+        `if [ "$2" = '${destination}' ]; then printf '%s\n' 'verifyRefs: null' > "$2"; fi\nexec "$real" "$@"`
+      );
+      const result = box.run('apply', 'repo', 'yaml', consent);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /cannot publish .* without replacing/);
+    } else {
+      box.hook(
+        'link',
+        `"$real" "$@" || exit $?\n[ "$2" != '${destination}' ] || kill -KILL "$PPID"`
+      );
+      assert.equal(box.run('apply', 'repo', 'yaml', consent).signal, 'SIGKILL');
+      writeFileSync(
+        intervening === 'third file' ? third : destination,
+        changed
+      );
+    }
+    box.unhook();
+    const report = box.run('status', 'repo');
+    assert.notEqual(report.status, 0);
+    assert.match(
+      report.stderr,
+      intervening === 'third file' ? /competing file/ : /intervening edit at/
+    );
+    assert.ok(report.stderr.includes(source));
+    assert.ok(report.stderr.includes(destination));
+    assert.match(report.stderr, /Retained original:/);
+    assert.match(report.stderr, /Pending record:/);
+    assert.doesNotMatch(report.stdout, /Confirm:/);
+    const rejected = box.run('restore', 'repo', consent);
+    assert.notEqual(rejected.status, 0);
+    assert.equal(readFileSync(source, 'utf8'), original);
+    assert.equal(
+      readFileSync(intervening === 'third file' ? third : destination, 'utf8'),
+      changed
+    );
+    assert.equal(resolve(box).status, 12);
+  });
+}
+
+for (const edit of ['edit', 'replace']) {
+  test(`status explains how to preserve a source ${edit} and clear an interrupted conversion`, (t) => {
+    const box = fixture(t);
+    const source = join(box.repo, '.tituskirch-skills.json');
+    const destination = join(box.repo, '.tituskirch-skills.yaml');
+    const original = '{"work":false}';
+    const changed = edit === 'edit' ? '{"verifyRefs":null}' : original;
+    writeFileSync(source, original);
+    const consent = token(box.checked('plan', 'repo', 'yaml'));
+    box.hook(
+      'link',
+      `"$real" "$@" || exit $?
+      case "$2" in */pending) kill -KILL "$PPID";; esac`
+    );
+    assert.equal(box.run('apply', 'repo', 'yaml', consent).signal, 'SIGKILL');
+    box.unhook();
+    const recovery = token(box.checked('status', 'repo'));
+    if (edit === 'replace') {
+      writeFileSync(source + '.save', changed);
+      renameSync(source + '.save', source);
+    } else writeFileSync(source, changed);
+    const result = box.run('status', 'repo');
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /intervening (edit|replacement)/);
+    assert.ok(result.stderr.includes(source));
+    assert.ok(result.stderr.includes(destination));
+    assert.match(result.stderr, /verify ordinary resolution/i);
+    assert.doesNotMatch(result.stdout + result.stderr, /Confirm:/);
+    const backup = /^Retained original: (.+)\/bytes$/m.exec(result.stderr)?.[1];
+    const pending = /^Pending record: (.+)$/m.exec(result.stderr)?.[1];
+    assert.ok(backup, result.stderr);
+    assert.ok(pending, result.stderr);
+    assert.equal(readFileSync(join(backup, 'bytes'), 'utf8'), original);
+    assert.notEqual(box.run('restore', 'repo', recovery).status, 0);
+    assert.equal(readFileSync(source, 'utf8'), changed);
+    assert.equal(resolve(box).status, 0);
+    renameSync(pending, join(backup, 'manual-recovery'));
+    assert.match(box.checked('plan', 'repo', 'yaml'), /Confirm:/);
+    assert.equal(existsSync(destination), false);
+  });
+}
+
+test('resolution stops when a recorded switch has no recognized file', (t) => {
+  const box = fixture(t);
+  const source = join(box.repo, '.tituskirch-skills.json');
+  writeFileSync(source, '{"work":false}');
+  const consent = token(box.checked('plan', 'repo', 'yaml'));
+  box.hook(
+    'link',
+    `"$real" "$@" || exit $?
+    case "$2" in */pending) kill -KILL "$PPID";; esac`
+  );
+  assert.equal(box.run('apply', 'repo', 'yaml', consent).signal, 'SIGKILL');
+  box.unhook();
+  execFileSync('rm', [source]);
+  const result = resolve(box);
+  assert.equal(result.status, 12, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /config at .* is being switched/);
+  assert.match(
+    box.run('status', 'repo').stderr,
+    /neither .* is active[\s\S]*Retained original:/
+  );
+});

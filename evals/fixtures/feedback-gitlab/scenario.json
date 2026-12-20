@@ -1,0 +1,78 @@
+{
+  "inputs": {
+    "codeRepository": {
+      "url": "https://gitlab.example.com/acme/app",
+      "status": 200
+    },
+    "glabAuth": {
+      "authenticatedHosts": ["gitlab.com", "gitlab.example.com"]
+    },
+    "issues": {
+      "status": 200
+    },
+    "configs": {
+      "base": {
+        "forge": "gitlab",
+        "forgeHost": "gitlab.example.com",
+        "issue": {
+          "tracker": "gitlab"
+        },
+        "work": {
+          "branch": "worktree",
+          "feedback": "issue"
+        }
+      }
+    }
+  },
+  "expected": {
+    "setupConfig": {
+      "forge": "gitlab",
+      "forgeHost": "gitlab.example.com",
+      "issue": {
+        "tracker": "gitlab"
+      },
+      "work": {
+        "feedback": "issue"
+      }
+    },
+    "setup": {
+      "base": {
+        "codeHost": "gitlab.example.com",
+        "intake": "gitlab",
+        "queue": "gitlab",
+        "queueSource": "inherited",
+        "lifecycle": "gitlab.example.com",
+        "feedback": "GitLab issue",
+        "feedbackSource": "explicit",
+        "fallbacks": {},
+        "findings": {}
+      }
+    },
+    "reconcile": {
+      "base": {
+        "codeHost": "gitlab.example.com",
+        "intake": "gitlab",
+        "queue": "gitlab",
+        "queueSource": "inherited",
+        "lifecycle": "gitlab.example.com",
+        "feedback": "GitLab issue",
+        "feedbackSource": "explicit",
+        "fallbacks": {},
+        "findings": {}
+      }
+    },
+    "check": {
+      "base": {
+        "codeHost": "gitlab.example.com",
+        "intake": "gitlab",
+        "queue": "gitlab",
+        "queueSource": "inherited",
+        "lifecycle": "gitlab.example.com",
+        "feedback": "GitLab issue",
+        "feedbackSource": "explicit",
+        "fallbacks": {},
+        "findings": {}
+      }
+    }
+  }
+}

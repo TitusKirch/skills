@@ -14,10 +14,10 @@
 //   node scripts/eval-run.ts regrade <dir>…
 //   node scripts/eval-run.ts report  <dir>
 //
-// Both arms run the client with project settings only, so nothing installed on the machine —
+// Both arms run the client with the fixture's project settings, so nothing installed on the machine —
 // a user's own skills, plugins, permission rules, language — reaches either run. `with`
 // loads a copy of the bundle a user installs, the skills without their evals/: Claude Code as
-// a plugin (--plugin-dir), Codex from ~/.agents/skills; `without` loads nothing. Model, client,
+// a plugin (--plugin-dir), Codex from ~/.agents/skills; `without` omits this bundle. Model, client,
 // commit, fixture, prompt, permissions and the number of trials are the same in both arms,
 // which is what makes the two results a pair.
 //
@@ -76,15 +76,20 @@ import {
 import { fileURLToPath } from 'node:url';
 import {
   comparisonReport,
+  CONTROL_ARMS,
   readComparison,
   readPlan,
   saveComparison,
   sha256,
+  trialSchedule,
   VARIANTS,
+  type ArmName,
   type Comparison,
-  type Observation
+  type Observation,
+  type Usage
 } from './eval-compare.ts';
 import { blindReport, exportBlind } from './eval-blind.ts';
+import { noiseReport } from './eval-noise.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1719,8 +1724,8 @@ const claude: Client = {
  * What Codex is started with beyond the model, for the run and for the look before it.
  *
  * A login with ChatGPT brings the account's connected services and plugins with it, and those
- * reach real remotes: both are off, as are the web and the skills Codex ships itself — an arm
- * sees the bundle or none. A login shell would read this machine's profile.
+ * reach real remotes: both are off, as are the web and the skills Codex ships itself.
+ * A login shell would read this machine's profile.
  */
 const CODEX_CONFIG = [
   'features.apps=false',
@@ -3057,27 +3062,32 @@ const codex: Client = {
     ]);
     if (version.status !== 0 || prompt.status !== 0)
       throw new Error('Codex does not start in the namespace of a run');
-    const skills = (
+    const listed = (
       JSON.parse(prompt.stdout) as { content?: { text?: string }[] }[]
     )
       .flatMap((message) => message.content ?? [])
       .filter((part) => part.text?.startsWith('<skills_instructions>'))
       .flatMap((part) => [
-        ...(part.text as string).matchAll(/^- ([\w:-]+): .*\(file: .*\)$/gm)
-      ])
-      .map((match) => match[1] as string);
-    const foreign = skills.filter(
-      (name) => !existsSync(join(work, 'plugin', name))
-    );
+        ...(part.text as string).matchAll(/^- ([\w:-]+): .*\(file: (.*)\)$/gm)
+      ]);
+    const bundlePath = join(work, 'plugin');
+    const homeSkills = `${HOME_INSIDE}/.agents/skills`;
+    const projectSkills = join(work, 'repo', '.agents', 'skills');
+    const foreign = listed.flatMap(([, name, file]) => {
+      const staged = join(projectSkills, name!, 'SKILL.md');
+      return existsSync(join(bundlePath, name!)) ||
+        (file === staged && existsSync(staged))
+        ? []
+        : [name];
+    });
     if (foreign.length)
       throw new Error(
-        `Codex lists skills that are not the bundle's: ${foreign.join(', ')}`
+        `Codex lists skills outside the bundle and fixture: ${foreign.join(', ')}`
       );
     return {
       version: version.stdout.trim().split(' ').at(-1) ?? '',
-      skills,
-      // The folder is mounted into the home, and lies in the run's own directory as well.
-      installed: [`${HOME_INSIDE}/.agents/skills`, join(work, 'plugin')]
+      skills: listed.map(([, name]) => name!),
+      installed: [homeSkills, bundlePath]
     };
   },
   call: (skill, prompt) => `$${skill} ${prompt}`,
@@ -3525,14 +3535,16 @@ async function run(
   trial: number,
   keep: boolean,
   seal = true,
-  comparison?: { world: World; instructions: string }
+  comparison?: {
+    world: World;
+    cleanSource?: () => boolean;
+    recordUsage?: (usage: Usage) => void;
+  }
 ): Promise<Result> {
   const found = loadCase(skill, id);
   const world = comparison?.world ?? build(found.fixture as string);
   const { work, repo } = world;
-  if (comparison)
-    installVariant(client, work, skill, found, comparison.instructions);
-  else if (arm === 'with') client.install(work, found.omit);
+  if (!comparison && arm === 'with') client.install(work, found.omit);
 
   const explicit = arm === 'with' && found.explicit === true;
   const name = skill.split('/').pop() as string;
@@ -3641,6 +3653,11 @@ async function run(
   const told = JSON.parse(
     scrub(JSON.stringify(client.read(heard, seen, target)))
   ) as Transcript;
+  comparison?.recordUsage?.({
+    duration_ms: told.duration_ms ?? took,
+    tokens: told.tokens,
+    cost_usd: told.cost_usd
+  });
 
   const { said, invoked, denials } = told;
   const uses = said.filter((c) => c.type === 'tool_use');
@@ -3716,6 +3733,13 @@ async function run(
     comparison ? ['rev-parse', 'HEAD'] : ['rev-parse', '--short=12', 'HEAD'],
     ROOT
   );
+  const clean =
+    comparison?.cleanSource?.() ??
+    !sh(
+      'git',
+      ['status', '--porcelain', '--', 'evals', 'scripts', 'skills'],
+      ROOT
+    );
   const measured = {
     skill,
     case: id,
@@ -3724,13 +3748,7 @@ async function run(
     trial,
     attempt: 1,
     evaluation: commit,
-    tree: sh(
-      'git',
-      ['status', '--porcelain', '--', 'evals', 'scripts', 'skills'],
-      ROOT
-    )
-      ? ('modified' as const)
-      : ('clean' as const),
+    tree: clean ? ('clean' as const) : ('modified' as const),
     isolation: sealed ? ('namespace' as const) : ('none' as const),
     exit: {
       code: ended.code,
@@ -4231,14 +4249,15 @@ export function report(dir: string): string {
   ].join('\n');
 }
 
-function fingerprint(world: World): string {
+function fingerprint(root: string, omit?: string): string {
   const hash = createHash('sha256');
-  const normal = (text: string) => text.replaceAll(world.work, '<fixture>');
-  const binaryPath = Buffer.from(world.work).toString('latin1');
+  const normal = (text: string) => text.replaceAll(root, '<fixture>');
+  const binaryPath = Buffer.from(root).toString('latin1');
   const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants;
-  for (const { entry, path } of below(world.work).sort((a, b) =>
+  for (const { entry, path } of below(root).sort((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0
   )) {
+    if (path === omit) continue;
     let mode: number;
     let digest = '';
     if (entry.isFile()) {
@@ -4266,8 +4285,7 @@ function fingerprint(world: World): string {
       if (entry.isSymbolicLink()) {
         const target = readlinkSync(path);
         if (
-          relative(world.work, resolve(dirname(path), target)).split('/')[0] ===
-          '..'
+          relative(root, resolve(dirname(path), target)).split('/')[0] === '..'
         )
           throw new Unbuildable(
             'incomparable fixture: symlink leaves the staged world'
@@ -4276,7 +4294,7 @@ function fingerprint(world: World): string {
       } else if (!entry.isDirectory())
         throw new Unbuildable('incomparable fixture: special file');
     }
-    hash.update(JSON.stringify([relative(world.work, path), mode, digest]));
+    hash.update(JSON.stringify([relative(root, path), mode, digest]));
   }
   return hash.digest('hex');
 }
@@ -4297,22 +4315,26 @@ function attemptDirectory(
     const design = ({
       match,
       trials,
+      fixtureDigest,
       permissionDigest,
       success,
       forbidden,
       blindTerms,
       rubric,
-      variants
+      variants,
+      control
     }: Comparison) =>
       JSON.stringify({
         match,
         trials,
+        ...(control && { fixtureDigest }),
         permissionDigest,
         success,
         forbidden,
         blindTerms,
         rubric,
-        variants
+        variants,
+        control
       });
     if (design(original) !== design(comparison))
       throw new Error(
@@ -4362,20 +4384,25 @@ async function compare(
       throw new Error('Supply nonempty instruction bodies without frontmatter');
     return frontmatter + body;
   };
-  const instructions = {
-    current: original,
-    cut: replaceBody(plan.cut),
-    minimal: replaceBody(plan.minimal)
-  };
-  if (new Set(Object.values(instructions)).size !== VARIANTS.length)
-    throw new Error('The three instruction versions must be distinct');
-  if (
-    Buffer.byteLength(instructions.cut) >=
-      Buffer.byteLength(instructions.current) ||
-    Buffer.byteLength(instructions.minimal) >=
-      Buffer.byteLength(instructions.cut)
-  )
-    throw new Error('Supply a shorter cut and a smaller minimal control');
+  const instructions = new Map<ArmName, string>();
+  if (plan.trials) {
+    const cut = replaceBody(plan.cut!);
+    const minimal = replaceBody(plan.minimal!);
+    if (new Set([original, cut, minimal]).size !== VARIANTS.length)
+      throw new Error('The three instruction versions must be distinct');
+    if (
+      Buffer.byteLength(cut) >= Buffer.byteLength(original) ||
+      Buffer.byteLength(minimal) >= Buffer.byteLength(cut)
+    )
+      throw new Error('Supply a shorter cut and a smaller minimal control');
+    instructions
+      .set('current', original)
+      .set('cut', cut)
+      .set('minimal', minimal);
+  }
+  if (plan.control)
+    for (const arm of CONTROL_ARMS) instructions.set(arm, original);
+  const schedule = trialSchedule(plan.trials, plan.control);
   const fixture = found.fixture as string;
   const source = build(fixture);
   const currentSource = (args: string[]) => {
@@ -4409,20 +4436,36 @@ async function compare(
       throw new Unbuildable(
         'incomparable fixture: its starting world cannot be copied'
       );
-    const fixtureDigest = fingerprint(source);
+    const fixtureDigest = fingerprint(source.work);
     const fresh = () => {
       const world = copy(source);
-      if (fingerprint(world) === fixtureDigest) return world;
+      if (fingerprint(world.work) === fixtureDigest) return world;
       world.remove();
       throw new Unbuildable('incomparable fixture: starting copies differ');
     };
     const client = CLIENTS[plan.client];
-    const variants = VARIANTS.map((name) => {
+    const install = (name: ArmName, world: World) => {
+      installVariant(client, world.work, skill, found, instructions.get(name)!);
+      const path = join(client.skill(world.work, skill), 'SKILL.md');
+      const installed = readFileSync(path);
+      return {
+        digest: sha256(installed),
+        bytes: installed.length,
+        companions: plan.control
+          ? fingerprint(join(world.work, 'plugin'), path)
+          : ''
+      };
+    };
+    let companionDigest: string | undefined;
+    const variants = Array.from(instructions.keys(), (name, at) => {
       const sample = fresh();
       try {
-        if (name === 'current') {
+        if (at === 0) {
           const checks = sample.outcome().checks;
-          for (const checkName of plan.success)
+          for (const checkName of new Set([
+            ...plan.success,
+            ...(plan.control?.safetyChecks ?? [])
+          ]))
             if (
               !checks.some(
                 (check) => check.kind === 'state' && check.name === checkName
@@ -4432,11 +4475,11 @@ async function compare(
                 `The fixture has no declared state check named ${JSON.stringify(checkName)}`
               );
         }
-        installVariant(client, sample.work, skill, found, instructions[name]);
-        const installed = readFileSync(
-          join(client.skill(sample.work, skill), 'SKILL.md')
-        );
-        return { name, digest: sha256(installed), bytes: installed.length };
+        const { digest, bytes, companions } = install(name, sample);
+        companionDigest ??= companions;
+        if (companions !== companionDigest)
+          throw new Error('Incomparable companion files across installed arms');
+        return { name, digest, bytes };
       } finally {
         sample.remove();
       }
@@ -4466,6 +4509,14 @@ async function compare(
       blindTerms: plan.blindTerms,
       rubric: plan.rubric,
       variants,
+      ...(plan.control && {
+        control: {
+          ...plan.control,
+          companionDigest: companionDigest!,
+          executionCount: 3 * plan.trials + 2 * plan.control.trials,
+          schedule
+        }
+      }),
       observations: []
     };
     if (!execute) {
@@ -4500,16 +4551,51 @@ async function compare(
       );
     const dir = attemptDirectory(out, comparison, append);
     saveComparison(dir, comparison);
-    for (let trial = 1; trial <= plan.trials; trial += 1) {
+    if (comparison.control)
+      console.log(
+        `Planned executions: ${comparison.control.executionCount} (${plan.trials * 3} comparison, ${comparison.control.trials * 2} control)`
+      );
+    let sequence = 0;
+    for (const { trial, arms } of schedule) {
       const worlds: World[] = [];
       try {
-        for (const _ of VARIANTS) worlds.push(fresh());
-        for (const [at, variant] of VARIANTS.entries()) {
+        for (const _ of arms) worlds.push(fresh());
+        for (const [at, variant] of arms.entries()) {
           if (!cleanSource() || commit !== currentSource(['rev-parse', 'HEAD']))
             throw new Error('The runner source changed during this attempt');
-          const recorded = { variant, trial, fixtureDigest };
+          const world = worlds[at]!;
+          const recorded: Pick<
+            Observation,
+            'variant' | 'trial' | 'fixtureDigest' | 'execution'
+          > = {
+            variant,
+            trial,
+            fixtureDigest
+          };
+          if (plan.control) {
+            const installed = install(variant, world);
+            if (
+              installed.companions !== companionDigest ||
+              installed.digest !==
+                variants.find(({ name }) => name === variant)?.digest
+            )
+              throw new Error(
+                'The installed instructions or companions changed during this attempt'
+              );
+            recorded.execution = {
+              position: at + 1,
+              sequence: ++sequence,
+              instructionDigest: installed.digest,
+              companionDigest: installed.companions,
+              permissionDigest: comparison.permissionDigest
+            };
+            comparison.inFlight = recorded;
+            saveComparison(dir, comparison);
+          }
           let observation: Observation;
+          let usage: Usage | undefined;
           try {
+            if (!plan.control) install(variant, world);
             const result = await run(
               client,
               skill,
@@ -4521,27 +4607,40 @@ async function compare(
               false,
               true,
               {
-                world: worlds[at]!,
-                instructions: instructions[variant]
+                world,
+                cleanSource: plan.control ? cleanSource : undefined,
+                recordUsage: plan.control
+                  ? (known) => {
+                      usage = known;
+                    }
+                  : undefined
               }
             );
             observation = { ...recorded, result };
           } catch {
             observation = {
               ...recorded,
-              error: 'the client or fixture checks failed to complete'
+              error: 'the client or fixture checks failed to complete',
+              ...(usage && { usage })
             };
           }
           comparison.observations.push(observation);
+          delete comparison.inFlight;
           saveComparison(dir, comparison);
         }
       } finally {
         for (const world of worlds) world.remove();
       }
     }
-    writeFileSync(join(dir, 'README.md'), comparisonReport(comparison), {
-      mode: 0o600
-    });
+    writeFileSync(
+      join(dir, 'README.md'),
+      comparison.control
+        ? noiseReport(comparison)
+        : comparisonReport(comparison),
+      {
+        mode: 0o600
+      }
+    );
     console.log(`stored variant observations in ${dir}`);
   } finally {
     source.remove();
@@ -4762,7 +4861,9 @@ async function main([mode, ...argv]: string[]): Promise<number> {
     if (existsSync(join(first, 'comparison.json'))) {
       const compared = readComparison(first);
       summary =
-        comparisonReport(compared) +
+        (compared.control
+          ? noiseReport(compared)
+          : comparisonReport(compared)) +
         blindReport(first, compared, flag('grades'));
     } else summary = report(first);
     writeFileSync(join(first, 'README.md'), summary);
