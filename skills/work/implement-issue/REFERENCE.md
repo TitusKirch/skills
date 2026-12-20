@@ -25,7 +25,7 @@ Drains also use [Queue state](#queue-state), [Cap and concurrency](#cap-and-conc
 
 ## Config
 
-`work.*` in the repo-root `.tituskirch-skills.json`, each setting **config → default**, read as [Reading the config](#reading-the-config) says. Four root keys belong to it too: `verify` and `verifyRefs` ([the checks](#running-the-repos-checks); this skill always runs the full gate, and `verifyTiers` narrows only `review-issue`'s), and `launcher` and `agents`, which only the queues read ([launching a worker](#launching-a-worker)). `work: false` turns off the work skills and nothing else.
+`work.*` in the resolved config, with defaults below. Root `verify`, `verifyRefs`, `verifyTiers` and `verifyCi` govern [checks](#selecting-the-implementation-gate). Only queues read `launcher` and `agents` ([launching a worker](#launching-a-worker)). `work: false` disables the work skills.
 
 ```json
 {
@@ -514,13 +514,19 @@ Red in step 6 is part of TDD. Step 7 decides delivery. The hand-off names the se
 
 For each affected approved criterion, include the probe, expected and actual results, tested revision or tree, and environment in the existing hand-off or same-head confirmation. Reuse observed evidence, including gate tests, where it proves a case. For prose, record the inspection and its result alongside the full gate.
 
-When a review correction affects a shared rule, identify the rule and its affected cases from the approved brief and established contract. Show the reported failure before the correction and its corrected outcome, a nearby valid control, and representative examples of each materially different supported alternative affected by the rule. Check that supported client representations or orders of complete evidence agree where the contract treats them as equivalent. Check meaningful distinctions that the rule must preserve, such as incomplete evidence. Record the cases and any untested boundary in the same hand-off. Keep the fix within [review scope](#a-review-fix-is-the-smallest-change-that-removes-the-defect).
+For a shared-rule fix, show before and after, a valid control and materially different supported cases. Check equivalent inputs and ordered evidence agree, and preserve distinctions such as incomplete evidence. Record gaps within [review scope](#a-review-fix-is-the-smallest-change-that-removes-the-defect).
 
-Run the smallest sufficient isolated probes within existing authority, directly or with **Optional** `verify-behavior`. Explain unavailable previews and other gaps. Use substitute evidence where the brief permits it.
+Run isolated probes directly or via **Optional** `verify-behavior`. Report gaps, substitutes and reused evidence. [Diagnose](#diagnosis-discipline) failures. Missing proof → `blocked`. Unavailable gate → `gateUnavailable`.
 
-[Diagnose](#diagnosis-discipline), fix in scope and recheck required failures. Unresolved failures or missing required proof take the unfinished-work `blocked` exit. An unavailable full gate returns `gateUnavailable`.
+Repeat affected probes after changes or retries. Keep gate reruns, locks and tracker checks.
 
-Repeat affected or uncertain probes on the final candidate after edits, hooks, rebases, conflict resolution or retries. For reused earlier evidence, name its original target and why it still applies. Keep the full gate, its reruns, locks and tracker checks.
+Record each work, runner or remote wait interval in hand-offs and failure reports as `Verification phase <run id> <implement|review> <working|checking|ci-wait> <ISO UTC start> <ISO UTC end>`. Include retries and preserve prior authorized PR records.
+
+## Selecting the implementation gate
+
+Default to full `verify` (else detected). For an open, bound same-repo GitHub worktree PR, commit the candidate locally per step 8.1 and run `sh "$skill/templates/work-loop.sh" tier origin/<base> <head sha> --ci`. Use the tier only if the committed `verifyCi` workflow applies and its jobs assert the PR head checkout and run full `verify` in `Verify exact head` steps. Honor stronger repo rules. No tier or uncertainty keeps the full gate.
+
+Reselect and recheck when the candidate, binding or base moves. Hand off the gate, reason, result, revision and any expected workflow.
 
 ## Diagnosis discipline
 

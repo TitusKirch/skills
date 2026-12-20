@@ -102,7 +102,7 @@ A tree that has turned dirty since step 4 → take the way back. Then per `work.
 
 ### 7. Verify
 
-Run the **full gate** (`verify`, else detected) through [`templates/verify-run.sh`](templates/verify-run.sh) or an equivalent isolated runner that records source, toolchain and command exit. **Install from the lockfile inside the runner** for a fresh worktree ([how](REFERENCE.md#running-the-repos-checks)).
+Run the [selected gate](REFERENCE.md#selecting-the-implementation-gate) through [`templates/verify-run.sh`](templates/verify-run.sh) or an equivalent isolated runner. Record source, toolchain and exit. Install from the lockfile inside the runner.
 
 - **Green** → continue only with [outcome evidence](REFERENCE.md#outcome-evidence). Diagnose and fix contract failures in scope, then verify again. An unresolved failure or missing required evidence → `blocked` as unfinished work, even with a green gate.
 - **Unavailable** — runner, inputs or matching toolchain missing → no push or native fallback. Take the way back without a gate comment or `blocked`. Report **`gate unavailable`**, the missing capability and the branch holding the work.
@@ -115,7 +115,7 @@ Run the **full gate** (`verify`, else detected) through [`templates/verify-run.s
 
 Until the **push** succeeds the issue stays `implementing`.
 
-1. **Commit** via **Optional** `atomic-commit`, else use the repo's Conventional Commits style. [Bind each commit](REFERENCE.md#binding-the-pushed-artifact) with its own footer line in the last paragraph: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
+1. **Commit** if step 7 has yet to commit the work. Use **Optional** `atomic-commit`, else the repo's Conventional Commits style. [Bind each commit](REFERENCE.md#binding-the-pushed-artifact) with a footer: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
 2. **Under `branch:<name>` rebase onto the fetched tip.** On conflict, stop retrying and drive **Optional** `resolving-merge-conflicts` via `work.resolveConflictsWith` with both intents and the sibling issue, then rerun the gate. Incompatible intents, red gate, skill absent or off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
 
    **Both branch modes**: if the gate's tree changed, run it again. Before any push or same-head confirmation, refresh affected or uncertain [outcome evidence](REFERENCE.md#outcome-evidence) on the final candidate, including on retries. Apply step 7's exits.

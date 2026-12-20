@@ -29,7 +29,7 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 - `work.review.timeout` bounds CI after un-drafting (600 seconds by default). `work.feedback` sends [verdicts](#feedback-recipes) to `pr` or `issue`, defaulting by `work.branch`.
 - `work.labels` uses the lifecycle defaults from `implement-issue`. The [review lease](#the-reviewing-lease) is off on `local` unless set. See [Accepted is not shipped](#accepted-is-not-shipped) for the terminal state.
 - `work.loop.*` defaults to `auto`, 120 and 600 for backpressure and per-wait bounds. See **Queue state** in `implement-issue`'s REFERENCE.
-- Root `verify` defaults to the detected [repo gate](#running-the-repos-checks). Root `verifyRefs` supplies gate refs including for tiers. Root `verifyTiers` supplies [narrower gates](#sizing-the-gate-to-the-change) under `worktree`. Both lists default to none.
+- Root `verify` defaults to the detected [repo gate](#running-the-repos-checks). Root `verifyRefs` supplies gate refs including for tiers. Root `verifyTiers` sizes [worktree gates](#sizing-the-gate-to-the-change). Root `verifyCi` opts into [equivalent CI](#substituting-ci-for-the-full-local-gate).
 - `work.review.githubLabelMirror` identifies the [GitHub late CI mirror account](trackers/github.md#late-ci-label-mirror), off by default.
 
 **Reasoning effort is not among these keys**: it comes from the **session**, or from the worker the operator names under the root `agents` key, which only a queue reads (**Worker effort** and **Launching a worker** in `implement-issue`'s REFERENCE).
@@ -968,45 +968,23 @@ On drain startup, find the authorized verdict in issue and bound PR history or t
 
 ## Sizing the gate to the change
 
-**The full gate is the default; a narrower one is the repo's to declare.** `verifyTiers`, at the root beside `verify`, is an **ordered list, narrowest first**, each with a `name`, the `paths` it covers (globs as in a git `:(glob)` pathspec: `*` stays inside one directory, `**` crosses them) and the `verify` command it runs instead:
+For a bound request, `sh "$skill/templates/work-loop.sh" tier origin/<base> <head sha>` returns the first `verifyTiers` entry covering the merge-base diff, including deletions, both sides of renames and submodules. Each entry has `name`, Git glob `paths` and `verify`. Config changes, empty or unreadable diffs, missing tiers, unbound requests and shared branches use the full gate. Keep the runner, snapshot and install.
 
-```json
-{
-  "verify": "pnpm verify",
-  "verifyTiers": [
-    { "name": "prose", "paths": ["docs/**/*.md"], "verify": "pnpm check" },
-    {
-      "name": "skills",
-      "paths": ["skills/**", "scripts/*-block.md"],
-      "verify": "pnpm check && pnpm skills:check"
-    }
-  ]
-}
-```
+Without `verifyCi`, keep the existing tier then full-local sequence before acceptance. With it, pass `--ci` to `tier`; a missing result or unproven applicability means run the full local gate. Name the tier or fallback reason and its result in the verdict.
 
-**The review matches paths and nothing else**: no estimate of risk, diff size, file kind or dependencies. Only under `worktree`, and only for a bound pull/merge request:
+### Substituting CI for the full local gate
+
+`"verifyCi": {"workflow":"verify.yml","jobs":["Verify"]}` opts in for same-repo GitHub worktree PRs. `verify`, `verifyTiers` and `verifyCi` must match the committed base. Root config or `.github/` changes keep local verification. Confirm the trusted workflow is active for this PR and diff, including `ready_for_review` if draft-gated and `synchronize` for later pushes. Honor stricter repo rules.
+
+Match every displayed job. Together they run full `verify` with equivalent toolchain and inputs. Each checks out `github.event.pull_request.head.sha` and asserts `git rev-parse HEAD` equals it in the same `Verify exact head` step as its required command. A mismatch or command failure must fail the job. Inspect the workflow and pinned dependencies for this contract. Without proof of applicability or equivalence, run the full local gate.
+
+Only the reviewer marks ready, after independent review, a green isolated tier and fresh binding, brief, base and head. Add the workflow's display name to ordinary CI expectations. Require ordinary CI and this proof green:
 
 ```sh
-# The PR's base branch, fetched, and the full SHA step 5 recorded.
-sh "$skill/templates/work-loop.sh" tier origin/<base> <head sha>     # the tier as JSON, or nothing: the full gate
+sh "$skill/templates/work-loop.sh" ci-proof <pr> <host/owner/repo> <base> <head sha>
 ```
 
-The first row that applies decides:
-
-| The review finds …                                                                    | Gate                 |
-| :------------------------------------------------------------------------------------ | :------------------- |
-| `branch:<name>`, or no bound pull/merge request                                       | the full gate        |
-| no `verifyTiers` (absent or `null`)                                                   | the full gate        |
-| a diff it cannot read, or one that changes no path                                    | the full gate        |
-| a changed root config path, in any supported format                                   | the full gate        |
-| a tier whose patterns cover **every** changed path — the first such tier in the order | that tier's `verify` |
-| changed paths no single tier covers                                                   | the full gate        |
-
-- **The changed paths are the pull request's whole diff since the merge base**, both sides of a rename, deletions and submodule revisions included, never only the latest round's commits.
-- **The tiers come from the config this review resolved in its own checkout**, never from the head under review.
-- **A tier changes the command and nothing else**: same runner, same snapshot, same install, same meaning of green, red and unavailable.
-- **A tier can send a change back; it never accepts one.** Where the review would land on `accepted` after a narrowed run, the **full gate runs before the pull request is marked ready**, on the same head in the same runner, and its result decides. CI after the un-draft does not replace it.
-- **Every verdict comment names the gate it rests on**: the full gate or the tier by name, and why — the tier that covered every changed path, or the row that led to the full gate, with a path no tier covers where that was the reason. An `accepted` after a tier names both runs.
+The proof checks the newest bound run, current attempt and all jobs and verification steps. Record workflow, URL, attempt, jobs, SHA and tier. Refresh both CI reads after a wait and before the first verdict write, including hints. A moved binding invalidates evidence. Attribute red, wait for missing or pending, and escalate unreadable or invalid proof. Local success cannot override expected CI. Keep [timeout evidence](#a-late-ci-result) and record phase intervals as in implement's **Outcome evidence**.
 
 ## Marking ready, then waiting for CI
 
@@ -1092,7 +1070,7 @@ Check all four conditions in the read-only sweep, under the issue lock and immed
 
 Use only the issue lock. Keep the issue, assignee and escalation marker until the verdict.
 
-Read [CI](#marking-ready-then-waiting-for-ci) once with fresh workflow expectations, ignoring `left`. Check [round limits](#round-limits) before settling.
+Read [CI](#marking-ready-then-waiting-for-ci) with fresh expectations, ignoring `left`. A substitution timeout also records `CI substitution: <base SHA> <workflow>` on its own line. On late CI, recover the authorized marker and local tier result, confirm the same committed policy and applicability, and repeat `ci-proof` at each of the three checks above. Only ordinary green plus proof green permits late acceptance. Missing or invalid proof keeps the escalation. Apply red attribution and check [round limits](#round-limits).
 
 | Reading now                            | Action                                                                                    |
 | :------------------------------------- | :---------------------------------------------------------------------------------------- |

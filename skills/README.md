@@ -111,9 +111,9 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs`, `docs.url`, `docs.render`
 - [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `forge`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
 - [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`, `syncTemplate.*` (a record it writes, not a setting)
-- [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `work.*`, `pr.base`
+- [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `pr.base`
 - [`implement-issue-queue`](work/implement-issue/REFERENCE.md#config) — shares `implement-issue`'s `work.*` config
-- [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `work.*`, `work.review.*`
+- [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `work.review.*`
 - [`review-issue-queue`](work/review-issue/REFERENCE.md#config) — shares `review-issue`'s config
 - [`refine-issue-queue`](work/refine-issue/REFERENCE.md#config) — shares `refine-issue`'s config, plus `trust.refine`, `launcher` and `agents`
 - [`decide`](work/decide/REFERENCE.md#config) — `language`, `grillWith` (owns no section of its own)

@@ -344,7 +344,7 @@ Separately count distinct issues by normalized finding kind where at least two i
 
 ### Elapsed time
 
-The time between two tracker events of one issue, **labelled elapsed** — it includes nights, queues and waiting on a human, and says nothing about how long anything worked. Measured only where both events are recorded and the later one falls inside the period:
+For elapsed time, use pairs of recorded tracker events with the later event in the period. Elapsed includes idle and human waits.
 
 | Span                   | From → to                                                                    |
 | :--------------------- | :--------------------------------------------------------------------------- |
@@ -352,19 +352,21 @@ The time between two tracker events of one issue, **labelled elapsed** — it in
 | **waiting for review** | `awaitingReview` added → the next verdict label                              |
 | **ready to accepted**  | the last `approved` added before the first `implementing` → `accepted` added |
 
-Given as a median and as counts per bucket — under 1 h, 1–4 h, 4–24 h, 1–7 days, over 7 days — never a per-issue list outside the drill-down.
+Report a median and bucket counts (under 1 h, 1–4 h, 4–24 h, 1–7 days, over 7 days).
+
+For authorized `Verification phase` lines in hand-offs (including bound PR bodies) and verdicts, group by issue, run and station. Report work, checking and CI wait for intervals ending in the period. Union overlaps for wall time and show gaps or conflicts in coverage. Count full suites from gate and CI evidence, deduplicating CI attempts. Put intervals and evidence in the drill-down.
 
 ### Runtime and cost per model
 
-Use recorded runtime, model and cost per run. Give separate coverage per field. If none are recorded, say so in one line.
+Give runtime, model and cost coverage separately. Say when none are recorded.
 
-**The runs lacking a record are counted against the runs observed, never against rounds.** One implement run and one review run make one hand-off but two runs, and an implement run that blocks before its hand-off makes none. So the run population is the **distinct runs observed** in the period:
+Count missing records against **distinct observed runs** in the period:
 
 - an **implement run** — each `implementing` addition, and each implement-side authority stop: an `escalated` addition from `approved` or `changesRequested` with no `implementing` between ([Escalations](#escalations)), which a run makes before it claims;
 - a **review run** — each `reviewing` addition where that label is on, otherwise each verdict the review loop wrote;
 - a run record that matches none of these adds its own run.
 
-Match records by their proven start event, including authority stops. Starts with neither an event nor a record are unobserved. Missing claim history (including Linear or a disabled claim label), unreadable histories or ambiguous matches make the population a lower bound.
+Match records by proven start event, including authority stops. Missing or unreadable history and ambiguous matches make the count a lower bound.
 
 ### Token usage per accepted issue
 

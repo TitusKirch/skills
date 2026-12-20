@@ -70,7 +70,7 @@ Independently review **one** pushed issue. The lifecycle label carries state acr
 **Checks** — this review **establishes** that the pushed head is green on the repo's own gate. The implementer's green run is no source: it proves a tree from before the push.
 
 1. **The forge's checks**, only where the head's base triggers them: read which workflows it runs **before** their result. An empty or irrelevant list is `unknown`, never green, and on a draft that is the normal case. CI is not waited for here, but at step 7.
-2. **The repo's `verify`, run here** against the pushed head — under `branch:<name>` the shared tip that contains the issue's head ([two SHAs](REFERENCE.md#two-shas-on-a-shared-branch)) — **inside a runner, never natively**: [`templates/verify-run.sh`](templates/verify-run.sh) with `--commit <head>`, or one that yields the same record ([recipe](REFERENCE.md#verifying-the-pushed-head)). Under `worktree` only, a declared `verifyTiers` entry may narrow it; a tier can send a change back and never accepts one ([sizing the gate](REFERENCE.md#sizing-the-gate-to-the-change)).
+2. **The local gate**, on the pushed head or the [shared tip](REFERENCE.md#two-shas-on-a-shared-branch). Run the [selected command](REFERENCE.md#sizing-the-gate-to-the-change) in [`templates/verify-run.sh`](templates/verify-run.sh) with `--commit <head>`, or an [equivalent isolated runner](REFERENCE.md#verifying-the-pushed-head).
 
 - **Red**, or a gate the repo gives no way to run → a review finding, never a pass. A **red forge check** is [attributed](REFERENCE.md#attributing-a-red-check) first; only a change-caused one counts against the change.
 - **Unavailable** — no runner can be made here, an input is missing, the toolchain inside is another one → no verdict: the issue goes back to `awaitingReview`, and the run ends as **`gate unavailable`** with the reason.
@@ -105,8 +105,8 @@ Independently review **one** pushed issue. The lifecycle label carries state acr
 
 **An `accepted` takes these steps, in this order:**
 
-1. **After a narrowed gate, the full gate** on the same head. Its result decides.
-2. **Mark the draft ready, then wait for CI**, bounded by `work.review.timeout` ([how](REFERENCE.md#marking-ready-then-waiting-for-ci)). Green or `none` → go on. A red is attributed: change-caused → `changes-requested`, or `escalated` at a round limit; infrastructure → `blocked`; inconclusive → `escalated`. Still out at the deadline → `escalated` with the [CI-timeout marker](REFERENCE.md#a-late-ci-result).
+1. **After a narrowed gate, run the full local gate** on the same head unless [CI substitution](REFERENCE.md#substituting-ci-for-the-full-local-gate) applies and repository rules allow it.
+2. **Mark the draft ready, then wait for CI** ([how](REFERENCE.md#marking-ready-then-waiting-for-ci)). On substitution require exact-head full-suite proof before acceptance. Keep the existing [red attribution](REFERENCE.md#attributing-a-red-check) and [timeout](REFERENCE.md#a-late-ci-result) routes.
 3. **Route every hint the accepted head still has**, each once by id, where `work.review.hints` sends it ([where hints go](REFERENCE.md#where-hints-go)).
 4. **The verdict comment**, which says where each hint went.
 5. **The `accepted` label, always the last write.** A routing write that did not land, or a look that failed, writes no verdict at all: the issue goes back to `awaitingReview`.

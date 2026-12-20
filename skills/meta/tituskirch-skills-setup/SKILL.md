@@ -45,7 +45,7 @@ The shortcuts are `/tituskirch-skills-setup setup`, `/tituskirch-skills-setup re
 
 Read the schema locally when available. Otherwise fetch [the canonical schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json` to get its exact keys, types, enums and defaults. If it lacks a documented section, confirm freshness before judging the section unsupported. Request permission for a cache-busted fetch. Without a usable schema, give recovery guidance and leave writes pending.
 
-Seventeen keys live at the repo root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete) for ownership and constraints.
+These keys live at the repo root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete).
 
 Resolution is **config → native → built-in default**. Omit defaults from proposals, preserve explicit opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant. [Layers](REFERENCE.md#layers--committed-global-repo-local) and [Profiles](REFERENCE.md#profiles--one-config-several-execution-contexts) cover where settings belong.
 

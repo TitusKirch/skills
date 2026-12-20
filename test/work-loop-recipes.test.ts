@@ -5434,7 +5434,9 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
   function tier(
     change: (dir: string, git: (...args: string[]) => string) => void,
     config: unknown = { verifyTiers: [prose, skills] },
-    from = '.'
+    from = '.',
+    ci = false,
+    committed = config
   ): string {
     const dir = mkdtempSync(join(tmpdir(), 'tier-'));
     const git = (...args: string[]) =>
@@ -5449,6 +5451,14 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
         mkdirSync(join(dir, path), { recursive: true });
       for (const file of ['docs/a/b.md', 'skills/s.md', 'src/a.ts', 'x y/z.md'])
         writeFileSync(join(dir, file), 'one\n');
+      if (ci) {
+        configured(dir, committed);
+        mkdirSync(join(dir, '.github/workflows'), { recursive: true });
+        writeFileSync(
+          join(dir, '.github/workflows/verify.yml'),
+          'name: Verify\n'
+        );
+      }
       git('add', '-A');
       git('commit', '-qm', 'init');
       git('switch', '-qc', 'topic');
@@ -5460,7 +5470,7 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
       configured(dir, config);
       const done = spawnSync(
         'sh',
-        [join(ROOT, WORK_LOOP), 'tier', 'main', head],
+        [join(ROOT, WORK_LOOP), 'tier', 'main', head, ...(ci ? ['--ci'] : [])],
         { cwd: join(dir, from), encoding: 'utf8', env: bare(dir) }
       );
       assert.equal(done.status, 0, done.stderr);
@@ -5480,6 +5490,24 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
     assert.equal(tier(touch('docs/a/b.md', 'skills/s.md')), 'skills');
     assert.equal(tier(touch('x y/z.md')), 'skills');
     assert.equal(tier(touch('docs/a/b.md'), undefined, 'src'), 'prose');
+  });
+
+  it('CI substitution sizes only against committed policy and unchanged workflow definitions', () => {
+    const config = {
+      verify: 'check all',
+      verifyTiers: [prose, { ...skills, paths: ['**'] }],
+      verifyCi: { workflow: 'verify.yml', jobs: ['Verify'] }
+    };
+    assert.equal(tier(touch('docs/a/b.md'), config, '.', true), 'prose');
+    assert.equal(tier(touch('docs/a/b.md'), config, '.', true, {}), '');
+    assert.equal(
+      tier(touch('docs/a/b.md'), { ...config, verifyCi: false }, '.', true),
+      ''
+    );
+    assert.equal(
+      tier(touch('.github/workflows/verify.yml'), config, '.', true),
+      ''
+    );
   });
 
   it('one path no tier covers is the full gate, both sides of a rename and a deletion included', () => {
@@ -5524,6 +5552,238 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
       }),
       'prose'
     );
+  });
+});
+
+describe('CI substitution proves the full suite on a bound request', () => {
+  const repo = 'acme/slugger';
+  const workflow = 'verify.yml';
+  const jobs = ['Verify (Linux)', 'Verify (Windows)'];
+  const pr = 95;
+
+  function proof(
+    alter: (data: {
+      request: Record<string, unknown>;
+      run: Record<string, unknown>;
+      otherRuns: Record<string, unknown>[];
+      jobRows: Record<string, unknown>[];
+      firstJob: Record<string, unknown>;
+    }) => void = () => {}
+  ) {
+    const dir = mkdtempSync(join(tmpdir(), 'ci-proof-'));
+    const git = (...args: string[]) => {
+      const done = spawnSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        { cwd: dir, encoding: 'utf8' }
+      );
+      assert.equal(done.status, 0, done.stderr);
+      return done.stdout.trim();
+    };
+    try {
+      git('init', '-q', '-b', 'main');
+      configured(dir, {
+        verify: 'check all',
+        verifyTiers: [
+          { name: 'prose', paths: ['*.md'], verify: 'check prose' }
+        ],
+        verifyCi: { workflow, jobs }
+      });
+      mkdirSync(join(dir, '.github/workflows'), { recursive: true });
+      writeFileSync(join(dir, '.github/workflows', workflow), 'name: Verify\n');
+      git('add', '-A');
+      git('commit', '-qm', 'init');
+      const base = git('rev-parse', 'HEAD');
+      git('update-ref', 'refs/remotes/origin/main', base);
+      git('switch', '-qc', 'ai/42-prose');
+      writeFileSync(join(dir, 'a.md'), 'new\n');
+      git('add', '-A');
+      git('commit', '-qm', 'change');
+      const head = git('rev-parse', 'HEAD');
+      const repository = { id: 33, full_name: repo };
+      const context = {
+        number: pr,
+        head: { sha: head, ref: 'ai/42-prose', repo: repository },
+        base: { sha: base, ref: 'main', repo: repository }
+      };
+      const request = { ...context, state: 'open', draft: false };
+      const run = {
+        id: 87,
+        run_number: 19,
+        run_attempt: 2,
+        path: `.github/workflows/${workflow}`,
+        event: 'pull_request',
+        status: 'completed',
+        conclusion: 'success',
+        head_sha: head,
+        head_branch: context.head.ref,
+        head_repository: repository,
+        repository,
+        pull_requests: [context]
+      };
+      const jobRows = jobs.map((name, i) => ({
+        name,
+        id: 100 + i,
+        run_id: 87,
+        head_sha: head,
+        status: 'completed',
+        conclusion: 'success',
+        steps: [
+          {
+            name: 'Verify exact head',
+            status: 'completed',
+            conclusion: 'success'
+          }
+        ]
+      }));
+      const otherRuns: Record<string, unknown>[] = [];
+      const [firstJob] = jobRows;
+      assert.ok(firstJob);
+      alter({ request, run, jobRows, otherRuns, firstJob });
+      const workflowRuns = [run, ...otherRuns];
+      const jobPages = jobRows.map((job) => ({
+        total_count: jobRows.length,
+        jobs: [job]
+      }));
+      const gh = forge('gh', [
+        [`/pulls/${pr}`, [request]],
+        [
+          `/workflows/${workflow}/runs`,
+          [[{ total_count: workflowRuns.length, workflow_runs: workflowRuns }]]
+        ],
+        ['/runs/87/attempts/2/jobs', [jobPages]],
+        ['/runs/87', [run]],
+        ['/runs/88', otherRuns]
+      ]).gh;
+      assert.ok(gh);
+      mkdirSync(join(dir, 'bin'));
+      writeFileSync(join(dir, 'bin/gh'), gh, { mode: 0o755 });
+      const done = spawnSync(
+        'sh',
+        [
+          join(ROOT, WORK_LOOP),
+          'ci-proof',
+          String(pr),
+          `github.com/${repo}`,
+          'main',
+          head
+        ],
+        {
+          cwd: dir,
+          encoding: 'utf8',
+          env: { ...bare(dir), PATH: `${join(dir, 'bin')}:${process.env.PATH}` }
+        }
+      );
+      assert.equal(done.status, 0, done.stderr);
+      return { result: JSON.parse(done.stdout), head };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('records the workflow, current attempt and independently proved head', () => {
+    const { result, head } = proof();
+    assert.deepEqual(result, {
+      ci: 'green',
+      head,
+      run: 87,
+      attempt: 2,
+      workflow,
+      url: `https://github.com/${repo}/actions/runs/87/attempts/2`,
+      jobs
+    });
+  });
+
+  it('uses the newest applicable run over a previous green attempt', () => {
+    const { result } = proof(({ run, otherRuns }) => {
+      otherRuns.push({ ...run, id: 88, run_number: 20, status: 'queued' });
+    });
+    assert.equal(result.ci, 'pending');
+  });
+
+  it('returns a failed job for attribution on the bound head', () => {
+    const { result, head } = proof(({ run, firstJob }) => {
+      run.conclusion = 'failure';
+      firstJob.conclusion = 'failure';
+    });
+    assert.deepEqual(result, {
+      ci: 'red',
+      head,
+      failures: [
+        {
+          workflow,
+          name: jobs[0],
+          link: `https://github.com/${repo}/actions/runs/87/job/100`
+        }
+      ]
+    });
+  });
+
+  it('rejects runs for another context and green runs without successful exact-head jobs', () => {
+    for (const [result, alter] of [
+      [
+        'missing',
+        ({ run }) => {
+          run.event = 'push';
+        }
+      ],
+      [
+        'missing',
+        ({ run }) => {
+          run.head_sha = '0'.repeat(40);
+        }
+      ],
+      [
+        'missing',
+        ({ run }) => {
+          run.pull_requests = [{ number: pr + 1 }];
+        }
+      ],
+      [
+        'pending',
+        ({ run }) => {
+          run.conclusion = 'cancelled';
+        }
+      ],
+      [
+        'invalid',
+        ({ jobRows }) => {
+          jobRows.pop();
+        }
+      ],
+      [
+        'invalid',
+        ({ firstJob }) => {
+          firstJob.conclusion = 'skipped';
+        }
+      ],
+      [
+        'invalid',
+        ({ firstJob }) => {
+          firstJob.head_sha = '0'.repeat(40);
+        }
+      ],
+      [
+        'invalid',
+        ({ firstJob }) => {
+          firstJob.run_attempt = 1;
+        }
+      ],
+      [
+        'invalid',
+        ({ firstJob }) => {
+          firstJob.steps = [];
+        }
+      ],
+      [
+        'moved',
+        ({ request }) => {
+          request.head = { ...(request.head as object), sha: '0'.repeat(40) };
+        }
+      ]
+    ] satisfies [string, NonNullable<Parameters<typeof proof>[0]>][]) {
+      assert.equal(proof(alter).result.ci, result);
+    }
   });
 });
 

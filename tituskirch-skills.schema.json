@@ -38,7 +38,17 @@
     },
     "verifyTiers": {
       "$ref": "#/$defs/verifyTiers",
-      "description": "Narrower gates beside the root verify key, which review-issue may run in place of the full gate when every path a pull request changes falls inside one tier. The repo declares them and the review infers none. Read only by review-issue, and only under work.branch worktree, where CI runs the full gate once the pull request leaves draft; under branch:<name> the review always runs the full gate, and implement-issue always runs it before it pushes. A tier can return a change but never accept one: before a done the review runs the full gate too. Absent or null → no tiers, the full gate every time. It lives at the root, beside verify, because it describes the same repo-level fact at a finer grain."
+      "description": "Ordered narrower gates for worktree requests. Review runs the first tier covering the whole diff, then the full local gate before acceptance unless verifyCi applies. With verifyCi, implement also runs the tier for an eligible bound request. Shared branches keep the full local gate. Absent or null means no tiers."
+    },
+    "verifyCi": {
+      "$ref": "#/$defs/verifyCi",
+      "default": false,
+      "x-feature": {
+        "id": "ci-verification",
+        "summary": "The work loops use local verification tiers and require proof of the equivalent full suite from CI on an eligible pull request head.",
+        "recommend": "no",
+        "since": "0.45.0"
+      }
     },
     "trustedBots": {
       "$ref": "#/$defs/trustedBots",
@@ -681,6 +691,31 @@
           }
         }
       }
+    },
+    "verifyCi": {
+      "description": "Committed opt-in for worktree pull requests on GitHub Actions. Declare the equivalent full-suite workflow and its complete list of job names. Each job must assert the checked-out pull request head and run its share of verify in a step named Verify exact head. False or absent keeps existing local verification.",
+      "oneOf": [
+        { "const": false },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["workflow", "jobs"],
+          "properties": {
+            "workflow": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*\\.ya?ml$",
+              "description": "Filename in .github/workflows."
+            },
+            "jobs": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 },
+              "description": "All displayed job names, including expanded matrix jobs."
+            }
+          }
+        }
+      ]
     },
     "trustedBots": {
       "type": "array",
@@ -1629,7 +1664,10 @@
         },
         "verifyTiers": {
           "$ref": "#/$defs/verifyTiers",
-          "description": "Narrower gates for the review, overlaid for this execution context — null clears them, so the review runs the full gate every time. Same shape and meaning as the root key; the array replaces the base one wholesale."
+          "description": "Narrower gates for this execution context. Null clears them. The array replaces the base one wholesale."
+        },
+        "verifyCi": {
+          "$ref": "#/$defs/verifyCi"
         },
         "trustedBots": {
           "$ref": "#/$defs/trustedBots",
