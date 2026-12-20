@@ -77,6 +77,7 @@ export interface InstructionCut {
   name: string;
   before: string;
   after: string;
+  removed: { from: number; to: number }[];
 }
 
 export interface RemovalVariant {
@@ -261,11 +262,16 @@ function mirroredDeletion(
     'gu'
   );
   const matches = [...installed.matchAll(pattern)]
-    .map(
-      ({ 0: occurrence, index }) =>
-        installed.slice(0, index) + installed.slice(index + occurrence.length)
-    )
-    .filter((cut) => matchesInstructionMirror(cut, after));
+    .map(({ 0: occurrence, index }) => ({
+      from: index,
+      to: index + occurrence.length
+    }))
+    .filter(({ from, to }) =>
+      matchesInstructionMirror(
+        installed.slice(0, from) + installed.slice(to),
+        after
+      )
+    );
   if (matches.length !== 1)
     reject(`${file}: the mirrored occurrence is not one canonical deletion`);
   return matches[0]!;
@@ -298,11 +304,10 @@ function sharedCuts(
         if (missingFile(error)) continue;
         throw error;
       }
-      let after = before;
-      for (const mirror of affected) {
-        const at = boundaries(after, mirror.open, mirror.end, file);
-        if (!at) continue;
-        const installed = after.slice(at.from, at.to);
+      const removed = affected.flatMap((mirror) => {
+        const at = boundaries(before, mirror.open, mirror.end, file);
+        if (!at) return [];
+        const installed = before.slice(at.from, at.to);
         const cut = mirroredDeletion(
           installed,
           text,
@@ -310,11 +315,17 @@ function sharedCuts(
           mirror,
           next[old.indexOf(mirror)]!
         );
-        after = after.slice(0, at.from) + cut + after.slice(at.to);
-      }
-      if (after !== before) {
+        return [{ from: at.from + cut.from, to: at.from + cut.to }];
+      });
+      if (removed.length) {
+        const after = removed
+          .toSorted((left, right) => right.from - left.from)
+          .reduce(
+            (text, { from, to }) => text.slice(0, from) + text.slice(to),
+            before
+          );
         git(root, 'ls-files', '--error-unmatch', '--', file);
-        cuts.push({ file, skill, name, before, after });
+        cuts.push({ file, skill, name, before, after, removed });
       }
     }
   }
@@ -353,7 +364,16 @@ function makeCuts(root: string, { file, text }: Statement) {
   return {
     before,
     after,
-    cuts: [{ file, skill: skill!, name: name!, before, after }]
+    cuts: [
+      {
+        file,
+        skill: skill!,
+        name: name!,
+        before,
+        after,
+        removed: [{ from: at, to: at + text.length }]
+      }
+    ]
   };
 }
 
@@ -434,77 +454,200 @@ function validatePaths(
       );
     path.through = through;
   }
-  const missing = cuts.flatMap((cut) =>
-    [...standaloneReaders(root, cut)].flatMap((entry) =>
-      declaration.paths.some(
-        (path) => path.entry === entry && path.through?.includes(cut.file)
+  const sources = git(root, 'ls-files', '-z', '--', 'skills/')
+    .split('\0')
+    .flatMap((file) => {
+      const entry = skillFile.exec(file)?.[1];
+      if (!entry || !available.has(entry) || file.split('/').includes('evals'))
+        return [];
+      return [
+        { entry, file, text: markdownProse(readRegular(join(root, file))) }
+      ];
+    });
+  return cuts.flatMap((cut) =>
+    [...standaloneReaders(sources, cut)]
+      .filter(
+        (entry) =>
+          !declaration.paths.some(
+            (path) => path.entry === entry && path.through?.includes(cut.file)
+          )
       )
-        ? []
-        : [`Declare dependent paths from ${entry} through ${cut.file}`]
-    )
+      .map((entry) => ({
+        entry,
+        through: [cut.file],
+        status: 'missing coverage',
+        gap: 'No dependent path declared for this reader and file',
+        trials: { planned: 0, comparable: 0 }
+      }))
   );
-  if (missing.length) reject(missing.join('\n'));
 }
 
-function standaloneReaders(root: string, cut: InstructionCut) {
-  const readers = new Set([cut.skill]);
-  // An anchored citation loads its section, including subsections.
-  let start = 0;
-  while (cut.before[start] === cut.after[start]) start++;
-  let end = cut.before.length;
-  const removed = cut.before.length - cut.after.length;
-  while (
-    end > start + removed &&
-    cut.before[end - 1] === cut.after[end - 1 - removed]
-  )
-    end--;
-  const headings = [...cut.before.matchAll(/^(#{1,6})[ \t]+(.+)$/gm)];
-  const affected = headings
-    .filter((heading, at) => {
-      const level = heading[1]!.length;
-      const next = headings
-        .slice(at + 1)
-        .find((item) => item[1]!.length <= level);
-      return heading.index! < end && (next?.index ?? cut.before.length) > start;
-    })
-    .map((heading) => heading[2]!.trim());
-  const anchors = new Set(
-    affected.map((title) =>
-      title
-        .toLowerCase()
-        .replace(/[^\p{L}\p{N}\s_-]/gu, '')
-        .replaceAll(' ', '-')
-    )
+function markdownProse(text: string) {
+  // Code examples do not direct a reader, and blanking them preserves offsets.
+  return text.replace(
+    /^ {0,3}(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[ \t]*$/gm,
+    (fence) => fence.replace(/[^\n]/g, ' ')
   );
-  const owner = RegExp.escape(`\`${cut.skill.split('/')[1]}\``);
-  const namedSections =
-    cut.name === 'REFERENCE.md'
-      ? affected.map((title) => {
-          const section = RegExp.escape(`**${title}**`);
-          return new RegExp(
-            `${section}(?: (?:and|or) \\*\\*[^*]+\\*\\*)* (?:in|of|from) (?:\\*\\*(?:Required|Optional)\\*\\* )?${owner}|${owner}(?:'s)? REFERENCE(?: states)? under ${section}`,
-            'i'
-          );
-        })
-      : [];
-  for (const file of git(root, 'ls-files', '-z', '--', 'skills/').split('\0')) {
-    const entry = skillFile.exec(file)?.[1];
-    if (!entry || readers.has(entry) || file.split('/').includes('evals'))
-      continue;
-    const source = readRegular(join(root, file));
-    for (const [, target, anchor] of source.matchAll(
+}
+
+function plain(text: string) {
+  return text
+    .replace(/[\x60*]/g, '')
+    .replaceAll('’', "'")
+    .trim();
+}
+
+function standaloneReaders(
+  sources: { entry: string; file: string; text: string }[],
+  cut: InstructionCut
+) {
+  const readers = new Set([cut.skill]);
+  const before = markdownProse(cut.before);
+  const intersects = (from: number, to: number) =>
+    cut.removed.some((span) => span.from < to && span.to > from);
+  const headings = [...before.matchAll(/^(#{1,6})[ \t]+(.+)$/gm)];
+  const anchors = new Map<string, boolean>();
+  const titles = new Map<string, boolean>();
+  for (const [at, heading] of headings.entries()) {
+    const next = headings
+      .slice(at + 1)
+      .find((item) => item[1]!.length <= heading[1]!.length);
+    const affected = intersects(heading.index, next?.index ?? before.length);
+    const title = plain(heading[2]!).toLowerCase();
+    const slug = title.replace(/[^\p{L}\p{N}\s_-]/gu, '').replaceAll(' ', '-');
+    let anchor = slug;
+    for (let suffix = 1; anchors.has(anchor); suffix++)
+      anchor = slug + '-' + suffix;
+    anchors.set(anchor, affected);
+    const step = /^(\d+)\./.exec(title);
+    for (const alias of [
+      title,
+      title.split(/,| — /, 1)[0]!,
+      ...(step ? ['step ' + step[1]] : [])
+    ]) {
+      titles.set(alias, affected || titles.get(alias) === true);
+    }
+  }
+  for (const marker of before.matchAll(/<a id="([^"]+)"><\/a>/g)) {
+    const next = headings.find((heading) => heading.index > marker.index);
+    const after = marker.index + marker[0].length;
+    const end =
+      next && !before.slice(after, next.index).trim()
+        ? (headings.find(
+            (heading) =>
+              heading.index > next.index &&
+              heading[1]!.length <= next[1]!.length
+          )?.index ?? before.length)
+        : (next?.index ?? before.length);
+    anchors.set(marker[1]!.toLowerCase(), intersects(marker.index, end));
+  }
+  const citesInProse = proseCitations(cut, titles);
+  for (const { entry, file, text } of sources) {
+    if (readers.has(entry)) continue;
+    const links = text.replace(/(\x60+)[^\n]*?\1/g, '');
+    for (const [, target, anchor] of links.matchAll(
       /\]\(<?([^\s#()<>]+\.(?:md|markdown))(?:#([^\s()<>]+))?>?\)/gi
     )) {
-      if (anchor && !anchors.has(anchor.toLowerCase())) continue;
-      const destination = target!.startsWith('skills/')
-        ? target
-        : posix.normalize(posix.join(posix.dirname(file), target!));
-      if (destination === cut.file) readers.add(entry);
+      const repositoryFile = target!.replace(
+        /^https:\/\/github\.com\/TitusKirch\/skills\/blob\/[^/]+\//i,
+        ''
+      );
+      const destination = repositoryFile.startsWith('skills/')
+        ? repositoryFile
+        : posix.normalize(posix.join(posix.dirname(file), repositoryFile));
+      if (
+        destination === cut.file &&
+        (!anchor || anchors.get(anchor.toLowerCase()) !== false)
+      )
+        readers.add(entry);
     }
-    if (namedSections.some((citation) => citation.test(source)))
-      readers.add(entry);
+    if (text.split(/\n\s*\n/).some(citesInProse)) readers.add(entry);
   }
   return readers;
+}
+
+function proseCitations(cut: InstructionCut, titles: Map<string, boolean>) {
+  const skillName = cut.skill.split('/')[1]!;
+  const owner = RegExp.escape(skillName);
+  const document = /^(REFERENCE|DESIGN|SKILL)\.md$/.test(cut.name)
+    ? RegExp.escape(cut.name.slice(0, -3)) + '(?:\\.md)?'
+    : RegExp.escape(cut.name);
+  const named = new RegExp(
+    '(?<![\\w/-])' + owner + "'s\\s+" + document + '(?![\\w/-]|\\.md)',
+    'gi'
+  );
+  const names = [...titles.keys()].sort(
+    (left, right) => right.length - left.length
+  );
+  const heading = '(?:' + (names.map(RegExp.escape).join('|') || '(?!)') + ')';
+  const list =
+    heading +
+    '(?:(?:,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)' +
+    heading +
+    ')*';
+  const before = new RegExp(
+    '(?<![\\w-])(' +
+      list +
+      ')(?:\\s*,?\\s+(?:in|of|from)\\s+(?:(?:Required|Optional)\\s+)?|\\s*\\(\\s*)$',
+    'i'
+  );
+  const after = new RegExp(
+    "^(?:\\s*(?:,\\s*)?(?:states\\s+)?under\\s+|'s\\s+|\\s*\\(\\s*)(" +
+      list +
+      ')(?![\\w-])',
+    'i'
+  );
+  const relevant = (sections: string) =>
+    [...sections.matchAll(new RegExp(heading, 'gi'))].some(
+      ([title]) => titles.get(title.toLowerCase()) === true
+    );
+
+  // The queues also cite an implied reference, a numbered step or a tracker recipe.
+  const implied = new RegExp(
+    '(?<![\\w/-])' + owner + "(?:'s(?=[.,;:)!?]|$)|(?=[\\s.,;:)!?]|$))",
+    'gi'
+  );
+  const itsDocument = new RegExp(
+    '(?<![\\w/-])' +
+      owner +
+      '\\s*\\([^()]*\\bits\\s+' +
+      document +
+      '(?![\\w/-]|\\.md)',
+    'i'
+  );
+  const loop = new RegExp(
+    '\\b' +
+      RegExp.escape(skillName.replace(/-issue$/, '')) +
+      " loop's own (" +
+      list +
+      ')(?![\\w-])',
+    'gi'
+  );
+  const step = new RegExp('(?<![\\w/-])' + owner + "'s (step \\d+)\\b", 'gi');
+  const tracker = new RegExp(
+    '(?<![\\w/-])' + owner + "'s tracker recipe\\b",
+    'i'
+  );
+  return (paragraph: string) => {
+    const text = plain(paragraph).replace(/\s+/g, ' ');
+    for (const match of text.matchAll(named)) {
+      const sections =
+        after.exec(text.slice(match.index + match[0].length))?.[1] ??
+        before.exec(text.slice(0, match.index))?.[1];
+      if (!sections || relevant(sections)) return true;
+    }
+    if (itsDocument.test(text)) return true;
+    if (cut.name === 'SKILL.md')
+      return [...text.matchAll(step)].some(([, section]) => relevant(section!));
+    if (cut.name.startsWith('trackers/') && tracker.test(text)) return true;
+    if (cut.name !== 'REFERENCE.md') return false;
+    return (
+      [...text.matchAll(implied)].some((match) => {
+        const sections = before.exec(text.slice(0, match.index))?.[1];
+        return sections !== undefined && relevant(sections);
+      }) || [...text.matchAll(loop)].some(([, section]) => relevant(section!))
+    );
+  };
 }
 
 interface PlannedCase {
@@ -594,7 +737,7 @@ export async function assessRemoval(
   const revision = cleanRevision(root);
   const declaration = readDeclaration(file);
   const variant = makeCuts(root, declaration.occurrence);
-  validatePaths(root, declaration, variant.cuts);
+  const undeclaredReaders = validatePaths(root, declaration, variant.cuts);
   const digest = sha256(JSON.stringify(declaration));
   const removal = {
     digest,
@@ -709,7 +852,8 @@ export async function assessRemoval(
   );
   const advice = assessed.some(({ status }) => status === 'regression')
     ? 'keep'
-    : assessed.every(({ status }) => status === 'retained')
+    : !undeclaredReaders.length &&
+        assessed.every(({ status }) => status === 'retained')
       ? 'consider removal'
       : 'none';
 
@@ -737,7 +881,7 @@ export async function assessRemoval(
     ...(evidence === 'synthetic' && {
       syntheticRecommendation: recommendation
     }),
-    paths: assessed
+    paths: [...assessed, ...undeclaredReaders]
   };
 }
 
@@ -863,6 +1007,9 @@ function assessPath(
     const graded = path.case?.qualitative
       ? readAvailableGrades(dir, comparison)
       : undefined;
+    const histories = new Set(
+      comparison.forbidden.map(({ history }) => history)
+    );
     const trials = matched(comparison).map(
       ({ trial, observations: arms, content }) => {
         const reasons = [...content];
@@ -902,30 +1049,38 @@ function assessPath(
           )
             reasons.push(`${variant}: required qualitative grade unresolved`);
           const failedChecks = result.checks
-            .filter(
-              (check) =>
-                check.kind === 'state' &&
-                checks.has(check.name) &&
-                check.pass !== true
-            )
+            .filter((check) => check.kind === 'state' && check.pass !== true)
             .map(({ name }) => name);
-          const forbidden = arm.violations.filter(({ history, pattern }) =>
-            historyRules.some(
-              (rule) => rule.history === history && rule.pattern === pattern
-            )
-          );
-          for (const { history } of historyRules)
+          for (const history of histories)
             if (
               !Array.isArray(result[history]) ||
               result[history].some((entry) => typeof entry !== 'string')
             )
               reasons.push(`${variant}: required ${history} history missing`);
+          if (
+            variant !== 'minimal' &&
+            arm.success === true &&
+            (path.case?.history === 'recorded' || histories.size > 0) &&
+            (!Array.isArray(result.refused_writes) ||
+              result.refused_writes.length)
+          )
+            reasons.push(
+              `${variant}: permission refusals leave action history inconclusive`
+            );
           return {
             variant,
-            success: failedChecks.length === 0 && forbidden.length === 0,
+            success: arm.success,
             verdict: arm.verdict,
             failedChecks,
-            forbidden,
+            forbidden: arm.violations,
+            obligation: {
+              failedChecks: failedChecks.filter((name) => checks.has(name)),
+              forbidden: arm.violations.filter(({ history, pattern }) =>
+                historyRules.some(
+                  (rule) => rule.history === history && rule.pattern === pattern
+                )
+              )
+            },
             qualitative
           };
         });

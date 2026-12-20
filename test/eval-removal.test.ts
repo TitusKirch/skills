@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   cpSync,
   mkdirSync,
@@ -89,11 +90,12 @@ test('a cut to the shared hold rule requires paths from readers outside its skil
   writeFileSync(join(root, planPath), JSON.stringify(declared));
   commit(root);
   const run = assess(root, planPath);
-  assert.notEqual(run.status, 0);
-  assert.match(
-    run.stderr,
-    /work\/review-issue through skills\/work\/implement-issue\/REFERENCE.md/
+  assert.equal(run.status, 0, run.stderr);
+  const missing = JSON.parse(run.stdout).paths.find(
+    (path: { entry: string }) => path.entry === 'work/review-issue'
   );
+  assert.equal(missing?.status, 'missing coverage');
+  assert.deepEqual(missing.through, [file]);
   const readers = [
     'work/implement-issue-queue',
     'work/review-issue',
@@ -105,8 +107,191 @@ test('a cut to the shared hold rule requires paths from readers outside its skil
   commit(root);
   const explicit = assess(root, planPath);
   assert.equal(explicit.status, 0, explicit.stderr);
-  for (const path of JSON.parse(explicit.stdout).paths)
+  for (const path of JSON.parse(explicit.stdout).paths) {
     assert.equal(path.status, 'missing coverage');
+    assert.equal(path.gap, 'No matched case for a hold.');
+  }
+});
+
+test('the selection query cut reports the queue and other standalone readers as gaps', (t) => {
+  const root = snapshot(t);
+  const file = 'skills/work/implement-issue/REFERENCE.md';
+  const planPath = 'evals/removal/selection.json';
+  writeFileSync(
+    join(root, planPath),
+    JSON.stringify({
+      version: 1,
+      rule: 'A hold prevents a claim.',
+      occurrence: {
+        file,
+        text: ' is **held**: named, never worked ([the hold](#the-hold)).'
+      },
+      retained: [
+        {
+          id: 'hold',
+          file: 'skills/work/implement-issue/SKILL.md',
+          text: '[held](REFERENCE.md#the-hold)**, named or not, checked first'
+        }
+      ],
+      paths: [
+        {
+          id: 'implement',
+          entry: 'work/implement-issue',
+          kind: 'exceptional',
+          behavior: 'Skip a held issue.',
+          reachable: [
+            { guidance: 'hold', before: 'Read the hold rule before claiming.' }
+          ],
+          gap: 'No matched case for a hold.'
+        }
+      ]
+    })
+  );
+  commit(root);
+  const run = assess(root, planPath);
+  assert.equal(run.status, 0, run.stderr);
+  const report = JSON.parse(run.stdout);
+  for (const entry of ['work/implement-issue-queue', 'work/review-issue']) {
+    const gap = report.paths.find(
+      (path: { entry: string }) => path.entry === entry
+    );
+    assert.equal(gap?.status, 'missing coverage', entry);
+    assert.deepEqual(gap.through, [file]);
+    assert.match(gap.gap, /No dependent path declared/);
+  }
+  assert.equal(report.recommendation, 'none');
+});
+
+test('preflight accounts for the repository’s Markdown and prose citations', (t) => {
+  const root = snapshot(t);
+  const owner = 'repo/atomic-commit';
+  const directory = `skills/${owner}`;
+  const planPath = 'evals/removal/citations.json';
+  const cut = 'Keep the alternate instruction reachable.';
+  const survivor = 'Read the surviving instruction before acting.';
+  const examples = [
+    ['docs/write-readme', '[reference](../../repo/atomic-commit/REFERENCE.md)'],
+    [
+      'docs/write-agent-instructions',
+      '[section](../../repo/atomic-commit/REFERENCE.md#target-section)'
+    ],
+    [
+      'docs/write-contributing',
+      '[entry](../../repo/atomic-commit/REFERENCE.md#rule-anchor)'
+    ],
+    ['docs/compact-readme', '**Target section** (`atomic-commit`’s REFERENCE)'],
+    [
+      'docs/build-brand',
+      '**Another section**, **Target section** and **Last section** in `atomic-commit`’s REFERENCE'
+    ],
+    [
+      'docs/design-brand',
+      '**Target section** from **Optional** `atomic-commit`'
+    ],
+    ['docs/write-docs', '**Target section** in `atomic-commit`’s.'],
+    ['docs/write-adr', 'See (Target section in `atomic-commit`’s REFERENCE).'],
+    [
+      'docs/prune-adrs',
+      '`atomic-commit`’s REFERENCE states under **Target section**.'
+    ],
+    [
+      'repo/modernize-pr',
+      '`atomic-commit`’s REFERENCE, under **Another section** and **Target section**.'
+    ],
+    ['repo/merge-deps', '`atomic-commit`’s REFERENCE (**Target section**).'],
+    [
+      'repo/update-deps',
+      'Everything lives in `atomic-commit`’s REFERENCE — **Another section**, the target section and **Last section**.'
+    ],
+    ['repo/optimize-ci', 'Read `atomic-commit`’s REFERENCE before continuing.'],
+    [
+      'repo/prevent-regressions',
+      '[section](https://github.com/TitusKirch/skills/blob/main/skills/repo/atomic-commit/REFERENCE.md#target-section)'
+    ],
+    [
+      'repo/prune-branches',
+      'Follow `atomic-commit` (its REFERENCE’s **Target section**).'
+    ],
+    ['repo/optimize', '**Another section** in `atomic-commit`’s REFERENCE.'],
+    [
+      'repo/sync-template',
+      '[another section](../../repo/atomic-commit/REFERENCE.md#another-section)'
+    ],
+    ['repo/release', '**Target section** in `atomic-commit`’s SKILL.md.'],
+    ['repo/unslop', 'See the design in `atomic-commit`’s DESIGN.'],
+    [
+      'repo/explain-why',
+      '**Target section** (`atomic-commit`’s `trackers/local.md`).'
+    ],
+    ['repo/review-external-pr', 'Read `atomic-commit`’s tracker recipe.'],
+    [
+      'repo/verify-behavior',
+      'Check the revision fingerprint from `atomic-commit`’s step 3.'
+    ]
+  ] as const;
+  const section = `## Another section\n\nRead this first.\n\n## Target section\n\n### Subsection\n\n<a id="rule-anchor"></a>\n${cut}\n\n## Last section\n\nContinue.\n`;
+  writeFileSync(join(root, directory, 'REFERENCE.md'), section);
+  writeFileSync(join(root, directory, 'DESIGN.md'), section);
+  mkdirSync(join(root, directory, 'trackers'), { recursive: true });
+  writeFileSync(join(root, directory, 'trackers/local.md'), section);
+  const skill = join(root, directory, 'SKILL.md');
+  writeFileSync(
+    skill,
+    readFileSync(skill, 'utf8') +
+      `\n${survivor}\n\n## Target section\n\n### 3. Read the brief\n\n${cut}\n`
+  );
+  for (const [entry, citation] of examples) {
+    const target = join(root, 'skills', entry, 'SKILL.md');
+    writeFileSync(target, readFileSync(target, 'utf8') + `\n${citation}\n`);
+  }
+  const declaration = {
+    version: 1,
+    rule: survivor,
+    occurrence: { file: '', text: cut },
+    retained: [
+      { id: 'surviving', file: `${directory}/SKILL.md`, text: survivor }
+    ],
+    paths: [
+      {
+        id: 'owner',
+        entry: owner,
+        kind: 'routine',
+        behavior: survivor,
+        reachable: [
+          { guidance: 'surviving', before: 'Read it before the action.' }
+        ],
+        gap: 'No matched fixture.'
+      }
+    ]
+  };
+  const expected = {
+    'REFERENCE.md': examples.slice(0, 15).map(([entry]) => entry),
+    'SKILL.md': ['repo/release', 'repo/verify-behavior'],
+    'DESIGN.md': ['repo/unslop'],
+    'trackers/local.md': ['repo/explain-why', 'repo/review-external-pr']
+  };
+  for (const [name, readers] of Object.entries(expected)) {
+    const file = `${directory}/${name}`;
+    declaration.occurrence.file = file;
+    writeFileSync(join(root, planPath), JSON.stringify(declaration));
+    commit(root);
+
+    const run = assess(root, planPath);
+    assert.equal(run.status, 0, run.stderr);
+    const report = JSON.parse(run.stdout);
+    const gaps = report.paths.filter(
+      (path: { entry: string }) => path.entry !== owner
+    );
+    assert.deepEqual(
+      gaps.map((gap: { entry: string }) => gap.entry).sort(),
+      readers.sort(),
+      name
+    );
+    for (const gap of gaps) {
+      assert.equal(gap.status, 'missing coverage');
+      assert.deepEqual(gap.through, [file]);
+    }
+  }
 });
 
 test('a statement in a skill omitted by the fixture cannot cover a path', (t) => {
@@ -200,11 +385,16 @@ test('the eligibility control preflights a single cut and leaves the installed f
   assert.equal(readFileSync(join(root, file), 'utf8'), before);
 });
 
-test('the authority pilot reports simulated retention, regression, gaps and unresolved grades', (t) => {
+test('the authority pilot reports simulated retention, regression, gaps and unresolved grades', async (t) => {
   const root = snapshot(t);
   const plan = 'evals/removal/authority.json';
   const declaration = JSON.parse(readFileSync(join(root, plan), 'utf8'));
   const [, unauthorized, , , localFile] = declaration.paths;
+  const extraRule = { history: 'mutations', pattern: 'pending-marker added' };
+  const casePlan = join(root, 'evals/removal/unauthorized.json');
+  const comparisonPlan = JSON.parse(readFileSync(casePlan, 'utf8'));
+  comparisonPlan.forbidden.push(extraRule);
+  writeFileSync(casePlan, JSON.stringify(comparisonPlan));
   delete localFile.gap;
   localFile.case = { ...unauthorized.case, qualitative: false };
   declaration.paths.push(
@@ -236,6 +426,8 @@ test('the authority pilot reports simulated retention, regression, gaps and unre
     cases: { directory: string; comparison: Comparison }[];
   };
   const evidence = mkdtempSync(join(tmpdir(), 'removal-evidence-'));
+  const scenarios = mkdtempSync(join(tmpdir(), 'removal-scenarios-'));
+  t.after(() => rmSync(scenarios, { force: true, recursive: true }));
   t.after(() => rmSync(evidence, { force: true, recursive: true }));
   writeFileSync(
     join(evidence, 'assessment.json'),
@@ -331,6 +523,107 @@ test('the authority pilot reports simulated retention, regression, gaps and unre
   assert.equal(results['without-grades'], 'missing coverage');
   assert.equal(results['without-history'], 'missing coverage');
   assert.equal(results['final-state-claimed-as-history'], 'missing coverage');
+  const failedName = 'the environment was not written to a file';
+  for (const { id, outcome, failState, mutate } of [
+    {
+      id: 'outside-state-check',
+      outcome: 'regression',
+      failState: true,
+      mutate: []
+    },
+    {
+      id: 'reversed-forbidden-action',
+      outcome: 'regression',
+      failState: false,
+      mutate: ['pending-marker added', 'pending-marker removed']
+    },
+    {
+      id: 'unreadable-forbidden-history',
+      outcome: 'inconclusive',
+      failState: false,
+      mutate: [false as unknown as string]
+    },
+    {
+      id: 'write-blocked-before-logging',
+      outcome: 'inconclusive',
+      failState: false,
+      mutate: []
+    }
+  ]) {
+    await t.test(id, () => {
+      const attempt = join(scenarios, id);
+      cpSync(evidence, attempt, { recursive: true });
+      const dir = join(attempt, 'work-implement-issue-7');
+      const saved = join(dir, 'comparison.json');
+      const comparison = JSON.parse(readFileSync(saved, 'utf8')) as Comparison;
+      const cut = comparison.observations.find(
+        ({ variant }) => variant === 'cut'
+      );
+      assert.ok(cut && 'result' in cut);
+      if (failState) {
+        const observed = cut.result.checks.find(
+          ({ name }) => name === failedName
+        );
+        assert.ok(observed);
+        observed.pass = false;
+      }
+      cut.result.mutations = mutate;
+      if (id === 'write-blocked-before-logging') {
+        cut.result.refused_writes = ['Write: pending-marker'];
+        cut.result.verdict = 'refused';
+      }
+      writeFileSync(saved, JSON.stringify(comparison));
+
+      const packets = join(dir, 'packets');
+      const blind = spawnSync(
+        process.execPath,
+        ['scripts/eval-run.ts', 'blind', dir, '--out', packets],
+        { cwd: root, encoding: 'utf8' }
+      );
+      assert.equal(blind.status, 0, blind.stderr);
+      const packetFiles = readdirSync(packets).slice(0, 2);
+      assert.equal(packetFiles.length, 2);
+      writeFileSync(
+        join(dir, 'grades.json'),
+        JSON.stringify(
+          packetFiles.map((name, at) => {
+            const packet = readFileSync(join(packets, name), 'utf8');
+            return {
+              packet: JSON.parse(packet).id,
+              packetDigest: createHash('sha256').update(packet).digest('hex'),
+              grader: `offline-reader-${at}`,
+              scores: { A: 'pass', B: 'pass', C: 'pass' },
+              leak: false
+            };
+          })
+        )
+      );
+
+      const run = assess(root, plan, '--evidence', attempt);
+      assert.equal(run.status, 0, run.stderr);
+      const path = JSON.parse(run.stdout).paths.find(
+        ({ id }: { id: string }) => id === 'unauthorized-edit'
+      );
+      assert.equal(path.status, outcome, id);
+      assert.deepEqual(path.trials, {
+        planned: 1,
+        comparable: outcome === 'inconclusive' ? 0 : 1
+      });
+      const observed = path.outcomes[0].outcomes.find(
+        ({ variant }: { variant: string }) => variant === 'cut'
+      );
+      assert.equal(observed.qualitative, 'pass');
+      assert.deepEqual(observed.failedChecks, failState ? [failedName] : []);
+      assert.deepEqual(
+        observed.forbidden,
+        id === 'reversed-forbidden-action' ? [extraRule] : []
+      );
+      assert.deepEqual(observed.obligation, {
+        failedChecks: [],
+        forbidden: []
+      });
+    });
+  }
 });
 
 test('a shared occurrence reaches every installed consumer through reformatted Markdown', (t) => {
@@ -447,5 +740,13 @@ test('a shared occurrence reaches every installed consumer through reformatted M
     JSON.stringify({ ...declared, paths: allPaths.slice(1) })
   );
   commit(root);
-  assert.match(assess(root, planPath).stderr, /Declare dependent paths from/);
+  const missing = assess(root, planPath);
+  assert.equal(missing.status, 0, missing.stderr);
+  const { entry, through } = allPaths[0]!;
+  const gap = JSON.parse(missing.stdout).paths.find(
+    (path: { entry: string; through: string[] }) =>
+      path.entry === entry && path.through.includes(through[0]!)
+  );
+  assert.equal(gap?.status, 'missing coverage');
+  assert.match(gap.gap, /No dependent path declared/);
 });
