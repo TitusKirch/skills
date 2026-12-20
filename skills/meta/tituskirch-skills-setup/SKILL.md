@@ -2,7 +2,7 @@
 name: tituskirch-skills-setup
 metadata:
   summary: Sets up the TitusKirch skills, reconciles shared config, and guides upgrades and recovery.
-description: Sets up TitusKirch skills and creates, reconciles or checks shared config in .tituskirch-skills.json, .tituskirch-skills.yaml or .tituskirch-skills.yml. Guides onboarding, migration, updates and recovery from partial upgrades, including without a shared core. Previews and confirms config edits and preserves the existing format and comments. Use for onboarding a repo, checking or fixing config, finding what's new, or requests like "skills config einrichten" or "config reparieren". Also checks for drift after a skill, scope, branch, template or label changes.
+description: Sets up TitusKirch skills and creates, reconciles or checks shared config in .tituskirch-skills.json, .tituskirch-skills.yaml or .tituskirch-skills.yml. Guides onboarding, migration, updates and recovery from partial upgrades, including without a shared core. Previews and confirms config edits, preserves format and comments on ordinary edits, and converts one layer between JSON and YAML on explicit request. Use for onboarding, checking or fixing config, finding what's new, "skills config einrichten" or "config reparieren". Also checks for drift after a skill, scope, branch, template or label changes.
 allowed-tools:
   - Read
   - Write
@@ -33,29 +33,32 @@ Run the [config preflight](REFERENCE.md#reading-the-config) before resolving or 
 | Validate, align, fix or migrate existing config                                  | **reconcile**                                     |
 | Check config drift or explain diagnostic findings                                | **check**, report-only                            |
 | What's new, an update, or another skill's feature hint                           | **features**, with reconcile findings for updates |
+| Explicit conversion naming one layer and target format                           | [Conversion](REFERENCE.md#conversion)             |
 | Missing, broken or incompatible prerequisites, including after a partial upgrade | [Recovery](#recovery), then the applicable job    |
 
-The shortcuts are `/tituskirch-skills-setup setup`, `/tituskirch-skills-setup reconcile`, `/tituskirch-skills-setup check` and `/tituskirch-skills-setup features`. Plain-language requests work too. Use **check** proactively after a structural change to a skill, scope, package, integration branch, template or lifecycle label. Offer to reconcile any drift found.
+Use plain language or `/tituskirch-skills-setup` with `setup`, `reconcile`, `check` or `features`. Check proactively after a structural change to a skill, scope, package, integration branch, template or lifecycle label. Offer to reconcile drift.
+
+Run conversion only for the named layer and format. Preview the paths and losses, then require explicit confirmation. Unattended and preview-only runs stop at the plan.
 
 ## Onboard or update
 
-- **Empty project.** Propose minimal config based on repo signals. Ask for the forge and tracker separately. Offer working choices and `none`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete).
-- **Existing installation.** Summarize skills known to be available, missing prerequisites supported by evidence, config drift and migration findings. After an update, use [Reconcile & check](REFERENCE.md#reconcile--check--config-exists) and [Features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) to distinguish newly offered features since `featuresOffered` from earlier deferred choices. Report-only requests end with findings.
-- **Partially upgraded installation.** Say which workflows are affected, which incompatibilities are verified, what is still unknown and the next safe recovery or verification step. Follow [Recovery](#recovery) even when config resolution fails.
+- **Empty project.** Propose minimal config from repo signals. Ask for forge and tracker separately, with working choices and `none`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete).
+- **Existing installation.** Report available skills, verified missing prerequisites, drift and migrations. After an update, [check](REFERENCE.md#reconcile--check--config-exists) and separate [new features from deferred choices](REFERENCE.md#features--offer-what-the-repo-has-not-decided) using `featuresOffered`. Report-only requests end there.
+- **Partial upgrade.** Follow [Recovery](#recovery) even if resolution fails. Name affected workflows, verified incompatibilities, unknowns and the next safe step.
 
-Read the schema locally when available. Otherwise fetch [the canonical schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json` to get its exact keys, types, enums and defaults. If it lacks a documented section, confirm freshness before judging the section unsupported. Request permission for a cache-busted fetch. Without a usable schema, give recovery guidance and leave writes pending.
+Use the local schema or fetch the canonical copy with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness if a documented section is missing and ask before a cache-busted fetch. Without a usable schema, give recovery guidance and defer writes.
 
-Seventeen keys live at the repo root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete) for ownership and constraints.
+These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete) for their owners.
 
 Resolution is **config → native → built-in default**. Omit defaults from proposals, preserve explicit opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant. [Layers](REFERENCE.md#layers--committed-global-repo-local) and [Profiles](REFERENCE.md#profiles--one-config-several-execution-contexts) cover where settings belong.
 
-**Features.** Offer applicable undecided entries in [the bundled catalogue](templates/features.json) after setup, reconcile or an explicit features run. Check names them without asking. Yes writes the agreed on-value, no records `false`, and not now leaves the key absent. An attended offer with answers records what it showed in `featuresOffered`. An unattended run exports [decision records](REFERENCE.md#decision-records) and records no answers.
+**Features.** After setup, reconcile or features, offer applicable undecided entries from [the catalogue](templates/features.json). Check only lists them. Yes writes the agreed value, no writes `false`, and deferral leaves the key absent. Record answered offers in `featuresOffered`. Unattended, export [decision records](REFERENCE.md#decision-records) without answers.
 
 ## Recovery
 
-Start here even if preflight or config resolution fails. Use installation facts supplied by the user or a verified read-only check, plus the repo and config facts the selected job already reads. If the suite provides read-only installation or local discovery checks, use their documented interface and explain their findings. Otherwise say what cannot be checked, including installed versions, the selected core, or compatibility. A missing check provides no evidence of a complete install.
+Diagnose installation health before config preflight. Run the bundled [installation script](templates/installation.py) with `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>`. Add each other active registry root with `--additional-scope`. Report affected workflows, compatible core interfaces and scope. Use the client's fresh-session check for discovery.
 
-If a shared variant reports a missing, ambiguous or incompatible core, relay the unmet capability or binding and scope without private values. Explain how to repair the matching installation in that scope or return to the standalone version of the affected skill. Install the entire standalone setup folder, with its templates, if setup itself is absent. If the bundled resolver stops, report its reason and use the read-only reconcile or check instructions to locate drift where possible, including renamed keys on exit 14. Explain any missing prerequisite, such as `jq` for config reads. Do not substitute defaults for failed resolution, assert compatibility without evidence, or install, link, repair or remove anything.
+For incompatible or partial installs, preview the matching release and give its repair or standalone recovery command. Applying an installation plan requires separate explicit consent. Restore the complete standalone setup folder if the diagnostic script or its checker is missing. For resolver failure, report its reason and use read-only reconcile or check, including renamed keys on exit 14.
 
 ## Upgrade from a former name
 
