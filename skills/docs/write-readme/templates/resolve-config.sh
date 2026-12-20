@@ -58,6 +58,7 @@
 # --with-provenance adds the resolved config. --committed-only excludes private
 # values without changing profile selection. --grant-evidence includes the
 # profiled repo and global values from the same resolution for the grant check.
+# --task-limits reads the strictest explicit batch ceilings across applicable layers.
 #
 # Exit codes — each non-zero one prints nothing on stdout and says on stderr what it means:
 #   0  resolved, or there is no config file and no profile named explicitly
@@ -91,7 +92,7 @@ PRIVATE_KEYS='[["agents"],["attended"],["defaultProfile"],["launcher"],["work","
 AGENT_ROLES='["implement","review","refine","routine","reasoning","dependencies","design"]'
 AGENT_SKILL_ROLES='{"merge-deps":"dependencies","sync-manifest-links":"routine","update-deps":"dependencies","implement-issue":"implement","refine-issue":"refine","review-issue":"review","compact-readme":"routine","design-brand":"design","write-agent-instructions":"reasoning","write-contributing":"routine","write-docs":"reasoning","tituskirch-skills-setup":"routine"}'
 # The keys the schema marks "x-repoLocalLayer", permitted only in the local file.
-LOCAL_KEYS='[["verifyRefs"]]'
+LOCAL_KEYS='[["verifyRefs"],["taskAllowance"],["work","cap"],["triageInbox","cap"]]'
 # The work.labels keys renamed with the lifecycle labels, old name to new.
 RENAMED_LABEL_KEYS='{"ready":"approved","working":"implementing","reviewRequested":"awaitingReview","needsHuman":"escalated","done":"accepted"}'
 # The skills renamed with no release accepting both names, old name to new.
@@ -139,7 +140,7 @@ only() {
 }
 while :; do
   case ${1:-} in
-  --explain | --with-provenance | --grant-evidence | --document | --comment-lines | --attended)
+  --explain | --with-provenance | --grant-evidence | --task-limits | --document | --comment-lines | --attended)
     only "${1#--}"
     shift
     ;;
@@ -314,6 +315,10 @@ no_profile() {
 if [ -z "$global$config$localfile" ]; then
   [ "$mode" != document ] || exit 0
   [ -z "${TITUSKIRCH_SKILLS_PROFILE:-}" ] || no_profile
+  if [ "$mode" = task-limits ]; then
+    printf '%s\n' '{"taskAllowance":null,"work":null,"triageInbox":null,"mergeDeps":null,"disabled":[]}'
+    exit 0
+  fi
   [ -z "$default" ] || printf '%s\n' "$default"
   exit 0
 fi
@@ -836,7 +841,15 @@ layers '
       | map(if .layer != $from and (.v | has_path($path)) then .v |= delpaths([$path]) else . end));
   def personal_paths: . as $v | [$personal[] as $k | $v | select(has_path($k)) | $k];
   def personal: . as $v | reduce personal_paths[] as $k ({}; setpath($k; $v | getpath($k)));
-  (($r | body) * ($r | fragment)) as $committed
+  def limit_only($stage): type == "object" and length > 0
+    and (keys - (if $stage == "work" then ["cap","concurrency"] else ["cap"] end) == []);
+  ($r | body) as $repo_base
+  | ($repo_base * ($r | fragment)) as $committed
+  | ["work","triageInbox","mergeDeps"] as $stages
+  # A committed profile may replace its own base opt-out. Limit-only settings
+  # without a committed stage decision still respect a global opt-out.
+  | ($stages | map(. as $stage | select($committed[$stage] | type == "object"
+      and ($repo_base[$stage] == false or (limit_only($stage) | not))))) as $enabled
   | [ {layer: "global", profile: null, v: ($g | body | held($committed))},
     {layer: "global", profile: $p, v: ($g | fragment | delpaths(personal_paths) | held($committed))},
     {layer: "repo", profile: null, v: ($r | body)},
@@ -845,13 +858,30 @@ layers '
     {layer: "repo", profile: $p, v: ($r | fragment)},
     {layer: "local", profile: $p, v: ($l | fragment | held($committed))} ]
   | map(.profile |= (if . == "" then null else . end))
-  | (if $repo_only then map(select(.layer == "repo")) else whole_agents end) as $sources
-  | (reduce $sources[].v as $v ({}; . * $v)) as $written
+  | (if $repo_only then map(select(.layer == "repo")) else whole_agents end) as $layers
+  | reduce $layers[] as $source ({out: {}, sources: []};
+      .out as $prior
+      | ($source | reduce $stages[] as $stage (.;
+          if $prior[$stage] == false and ($enabled | index($stage) == null)
+              and (.v[$stage] | limit_only($stage))
+          then del(.v[$stage]) else . end)) as $next
+      | .out *= $next.v | .sources += [$next])
+  | .out as $written | .sources as $sources
   | [$skill_roles | to_entries[] | ["agents", .key] as $skill | ["agents", "roles", .value] as $role
       | select($written | (has_path($skill) | not) and has_path($role))
       | {skill: $skill, role: $role}] as $inherited
   | (reduce $inherited[] as $entry ($written; setpath($entry.skill; getpath($entry.role)))) as $out
   | if $mode == "config" then $out
+    elif $mode == "task-limits" then
+      def ceiling($path):
+        [$layers[].v | select(has_path($path)) | getpath($path)]
+        | if all(.[]; type == "number" and . > 0 and . == floor)
+          then min
+          else error("\($path | join(".")) must be a positive integer")
+          end;
+      {taskAllowance: ceiling(["taskAllowance"]), work: ceiling(["work","cap"]),
+        triageInbox: ceiling(["triageInbox","cap"]), mergeDeps: ceiling(["mergeDeps","cap"]),
+        disabled: ($stages | map(select($out[.] == false)))}
     elif $mode == "attended" then $out.attended != false
     elif $mode == "get" then
       ($key / ".") as $k
