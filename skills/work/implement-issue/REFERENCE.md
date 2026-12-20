@@ -133,11 +133,11 @@ An absent key drives the default and is **not** an undecided feature, so nothing
 
 ### Cap and concurrency
 
-**`cap` bounds the run**: how many issues this drain works before it stops. **`concurrency` bounds the moment**: how many workers are alive at once, each costing a worktree, a full install and tracker calls.
+**`cap`** bounds issues worked in a drain. **`concurrency`** bounds live workers, each costing a worktree, install and tracker calls.
 
 - `concurrency` defaults to `cap` and never raises it: the lower of the two applies.
 - It is inert when `parallel` is `false`.
-- Under `parallel: true`, count starts and occupied slots by [rolling admission](#rolling-admission).
+- See [rolling admission](#rolling-admission) for parallel implementation and review.
 
 ### The board has a second writer
 
@@ -709,7 +709,7 @@ Run `hc run --bg` in the assigned checkout with the issue and run id in its name
 
 Keep the default parent so notes reach the caller, including in consensus and `maintain-repo`. Set `--cwd` for a worktree. Reserve `--outlive-parent` for queues or drivers that must survive the parent. Report each terminal's address and name at launch and exit, top-level starts included.
 
-Use the launch table for units and refine coordinators. Wait in the drain's checkout:
+Use the launch table for units and refine coordinators. Only parallel implementation and review use [rolling admission](#rolling-admission). For other waits, run in the drain's checkout:
 
 ```sh
 sh "$skill/templates/work-loop.sh" worker-result --drain "$run" "$address" "$station" "$issue" "$ref"
@@ -717,7 +717,7 @@ sh "$skill/templates/work-loop.sh" worker-result --drain "$run" "$address" "$sta
 
 Use `--solo` for one pending worker when the tool can cover two 15-second waits. In Codex code mode, collect a yielded shell session in the same cell. Both modes cap waits at the drain's lock deadline.
 
-On `working`, refresh drain locks and pass `observation` back for that worker. For a single-worker wait, a `--drain` timeout with `observation.checkAt` resumes its current check. Parallel drains use [rolling admission](#rolling-admission). Committed history (viewport included) or issue-lock changes reset the silence window. The screen is the fallback. `indeterminate` names its reason. A failed read gives no verdict. `wait` preserves the witnessed exit status or signal for recovery.
+On `working`, refresh drain locks and pass back that worker's `observation`. In `--drain`, if a timeout includes `observation.checkAt`, resume that worker before rotating. Check silence on the regular batch cadence. Committed history (viewport included) or issue-lock changes reset the silence window. Fall back to the screen. `indeterminate` names its reason. Failed reads give no verdict. `wait` preserves the witnessed exit status or signal.
 
 On `state: result`, use the validated `result` only after a re-read of the tracker agrees ([outcomes](#outcomes)):
 
@@ -1408,7 +1408,7 @@ Apply symmetric mutexes in parallel implementation under either branch strategy.
 
 ## Rolling admission
 
-Keep each drain's locks, claims, checkouts and branch gates.
+Parallel implementation and review keep drain locks, claims, checkouts and branch gates.
 
 1. **Scope.** A one-shot drain revalidates its initial authorized set, including temporary dependency deferrals. Admit new hand-offs and returned reviews only in authorized continuous operation and within the original issue list and filters. Keep late CI first. Recheck holds, contradictions, prerequisites, live leases and retry exclusions.
 2. **Refill.** On startup, hand-off, completion or bounded wake, process failures then run `printf '%s\n' "$admission" | sh "$skill/templates/work-loop.sh" admit`. Pass `cap`, `concurrency`, `scope` (initial refs, or null for a filtered continuous selection), ordered `candidates` and this drain's `attempts`. Candidate rows carry string `ref`, optional `mutex` keys and optional `wait: {reason, until}`. Repeat until no `start` remains. Report `waiting` reasons and clearing events, including work left at cap.

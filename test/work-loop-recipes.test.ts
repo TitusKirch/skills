@@ -27,6 +27,31 @@ import { build } from './worlds.ts';
 const WORK_LOOP = 'scripts/work-loop.sh';
 const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
 
+it('keeps parallel refinement on the shared per-worker hc wait', () => {
+  const refinement = readFileSync(
+    join(ROOT, 'skills/work/refine-issue-queue/SKILL.md'),
+    'utf8'
+  );
+  const reference = readFileSync(join(IMPLEMENT, 'REFERENCE.md'), 'utf8');
+  const wait = reference
+    .split('### Under `hc`: run, wait, read, close\n')[1]
+    ?.split('\n### ')[0];
+  assert.ok(wait);
+  assert.match(refinement, /worker-result` as \*\*Launching a worker\*\*/);
+  assert.doesNotMatch(refinement, /rolling admission|worker-result --observe/i);
+  assert.match(wait, /worker-result --drain/);
+  assert.ok(
+    /`observation\.checkAt`[^.]*resume that worker before rotating/.test(wait),
+    'a heartbeat timeout must resume the same worker before rotating'
+  );
+  assert.ok(
+    /Only parallel implementation and review use \[rolling admission\]/.test(
+      wait
+    ),
+    'refinement must take the per-worker wait path'
+  );
+});
+
 describe('lease assignee on a successful implement and review', () => {
   it('routes both successful transitions through the same lease-exit rule', () => {
     const implement = readFileSync(join(IMPLEMENT, 'SKILL.md'), 'utf8');
