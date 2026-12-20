@@ -1,6 +1,8 @@
 {
   "total": 100000,
   "aboveLimit": {},
-  "blocks": {},
+  "blocks": {
+    "retired-block.md": 100000
+  },
   "skills": {}
 }
