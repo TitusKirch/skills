@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { ROOT } from './helpers.ts';
+import { partitionTests } from './shard.ts';
 
+const test = partitionTests();
 const fixtures = join(ROOT, 'evals', 'fixtures');
 const recordings = join(ROOT, 'test', 'fixtures', 'ci-evidence');
 const replay = join(recordings, 'replay.jq');

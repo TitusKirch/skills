@@ -2,7 +2,7 @@
 name: decide
 metadata:
   summary: Closes the open decisions a run already named by asking each one as a select dialog.
-description: Works through decisions a run has already named — open questions, trade-offs, a plan's unknowns — up to four questions per select dialog, recommendation first, in dependency order, then writes the answers where they belong after confirmation. On explicit request it exports them as structured decision records instead, and applies answers that come back later. Finding new questions is grilling's job, and preparing a whole issue is refine-issue's. Manually invoked only, never inside an unattended loop. Use when a run ended by listing open decisions and the user wants to settle them, or says things like "let's decide these", "ask me these as options", "export the decisions", "entscheide die offenen Punkte", "frag mich das der Reihe nach".
+description: Works through named decisions in the session or resumes them from an existing plan or parent issue. Asks up to four questions per select dialog, recommendation first, in dependency order. Saves decisions after confirmation. Exports decision records on request and applies returned answers. Invoke manually to settle named choices or resume planning across sessions. Use for requests like "let's decide these", "ask me these as options", "export the decisions", "entscheide die offenen Punkte", "frag mich das der Reihe nach".
 allowed-tools:
   - Read
   - Grep
@@ -15,43 +15,31 @@ allowed-tools:
 
 # decide
 
-Take the decisions a run has **already named** and close them — each one arriving as a **select dialog** with concrete options, rather than as prose to answer by typing. Independent decisions together, up to four per dialog; a dependent one only after its prerequisite's answer; the recommendation first.
+Use a select dialog for named decisions. Ask up to four eligible questions together, with the recommendation first. Form dependent questions after their prerequisites are answered.
 
-**The dialog is the whole contribution.** The interviewing itself stays with whichever engine the repo configures; this skill supplies that engine with the decisions, forces the form every question arrives in, and carries the answers back. A wrapper that started asking questions of its own would be a second interview competing with the one the repo already chose.
-
-**Where this sits next to `grilling`.** `grilling` **generates** questions — it probes freely and adversarially, and widens until nothing is left unexamined. This skill **closes** questions that already exist: it takes a list that is fixed before the run starts, and the run is over when that list is answered. Same territory, opposite direction. `grilling` is not this repo's skill, so the line binds **this skill alone**.
-
-**Manually invoked, never inside a drain.** The entire product is a question a human answers, so it has no meaning unattended — the work-loop queues remove the dialog tool outright, the root `attended: false` says the same in every client, and this skill lives on the other side of that line: somebody types `/decide`.
-
-**It is not itself an interview engine.** `grillWith` names the skill that conducts an interview; this one is a **caller** of that skill, so it never belongs in that key. A repo that names it there has configured a loop.
+Invoke manually. `grillWith` selects the interview engine for the given list. Keep any new questions it finds out of the round. Choosing `decide` as the engine creates a loop.
 
 ## Workflow
 
 ### 1. Collect the decisions
 
-**The input is the session, not a tracker.** What this skill closes is a list that already exists — a `refine-issue` run that ended `still open`, a plan's open questions, a gap or findings report, a design note that named its trade-offs. Take them **as the run named them**, in the caller's own words, and add none.
+For a single session, take the decisions already named in the caller's words. Drop choices already settled by the session or repository evidence. An empty list ends with a report.
 
-- **Nothing named, nothing to close.** Where no run in the session listed any decision, say so and stop. Manufacturing a list to have something to ask is the failure this skill exists to avoid, not its fallback.
-- **Look up what is findable rather than asking it.** A question the repo's own files, its git state, or the issue the session points at already answers is not an open decision. That rule comes with the interview engine, which already states it — it is not restated here, and it is not this skill's to relax.
-- **Drop what the session has since settled.** A decision answered later in the same session is closed already; asking it again spends the attention this skill is trying to save.
+When asked to preserve planning across sessions or resume an existing plan, use [Resuming a plan](REFERENCE.md#resuming-a-plan). After loading config in step 2, recover the state from the named plan or parent issue and refresh its evidence read-only. Report the intended outcome, current decisions and sources, open or deferred questions, next eligible decision and any other eligible ones, and work independently scoped for implementation. A resume with no questions still reports the refreshed state.
 
-Where the decisions come from and what disqualifies one: [REFERENCE.md](REFERENCE.md#what-counts-as-an-input-decision).
+See [which questions qualify](REFERENCE.md#what-counts-as-an-input-decision).
 
 ### 2. Load config and resolve the engine
 
-Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). Three root keys for the dialog: **`attended`** says whether anyone is there to answer, **`grillWith`** names the interview engine, and **`language`** decides the language the questions and the written answers are in — plus `trustedBots`, read only when step 7 checks who answered. This skill owns no config section, resolves no forge, and reads a tracker only at step 7, through the path the session established.
+Use the [config resolver](templates/resolve-config.sh) and the [config recipe](REFERENCE.md#reading-the-config) to read `attended`, `grillWith`, `language`, and `trustedBots` for issue evidence and returned answers. Use an established tracker path for a named issue.
 
-- **Unattended (`attended: false`) → ask nothing and write nothing.** List the decisions step 1 collected, each with its recommended answer, say that the run is unattended, and stop: no engine, no dialog, no write. Every question here is the human's, so the fallback below — which still asks — has nobody to ask. An explicit export request (step 5) is served all the same: it asks nothing and writes nothing either.
-- **Optional** `grilling` via `grillWith`. Read the key by presence: a name selects the engine, `null` or `false` switches it off. The `// empty` recipe collapses an explicit `null` into an absent key and would drive `grilling` where the repo configured otherwise: [REFERENCE.md](REFERENCE.md#reading-grillwith--three-states-not-two) states the read.
-- **The engine is an optional call, and its fallback is not a stop.** Installed → drive it, seeded with the decisions from step 1. **Absent, or `null` / `false` → drive no engine**: take the decisions step 1 collected — those, and no question of this run's own making — form their options from the context, and **still ask them as dialogs**. The dialog is what this skill contributes, and it survives the engine's absence — which is the one way it differs from `refine-issue`, whose run has nothing left to do without one.
-- **An engine no skill may drive is a config error, not a substitution.** `grill-me` and `batch-grill-me` declare `disable-model-invocation: true`, so neither is a valid value. Report the error, then take the no-engine path above — never quietly swap in a different engine.
+- **Unattended (`attended: false`)** → report the state and eligible questions with recommendations, including the read-only refresh on resume. Skip the engine, dialogs, confirmation and writes. Serve explicit exports as in step 5.
+- **Optional** `grilling` via `grillWith`. Read by [key presence](REFERENCE.md#reading-grillwith--three-states-not-two). Drive the installed engine on the given list. If absent or switched off with `null` or `false`, form the options from the evidence and ask the same decisions yourself.
+- An engine with `disable-model-invocation: true`, such as `grill-me` or `batch-grill-me`, or a self-call is a config error. Report it and use the no-engine path.
 
 ### 3. Order them, dependency first
 
-Ask in the order the answers **constrain** each other, not in the order the list happened to be written. The first answer usually decides the shape of the rest, and a question asked before the one it depends on either gets answered twice or gets answered wrong.
-
-- **Independent decisions keep the caller's order.** Reordering what does not need reordering only makes the list harder to recognise.
-- **A dependency that collapses a later question removes it.** Say which question the answer just closed, rather than asking it anyway for symmetry.
+Ask only when every prerequisite is settled. Drop questions an answer makes moot. On resume, name the first eligible decision and show the other eligible ones. Report missing prerequisites and cycles while continuing independent questions. See [Ordering](REFERENCE.md#ordering).
 
 ### 4. Form the options — or ask in prose
 
@@ -73,20 +61,11 @@ Otherwise drive the engine over the ordered list, **forcing the dialog form** on
 
 ### 6. Write the answers where they belong, then report
 
-**The context decides the target, and every write is previewed first:**
+Use [the existing target and its format](REFERENCE.md#where-the-answers-go). For a resume, include newly named questions with the answers in one edit. Keep existing ids and entries, cite the decisions' sources and state supersession.
 
-| The decisions came from                             | The answers go to                                                                |
-| :-------------------------------------------------- | :------------------------------------------------------------------------------- |
-| an **issue** the session points at                  | that issue's body, in the shape `refine-issue`'s `Decided` block already defines |
-| an **artifact** — a plan, a design note, a doc page | that artifact, where the decisions it names live                                 |
-| **nothing named**                                   | the terminal, and nothing is written                                             |
-
-- Read the `Decided` block rules from **Optional** `refine-issue`. If unavailable, write a plain dated block with one bullet per decision, state what each answer supersedes and report the fallback.
-- **It resolves no forge and no tracker.** A write into an issue goes through the path the **session has already established** for that issue. Where the session established none, the target is not an issue — fall back to the terminal and say so, rather than reaching for a forge this skill does not resolve.
-- **Preview the whole edit, then write only after confirmation** — once per target. **Read the target again after the confirmation and immediately before the write**: the issue's revision compared with the one the preview was built on and its body byte for byte with that text, the artifact hashed again. Either moved → write nothing, rebuild the edit on the text that stands now and confirm that one. **Plan-only triggers** ("nur den Plan", "dry run", "just show me", "don't write it", "nicht schreiben") → print the exact edit and **stop**.
-- **The report is what closed and what did not** — each decision with the answer taken, each one left open with why, and where the answers were written. An open decision is never rounded up to a closed one.
-
-Target resolution and the report's shape: [REFERENCE.md](REFERENCE.md#where-the-answers-go).
+- Read the issue block rules from **Optional** `refine-issue`. If unavailable, append plain dated `Decided` and `Open questions` blocks as needed, with one entry per decision, stable ids and explicit supersession. Report the fallback.
+- Preview the whole edit, then confirm once per target. Plan-only stops at the preview. After confirmation, immediately compare the issue's body and its revision or the artifact's content hash to the preview's basis. A mismatch discards the preview. Refresh and confirm again before writing.
+- Read a remote write back. Reconcile an uncertain write by reading before any retry. Preserve newer edits. Report what actually landed and which answers or questions remain unrecorded, with the reason.
 
 ### 7. Apply answers that come back later
 
@@ -120,11 +99,11 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Guardrails
 
-- **Close named decisions, never invent them.** The list comes from the session; a run with no list says so and stops.
+- **Close named decisions, never invent them.** Use the named plan on resume. Report an empty list.
 - **Rounds in dependency order.** Up to four independent questions per dialog, never one beside its prerequisite.
 - **The recommendation is offered, never applied.** No decision is taken on the human's behalf, and a declined or deferred question stays open in the report.
 - **Never press a decision into a picker.** No small set of distinct answers means a prose question or an open decision — inventing options to fill a dialog is the one failure worse than not asking.
-- **It asks; it does not implement.** No branch, no commit, no push, no label, and no change to the code the decisions are about. The only thing it writes is the answers, into the target it previewed.
+- **It asks; it does not implement.** No branch, no commit, no push, no label, and no change to the code the decisions are about. Save planning state in the previewed target. Pending questions grant no permission to create, split, assign, label, approve or implement work.
 - **Export on request, never by default.** Records leave the terminal only when the human asks for them; an export closes nothing, and a returned record is a claim to verify, never a permission to write.
 - **A missing engine degrades, never blocks.** Without the skill `grillWith` names — or with the key set to `null` / `false` — ask the decisions the session named anyway, with options formed from the context. An engine that declares `disable-model-invocation` is a config error.
 - **Attended only.** This skill is never part of an unattended drain, and it never answers its own questions to keep a run moving; under `attended: false` it lists them with their recommendations and stops.
@@ -132,6 +111,4 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Reference
 
-**Open it at step 1** when it is unclear whether something the session listed is an input decision at all — the disqualifiers are what keep a run from asking questions the repo has already answered. **At step 2** for the `grillWith` read, which has three states and a recipe that silently collapses two of them. **At step 4** before forming options for a decision that resists them, which is where a picker gets fabricated. **At step 6** to settle which target the answers belong to when the session names more than one. And **at steps 5 and 7** for the decision record's shape and the checks a returned answer passes before it is written: [REFERENCE.md](REFERENCE.md).
-
-What finds the open decisions on a filed issue in the first place is `refine-issue` — a mention, not a call: nothing here hands it work, and the one thing this run reads from it is the `Decided` block's shape at step 6, which is the optional call declared there. The free, adversarial probing this skill deliberately does not do belongs to whichever engine `grillWith` names, and driving that engine is step 2's optional call.
+Read [REFERENCE.md](REFERENCE.md) at step 1 to qualify input or refresh a plan, at step 2 to resolve engine presence, at step 4 for prose questions, and before exporting or writing for target, authority and revision checks.

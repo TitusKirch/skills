@@ -66,6 +66,8 @@ Run the **selection query** (`implement-issue`'s REFERENCE) for every eligible i
 
 Follow **Requested outcome** in the implementer's SKILL.md. Pass its endpoint, limits, gates and progress to workers and relay any narrowing.
 
+Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
+
 For each issue, up to `work.cap`, start a **fresh worker** that runs `implement-issue` on exactly that issue — through the configured `launcher`, running the worker `agents.implement-issue` names for that issue, in the checkout this drain assigns it:
 
 - **sequential** (`parallel: false`) — one worker at a time; **re-fetch** the next eligible issue each iteration.
@@ -76,7 +78,7 @@ For each issue, up to `work.cap`, start a **fresh worker** that runs `implement-
 
 **Pick the worker just before dispatch.** With `agents.implement-issue`, pass verified approved text on stdin to `sh "$skill/templates/work-loop.sh" worker`. It selects `run` by default or a configured `hard` for one agent-decided `Implement: hard`. Duplicate markers or missing `hard` hold the issue for this run with a reason and no write. See **Which worker an issue gets** in `implement-issue`'s REFERENCE.
 
-Use the configured model and effort, or the host's defaults under `builtin`. See **Worker effort** and **Launching a worker** in `implement-issue`'s REFERENCE. Record every dispatch, failed starts included, by **Worker usage records** there.
+Use the configured model and effort or `builtin` defaults. Follow **Worker effort**, **Launching a worker** and **Worker usage records** in `implement-issue`'s REFERENCE, including failed starts.
 
 **Confirm unit results against the tracker**, including `approved` or `changesRequested` without a `head` for `brief changed`. Under `hc`, use `worker-result` (**Launching a worker** in `implement-issue`'s REFERENCE). Reconcile indeterminate results in step 2 without relaunching on that basis. A witnessed exit without a result permits immediate reap by worker id and verified-claim reconciliation. `gateUnavailable` and `error` stop even without tracker confirmation.
 
@@ -94,9 +96,9 @@ Each worker returns `awaitingReview` (pushed, handed to the review loop — the 
 
 ### 6. Report & release
 
-Release the lock. **Open with the lead** — how many issues this drain worked, how many are now in `awaitingReview`, how many blocked, how many withheld, held or deferred, and the queue state below — then the per-issue detail underneath. **Leading the report** binds that form.
+Release the lock. Lead with counts worked, awaiting review, blocked, withheld, held and deferred, plus queue state. Then give per-issue detail.
 
-Summarise each issue and its outcome (handed to `awaitingReview` / `blocked` reason / `escalated` reason / `brief changed` with where the work is kept / skipped), what the reconcile reclaimed, each lock and claim freed for a worker seen to end with the exit observed, issues **deferred** to a later run, any **mutex** that split the batch into waves (a delay within this run, not a deferral), any **dependency cycle** a human must untangle, any **label/body conflict** a worker flagged, and any feedback a worker wrote to the **issue** because `feedback: pr` had no pull request to write to (**Feedback destination** in `implement-issue`'s REFERENCE).
+Summarise outcomes with reasons and where work from `brief changed` is kept. Include reconciliation, locks and claims freed with observed exits, deferrals, mutex waves, dependency cycles, label/body conflicts and any issue feedback written because `feedback: pr` had no PR.
 
 **Name every issue under the hold** and that removing it releases the issue. **Name every issue held for its worker** — its number, the reason `worker` gave, and what clears it: a `hard` worker under `agents.implement-issue`, or the brief corrected and approved again.
 
