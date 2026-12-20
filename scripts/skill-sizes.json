@@ -12,6 +12,7 @@
     "forge-block.md": 5649,
     "journey-block.md": 1765,
     "plan-block.md": 1818,
+    "records-block.md": 5438,
     "result-block.md": 14364,
     "tldr-block.md": 2199,
     "verify-block.md": 8912,
@@ -83,8 +84,8 @@
       "markdown": 6259
     },
     "repo/sync-template": {
-      "skillMd": 13552,
-      "markdown": 52323
+      "skillMd": 9559,
+      "markdown": 41765
     },
     "repo/unslop": {
       "skillMd": 3913,
@@ -203,8 +204,8 @@
       "markdown": 8368
     },
     "meta/tituskirch-skills-setup": {
-      "skillMd": 9560,
-      "markdown": 49764
+      "skillMd": 9551,
+      "markdown": 49262
     },
     "meta/validate-skills": {
       "skillMd": 17239,
