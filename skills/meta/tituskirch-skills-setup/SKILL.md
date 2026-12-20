@@ -77,7 +77,7 @@ Preference keys at the root include `forge`, `forgeHost`, `language`, `verify`, 
 
 Resolve **config → native → default**. Omit defaults, preserve opt-outs and offer an [unattended profile](REFERENCE.md#the-unattended-profile) where relevant.
 
-Show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) in setup, reconcile and check.
+In setup, reconcile and check, show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) and review the [documentation URL](REFERENCE.md#documentation-url-review).
 
 **Features.** Read the [catalogue](templates/features.json). Yes writes the value, no writes `false`, deferral leaves it unset. Save confirmed attended offers, including explicit deferrals, in [repository records](REFERENCE.md#repository-records). Check lists undecided features and reports both records, even without config. Unattended, export [decision records](REFERENCE.md#decision-records).
 
