@@ -14,10 +14,10 @@
 //   node scripts/eval-run.ts regrade <dir>…
 //   node scripts/eval-run.ts report  <dir>
 //
-// Both arms run the client with project settings only, so nothing installed on the machine —
+// Both arms run the client with the fixture's project settings, so nothing installed on the machine —
 // a user's own skills, plugins, permission rules, language — reaches either run. `with`
 // loads a copy of the bundle a user installs, the skills without their evals/: Claude Code as
-// a plugin (--plugin-dir), Codex from ~/.agents/skills; `without` loads nothing. Model, client,
+// a plugin (--plugin-dir), Codex from ~/.agents/skills; `without` omits this bundle. Model, client,
 // commit, fixture, prompt, permissions and the number of trials are the same in both arms,
 // which is what makes the two results a pair.
 //
@@ -1724,8 +1724,8 @@ const claude: Client = {
  * What Codex is started with beyond the model, for the run and for the look before it.
  *
  * A login with ChatGPT brings the account's connected services and plugins with it, and those
- * reach real remotes: both are off, as are the web and the skills Codex ships itself — an arm
- * sees the bundle or none. A login shell would read this machine's profile.
+ * reach real remotes: both are off, as are the web and the skills Codex ships itself.
+ * A login shell would read this machine's profile.
  */
 const CODEX_CONFIG = [
   'features.apps=false',
@@ -3062,27 +3062,32 @@ const codex: Client = {
     ]);
     if (version.status !== 0 || prompt.status !== 0)
       throw new Error('Codex does not start in the namespace of a run');
-    const skills = (
+    const listed = (
       JSON.parse(prompt.stdout) as { content?: { text?: string }[] }[]
     )
       .flatMap((message) => message.content ?? [])
       .filter((part) => part.text?.startsWith('<skills_instructions>'))
       .flatMap((part) => [
-        ...(part.text as string).matchAll(/^- ([\w:-]+): .*\(file: .*\)$/gm)
-      ])
-      .map((match) => match[1] as string);
-    const foreign = skills.filter(
-      (name) => !existsSync(join(work, 'plugin', name))
-    );
+        ...(part.text as string).matchAll(/^- ([\w:-]+): .*\(file: (.*)\)$/gm)
+      ]);
+    const bundlePath = join(work, 'plugin');
+    const homeSkills = `${HOME_INSIDE}/.agents/skills`;
+    const projectSkills = join(work, 'repo', '.agents', 'skills');
+    const foreign = listed.flatMap(([, name, file]) => {
+      const staged = join(projectSkills, name!, 'SKILL.md');
+      return existsSync(join(bundlePath, name!)) ||
+        (file === staged && existsSync(staged))
+        ? []
+        : [name];
+    });
     if (foreign.length)
       throw new Error(
-        `Codex lists skills that are not the bundle's: ${foreign.join(', ')}`
+        `Codex lists skills outside the bundle and fixture: ${foreign.join(', ')}`
       );
     return {
       version: version.stdout.trim().split(' ').at(-1) ?? '',
-      skills,
-      // The folder is mounted into the home, and lies in the run's own directory as well.
-      installed: [`${HOME_INSIDE}/.agents/skills`, join(work, 'plugin')]
+      skills: listed.map(([, name]) => name!),
+      installed: [homeSkills, bundlePath]
     };
   },
   call: (skill, prompt) => `$${skill} ${prompt}`,

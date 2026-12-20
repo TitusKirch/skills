@@ -61,20 +61,13 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 
 ## Workflow
 
-### 1. Detect conventions (read the repo — never assume)
+### 1. Detect conventions
 
-Check the shared repo-wide [convention cache](REFERENCE.md#convention-cache) at `$(git rev-parse --git-common-dir)/tituskirch-skills/conventions`. Reuse commitlint rules on a config-hash match regardless of age and history samples for three days. Re-detect and update when the cache is missing, the hash differs, the sample expires or the user asks to refresh.
+Use the [convention recipes](REFERENCE.md#detecting-conventions) in the active checkout. Apply enforceable rules and any applicable template first, compatible project guidance and configured exceptions next, then reliable history and names from the changed area. Default to Conventional Commits. Decide scope presence separately from legal names. Reuse an established legal alias or infer a bounded skill, package, app or feature directory, including a new one.
 
-Each setting follows **config → detected/native → built-in default**. Effective commitlint rules take precedence over config preferences.
+Check the shared [convention cache](REFERENCE.md#convention-cache) before reusing observations. On `--refresh` or an explicit refresh request, bypass the cache, detect conventions fresh and replace the saved observations.
 
-- **Scopes on/off** — `commit.scopes` wins when set (`true`/`false`); on `auto` (the default) sample `git log --pretty='%s' -n 80` and count subjects matching `type(scope):` vs `type:` (majority wins; ties or thin history fall back to a commitlint `scope-enum`, else off). A commitlint `scope-enum`/`scope-empty` rule overrides either way.
-- **Types & scopes in use** — collect the types and scope words already present and prefer them; union the scope words with `commit.scopeVocab` when set, dropping any the commitlint `scope-enum` forbids.
-- **Scope drift (soft signal)** — if a scope is absent from a configured `commit.scopeVocab`, note it once in the plan and point to `tituskirch-skills-setup` for updating the vocabulary. Commitlint's `scope-enum` still decides which scopes are legal.
-- **commitlint** — look for `commitlint.config.*`, `.commitlintrc*`, or a `commitlint` key in `package.json`. If found, treat its rules (`type-enum`, `scope-enum`, `header-max-length`, `subject-case`, `body-max-line-length`) as hard constraints — **the effective ones**, presets and overrides resolved by commitlint itself where it is installed ([recipe](REFERENCE.md#commitlint-config)); never a limit remembered from another tool.
-- **Language** — `.tituskirch-skills.json` `commit.language` (then root `language`) if set, else match the language of existing subjects; default to English.
-- **Instructions** — when `commit.instructions` is set, apply its free-text guidance to subject/body wording; it never overrides commitlint or the release-type rules below.
-
-Exact detection recipes: [REFERENCE.md](REFERENCE.md#detecting-conventions).
+Report evidence and conflicts in the plan. Drop forbidden candidates, omit optional scopes when needed and stop before staging if a required rule is unknown or no message complies. Resolve language independently from `commit.language`, root `language`, existing subjects or English.
 
 ### 2. Survey the changes
 

@@ -1,5 +1,4 @@
 {
-  "total": 2039357,
   "aboveLimit": {
     "repo/merge-deps": 23167,
     "repo/update-deps": 24648,
@@ -25,8 +24,8 @@
       "markdown": 39086
     },
     "repo/atomic-commit": {
-      "skillMd": 11007,
-      "markdown": 33684
+      "skillMd": 9787,
+      "markdown": 30000
     },
     "repo/create-verification-skill": {
       "skillMd": 2576,
@@ -37,8 +36,8 @@
       "markdown": 3469
     },
     "repo/maintain-repo": {
-      "skillMd": 14537,
-      "markdown": 46282
+      "skillMd": 13493,
+      "markdown": 45253
     },
     "repo/merge-deps": {
       "skillMd": 23167,
@@ -69,8 +68,8 @@
       "markdown": 30537
     },
     "repo/pull-request": {
-      "skillMd": 11470,
-      "markdown": 45202
+      "skillMd": 11081,
+      "markdown": 44974
     },
     "repo/release": {
       "skillMd": 8969,
@@ -121,8 +120,8 @@
       "markdown": 22995
     },
     "work/issue": {
-      "skillMd": 12144,
-      "markdown": 66768
+      "skillMd": 12019,
+      "markdown": 66737
     },
     "work/refine-issue": {
       "skillMd": 17532,
@@ -206,7 +205,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 9553,
-      "markdown": 49321
+      "markdown": 49123
     },
     "meta/validate-skills": {
       "skillMd": 17239,
