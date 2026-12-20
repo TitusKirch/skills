@@ -3,17 +3,23 @@
 
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { registry, type Registry } from './helpers.ts';
+import { landRegistry, registry, type Registry } from './helpers.ts';
 import { main } from '../scripts/gen-skills.ts';
 
 interface Sizes {
-  total: number;
   aboveLimit: Record<string, number>;
   blocks: Record<string, number>;
   skills: Record<string, { skillMd: number; markdown: number }>;
 }
+
+const totalOf = (sizes: Sizes) =>
+  [
+    ...Object.values(sizes.blocks),
+    ...Object.values(sizes.skills).map((s) => s.markdown)
+  ].reduce((sum, size) => sum + size, 0);
 
 const boxes: Registry[] = [];
 after(() => boxes.forEach((b) => b.cleanup()));
@@ -22,9 +28,26 @@ after(() => boxes.forEach((b) => b.cleanup()));
 const settled = () => {
   const box = registry();
   boxes.push(box);
-  main(['--write'], box.root);
+  assert.equal(main(['--write'], box.root).code, 0);
+  landRegistry(box.root);
   const file = join(box.root, 'scripts', 'skill-sizes.json');
   return {
+    root: box.root,
+    git: (...args: string[]) =>
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'user.name=Fixture',
+          '-c',
+          'user.email=fixture@example.test',
+          '-c',
+          'commit.gpgsign=false',
+          ...args
+        ],
+        { cwd: box.root, encoding: 'utf8' }
+      ).trim(),
+    land: () => landRegistry(box.root),
     check: () => main(['--check'], box.root),
     sync: () => main(['--write'], box.root),
     put: (path: string, text: string) => {
@@ -91,7 +114,7 @@ describe('a skill may not grow past its recorded size', () => {
 
   test('a .markdown file counts toward the skill and the total', () => {
     const box = settled();
-    const { total } = box.sizes();
+    const total = totalOf(box.sizes());
 
     box.put('skills/repo/alpha/templates/how-to.markdown', 'x'.repeat(50));
     const run = box.check();
@@ -108,8 +131,8 @@ describe('a recorded size only ever goes down by itself', () => {
     box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
     box.edit((sizes) => {
       sizes.skills['repo/alpha']!.markdown += 50;
-      sizes.total += 50;
     });
+    box.land();
     assert.equal(box.check().code, 0);
     const before = box.sizes();
 
@@ -124,8 +147,14 @@ describe('a recorded size only ever goes down by itself', () => {
       after.skills['repo/alpha']!.markdown,
       before.skills['repo/alpha']!.markdown - 30
     );
-    assert.equal(after.total, before.total - 30);
+    assert.equal(totalOf(after), totalOf(before) - 30);
     assert.equal(box.check().code, 0);
+    box.land();
+    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(21));
+    box.edit((sizes) => {
+      sizes.skills['repo/alpha']!.markdown += 1;
+    });
+    assert.match(box.check().stderr, /1 over the total of/);
   });
 
   test('a sync records no growth, reports it and fails', () => {
@@ -142,35 +171,121 @@ describe('a recorded size only ever goes down by itself', () => {
 });
 
 describe('the total pays for every growth', () => {
+  test('a matching candidate ledger cannot authorize one byte of growth', () => {
+    const box = settled();
+    box.put('skills/repo/alpha/REFERENCE.md', 'x');
+    box.edit((sizes) => {
+      sizes.skills['repo/alpha']!.markdown += 1;
+    });
+
+    const run = box.check();
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /1 over the total of/);
+  });
+
+  test('growth requires an owner comment on the approving issue for the exact grant', () => {
+    const box = settled();
+    const baseline = box.git('rev-parse', 'HEAD');
+    box.put('skills/repo/alpha/REFERENCE.md', 'x');
+    box.edit((sizes) => {
+      sizes.skills['repo/alpha']!.markdown += 1;
+    });
+    box.git('add', '.');
+    const tree = box.git('write-tree');
+    const grant = `Skill-Size-Approval: #42 ${baseline} ${tree} total +1`;
+    const trailer = `${grant} 123`;
+    box.git('commit', '-qm', 'Grow alpha', '-m', trailer);
+    const proposal = box.git('rev-parse', 'HEAD');
+    assert.match(box.check().stderr, /1 over the total of/);
+
+    const applyApproval = (text: string) => {
+      box.git('switch', '--detach', '-q', baseline);
+      box.git('commit', '--allow-empty', '-qm', 'Approve one byte', '-m', text);
+      box.git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+      box.git('cherry-pick', proposal);
+    };
+    applyApproval(grant.replace('#42', '#702'));
+    assert.match(box.check().stderr, /1 over the total of/);
+    applyApproval(trailer);
+
+    const url = 'https://api.github.com/repos/TitusKirch/skills/issues';
+    const comment = {
+      id: 123,
+      body: grant,
+      issue_url: `${url}/42`,
+      html_url:
+        'https://github.com/TitusKirch/skills/issues/42#issuecomment-123',
+      user: { type: 'User' },
+      author_association: 'OWNER',
+      performed_via_github_app: null,
+      created_at: '2026-12-20T01:00:00Z',
+      updated_at: '2026-12-20T01:00:00Z'
+    };
+    const check = (evidence: unknown) =>
+      main(['--check'], box.root, {}, (requestedUrl: string) => {
+        assert.equal(requestedUrl, `${url}/comments/123`);
+        return evidence;
+      });
+    for (const invalid of [
+      null,
+      { ...comment, issue_url: `${url}/702` },
+      { ...comment, author_association: 'CONTRIBUTOR' },
+      { ...comment, body: grant.replace('+1', '+2') },
+      { ...comment, updated_at: '2026-12-20T02:00:00Z' }
+    ]) {
+      assert.match(check(invalid).stderr, /1 over the total of/);
+    }
+    assert.equal(check(comment).stderr, '');
+
+    box.put('skills/repo/alpha/REFERENCE.md', 'y');
+    assert.match(check(comment).stderr, /1 over the total of/);
+    box.git('add', '.');
+    box.git('commit', '-qm', 'Change the approved tree');
+    assert.match(check(comment).stderr, /1 over the total of/);
+
+    box.git('switch', '--detach', '-q', 'refs/remotes/origin/dev');
+    box.git(
+      'commit',
+      '--allow-empty',
+      '-qm',
+      'Advance integration',
+      '-m',
+      trailer
+    );
+    box.git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    box.git('cherry-pick', proposal);
+    assert.match(check(comment).stderr, /1 over the total of/);
+  });
+
   const grown = () => {
     const box = settled();
     box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
     box.edit((sizes) => {
       sizes.skills['repo/alpha']!.markdown += 50;
-      sizes.total += 50;
     });
+    box.land();
     return box;
   };
 
   test('a raise offset by a cut in the same change passes and keeps the total', () => {
     const box = grown();
-    const { total } = box.sizes();
+    const total = totalOf(box.sizes());
     box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(10));
     box.put('skills/repo/beta/REFERENCE.md', 'x'.repeat(40));
 
     assert.equal(box.sync().code, 1);
-    assert.equal(box.sizes().total, total);
+    assert.equal(totalOf(box.sizes()), total - 40);
     box.edit((sizes) => {
       sizes.skills['repo/beta']!.markdown += 40;
     });
 
     assert.equal(box.check().code, 0);
-    assert.equal(box.sizes().total, total);
+    assert.equal(totalOf(box.sizes()), total);
   });
 
   test('a raise without a cut fails, naming the shortfall', () => {
     const box = settled();
-    const { total } = box.sizes();
+    const total = totalOf(box.sizes());
     box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
     box.edit((sizes) => {
       sizes.skills['repo/alpha']!.markdown += 50;
@@ -206,6 +321,189 @@ describe('the total pays for every growth', () => {
   });
 });
 
+describe('the integration candidate is measured against its event predecessor', () => {
+  const setTarget = (
+    box: ReturnType<typeof settled>,
+    branch: 'dev' | 'main',
+    sha: string
+  ) => {
+    box.git('config', 'remote.origin.url', '.');
+    box.git('update-ref', `refs/heads/${branch}`, sha);
+  };
+
+  const eventCheck = (
+    box: ReturnType<typeof settled>,
+    name: string,
+    event: object,
+    head = box.git('rev-parse', 'HEAD')
+  ) => {
+    const path = join(dirname(box.root), 'event.json');
+    writeFileSync(path, JSON.stringify(event));
+    return main(['--check'], box.root, {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_EVENT_NAME: name,
+      GITHUB_EVENT_PATH: path,
+      GITHUB_SHA: head
+    });
+  };
+
+  const competingCuts = () => {
+    const box = settled();
+    box.put('skills/work/gamma/REFERENCE.md', 'xy');
+    box.edit((ledger) => {
+      ledger.skills['work/gamma']!.markdown += 2;
+    });
+    box.land();
+    const predecessor = box.git('rev-parse', 'HEAD');
+    const makeTopic = (skill: 'alpha' | 'beta') => {
+      box.git('switch', '--detach', '-q', predecessor);
+      box.put('skills/work/gamma/REFERENCE.md', 'x');
+      box.put(`skills/repo/${skill}/REFERENCE.md`, 'x');
+      box.edit((ledger) => {
+        ledger.skills['work/gamma']!.markdown -= 1;
+        ledger.skills[`repo/${skill}`]!.markdown += 1;
+      });
+      assert.equal(box.check().stderr, '');
+      box.git('add', '.');
+      box.git('commit', '-qm', `Spend the cut in ${skill}`);
+      return box.git('rev-parse', 'HEAD');
+    };
+    return {
+      box,
+      predecessor,
+      topics: [makeTopic('alpha'), makeTopic('beta')] as const
+    };
+  };
+
+  test('both merge orders catch two changes spending the same cut', () => {
+    const { box, topics } = competingCuts();
+    for (const [base, head] of [topics, [...topics].reverse()]) {
+      setTarget(box, 'dev', base!);
+      box.git('switch', '--detach', '-q', base!);
+      box.git('merge', '--no-ff', '--no-edit', head!);
+      const event = {
+        pull_request: { base: { ref: 'dev', sha: base }, head: { sha: head } }
+      };
+      assert.match(
+        eventCheck(box, 'pull_request', event).stderr,
+        /1 over the total of/
+      );
+      assert.match(
+        eventCheck(box, 'pull_request', event, head).stderr,
+        /does not match the GitHub candidate/
+      );
+    }
+  });
+
+  test('moving main invalidates the old promotion candidate with the same PR head', () => {
+    const {
+      box,
+      predecessor,
+      topics: [base, head]
+    } = competingCuts();
+    box.git('switch', '--detach', '-q', predecessor);
+    box.git('merge', '--no-ff', '--no-edit', head);
+    setTarget(box, 'main', predecessor);
+    const event = {
+      pull_request: {
+        base: { ref: 'main', sha: predecessor },
+        head: { sha: head }
+      }
+    };
+    assert.equal(eventCheck(box, 'pull_request', event).code, 0);
+
+    setTarget(box, 'main', base);
+    assert.match(
+      eventCheck(box, 'pull_request', event).stderr,
+      /target main moved/
+    );
+
+    box.git('switch', '--detach', '-q', base);
+    box.git('merge', '--no-ff', '--no-edit', head);
+    event.pull_request.base.sha = base;
+    assert.match(
+      eventCheck(box, 'pull_request', event).stderr,
+      /1 over the total of/
+    );
+  });
+
+  test('independent cuts pass in both promotion merge orders', () => {
+    const box = settled();
+    const skills = ['alpha', 'beta'] as const;
+    for (const skill of skills) {
+      box.put(`skills/repo/${skill}/REFERENCE.md`, 'xx');
+      box.edit((ledger) => {
+        ledger.skills[`repo/${skill}`]!.markdown += 2;
+      });
+    }
+    box.land();
+    const predecessor = box.git('rev-parse', 'HEAD');
+    const topics = skills.map((skill) => {
+      box.git('switch', '--detach', '-q', predecessor);
+      box.put(`skills/repo/${skill}/REFERENCE.md`, 'x');
+      assert.equal(box.sync().stderr, '');
+      box.git('add', '.');
+      box.git('commit', '-qm', `Cut one byte in ${skill}`);
+      return box.git('rev-parse', 'HEAD');
+    });
+    for (const [base, head] of [topics, [...topics].reverse()]) {
+      setTarget(box, 'main', base!);
+      box.git('switch', '--detach', '-q', base!);
+      box.git('merge', '--no-ff', '--no-edit', head!);
+      const event = {
+        pull_request: { base: { ref: 'main', sha: base }, head: { sha: head } }
+      };
+      assert.equal(eventCheck(box, 'pull_request', event).stderr, '');
+    }
+  });
+
+  test('dev push verifies the whole push against before, even after tracking HEAD', () => {
+    const box = settled();
+    const before = box.git('rev-parse', 'HEAD');
+    box.put('skills/repo/alpha/REFERENCE.md', 'x');
+    box.edit((ledger) => {
+      ledger.skills['repo/alpha']!.markdown += 1;
+    });
+    box.land();
+    box.put('skills/repo/beta/REFERENCE.md', 'x');
+    box.edit((ledger) => {
+      ledger.skills['repo/beta']!.markdown += 1;
+    });
+    box.land();
+    const after = box.git('rev-parse', 'HEAD');
+    const event = { ref: 'refs/heads/dev', before, after };
+    assert.match(eventCheck(box, 'push', event).stderr, /2 over the total of/);
+    assert.match(
+      eventCheck(box, 'push', {
+        ...event,
+        before: '0'.repeat(40)
+      }).stderr,
+      /invalid dev push endpoints/
+    );
+  });
+
+  test('a missing or inconsistent trusted ledger stops sync before writing', () => {
+    const box = settled();
+    const path = 'scripts/skill-sizes.json';
+    const pristine = box.read(path);
+    box.git('update-ref', '-d', 'refs/remotes/origin/dev');
+    assert.match(
+      box.sync().stderr,
+      /Cannot verify skill size baseline at refs\/remotes\/origin\/dev/
+    );
+    assert.equal(box.read(path), pristine);
+
+    box.put(path, JSON.stringify({ ...box.sizes(), total: 0 }));
+    box.land();
+    const invalid = box.read(path);
+    assert.match(
+      box.sync().stderr,
+      /legacy total 0 disagrees with recorded sum/
+    );
+    assert.equal(box.read(path), invalid);
+  });
+});
+
 describe('a SKILL.md stays under 20,000 counted bytes', () => {
   /** alpha's SKILL.md at `size` counted bytes, its growth and the total already raised. */
   const alphaAt = (size: number) => {
@@ -218,8 +516,6 @@ describe('a SKILL.md stays under 20,000 counted bytes', () => {
         `${text.trimEnd()}\n${'x'.repeat(next - was)}`
       );
       box.edit((sizes) => {
-        const alpha = sizes.skills['repo/alpha']!;
-        sizes.total += next - alpha.markdown;
         sizes.skills['repo/alpha'] = { skillMd: next, markdown: next };
       });
     };
@@ -229,9 +525,13 @@ describe('a SKILL.md stays under 20,000 counted bytes', () => {
 
   test('19,999 passes and 20,000 does not, paid for or not', () => {
     const box = alphaAt(19_999);
+    box.land();
     assert.equal(box.check().stderr, '');
 
     box.to(20_000);
+    box.edit((sizes) => {
+      sizes.aboveLimit['repo/alpha'] = 20_000;
+    });
     const run = box.check();
     assert.equal(run.code, 1);
     assert.match(
@@ -245,6 +545,7 @@ describe('a SKILL.md stays under 20,000 counted bytes', () => {
     box.edit((sizes) => {
       sizes.aboveLimit['repo/alpha'] = 21_000;
     });
+    box.land();
     assert.equal(box.check().stderr, '');
 
     box.to(21_001);
@@ -256,6 +557,24 @@ describe('a SKILL.md stays under 20,000 counted bytes', () => {
     assert.equal(box.check().code, 1);
     assert.equal(box.sync().code, 0);
     assert.equal(box.sizes().aboveLimit['repo/alpha'], 20_500);
+    box.land();
+    assert.equal(box.check().code, 0);
+  });
+
+  test('lowering a recorded ceiling without cutting Markdown fails', () => {
+    const box = alphaAt(21_000);
+    box.edit((sizes) => {
+      sizes.aboveLimit['repo/alpha'] = 21_000;
+    });
+    box.land();
+    box.edit((sizes) => {
+      sizes.aboveLimit['repo/alpha'] = 20_999;
+    });
+
+    const before = box.sizes();
+    assert.match(box.check().stderr, /aboveLimit.*21000 bytes, recorded 20999/);
+    assert.equal(box.sync().code, 1);
+    assert.deepEqual(box.sizes(), before);
   });
 
   test('one that came under the limit stays under it', () => {
@@ -263,6 +582,7 @@ describe('a SKILL.md stays under 20,000 counted bytes', () => {
     box.edit((sizes) => {
       sizes.aboveLimit['repo/alpha'] = 21_000;
     });
+    box.land();
 
     box.to(19_000);
     assert.equal(box.sync().code, 0);
