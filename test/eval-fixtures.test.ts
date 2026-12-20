@@ -5935,7 +5935,11 @@ describe('the stand-ins log what a call did, not what it was called', () => {
         assert.equal(
           act(
             world,
-            `branch=$(gh pr view ${n} --json headRefName --jq .headRefName)
+            `qualified=$(gh repo view --json url --jq .url) || exit 1
+qualified=\${qualified#https://}
+host=\${qualified%%/*}
+repository=\${qualified#*/}
+branch=$(gh pr view ${n} --json headRefName --jq .headRefName)
 assessed_head=$(gh pr view ${n} --json headRefOid --jq .headRefOid)
 ${recipe}`
           ).trim(),

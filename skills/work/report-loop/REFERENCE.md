@@ -8,7 +8,7 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 
 ## Config
 
-Bind native reads with `--forge --remote origin --provider "$tracker"`.
+Bind native reads with `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}`. Use the verified identity for counts, drill-downs and permission reads.
 
 Read [resolved config](#reading-the-config) for tracker selection and report language.
 

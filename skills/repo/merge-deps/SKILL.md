@@ -56,17 +56,17 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 
 ```bash
 # GitHub — the constant, named here and deliberately not a config key.
-gh pr list --state open --search "author:app/dependabot" --limit 1000 \
+gh pr list --repo "$qualified" --state open --search "author:app/dependabot" --limit 1000 \
   --json number,title,headRefName,baseRefName,isDraft,mergeable,mergeStateStatus
 
 # GitLab — narrow on the login for readability, prove on the id. Pages cap at 100:
 # repeat with --page 2, 3, … until a page returns fewer than 100.
 # No --all: it widens to closed and merged, and this queue is open requests only.
-glab mr list --per-page 100 --output json --author "$bot_login"
+glab mr list --repo "$webUrl" --per-page 100 --output json --author "$bot_login"
 ```
 
-- **Read the whole queue.** `gh pr list` stops at 30 rows unless told otherwise, and a list that comes back exactly at `--limit` may be a prefix — say so in the report rather than presenting it as the whole queue.
-- **Re-assert the author per request** before touching it — on GitHub `gh pr view --json author` must report `author.login` `app/dependabot` with `author.is_bot` true; `author.id` must equal `mergeDeps.gitlab.bot.id` on GitLab. The list narrows; this is what proves it. On GitLab the login the list was narrowed with is **not** the proof: a username is reusable after a rename, so a login that disagrees with its id is the rename signal — report it and leave the MR alone.
+- **Report truncation.** A GitHub list exactly at `--limit` may omit requests. Follow GitLab pages.
+- **Re-assert the author per request** before touching it — on GitHub `gh pr view --repo "$qualified" "$n" --json author` must report `author.login` `app/dependabot` with `author.is_bot` true; `author.id` must equal `mergeDeps.gitlab.bot.id` on GitLab. The list narrows; this is what proves it. On GitLab the login the list was narrowed with is **not** the proof: a username is reusable after a rename, so a login that disagrees with its id is the rename signal — report it and leave the MR alone.
 - **No `mergeDeps.gitlab.bot` on a verified GitLab project → stop**, saying the key is unset and that the queue cannot be identified without it. Never infer the author from a branch prefix, a label or a title, and never report an unidentifiable queue as an empty one — an empty queue reads as a healthy run.
 - **Never select by label, title or branch.** The `dependencies` label, a `build(deps)` title and a `renovate/*` branch are settable by anyone; authorship is not. A human's request wearing the `dependencies` label must come back from step 2 empty-handed.
 - **Everything else is invisible** — not merged, not commented on, not closed, not rebased, and **not reported on**. Other automation counts: a rollup or release request authored by another bot is another bot's, and this skill has nothing to say about it either.
@@ -81,7 +81,7 @@ Per selected request, gather facts. **Never merge on a heuristic.**
 
 - **Base branch** — read the base **per request** (`baseRefName` / `target_branch`); never assume one base. On GitHub, version updates follow `target-branch` while **security updates ignore it and target the default branch**; on GitLab, Renovate's `baseBranches` can spread the queue the same way ([why this matters](REFERENCE.md#the-two-bases)). The queue is routinely mixed.
 - **Mergeability** — GitHub: `mergeable` / `mergeStateStatus`, where `CONFLICTING` → step 4's hand-back and `UNKNOWN` means it has not been computed yet, **not** that it is fine. GitLab: `detailed_merge_status`, where `conflict` / `need_rebase` → the hand-back and `checking` is the `UNKNOWN` counterpart. Re-poll either.
-- **Checks** — GitHub: `gh pr checks <n>` against the workflows' `on.pull_request.branches`. GitLab: the MR's pipelines against the jobs' `rules:` — a job runs for an MR only where it admits `merge_request_event`, so a repo without that produces **no MR pipeline at all**. Either way the question is the same: **which checks does this request's base actually trigger?**
+- **Checks** — GitHub: `gh pr checks --repo "$qualified" <n>` against the workflows' `on.pull_request.branches`. GitLab: the MR's pipelines against the jobs' `rules:` — a job runs for an MR only where it admits `merge_request_event`, so a repo without that produces **no MR pipeline at all**. Either way the question is the same: **which checks does this request's base actually trigger?**
 
 > **An empty or irrelevant check list is `unknown`, never `green`.** A workflow gated on `branches: [main]` does not run for a PR into `dev`, and a `.gitlab-ci.yml` that says nothing about merge requests runs nothing for an MR — so the absence is not a pass, there was no verdict at all. A suite that only scans source for vulnerabilities (CodeQL) says nothing about whether a lockfile still installs or the repo still lints. Counting either as "checks green" is how an unverified bump gets merged. **Never merge on `unknown`.**
 
@@ -114,7 +114,7 @@ Respect `mergeDeps.cap` — the most merges of one run, queued included.
 
 ```bash
 # GitHub — needs security_events scope.
-gh api "repos/$owner/$repo/dependabot/alerts" --paginate \
+gh api --hostname "$host" "repos/$repository/dependabot/alerts" --paginate \
   --jq '.[] | select(.state == "open")'
 ```
 

@@ -15,7 +15,6 @@ allowed-tools:
   - Bash(git check-ignore:*)
   - Bash(gh label list:*)
   - Bash(gh issue list:*)
-  - Bash(gh api repos/{owner}/{repo}/labels --paginate)
 ---
 
 # tituskirch-skills-setup

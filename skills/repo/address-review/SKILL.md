@@ -17,10 +17,8 @@ allowed-tools:
   - Bash(git diff:*)
   - Bash(gh pr view:*)
   - Bash(gh pr diff:*)
-  - Bash(gh api user --jq .login)
   - Bash(glab mr view:*)
   - Bash(glab mr diff:*)
-  - Bash(glab api user)
 ---
 
 # address-review
@@ -61,12 +59,12 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 
 - **Config** — resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). This skill owns no section; it reads the root `language`, `verify`, `trustedBots` and `attended` ([keys](REFERENCE.md#config)).
 - **Nobody at the terminal → plan only.** Under `attended: false` the run collects and presents, and posts, edits, commits and pushes nothing — every write here needs a person's yes, and no standing approval covers one ([Attended or not](REFERENCE.md#attended-or-not)).
-- **Forge and host** — `github` → `gh`, `gitlab` → `glab`, host by the ladder in [The forge and its host](REFERENCE.md#the-forge-and-its-host). Anything else, or a CLI that is missing or not authenticated → stop, naming the forge and the host tried.
-- **The request** — a number the user names, else the open one whose head is the current branch (`git branch --show-current`, then `gh pr view --json number,url,author,headRefName,headRefOid,isCrossRepository,headRepository,headRepositoryOwner,baseRefName,state`, or `glab mr view <branch> --output json`). None open → say so and stop. A closed or merged one → stop; there is nothing left to address on it.
+- **Forge and host** — `github` → `gh`, `gitlab` → `glab`, verified with [The forge and its host](REFERENCE.md#the-forge-and-its-host). Anything else, or a CLI that is missing or not authenticated → stop, naming the forge and the host tried.
+- **The request** — a number the user names, else the open one whose head is the current branch (`git branch --show-current`, then `gh pr view --repo "$qualified" "$branch" --json number,url,author,headRefName,headRefOid,isCrossRepository,headRepository,headRepositoryOwner,baseRefName,state`, or `glab mr view --repo "$webUrl" <branch> --output json`). None open → say so and stop. A closed or merged one → stop; there is nothing left to address on it.
 
 ### 2. Settle whose head it is
 
-The **operator** is the authenticated account (`gh api user --jq .login`, or `glab api user | jq -r .username`). The head is **the operator's own** when the operator opened the request and its head branch lives in this repository or in the operator's own fork. Anything else — someone else's request, a head in a fork somebody else owns — is **a head someone else owns**: the run offers **suggestions** there and **pushes nothing**, whatever is confirmed ([whose head it is](REFERENCE.md#whose-head-it-is)).
+The **operator** is the authenticated account (`gh api --hostname "$host" user --jq .login`, or `glab api --hostname "$host" user | jq -r .username`). The head is **the operator's own** when the operator opened the request and its head branch lives in this repository or in the operator's own fork. Anything else — someone else's request, a head in a fork somebody else owns — is **a head someone else owns**: the run offers **suggestions** there and **pushes nothing**, whatever is confirmed ([whose head it is](REFERENCE.md#whose-head-it-is)).
 
 On the operator's own head, a code change is offered only where the **working tree can carry it**: the current branch is the head branch, the tree is clean, and the local branch contains the request's head commit (`git merge-base --is-ancestor <headRefOid> HEAD`). Where one fails, say which and how to fix it — check out the branch, commit or set aside the local edits, pull — and offer **replies only** this run; a change applied on top of a stale or dirty tree publishes something nobody reviewed.
 

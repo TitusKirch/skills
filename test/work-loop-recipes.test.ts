@@ -2253,12 +2253,19 @@ describe('the pull requests that mention an issue are read in full or not at all
     try {
       writeFileSync(
         join(dir, 'gh'),
-        `#!/bin/sh\nfor q; do :; done\ncase "$*" in\n'repo view'*) ${repo} ;;\n*/issues/42/timeline*) ${timeline} ;;\nesac\n`,
+        `#!/bin/sh\nfor q; do :; done\ncase "$*" in\n'repo view'*) ${repo} ;;\n'api --hostname ghe.example.test repos/acme/app/issues/42/timeline '*) ${timeline} ;;\nesac\n`,
         { mode: 0o755 }
       );
       return spawnSync('sh', ['-c', `n=42\n${recipe}`], {
         encoding: 'utf8',
-        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+        env: {
+          ...process.env,
+          PATH: `${dir}:${process.env.PATH}`,
+          host: 'ghe.example.test',
+          qualified: 'ghe.example.test/acme/app',
+          repository: 'acme/app',
+          GH_REPO: 'github.com/other/default'
+        }
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -3278,20 +3285,34 @@ describe('GitLab recipes use what the CLI has', () => {
       'utf8'
     );
     const recipe =
-      /mr=\$\(glab api "projects\/:id\/merge_requests\/\$n"\) \|\| \{[^\n]+\ntest "\$\(printf '%s' "\$mr" \| jq -r '\.author\.id'\)" = "\$bot_id"/.exec(
+      /mr=\$\(glab api --hostname "\$host" "projects\/\$project\/merge_requests\/\$n"\) \|\| \{[^\n]+\ntest "\$\(printf '%s' "\$mr" \| jq -r '\.author\.id'\)" = "\$bot_id"/.exec(
         reference
       )?.[0];
     assert.ok(recipe, 'the authorship recipe changed shape');
     const run = (answer: string) => {
       const dir = mkdtempSync(join(tmpdir(), 'glab-read-'));
       try {
-        writeFileSync(join(dir, 'glab'), `#!/bin/sh\n${answer}\n`, {
-          mode: 0o755
-        });
-        return spawnSync('sh', ['-c', `n=7; bot_id=4242\n${recipe}`], {
-          encoding: 'utf8',
-          env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
-        });
+        writeFileSync(
+          join(dir, 'glab'),
+          `#!/bin/sh
+[ "$*" = "api --hostname gitlab.example.test:8443 projects/group%2Fapp/merge_requests/7" ] || exit 2
+${answer}
+`,
+          {
+            mode: 0o755
+          }
+        );
+        return spawnSync(
+          'sh',
+          [
+            '-c',
+            `n=7; bot_id=4242; host=gitlab.example.test:8443; project=group%2Fapp\n${recipe}`
+          ],
+          {
+            encoding: 'utf8',
+            env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+          }
+        );
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

@@ -13,7 +13,6 @@ allowed-tools:
   - Bash(git rev-parse:*)
   - Bash(gh issue list:*)
   - Bash(gh issue view:*)
-  - Bash(gh search issues:*)
   - Bash(gh label list:*)
   - Bash(gh project list:*)
   - Bash(gh repo view:*)

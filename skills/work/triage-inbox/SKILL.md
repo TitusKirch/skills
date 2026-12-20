@@ -12,7 +12,6 @@ allowed-tools:
   - Bash(git rev-parse:*)
   - Bash(gh issue list:*)
   - Bash(gh issue view:*)
-  - Bash(gh search issues:*)
   - Bash(gh pr list:*)
   - Bash(glab issue list:*)
   - Bash(glab issue view:*)

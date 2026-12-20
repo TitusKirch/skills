@@ -91,13 +91,13 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## The forge and its host
 
-Resolve the Git remote this operation uses with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote"`. The resolver checks effective clone URLs against authenticated repository records from `gh` (GitHub pull requests) and `glab` (GitLab merge requests). Use the result's `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl` and `remote`. GitLab's `project` is the URL-encoded path. Show forks using `fork`. Keep the result with this checkout and operation.
+Verify the operation's remote with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep the authenticated result as `destination`. Bind `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl`, `remote` and GitLab's encoded `project` from it. Show forks using `fork`.
 
-Resolve base, head and push roles separately where they differ. For pushes add `--role push`; use `--single-url` where multiple URLs are forbidden. Keep the operation's remote rule and stricter repository checks. Use `--provider github` or `--provider gitlab` where only that provider is supported. A native tracker must match the verified provider. Linear and local need forge evidence only when the operation reaches a code host.
+Resolve base, head and push separately where they differ. Add `--role push` for pushes and `--single-url` where required. Keep the operation's remote rule and stricter checks. Pass `--provider` for a native tracker or provider-specific operation. Linear and local need forge evidence only for code-host operations.
 
-When evidence is missing or ambiguous, report the candidates or gap. Ask an attending operator to select a remote or pass `--target HOST/REPO` or a repository URL; unattended, stop the affected operation. Verify a selection against the same Git evidence. Use `--no-remote` only for an explicitly targeted operation that needs no Git remote. HTTPS, SSH and SCP-style URLs are compared after Git's rewrites. An SSH endpoint with a different web address needs a verified explicit web target.
+Report missing or ambiguous evidence. Ask the operator for a remote, qualified repository or URL, or stop unattended. An SSH endpoint with a different web address needs a verified explicit web target. Use `--no-remote` only for explicit operations needing no remote. Carry the selection into rechecks and worker hand-offs. For `work-loop.sh` pass it before the verb as `--forge-target`.
 
-Pin all client calls to the verified identity. Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. For API calls use `--hostname "$host"` and the explicit repository or project argument. Name the provider, host, full path, remote and concrete resource before each write or approved batch, including any source-to-target relationship. Re-run the same resolver command with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` if a target argument came from the operation's data. A changed destination or conflicting active legacy value stops the implicit write. Keep original permissions and confirmation rules. Read an uncertain write back at its original destination before retrying.
+Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. API calls use `--hostname "$host"` and the bound path or verified IDs. Preview the provider, host, full path, remote and resource before each write or approved batch, including source and target roles. Repeat the resolver call with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` for a target derived from operation data. Stop on changed evidence or a conflicting active legacy value for an implicit write. Keep permission and confirmation checks. Read uncertain writes back at the original destination.
 
 </skills-forge>
 
@@ -781,7 +781,7 @@ The command follows the **forge**, not the tracker — a Linear issue's code sti
 
 ```bash
 gh pr diff "$pr" --repo "$pr_repo"     # GitHub: the bound number, and HOST/OWNER/REPO
-glab mr diff "$iid"                    # GitLab: the project-scoped iid, `!42` to a human, never the global id
+glab mr diff --repo "$webUrl" "$iid"                    # GitLab: the project-scoped iid, `!42` to a human, never the global id
 ```
 
 **Bind the GitHub target first.** Resolve `$pr_repo` from the trusted checkout/config host and base repository. On Linear, obtain `$pr` as a number through [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr), never from an attachment URL. This one binding covers the diff, feedback, draft/ready and check reads and writes, timeline API paths included, and **a binding failure is not the no-request case** below. Restore the recorded literals in every tool call, and revalidate the association before a mutation.
@@ -791,7 +791,7 @@ glab mr diff "$iid"                    # GitLab: the project-scoped iid, `!42` t
 ```bash
 gh pr list --repo "$pr_repo" --head <branch> --state all --json number,isCrossRepository,baseRefName,headRefOid --jq '[.[] | select(.isCrossRepository | not)]'
 mrs=$(
-glab mr list --source-branch <branch> --all --output json
+glab mr list --repo "$webUrl" --source-branch <branch> --all --output json
 ) &&
   printf '%s\n' "$mrs" | jq -c 'map({iid,source_project_id,target_project_id,source_branch,target_branch,sha,state})'
 ```
@@ -943,7 +943,7 @@ Before polling, expect each workflow whose PR trigger matches the base, event an
 sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow>…]
 ```
 
-**On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where the project's CI file (`ci_config_path` in `glab api projects/:id`, else `.gitlab-ci.yml`) creates one for it, and where either cannot be read. Only a pipeline of the head itself with the source `merge_request_event` counts; one that ran on a merged result is `unreadable`. Marking ready normally starts no new one, so the draft's counts too. Where its rules read the draft state, one whose `created` in the answer is older than `ready` settles nothing: `escalated`, saying so.
+**On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where the project's CI file (`ci_config_path` in `glab api --hostname "$host" "projects/$project"`, else `.gitlab-ci.yml`) creates one for it, and where either cannot be read. Only a pipeline of the head itself with the source `merge_request_event` counts; one that ran on a merged result is `unreadable`. Marking ready normally starts no new one, so the draft's counts too. Where its rules read the draft state, one whose `created` in the answer is older than `ready` settles nothing: `escalated`, saying so.
 
 Poll `pending` or `missing` while `left` is positive. Measure `work.review.timeout` from the latest un-draft, head commit, PR run or start of a standalone check, and from the push on re-work. Escalate with the reason if `left` is null. For an override, compare required attempts on the same workflow and trigger, including queue time, completion time and observable lower bounds for incomplete attempts.
 
@@ -1029,10 +1029,10 @@ AI review — accepted (head <sha>): …
 
 Put the counts and effective ceilings in the explanation on that same line, for example `blocking verdicts 2, review 3 of 6`. With a blocking ceiling, give its value too. Name any unreadable count or rejected ceiling.
 
-| Forge  | `pr`                                                       | `issue`                                         |
-| :----- | :--------------------------------------------------------- | :---------------------------------------------- |
-| GitHub | `gh pr comment "$pr" --repo "$pr_repo" --body-file <file>` | `gh issue comment <n> --body-file <file>`       |
-| GitLab | `glab mr note "$iid" --message "$(cat <file>)"`            | `glab issue note <n> --message "$(cat <file>)"` |
+| Forge  | `pr`                                                             | `issue`                                                          |
+| :----- | :--------------------------------------------------------------- | :--------------------------------------------------------------- |
+| GitHub | `gh pr comment "$pr" --repo "$pr_repo" --body-file <file>`       | `gh issue comment --repo "$qualified" <n> --body-file <file>`    |
+| GitLab | `glab mr note --repo "$webUrl" "$iid" --message "$(cat <file>)"` | `glab issue note --repo "$webUrl" <n> --message "$(cat <file>)"` |
 
 - **Post or reuse the verdict comment first.** Then, for `changes-requested` alone, on GitHub in
   `pr` mode, a reviewer confirmed to differ from the PR author may add the same body with

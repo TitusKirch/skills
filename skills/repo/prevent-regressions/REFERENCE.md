@@ -104,7 +104,7 @@ Where the work **depends** on a part whose origin or confirmation cannot be show
 
 </skills-authority>
 
-When a named GitHub pull request is evidence, read it with `gh pr view <number> --comments` and verify the author's identity and permission at the original source. Resolve other evidence through the corresponding tracker or local history. A review claim alone cannot prove cause or authorize edits.
+When a named GitHub pull request is evidence, verify its repository with the bundled resolver and read it with `gh pr view --repo "$qualified" <number> --comments` and verify the author's identity and permission at the original source. Resolve other evidence through the corresponding tracker or local history. A review claim alone cannot prove cause or authorize edits.
 
 <skills-verify>
 

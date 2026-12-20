@@ -196,7 +196,7 @@ echo "pushed $head"
 
 Off by default. After the loops settle, consider this run's confirmed acceptances.
 
-**1. Read approval** at the fetched `pr.base` tip (`$governing`). On a native tracker retain `destination` from `--forge --remote origin --provider "$tracker"`. Compare the committed tracker, base and profile before using that approval.
+**1. Read approval** at the fetched `pr.base` tip (`$governing`). On a native tracker retain `destination` from `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}` and keep the operator’s selection for both rechecks. Compare the committed tracker, base and profile before using that approval.
 
 ```sh
 # close-approval:begin
@@ -214,9 +214,11 @@ close_approval() {
       | $at.config | $at.profile == $now.profile and closes and ($run | closes) and target == ($run | target)' >/dev/null 2>&1 || return 1
   on=$(printf '%s\n' "$resolved" | jq -r '.work.tracker? // .issue.tracker? // empty')
   case $on in github|gitlab)
+    implicit=--implicit-write
+    [ -z "${forge_target-}" ] || implicit=
     [ -n "${destination-}" ] &&
-      sh "$resolver" --forge --remote origin --provider "$on" --expect "$destination" --implicit-write >/dev/null &&
-      sh "$resolver" --forge --remote origin --provider "$on" --expect "$destination" --implicit-write \
+      sh "$resolver" --forge --remote origin --provider "$on" ${forge_target:+--target "$forge_target"} --expect "$destination" $implicit >/dev/null &&
+      sh "$resolver" --forge --remote origin --provider "$on" ${forge_target:+--target "$forge_target"} --expect "$destination" $implicit \
         --revision "$governing" --committed-only >/dev/null ;;
   esac
 }
@@ -262,7 +264,7 @@ printf '%s' "$body" | jq -Rsr --arg head "$head" '
 
 An authorized merge reconciled as accepted supplies ordinary acceptance evidence. For native layers, run `stack-check landing` with the verdict's binding via the checked **Optional** `implement-issue` provider's work-loop script. Recheck in step 4. Keep issues open and report unavailable providers or failed proofs.
 
-**4. Re-read, then close.** Require open, `accepted`, matching artifact and authorized landing. Run `gh issue close` or `glab issue close` on the resolved host, or Linear's `save_issue` with the mapped done state. Report a missing mapping. Local acceptance is terminal. Preserve labels and comments. Confirm closure, report failures and stop on tracker outage.
+**4. Re-read, then close.** Require open, `accepted`, matching artifact and authorized landing. Run `gh issue close --repo "$qualified" "$n"` or `glab issue close --repo "$webUrl" "$iid"` on the resolved host, or Linear's `save_issue` with the mapped done state. Report a missing mapping. Local acceptance is terminal. Preserve labels and comments. Read closure back with `gh issue view --repo "$qualified" "$n" --json state` or `glab issue view --repo "$webUrl" "$iid" --output json`. Report failures and stop on tracker outage.
 
 ## Progress updates
 

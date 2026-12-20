@@ -2,7 +2,7 @@
 
 Use when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Shared rules are in `REFERENCE.md`.
 
-**Label moves** use one `gh api -X PATCH repos/<owner>/<repo>/issues/<n> --input <json-file>`. Preserve unrelated labels and other assignees. Include `assignees` only for a [lease assignment change](../REFERENCE.md#lease-assignee). Read both fields back and check paginated history. Separate events alone cannot prove a common write on resume or reconcile.
+**Label moves** use one `gh api --hostname "$host" -X PATCH "repos/$repository/issues/<n>" --input <json-file>`. Preserve unrelated labels and other assignees. Include `assignees` only for a [lease assignment change](../REFERENCE.md#lease-assignee). Read both fields back and check paginated history. Separate events alone cannot prove a common write on resume or reconcile.
 
 **Approved revision** — what the requirements are when the body was edited after the label (**Author authority** in `REFERENCE.md`), on a first review and a re-review alike:
 

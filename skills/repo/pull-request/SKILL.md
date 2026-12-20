@@ -25,10 +25,8 @@ allowed-tools:
   - Bash(gh pr view:*)
   - Bash(gh pr diff:*)
   - Bash(gh repo view:*)
-  - Bash(gh api user --jq .login)
   - Bash(glab mr list:*)
   - Bash(glab repo view:*)
-  - Bash(glab api user)
 ---
 
 # pull-request
@@ -73,7 +71,7 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 - **Stacked branch?** — without an explicit base, find the nearest open same-repo PR whose head this branch builds on. Stop on ambiguous or out-of-sync parents. Skip forks, missing remote heads and heads already on the trunk. See [Stacked branches](REFERENCE.md#stacked-branches) for the read-only recipe and plan notes.
 - **Template** — the forge's own convention first: on GitHub `.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/PULL_REQUEST_TEMPLATE/*.md` or a root/`docs/` variant; on GitLab `.gitlab/merge_request_templates/*.md`. Fall back to the other forge's directory only when the current forge's yields nothing — a migrated repo often keeps both. Use the file verbatim as the body skeleton; if none, fall back to Summary / Changes / Related issues.
 - **Title convention** — read the enforced rules and selected template first. Then apply compatible guidance and exceptions, infer from commit conventions, or default to Conventional. Show the sources and conflicts in the plan. [Recipe](REFERENCE.md#title-convention).
-- **Existing PR / MR** — `gh pr list --head <branch> --state open`, or `glab mr list --source-branch <branch>`, and check its author (step 5).
+- **Existing PR / MR** — `gh pr list --repo "$qualified" --head <branch> --state open`, or `glab mr list --repo "$webUrl" --source-branch <branch>`, and check its author (step 5).
 - **Config** — `.tituskirch-skills.json` at the repo root (optional, committed) can set `pr.base`, `pr.title.convention`, `pr.instructions` (free-text wording guidance for title/body), `pr.language` (a per-skill language override) and the shared `language`. Resolve it via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). Keys: [REFERENCE.md](REFERENCE.md#config).
 
 Detection recipes and the shared cache: [REFERENCE.md](REFERENCE.md#detecting-conventions).
@@ -98,8 +96,8 @@ Show: title · `base ← head` · the forge and, when it is not the forge's publ
 ### 5. Create — update your own — or stop
 
 - **Plan-only triggers** ("nur den Plan", "don't create", "dry run", "just show me", "nicht erstellen"): print the exact create/edit command for the resolved forge and stop.
-- **No existing one** → after confirmation: `gh pr create --base <base> --head <branch> --title … --body-file …`, or `glab mr create --target-branch <base> --source-branch <branch> --title … --description …`. Use `--draft` for a draft request. Otherwise use the ready default.
-- **An open one you opened** (author == `gh api user --jq .login` / `glab api user | jq -r .username`) → offer to **update its body**: `gh pr edit <n> --body-file …` or `glab mr update <iid> --description …`. Don't change its title, base, or draft state unless asked.
+- **No existing one** → after confirmation: `gh pr create --repo "$qualified" --base <base> --head <branch> --title … --body-file …`, or `glab mr create --repo "$webUrl" --target-branch <base> --source-branch <branch> --title … --description …`. Use `--draft` for a draft request. Otherwise use the ready default.
+- **An open one you opened** (author == `gh api --hostname "$host" user --jq .login` / `glab api --hostname "$host" user | jq -r .username`) → offer to **update its body**: `gh pr edit --repo "$qualified" <n> --body-file …` or `glab mr update --repo "$webUrl" <iid> --description …`. Don't change its title, base, or draft state unless asked.
 - **One opened by anyone else or by automation** (e.g. a `dev → main` rollup) → **leave it untouched**. Report its number and author, then stop.
 
 <skills-plan>

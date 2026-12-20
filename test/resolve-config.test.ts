@@ -6,6 +6,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   ROOT,
@@ -37,6 +38,10 @@ case "$*" in
   'auth status --hostname code.example.test:8443') exit 0 ;;
   'api projects/group%2Ftools%2Fkit --hostname code.example.test:8443')
     printf '%s\\n' '{"id":42,"path_with_namespace":"group/tools/kit","web_url":"https://code.example.test:8443/group/tools/kit","http_url_to_repo":"https://code.example.test:8443/group/tools/kit.git","ssh_url_to_repo":"ssh://git@ssh.example.test:2222/group/tools/kit.git"}' ;;
+  'api --hostname code.example.test:8443 projects/group%2Ftools%2Fkit')
+    printf '%s\\n' '{"default_branch":"main"}' ;;
+  'api projects/group%2Ftools%2Fkit/issues?state=opened&per_page=100&page=1 --hostname code.example.test:8443')
+    printf '[]\\n' ;;
   *) exit 1 ;;
 esac
 `,
@@ -68,6 +73,88 @@ esac
       repository: 'group/tools/kit',
       remote: 'upstream'
     }
+  );
+
+  git('remote', 'rename', 'upstream', 'origin');
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.json'),
+    JSON.stringify({
+      pr: { base: 'dev' },
+      work: { tracker: 'gitlab' },
+      superviseRepo: { closeAccepted: true }
+    })
+  );
+  git('add', '.tituskirch-skills.json');
+  git(
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=fixture@example.test',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-qm',
+    'Configure GitLab'
+  );
+  const forge_target = 'code.example.test:8443/group/tools/kit';
+  const env = {
+    PATH: `${bin}:${process.env.PATH}`,
+    GITLAB_HOST: 'other.example.test',
+    HOME: box.repo,
+    TMPDIR: tmpdir(),
+    forge_target
+  };
+  const snippet = (skill: string, marker: string) => {
+    const text = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
+    const start = text.indexOf(`# ${marker}:begin`);
+    const end = text.indexOf(`# ${marker}:end`);
+    assert.ok(start >= 0 && end > start, marker);
+    return text.slice(start, end);
+  };
+  const printed = (name: string, script: (skill: string) => string) => {
+    const skill = join(ROOT, 'skills', name);
+    const result = spawnSync('sh', ['-c', script(skill)], {
+      cwd: box.repo,
+      encoding: 'utf8',
+      env: { ...env, skill }
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  assert.equal(
+    printed('repo/sync-manifest-links', (skill) =>
+      snippet(skill, 'manifest-origin')
+    ),
+    `https://${forge_target}`
+  );
+  assert.equal(
+    printed(
+      'work/refine-issue-queue',
+      () =>
+        'sh "$skill/templates/work-loop.sh" --forge-target "$forge_target" candidates gitlab'
+    ),
+    '[]'
+  );
+  assert.equal(
+    printed(
+      'repo/review-external-pr',
+      (skill) => `
+resolved=$(sh "$skill/templates/resolve-config.sh" | jq 'del(.pr.base)') || exit 1
+${snippet(skill, 'review-target')}
+printf '%s\\n' "$loop_base"`
+    ),
+    'main'
+  );
+  assert.equal(
+    printed(
+      'work/supervise-repo',
+      (skill) => `
+resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1
+destination=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin --provider gitlab --target "$forge_target") || exit 1
+governing=HEAD
+${snippet(skill, 'close-approval')}`
+    ),
+    'true'
   );
 });
 

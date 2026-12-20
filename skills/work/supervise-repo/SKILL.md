@@ -66,7 +66,7 @@ Announce the parts, upkeep push under `branch:<pr.base>` and opt-in closing. The
 
 **One drain at a time: review, implement, refine.**
 
-- **Call queues by name in this session** and pass applicable request limits. Each manages its locks, workers and report. See [Progress updates](REFERENCE.md#progress-updates).
+- **Call queues by name in this session** and pass applicable limits and the operator’s explicit forge selection. Each manages its locks, workers and report. See [Progress updates](REFERENCE.md#progress-updates).
 - **Ask the refine queue to skip briefs awaiting a write or answer** until the issue title or body changes.
 - **Use the drain's queue state** for [rounds](REFERENCE.md#rounds) and its per-issue evidence for [the report](REFERENCE.md#the-report).
 - **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).

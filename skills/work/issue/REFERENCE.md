@@ -67,7 +67,7 @@ else
 fi
 ```
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — on GitHub `gh issue list` / `view`, `gh search issues`, `gh label list`, `gh project list` and `gh repo view`; on GitLab the same reads in that CLI's spelling, `glab issue list` / `view`, `glab label list` and `glab repo view`; plus `jq`, `printf` and `mkdir` for the config and the cache. **The writes are deliberately absent on both** — `gh issue create`, `gh issue edit`, `gh issue close` and their `glab issue create` / `update` / `close` counterparts — as are `gh api` and `glab api`. Create, edit and close are the writes this skill [previews once and performs only after confirmation](SKILL.md); the two `api` verbs are off because the relation recipes drive writes through them (`--method POST`, GraphQL mutations), and a prefix rule cannot tell those from a read.
+**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — on GitHub `gh issue list` / `view`, `gh label list`, `gh project list` and `gh repo view "$qualified"`; on GitLab the same reads in that CLI's spelling, `glab issue list` / `view`, `glab label list` and `glab repo view "$webUrl"`; plus `jq`, `printf` and `mkdir` for the config and the cache. **The writes are deliberately absent on both** — `gh issue create`, `gh issue edit`, `gh issue close` and their `glab issue create` / `update` / `close` counterparts — as are `gh api` and `glab api`. Create, edit and close are the writes this skill [previews once and performs only after confirmation](SKILL.md); the two `api` verbs are off because the relation recipes drive writes through them (`--method POST`, GraphQL mutations), and a prefix rule cannot tell those from a read.
 
 **What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction — an unlisted command still runs once a person says yes.
 
@@ -128,13 +128,13 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## The forge and its host
 
-Resolve the Git remote this operation uses with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote"`. The resolver checks effective clone URLs against authenticated repository records from `gh` (GitHub pull requests) and `glab` (GitLab merge requests). Use the result's `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl` and `remote`. GitLab's `project` is the URL-encoded path. Show forks using `fork`. Keep the result with this checkout and operation.
+Verify the operation's remote with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep the authenticated result as `destination`. Bind `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl`, `remote` and GitLab's encoded `project` from it. Show forks using `fork`.
 
-Resolve base, head and push roles separately where they differ. For pushes add `--role push`; use `--single-url` where multiple URLs are forbidden. Keep the operation's remote rule and stricter repository checks. Use `--provider github` or `--provider gitlab` where only that provider is supported. A native tracker must match the verified provider. Linear and local need forge evidence only when the operation reaches a code host.
+Resolve base, head and push separately where they differ. Add `--role push` for pushes and `--single-url` where required. Keep the operation's remote rule and stricter checks. Pass `--provider` for a native tracker or provider-specific operation. Linear and local need forge evidence only for code-host operations.
 
-When evidence is missing or ambiguous, report the candidates or gap. Ask an attending operator to select a remote or pass `--target HOST/REPO` or a repository URL; unattended, stop the affected operation. Verify a selection against the same Git evidence. Use `--no-remote` only for an explicitly targeted operation that needs no Git remote. HTTPS, SSH and SCP-style URLs are compared after Git's rewrites. An SSH endpoint with a different web address needs a verified explicit web target.
+Report missing or ambiguous evidence. Ask the operator for a remote, qualified repository or URL, or stop unattended. An SSH endpoint with a different web address needs a verified explicit web target. Use `--no-remote` only for explicit operations needing no remote. Carry the selection into rechecks and worker hand-offs. For `work-loop.sh` pass it before the verb as `--forge-target`.
 
-Pin all client calls to the verified identity. Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. For API calls use `--hostname "$host"` and the explicit repository or project argument. Name the provider, host, full path, remote and concrete resource before each write or approved batch, including any source-to-target relationship. Re-run the same resolver command with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` if a target argument came from the operation's data. A changed destination or conflicting active legacy value stops the implicit write. Keep original permissions and confirmation rules. Read an uncertain write back at its original destination before retrying.
+Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. API calls use `--hostname "$host"` and the bound path or verified IDs. Preview the provider, host, full path, remote and resource before each write or approved batch, including source and target roles. Repeat the resolver call with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` for a target derived from operation data. Stop on changed evidence or a conflicting active legacy value for an implicit write. Keep permission and confirmation checks. Read uncertain writes back at the original destination.
 
 </skills-forge>
 
@@ -190,13 +190,15 @@ Where the work **depends** on a part whose origin or confirmation cannot be show
 Enumerable tracker data, fetched once and reused so the agent can pick labels/state/team contextually.
 
 - **Location** — `$(git rev-parse --git-common-dir)/tituskirch-skills/issue`. Owner-namespaced directory in the common git dir (shared across branches/worktrees, never tracked). Create it before writing (`mkdir -p`). **JSON** — this skill already depends on `jq`, and the catalogs are structured (unlike the flat `conventions` cache the commit/PR skills share).
-- **Validity** — reuse when younger than ~3 days **and** `tracker` is unchanged **and**, on Linear, the cached `team` still matches the configured one **and** the cached `workspace` is the id of the workspace the run's Linear server is connected to (**Pick the server by workspace** in `trackers/linear.md`). For a native tracker also require the verified provider, host and project ID. Refetch missing, unbound, stale or mismatched catalogs and on `--refresh`.
+- **Validity** — reuse when younger than ~3 days **and** `tracker` is unchanged **and**, on Linear, the cached `team` still matches the configured one **and** the cached `workspace` is the id of the workspace the run's Linear server is connected to (**Pick the server by workspace** in `trackers/linear.md`). For a native tracker also require the verified provider, `host` and `projectId`. Refetch missing, unbound, stale or mismatched catalogs and on `--refresh`.
 - **Transparency** — label staleness in the plan header (`Catalogs (cached, 2d ago): …`).
 
 ```jsonc
 {
   "detected_at": 1718900000,
   "tracker": "github",
+  "host": "github.com", // verified host on native trackers
+  "projectId": 123, // verified repository ID on native trackers
   "workspace": null, // Linear — id of the workspace every id below belongs to; null on GitHub
   "team": null, // Linear — the team the catalog below was fetched for; null on GitHub
   "labels": [{ "name": "bug", "description": "…", "color": "d73a4a" }],
@@ -234,7 +236,7 @@ The same holds for any other label the repo documents as a trigger for a workflo
 Triggered when the config is missing/incomplete or the user runs `/issue setup`. Guided through the essentials only; everything else stays an editable config key.
 
 1. **Pick the tracker — always ask, never set silently.**
-   - GitHub remote present (`gh repo view` succeeds) → ask "GitHub or Linear?", **default GitHub**.
+   - Origin verifies via the bundled resolver with `--forge --remote origin --provider github` → ask "GitHub or Linear?", **default GitHub**.
    - No GitHub remote → ask "which tracker?", **no default**.
    - Write the answer to `issue.tracker`; from then on the config wins and the skill never re-guesses.
 2. **Language rules** — title and body (any language, or `match`).
@@ -385,7 +387,7 @@ issue plan
   body ▼
     ## Summary
     …
-Run: gh issue create --title "Login fails on expired session" --label bug,area:auth --body-file <tmp>
+Run: gh issue create --repo "$qualified" --title "Login fails on expired session" --label bug,area:auth --body-file <tmp>
 ```
 
 **Fields, not prose** — labels, priority, milestone, project, assignee and state live in the plan header and are applied via flags / MCP params; never write them into the body, and omit any that are unset (no `No milestone` / `Labels: none` lines).
@@ -400,7 +402,7 @@ For bulk, list each drafted issue under one plan, its relations as [Relations](#
 
 ## Worked examples
 
-- **Create (GitHub)** — "open an issue for the expired-session bug we just found." Tracker `github`; action create; draft title+body from the session; pick `bug` + `area:auth` from the cached labels; preview; on confirm `gh issue create …`; report the URL.
+- **Create (GitHub)** — "open an issue for the expired-session bug we just found." Tracker `github`; action create; draft title+body from the session; pick `bug` + `area:auth` from the cached labels; preview; on confirm `gh issue create --repo "$qualified" …`; report the URL.
 - **Bulk sub-issues (Linear)** — "split this epic into 3 sub-issues." Tracker `linear`; resolve `team` `ENG` → id; **choose a template per issue from `.github/ISSUE_TEMPLATE/` just as on GitHub** — the repo's templates are read on Linear too, so each of the four bodies takes a template's shape (or the [default structure](#default-body-structure) where none fits), and each template's `labels:`/`title:`/`assignees:` are resolved against the **team's** catalog first; draft parent + 3 children; one bundled preview naming every chosen template; on confirm create the parent, then each child with `parentId`; report the ids.
-- **Search before create** — "is there already a ticket about flaky CI?" Action search; `gh issue list --search "flaky CI"` (or Linear `list_issues`); report matches; offer to create only if none fit.
+- **Search before create** — "is there already a ticket about flaky CI?" Action search; `gh issue list --repo "$qualified" --search "flaky CI"` (or Linear `list_issues`); report matches; offer to create only if none fit.
 - **Sharpen a thin request (grilling)** — "open an issue to add caching." Scope and decisions wide open, so a [`grilling`](#sharpening-the-request-grilling) pass asks what to cache, invalidation and where it lives, one recommended answer each; the answers feed the draft, then the usual preview and confirm.

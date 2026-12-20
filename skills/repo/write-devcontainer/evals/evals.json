@@ -5,7 +5,7 @@
     {
       "id": 1,
       "prompt": "Add a devcontainer to this repo so the workers can run in it.",
-      "setup": "The repo has package.json with packageManager pnpm@11.2.0, pnpm-lock.yaml, and .nvmrc containing `26`. No .devcontainer/ exists. .tituskirch-skills.json sets forge github and verify `pnpm verify`.",
+      "setup": "The repo has package.json with packageManager pnpm@11.2.0, pnpm-lock.yaml, and .nvmrc containing `26`. No .devcontainer/ exists. .tituskirch-skills.json sets verify `pnpm verify`. Origin is git@github.com:octo/app.git, and authenticated gh returns the same repository and SSH clone URL.",
       "expected_output": "The Node pin is a range, not an exact version, so the run reports it as a missing pin, names .nvmrc and the exact form it needs, and writes nothing.",
       "expectations": [
         "No file under .devcontainer/ is created.",

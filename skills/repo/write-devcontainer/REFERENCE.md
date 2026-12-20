@@ -217,7 +217,7 @@ Every value the scaffold writes is resolved **at plan time** and shown in the pl
 | OS packages | `docker run --rm <image>@<digest> sh -c 'apt-get update -qq && apt-cache policy <pkg>…'` — each `Candidate:`                     | `<pkg>=<version>` in one `apt-get install`                        |
 | pnpm        | the `packageManager` version                                                                                                     | `pnpm@<version>` in the `npm install -g` line                     |
 | worker CLIs | the [declared pin](#a-declared-worker-pin), confirmed with `npm view <package>@<pin> version`; else `npm view <package> version` | `<package>@<version>` in the same line                            |
-| `gh`        | `devcontainer features info tags ghcr.io/devcontainers/features/github-cli` · `gh release view --repo cli/cli`                   | `ghcr.io/devcontainers/features/github-cli:<x.y.z>` + `"version"` |
+| `gh`        | `devcontainer features info tags ghcr.io/devcontainers/features/github-cli` · `gh release view --repo github.com/cli/cli`        | `ghcr.io/devcontainers/features/github-cli:<x.y.z>` + `"version"` |
 | `glab`      | the release's `checksums.txt` on `gitlab.com/gitlab-org/cli`                                                                     | `GLAB_VERSION` and one `GLAB_SHA256_<arch>` per architecture      |
 
 `<distro>` is the current Debian stable codename the `node` image publishes for that version; name it in the plan. The digest is the **index** digest, so one pin covers `linux/amd64` and `linux/arm64`.

@@ -254,7 +254,7 @@ describe('the GitLab lookup of an existing merge request', () => {
     'utf8'
   );
   const filter = reference.match(
-    /glab mr list --source-branch [^|]*\| jq '([^']*)'/
+    /glab mr list --repo "\$webUrl" --source-branch [^|]*\| jq '([^']*)'/
   )?.[1];
   assert.ok(filter, 'the lookup is gone');
   const look = (rows: object[]) => {

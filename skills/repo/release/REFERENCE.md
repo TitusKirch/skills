@@ -4,7 +4,7 @@ Mechanics for [release](SKILL.md). Detect release-please, release-me or bumpthis
 
 ## GitHub-only, and why the release tool binds it
 
-Verify the recipe’s fetch and push targets with `--forge --provider github`. Keep single-endpoint checks, pin `gh` calls, preview the destination and recheck with `--expect` before writes.
+Verify fetch and push roles with `--forge --provider github` and preserve any explicit `--target`. Keep single-endpoint checks, pin `gh` calls, preview the destination and recheck with `--expect` before writes.
 
 The workflow depends on a managed release PR. Promote, wait for that PR, validate and merge it, then let the tool tag.
 
@@ -41,7 +41,7 @@ Also reads `pr.base` (the integration target) and the shared root `language` (re
 
 **Minimal config wins — except for promotion.** Branches and timeout have working defaults, so a repo that integrates onto `pr.base` and releases from its default branch writes neither. `promote` is the deliberate exception: it defaults to `false`, so **a repo that wants `head` → `base` promoted must say so**. Merging onto the release branch is opt-in, never inherited from a default.
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — `git rev-parse` and `git describe` for the refs and the tags, `gh pr list` / `view` / `checks` and `gh repo view` for the release PR and its gate. **`gh pr merge`, `gh pr create`, `git fetch`, `gh api`, `git log` and `git rev-list` are deliberately absent.** The last two only read here, and each takes `--output=<file>` and writes there; this skill writes no file, so it pre-approves nothing that can, and the range and the commit window cost a prompt each. The two merges this skill performs are the whole reason it [never merges without confirmation](SKILL.md), so the prompt lands on them rather than on the reads that lead up to them; `git fetch` stays off because `--upload-pack=<cmd>` takes a command, which no clear can narrow. **`gh api` asks for the same reason the merge does**: `gh api repos/{owner}/{repo}/pulls/<n>/merge --method PUT` _is_ that merge, spelled as an API call, and a prefix rule cannot see the `--method` behind it. The API reads here — the release PR's author, the merged release history and the [branch's merge methods](#gh-recipes) — each name a pull request or branch that differs per repo, so no exact rule covers them and each costs a prompt. `git hash-object`, which digests the release PR's title and body, is left off too: its `-w` writes into the repository.
+**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — `git rev-parse` and `git describe` for the refs and the tags, `gh pr list` / `view` / `checks` and `gh repo view "$qualified"` for the release PR and its gate. **`gh pr merge`, `gh pr create`, `git fetch`, `gh api`, `git log` and `git rev-list` are deliberately absent.** The last two only read here, and each takes `--output=<file>` and writes there; this skill writes no file, so it pre-approves nothing that can, and the range and the commit window cost a prompt each. The two merges this skill performs are the whole reason it [never merges without confirmation](SKILL.md), so the prompt lands on them rather than on the reads that lead up to them; `git fetch` stays off because `--upload-pack=<cmd>` takes a command, which no clear can narrow. **`gh api` asks for the same reason the merge does**: `gh api --hostname "$host" "repos/$repository/pulls/<n>/merge" --method PUT` _is_ that merge, spelled as an API call, and a prefix rule cannot see the `--method` behind it. The API reads here — the release PR's author, the merged release history and the [branch's merge methods](#gh-recipes) — each name a pull request or branch that differs per repo, so no exact rule covers them and each costs a prompt. `git hash-object`, which digests the release PR's title and body, is left off too: its `-w` writes into the repository.
 
 **What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction — an unlisted command still runs once a person says yes, the merge included.
 
@@ -228,29 +228,29 @@ The reference shape is a workflow on push to `head` that opens a **draft** `base
 ```bash
 # `--head` matches a FORK's branch of the same name too, so the repository is checked, and
 # the answer has to be exactly one pull request: none is "report and stop", two is ambiguous.
-found=$(gh pr list --base "$base" --head "$head" --state open --limit 100 \
+found=$(gh pr list --repo "$qualified" --base "$base" --head "$head" --state open --limit 100 \
   --json number,isDraft,isCrossRepository,author,title \
   --jq '[.[] | select(.isCrossRepository | not)]') || exit 1
 test "$(printf '%s' "$found" | jq 'length')" = 1 || exit 1
 n=$(printf '%s' "$found" | jq -r '.[0].number')
-gh pr ready "$n"                 # starts CI where checks skip drafts
+gh pr ready --repo "$qualified" "$n"                 # starts CI where checks skip drafts
 # Capture the full head before collecting this promotion's evidence; record it in the plan.
-assessed_head=$(gh pr view "$n" --json headRefOid --jq '.headRefOid') || exit 1
+assessed_head=$(gh pr view --repo "$qualified" "$n" --json headRefOid --jq '.headRefOid') || exit 1
 test -n "$assessed_head" || exit 1
-gh pr checks "$n" --watch || exit 1   # bounded by release.timeout
+gh pr checks --repo "$qualified" "$n" --watch || exit 1   # bounded by release.timeout
 # --watch follows the checks registered when it starts. A workflow that had not registered
 # its run yet is simply not in that list — so name the workflows this base runs for a pull
 # request first ($expected, one per line), and require a passing pull-request row from each.
-rows=$(gh pr checks "$n" --json workflow,event,bucket) || exit 1
+rows=$(gh pr checks --repo "$qualified" "$n" --json workflow,event,bucket) || exit 1
 printf '%s' "$rows" | jq -e --arg expected "$expected" '
   ($expected | split("\n") | map(select(length > 0))) as $want
   | map(select((.event // "") | startswith("pull_request"))) as $own
   | all($want[]; . as $w | any($own[]; .workflow == $w and .bucket == "pass"))
     and all($own[]; .bucket == "pass" or .bucket == "skipping")' >/dev/null || exit 1
-test "$(gh pr view "$n" --json headRefOid --jq '.headRefOid')" = "$assessed_head" || exit 1
+test "$(gh pr view --repo "$qualified" "$n" --json headRefOid --jq '.headRefOid')" = "$assessed_head" || exit 1
 # After validating this head and obtaining confirmation for its recorded SHA:
 test -n "$assessed_head" || exit 1
-gh pr merge "$n" --merge --match-head-commit "$assessed_head"   # never squash
+gh pr merge --repo "$qualified" "$n" --merge --match-head-commit "$assessed_head"   # never squash
 # Then read the merge back — "Merge it", under gh recipes.
 ```
 
@@ -258,7 +258,7 @@ gh pr merge "$n" --merge --match-head-commit "$assessed_head"   # never squash
 
 No such automation, so the skill may open the PR itself — delegating to `pull-request` with an explicit `base ← head` override (the inverse of that skill's usual `pr.base` default). This is the **only** PR the release skill ever opens, in any mode.
 
-Use **Optional** `pull-request`. If unavailable, open the same PR with `gh pr create --base "$base" --head "$head"` — the CLI this skill already drives everywhere else, so this is not the raw-plumbing fallback the guardrails refuse. What degrading costs is the **inherited** behaviour: delegating brought `pull-request`'s refusal to touch a PR opened by automation along with it, so opening the PR by hand means re-asserting that guard, plus the at-most-one-open-promotion-PR rule, in this skill. Lose the helper, never the guard.
+Use **Optional** `pull-request` with the verified base repository and any explicit target. If unavailable, open the same PR with `gh pr create --repo "$qualified" --base "$base" --head "$head"` — the CLI this skill already drives everywhere else, so this is not the raw-plumbing fallback the guardrails refuse. What degrading costs is the **inherited** behaviour: delegating brought `pull-request`'s refusal to touch a PR opened by automation along with it, so opening the PR by hand means re-asserting that guard, plus the at-most-one-open-promotion-PR rule, in this skill. Lose the helper, never the guard.
 
 Produce the same PR the automation would: a `chore: merge <head> into <base>` rollup title and a body that states the merge-commit requirement. Ready, not draft — there is no automation to hand off to, so there is nothing to wait for.
 
@@ -448,8 +448,8 @@ The AI work loop stops at `pr.base`. Its terminal label means **AI-accepted**, n
 **Then ask git whether each one actually shipped.** The review's verdict names the head it accepted: the issue's newest verdict, read from its comments **and** its pull request's thread as `review-issue` reads them (**Reading the blocking verdicts** in its REFERENCE, author authority included), has to open `AI review — accepted (head <sha>)` or `(commit <sha>)`. The issue is shipped when that head, or the merge commit of the pull request merged at it, is on the default branch:
 
 ```sh
-repo=$(printf '%s' "$destination" | jq -er .webUrl) || exit 1
-default=$(gh repo view "$repo" --json defaultBranchRef --jq '.defaultBranchRef.name')
+qualified=$(printf '%s' "$destination" | jq -er .qualified) || exit 1
+default=$(gh repo view "$qualified" --json defaultBranchRef --jq '.defaultBranchRef.name')
 ```
 
 ```sh
@@ -466,7 +466,7 @@ done
 git fetch "$remote" "+refs/heads/$default:refs/remotes/$remote/$default" || exit 1
 on_default() { git merge-base --is-ancestor "$1" "refs/remotes/$remote/$default"; }
 if on_default "$head"; then echo shipped; exit; fi   # no forge read needed
-gh api --paginate "repos/{owner}/{repo}/commits/$head/pulls" \
+gh api --hostname "$host" --paginate "repos/$repository/commits/$head/pulls" \
   --jq ".[] | select(.merged_at != null and .head.sha == \"$head\") | .merge_commit_sha" |
   grep -Ex '[0-9a-f]{40}' | while read -r c; do if on_default "$c"; then echo shipped; break; fi; done
 # shipped:end
@@ -495,7 +495,7 @@ git rev-list --count "origin/$base..origin/$head"   # 0 → nothing to promote
 # carry a release branch too, so the repository is part of the match. $prefix is the detected
 # tool's head branch prefix: release-please-- for release-please, release-me/ for release-me.
 # The read is captured first: a pipe would turn a failed read into an empty list.
-open=$(gh pr list --base "$base" --state open --limit 1000 \
+open=$(gh pr list --repo "$qualified" --base "$base" --state open --limit 1000 \
   --json number,headRefName,isCrossRepository,labels,author,title) || exit 1
 # A list that comes back at its limit may be a prefix, and one candidate in a prefix is not
 # exactly one.
@@ -510,19 +510,19 @@ printf '%s' "$open" |
 
 ```bash
 # Who opened it, by the id that does not change. `gh pr view --json author` carries no id.
-gh api "repos/{owner}/{repo}/pulls/$n" --jq '.user | "\(.id) \(.login) \(.type)"'
+gh api --hostname "$host" "repos/$repository/pulls/$n" --jq '.user | "\(.id) \(.login) \(.type)"'
 # Who opened the last release this repo shipped into this base — the same $prefix, and again
 # this repository's own branch, never a fork's. Every page of the merged history: the newest
 # 30 pull requests can hold no release at all. --jq runs once per page, so it only selects;
 # the latest is picked once the pages are joined.
-merged=$(gh api --paginate "repos/{owner}/{repo}/pulls?state=closed&base=$base&per_page=100" \
+merged=$(gh api --hostname "$host" --paginate "repos/$repository/pulls?state=closed&base=$base&per_page=100" \
   --jq '.[] | select(.merged_at != null and .head.repo.id == .base.repo.id)
         | {number, headRefName: .head.ref, mergedAt: .merged_at, id: .user.id}') || exit 1
 printf '%s' "$merged" |
   jq -s --arg prefix "$prefix" 'map(select(.headRefName | startswith($prefix))) | sort_by(.mergedAt) | last // empty | {number, id}'
 
 # What it changes — every path, not the first page of them.
-gh pr view "$n" --json files --jq '.files[].path'
+gh pr view --repo "$qualified" "$n" --json files --jq '.files[].path'
 ```
 
 | It must be                         | Read from                                                                                 |
@@ -587,16 +587,16 @@ git log "${tag:+$tag..}origin/$base" --pretty='%s' "$@" # no tag: never released
 **The release PR's title and body are bound the same way.** Editing either moves no head, and the release is cut from both (step 4). So record them with the head as one digest — a literal a later command can compare against — and show the title in the plan.
 
 ```bash
-assessed_head=$(gh pr view "$n" --json headRefOid --jq '.headRefOid') || exit 1
+assessed_head=$(gh pr view --repo "$qualified" "$n" --json headRefOid --jq '.headRefOid') || exit 1
 test -n "$assessed_head" || exit 1
 # Captured before it is hashed: a pipe would hash a failed read's empty output.
-meta=$(gh pr view "$n" --json title,body --jq '{title, body}') || exit 1
+meta=$(gh pr view --repo "$qualified" "$n" --json title,body --jq '{title, body}') || exit 1
 test -n "$meta" || exit 1
 assessed_meta=$(printf '%s' "$meta" | git hash-object --stdin) || exit 1
-gh pr checks "$n" \
-  && gh pr diff "$n" \
-  && test "$(gh pr view "$n" --json headRefOid --jq '.headRefOid')" = "$assessed_head" \
-  && meta=$(gh pr view "$n" --json title,body --jq '{title, body}') \
+gh pr checks --repo "$qualified" "$n" \
+  && gh pr diff --repo "$qualified" "$n" \
+  && test "$(gh pr view --repo "$qualified" "$n" --json headRefOid --jq '.headRefOid')" = "$assessed_head" \
+  && meta=$(gh pr view --repo "$qualified" "$n" --json title,body --jq '{title, body}') \
   && test "$(printf '%s' "$meta" | git hash-object --stdin)" = "$assessed_meta" \
   && printf 'assessed-head=%s\nassessed-meta=%s\n' "$assessed_head" "$assessed_meta"
 ```
@@ -606,7 +606,7 @@ Inspect the manifest and changelog in that diff and apply the checklist below; p
 **Merge it** — with a method the release branch allows, read from the forge rather than assumed:
 
 ```bash
-methods=$(gh api "repos/{owner}/{repo}/rules/branches/$base" \
+methods=$(gh api --hostname "$host" "repos/$repository/rules/branches/$base" \
   --jq '[.[] | select(.type == "pull_request") | .parameters.allowed_merge_methods] | add')
 # ["squash"] → --squash   ["merge"] → --merge   empty/null → unrestricted, prefer --squash
 ```
@@ -615,12 +615,12 @@ methods=$(gh api "repos/{owner}/{repo}/rules/branches/$base" \
 test -n "$assessed_head" || exit 1
 # The release PR: the title and body still the ones confirmed. --match-head-commit cannot see them.
 test -n "$assessed_meta" || exit 1
-meta=$(gh pr view "$n" --json title,body --jq '{title, body}') || exit 1
+meta=$(gh pr view --repo "$qualified" "$n" --json title,body --jq '{title, body}') || exit 1
 test -n "$meta" || exit 1
 test "$(printf '%s' "$meta" | git hash-object --stdin)" = "$assessed_meta" || exit 1
 # Choose exactly one permitted method; both bind to the confirmed assessment.
-gh pr merge "$n" --squash --match-head-commit "$assessed_head"
-gh pr merge "$n" --merge --match-head-commit "$assessed_head"
+gh pr merge --repo "$qualified" "$n" --squash --match-head-commit "$assessed_head"
+gh pr merge --repo "$qualified" "$n" --merge --match-head-commit "$assessed_head"
 ```
 
 **bumpthis merge.** Complete the [live base and channel recheck](#bumpthis) before submitting either command. For squash, split the confirmed managed commit message at its first blank line. Pass its exact subject and body (whitespace and trailers included) with `--subject "$subject" --body-file "$body_file"`. A merge commit carries the message in its ancestry. Stop if the forge or queue cannot honor the method and message. Verify the integrated history preserves the message.
@@ -632,7 +632,7 @@ gh pr merge "$n" --merge --match-head-commit "$assessed_head"
 # $timeout is release.timeout.
 end=$(($(date +%s) + timeout))
 while :; do
-  now=$(gh pr view "$n" --json state,mergeCommit --jq '"\(.state) \(.mergeCommit.oid // "")"') || now=
+  now=$(gh pr view --repo "$qualified" "$n" --json state,mergeCommit --jq '"\(.state) \(.mergeCommit.oid // "")"') || now=
   case $now in
   "MERGED "?*) merged=${now#MERGED }; break ;;
   CLOSED*) echo "#$n was closed without a merge, nothing after the merge runs" >&2; exit 1 ;;

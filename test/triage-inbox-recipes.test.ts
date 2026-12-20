@@ -81,7 +81,14 @@ function repo() {
     spawnSync('sh', ['-c', `${recipes.join('\n')}\n${script}`, 'sh', ...args], {
       cwd: dir,
       encoding: 'utf8',
-      env: { PATH: process.env.PATH ?? '', HOME: dir, ...env }
+      env: {
+        PATH: process.env.PATH ?? '',
+        HOME: dir,
+        TMPDIR: tmpdir(),
+        destination:
+          '{"provider":"github","host":"github.com","repository":"o/r","id":42}',
+        ...env
+      }
     });
   return { dir, git, commit, run };
 }
@@ -272,7 +279,7 @@ describe('a local entry is written only where the file says unambiguously where 
   it('recognises its own entry once the ledger is gone as the author’s text', () => {
     const w = issue('Body.\n');
     assert.equal(w.write(ENTRY('aaaaaaaaaaaa')).status, 0);
-    w.run(LOCAL(), 'rm -f "$(ledger_file)"');
+    w.run(LOCAL(), 'rm -f "$(ledger_file local)"');
     assert.equal(w.write(ENTRY('bbbbbbbbbbbb')).status, 3);
   });
 });
@@ -447,6 +454,44 @@ describe('posting is approved by the committed config only', () => {
     `sh "$1/templates/resolve-config.sh" ${file}`;
   const post = `destination=$(sh "$1/templates/resolve-config.sh" --forge --remote origin --provider github) || exit 1
 post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})" HEAD "$destination"`;
+  it('retains the selected web endpoint when approving a post', () => {
+    const r = repo();
+    const bin = join(r.dir, '.git', 'test-bin');
+    mkdirSync(bin);
+    writeFileSync(
+      join(r.dir, '.tituskirch-skills.json'),
+      JSON.stringify({
+        issue: { tracker: 'gitlab' },
+        triageInbox: { comment: true }
+      })
+    );
+    r.commit('chore: configure posting');
+    r.git('remote', 'add', 'origin', 'ssh://git@ssh.example.test:2222/o/r.git');
+    writeFileSync(
+      join(bin, 'glab'),
+      `#!/bin/sh
+case "$*" in
+  'auth status --hostname web.example.test:8443') exit 0 ;;
+  'api projects/o%2Fr --hostname web.example.test:8443')
+    printf '%s\\n' '{"id":42,"path_with_namespace":"o/r","web_url":"https://web.example.test:8443/o/r","http_url_to_repo":"https://web.example.test:8443/o/r.git","ssh_url_to_repo":"ssh://git@ssh.example.test:2222/o/r.git"}' ;;
+  *) exit 1 ;;
+esac
+`,
+      { mode: 0o755 }
+    );
+    const out = r.run(
+      [recipe('REFERENCE.md', 'post-approval')],
+      `
+resolved=$(sh "$1/templates/resolve-config.sh") || exit 1
+target=web.example.test:8443/o/r
+destination=$(sh "$1/templates/resolve-config.sh" --forge --remote origin --provider gitlab --target "$target") || exit 1
+post_approval "$1" "$resolved" HEAD "$destination" "$target"`,
+      [SKILL],
+      { PATH: `${bin}:${process.env.PATH}`, GITLAB_HOST: 'other.example.test' }
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(out.stdout.trim(), 'true');
+  });
   const approval = (
     committed: object | null,
     working: object,
@@ -586,6 +631,50 @@ post_approval "$1" "$(${RESOLVED('.tituskirch-skills.json')})" HEAD "$destinatio
 });
 
 describe('the ledger lets report-only runs get past the newest issues', () => {
+  it('leaves old cursors and coverage behind when origin changes in the same checkout', () => {
+    const r = repo();
+    r.git('remote', 'add', 'origin', 'https://github.com/o/first.git');
+    const bin = join(r.dir, '.git', 'test-bin');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'gh'),
+      `#!/bin/sh\n${forgeIdentity('github', [
+        'github.com/o/first',
+        'github.com/o/second'
+      ])}\nexit 1\n`,
+      { mode: 0o755 }
+    );
+    const out = r.run(
+      [REVISION(), LEDGER(), recipe('REFERENCE.md', 'walk')],
+      `
+resolve() { sh "$1/templates/resolve-config.sh" --forge --remote origin --provider github; }
+destination=$(resolve "$1") || exit 2
+inbox_page() {
+  case "$1" in
+    '') printf '{"next":"old-page","issues":[]}' ;;
+    old-page) printf '{"next":null,"issues":[{"number":7}]}' ;;
+  esac
+}
+take() { :; }
+walk_inbox github 1 >/dev/null
+[ "$?" = 4 ] && ledger_add github 7 unchanged reported &&
+  ledger_covers github 7 unchanged false || exit 3
+git remote set-url origin https://github.com/o/second.git || exit 4
+destination=$(resolve "$1") || exit 5
+ledger_covers github 7 unchanged false && exit 6
+inbox_page() {
+  case "$1" in
+    '') printf '{"next":null,"issues":[{"number":8}]}' ;;
+    *) printf '{"next":null,"issues":[{"number":99}]}' ;;
+  esac
+}
+walk_inbox github 2`,
+      [SKILL],
+      { PATH: `${bin}:${process.env.PATH}` }
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(JSON.parse(out.stdout).number, 8);
+  });
   const ledger = () => {
     const r = repo();
     const call = (script: string, args: string[]) =>
@@ -719,7 +808,7 @@ take() { ! grep -qx "$(printf '%s' "$1" | jq -r .number)" covered 2>/dev/null; }
     | {next: (if .[-1] > 1 then "\(.[-1])" else null end), issues: map({number: ., title: "a  \\ b"})}'
 }
 take() { case $1 in '{"number":'[3-6],*) return 1 ;; esac; }
-mkdir -p "$(dirname "$(ledger_file)")" && echo 5 > "$(ledger_file).cursor-github"
+mkdir -p "$(dirname "$(ledger_file github)")" && echo 5 > "$(ledger_file github).cursor"
 walk_inbox github 10`
     );
     assert.equal(out.status, 0, out.stderr);
@@ -745,7 +834,7 @@ walk_inbox github 10`
     assert.equal(out.stdout, '');
     const cursor = w.run(
       [REVISION(), LEDGER()],
-      'cat "$(ledger_file).cursor-github"'
+      'cat "$(ledger_file github).cursor"'
     );
     assert.equal(cursor.stdout.trim(), '4');
   });
@@ -761,7 +850,7 @@ walk_inbox github 10`
     assert.equal(out.stdout, '{"number":4}\n');
     const cursor = w.run(
       [REVISION(), LEDGER()],
-      'cat "$(ledger_file).cursor-github"'
+      'cat "$(ledger_file github).cursor"'
     );
     assert.equal(cursor.stdout.trim(), '4');
   });
@@ -792,7 +881,7 @@ walk_inbox github 10`
     const w = walker();
     w.run(
       [REVISION(), LEDGER()],
-      'mkdir -p "$(dirname "$(ledger_file)")" && echo stale > "$(ledger_file).cursor-github"'
+      'mkdir -p "$(dirname "$(ledger_file github)")" && echo stale > "$(ledger_file github).cursor"'
     );
     assert.deepEqual(w.walk(1), { status: 4, taken: [6] });
   });
@@ -843,7 +932,13 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
       [recipe('trackers/github.md', 'inbox-page'), GH],
       'inbox_page "$1"',
       [cursor],
-      { lifecycle: JSON.stringify(lifecycle) }
+      {
+        lifecycle: JSON.stringify(lifecycle),
+        host: 'ghe.example.test',
+        repository: 'verified/inbox',
+        GH_REPO: 'github.com/other/default',
+        GH_HOST: 'github.com'
+      }
     );
     assert.equal(out.status, 0, out.stderr);
     const args = readFileSync(join(r.dir, 'gh-args'), 'utf8').split('\n');
@@ -854,6 +949,13 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
     assert.ok(!page('').args.some((a) => a.startsWith('after=')));
     assert.ok(page('Y3Vyc29yOnYy').args.includes('after=Y3Vyc29yOnYy'));
     assert.equal(page('').result.next, 'Y3Vyc29yOnYy');
+  });
+
+  it('pins the inbox read even with conflicting CLI defaults', () => {
+    const { args } = page('');
+    assert.equal(args[args.indexOf('--hostname') + 1], 'ghe.example.test');
+    assert.ok(args.includes('o=verified'));
+    assert.ok(args.includes('r=inbox'));
   });
 
   it('leaves out issues in the lifecycle and anchors the rest to their edit record', () => {

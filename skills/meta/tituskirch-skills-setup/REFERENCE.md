@@ -166,7 +166,7 @@ The global file lives outside the repo: write it only where the user asks for a 
 
 Check and reconcile report legacy entries and invalid or conflicting copies. Inspect both records, even with no base config. Exclude both legacy keys from preference proposals and automatic fixes. Give sync findings to the maintainer to resolve with `sync-template`. Setup owns only the offer history and can move it on separate attended confirmation.
 
-**Sweep template labels.** Read `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Split comma-separated Markdown lists. Compare case-insensitively with all labels from GitHub (`gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate`) or the configured Linear team's cache. Report missing labels, templates and closest matches. GitHub forms drop unknown labels and the CLI rejects them.
+**Sweep template labels.** Verify origin for the native tracker with the bundled resolver before querying labels. Read `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Split comma-separated Markdown lists. Compare case-insensitively with all labels from GitHub (`gh label list --repo "$qualified" --limit 1000 --json name` or `gh api --hostname "$host" "repos/$repository/labels" --paginate`) or the configured Linear team's cache. Report missing labels, templates and closest matches. GitHub forms drop unknown labels and the CLI rejects them.
 
 ### Documentation URL review
 

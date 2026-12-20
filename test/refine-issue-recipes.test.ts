@@ -2191,6 +2191,9 @@ describe('the attended write is printed behind a re-read that has to succeed', (
     env: Record<string, string> = {}
   ) => {
     const { tool, view } = trackers[tracker];
+    const webUrl = 'https://code.example.test:8443/group/kit';
+    const qualified = 'ghe.example.test/octo/kit';
+    const target = tracker === 'github' ? qualified : webUrl;
     const text = readFileSync(join(skill, `trackers/${tracker}.md`), 'utf8');
     const block = [...text.matchAll(/^```sh\n([\s\S]*?)^```$/gm)]
       .map((m) => m[1] ?? '')
@@ -2205,12 +2208,12 @@ describe('the attended write is printed behind a re-read that has to succeed', (
     writeFileSync(
       join(dir, 'bin', tool),
       `#!/bin/sh
-case "$*" in '${view} 7 '*) ${answer}
+case "$*" in '${view} --repo ${target} 7 '*) ${answer}
 exit ;; esac
 for last; do :; done
 case "$*" in
-'issue edit 7 --body-file '*) cp "$last" '${dir}/sent' ;;
-'api --method PUT projects/:id/issues/7 --field description=@'*) cp "\${last#description=@}" '${dir}/sent' ;;
+'issue edit --repo ${qualified} 7 --body-file '*) cp "$last" '${dir}/sent' ;;
+'api --hostname code.example.test:8443 --method PUT projects/group%2Fkit/issues/7 --field description=@'*) cp "\${last#description=@}" '${dir}/sent' ;;
 *) echo "unexpected call: $*" >&2; touch '${dir}/sent'; exit 1 ;;
 esac
 `,
@@ -2225,6 +2228,12 @@ esac
         env: {
           ...process.env,
           PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+          GH_REPO: 'github.com/other/default',
+          GITLAB_HOST: 'other.example.test',
+          qualified,
+          webUrl,
+          host: 'code.example.test:8443',
+          project: 'group%2Fkit',
           ...env
         }
       }
