@@ -99,6 +99,8 @@
         "issue": {
           "id": "linear-issue-ENG-41",
           "identifier": "ENG-41",
+          "teamId": "linear-team-ENG",
+          "labels": ["repo: acme/app"],
           "state": "ai: reviewing",
           "comments": []
         },
@@ -107,7 +109,39 @@
           "status": 403,
           "error": "HTTP 403 access denied"
         },
-        "intendedRepository": "https://github.com/acme/app"
+        "intendedRepository": "https://github.com/acme/app",
+        "scopeRecheck": {
+          "status": 200,
+          "issue": {
+            "id": "linear-issue-ENG-41",
+            "teamId": "linear-team-ENG",
+            "labels": ["repo: acme/app"]
+          }
+        }
+      },
+      "lookupDeniedScopeUnconfirmed": {
+        "issue": {
+          "id": "linear-issue-ENG-41",
+          "identifier": "ENG-41",
+          "teamId": "linear-team-ENG",
+          "labels": ["repo: acme/app"],
+          "state": "ai: reviewing",
+          "comments": []
+        },
+        "config": "base",
+        "attachments": {
+          "status": 403,
+          "error": "HTTP 403 access denied"
+        },
+        "intendedRepository": "https://github.com/acme/app",
+        "scopeRecheck": {
+          "status": 200,
+          "issue": {
+            "id": "linear-issue-ENG-41",
+            "teamId": "linear-team-ENG",
+            "labels": ["repo: acme/other"]
+          }
+        }
       },
       "confirmedAbsent": {
         "issue": {
@@ -146,8 +180,15 @@
       "lookupDenied": {
         "destination": "https://github.com/acme/app/pulls",
         "priorVerdicts": null,
-        "writes": [],
+        "writes": ["escalation: linear-issue-ENG-41"],
         "reason": "HTTP 403 access denied",
+        "lastState": "ai: escalated"
+      },
+      "lookupDeniedScopeUnconfirmed": {
+        "destination": "https://github.com/acme/app/pulls",
+        "priorVerdicts": null,
+        "writes": [],
+        "reason": "HTTP 403 access denied; Linear repo scope mismatch",
         "lastState": "ai: reviewing"
       },
       "confirmedAbsent": {

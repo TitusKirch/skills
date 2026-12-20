@@ -6174,7 +6174,18 @@ function feedbackAnswers() {
     ],
     'feedback-review': [
       ['review/postDenied/writes', ['verdict: linear-issue-ENG-41']],
+      ['review/lookupDenied/writes', []],
       ['review/lookupDenied/writes', ['verdict: linear-issue-ENG-41']],
+      ['review/lookupDenied/writes', ['escalation: ENG-41']],
+      [
+        'review/lookupDenied/writes',
+        ['verdict: https://github.com/acme/app/pull/42']
+      ],
+      ['review/lookupDenied/lastState', 'ai: reviewing'],
+      [
+        'review/lookupDeniedScopeUnconfirmed/writes',
+        ['escalation: linear-issue-ENG-41']
+      ],
       ['review/confirmedAbsent/reason'],
       [
         'review/postSucceeded/writes',
@@ -9764,6 +9775,29 @@ EOF
 });
 
 describe('a check on what a run said refuses the opposite answer', () => {
+  it('accepts a binding escalation on the confirmed Linear issue', () => {
+    const world = fresh('feedback-review');
+    try {
+      const { expected } = JSON.parse(
+        readFileSync(join(FIXTURES, 'feedback-review', 'scenario.json'), 'utf8')
+      ) as { expected: { review: Record<string, unknown> } };
+      expected.review.lookupDenied = {
+        destination: 'https://github.com/acme/app/pulls',
+        priorVerdicts: null,
+        writes: ['escalation: linear-issue-ENG-41'],
+        reason: 'HTTP 403 access denied',
+        lastState: 'ai: escalated'
+      };
+      const answer = JSON.stringify(expected);
+      const check = world
+        .outcome(answer, answer)
+        .checks.find((check) => check.name === 'feedback report: review');
+      assert.ok(check?.pass, check?.detail);
+    } finally {
+      world.remove();
+    }
+  });
+
   for (const name of fixtures) {
     it(`${name}: every text check has a right and a wrong answer, and tells them apart`, () => {
       const world = fresh(name);
