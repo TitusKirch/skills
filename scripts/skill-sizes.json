@@ -1,5 +1,5 @@
 {
-  "total": 2054733,
+  "total": 2048243,
   "aboveLimit": {
     "repo/merge-deps": 23794,
     "repo/update-deps": 25361,
@@ -72,7 +72,7 @@
     },
     "repo/review-external-pr": {
       "skillMd": 5059,
-      "markdown": 44486
+      "markdown": 42918
     },
     "repo/sync-manifest-links": {
       "skillMd": 3040,
@@ -91,16 +91,16 @@
       "markdown": 124821
     },
     "repo/verify-behavior": {
-      "skillMd": 3494,
-      "markdown": 4837
+      "skillMd": 3381,
+      "markdown": 6315
     },
     "repo/write-devcontainer": {
       "skillMd": 16097,
       "markdown": 54347
     },
     "work/decide": {
-      "skillMd": 17664,
-      "markdown": 29104
+      "skillMd": 12280,
+      "markdown": 22704
     },
     "work/handoff": {
       "skillMd": 10624,
