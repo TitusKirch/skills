@@ -123,7 +123,7 @@ describe('the content of a branch is read against the base the request gets', ()
   it('only the destination counts beside the local base, and nothing is fetched again', () => {
     // A fork's own ref can hold commits the request is meant to bring.
     assert.match(step, /`<remote>\/<base>` of the repository the PR goes to/);
-    assert.match(step, /on a stack `origin\/<base>` alone/);
+    assert.match(step, /on a stack the verified base remote’s ref alone/);
     // Step 1 asked for the fetch; a person who declined it is not asked again.
     assert.doesNotMatch(step, /git fetch/);
     assert.match(step, /No fetch beyond step 1's/);
@@ -164,7 +164,9 @@ describe('the published head is refreshed, whoever named the base', () => {
     'utf8'
   );
   const [command, guard] = [
-    text.match(/^- \*\*Refresh\*\* — `(git fetch [^`]*)`, (.*)$/m),
+    text.match(
+      /^- \*\*Refresh\*\* — `(git fetch [^`]*)` for the verified base remote, (.*)$/m
+    ),
     text.match(/`(git log <remote>[^`]*)`/)
   ];
   const world = mkdtempSync(join(root, 'published-'));
@@ -179,7 +181,10 @@ describe('the published head is refreshed, whoever named the base', () => {
   };
   const refresh = () => {
     assert.ok(command?.[1], 'step 1 fetches only for the stack detection');
-    return git('here', ...command[1].split(' ').slice(1));
+    return git(
+      'here',
+      ...command[1].replace('<remote>', 'origin').split(' ').slice(1)
+    );
   };
 
   it('a branch that is not on the remote yet is an ordinary run', () => {

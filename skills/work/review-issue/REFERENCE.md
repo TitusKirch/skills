@@ -724,10 +724,10 @@ Reviews of different source issues can route to one destination at once. Neither
 **Committed at `HEAD`, not what the working tree says.** Before a kind's route is used for a write:
 
 ```sh
-sh "$skill/templates/work-loop.sh" hint-route <kind>     # "list" | "issue" | {"collect":95} | "collect" | false
+sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} hint-route <kind>
 ```
 
-It compares the route and destination with `HEAD` under the same profile. A mismatch or missing committed evidence routes to `"list"`. Report the kind and reason without private values.
+The route and destination must match committed `HEAD` under the same profile. A native tracker also needs the verified origin to publish that revision. Recheck before writing and keep the original qualified destination. A mismatch or missing evidence routes to `"list"`.
 
 #### The missing collection
 
@@ -851,9 +851,9 @@ Accepted work sits on `pr.base`, unreleased. On Linear the accept verdict theref
 Run the [repo's gate](#running-the-repos-checks) on the assessed head.
 
 ```sh
-# $assessed_head is the full SHA recorded before this fetch, $source_ref the bound source (below).
+# $assessed_head is the full SHA, $source_ref its published ref and $remote its verified remote.
 test -n "$assessed_head" && test -n "$source_ref" || exit 1
-git fetch origin "$source_ref" &&
+git fetch "$remote" "$source_ref" &&
   test "$(git rev-parse --verify FETCH_HEAD)" = "$assessed_head" || exit 1
 
 # $install and $verify are the resolved commands: $verify the full gate, or the chosen tier's;

@@ -106,11 +106,29 @@ function repo(config: Record<string, unknown>) {
     `#!/bin/sh\n${forgeIdentity('github', [
       'github.com/octo/project',
       'github.com/octo/other',
+      'github.com/octo/unpublished',
       'github.com/octopus/project',
       'github.example/octo/project',
       'github.example/octo/app',
       'elsewhere.example/octo/app'
     ])}\nexit 1\n`,
+    { mode: 0o755 }
+  );
+  writeFileSync(
+    join(forgeBin, 'git'),
+    `#!/bin/sh
+if [ "$1" = ls-remote ]; then
+  case $(PATH=\${PATH#*:} git remote get-url origin) in
+    git@github.com:octo/project.git | git@github.com:octo/other.git | git@github.example:octo/app.git)
+      set -- "$1" "$2" "$3" "${origin}" ;;
+    git@github.com:octo/unpublished.git) exit 0 ;;
+    *) exit 1 ;;
+  esac
+fi
+PATH=\${PATH#*:}
+export PATH
+exec git "$@"
+`,
     { mode: 0o755 }
   );
   git(base, 'init', '-q', '--bare', '-b', 'main', origin);
@@ -334,6 +352,32 @@ it('binds a GitHub replacement grant to the forge of origin', () => {
   const result = replacement();
   assert.equal(result.stdout, 'false\n');
   assert.match(result.stderr, /forgeHost conflicts with verified destination/);
+});
+
+it('requires published grant and hint config from the current origin despite cached refs', () => {
+  const r = repo({
+    work: {
+      tracker: 'github',
+      refine: { replaceBody: true },
+      review: { hints: { followUp: { style: 'issue' } } }
+    }
+  });
+  const grant = () => run(r.main, ['grant', 'replace']).stdout.trim();
+  const route = () => run(r.main, ['hint-route', 'style']).stdout.trim();
+  git(r.main, 'remote', 'set-url', 'origin', 'git@github.com:octo/project.git');
+  assert.equal(grant(), 'true');
+  assert.equal(route(), '"issue"');
+  const cached = git(r.main, 'rev-parse', 'origin/main');
+  git(
+    r.main,
+    'remote',
+    'set-url',
+    'origin',
+    'git@github.com:octo/unpublished.git'
+  );
+  assert.equal(git(r.main, 'rev-parse', 'origin/main'), cached);
+  assert.equal(grant(), 'false');
+  assert.equal(route(), '"list"');
 });
 
 it('keeps exact pending append bytes under the common directory across passes', () => {

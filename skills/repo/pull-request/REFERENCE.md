@@ -139,7 +139,7 @@ base=<the base step 1 resolved>          # pr.base, else defaultBranchRef.name
 head=$(git branch --show-current)
 default=$(gh repo view "$qualified" --json defaultBranchRef --jq .defaultBranchRef.name)
 
-# Ancestry is judged against origin/*, as step 1's `git fetch origin` left them.
+# Use the selected base remote and the refs from step 1.
 
 # Candidate parents: open PRs in THIS repository whose head is neither this branch,
 # the base, nor the default branch. Excluding the last two matters — a dev → main
@@ -149,16 +149,16 @@ gh pr list --repo "$qualified" --state open --limit 100 --json number,headRefNam
   --jq ".[] | select(.isCrossRepository != true) | select(.headRefName != \"$head\" and .headRefName != \"$base\" and .headRefName != \"$default\")"
 
 # Then classify each candidate branch B against HEAD:
-tip=$(git rev-parse --verify -q "origin/$B") || continue   # no such ref after the fetch → skip this candidate
-if git merge-base --is-ancestor "$tip" "origin/$base"; then
+tip=$(git rev-parse --verify -q "refs/remotes/$remote/$B") || continue   # no such ref after the fetch → skip this candidate
+if git merge-base --is-ancestor "$tip" "refs/remotes/$remote/$base"; then
   continue # B's tip is already contained in the trunk → it has nothing this branch could be stacked on
 fi
-mb=$(git merge-base "origin/$B" HEAD)
+mb=$(git merge-base "refs/remotes/$remote/$B" HEAD)
 if [ "$mb" = "$tip" ]; then
   : # B is an ancestor of HEAD → a real parent candidate
 elif [ "$mb" = "$(git rev-parse HEAD)" ]; then
   : # HEAD is an ancestor of B → B sits ABOVE this branch, not below → ignore it
-elif git merge-base --is-ancestor "$mb" "origin/$base"; then
+elif git merge-base --is-ancestor "$mb" "refs/remotes/$remote/$base"; then
   : # they meet on the trunk only → unrelated branch, not a parent
 else
   : # they share commits that are NOT on the trunk → out of sync (below)
@@ -258,7 +258,7 @@ instructions=$(printf '%s' "$resolved" | jq -er '.pr.instructions // empty' 2>/d
 
 **Tool grants.** The allowlist covers reads and helpers for the config and convention cache (`jq`, `printf`, `mkdir`, `date`, `ls`, `head`, `cksum`, `cut` and `grep`). `git branch` is scoped to `--show-current` because the bare subcommand can change refs. Request creation, editing, making a draft ready and pushing require confirmation. Fetch and remote-ref checks also ask because transport flags can invoke a command. If the fetch is declined, use the refs on hand and report it in the plan.
 
-**`gh api` / `glab api` are granted as one exact command each, not as a prefix.** The pre-approved identity call on each side is `gh api user --jq .login` / `glab api user`, filtered through `jq -r .username` since `glab api` has no `--jq`, and the rule is that whole command with no wildcard — which matches that string and nothing else. A bare `Bash(gh api:*)` would pre-approve `gh api repos/{owner}/{repo}/pulls --method POST`, which **creates a pull request**, the very action the paragraph above names first as one that must ask; and a prefix at the endpoint, `Bash(gh api user:*)`, still covered `gh api user/repos --method POST`, because a prefix rule cannot see the `--method` that follows it. An API call typed any other way than the one above asks.
+**API calls use the verified host.** Identity reads and API writes use the client’s normal permission prompt. The API method can change the effect of a command with the same prefix.
 
 <skills-config>
 

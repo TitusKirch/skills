@@ -284,9 +284,16 @@ A branch name alone does not say where a push lands: on an operator-owned fork, 
 Both reads go to the host this run resolved ([Which host](#which-host)). The forge serves these URLs without credentials, and with the port its clients are meant to use.
 
 ```sh
-# Run as ONE command. $endpoints holds the advertised clone endpoints, one per line (table above).
-# Prints the remote to push to and the endpoint it matched, tab-separated; nothing → none.
-# A remote's own URL is read into a variable and compared, never printed: it can carry a token.
+# $head_qualified is the request head's verified host/path. Keep any explicit
+# push-role selection as $push_target (a remote name or qualified identity).
+resolve_push() {
+  sh "$skill/templates/resolve-config.sh" --forge --provider "$provider" --role push --single-url \
+    --target "${push_target:-$head_qualified}" "$@"
+}
+push_proof=$(resolve_push) || exit 1
+[ "$(printf '%s\n' "$push_proof" | jq -er .qualified)" = "$head_qualified" ] || exit 1
+remote=$(printf '%s\n' "$push_proof" | jq -er .remote) || exit 1
+# Also require the transport and port to match the advertised endpoints.
 norm() { printf '%s\n' "$1" |
   sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*)://([^@/]*@)?([^/:]+)(:([0-9]*))?/+#\1|\3|\5|#; t
           \#://#d
@@ -299,13 +306,11 @@ norm() { printf '%s\n' "$1" |
     print s "://" tolower($2) ":" p "/" tolower(path) }'; }
 pairs=$(printf '%s\n' "$endpoints" | while IFS= read -r e; do
   id=$(norm "$e"); [ -n "$id" ] && printf '%s\t%s\n' "$id" "$e"; done)
-for r in $(git remote); do
-  urls=$(git remote get-url --push --all "$r" 2>/dev/null) || continue
-  [ "$(printf '%s\n' "$urls" | wc -l)" -eq 1 ] || continue   # a remote that pushes to several URLs is never chosen
-  id=$(norm "$urls"); [ -n "$id" ] || continue
-  hit=$(printf '%s\n' "$pairs" | awk -F'\t' -v id="$id" '$1 == id { print $2; exit }')
-  [ -n "$hit" ] && { printf '%s\t%s\n' "$r" "$hit"; break; }
-done
+urls=$(git remote get-url --push --all "$remote" 2>/dev/null) || exit 1
+[ "$(printf '%s\n' "$urls" | wc -l)" -eq 1 ] || exit 1
+id=$(norm "$urls"); [ -n "$id" ] || exit 1
+hit=$(printf '%s\n' "$pairs" | awk -F'\t' -v id="$id" '$1 == id { print $2; exit }')
+[ -n "$hit" ] && printf '%s\t%s\n' "$remote" "$hit"
 ```
 
 - **The identity is transport, host, port and path.** The transport is `https`, `http` or `ssh`; `ssh://`, `git+ssh://`, `ssh+git://` and the `git@host:path` form are all `ssh`, and any other transport (`git://`, `file://`) is never bound. An absent port is the transport's default — 443 for `https`, 80 for `http`, 22 for `ssh` — so `https://host/acme/api` and `https://host:443/acme/api` are one destination, `git@host:acme/api` and `ssh://git@host:22/acme/api` are one, `https://host:8443/acme/api` is another, and `http://host:8443/acme/api` is a third. Userinfo, a trailing `.git` and case are dropped.
@@ -463,10 +468,12 @@ git log --oneline "$head_oid..$local_oid"              # every commit the push p
 On a yes, check the destination branch still sits at the request's head commit, reading it through the push URL itself, and push only then:
 
 ```sh
-# Run as ONE command. $remote, $branch, $head_oid and $local_oid are the confirmed values.
+# Restore resolve_push, push_proof, and the confirmed remote, branch and SHAs.
+resolve_push --expect "$push_proof" --implicit-write >/dev/null || exit 1
 url=$(git remote get-url --push "$remote" 2>/dev/null) || { echo "stop: no push URL for $remote" >&2; exit 1; }
 tip=$(git ls-remote "$url" "refs/heads/$branch" 2>/dev/null | cut -f1)
 [ "$tip" = "$head_oid" ] || { echo "stop: $remote $branch is at ${tip:-an unreadable tip}, not the confirmed $head_oid" >&2; exit 1; }
+resolve_push --expect "$push_proof" --implicit-write >/dev/null || exit 1
 git push --no-follow-tags "$remote" "${local_oid}:refs/heads/$branch"
 ```
 

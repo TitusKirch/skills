@@ -4,7 +4,18 @@ Mechanics for [release](SKILL.md). Detect release-please, release-me or bumpthis
 
 ## GitHub-only, and why the release tool binds it
 
-Verify fetch and push roles with `--forge --provider github` and preserve any explicit `--target`. Keep single-endpoint checks, pin `gh` calls, preview the destination and recheck with `--expect` before writes.
+Resolve the fetch role once and carry its remote, proof and explicit selection through every recipe.
+
+```sh
+release_forge() {
+  sh "$skill/templates/resolve-config.sh" --forge --provider github ${forge_target:+--target "$forge_target"} "$@"
+}
+destination=$(release_forge) || exit 1
+remote=$(printf '%s\n' "$destination" | jq -er .remote) || exit 1
+release_recheck() { release_forge --expect "$destination" >/dev/null; }
+```
+
+Bind `host`, `repository`, `qualified` and `repo` (the web URL) from that proof. Preview the destination and recheck before writes.
 
 The workflow depends on a managed release PR. Promote, wait for that PR, validate and merge it, then let the tool tag.
 
@@ -200,8 +211,8 @@ So once step 2 has selected a pending edge — its `head` ahead of its `base` �
 **The release window for release-me** — why no release PR, step 7 — runs from the component's newest **stable** tag under its prefix, parsed the way release-me parses it: after the prefix a full `X.Y.Z`, an optional `-pre-release` and an optional `+build`; a pre-release never moves the start, build metadata never decides the order, and anything else (`v99`, `vfoo`) is not a release tag at all. Of two tags with the same `X.Y.Z` the first git lists wins, as in release-me. `$prefix` is the component's `tag-prefix` as `release-me.yaml` resolves it:
 
 ```sh
-git fetch --tags origin "$base"
-last=$(git tag --list --merged "origin/$base" "$prefix*" | awk -v p="$prefix" '
+release_recheck && git fetch --tags "$remote" "refs/heads/$base:refs/remotes/$remote/$base" || exit 1
+last=$(git tag --list --merged "refs/remotes/$remote/$base" "$prefix*" | awk -v p="$prefix" '
   index($0, p) != 1 { next }
   { v = substr($0, length(p) + 1) }
   v !~ /^[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?([+][0-9A-Za-z.-]+)?$/ { next }
@@ -210,7 +221,7 @@ last=$(git tag --list --merged "origin/$base" "$prefix*" | awk -v p="$prefix" '
   { split(v, n, "."); a = n[1] + 0; b = n[2] + 0; c = n[3] + 0 }
   !found || a > A || (a == A && (b > B || (b == B && c > C))) { found = 1; A = a; B = b; C = c; tag = $0 }
   END { if (found) print tag }')
-if [ -n "$last" ]; then git log "$last..origin/$base" --pretty='%s'; else git log "origin/$base" --pretty='%s'; fi
+if [ -n "$last" ]; then git log "$last..refs/remotes/$remote/$base" --pretty='%s'; else git log "refs/remotes/$remote/$base" --pretty='%s'; fi
 ```
 
 Read the window in the component's own mode: under `first-parent` a merge commit's subject is not what release-me reads, the merged pull request's title is.
@@ -287,14 +298,14 @@ Validate an explicit chain before use: require at least one literal name, distin
 - **Fast-forward only.** Right after a release an earlier stage is normally an ancestor of `base` — the promotion merged its tip — so the sync is a pure fast-forward: `base`'s commit pushed to the stage's ref, leased on the stage's planned commit so nothing but that update can land. Never a merge commit, never a back-merge pull request, never `--force` or a `+` refspec.
 - **Edge by edge, nearest `base` first.** On `dev → staging → main`, `staging` is synced to `main`, then `dev`. A stage that cannot fast-forward stops the walk: every stage below it is reported as not reached, since the release never arrived on the stage it would come from.
 - **Diverged means skip, with the reason.** Work that landed on a stage while the release PR was open makes the stage no ancestor of `base`; the next release whose promotion carries that work leaves the stage an ancestor again.
-- **One repository, read and written.** The sync reads the repository the release PR was merged in and pushes to that one alone. git can give a remote a push URL of its own (`remote.<name>.pushurl`, `url.<base>.pushInsteadOf`), so a checkout whose remote fetches from the release repository may push to a fork; the plan finds the remote that fetches from the release repository and stops where any of its push URLs names another one, and the push checks it again. A remote with more than one push URL is refused before the plan too, since git pushes once per URL and its second visit would answer a done update as a refusal. A stopped plan is reported with both repositories as host and path; it is never answered by pushing somewhere else.
+- **One repository, read and written.** Use the selected release remote for both roles. Verify its push role with `--forge --provider github --remote "$remote" --target "$qualified" --role push --single-url --implicit-write`. Save the result as `push_proof` with the sync plan and repeat the same resolver call with `--expect` before each push.
 - **The recipes speak, git does not.** No URL is printed whole, because its user information can be a token, and git's own output can carry one: every fetch and push is captured and read, and the recipe prints its own message naming the repository as host and path, the stage and the reason — a refusal and a failed transport included.
 - **Its own confirmation.** The push lands on a protected branch under the maintainer's own permissions, so the plan lists the destination repository and each push — stage, from and to commit, commit count — and waits for its own yes, separate from both merges. The confirmed update is the only one pushed, and no tag goes with it whatever `push.followTags` says: the push is leased on the stage's `from`, so a stage deleted since the plan, or moved — even along the release's own history, or all the way to the release — is refused rather than recreated or carried on. git answers that last case with "up to date" and a zero exit whatever the lease said, so the push reads git's own result for the ref and takes that answer as a stage that moved. That stage is reported as skipped with the reason git's per-ref result gives — moved or deleted, rejected by the remote — every stage below it as not reached, and a refused push — a moved branch, a ruleset — is never worked around.
 
 ```bash
 # release-sync:begin
-# $repo is the verified web URL of the release repository
-# gives it; $base the release branch; $stages the earlier stages, nearest $base first, one per
+# $repo and $remote are the verified release URL and selected remote.
+# $base the release branch; $stages the earlier stages, nearest $base first, one per
 # line (dev → staging → main gives "staging" then "dev"). One verdict per line:
 #   destination <remote> <repo>    where every read and push goes, as host and path — shown in
 #                                  the confirmation. No URL is printed whole and none of git's
@@ -310,11 +321,8 @@ Validate an explicit chain before use: require at least one literal name, distin
 # host/owner/name, so the ssh and the https URL of one repository compare equal. git's
 # insteadOf and pushInsteadOf rewrites are already applied to what `get-url` prints.
 name() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#/+$##; s#\.git$##' | tr '[:upper:]' '[:lower:]'; }
-remote=
-for r in $(git remote); do
-  [ "$(name "$(git remote get-url "$r")")" = "$(name "$repo")" ] && { remote=$r; break; }
-done
-[ -n "$remote" ] || { echo "no remote of this checkout fetches from $(name "$repo")" >&2; exit 1; }
+[ -n "$remote" ] && [ "$(name "$(git remote get-url "$remote" 2>/dev/null)")" = "$(name "$repo")" ] ||
+  { echo "no remote selected for the release fetch from $(name "$repo")" >&2; exit 1; }
 # One push URL, or git pushes once per URL and a second visit turns a done update into a refusal.
 url=$(git remote get-url --push --all "$remote") || exit 1
 [ "$(printf '%s\n' "$url" | wc -l)" -eq 1 ] || {
@@ -332,6 +340,7 @@ reason() {
     *) echo 'git failed' ;;
   esac
 }
+release_recheck || exit 1
 err=$(git fetch --quiet --prune "$remote" "+refs/heads/*:refs/remotes/$remote/*" 2>&1) || {
   echo "could not fetch from $(name "$repo"): $(reason "$err")" >&2
   exit 1
@@ -361,7 +370,7 @@ printf '%s\n' "$stages" | {
 # release-sync:end
 ```
 
-Then, after the confirmation, each `sync` line in order:
+After confirmation, restore both proofs. Define `release_push_recheck` as the push-role resolver call above with `--expect "$push_proof"`. Apply each `sync` line in order.
 
 ```bash
 # release-sync-push:begin
@@ -390,6 +399,7 @@ reason() {
     *) echo 'git failed' ;;
   esac
 }
+release_recheck && release_push_recheck || exit 1
 at="$stage on $(name "$repo")"
 git merge-base --is-ancestor "$from" "$to" 2>/dev/null || { echo "$at: $to is no fast-forward of $from" >&2; exit 1; }
 # Exit status and per-ref line are both kept: a refusal is read for its reason.
@@ -441,7 +451,7 @@ The AI work loop stops at `pr.base`. Its terminal label means **AI-accepted**, n
 | `work.linear.states.done` is mapped                                                 | the repo declined a shipped column — skip, and see the gap below             |
 | `work.linear.states.accepted` is mapped, **and** `work.labels.accepted` is a string | the candidate query has no discriminating filter left — skip, never widen it |
 
-**Candidates come from the tracker, not from the merge.** List the team's issues carrying `work.labels.accepted` (and `work.labels.repo`, unless `false`) whose state is `work.linear.states.accepted`. Deriving them from the promoted commit range would be wrong: the range is `origin/$base..origin/$head`, which the merge itself empties, so it is lost if the run dies between the two. Asking the tracker which issues are waiting to ship is **resumable** — a later invocation sees the same set — and it also catches an issue whose code landed in an earlier promotion but whose review only accepted it since.
+**Candidates come from the tracker, not from the merge.** List the team's issues carrying `work.labels.accepted` (and `work.labels.repo`, unless `false`) whose state is `work.linear.states.accepted`. Deriving them from the promoted commit range would be wrong: the range is `refs/remotes/$remote/$base..refs/remotes/$remote/$head`, which the merge itself empties, so it is lost if the run dies between the two. Asking the tracker which issues are waiting to ship is **resumable** — a later invocation sees the same set — and it also catches an issue whose code landed in an earlier promotion but whose review only accepted it since.
 
 **A filter that does not resolve makes this step inert — it never widens the query.** Dropping a filter from a query **grows** its result, and the very next thing this step does is a **write**. Both filters can legitimately be absent: `work.labels.accepted` is a `labelOrOff` the schema lets a repo set to `false`, and `work.linear.states.accepted` is unmapped in the `done`-only config the `implement-issue` reference blesses as the migration path off the pre-split mapping. Run it anyway and the candidate set becomes **every issue on the team**, each one written to `Done` once its work is on the default branch: issues still `In Progress`, escalated, blocked, or reopened by a human after the AI accepted them. So unresolvable means the step does not run. The same holds for a filter this skill cannot read at all (an unreadable config): report it and skip.
 
@@ -456,14 +466,9 @@ default=$(gh repo view "$qualified" --json defaultBranchRef --jq '.defaultBranch
 # shipped:begin
 # $head is the SHA from the verdict. Full, or nothing: a branch name would resolve too.
 printf '%s\n' "$head" | grep -Eqx '[0-9a-f]{40}' || exit 1
-# The remote that fetches from $repo, as in the stage sync: `origin` can be a fork.
-name() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#/+$##; s#\.git$##' | tr '[:upper:]' '[:lower:]'; }
-remote=
-for r in $(git remote); do
-  [ "$(name "$(git remote get-url "$r")")" = "$(name "$repo")" ] && { remote=$r; break; }
-done
-[ -n "$remote" ] || { echo "unverified: no remote fetches from $(name "$repo")" >&2; exit 1; }
-git fetch "$remote" "+refs/heads/$default:refs/remotes/$remote/$default" || exit 1
+release_recheck || exit 1
+git fetch "$remote" "+refs/heads/$default:refs/remotes/$remote/$default" >/dev/null 2>&1 || exit 1
+release_recheck || exit 1
 on_default() { git merge-base --is-ancestor "$1" "refs/remotes/$remote/$default"; }
 if on_default "$head"; then echo shipped; exit; fi   # no forge read needed
 gh api --hostname "$host" --paginate "repos/$repository/commits/$head/pulls" \
@@ -484,8 +489,8 @@ gh api --hostname "$host" --paginate "repos/$repository/commits/$head/pulls" \
 
 ```bash
 # The refspec keeps --prune to the tracking refs: without it, fetch.pruneTags deletes local tags.
-git fetch --prune origin "+refs/heads/*:refs/remotes/origin/*"
-git rev-list --count "origin/$base..origin/$head"   # 0 → nothing to promote
+release_recheck && git fetch --prune "$remote" "+refs/heads/*:refs/remotes/$remote/*" || exit 1
+git rev-list --count "refs/remotes/$remote/$base..refs/remotes/$remote/$head"   # 0 → nothing to promote
 ```
 
 **Find the release PR** (poll until found or `release.timeout` elapses, about 20s apart). Use the prefix recipe for release-please and release-me. For bumpthis, use the same complete base-filtered list, then match the [exact head and managed metadata](#bumpthis).
@@ -552,21 +557,21 @@ gh pr view --repo "$qualified" "$n" --json files --jq '.files[].path'
   echo "this checkout is shallow: fetch the history first (git fetch --unshallow --tags)" >&2
   exit 1
 }
-version=$(git show "origin/$base:.release-please-manifest.json" 2>/dev/null | jq -er --arg p "${package:-.}" '.[$p] // empty' 2>/dev/null) || version=
+version=$(git show "refs/remotes/$remote/$base:.release-please-manifest.json" 2>/dev/null | jq -er --arg p "${package:-.}" '.[$p] // empty' 2>/dev/null) || version=
 tag=
 if [ -n "$version" ]; then
   suffix=$(printf '%s' "$version" | sed 's/[.]/[.]/g')
-  tag=$(git tag --list --merged "origin/$base" | grep -E "(^|[-@/])v?$suffix\$" | tail -n 1) || tag=
+  tag=$(git tag --list --merged "refs/remotes/$remote/$base" | grep -E "(^|[-@/])v?$suffix\$" | tail -n 1) || tag=
   own=
-  if git show "origin/$base:.release-please-manifest.json" | jq -e 'length > 1' > /dev/null; then
+  if git show "refs/remotes/$remote/$base:.release-please-manifest.json" | jq -e 'length > 1' > /dev/null; then
     own=${component?"is not set: what stands before the version in the tags of $package"}$version
-    found=$(git tag --list --merged "origin/$base" "$own")
+    found=$(git tag --list --merged "refs/remotes/$remote/$base" "$own")
     if ! git show-ref -q --verify "refs/tags/$own" &&
-      [ -n "$(git ls-remote --tags origin "refs/tags/$own" 2>/dev/null)" ]; then tag=
+      [ -n "$(git ls-remote --tags "$remote" "refs/tags/$own" 2>/dev/null)" ]; then tag=
     elif [ -z "$found" ]; then echo "no tag $own on $base: read from ${tag:-the start}" >&2 # older tag names
     else tag=$found; fi
   fi
-  if [ -z "$tag" ] && [ -n "$(git ls-remote --tags origin "*$version" 2>/dev/null)" ]; then
+  if [ -z "$tag" ] && [ -n "$(git ls-remote --tags "$remote" "*$version" 2>/dev/null)" ]; then
     # Only the remote has the tag. Reading on would print the whole
     # history and call a regular release the first one.
     echo "release $version is tagged on the remote but not here${own:+ as $own}: fetch the tags (git fetch --tags)" >&2
@@ -575,10 +580,10 @@ if [ -n "$version" ]; then
 fi
 # A package under a path ships the commits that touch it; a plugin such as linked-versions can
 # also bump it for another package's. An empty commit counts for every package and is not listed:
-# git log "$tag..origin/$base" --grep='^Release-As:' shows those
+# git log "$tag..refs/remotes/$remote/$base" --grep='^Release-As:' shows those
 set --
 [ "${package:-.}" = . ] || set -- --show-pulls -- ":(top)$package"
-git log "${tag:+$tag..}origin/$base" --pretty='%s' "$@" # no tag: never released
+git log "${tag:+$tag..}refs/remotes/$remote/$base" --pretty='%s' "$@" # no tag: never released
 # release-window:end
 ```
 

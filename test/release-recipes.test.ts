@@ -84,7 +84,7 @@ const commit = (
 };
 
 const window = (cwd: string, set = '') =>
-  spawnSync('bash', ['-c', `base=main ${set}\n${recipe}`], {
+  spawnSync('bash', ['-c', `remote=origin base=main ${set}\n${recipe}`], {
     cwd,
     encoding: 'utf8'
   });
@@ -391,9 +391,15 @@ describe('a promotion that just merged is in the release window', () => {
           cwd: remote
         });
         assert.equal(window(clone).stdout, '');
-        const fetch = text.match(/^git fetch --prune origin .*$/m)?.[0];
+        const fetch = text.match(
+          /^release_recheck && git fetch --prune .*$/m
+        )?.[0];
         assert.ok(fetch, 'the fetch recipe is gone');
-        execFileSync('sh', ['-c', fetch], { cwd: clone, stdio: 'pipe' });
+        execFileSync(
+          'sh',
+          ['-c', `remote=origin\nrelease_recheck() { :; }\n${fetch}`],
+          { cwd: clone, stdio: 'pipe' }
+        );
         assert.equal(window(clone).stdout.trim(), 'feat: add export');
       }
     );
@@ -426,7 +432,7 @@ const plan = (cwd: string, repo: string, ...stages: string[]) =>
     'bash',
     [
       '-c',
-      `repo='${repo}'\nbase=main\nstages='${stages.join('\n')}'\n${syncPlan}`
+      `repo='${repo}'\nremote=origin\nrelease_recheck() { :; }\nbase=main\nstages='${stages.join('\n')}'\n${syncPlan}`
     ],
     { cwd, encoding: 'utf8' }
   );
@@ -443,7 +449,7 @@ const push = (
     'bash',
     [
       '-c',
-      `repo='${repo}'\nremote=origin\nstage=${stage}\nfrom=${from}\nto=${to}\n${syncPush}`
+      `repo='${repo}'\nremote=origin\nstage=${stage}\nfrom=${from}\nto=${to}\nrelease_recheck() { :; }\nrelease_push_recheck() { :; }\n${syncPush}`
     ],
     { cwd, encoding: 'utf8' }
   );
@@ -476,6 +482,37 @@ const racer = (
     rmSync(dir, { recursive: true, force: true });
   }
 };
+
+it('sync uses the selected upstream when origin fetches the same project and pushes to a fork', () => {
+  world(
+    (git, dir) => released(git, dir, 'dev'),
+    (clone, repo) => {
+      execFileSync('git', ['remote', 'add', 'upstream', repo], { cwd: clone });
+      execFileSync(
+        'git',
+        ['remote', 'set-url', '--push', 'origin', `${repo}-fork`],
+        { cwd: clone }
+      );
+      const result = spawnSync(
+        'sh',
+        ['-c', `release_recheck() { :; }\n${syncPlan}`],
+        {
+          cwd: clone,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            remote: 'upstream',
+            repo,
+            base: 'main',
+            stages: 'dev'
+          }
+        }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /^destination upstream /);
+    }
+  );
+});
 
 const has = (remote: string, branch: string) =>
   spawnSync(
@@ -1134,7 +1171,8 @@ describe('an issue is shipped when the head its review accepted is on the defaul
           'sh',
           [
             '-c',
-            `gh() {
+            `release_recheck() { [ "$remote" != missing ]; }
+gh() {
   for filter; do :; done
   [ -n "$answer" ] || { echo '{"message":"main"}'; return 1; }
   printf '%s' "$answer" | jq -r "$filter"
@@ -1148,7 +1186,8 @@ ${cut('# shipped:begin', '# shipped:end')}`
               ...process.env,
               head: given.head,
               default: 'main',
-              repo: broken ? `${remote}.gone` : remote,
+              remote:
+                fork === 'alone' ? 'missing' : fork ? 'upstream' : 'origin',
               answer
             }
           }
@@ -1418,10 +1457,16 @@ describe('the fetch before a promotion prunes tracking refs and nothing else', (
         git('config', 'fetch.pruneTags', 'true');
         const fetches = text
           .split('\n')
-          .filter((line) => line.startsWith('git fetch --prune'));
+          .filter((line) =>
+            line.startsWith('release_recheck && git fetch --prune')
+          );
         assert.ok(fetches.length > 0, 'the fetch recipe is gone');
         for (const line of fetches)
-          execFileSync('sh', ['-c', line], { cwd: clone, stdio: 'pipe' });
+          execFileSync(
+            'sh',
+            ['-c', `remote=origin\nrelease_recheck() { :; }\n${line}`],
+            { cwd: clone, stdio: 'pipe' }
+          );
         assert.equal(git('tag', '--list'), 'local-release');
       }
     );

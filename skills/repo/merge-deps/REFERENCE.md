@@ -474,7 +474,7 @@ gh pr checks --repo "$qualified" "$n"
 git worktree remove "$(git rev-parse --git-common-dir)/tituskirch-skills/merge-deps/$n" 2>/dev/null
 # One command on purpose — see below; FETCH_HEAD does not survive another fetch.
 # The tree's path is derived from the PR number, never carried in a variable — also below.
-git fetch origin "pull/$n/head" \
+git fetch "$remote" "pull/$n/head" \
   && git worktree add --detach \
        "$(git rev-parse --git-common-dir)/tituskirch-skills/merge-deps/$n" \
        "$(git rev-parse FETCH_HEAD)"
@@ -606,7 +606,7 @@ glab api --hostname "$host" "projects/$project/merge_requests/$n/pipelines"   # 
 **Verify the MR's head** — the same throwaway worktree, and every paragraph above it applies verbatim; only the ref differs:
 
 ```bash
-git fetch origin "refs/merge-requests/$n/head" \
+git fetch "$remote" "refs/merge-requests/$n/head" \
   && git worktree add --detach \
        "$(git rev-parse --git-common-dir)/tituskirch-skills/merge-deps/$n" \
        "$(git rev-parse FETCH_HEAD)"
@@ -716,11 +716,11 @@ The tier a request lands in — patch / minor / grouped / major — is **establi
 
 ```bash
 # What the assessed head changes against its base, by file. $assessed_head is the recorded SHA.
-git diff --stat "$(git merge-base "origin/$base" "$assessed_head")" "$assessed_head"
+git diff --stat "$(git merge-base "refs/remotes/$remote/$base" "$assessed_head")" "$assessed_head"
 
 # The versions that moved, from the manifest — here for a package.json; a lockfile-only
 # update is read from the lockfile's own version lines the same way.
-git diff "$(git merge-base "origin/$base" "$assessed_head")" "$assessed_head" -- '*package.json' \
+git diff "$(git merge-base "refs/remotes/$remote/$base" "$assessed_head")" "$assessed_head" -- '*package.json' \
   | grep -E '^[-+] +"[^"]+": "[^"]+"'
 ```
 

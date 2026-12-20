@@ -515,7 +515,7 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 
 ### The write and its approval
 
-Use native append where available. It needs explicit permission for the named issue or a grant for `work.refine.append`. Replacement needs the separate `work.refine.replaceBody` grant.
+Use native append where available. It needs explicit permission for the named issue or a grant for `work.refine.append`. Replacement needs `work.refine.replaceBody`. For native trackers, read the governing revisions against the verified origin’s live branch tips.
 
 ```sh
 sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant --proof         # native append

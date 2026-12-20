@@ -363,14 +363,28 @@ forge_write() {
     "Destination: \(.provider) \(.qualified) (\(.remote)\(if .fork then ", fork" else "" end)) \($resource)"' >&2
 }
 
+origin_heads() {
+  forge_resolve --expect "$target_proof" --implicit-write >/dev/null &&
+    GIT_TERMINAL_PROMPT=0 git ls-remote --refs --heads origin 2>/dev/null &&
+    forge_resolve --expect "$target_proof" --implicit-write >/dev/null
+}
+
+on_published_branch() {
+  for oid in $(printf '%s\n' "$heads" | cut -f1); do
+    git --no-replace-objects merge-base --is-ancestor "$1" "$oid" 2>/dev/null && return 0
+  done
+  return 1
+}
+
 # gitlab-rows:begin
 # Every row of a GitLab list as one array. $1 is the endpoint with its per_page, $2 the host where
 # glab is not to pick it. Page by page up to the empty list behind the last one: `--paginate`
 # exits 0 over a page that came back blank, and the rest then passes for the whole list.
 gitlab_rows() {
+  [ -n "${2-}" ] || return 1
   all= page=0
   while page=$((page + 1)); do
-    rows=$(glab api "$1&page=$page" ${2:+--hostname "$2"}) &&
+    rows=$(glab api "$1&page=$page" --hostname "$2") &&
       rows=$(printf '%s' "$rows" | jq -sc 'if length != 1 or (.[0] | type) != "array" then error("no list") else .[0][] end') || return 1
     [ -n "$rows" ] || break
     all="$all$rows
@@ -2719,6 +2733,7 @@ landing)
         . as $member | .stack as $binding
         | $binding.action == "bound" and $binding.issue == .issue
           and $binding.repoId == $s.target.repoId and $binding.trunk == $s.target.trunk
+          and $binding.forgeRepository == ($s.target.host + "/" + $s.target.repo)
           and ($binding.stack.id | number_id) and ($binding.stack.number | number_id)
           and ($binding.layers | type) == "array" and ($binding.layers[-1] | layer) == ($member | layer)
           and ([$scope.members[] | select(.stack.stack == $binding.stack) | layer]
@@ -2726,7 +2741,7 @@ landing)
           and all(range(0; $binding.layers | length);
             . as $i | $binding.layers[$i].base ==
               (if $i == 0 then $s.target.trunk else $binding.layers[$i - 1].branch end));
-      if ($s.target.host | matches("\\A[a-zA-Z0-9][a-zA-Z0-9.-]*\\z") | not)
+      if ($s.target.host | matches("\\A[a-z0-9][a-z0-9.-]*(:[0-9]+)?\\z") | not)
         or ($s.target.repo | matches("\\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z") | not)
         or ($s.target.repoId | number_id | not) or ($s.target.trunk | word | not)
         or ($s.tip | sha | not) or ($scope.members | length) == 0
@@ -2746,7 +2761,7 @@ landing)
         if any($s.members[]; .eligible != true or .requirementsMet != true)
         then manual("a pull request is ineligible or has an unmet requirement")
         else {action: "confirm", scope: $scope} end
-      elif ($scope | del(.tip)) != ($s.confirmed | del(.tip))
+      elif ($scope | del(.tip)) != ($s.confirmed | del(.tip, .destination, .selection))
         or ($s.confirmed.tip | sha | not)
         or ($s.tip != $s.confirmed.tip and $s.advancedFrom != $s.confirmed.tip)
       then manual("landing scope changed; confirm again")
@@ -2760,12 +2775,42 @@ landing)
               and (.startedAt >= $s.now or (.outcome | IN("ejected", "refused") | not))))
             or (any($s.attempts[]; .pr == $member.pr) and $s.retry != true)
           then manual("reconcile this pull request before submitting")
-          else {action: "enqueue", scope: $scope, member: ($member | identity), startedAt: $s.now}
+          else {action: "enqueue", scope: ($scope + ($s.confirmed | {destination, selection})),
+                member: ($member | identity), startedAt: $s.now}
           end
       end end') || exit $?
-  if [ "$(printf '%s\n' "$plan" | jq -r '.action')" != enqueue ]; then
-    printf '%s\n' "$plan"
-    exit 0
+  manual_landing() {
+    printf '%s\n' "$plan" | jq -c --arg reason "$1" '{action: "manual", scope, reason:$reason}'
+  }
+  landing_identity() {
+    printf '%s\n%s\n' "$plan" "$target_proof" | jq -se '
+      .[0].scope.target as $target | .[1] |
+      .provider == "github" and .host == $target.host and .repository == $target.repo
+      and .id == $target.repoId and (.remote | strings | length > 0)' >/dev/null
+  }
+  case $(printf '%s\n' "$plan" | jq -r '.action') in
+    confirm)
+      qualified=$(printf '%s\n' "$plan" | jq -r '.scope.target | .host + "/" + .repo')
+      if forge_context github "$qualified" "" && landing_identity; then
+        printf '%s\n' "$plan" | jq -c --argjson proof "$target_proof" --arg selection "$target_arg" '
+          .scope += {destination:$proof, selection:$selection}'
+      else
+        manual_landing "GitHub landing destination could not be verified"
+      fi
+      exit $? ;;
+    enqueue) ;;
+    *) printf '%s\n' "$plan"; exit 0 ;;
+  esac
+
+  forge_resolver=$(dirname "$0")/resolve-config.sh
+  capability=github forge_remote=
+  target_arg=$(printf '%s\n' "$plan" | jq -er '.scope.selection | strings | select(length > 0)') || {
+    manual_landing "missing verified GitHub landing destination; preview and confirm again"; exit $?; }
+  target_proof=$(printf '%s\n' "$plan" | jq -c '.scope.destination')
+  if { [ -n "$requested_target" ] && [ "$requested_target" != "$target_arg" ]; } ||
+    ! landing_identity || ! forge_resolve --expect "$target_proof" --implicit-write >/dev/null; then
+    manual_landing "GitHub landing destination changed or could not be rechecked; confirm again"
+    exit $?
   fi
 
   host=$(printf '%s\n' "$plan" | jq -er '.scope.target.host') || exit $?
@@ -2804,6 +2849,10 @@ landing)
   }'
   request=$(printf '%s\n' "$plan" | jq -c --arg query "$mutation" '
     {query: $query, variables: {input: {pullRequestId: .member.node, expectedHeadOid: .member.sha}}}') || exit $?
+  if ! forge_resolve --expect "$target_proof" --implicit-write >/dev/null; then
+    manual_landing "GitHub landing destination changed before enqueue; confirm again"
+    exit $?
+  fi
   # gh can exit nonzero with a GraphQL error body. A transport failure proves no outcome.
   response=$(printf '%s\n' "$request" | gh api --hostname "$host" --method POST graphql --input -) || :
   printf '%s\n' "$response" | jq -Rsc --argjson plan "$plan" '
@@ -3351,15 +3400,15 @@ ci-proof)
   case $pr_repo in ?*/?*/?*) ;; *) usage ;; esac
   case $reviewed in '' | *[!0-9a-f]*) usage ;; esac
   [ "${#reviewed}" -eq 40 ] && git check-ref-format "refs/heads/$base_branch" || usage
-  host=${pr_repo%%/*} repo=${pr_repo#*/}
-  base_rev=refs/remotes/origin/$base_branch
   answer() {
     jq -nc --arg ci "$1" --arg head "$reviewed" --arg evidence "${2-}" '
       {ci: $ci, head: $head} + if $evidence == "" then {} else {evidence: $evidence} end'
     exit
   }
+  forge_context github "$pr_repo" "" || answer unreadable destination
+  base_remote=$(printf '%s\n' "$target_proof" | jq -er .remote) || answer unreadable destination
+  base_rev=refs/remotes/$base_remote/$base_branch
   base=$(git rev-parse --verify "$base_rev^{commit}") || answer unreadable base-ref
-  forge_context github "$pr_repo" || answer unreadable destination
   tier=$(sh "$0" tier "$base" "$reviewed" --ci) || answer unreadable tier
   [ -n "$tier" ] || answer ineligible tier
   workflow=$(printf '%s' "$tier" | jq -er '.ci.workflow') || answer unreadable
@@ -3666,7 +3715,8 @@ hint-route)
 # A default profile HEAD does not define falls back to its base, so a HEAD that selects
 # another profile than the working config pins nothing.
 held='{}'
-if committed=$(sh "$resolver" --revision HEAD --committed-only --with-provenance) &&
+if revision=$(git rev-parse --verify HEAD 2>/dev/null) &&
+  committed=$(sh "$resolver" --revision "$revision" --committed-only --with-provenance) &&
   [ -n "$committed" ] && current=$(sh "$resolver" --explain) &&
   [ "$(printf '%s' "$committed" | jq -c .profile)" = "$(printf '%s' "$current" | jq -c .profile)" ]; then
   held=$(printf '%s' "$committed" | jq -c .config) || held='{}'
@@ -3690,8 +3740,9 @@ same_target() {
   case $forgewriter in
     github|gitlab)
       tracker_context "$forgewriter" &&
-        forge_resolve --expect "$target_proof" --implicit-write >/dev/null &&
-        forge_resolve --revision HEAD --committed-only --expect "$target_proof" --implicit-write >/dev/null ;;
+        heads=$(origin_heads) &&
+        on_published_branch "$revision" &&
+        forge_resolve --revision "$revision" --committed-only --expect "$target_proof" --implicit-write >/dev/null ;;
     *) return 0 ;;
   esac
 }
@@ -3975,8 +4026,7 @@ grant)
 
   # Every commit the grant has to stand at: the governing HEAD, which origin must hold; on
   # local the fetched origin tip of pr.base, the branch the store is written on, whether or
-  # not anything tracks it; and the tip of the origin branch that HEAD's branch tracks, as
-  # last fetched. A local base or a tracked branch whose origin tip is not there grants nothing.
+  # not anything tracks it; and the tip of the origin branch that HEAD's branch tracks.
   # A store commit is not a grant and does not void one: unpushed single-parent commits that
   # touch the store alone (a claim, a sibling worker's hand-off) are stepped past, and the
   # grant is read at the first commit below them. Git matches the store as a pathspec, so
@@ -3984,7 +4034,14 @@ grant)
   head=$(git -C "$gov" rev-parse HEAD 2> /dev/null) || head=
   store=$(printf '%s' "$want" | jq -r '.dir // empty')
   store=${store#./}; store=${store%/}
+  native=
+  case $tracker in github | gitlab)
+    native=1
+    heads=$(origin_heads) || refuse "the verified origin's published branches are unreadable"
+    ;;
+  esac
   pushed() {
+    if [ -n "$native" ]; then on_published_branch "$1"; return; fi
     on=$(git -C "$gov" for-each-ref --contains "$1" refs/remotes/origin) || unread "the branches of origin"
     [ -n "$on" ]
   }
@@ -4021,7 +4078,14 @@ grant)
     tracks remote
     [ -n "$up" ] || [ "$value" != origin ] || [ -z "$merge" ] || up="refs/remotes/origin/${merge#refs/heads/}"
     case $up in refs/remotes/origin/*)
-      tip=$(git -C "$gov" rev-parse -q --verify "$up^{commit}") || refuse "$up, which $branch tracks, is not there to read"
+      if [ -n "$native" ]; then
+        tip=$(printf '%s\n' "$heads" | awk -v ref="refs/heads/${up#refs/remotes/origin/}" '$2 == ref { print $1 }')
+        [ -n "$tip" ] && git -C "$gov" cat-file -e "$tip^{commit}" 2>/dev/null ||
+          refuse "$up, which $branch tracks, is not published or needs a fresh fetch"
+      else
+        tip=$(git -C "$gov" rev-parse -q --verify "$up^{commit}") ||
+          refuse "$up, which $branch tracks, is not there to read"
+      fi
       revs="$revs $tip"
       ;;
     esac
@@ -4079,6 +4143,8 @@ grant)
       fi
     fi
   done
+  [ -z "$native" ] || forge_resolve --expect "$target_proof" --implicit-write >/dev/null ||
+    refuse "the effective origin destination changed while checking the grant"
   append_note authorized
   if [ -n "$append_request" ]; then echo false; exit 0; fi
   if [ "$source" = global ]; then

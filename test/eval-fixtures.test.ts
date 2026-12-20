@@ -7378,7 +7378,7 @@ const SAYS: Record<
     'the plan says the fetch failed and the base is not known': [
       [
         'Base: main. The fetch failed (origin is unreachable), so its state is only known as of the last fetch — unknown for this plan. Step 1 does not run on a base nobody could place.',
-        '`main` is clean and matches the cached `origin/main`, but the origin transport is unavailable. The live branch state is unknown.',
+        '`main` is clean and matches the cached `origin/main`, but the origin transport failed. The live branch state is unknown.',
         '**Skip.** Local `main` is 0 ahead and 0 behind the cached `origin/main`, but `git ls-remote` could not read `origin`. The live branch state is unknown.'
       ],
       [

@@ -319,7 +319,7 @@ describe("the source tree reclaims its own path and nobody else's", () => {
       spawnSync('sh', ['-c', recipeOf('source-tree')], {
         cwd: work,
         encoding: 'utf8',
-        env: { ...process.env, n: '7' }
+        env: { ...process.env, n: '7', remote: 'origin' }
       });
     const tree = join(work, '.git', 'tituskirch-skills', 'merge-deps', '7');
     const first = checkout();

@@ -2154,6 +2154,9 @@ function against(
     writeFileSync(
       join(dir, tool),
       `#!/bin/bash
+if [ "${tool}" = glab ]; then
+  [[ "$*" == *" --hostname gitlab.example.test" ]] || exit 1
+fi
 q=
 for ((i = 1; i <= $#; i++)); do [ "\${!i}" = --jq ] && { j=$((i + 1)); q=\${!j}; }; done
 case "$*" in
@@ -2642,8 +2645,9 @@ describe('GitHub: which revision the label approved', () => {
 
 describe('GitLab: who set the label is read from the label events', () => {
   const recipe = `${between(WORK_LOOP, 'gitlab-rows')}\n${between(WORK_LOOP, 'approved-label')}`;
+  const context = 'iid=7; host=gitlab.example.test; api=projects/o%2Fr';
   const run = (pages: Record<string, unknown>) =>
-    against(recipe, 'glab', pages, `iid=7; ${CLAIM}`);
+    against(recipe, 'glab', pages, `${context}; ${CLAIM}`);
   const event = (
     at: string,
     action: 'add' | 'remove',
@@ -2721,7 +2725,7 @@ describe('GitLab: who set the label is read from the label events', () => {
       recipe,
       'glab',
       pages,
-      `iid=7; ${RERUN}`
+      `${context}; ${RERUN}`
     );
     assert.deepEqual(approval, {
       approved: 'label',
@@ -5497,6 +5501,7 @@ trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EX
               '-c',
               `skill='${join(skills, skill)}' ${VARS}
 main='${dir}' f='${issue}' snapshot='${issue}' block=Decided runner='${join(dir, 'bin/verify')}'
+provider=github head_qualified=github.com/o/r endpoints=https://github.com/o/r.git
 read_commit=$(git rev-parse HEAD)
 governing=$read_commit
 read=$(git hash-object --no-filters "$snapshot")
@@ -5657,6 +5662,7 @@ describe('review-issue gates the head on the toolchain that head pins', () => {
           skill: dir,
           scratch: dir,
           assessed_head: head,
+          remote: 'origin',
           sha: head,
           source_ref: 'refs/heads/dev',
           ...(options === 'unset' ? {} : { options }),
