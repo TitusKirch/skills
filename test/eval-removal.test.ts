@@ -283,7 +283,7 @@ repo/release/REFERENCE.md
   (**The board has a second writer**, : before : implement : The board has a second writer
 work/implement-issue-queue/SKILL.md
   will answer. See **Attended or not** : before : implement : Attended or not
-  REFERENCE states under **Reading the config**; : after : implement : Reading the config
+  REFERENCE states under **Reading the config**. : after : implement : Reading the config
   — **The forge and its host** : anaphora : implement : The forge and its host
   written (**Which tree is the tracker** : before : implement-local : Which tree is the tracker
   naming \`tituskirch-skills-setup\`. See **CI opt-in notice** : before-short : implement : CI opt-in notice

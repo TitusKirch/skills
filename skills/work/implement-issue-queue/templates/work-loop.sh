@@ -4319,7 +4319,9 @@ grant)
     [ -n "$up" ] || [ "$value" != origin ] || [ -z "$merge" ] || up="refs/remotes/origin/${merge#refs/heads/}"
     case $up in refs/remotes/origin/*)
       if [ -n "$native" ]; then
-        tip=$(printf '%s\n' "$heads" | awk -v ref="refs/heads/${up#refs/remotes/origin/}" '$2 == ref { print $1 }')
+        tracked_ref=$(git -C "$gov" for-each-ref --format='%(upstream:remoteref)' "$branch") ||
+          unread "the published ref for $branch"
+        tip=$(printf '%s\n' "$heads" | awk -v ref="${tracked_ref:-$merge}" '$2 == ref { print $1 }')
         [ -n "$tip" ] && git -C "$gov" cat-file -e "$tip^{commit}" 2>/dev/null ||
           refuse "$up, which $branch tracks, is not published or needs a fresh fetch"
       else

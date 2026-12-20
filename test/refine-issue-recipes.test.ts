@@ -364,6 +364,13 @@ it('requires published grant and hint config from the current origin despite cac
   });
   const grant = () => run(r.main, ['grant', 'replace']).stdout.trim();
   const route = () => run(r.main, ['hint-route', 'style']).stdout.trim();
+  git(
+    r.main,
+    'config',
+    'remote.origin.fetch',
+    '+refs/heads/main:refs/remotes/origin/published'
+  );
+  git(r.main, 'update-ref', 'refs/remotes/origin/published', 'HEAD');
   git(r.main, 'remote', 'set-url', 'origin', 'git@github.com:octo/project.git');
   assert.equal(grant(), 'true');
   assert.equal(route(), '"issue"');

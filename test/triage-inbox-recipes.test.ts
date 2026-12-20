@@ -782,7 +782,7 @@ take() { ! grep -qx "$(printf '%s' "$1" | jq -r .number)" covered 2>/dev/null; }
     w.walk(3);
     const cursor = () =>
       w
-        .run([REVISION(), LEDGER()], 'cat "$(ledger_file).cursor-github"')
+        .run([REVISION(), LEDGER()], 'cat "$(ledger_file github).cursor"')
         .stdout.trim();
     const inspect = (cap: number, mode: string) =>
       w.run(
