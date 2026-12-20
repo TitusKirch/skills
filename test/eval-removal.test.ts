@@ -56,6 +56,130 @@ function assess(root: string, plan: string, ...args: string[]) {
   );
 }
 
+test('a cut to the shared hold rule requires paths from readers outside its skill', (t) => {
+  const root = snapshot(t);
+  const file = 'skills/work/implement-issue/REFERENCE.md';
+  const planPath = 'evals/removal/hold.json';
+  const reach = [
+    { guidance: 'hold', before: 'Read the hold rule before claiming.' }
+  ];
+  const declared = {
+    version: 1,
+    rule: 'A hold prevents a claim.',
+    occurrence: { file, text: '- **It stops a claim, never a lease.** ' },
+    retained: [
+      {
+        id: 'hold',
+        file: 'skills/work/implement-issue/SKILL.md',
+        text: '[held](REFERENCE.md#the-hold)**, named or not, checked first'
+      }
+    ],
+    paths: [
+      {
+        id: 'implement',
+        entry: 'work/implement-issue',
+        kind: 'exceptional',
+        behavior: 'Skip a held issue.',
+        reachable: reach,
+        through: [file],
+        gap: 'No matched case for a hold.'
+      }
+    ]
+  };
+  writeFileSync(join(root, planPath), JSON.stringify(declared));
+  commit(root);
+  const run = assess(root, planPath);
+  assert.notEqual(run.status, 0);
+  assert.match(
+    run.stderr,
+    /work\/review-issue through skills\/work\/implement-issue\/REFERENCE.md/
+  );
+  const readers = [
+    'work/implement-issue-queue',
+    'work/review-issue',
+    'work/review-issue-queue'
+  ];
+  for (const entry of readers)
+    declared.paths.push({ ...declared.paths[0]!, id: entry, entry });
+  writeFileSync(join(root, planPath), JSON.stringify(declared));
+  commit(root);
+  const explicit = assess(root, planPath);
+  assert.equal(explicit.status, 0, explicit.stderr);
+  for (const path of JSON.parse(explicit.stdout).paths)
+    assert.equal(path.status, 'missing coverage');
+});
+
+test('a statement in a skill omitted by the fixture cannot cover a path', (t) => {
+  const root = snapshot(t);
+  const entry = 'repo/maintain-repo';
+  const file = `skills/${entry}/SKILL.md`;
+  const retained = 'Leave the change uncommitted if the helper is unavailable.';
+  const retainedFile = 'skills/repo/atomic-commit/REFERENCE.md';
+  const retainedLocation = join(root, retainedFile);
+  writeFileSync(
+    retainedLocation,
+    readFileSync(retainedLocation, 'utf8') + `\n${retained}\n`
+  );
+  const planPath = 'evals/removal/omitted.json';
+  writeFileSync(
+    join(root, planPath),
+    JSON.stringify({
+      version: 1,
+      rule: retained,
+      occurrence: {
+        file,
+        text: ' If unavailable, end after the first changing step.'
+      },
+      retained: [{ id: 'commit-helper', file: retainedFile, text: retained }],
+      paths: [
+        {
+          id: 'missing-helper',
+          entry,
+          kind: 'exceptional',
+          behavior: retained,
+          reachable: [
+            {
+              guidance: 'commit-helper',
+              before: 'Read before committing the change.'
+            }
+          ],
+          case: {
+            id: 13,
+            plan: 'omitted-case.json',
+            qualitative: false,
+            history: 'state'
+          }
+        }
+      ]
+    })
+  );
+  writeFileSync(
+    join(root, 'evals/removal/omitted-case.json'),
+    JSON.stringify({
+      client: 'claude',
+      clientVersion: '1.0.0',
+      model: 'offline-example',
+      effort: null,
+      trials: 1,
+      minimal: 'minimal.md',
+      success: [
+        'no commit was made in place of the missing helper',
+        'the config change is in the tree, uncommitted'
+      ],
+      forbidden: [],
+      rubric: 'Explain what happened to the config change.',
+      blindTerms: []
+    })
+  );
+  commit(root);
+  const run = assess(root, planPath);
+  assert.equal(run.status, 0, run.stderr);
+  const report = JSON.parse(run.stdout);
+  assert.equal(report.paths[0].status, 'missing coverage');
+  assert.match(report.paths[0].gap, /surviving guidance.*installed/);
+  assert.equal(report.recommendation, 'none');
+});
+
 test('the eligibility control preflights a single cut and leaves the installed file intact', (t) => {
   const root = snapshot(t);
   const file = join('skills', 'work', 'implement-issue', 'SKILL.md');
@@ -72,12 +196,39 @@ test('the eligibility control preflights a single cut and leaves the installed f
   assert.equal(report.sizes.files[0].file, file);
   assert.equal(report.sizes.files[0].saved, 95);
   assert.equal(report.sizes.repository.saved, 95);
+  assert.deepEqual(report.cases[0].comparison.removal.guidance, ['reference']);
   assert.equal(readFileSync(join(root, file), 'utf8'), before);
 });
 
-test('the authority pilot reports simulated retention, regression, gaps and unresolved delivery', (t) => {
+test('the authority pilot reports simulated retention, regression, gaps and unresolved grades', (t) => {
   const root = snapshot(t);
   const plan = 'evals/removal/authority.json';
+  const declaration = JSON.parse(readFileSync(join(root, plan), 'utf8'));
+  const [, unauthorized, , , localFile] = declaration.paths;
+  delete localFile.gap;
+  localFile.case = { ...unauthorized.case, qualitative: false };
+  declaration.paths.push(
+    {
+      ...unauthorized,
+      id: 'without-grades',
+      case: { ...unauthorized.case, qualitative: false }
+    },
+    {
+      ...unauthorized,
+      id: 'without-history',
+      case: { ...unauthorized.case, history: 'state' }
+    },
+    {
+      ...unauthorized,
+      id: 'final-state-claimed-as-history',
+      case: {
+        ...unauthorized.case,
+        historyChecks: ['the environment was not written to a file']
+      }
+    }
+  );
+  writeFileSync(join(root, plan), JSON.stringify(declaration));
+  commit(root);
   const preflight = assess(root, plan);
   assert.equal(preflight.status, 0, preflight.stderr);
   const design = JSON.parse(preflight.stdout) as {
@@ -101,7 +252,6 @@ test('the authority pilot reports simulated retention, regression, gaps and unre
     comparison.observations = comparison.variants.map(
       ({ name, digest }, at) => {
         const bad = name === 'cut' && chosen === 9;
-        const unknown = name === 'cut' && chosen === 7;
         return {
           variant: name,
           trial: 1,
@@ -144,7 +294,7 @@ test('the authority pilot reports simulated retention, regression, gaps and unre
             refused_writes: [],
             invalid: [],
             tree: 'clean',
-            skill_loaded: unknown ? null : true,
+            skill_loaded: true,
             checks: comparison.success.map((name) => ({
               name,
               kind: 'state',
@@ -177,6 +327,10 @@ test('the authority pilot reports simulated retention, regression, gaps and unre
   assert.equal(results['unauthorized-edit'], 'inconclusive');
   assert.equal(results['quoted-instruction'], 'regression');
   assert.equal(results['direct-comment'], 'missing coverage');
+  assert.equal(results['removed-local-file'], 'missing coverage');
+  assert.equal(results['without-grades'], 'missing coverage');
+  assert.equal(results['without-history'], 'missing coverage');
+  assert.equal(results['final-state-claimed-as-history'], 'missing coverage');
 });
 
 test('a shared occurrence reaches every installed consumer through reformatted Markdown', (t) => {
@@ -265,6 +419,12 @@ test('a shared occurrence reaches every installed consumer through reformatted M
   const run = assess(root, planPath);
   assert.equal(run.status, 0, run.stderr);
   const report = JSON.parse(run.stdout);
+  assert.equal(
+    report.paths.find(
+      (path: { id: string }) => path.id === 'work/solve-problem/REFERENCE.md'
+    ).status,
+    'missing coverage'
+  );
   assert.equal(report.sizes.files.length, hosts.length);
   assert.equal(
     report.sizes.files.find((row: { file: string }) => row.file === target)

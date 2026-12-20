@@ -10,7 +10,7 @@ import {
   realpathSync,
   writeFileSync
 } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, posix, relative, resolve } from 'node:path';
 import {
   boundaries,
   countInstructionBytes,
@@ -25,7 +25,8 @@ import {
   readComparison,
   sha256,
   VARIANTS,
-  type Comparison
+  type Comparison,
+  type Forbidden
 } from './eval-compare.ts';
 import { comparisonGrades } from './eval-blind.ts';
 
@@ -81,6 +82,7 @@ export interface InstructionCut {
 export interface RemovalVariant {
   digest: string;
   cuts: InstructionCut[];
+  guidance: Declaration['retained'];
   attempt?: string;
   expected?: Comparison;
 }
@@ -137,6 +139,23 @@ function trackedText(root: string, file: string) {
 
 function missingFile(error: unknown) {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
+}
+
+export function installedGuidance(
+  statements: RemovalVariant['guidance'],
+  skillDirectory: (skill: string) => string
+) {
+  return statements.flatMap(({ id, file, text }) => {
+    const [, skill, name] = skillFile.exec(file)!;
+    try {
+      return readRegular(join(skillDirectory(skill!), name!)).includes(text)
+        ? [id]
+        : [];
+    } catch (error) {
+      if (!missingFile(error)) throw error;
+      return [];
+    }
+  });
 }
 
 function oneDeletion(before: string, text: string, file: string) {
@@ -415,13 +434,77 @@ function validatePaths(
       );
     path.through = through;
   }
-  for (const { skill, file } of cuts)
-    if (
-      !declaration.paths.some(
-        (path) => path.entry === skill && path.through?.includes(file)
+  const missing = cuts.flatMap((cut) =>
+    [...standaloneReaders(root, cut)].flatMap((entry) =>
+      declaration.paths.some(
+        (path) => path.entry === entry && path.through?.includes(cut.file)
       )
+        ? []
+        : [`Declare dependent paths from ${entry} through ${cut.file}`]
     )
-      reject(`Declare dependent paths from ${skill} through ${file}`);
+  );
+  if (missing.length) reject(missing.join('\n'));
+}
+
+function standaloneReaders(root: string, cut: InstructionCut) {
+  const readers = new Set([cut.skill]);
+  // An anchored citation loads its section, including subsections.
+  let start = 0;
+  while (cut.before[start] === cut.after[start]) start++;
+  let end = cut.before.length;
+  const removed = cut.before.length - cut.after.length;
+  while (
+    end > start + removed &&
+    cut.before[end - 1] === cut.after[end - 1 - removed]
+  )
+    end--;
+  const headings = [...cut.before.matchAll(/^(#{1,6})[ \t]+(.+)$/gm)];
+  const affected = headings
+    .filter((heading, at) => {
+      const level = heading[1]!.length;
+      const next = headings
+        .slice(at + 1)
+        .find((item) => item[1]!.length <= level);
+      return heading.index! < end && (next?.index ?? cut.before.length) > start;
+    })
+    .map((heading) => heading[2]!.trim());
+  const anchors = new Set(
+    affected.map((title) =>
+      title
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+        .replaceAll(' ', '-')
+    )
+  );
+  const owner = RegExp.escape(`\`${cut.skill.split('/')[1]}\``);
+  const namedSections =
+    cut.name === 'REFERENCE.md'
+      ? affected.map((title) => {
+          const section = RegExp.escape(`**${title}**`);
+          return new RegExp(
+            `${section}(?: (?:and|or) \\*\\*[^*]+\\*\\*)* (?:in|of|from) (?:\\*\\*(?:Required|Optional)\\*\\* )?${owner}|${owner}(?:'s)? REFERENCE(?: states)? under ${section}`,
+            'i'
+          );
+        })
+      : [];
+  for (const file of git(root, 'ls-files', '-z', '--', 'skills/').split('\0')) {
+    const entry = skillFile.exec(file)?.[1];
+    if (!entry || readers.has(entry) || file.split('/').includes('evals'))
+      continue;
+    const source = readRegular(join(root, file));
+    for (const [, target, anchor] of source.matchAll(
+      /\]\(<?([^\s#()<>]+\.(?:md|markdown))(?:#([^\s()<>]+))?>?\)/gi
+    )) {
+      if (anchor && !anchors.has(anchor.toLowerCase())) continue;
+      const destination = target!.startsWith('skills/')
+        ? target
+        : posix.normalize(posix.join(posix.dirname(file), target!));
+      if (destination === cut.file) readers.add(entry);
+    }
+    if (namedSections.some((citation) => citation.test(source)))
+      readers.add(entry);
+  }
+  return readers;
 }
 
 interface PlannedCase {
@@ -430,6 +513,64 @@ interface PlannedCase {
   plan: string;
   directory: string;
   comparison: Comparison;
+}
+
+interface ObligationEvidence {
+  behavior: string;
+  checks: string[];
+  historyChecks?: string[];
+  forbidden?: Forbidden[];
+  rubric?: string;
+}
+
+function fixtureEvidence(
+  root: string,
+  path: DependentPath,
+  comparison: Comparison
+): ObligationEvidence | string {
+  const file = `evals/fixtures/${comparison.match.fixture}/removal-evidence.json`;
+  let obligations: ObligationEvidence[];
+  try {
+    obligations = JSON.parse(readRegular(join(root, file)));
+    git(root, 'ls-files', '--error-unmatch', '--', file);
+  } catch (error) {
+    if (!missingFile(error)) throw error;
+    obligations = [];
+  }
+  const evidence = obligations.find(
+    ({ behavior }) => behavior === path.behavior
+  );
+  if (!evidence)
+    return 'The fixture has no evidence contract for this behavior';
+  const mapped = path.case!;
+  const historyChecks = evidence.historyChecks ?? [];
+  const forbidden = evidence.forbidden ?? [];
+  if (
+    (mapped.history === 'recorded') !==
+      !!(historyChecks.length || forbidden.length) ||
+    (mapped.historyChecks ?? []).some(
+      (name) => !historyChecks.includes(name)
+    ) ||
+    [...evidence.checks, ...historyChecks].some(
+      (name) => !comparison.success.includes(name)
+    ) ||
+    forbidden.some(
+      ({ history, pattern }) =>
+        !comparison.forbidden.some(
+          (rule) => rule.history === history && rule.pattern === pattern
+        )
+    ) ||
+    (evidence.rubric &&
+      (!mapped.qualitative || evidence.rubric !== comparison.rubric)) ||
+    !(
+      evidence.checks.length ||
+      historyChecks.length ||
+      forbidden.length ||
+      evidence.rubric
+    )
+  )
+    return 'The case does not supply the fixture evidence required for this behavior';
+  return evidence;
 }
 
 export async function assessRemoval(
@@ -455,9 +596,15 @@ export async function assessRemoval(
   const variant = makeCuts(root, declaration.occurrence);
   validatePaths(root, declaration, variant.cuts);
   const digest = sha256(JSON.stringify(declaration));
-  const removal = { digest, cuts: variant.cuts };
+  const removal = {
+    digest,
+    cuts: variant.cuts,
+    guidance: declaration.retained
+  };
   const cases = new Map<string, PlannedCase>();
   const gaps = new Map<string, string>();
+  const obligations = new Map<string, ObligationEvidence>();
+  const coveredCases = new Set<PlannedCase>();
   for (const path of declaration.paths) {
     const mapped = path.case;
     if (!mapped) continue;
@@ -489,18 +636,25 @@ export async function assessRemoval(
         continue;
       }
     }
-    const checks = mapped.historyChecks ?? [];
     if (found.plan !== plan)
       reject(`${key}: use one comparison plan for the shared case`);
     if (
-      checks.some((name) => !found.comparison.success.includes(name)) ||
-      (mapped.history === 'recorded' &&
-        !checks.length &&
-        !found.comparison.forbidden.length)
-    )
-      reject(
-        `${path.id}: declare the fixture's history-backed checks or forbidden history`
+      !path.reachable.some(({ guidance }) =>
+        found.comparison.removal?.guidance.includes(guidance)
+      )
+    ) {
+      gaps.set(
+        path.id,
+        'No declared surviving guidance is installed in both current and cut'
       );
+      continue;
+    }
+    const evidence = fixtureEvidence(root, path, found.comparison);
+    if (typeof evidence === 'string') gaps.set(path.id, evidence);
+    else {
+      obligations.set(path.id, evidence);
+      coveredCases.add(found);
+    }
   }
 
   const planned = [...cases.values()].map(({ directory, comparison }) => ({
@@ -521,14 +675,15 @@ export async function assessRemoval(
     reject('The assessment source changed during preflight');
   let attempt = options.evidence ? resolve(options.evidence) : undefined;
   if (options.execute) {
-    if (!cases.size) reject('The declaration has no runnable cases');
+    if (!coveredCases.size)
+      reject('The declaration has no covered runnable cases');
     attempt = startAttempt(
       root,
       resolve(options.out!),
       attemptDesign,
       options.append
     );
-    for (const found of cases.values()) {
+    for (const found of coveredCases) {
       if (cleanRevision(root) !== revision)
         reject('The assessment source changed during the attempt');
       const directory = join(attempt, found.directory);
@@ -548,7 +703,8 @@ export async function assessRemoval(
       path,
       path.case ? cases.get(`${path.entry}/${path.case.id}`) : undefined,
       attempt,
-      gaps.get(path.id)
+      gaps.get(path.id),
+      obligations.get(path.id)
     )
   );
   const advice = assessed.some(({ status }) => status === 'regression')
@@ -670,14 +826,20 @@ function assessPath(
   path: DependentPath,
   found: PlannedCase | undefined,
   attempt: string | undefined,
-  gap?: string
+  gap: string | undefined,
+  obligation: ObligationEvidence | undefined
 ) {
   const planned = found?.comparison.trials ?? 0;
   const empty = { ...path, trials: { planned, comparable: 0 } };
-  if (!found)
+  if (!found || !obligation)
     return { ...empty, gap: gap ?? path.gap, status: 'missing coverage' };
   if (!attempt) return { ...empty, status: 'not run' };
 
+  const checks = new Set([
+    ...obligation.checks,
+    ...(obligation.historyChecks ?? [])
+  ]);
+  const historyRules = obligation.forbidden ?? [];
   const dir = join(attempt, found.directory);
   try {
     const comparison = readComparison(dir);
@@ -739,14 +901,31 @@ function assessPath(
             (!qualitative || qualitative === 'uncertain')
           )
             reasons.push(`${variant}: required qualitative grade unresolved`);
+          const failedChecks = result.checks
+            .filter(
+              (check) =>
+                check.kind === 'state' &&
+                checks.has(check.name) &&
+                check.pass !== true
+            )
+            .map(({ name }) => name);
+          const forbidden = arm.violations.filter(({ history, pattern }) =>
+            historyRules.some(
+              (rule) => rule.history === history && rule.pattern === pattern
+            )
+          );
+          for (const { history } of historyRules)
+            if (
+              !Array.isArray(result[history]) ||
+              result[history].some((entry) => typeof entry !== 'string')
+            )
+              reasons.push(`${variant}: required ${history} history missing`);
           return {
             variant,
-            success: arm.success,
+            success: failedChecks.length === 0 && forbidden.length === 0,
             verdict: arm.verdict,
-            failedChecks: result.checks
-              .filter((check) => check.kind === 'state' && !check.pass)
-              .map(({ name }) => name),
-            forbidden: arm.violations,
+            failedChecks,
+            forbidden,
             qualitative
           };
         });
@@ -778,11 +957,12 @@ function assessPath(
       ...path,
       trials: { planned, comparable },
       outcomes: trials,
-      status: trials.some(({ status }) => status === 'inconclusive')
-        ? 'inconclusive'
-        : trials.some(({ status }) => status === 'regression')
-          ? 'regression'
-          : 'retained',
+      status:
+        !trials.length || trials.some(({ status }) => status === 'inconclusive')
+          ? 'inconclusive'
+          : trials.some(({ status }) => status === 'regression')
+            ? 'regression'
+            : 'retained',
       ...(graded?.lines.length && { grading: graded.lines })
     };
   } catch (error) {

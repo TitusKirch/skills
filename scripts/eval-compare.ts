@@ -67,7 +67,11 @@ export interface Comparison {
   rubric: string;
   variants: { name: ArmName; digest: string; bytes: number }[];
   control?: ControlDesign;
-  removal?: { digest: string; bundles: Record<string, string> };
+  removal?: {
+    digest: string;
+    bundles: Record<string, string>;
+    guidance: string[];
+  };
   inFlight?: Pick<Observation, 'variant' | 'trial' | 'execution'>;
   observations: Observation[];
 }

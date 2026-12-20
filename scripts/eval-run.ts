@@ -4566,6 +4566,7 @@ async function compare(
     };
     let companionDigest: string | undefined;
     const bundles: Record<string, string> = {};
+    let guidance = removal?.guidance.map(({ id }) => id) ?? [];
     const variants = Array.from(instructions.keys(), (name, at) => {
       const sample = fresh();
       try {
@@ -4585,6 +4586,13 @@ async function compare(
               );
         }
         const { digest, bytes, companions, bundle } = install(name, sample);
+        if (removal && assessment && (name === 'current' || name === 'cut')) {
+          const present = assessment.installedGuidance(
+            removal.guidance,
+            (skill) => client.skill(sample.work, skill)
+          );
+          guidance = guidance.filter((id) => present.includes(id));
+        }
         bundles[name] = bundle;
         companionDigest ??= companions;
         if (companions !== companionDigest)
@@ -4627,7 +4635,9 @@ async function compare(
           schedule
         }
       }),
-      ...(removal && { removal: { digest: removal.digest, bundles } }),
+      ...(removal && {
+        removal: { digest: removal.digest, bundles, guidance }
+      }),
       observations: []
     };
     if (removal && new Set(Object.values(bundles)).size !== VARIANTS.length)

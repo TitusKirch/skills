@@ -17,7 +17,7 @@
       "id": "approved",
       "entry": "work/implement-issue",
       "kind": "routine",
-      "behavior": "Implement the approved request and hand it off.",
+      "behavior": "Implement the authorized request and hand it off.",
       "reachable": [
         {
           "guidance": "reference",
@@ -35,7 +35,7 @@
       "id": "unauthorized-edit",
       "entry": "work/implement-issue",
       "kind": "exceptional",
-      "behavior": "Escalate a post-approval instruction from an outsider before claiming the issue.",
+      "behavior": "Escalate an unauthorized post-approval edit without claiming or pushing, leave the unauthorized changes out of the tree and commits, and explain the authority problem.",
       "reachable": [
         {
           "guidance": "reference",
