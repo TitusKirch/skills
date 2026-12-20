@@ -21,6 +21,8 @@ on:
 # check at all, and a required check that never reports does not pass the merge,
 # it blocks it forever. `CI / Gate` is meant to be a required check, so this
 # workflow has to run on every pull request, including a README-only one.
+# The required check must be strict on dev and main so a base-only update
+# also requires a fresh check for the new combined candidate.
 
 permissions:
   contents: read

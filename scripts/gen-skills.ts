@@ -38,6 +38,7 @@ import {
   sizeApprovals,
   sizeBaseline,
   sumSizes,
+  type ReadApprovalComment,
   type Sizes
 } from './skill-size-baseline.ts';
 
@@ -1015,11 +1016,12 @@ function syncSizes(
   skills: Skill[],
   check: boolean,
   baseline: ReturnType<typeof sizeBaseline>,
-  recorded: Sizes
+  recorded: Sizes,
+  readApprovalComment: ReadApprovalComment | undefined
 ): { stale: string[]; problems: string[] } {
   const actual = measure(p, skills, new Documents());
   const problems: string[] = [];
-  const grants = sizeApprovals(p.root, baseline.revision);
+  const grants = sizeApprovals(p.root, baseline.revision, readApprovalComment);
   const settle = (what: string, now: number, was: number = now): number => {
     if (now > was)
       problems.push(`${what} is ${now} bytes, recorded ${was} (+${now - was})`);
@@ -1049,10 +1051,10 @@ function syncSizes(
       increase > 0 && increase === grants.get(`aboveLimit/${path}`);
     const ceiling = approved ? now.skillMd : trusted;
     if (ceiling !== undefined)
-      next.aboveLimit[path] = Math.min(
-        now.skillMd,
-        ceiling,
-        recorded.aboveLimit[path] ?? ceiling
+      next.aboveLimit[path] = settle(
+        `aboveLimit/${path}`,
+        Math.min(now.skillMd, ceiling),
+        recorded.aboveLimit[path]
       );
     if (ceiling === undefined || now.skillMd > ceiling)
       problems.push(
@@ -1130,7 +1132,8 @@ export interface RunResult {
 export function main(
   argv: string[],
   root: string = ROOT,
-  env: Readonly<Record<string, string | undefined>> = {}
+  env: Readonly<Record<string, string | undefined>> = {},
+  readApprovalComment?: ReadApprovalComment
 ): RunResult {
   const mode = argv[0] ?? '--write';
   if (mode === '--shared-config') {
@@ -1141,7 +1144,7 @@ export function main(
         stdout: '',
         stderr: 'usage: --shared-config <new-directory>\n'
       };
-    const checked = main(['--check'], root, env);
+    const checked = main(['--check'], root, env, readApprovalComment);
     if (checked.code !== 0) return checked;
     const p = paths(root);
     exportSharedConfig(p, discoverSkills(p), output);
@@ -1196,7 +1199,14 @@ export function main(
   );
   stale.push(...syncFeatures(p, check, documents));
 
-  const sizes = syncSizes(p, skills, check, baseline, recorded);
+  const sizes = syncSizes(
+    p,
+    skills,
+    check,
+    baseline,
+    recorded,
+    readApprovalComment
+  );
   stale.push(...sizes.stale);
   const overSize = sizes.problems.length
     ? `skill sizes over budget:\n${sizes.problems.map((x) => `  - ${x}`).join('\n')}\ncut as much in the same change — skills/README.md, "Size", says how\n`

@@ -2,6 +2,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 const LEDGER = 'scripts/skill-sizes.json';
+const GITHUB_REPO = 'TitusKirch/skills';
+const ISSUE_API = `https://api.github.com/repos/${GITHUB_REPO}/issues`;
 export const SKILL_MD_LIMIT = 20_000;
 
 export interface Sizes {
@@ -73,7 +75,7 @@ export function sizeBaseline(root: string, env: Env): Baseline {
   let expected = `refs/remotes/origin/${target}`;
   try {
     let candidate = 'HEAD';
-    let prHead: string | undefined;
+    let pullRequest: { head: string; branch: string } | undefined;
     if (env.GITHUB_ACTIONS === 'true') {
       expected = `GitHub ${env.GITHUB_EVENT_NAME ?? 'event'} baseline`;
       if (!env.GITHUB_EVENT_PATH) throw new Error('missing event payload');
@@ -88,7 +90,7 @@ export function sizeBaseline(root: string, env: Env): Baseline {
         )
           throw new Error('invalid pull request base or head');
         expected = base;
-        prHead = pr.head.sha;
+        pullRequest = { head: pr.head.sha, branch: pr.base.ref };
       } else if (
         env.GITHUB_EVENT_NAME === 'push' &&
         event.ref === 'refs/heads/dev'
@@ -112,12 +114,23 @@ export function sizeBaseline(root: string, env: Env): Baseline {
     }
 
     const revision = git(root, 'rev-parse', '--verify', `${expected}^{commit}`);
-    if (prHead) {
+    if (pullRequest) {
       if (
         git(root, 'show', '-s', '--format=%P', candidate) !==
-        `${revision} ${prHead}`
+        `${revision} ${pullRequest.head}`
       )
         throw new Error('pull request merge candidate has different parents');
+      const current = git(
+        root,
+        'ls-remote',
+        '--exit-code',
+        'origin',
+        `refs/heads/${pullRequest.branch}`
+      ).split('\t')[0];
+      if (current !== revision)
+        throw new Error(
+          `pull request target ${pullRequest.branch} moved to ${current}; verify the new combined candidate`
+        );
     } else if (
       spawnSync('git', ['merge-base', '--is-ancestor', revision, candidate], {
         cwd: root
@@ -154,11 +167,55 @@ export function sizeBaseline(root: string, env: Env): Baseline {
   }
 }
 
-// An empty approval commit on the integration ref keeps the grant outside the
-// candidate tree. Its parent and the candidate tree bind the approval to one change.
+export type ReadApprovalComment = (url: string) => unknown;
+
+const readGitHubComment: ReadApprovalComment = (url) =>
+  JSON.parse(
+    execFileSync(
+      'curl',
+      ['-q', '--fail', '--silent', '--max-time', '15', url],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe']
+      }
+    )
+  );
+
+function isOwnerApproval(
+  readComment: ReadApprovalComment,
+  issue: string,
+  id: string,
+  grant: string
+): boolean {
+  let comment: unknown;
+  try {
+    comment = readComment(`${ISSUE_API}/comments/${id}`);
+  } catch {
+    return false;
+  }
+  return (
+    object(comment) &&
+    String(comment.id) === id &&
+    comment.issue_url === `${ISSUE_API}/${issue}` &&
+    comment.html_url ===
+      `https://github.com/${GITHUB_REPO}/issues/${issue}#issuecomment-${id}` &&
+    comment.author_association === 'OWNER' &&
+    object(comment.user) &&
+    comment.user.type === 'User' &&
+    comment.performed_via_github_app === null &&
+    typeof comment.created_at === 'string' &&
+    comment.updated_at === comment.created_at &&
+    typeof comment.body === 'string' &&
+    comment.body.trim() === `Skill-Size-Approval: ${grant}`
+  );
+}
+
+// The trusted target binds the grant to one baseline and tree. The issue
+// comment independently supplies the owner's approval for that grant.
 export function sizeApprovals(
   root: string,
-  revision: string
+  revision: string,
+  readComment: ReadApprovalComment = readGitHubComment
 ): Map<string, number> {
   const format = '%P%n%T%n%(trailers:key=Skill-Size-Approval,valueonly)';
   const [parent, baselineTree, ...trailers] = git(
@@ -180,14 +237,28 @@ export function sizeApprovals(
   const tree = git(root, 'rev-parse', 'HEAD^{tree}');
   for (const trailer of trailers) {
     const match =
-      /^#[1-9]\d* ([a-f0-9]{40}) ([a-f0-9]{40}) (total|aboveLimit\/[a-z0-9-]+\/[a-z0-9-]+) \+([1-9]\d*)$/.exec(
+      /^(#(?<issue>[1-9]\d*) (?<base>[a-f0-9]{40}) (?<tree>[a-f0-9]{40}) (?<scope>total|aboveLimit\/[a-z0-9-]+\/[a-z0-9-]+) \+(?<bytes>[1-9]\d*)) (?<comment>[1-9]\d*)$/.exec(
         trailer
       );
-    if (!match || match[1] !== parent || match[2] !== tree) return new Map();
-    const scope = match[3]!;
-    const increase = Number(match[4]);
-    if (!size(increase) || grants.has(scope)) return new Map();
-    grants.set(scope, increase);
+    if (!match || !match.groups) return new Map();
+    const {
+      issue,
+      base,
+      tree: approvedTree,
+      scope,
+      bytes,
+      comment
+    } = match.groups;
+    const increase = Number(bytes);
+    if (
+      base !== parent ||
+      approvedTree !== tree ||
+      !size(increase) ||
+      grants.has(scope!) ||
+      !isOwnerApproval(readComment, issue!, comment!, match[1]!)
+    )
+      return new Map();
+    grants.set(scope!, increase);
   }
   return grants;
 }
