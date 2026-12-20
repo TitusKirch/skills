@@ -215,6 +215,7 @@ describe("the real schema's marks", () => {
       'mergeDeps.merge',
       'mergeDeps.zeroMinorIsMajor',
       'maintainRepo.schedule',
+      'verifyCi',
       'work.parallel',
       'work.refine.append',
       'superviseRepo.closeAccepted',
@@ -241,6 +242,10 @@ describe("the real schema's marks", () => {
 
   test('every feature is off unless a repo says otherwise', () => {
     const lookup = (key: string): Record<string, unknown> | undefined => {
+      const root = (
+        schema.properties as Record<string, Record<string, unknown>>
+      )[key];
+      if (root && 'x-feature' in root) return root;
       const defs = schema.$defs as Record<string, Record<string, unknown>>;
       for (const def of Object.values(defs)) {
         let node: Record<string, unknown> | undefined = def;
@@ -257,7 +262,7 @@ describe("the real schema's marks", () => {
     };
     for (const { key } of features) {
       const node = lookup(key);
-      assert.ok(node, `${key}: not found under $defs`);
+      assert.ok(node, `${key}: marked feature not found in the schema`);
       assert.equal(
         node.default,
         false,

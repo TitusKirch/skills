@@ -111,9 +111,9 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs`, `docs.url`, `docs.render`
 - [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `forge`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
 - [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`, `syncTemplate.*` (a record it writes, not a setting)
-- [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `work.*`, `pr.base`
+- [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `pr.base`
 - [`implement-issue-queue`](work/implement-issue/REFERENCE.md#config) — shares `implement-issue`'s `work.*` config
-- [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `work.*`, `work.review.*`
+- [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `work.review.*`
 - [`review-issue-queue`](work/review-issue/REFERENCE.md#config) — shares `review-issue`'s config
 - [`refine-issue-queue`](work/refine-issue/REFERENCE.md#config) — shares `refine-issue`'s config, plus `trust.refine`, `launcher` and `agents`
 - [`decide`](work/decide/REFERENCE.md#config) — `language`, `grillWith` (owns no section of its own)
@@ -358,4 +358,4 @@ Pass any local Git commit, tag or branch. The command runs offline and prints th
 
 ### Paired runs: `pnpm skills:eval`
 
-`pnpm skills:eval pair`, `all` and `compare --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.
+`pnpm skills:eval pair`, `all` and `compare --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. A comparison plan can add [A/A controls](../evals/README.md#measuring-variation-with-an-aa-control) to measure variation between independent runs of the current instructions. The control can run on its own or interleaved with a comparison. The report marks differences within the observed variation as inconclusive. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.

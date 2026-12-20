@@ -18,11 +18,9 @@ allowed-tools:
 
 ### 1. Collect the findings
 
-Use **only the conversation in context**, without transcripts, logs or stored history.
+Use **only the conversation in context**. Find skill-caused questions, retries, stalls, corrections, broken guardrails, workarounds or rewrites. Exclude unrelated failures. No findings → report in one line and stop.
 
-Look for needless questions, retries, stalls, corrections, broken guardrails, workarounds or rewrites caused by skills. Exclude unrelated task, repo or tool failures. No findings → say so in one line and stop.
-
-Count one occurrence per independent opportunity. Retries and corrections of the same unresolved mistake count once. Mark recurrence from two independent occurrences, even within one task. A single actionable incident qualifies.
+Count retries and corrections of one unresolved mistake once. Two independent occurrences mark recurrence, even within one task. One actionable incident qualifies.
 
 ### 2. Resolve each skill's origin
 
@@ -36,7 +34,7 @@ Make **one proposal per resolved skill**. Group occurrences by likely cause. Kee
 
 ### 3. Write the proposals, anonymised
 
-For each finding, give a small anonymised scenario, observed mistake, impact, expected observable result and the lightest reliable prevention at the source. Prefer fixing an example or generator, or adding a fixture, eval or deterministic check when it can catch the error. Explain when valid outcomes depend on judgment.
+Give each finding an anonymised scenario, mistake, impact, observable expectation and the lightest reliable fix at the source. Prefer an example or generator fix, fixture, eval or deterministic check when it catches the error. Explain outcomes that depend on judgment.
 
 Sanitise [every field](REFERENCE.md#the-proposal) before preview and handoff. Report and pass along proposal relations and order.
 
