@@ -4,6 +4,14 @@ import type { Paths, Skill } from './gen-skills.ts';
 
 const resolver = 'templates/resolve-config.sh';
 const checker = 'templates/check-dependencies.sh';
+// These skills need legacy integration keys normalized to boolean controls.
+const integrationConsumers = new Set([
+  'decide',
+  'implement-issue',
+  'issue',
+  'refine-issue',
+  'tituskirch-skills-setup'
+]);
 const skillName = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const call = new RegExp(
   '\\*\\*(Required|Optional)\\*\\* `(' +
@@ -121,10 +129,11 @@ export function syncDependencies(
     const base = `skills/${skill.path}`;
     const needsChecker =
       hasResolver || required.length > 0 || optional.length > 0;
+    const resolverVersion = integrationConsumers.has(skill.name) ? 2 : 1;
     const rows = [
       `skill\t${skill.name}`,
       ...(hasResolver
-        ? [`core\tresolve-config\t1\tstandalone\t${resolver}`]
+        ? [`core\tresolve-config\t${resolverVersion}\tstandalone\t${resolver}`]
         : []),
       ...(needsChecker ? [...files, checker] : files)
         .toSorted()

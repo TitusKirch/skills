@@ -7,7 +7,7 @@
   },
   "blocks": {
     "authority-block.md": 9370,
-    "config-block.md": 4880,
+    "config-block.md": 4869,
     "decision-block.md": 15647,
     "forge-block.md": 5649,
     "journey-block.md": 1487,
@@ -210,7 +210,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 9151,
-      "markdown": 48678
+      "markdown": 48068
     },
     "meta/validate-skills": {
       "skillMd": 17239,

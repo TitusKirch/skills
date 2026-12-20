@@ -101,6 +101,58 @@ test('config preflight accepts linked entries and detects a missing one', (t) =>
   );
 });
 
+test('standalone integration consumers stop before reading config through a v1-only resolver', (t) => {
+  const install = installation(t);
+  const config = join(install, '.tituskirch-skills.json');
+  writeFileSync(
+    config,
+    '{"grillWith":false,"work":{"diagnoseWith":false,"resolveConflictsWith":false}}'
+  );
+  const consumers = [
+    ['work', 'decide'],
+    ['work', 'implement-issue'],
+    ['work', 'issue'],
+    ['work', 'refine-issue'],
+    ['meta', 'tituskirch-skills-setup']
+  ] as const;
+  for (const [category, name] of consumers) {
+    const skill = copy(install, category, name);
+    const resolver = join(skill, 'templates/resolve-config.sh');
+    writeFileSync(
+      resolver,
+      `#!/bin/sh
+# skill-capability: resolve-config 1
+dir=$(dirname "$0")
+sh "$dir/check-dependencies.sh" "$dir/.." --core-only || exit 15
+if [ "$1" = --get ]; then
+  printf '%s\\n' "$4"
+else
+  cat .tituskirch-skills.json
+fi
+`
+    );
+    const entry =
+      name === 'implement-issue'
+        ? [
+            join(skill, 'templates/work-loop.sh'),
+            'skill',
+            'resolving-merge-conflicts'
+          ]
+        : [resolver];
+    const result = spawnSync('sh', entry, {
+      cwd: install,
+      encoding: 'utf8'
+    });
+    assert.equal(
+      result.status,
+      15,
+      `${name}: ${result.stdout}${result.stderr}`
+    );
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /resolve-config.*interface 2.*observed 1/);
+  }
+});
+
 test('setup preflight reports a missing conversion validator', (t) => {
   const setup = copy(installation(t), 'meta', 'tituskirch-skills-setup');
   const ready = preflight(setup);
@@ -315,14 +367,15 @@ test('a shared capability binding checks exact versions and incomplete upgrades'
   assert.equal(missing.status, 1, missing.stderr);
   assert.match(
     missing.stderr,
-    /issue -> resolve-config.*interface 1.*entry is missing/
+    /issue -> resolve-config.*interface 2.*entry is missing/
   );
 
   const entry = join(provider, 'resolve.sh');
   for (const [versions, status] of [
     ['1 2', 0],
-    ['2 10', 1],
-    ['1 malformed', 1]
+    ['2 10', 0],
+    ['1 10', 1],
+    ['2 malformed', 1]
   ] as const) {
     writeFileSync(
       entry,
@@ -357,14 +410,14 @@ test('conflicting shared bindings identify both chains and the capability', (t) 
     );
     writeFileSync(
       join(provider, 'resolve.sh'),
-      '#!/bin/sh\n# skill-capability: resolve-config 1\n'
+      '#!/bin/sh\n# skill-capability: resolve-config 1 2\n'
     );
   }
   const result = preflight(queue);
   assert.equal(result.status, 1, result.stderr);
   assert.match(
     result.stderr,
-    /implement-issue-queue -> resolve-config and implement-issue-queue -> implement-issue -> resolve-config.*interfaces 1 and 1/
+    /implement-issue-queue -> resolve-config and implement-issue-queue -> implement-issue -> resolve-config.*interfaces 1 and 2/
   );
 });
 

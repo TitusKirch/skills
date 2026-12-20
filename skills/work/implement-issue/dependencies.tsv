@@ -1,5 +1,5 @@
 skill	implement-issue
-core	resolve-config	1	standalone	templates/resolve-config.sh
+core	resolve-config	2	standalone	templates/resolve-config.sh
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/claude-worker-settings.json
