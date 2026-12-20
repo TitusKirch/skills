@@ -661,9 +661,14 @@ listed "$(git remote get-url --push --all "$remote")" && echo push`,
   ];
 
   it('either listed URL is the project, on each side', () => {
-    const https = 'https://token@github.com/owner/repo.git';
+    const https = 'https://token@GITHUB.com:443/Owner/Repo.git';
     const ssh = 'git@github.com:Owner/Repo.git';
-    for (const to of [https, ssh, 'ssh://git@github.com/Owner/Repo'])
+    for (const to of [
+      https,
+      ssh,
+      'git+ssh://git@github.com:22/Owner/Repo',
+      'ssh+git://git@github.com/Owner/Repo'
+    ])
       assert.deepEqual(asked('github', https, to, github), [
         'asked github.com/Owner/Repo',
         'fetch',
@@ -681,6 +686,8 @@ listed "$(git remote get-url --push --all "$remote")" && echo push`,
       'git@gitlab.example.com:2222/g/s/r.git',
       'ssh://git@gitlab.example.com/g/s/r.git',
       'https://gitlab.example.com:8443/g/s/r.git',
+      'http://gitlab.example.com:443/g/s/r.git',
+      'https://gitlab.example.com/g/S/r.git',
       'https://gitlab.example.com/fork/r.git'
     ])
       assert.deepEqual(

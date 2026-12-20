@@ -258,11 +258,22 @@ git fetch --prune "$remote" "+refs/heads/*:refs/remotes/$remote/*"   # refresh
 ```sh
 # repository:begin
 # $forge, $qualified and $webUrl come from the verified fetch destination.
-# One spelling per endpoint: scp form is ssh; scheme, port and path stay. The user information
-# goes, since it can be a token: never print a URL whole.
-url() { printf '%s\n' "$1" | sed -E -e 's#^([a-z+]+://)([^/]*@)?#\1#' -e t -e 's#^([^/]*@)?([^/:]+):#ssh://\2/#' | sed -E 's#/+$##; s#\.git$##'; }
+# Compare advertised endpoints by scheme, host, port and case-sensitive path.
+url() { printf '%s\n' "$1" |
+  sed -E 's#^([A-Za-z+]+)://([^@/]*@)?([^/:]+)(:([0-9]+))?/+#\1|\3|\5|#; t
+          \#://#d
+          s#^([^@/:]*@)?([^/:]+):/*#ssh|\2||#' |
+  awk -F'|' 'NF == 4 { s = tolower($1); p = $3
+    if (s ~ /^(git\+ssh|ssh\+git)$/) s = "ssh"
+    if (s != "http" && s != "https" && s != "ssh") next
+    p = (p == "") ? ((s == "https") ? 443 : (s == "http") ? 80 : 22) : p + 0
+    print s "://" tolower($2) ":" p "/" $4; next } NF == 1 { print }' |
+  sed -E 's#/+$##; s#\.git$##'; }
 # Is $1 one URL, and one the forge lists for the project?
-listed() { [ -n "$1" ] && [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] && url "$urls" | grep -Fixq -- "$(url "$1")"; }
+listed() {
+  [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] &&
+    endpoint=$(url "$1") && [ -n "$endpoint" ] && url "$urls" | grep -Fxq -- "$endpoint"
+}
 case $forge in
 github) urls=$(gh repo view "$qualified" --json url,sshUrl --jq '.url, .sshUrl') ;;
 gitlab) urls=$(glab repo view "$webUrl" --output json | jq -r '.http_url_to_repo, .ssh_url_to_repo') ;;

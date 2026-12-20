@@ -13,6 +13,10 @@ release_forge() {
 destination=$(release_forge) || exit 1
 remote=$(printf '%s\n' "$destination" | jq -er .remote) || exit 1
 release_recheck() { release_forge --expect "$destination" >/dev/null; }
+release_push() {
+  sh "$skill/templates/resolve-config.sh" --forge --provider github --remote "$remote" \
+    --target "$qualified" --role push --single-url --implicit-write "$@"
+}
 ```
 
 Bind `host`, `repository`, `qualified` and `repo` (the web URL) from that proof. Preview the destination and recheck before writes.
@@ -298,16 +302,16 @@ Validate an explicit chain before use: require at least one literal name, distin
 - **Fast-forward only.** Right after a release an earlier stage is normally an ancestor of `base` — the promotion merged its tip — so the sync is a pure fast-forward: `base`'s commit pushed to the stage's ref, leased on the stage's planned commit so nothing but that update can land. Never a merge commit, never a back-merge pull request, never `--force` or a `+` refspec.
 - **Edge by edge, nearest `base` first.** On `dev → staging → main`, `staging` is synced to `main`, then `dev`. A stage that cannot fast-forward stops the walk: every stage below it is reported as not reached, since the release never arrived on the stage it would come from.
 - **Diverged means skip, with the reason.** Work that landed on a stage while the release PR was open makes the stage no ancestor of `base`; the next release whose promotion carries that work leaves the stage an ancestor again.
-- **One repository, read and written.** Use the selected release remote for both roles. Verify its push role with `--forge --provider github --remote "$remote" --target "$qualified" --role push --single-url --implicit-write`. Save the result as `push_proof` with the sync plan and repeat the same resolver call with `--expect` before each push.
+- **One repository, read and written.** Verify the push role of the selected release remote and compare the two proofs. Save both with the plan. The proof binds each role to the forge's advertised endpoint, including its transport and port.
 - **The recipes speak, git does not.** No URL is printed whole, because its user information can be a token, and git's own output can carry one: every fetch and push is captured and read, and the recipe prints its own message naming the repository as host and path, the stage and the reason — a refusal and a failed transport included.
 - **Its own confirmation.** The push lands on a protected branch under the maintainer's own permissions, so the plan lists the destination repository and each push — stage, from and to commit, commit count — and waits for its own yes, separate from both merges. The confirmed update is the only one pushed, and no tag goes with it whatever `push.followTags` says: the push is leased on the stage's `from`, so a stage deleted since the plan, or moved — even along the release's own history, or all the way to the release — is refused rather than recreated or carried on. git answers that last case with "up to date" and a zero exit whatever the lease said, so the push reads git's own result for the ref and takes that answer as a stage that moved. That stage is reported as skipped with the reason git's per-ref result gives — moved or deleted, rejected by the remote — every stage below it as not reached, and a refused push — a moved branch, a ruleset — is never worked around.
 
 ```bash
 # release-sync:begin
-# $repo and $remote are the verified release URL and selected remote.
+# $destination, $qualified and $remote come from the verified release fetch.
 # $base the release branch; $stages the earlier stages, nearest $base first, one per
 # line (dev → staging → main gives "staging" then "dev"). One verdict per line:
-#   destination <remote> <repo>    where every read and push goes, as host and path — shown in
+#   destination <remote> <qualified>    verified host (with web port) and repository path — shown in
 #                                  the confirmation. No URL is printed whole and none of git's
 #                                  output, errors included: a URL's user information can be a token.
 #   sync <stage> <from> <to> <n>   a fast-forward of <n> commits, pushed only once confirmed
@@ -318,18 +322,11 @@ Validate an explicit chain before use: require at least one literal name, distin
   echo "this checkout is shallow: fetch the history first (git fetch --unshallow)" >&2
   exit 1
 }
-# host/owner/name, so the ssh and the https URL of one repository compare equal. git's
-# insteadOf and pushInsteadOf rewrites are already applied to what `get-url` prints.
-name() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#/+$##; s#\.git$##' | tr '[:upper:]' '[:lower:]'; }
-[ -n "$remote" ] && [ "$(name "$(git remote get-url "$remote" 2>/dev/null)")" = "$(name "$repo")" ] ||
-  { echo "no remote selected for the release fetch from $(name "$repo")" >&2; exit 1; }
-# One push URL, or git pushes once per URL and a second visit turns a done update into a refusal.
-url=$(git remote get-url --push --all "$remote") || exit 1
-[ "$(printf '%s\n' "$url" | wc -l)" -eq 1 ] || {
-  echo "$remote has more than one push URL: the sync pushes to $(name "$repo") alone" >&2
-  exit 1
-}
-[ "$(name "$url")" = "$(name "$repo")" ] || { echo "$remote pushes to $(name "$url"), not $(name "$repo")" >&2; exit 1; }
+release_recheck || exit 1
+push_proof=$(release_push) || exit 1
+printf '%s\n' "$push_proof" | jq -e --argjson fetch "$destination" '
+  [.provider, .id, .qualified, .remote] == ($fetch | [.provider, .id, .qualified, .remote])
+' >/dev/null || { echo "the push destination differs from $qualified on $remote" >&2; exit 1; }
 # git's own output is never printed: it can carry a URL, and a URL's user information can be a
 # token. A failed fetch or push is captured, and this turns it into the recipe's own reason.
 reason() {
@@ -342,10 +339,10 @@ reason() {
 }
 release_recheck || exit 1
 err=$(git fetch --quiet --prune "$remote" "+refs/heads/*:refs/remotes/$remote/*" 2>&1) || {
-  echo "could not fetch from $(name "$repo"): $(reason "$err")" >&2
+  echo "could not fetch from $qualified: $(reason "$err")" >&2
   exit 1
 }
-echo "destination $remote $(name "$repo")"
+echo "destination $remote $qualified"
 to=$(git rev-parse --verify --quiet "refs/remotes/$remote/$base^{commit}") || exit 1
 printf '%s\n' "$stages" | {
   reached=1
@@ -370,26 +367,15 @@ printf '%s\n' "$stages" | {
 # release-sync:end
 ```
 
-After confirmation, restore both proofs. Define `release_push_recheck` as the push-role resolver call above with `--expect "$push_proof"`. Apply each `sync` line in order.
+After confirmation, restore both proofs and their resolver calls from the plan. Apply each `sync` line in order.
 
 ```bash
 # release-sync-push:begin
-# $repo as the plan had it, $remote from its `destination` line, and $stage, the full $from and
-# the full $to from the confirmed `sync` line — restored from the plan, never re-read.
+# Restore $qualified and $remote from the confirmed destination, and $stage, $from and $to
+# from the confirmed `sync` line.
 # The lease lets nothing through but the confirmed fast-forward, and "up to date" is a stage that
 # moved: "Its own confirmation" above. No --force, no `+` refspec. Every stop prints one line,
 # `<stage> on <host/path>: <reason>`, and none of git's.
-name() { printf '%s\n' "$1" | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#^([^/:]+):#\1/#; s#/+$##; s#\.git$##' | tr '[:upper:]' '[:lower:]'; }
-[ "$(name "$(git remote get-url "$remote")")" = "$(name "$repo")" ] || {
-  echo "$remote no longer fetches from $(name "$repo")" >&2
-  exit 1
-}
-url=$(git remote get-url --push --all "$remote") || exit 1
-[ "$(printf '%s\n' "$url" | wc -l)" -eq 1 ] || {
-  echo "$remote has more than one push URL: the sync pushes to $(name "$repo") alone" >&2
-  exit 1
-}
-[ "$(name "$url")" = "$(name "$repo")" ] || { echo "$remote pushes to $(name "$url"), not $(name "$repo")" >&2; exit 1; }
 # As in the plan: git's output is captured, and only this reason is printed.
 reason() {
   case $1 in
@@ -399,9 +385,9 @@ reason() {
     *) echo 'git failed' ;;
   esac
 }
-release_recheck && release_push_recheck || exit 1
-at="$stage on $(name "$repo")"
+at="$stage on $qualified"
 git merge-base --is-ancestor "$from" "$to" 2>/dev/null || { echo "$at: $to is no fast-forward of $from" >&2; exit 1; }
+release_recheck && release_push --expect "$push_proof" >/dev/null || exit 1
 # Exit status and per-ref line are both kept: a refusal is read for its reason.
 out=$(git push --porcelain --no-follow-tags --force-with-lease="refs/heads/$stage:$from" \
   "$remote" "$to:refs/heads/$stage" 2>&1)
@@ -410,7 +396,7 @@ line=$(printf '%s\n' "$out" | awk -F '\t' -v ref=":refs/heads/$stage" \
   'substr($2, length($2) - length(ref) + 1) == ref')
 flag=$(printf '%s\n' "$line" | cut -f1)
 case $rc:$flag in
-  "0: ") ;;
+  "0: ") echo "$at: synced to $to" ;;
   0:=) echo "$at: moved since the plan, another push already set it to $to" >&2; exit 1 ;;
   *:!)
     case $(printf '%s\n' "$line" | cut -f3) in
@@ -455,7 +441,7 @@ The AI work loop stops at `pr.base`. Its terminal label means **AI-accepted**, n
 
 **A filter that does not resolve makes this step inert — it never widens the query.** Dropping a filter from a query **grows** its result, and the very next thing this step does is a **write**. Both filters can legitimately be absent: `work.labels.accepted` is a `labelOrOff` the schema lets a repo set to `false`, and `work.linear.states.accepted` is unmapped in the `done`-only config the `implement-issue` reference blesses as the migration path off the pre-split mapping. Run it anyway and the candidate set becomes **every issue on the team**, each one written to `Done` once its work is on the default branch: issues still `In Progress`, escalated, blocked, or reopened by a human after the AI accepted them. So unresolvable means the step does not run. The same holds for a filter this skill cannot read at all (an unreadable config): report it and skip.
 
-**Then ask git whether each one actually shipped.** The review's verdict names the head it accepted: the issue's newest verdict, read from its comments **and** its pull request's thread as `review-issue` reads them (**Reading the blocking verdicts** in its REFERENCE, author authority included), has to open `AI review — accepted (head <sha>)` or `(commit <sha>)`. The issue is shipped when that head, or the merge commit of the pull request merged at it, is on the default branch:
+**Then ask git whether each one actually shipped.** The review's verdict names the head it accepted: use **Optional** `review-issue`'s **Reading the blocking verdicts** and author authority rules to verify the newest verdict across the issue and pull request. If the binding or author evidence is unavailable, leave the issue accepted and report that the verdict could not be verified. The verdict must open `AI review — accepted (head <sha>)` or `(commit <sha>)`. The issue is shipped when that head, or the merge commit of the pull request merged at it, is on the default branch:
 
 ```sh
 qualified=$(printf '%s' "$destination" | jq -er .qualified) || exit 1

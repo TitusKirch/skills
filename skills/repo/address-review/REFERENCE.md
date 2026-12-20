@@ -301,9 +301,9 @@ norm() { printf '%s\n' "$1" |
   awk -F'|' 'NF == 4 { s = tolower($1); p = $3
     if (s ~ /^(ssh|git\+ssh|ssh\+git)$/) s = "ssh"
     else if (s != "https" && s != "http") next   # a transport with no known meaning is never bound
-    if (p == "") p = (s == "https") ? 443 : (s == "http") ? 80 : 22
+    p = (p == "") ? ((s == "https") ? 443 : (s == "http") ? 80 : 22) : p + 0
     path = $4; sub(/\/+$/, "", path); sub(/\.git$/, "", path)
-    print s "://" tolower($2) ":" p "/" tolower(path) }'; }
+    print s "://" tolower($2) ":" p "/" path }'; }
 pairs=$(printf '%s\n' "$endpoints" | while IFS= read -r e; do
   id=$(norm "$e"); [ -n "$id" ] && printf '%s\t%s\n' "$id" "$e"; done)
 urls=$(git remote get-url --push --all "$remote" 2>/dev/null) || exit 1
@@ -313,7 +313,7 @@ hit=$(printf '%s\n' "$pairs" | awk -F'\t' -v id="$id" '$1 == id { print $2; exit
 [ -n "$hit" ] && printf '%s\t%s\n' "$remote" "$hit"
 ```
 
-- **The identity is transport, host, port and path.** The transport is `https`, `http` or `ssh`; `ssh://`, `git+ssh://`, `ssh+git://` and the `git@host:path` form are all `ssh`, and any other transport (`git://`, `file://`) is never bound. An absent port is the transport's default — 443 for `https`, 80 for `http`, 22 for `ssh` — so `https://host/acme/api` and `https://host:443/acme/api` are one destination, `git@host:acme/api` and `ssh://git@host:22/acme/api` are one, `https://host:8443/acme/api` is another, and `http://host:8443/acme/api` is a third. Userinfo, a trailing `.git` and case are dropped.
+- **The identity is transport, host, port and path.** The transport is `https`, `http` or `ssh`; `ssh://`, `git+ssh://`, `ssh+git://` and the `git@host:path` form are all `ssh`, and any other transport (`git://`, `file://`) is never bound. An absent port uses the transport default (443, 80 or 22). Drop userinfo and a trailing `.git`, lowercase the scheme and host, and preserve the repository path's case.
 - **Only an advertised endpoint binds.** A remote is chosen only where its identity equals that of an endpoint the forge returned, and the endpoint shown is that one — so what the operator confirms is the transport the push uses. An `http` remote beside an `https` endpoint on the same host, port and path binds nothing.
 - `git remote get-url --push` applies the checkout's `insteadOf` and `pushInsteadOf` rewrites, so the URL compared is the one a push would use.
 - **No remote matches → no push this run**: changes are held, and the top of the plan names the head repository and its advertised endpoints, for the operator to add a remote.

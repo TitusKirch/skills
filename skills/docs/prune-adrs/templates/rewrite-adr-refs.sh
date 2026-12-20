@@ -189,14 +189,39 @@ ere_escape() { printf '%s' "$1" | sed 's/[].[\\*^$+?(){}|/]/\\&/g'; }
 # URL prefixes the engine resolves: repo-root prefixes (R) and site origins (S).
 : > "$work/urls"
 remote=$(git remote get-url origin 2>/dev/null || true)
+scheme= port=
 case $remote in
-git@*:*) host=${remote#git@}; path=${host#*:}; host=${host%%:*} ;;
-https://* | http://*) host=${remote#*://}; host=${host#*@}; path=${host#*/}; host=${host%%/*} ;;
+http://* | https://* | ssh://* | git+ssh://* | ssh+git://*)
+  address=${remote#*://}; path=${address#*/}; host=${address%%/*}; host=${host##*@}
+  case $remote in
+    http://*) scheme=http; port='(:80)?' ;;
+    https://*) scheme=https; port='(:443)?' ;;
+  esac
+  case $scheme:$host in
+    http:*:80 | https:*:443) ;;
+    http:*:* | https:*:*) port=$(ere_escape ":${host##*:}") ;;
+  esac
+  host=${host%%:*} ;;
+*://*) host= path= ;;
+*:*) path=${remote#*:}; host=${remote%%:*}; host=${host##*@} ;;
 *) host= path= ;;
 esac
-if [ -n "$host" ]; then
-  path=${path%.git}
-  printf 'R\thttps?://%s/%s/(-/)?(blob|tree|raw)/[^/]+/\n' "$(ere_escape "$host")" "$(ere_escape "$path")" >> "$work/urls"
+case $host in ''|*[!A-Za-z0-9.-]*) host= ;; esac
+if [ -n "$host" ] && [ -n "$path" ]; then
+  path=${path%/}; path=${path%.git}
+  host_pattern=$(ere_escape "$host" | awk '{
+    for (i=1; i<=length($0); i++) {
+      c=substr($0,i,1)
+      if (c ~ /[a-zA-Z]/) printf "[%s%s]", tolower(c), toupper(c)
+      else printf "%s", c
+    }
+  }')
+  if [ -n "$scheme" ]; then
+    prefix="$scheme://$host_pattern$port"
+  else
+    prefix="(http://$host_pattern(:80)?|https://$host_pattern(:443)?)"
+  fi
+  printf 'R\t%s/%s/(-/)?(blob|tree|raw)/[^/]+/\n' "$prefix" "$(ere_escape "$path")" >> "$work/urls"
 fi
 printf '%s' "$user_repo_urls" | while IFS= read -r u; do
   [ -n "$u" ] && printf 'R\t%s\n' "$(ere_escape "${u%/}/")"

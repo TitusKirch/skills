@@ -76,12 +76,12 @@ Resolve symlinks on the loaded `SKILL.md` and its parents. Keep the install path
 3. Without upstream provenance, a tracked file authored and maintained by the current repo → **repo-local**. Otherwise → **unknown**, including imports of unproven origin.
 
 ```sh
-git -C "$dir" remote get-url origin              # $dir: the resolved folder
+origin=$(git -C "$dir" remote get-url origin 2>/dev/null)
 git -C "$dir" ls-files --error-unmatch SKILL.md  # tracked there?
 git -C "$dir" log --format='%an %s' -- .         # who wrote it, and whether it changed since
 ```
 
-Report the evidence or what could not be read.
+Keep the raw origin private. Report the verified qualified repository or what could not be established.
 
 ## The proposal
 
