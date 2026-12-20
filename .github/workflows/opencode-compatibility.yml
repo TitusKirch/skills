@@ -18,6 +18,8 @@ on:
       - 'test/opencode-compatibility.test.ts'
       - 'package.json'
       - '.github/workflows/opencode-compatibility.yml'
+  merge_group:
+    types: [checks_requested]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -30,19 +32,44 @@ jobs:
   opencode:
     name: OpenCode
     runs-on: ubuntu-latest
-    if: github.event.pull_request.draft == false
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
+      (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/dev')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          ref: ${{ github.event_name == 'merge_group' && github.sha || '' }}
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '1' }}
+
+      - name: Plan group OpenCode compatibility
+        id: group-paths
+        if: github.event_name == 'merge_group'
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: >-
+          bash scripts/merge-group-paths.sh
+          ':(glob)skills/**'
+          scripts/gen-skills.ts
+          scripts/link-skills.sh
+          scripts/skills-lib.sh
+          scripts/toolchain-versions.json
+          test/helpers.ts
+          test/opencode-compatibility.test.ts
+          package.json
+          .github/workflows/opencode-compatibility.yml
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: github.event_name == 'pull_request' || steps.group-paths.outputs.applicable == 'true'
         with:
           node-version: 26
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        if: github.event_name == 'pull_request' || steps.group-paths.outputs.applicable == 'true'
 
       - name: Read the pinned OpenCode version
+        if: github.event_name == 'pull_request' || steps.group-paths.outputs.applicable == 'true'
         run: |
           node --input-type=module -e '
             import { readFileSync } from "node:fs";
@@ -54,9 +81,11 @@ jobs:
       # opencode-ai fetches its platform binary in postinstall, which pnpm skips unless
       # the package is explicitly allowed to build.
       - name: Install the pinned OpenCode CLI
+        if: github.event_name == 'pull_request' || steps.group-paths.outputs.applicable == 'true'
         run: pnpm config set global-bin-dir "$HOME/.local/bin" && pnpm add --global --allow-build=opencode-ai "opencode-ai@$OPENCODE_VERSION" && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Verify linked skill discovery and queue permissions
+        if: github.event_name == 'pull_request' || steps.group-paths.outputs.applicable == 'true'
         env:
           OPENCODE_REQUIRED: 'true'
         run: pnpm opencode:check

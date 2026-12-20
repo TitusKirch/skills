@@ -72,6 +72,31 @@ function contains(root: string, ancestor: string, descendant: string) {
   );
 }
 
+function verifyTarget(root: string, revision: string, branch: string) {
+  const ref = `refs/heads/${branch}`;
+  git(root, 'check-ref-format', ref);
+  const tip = git(root, 'ls-remote', '--exit-code', 'origin', ref).split(
+    '\t'
+  )[0];
+  if (!isSha(tip)) throw new Error('invalid pull request target tip');
+  // The target may have advanced since checkout.
+  if (
+    spawnSync('git', ['cat-file', '-e', `${tip}^{commit}`], { cwd: root })
+      .status !== 0
+  )
+    git(
+      root,
+      'fetch',
+      '--no-tags',
+      '--no-write-fetch-head',
+      '--refmap=',
+      'origin',
+      ref
+    );
+  if (!contains(root, revision, tip))
+    throw new Error(`target parent is not in the history of origin/${branch}`);
+}
+
 interface Baseline {
   ledger: Sizes;
   total: number;
@@ -83,7 +108,9 @@ export function sizeBaseline(root: string, env: Env): Baseline {
   let expected = `refs/remotes/origin/${target}`;
   try {
     let candidate = 'HEAD';
-    let pullRequest: { head: string; branch: string } | undefined;
+    let pullRequest:
+      | { head: string; branch: string; trunk?: { ref: string; sha: string } }
+      | undefined;
     if (env.GITHUB_ACTIONS === 'true') {
       expected = `GitHub ${env.GITHUB_EVENT_NAME ?? 'event'} baseline`;
       if (!env.GITHUB_EVENT_PATH) throw new Error('missing event payload');
@@ -91,14 +118,22 @@ export function sizeBaseline(root: string, env: Env): Baseline {
       if (env.GITHUB_EVENT_NAME === 'pull_request') {
         const pr = event.pull_request;
         const base = pr?.base?.sha;
+        const trunk = pr?.stack?.base;
+        const targetBranch = pr?.stack == null ? pr?.base?.ref : trunk?.ref;
         if (
           !isSha(base) ||
           !isSha(pr?.head?.sha) ||
-          !['dev', 'main'].includes(pr.base.ref)
+          typeof pr.base.ref !== 'string' ||
+          !['dev', 'main'].includes(targetBranch) ||
+          (pr.stack != null && !isSha(trunk?.sha))
         )
           throw new Error('invalid pull request base or head');
         expected = `pull request target origin/${pr.base.ref}`;
-        pullRequest = { head: pr.head.sha, branch: pr.base.ref };
+        pullRequest = {
+          head: pr.head.sha,
+          branch: pr.base.ref,
+          trunk: trunk && trunk.ref !== pr.base.ref ? trunk : undefined
+        };
       } else if (
         env.GITHUB_EVENT_NAME === 'push' &&
         event.ref === 'refs/heads/dev'
@@ -106,6 +141,21 @@ export function sizeBaseline(root: string, env: Env): Baseline {
         expected = typeof event.before === 'string' ? event.before : expected;
         if (!isSha(event.before) || event.after !== env.GITHUB_SHA)
           throw new Error('invalid dev push endpoints');
+      } else if (env.GITHUB_EVENT_NAME === 'merge_group') {
+        const group = event.merge_group;
+        if (
+          event.action !== 'checks_requested' ||
+          group?.base_ref !== 'refs/heads/dev' ||
+          !isSha(group.base_sha) ||
+          !isSha(group.head_sha) ||
+          group.base_sha === group.head_sha ||
+          group.head_sha !== env.GITHUB_SHA ||
+          typeof group.head_ref !== 'string' ||
+          !group.head_ref.startsWith('refs/heads/gh-readonly-queue/dev/') ||
+          group.head_ref !== env.GITHUB_REF
+        )
+          throw new Error('invalid dev merge group endpoints');
+        expected = group.base_sha;
       } else {
         throw new Error('unsupported GitHub event');
       }
@@ -136,42 +186,25 @@ export function sizeBaseline(root: string, env: Env): Baseline {
       )
         throw new Error('pull request merge candidate has different parents');
       expected = targetParent;
-      const targetRef = `refs/heads/${pullRequest.branch}`;
-      const targetTip = git(
-        root,
-        'ls-remote',
-        '--exit-code',
-        'origin',
-        targetRef
-      ).split('\t')[0];
-      if (!isSha(targetTip)) throw new Error('invalid pull request target tip');
-      // The branch may have advanced since checkout. Fetch its history
-      // if needed, without changing local refs or the candidate.
-      if (
-        spawnSync('git', ['cat-file', '-e', `${targetTip}^{commit}`], {
-          cwd: root
-        }).status !== 0
-      )
-        git(
+      verifyTarget(root, targetParent, pullRequest.branch);
+      if (pullRequest.trunk) {
+        verifyTarget(root, pullRequest.trunk.sha, pullRequest.trunk.ref);
+        // A lower layer can edit the ledger. Only the trunk can authorize a budget.
+        const shared = git(
           root,
-          'fetch',
-          '--no-tags',
-          '--no-write-fetch-head',
-          '--refmap=',
-          'origin',
-          targetRef
+          'merge-base',
+          '--all',
+          pullRequest.trunk.sha,
+          targetParent
         );
-      if (!contains(root, targetParent, targetTip))
-        throw new Error(
-          `pull request target parent is not in the history of origin/${pullRequest.branch}`
-        );
+        if (!isSha(shared)) throw new Error('ambiguous stack trunk baseline');
+        expected = shared;
+      }
     }
 
     const revision = git(root, 'rev-parse', '--verify', `${expected}^{commit}`);
     if (!pullRequest && !contains(root, revision, candidate)) {
-      throw new Error(
-        'candidate does not contain the integration target or pre-push commit'
-      );
+      throw new Error('candidate does not contain the integration base');
     }
 
     const ledger = parseSizes(git(root, 'show', `${revision}:${LEDGER}`));

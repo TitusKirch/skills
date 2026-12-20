@@ -17,6 +17,8 @@ on:
       - 'docs/**'
       - 'apps/www/**'
       - '.github/workflows/site.yml'
+  merge_group:
+    types: [checks_requested]
   workflow_call:
     secrets:
       BWS_ACCESS_TOKEN:
@@ -36,7 +38,9 @@ permissions:
 jobs:
   build:
     name: Build
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: >-
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft) &&
+      (github.event_name != 'merge_group' || github.event.merge_group.base_ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -46,27 +50,43 @@ jobs:
         id: checkout
         with:
           # Read main when the queued build starts, even for an older event.
-          ref: ${{ github.ref == 'refs/heads/main' && 'main' || '' }}
+          ref: ${{ github.event_name == 'merge_group' && github.sha || github.ref == 'refs/heads/main' && 'main' || '' }}
           # The pages show when they were last changed, read from the history.
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Plan group site checks
+        id: group-paths
+        if: github.event_name == 'merge_group'
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: >-
+          bash scripts/merge-group-paths.sh
+          ':(glob)docs/**'
+          ':(glob)apps/www/**'
+          .github/workflows/site.yml
+
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: github.event_name != 'merge_group' || steps.group-paths.outputs.applicable == 'true'
         with:
           package_json_file: apps/www/package.json
 
       - uses: actions/setup-node@v7
+        if: github.event_name != 'merge_group' || steps.group-paths.outputs.applicable == 'true'
         with:
           node-version-file: .nvmrc
 
       - name: Install dependencies
+        if: github.event_name != 'merge_group' || steps.group-paths.outputs.applicable == 'true'
         working-directory: apps/www
         run: pnpm install --frozen-lockfile
 
       - name: Generate the pages
+        if: github.event_name != 'merge_group' || steps.group-paths.outputs.applicable == 'true'
         working-directory: apps/www
         env:
-          DOCS_SOURCE: ${{ github.event_name == 'pull_request' && 'checkout' || 'releases' }}
+          DOCS_SOURCE: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'checkout' || 'releases' }}
         run: pnpm generate
 
       - name: Check the release lines
@@ -86,8 +106,15 @@ jobs:
             pnpm generate
           fi
 
+      - name: Check the group release lines
+        if: github.event_name == 'merge_group' && steps.group-paths.outputs.applicable == 'true'
+        working-directory: apps/www
+        env:
+          DOCS_SOURCE: releases
+        run: pnpm generate
+
       - uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
         with:
           name: site
           path: apps/www/.output/public
@@ -99,7 +126,7 @@ jobs:
   publish:
     name: Publish
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: production

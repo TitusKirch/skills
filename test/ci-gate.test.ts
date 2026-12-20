@@ -129,6 +129,21 @@ describe('a push run does not answer for the required check', () => {
       `the job name is ${JSON.stringify(name)}`
     );
   });
+
+  test('dev merge groups request the same required check and all its shards', () => {
+    assert.match(
+      workflow,
+      /^ {2}merge_group:\n {4}types: \[checks_requested\]$/m
+    );
+    assert.match(
+      workflow,
+      /github\.event_name != 'merge_group' \|\| github\.event\.merge_group\.base_ref == 'refs\/heads\/dev'/
+    );
+    assert.match(
+      workflow,
+      /^ {6}test-shards: '\[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19\]'$/m
+    );
+  });
 });
 
 // The look-ahead test in test/plugin-version.test.ts merges this tree with the release

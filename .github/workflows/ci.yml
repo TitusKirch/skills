@@ -15,6 +15,8 @@ on:
       - main
       - dev
     types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
 
 # NO `paths-ignore`, AND THAT IS THE POINT OF THE GATE. A change touching only
 # prose cannot break a lint — but a workflow that does not TRIGGER reports no
@@ -29,16 +31,16 @@ permissions:
 
 jobs:
   check:
+    if: github.event_name != 'merge_group' || github.event.merge_group.base_ref == 'refs/heads/dev'
     # A PUSH RUN MUST NOT REPORT UNDER THE REQUIRED CHECK'S NAME. A push to dev and a
     # pull request from dev share a head commit, so a push run named `CI` puts a green
     # `CI / Gate` on a draft promotion PR whose own run was skipped — and it was earned
-    # on dev's tree, not on the merge ref the PR is judged by. Only the pull_request run
-    # is `CI / Gate`; the push run reports as `CI (push) / Gate`.
+    # on dev's tree. PR and group candidates use `CI / Gate`.
     name: ${{ github.event_name == 'push' && 'CI (push)' || 'CI' }}
     uses: kirchDev/workflows/.github/workflows/_ci-check.yml@64c9b97de457836aaaafd1463667258cd48a138e # v0.25.0
     with:
       node-version: '26'
-      # skills:check reads the PR base or the push's before SHA from the event payload.
+      # skills:check uses the integration base for the event.
       # The promotion version test also needs history to construct its merge.
       fetch-depth: 0
       # This repo's gate is `verify`, which chains `check`, `skills:check`,

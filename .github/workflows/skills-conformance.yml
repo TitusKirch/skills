@@ -17,6 +17,8 @@ on:
       - 'scripts/skills-lib.sh'
       - 'scripts/gen-skills.ts'
       - '.github/workflows/skills-conformance.yml'
+  merge_group:
+    types: [checks_requested]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -29,17 +31,36 @@ jobs:
   conformance:
     name: Conformance
     runs-on: ubuntu-latest
-    if: github.event.pull_request.draft == false
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
+      (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/dev')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          ref: ${{ github.event_name == 'merge_group' && github.sha || '' }}
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '1' }}
+
+      - name: Plan group conformance
+        id: group-paths
+        if: github.event_name == 'merge_group'
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: >-
+          bash scripts/merge-group-paths.sh
+          ':(glob)skills/**'
+          scripts/check-conformance.sh
+          scripts/skills-lib.sh
+          scripts/gen-skills.ts
+          .github/workflows/skills-conformance.yml
 
       # Node, not pnpm: the script discovers skills through `gen-skills.ts --paths`,
       # which imports only node builtins, so no install is needed. The validator
       # itself runs in a container (docker ships on ubuntu-latest) — this job takes
       # on no Python of its own, which is the whole point of the Docker choice.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: github.event_name == 'pull_request' || steps.group-paths.outputs.applicable == 'true'
         with:
           node-version: 26
 
@@ -50,4 +71,5 @@ jobs:
       # Deliberately not a step in the CI workflow's gate: `pnpm verify` stays
       # pnpm-only so it runs without Docker. See scripts/check-conformance.sh.
       - name: Validate skills against the Agent Skills spec
+        if: github.event_name == 'pull_request' || steps.group-paths.outputs.applicable == 'true'
         run: bash scripts/check-conformance.sh
