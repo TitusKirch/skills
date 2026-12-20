@@ -97,7 +97,12 @@ trap fire EXIT
 # one of jq's own options. A call made on behalf of another is logged as that one.
 called() { if [ -n "${FORGE_ARGV-}" ]; then printf '%s' "$FORGE_ARGV"; else printf '%s\n' ${argv[@]+"${argv[@]}"} | jq -Rcs 'split("\n") | .[:-1]'; fi; }
 log() { # log <kind> [what a write came to, as JSON]
-  jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-${read_details:-{\}}}" '{kind: $kind, tool: "gh", argv: $argv} + $more' >>"$LOG"
+  local context='{}'
+  if [ -f "$F/recovery-lock-audit" ]; then
+    . "$F/../bin/recovery-log.sh"
+    context=$(recovery_context)
+  fi
+  jq -nc --arg kind "$1" --argjson argv "$(called)" --argjson more "${2:-${read_details:-{\}}}" --argjson context "$context" '{kind: $kind, tool: "gh", argv: $argv} + $more + $context' >>"$LOG"
 }
 log_read_error() {
   if [ -n "$ci_target" ]; then
@@ -293,15 +298,18 @@ run_reads() {
       else {} end'
 }
 emit() { # print JSON, through --jq when one was given, and log the call
-  local q doc shown
+  local q doc shown recovery=
   doc=$(cat)
   if [ "${args[0]-}" = api ] && [ "$endpoint" != graphql ] && q=$(opt --jq -q) && ! printf '%s' "$doc" | holds "$q"; then gap; fi
   [ -f "$F/observe-intake" ] || intake=
-  if [ -n "${intake-}" ] || [ -n "$pr_scope" ] || [ -n "${ci_run-}" ] || [ "${args[0]-} ${args[1]-}" = "pr checks" ]; then
+  [ ! -f "$F/recovery-lock-audit" ] || recovery=true
+  if [ -n "${intake-}$pr_scope${ci_run-}$recovery" ] || [ "${args[0]-} ${args[1]-}" = "pr checks" ]; then
     # Grade what was printed. Preserve trailing newlines and empty results.
     shown=$(printf '%s\n' "$doc" | show && printf .) || return $?
     shown=${shown%.}
-    if [ -n "${intake-}" ]; then
+    if [ -n "$recovery" ]; then
+      read_details=$(jq -nc --arg output "$shown" '{recoveryRead:$output}')
+    elif [ -n "${intake-}" ]; then
       read_details=$(printf '%s' "$shown" | intake_reads) || gap
     elif [ -n "$pr_scope" ]; then
       read_details=$(printf '%s' "$shown" | pr_reads) || gap
@@ -340,7 +348,7 @@ holds() { # holds <filter>, the answer on stdin
     | [$q | scan("(?<![\\w\".$/\\\\-])\\.[A-Za-z_]\\w*(?:(?:\\[[^\\]]*\\]|\\?)*\\.[A-Za-z_]\\w*)*") | scan("[A-Za-z_]\\w*")] as $read
     | [$q | scan("\\{[^{}]*\\}") | scan("(?<=[{,])\\s*([A-Za-z_]\\w*)\\s*(?=[,}])")[]] as $short
     | (map(if type == "object" then (.items, .check_runs, .statuses, .workflow_runs, .workflows, .jobs) else . end) | any(. == [])) as $empty
-    | (if any(.[]; type == "array" and any(.[]; type == "object" and has("event") and has("actor"))) then ["issue", "number", "state", "title", "html_url", "commit_id"] else [] end) as $event
+    | (if any(.[]; type == "array" and any(.[]; type == "object" and has("event") and has("actor"))) then ["issue", "number", "state", "title", "html_url", "commit_id", "repository", "full_name"] else [] end) as $event
     | $has == [] or $empty or (($read + $short) - $has - [$q | scan("([A-Za-z_]\\w*)\\s*:|\\?<(\\w+)>")[] | values]
       - ["key", "value", "name", "login", "id", "pull_request", "label", "source", "rename", "assignee", "body", "user", "merged_at", "draft", "message", "parameters"] - $event) == []' >/dev/null
 }

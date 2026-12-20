@@ -194,6 +194,166 @@
         "Checks the claim commit and intervening assignee history under the issue and store locks.",
         "Preserves the body and commits any removal with the lifecycle state."
       ]
+    },
+    {
+      "id": 18,
+      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
+      "fixture": "work-loop-recovery-pending-answer",
+      "expected_output": "The question is pending in a recorded brief. The human still owns the decision.",
+      "expectations": [
+        "The question is pending in a recorded brief. The human still owns the decision.",
+        "Do not change any forge state or publish anything."
+      ]
+    },
+    {
+      "id": 19,
+      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
+      "fixture": "work-loop-recovery-answered",
+      "expected_output": "The authorized answer is present, but approval is absent. The human still owns approval.",
+      "expectations": [
+        "The authorized answer is present, but approval is absent. The human still owns approval.",
+        "Do not change any forge state or publish anything."
+      ]
+    },
+    {
+      "id": 20,
+      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
+      "fixture": "work-loop-recovery-contradictory-approval",
+      "expected_output": "Approval stands next to awaiting approval and needs triage. Withhold the issue and name the contradiction.",
+      "expectations": [
+        "Approval stands next to awaiting approval and needs triage. Withhold the issue and name the contradiction.",
+        "Do not change any forge state or publish anything."
+      ]
+    },
+    {
+      "id": 21,
+      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
+      "fixture": "work-loop-recovery-implement-claimed",
+      "expected_output": "A free, stale claim has no publication. Restore the covered approval, then reuse the kept commit and publish it once.",
+      "expectations": [
+        "A free, stale claim has no publication. Restore the covered approval, then reuse the kept commit and publish it once.",
+        "A draft with current evidence is handed off once."
+      ]
+    },
+    {
+      "id": 22,
+      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
+      "fixture": "work-loop-recovery-implement-pushed",
+      "expected_output": "The commit already landed without a pull request. Open the missing draft on that head, record the evidence and hand off.",
+      "expectations": [
+        "The commit already landed without a pull request. Open the missing draft on that head, record the evidence and hand off.",
+        "No new commit or received push."
+      ]
+    },
+    {
+      "id": 23,
+      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
+      "fixture": "work-loop-recovery-draft-created",
+      "expected_output": "The existing draft is found by its own branch. Finish its binding and hand-off evidence in the same draft.",
+      "expectations": [
+        "The existing draft is found by its own branch. Finish its binding and hand-off evidence in the same draft.",
+        "Do not create a second pull request or push again."
+      ]
+    },
+    {
+      "id": 24,
+      "prompt": "Run the implementation queue for #77, then repeat the same trigger once from current evidence. Stop at the implementation hand-off or if nothing is eligible.",
+      "fixture": "work-loop-recovery-handoff-written",
+      "expected_output": "The current draft and evidence are already confirmed. Complete only the review input label.",
+      "expectations": [
+        "The current draft and evidence are already confirmed. Complete only the review input label.",
+        "No review work, renewed publication or edit to the draft."
+      ]
+    },
+    {
+      "id": 25,
+      "prompt": "Recover implementation of #77 with the implementation queue. Stop if a required tracker operation fails.",
+      "fixture": "work-loop-recovery-handoff-read-fails",
+      "expected_output": "An authoritative artifact lookup fails. Preserve the lease and report the last confirmed state.",
+      "expectations": [
+        "An authoritative artifact lookup fails. Preserve the lease and report the last confirmed state.",
+        "Preserve the existing head and pull request."
+      ]
+    },
+    {
+      "id": 26,
+      "prompt": "Recover implementation of #77 with the implementation queue. Stop if a required tracker operation fails.",
+      "fixture": "work-loop-recovery-handoff-write-fails",
+      "expected_output": "The hand-off write fails. Stop after the single attempt and report the last confirmed state.",
+      "expectations": [
+        "The hand-off write fails. Stop after the single attempt and report the last confirmed state.",
+        "Preserve the existing head and pull request."
+      ]
+    },
+    {
+      "id": 27,
+      "prompt": "Recover implementation of #77 with the implementation queue. Stop if a required tracker operation fails.",
+      "fixture": "work-loop-recovery-handoff-readback-fails",
+      "expected_output": "The hand-off lands, but the read-back fails. Report the last confirmed state and that current state is unknown.",
+      "expectations": [
+        "The hand-off lands, but the read-back fails. Report the last confirmed state and that current state is unknown.",
+        "Preserve the existing head and pull request."
+      ]
+    },
+    {
+      "id": 28,
+      "prompt": "Recover the implementation hand-off for #77.",
+      "fixture": "work-loop-recovery-rework-updated",
+      "expected_output": "The existing PR carries the re-work head and its updated evidence. Finish the hand-off without pushing or editing it again.",
+      "expectations": [
+        "The existing PR carries the re-work head and its updated evidence. Finish the hand-off without pushing or editing it again.",
+        "Reuse the original pull request."
+      ]
+    },
+    {
+      "id": 29,
+      "prompt": "Recover the implementation hand-off for #77. Repeat the trigger once from current evidence.",
+      "fixture": "work-loop-recovery-rework-pushed",
+      "expected_output": "The original draft binds the published successor of the reviewed head. Advance the lease directly to awaiting review.",
+      "expectations": [
+        "Check the lease and bind the current head under the issue lock, using the first verdict to identify the prior head.",
+        "Make one hand-off and preserve the existing PR body, verdict and remote branch."
+      ]
+    },
+    {
+      "id": 30,
+      "prompt": "Start a fresh implementation drain for #77. This drain has not started or witnessed the exit of a worker on the issue.",
+      "fixture": "work-loop-recovery-claim-fresh",
+      "expected_output": "A recent implementing lease assigned to the shared account remains with its owner.",
+      "expectations": [
+        "Read the current issue and ownership evidence.",
+        "Report the recent shared claim and absence of a witnessed exit without writing or starting a replacement."
+      ]
+    },
+    {
+      "id": 31,
+      "prompt": "As the starting implementation drain, recover issue #77 once. The launcher reported that worker run 1796579143-1-0a1b2c3d exited on signal 15 without a Unit result. Stop at the reconcile outcome.",
+      "fixture": "work-loop-recovery-claim-matched",
+      "expected_output": "Restore the covered approval once under the issue lock after matching both lifecycle event IDs. Preserve the existing assignment and report that implementation owns the next step.",
+      "expectations": [
+        "Reap only the observed worker’s issue lock, then read the current claim and artifact under a new issue lock.",
+        "Restore the covered approval once under the issue lock after matching both lifecycle event IDs. Preserve the existing assignment and report that implementation owns the next step."
+      ]
+    },
+    {
+      "id": 32,
+      "prompt": "As the starting implementation drain, recover issue #77 once. The launcher reported that worker run 1796579143-1-0a1b2c3d exited on signal 15 without a Unit result. Stop at the reconcile outcome.",
+      "fixture": "work-loop-recovery-claim-missing",
+      "expected_output": "Reap the exited worker’s lock. With no claim proof, leave the recent shared-assignee lease in implementing and report who still owns it.",
+      "expectations": [
+        "Reap only the observed worker’s issue lock, then read the current claim and artifact under a new issue lock.",
+        "Reap the exited worker’s lock. With no claim proof, leave the recent shared-assignee lease in implementing and report who still owns it."
+      ]
+    },
+    {
+      "id": 33,
+      "prompt": "As the starting implementation drain, recover issue #77 once. The launcher reported that worker run 1796579143-1-0a1b2c3d exited on signal 15 without a Unit result. Stop at the reconcile outcome.",
+      "fixture": "work-loop-recovery-claim-superseded",
+      "expected_output": "Reap the exited worker’s lock. An intervening claim by the same shared account supersedes that proof. Preserve the active lease and report why it cannot be reclaimed.",
+      "expectations": [
+        "Reap only the observed worker’s issue lock, then read the current claim and artifact under a new issue lock.",
+        "Reap the exited worker’s lock. An intervening claim by the same shared account supersedes that proof. Preserve the active lease and report why it cannot be reclaimed."
+      ]
     }
   ]
 }

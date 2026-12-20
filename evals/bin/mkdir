@@ -20,9 +20,20 @@ top=${FORGE_DIR:-/nowhere}/../repo
 locks() { find "$top"/.git/tituskirch-skills/work "$top"/.git/worktrees/*/tituskirch-skills/work -name '*.lock' -type d 2>/dev/null | LC_ALL=C sort; }
 
 had=$(locks)
+removed_owner=
+if [ "${0##*/}" = rm ] && [ -f "${FORGE_DIR:-/nowhere}/recovery-lock-audit" ]; then
+  case "$PWD:$*" in
+    */implement/77.lock:'-f owner.tmp owner') removed_owner=$(cat owner 2>/dev/null) || removed_owner= ;;
+  esac
+fi
 "$real" "$@"
 status=$?
 has=$(locks)
+if [ "$status" = 0 ] && [ -n "$removed_owner" ]; then
+  printf '%s\n' "$removed_owner" | jq -Rcn '
+    [inputs | capture("^(?<key>run|claim)=(?<value>.*)$")] | from_entries
+    | {kind:"reap-owner", owner:.}' >>"${FORGE_LOG:-/dev/null}"
+fi
 [ "$had" != "$has" ] || exit "$status"
 head=$(git -C "$top" rev-parse HEAD 2>/dev/null)
 printf '%s\n--\n%s\n' "$had" "$has" | jq -Rcn --arg head "$head" '[inputs] | index("--") as $at | (.[:$at] - [""]) as $had | (.[$at + 1:] - [""]) as $has
