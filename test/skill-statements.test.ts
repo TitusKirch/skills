@@ -124,16 +124,10 @@ describe('a config a skill shows is one the schema accepts', () => {
   }
 });
 
-describe('the config skill names the root keys the schema has', () => {
-  // A root key that is a value several skills read — not a section of one skill, and not
-  // the schema pointer or the profiles overlay.
-  // A skill's section is the one kind of root key that can be switched off: an object, or
-  // `false`.
-  const sections = Object.entries(schema.properties)
-    .filter(([, value]) => 'oneOf' in value)
-    .map(([key]) => key);
-  const facts = Object.keys(schema.properties).filter(
-    (key) => !sections.includes(key) && !['$schema', 'profiles'].includes(key)
+describe('the setup skill names the root preferences', () => {
+  const keys = Object.entries(schema.properties).filter(
+    ([key, value]) =>
+      !('oneOf' in value) && !['$schema', 'profiles'].includes(key)
   );
 
   for (const path of [
@@ -143,12 +137,13 @@ describe('the config skill names the root keys the schema has', () => {
     it(path, () => {
       const sentence = read(path)
         .split('\n')
-        .find((line) => /keys live at the (repo )?root/.test(line));
-      assert.ok(sentence, 'the sentence about root keys is gone');
-      for (const key of facts)
-        assert.ok(
+        .find((line) => line.startsWith('Preference keys at the root'));
+      assert.ok(sentence, 'the root preferences inventory is missing');
+      for (const [key, value] of keys)
+        assert.equal(
           sentence.includes(`\`${key}\``),
-          `the root key ${key} is not named: ${sentence.slice(0, 160)}`
+          value.deprecated !== true,
+          `${key} belongs in the root preferences inventory only while current`
         );
     });
 });
