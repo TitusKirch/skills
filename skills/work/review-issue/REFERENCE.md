@@ -958,7 +958,7 @@ The proof checks the newest bound run, current attempt and all jobs and verifica
 
 ### Protected landing hand-off
 
-The [protected landing procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing) is a separate operator action. Confirm the ordered scope and accepted SHAs, verify combined-candidate protections, and re-read before submission. The `landing` operation in [work-loop.sh](templates/work-loop.sh) previews, enqueues independent PRs and reconciles each attempt. Stacks need atomic membership and head guards. Give unverified scopes to the operator for protected manual landing.
+Outside both loops, confirm ordered accepted heads. Check combined-candidate protection. Reconfirm target, protection, membership or head changes. Keep confirmation on a proven same-trunk fast-forward with refreshed evidence and otherwise identical scope. Per issue and accepted SHA, record acceptance, submission or admission, and observed merge or removal. Keep unfinished waits open. See the [protected landing procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
 
 ## Marking ready, then waiting for CI
 
