@@ -201,7 +201,7 @@ Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituski
 
 ## The inbox
 
-**Named issues** are assessed as named, whatever the ledger below says. Otherwise the inbox is every open issue that is
+**Named issues** bypass inbox and ledger selection. A named list uses the remaining allowance, including report-only assessments. Otherwise the inbox is every open issue that is
 
 1. **not in the lifecycle** — it carries none of the resolved `work.labels.*` strings (`approved`, `implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `accepted`, `blocked`, `refining`, `awaitingApproval`), skipping any that resolve to `false`. `needsTriage` is **not** a lifecycle state and excludes nothing: it is the marker this inbox mostly consists of. Nor is `hold`;
 2. **not yet covered at its current revision** — with posting approved, no [earlier assessment](#finding-the-earlier-assessment) by this run's account bound to it; without, no `reported` line for it in [the ledger](#the-ledger). A `held` line whose cause still stands, or an `unwritable` one, covers it either way.

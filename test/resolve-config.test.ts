@@ -1715,20 +1715,82 @@ describe('private layers', () => {
     );
   });
 
-  test('a committed profile may still enable what the base disables', () => {
+  test('private limits preserve the committed stage decisions', () => {
     const box = open('minimal.json');
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.json'),
-      JSON.stringify({
-        work: false,
-        profiles: { on: { work: { cap: 2 } } }
-      })
-    );
-    writeLocal(box, { defaultProfile: 'on', work: { concurrency: 3 } });
-    assert.deepEqual(parse(resolve(box).stdout).work, {
-      cap: 2,
-      concurrency: 3
-    });
+    for (const enabled of [false, true]) {
+      const base = enabled
+        ? { work: { parallel: true }, triageInbox: { comment: true } }
+        : { work: false, triageInbox: false };
+      writeFileSync(
+        join(box.repo, '.tituskirch-skills.json'),
+        JSON.stringify({
+          ...base,
+          profiles: {
+            capped: { work: { cap: 2 }, triageInbox: { cap: 2 } },
+            configured: {
+              work: { parallel: false },
+              triageInbox: { comment: false }
+            }
+          }
+        })
+      );
+      for (const profile of ['', 'capped', 'configured']) {
+        for (const cap of [false, true]) {
+          for (const concurrency of [false, true]) {
+            const localCap = cap ? { cap: 1 } : {};
+            const localConcurrency = concurrency ? { concurrency: 3 } : {};
+            writeLocal(box, {
+              ...(cap || concurrency
+                ? { work: { ...localCap, ...localConcurrency } }
+                : {}),
+              ...(cap ? { triageInbox: localCap } : {})
+            });
+            const env = { TITUSKIRCH_SKILLS_PROFILE: profile };
+            const name = JSON.stringify({ enabled, profile, cap, concurrency });
+            const config = parse(resolve(box, env).stdout);
+            const limits = parse(
+              resolve(box, env, box.resolver, ['--task-limits']).stdout
+            );
+            const profileCap = profile === 'capped' ? { cap: 2 } : {};
+            const work =
+              profile === 'configured'
+                ? { parallel: false }
+                : enabled
+                  ? base.work
+                  : {};
+            const triageInbox =
+              profile === 'configured'
+                ? { comment: false }
+                : enabled
+                  ? base.triageInbox
+                  : {};
+            const disabled = !enabled && profile === '';
+            assert.deepEqual(
+              {
+                work: config.work,
+                triageInbox: config.triageInbox,
+                disabled: limits.disabled
+              },
+              {
+                work: disabled
+                  ? false
+                  : {
+                      ...work,
+                      ...localCap,
+                      ...localConcurrency,
+                      ...profileCap
+                    },
+                triageInbox: disabled
+                  ? false
+                  : { ...triageInbox, ...localCap, ...profileCap },
+                disabled: disabled ? ['work', 'triageInbox'] : []
+              },
+              name
+            );
+          }
+        }
+      }
+    }
   });
 
   test('a private file may carry $schema for its editor', () => {

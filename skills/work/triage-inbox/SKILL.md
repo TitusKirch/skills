@@ -43,7 +43,7 @@ Config and everything a run needs whatever its tracker: [REFERENCE.md](REFERENCE
 
 ### 2. Build the inbox
 
-For batch triage, use `sh "$skill/templates/work-loop.sh" task help`. Announce limits for the new authorized task or inherited ID. For preview, use `task limits` and pass `preview` to the walk. Named issues select no batch.
+Only one directly named issue is exempt. For batches, announce limits using `sh "$skill/templates/work-loop.sh" task help`. In preview use `task limits` and pass `preview` to the walk.
 
 - **Named issues** — assess the named id, number or key on the configured tracker regardless of labels or ledger.
 - **Inbox runs** use the [walk](REFERENCE.md#the-inbox) and its cursor and ledger. A revision change can restore eligibility. Report partial discovery and assess only eligible candidates already taken. A confirmed empty inbox ends the run.
@@ -52,7 +52,7 @@ For batch triage, use `sh "$skill/templates/work-loop.sh" task help`. Announce l
 
 Read title, body, comments, authors and editors live. Bind the [revision](REFERENCE.md#the-revision-an-assessment-is-bound-to) including the latest title or body edit. Apply its adoption rule for an unknown anchor.
 
-After the inbox and ledger eligibility checks, admit at `triageInbox` before assessing that revision, even for report-only work. On exhaustion leave the rest at the cursor. Apply [author authority](REFERENCE.md#author-authority) and the [hold rule](REFERENCE.md#holding-an-issue). A hold found during the assessment keeps the charge.
+In batches, admit at `triageInbox` after selection and before assessment, including report-only work. On exhaustion report what remains. Apply [author authority](REFERENCE.md#author-authority) and the [hold rule](REFERENCE.md#holding-an-issue). A hold found during assessment keeps the charge.
 
 ### 4. Assess it against the repo as it stands
 

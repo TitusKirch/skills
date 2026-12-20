@@ -774,7 +774,15 @@ layers '
       | map(if .layer != $from and (.v | has_path(["agents", $skill])) then del(.v.agents[$skill]) else . end));
   def personal_paths: . as $v | [$personal[] as $k | $v | select(has_path($k)) | $k];
   def personal: . as $v | reduce personal_paths[] as $k ({}; setpath($k; $v | getpath($k)));
-  (($r | body) * ($r | fragment)) as $committed
+  def limit_only($stage): type == "object" and length > 0
+    and (keys - (if $stage == "work" then ["cap","concurrency"] else ["cap"] end) == []);
+  ($r | body) as $repo_base
+  | ($repo_base * ($r | fragment)) as $committed
+  | ["work","triageInbox","mergeDeps"] as $stages
+  # A committed profile may replace its own base opt-out. Limit-only settings
+  # without a committed stage decision still respect a global opt-out.
+  | ($stages | map(. as $stage | select($committed[$stage] | type == "object"
+      and ($repo_base[$stage] == false or (limit_only($stage) | not))))) as $enabled
   | [ {layer: "global", profile: null, v: ($g | body | held($committed))},
     {layer: "global", profile: $p, v: ($g | fragment | delpaths(personal_paths) | held($committed))},
     {layer: "repo", profile: null, v: ($r | body)},
@@ -784,12 +792,11 @@ layers '
     {layer: "local", profile: $p, v: ($l | fragment | held($committed))} ]
   | map(.profile |= (if . == "" then null else . end))
   | (if $repo_only then map(select(.layer == "repo")) else whole_agents end) as $layers
-  # A cap-only overlay can tighten an enabled stage, but cannot open a disabled one.
   | reduce $layers[] as $source ({out: {}, sources: []};
       .out as $prior
-      | ($source | reduce ["work","triageInbox","mergeDeps"][] as $stage (.;
-          if $prior[$stage] == false and (.v[$stage] | type == "object" and has("cap")
-              and (keys - (if $stage == "work" then ["cap","concurrency"] else ["cap"] end) == []))
+      | ($source | reduce $stages[] as $stage (.;
+          if $prior[$stage] == false and ($enabled | index($stage) == null)
+              and (.v[$stage] | limit_only($stage))
           then del(.v[$stage]) else . end)) as $next
       | .out *= $next.v | .sources += [$next])
   | .out as $out | .sources as $sources
@@ -803,7 +810,7 @@ layers '
           end;
       {taskAllowance: ceiling(["taskAllowance"]), work: ceiling(["work","cap"]),
         triageInbox: ceiling(["triageInbox","cap"]), mergeDeps: ceiling(["mergeDeps","cap"]),
-        disabled: (["work","triageInbox","mergeDeps"] | map(select($out[.] == false)))}
+        disabled: ($stages | map(select($out[.] == false)))}
     elif $mode == "attended" then $out.attended != false
     elif $mode == "get" then
       ($key / ".") as $k
