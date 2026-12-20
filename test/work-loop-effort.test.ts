@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { ROOT } from './helpers.ts';
 
 const script = join(ROOT, 'scripts/work-loop.sh');
+const worklock = join(ROOT, 'scripts/worklock.sh');
 const issue = 'github:test/repo#1';
 const first = '1797662521-1234-aabbccdd';
 const second = '1797662521-1234-aabbccde';
@@ -36,6 +37,90 @@ function effort(dir: string, operation: string, input: object) {
 function start(id: string, station = 'review', worker = reviewer) {
   return { id, station, worker, kind: 'start' };
 }
+
+test('only the active worker can spend a retry while its original action stays outstanding', () => {
+  for (const [station, kind] of [
+    ['implement', 'start'],
+    ['review', 'start'],
+    ['refine', 'attempt']
+  ]) {
+    inClone((dir) => {
+      const active = { ...start(first, station), kind };
+      const retry = {
+        parent: first,
+        actions: [{ ...start(second, station), kind: 'attempt' }]
+      };
+      assert.equal(
+        effort(dir, 'reserve', {
+          actions: [active],
+          limits: { starts: 1, attempts: 2 },
+          baseline: {
+            counts: { starts: 0, attempts: 0 },
+            evidence: 'new-issue-history'
+          }
+        }).decision,
+        'reserved'
+      );
+      assert.equal(effort(dir, 'check', active).decision, 'reserved');
+      assert.equal(effort(dir, 'reserve', retry).decision, 'stop');
+      execFileSync('sh', [worklock, 'acquire', station + ':1', third], {
+        cwd: dir
+      });
+      assert.equal(effort(dir, 'reserve', retry).decision, 'stop');
+      execFileSync('sh', [worklock, 'release', station + ':1', third], {
+        cwd: dir
+      });
+      execFileSync('sh', [worklock, 'acquire', station + ':1', first], {
+        cwd: dir
+      });
+      assert.equal(
+        effort(dir, 'reserve', { actions: retry.actions }).decision,
+        'stop'
+      );
+      assert.equal(
+        effort(dir, 'reserve', {
+          ...retry,
+          actions: [{ ...retry.actions[0], worker: 'claude:other@high' }]
+        }).decision,
+        'stop'
+      );
+      const allowed = effort(dir, 'reserve', retry);
+      assert.equal(allowed.decision, 'reserved');
+      assert.deepEqual(allowed.entries, [
+        { ...active, state: 'reserved' },
+        { ...retry.actions[0], state: 'reserved', parent: first }
+      ]);
+      assert.equal(allowed.remaining.attempts, 0);
+      assert.equal(allowed.remaining.starts, kind === 'start' ? 0 : 1);
+      const settlement = {
+        id: first,
+        state: 'complete',
+        proof: 'witnessed-exit'
+      };
+      assert.equal(effort(dir, 'finish', settlement).decision, 'stop');
+      assert.equal(
+        effort(dir, 'finish', {
+          id: second,
+          state: 'failed',
+          proof: 'gate-failed'
+        }).decision,
+        'recorded'
+      );
+      const exhausted = effort(dir, 'reserve', {
+        parent: first,
+        retry: [second],
+        actions: [{ ...retry.actions[0], id: third }]
+      });
+      assert.match(exhausted.reason, /attempts.*exhausted/);
+      assert.equal(exhausted.entries[0].state, 'reserved');
+      assert.equal(exhausted.entries[1].proof, 'gate-failed');
+      assert.equal(effort(dir, 'finish', settlement).decision, 'recorded');
+      execFileSync('sh', [worklock, 'release', station + ':1', first], {
+        cwd: dir
+      });
+    });
+  }
+});
 
 test('routine work reserves only the planned independent reviewer and discloses unknown history', () => {
   inClone((dir) => {
@@ -229,7 +314,7 @@ test('a pending or failed attempt consumes a start across worktrees and restarte
   });
 });
 
-test('exhaustion and unknown costs stop with evidence and leave required checks owed', () => {
+test('exhaustion and unknown costs stop reservations with evidence', () => {
   inClone((dir) => {
     const unknown = effort(dir, 'reserve', {
       actions: [start(first)],
@@ -260,7 +345,6 @@ test('exhaustion and unknown costs stop with evidence and leave required checks 
     });
     assert.match(cost.unknown.join(' '), /dollars/);
     assert.equal(cost.remaining.dollars, null);
-    assert.equal(cost.outcome, undefined);
   });
 });
 
@@ -293,6 +377,7 @@ test('a refinement coordinator reserves both starts and retains its own attempt 
       state: 'noStart',
       proof: 'launcher-never-called'
     });
+    execFileSync('sh', [worklock, 'acquire', 'refine:1', first], { cwd: dir });
     const next = start('1797662521-1234-aabbcce0', 'refine');
     assert.equal(
       effort(dir, 'reserve', { actions: [next], parent: first }).decision,
@@ -304,6 +389,7 @@ test('a refinement coordinator reserves both starts and retains its own attempt 
       proof: 'lost-worker-observation'
     });
     assert.match(effort(dir, 'finish', settlement).reason, /reconciliation/);
+    execFileSync('sh', [worklock, 'release', 'refine:1', first], { cwd: dir });
   });
 });
 

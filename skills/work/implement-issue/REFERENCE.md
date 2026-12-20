@@ -715,8 +715,8 @@ Reconcile unconfirmed, indeterminate or unreadable results before moving on. `ga
 
 **The queues and consensus coordinator close their own `hc` terminals.** Exclude `maintain-repo`.
 
-- **Close** on confirmation once hand-off evidence is saved, or on a valid phase even in an incomplete pass (Starting the pair in `refine-issue`'s REFERENCE).
-- **Keep** `error`, `gateUnavailable`, pending, indeterminate or unconfirmed workers, incomplete coordinators and phases lacking a valid result.
+- **Close** confirmed results, including `gateUnavailable` with a confirmed return, once evidence is saved. Close valid phases even in an incomplete pass (Starting the pair in `refine-issue`'s REFERENCE).
+- **Keep** `error`, pending, indeterminate or unconfirmed workers, incomplete coordinators and phases lacking a valid result.
 - Use `hc kill` then `hc rm` by the returned address. Remove an exited worker directly. Leave other runs' terminals alone. A close failure changes no outcome and gets no retry.
 - Report address, name, issue or phase and close disposition. Save the worker 2 entries before closing the coordinator.
 
@@ -726,7 +726,7 @@ Reconcile recovers crashes. An authorized fresh worker takes kept work. `handoff
 
 Authorization and consumption follow the unresolved issue across attempts, heads and drains. Only a fresh human decision extends request limits. Preserve stricter repo rules for review history, no-progress, consensus rounds, required checks and independent review.
 
-Use `sh "$skill/templates/work-loop.sh" effort help`. Before work, announce the plan, checks, reviewer, limits, remaining allowance, unknowns and stopping conditions. Carry authorized constraints through prompts and restarts. Re-read durable evidence and reserve every start or additional attempt. Queues reserve for their workers. Direct units reserve their own attempt. On refusal or write failure, defer the issue and retain the reason and proof.
+Use `sh "$skill/templates/work-loop.sh" effort help`. Announce plan, checks, reviewer, limits, remaining allowance, unknowns and stops. Carry limits across restarts. Reserve the first action by worker run id. Under its live issue lock reserve and settle each authorized retry with that action as `parent`. The launcher settles queued starts. On refusal or failed write take the station's stop with evidence.
 
 Routine review has one independent worker. Use only existing configured mechanisms for extra work on a named risk or disputed question. Reassess need and limits before starting any further attempt. Preserve the configured consensus pair. A model or effort restriction grants no fallback. Unresolved uncertainty goes through each station's existing stop, even with passing checks.
 

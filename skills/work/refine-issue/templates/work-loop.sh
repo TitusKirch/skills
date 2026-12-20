@@ -845,14 +845,19 @@ record is shared by linked worktrees and survives batches, new heads and profile
 Run effort status ISSUE without stdin for the current record. When only an issue
 reference was passed, verify the single matching reserved action before work.
 
-reserve: Pass actions, an array of {id, station, kind, worker}. Mint each id with
-worklock.sh id. station is implement, review or refine. Use start for a worker launch
+reserve: Pass actions, an array of {id, station, kind, worker}. Use the worker's
+run id for its first action and mint subsequent ids with worklock.sh id. station is
+implement, review or refine. Use start for a worker launch
 and attempt for work in the current session, including consequential retries. worker
 is the exact client:model@effort to be used, or null if unknown. For discretionary
 existing work add extra: true and question with the named risk or disputed question.
 Reserve initial consensus work together with coordinator set to the id of the
-coordinating action in the array. Later phases pass that ongoing id as parent. Launch each action
-only once. The result must say reserved before work starts. A stop or error defers
+coordinating action in the array. For an in-session retry or later consensus phase,
+pass the ongoing first action's id as parent. It must still own the live issue lock.
+A retry charges one attempt for the same station and worker. Finish it yourself,
+leaving the first action outstanding. Only the refine coordinator may reserve
+further starts under its own action. Launch each action only once. The result must
+say reserved before work starts. A stop or error defers
 the affected issue until its reason clears. Never relaunch to resolve uncertainty.
 
 Use only authorized constraints. Pass limits as a map from units to ceilings, using
@@ -913,7 +918,26 @@ EFFORT_HELP
     printf '%s\n' '{"decision":"unrecorded"}'
     exit 0
   fi
-  result=$(printf '%s\n' "$record" | jq -sec --arg issue "$issue" --arg operation "$1" --argjson request "$request" '
+  parent_live=false
+  if [ "$1" = reserve ]; then
+    parent_owner=$(printf '%s\n' "$record" | jq -r --argjson request "$request" '
+      .entries[]? | select(.id == $request.parent and (.station | IN("implement", "review", "refine")))
+      | [.station, .id] | join(":")') || exit 1
+    if [ -n "$parent_owner" ]; then
+      case $issue in
+      github:* | gitlab:*) lock_ref=${issue##*#} ;;
+      *) lock_ref=${issue#*:} ;;
+      esac
+      owner=$(sh "$(dirname "$0")/worklock.sh" judge "${parent_owner%%:*}:$lock_ref")
+      if [ "$?" -eq 10 ] &&
+        printf '%s\n' "$owner" | grep -Fxq "run=${parent_owner#*:}" &&
+        printf '%s\n' "$owner" | grep -Fxq "host=$(uname -n)"; then
+        parent_live=true
+      fi
+    fi
+  fi
+  result=$(printf '%s\n' "$record" | jq -sec --arg issue "$issue" --arg operation "$1" \
+    --argjson request "$request" --argjson parent_live "$parent_live" '
     def word: type == "string" and length > 0;
     def words: type == "array" and all(.[]; word);
     def number: type == "number" and isfinite and . >= 0 and . <= 9007199254740991;
@@ -939,9 +963,8 @@ EFFORT_HELP
       elif .prior[$unit] == null then null
       else .prior[$unit] + ([.entries[] | select(.state != "noStart" and ($unit == "attempts" or .kind == "start"))] | length) end;
     def remaining:
-      reduce (.limits | keys_unsorted[]) as $unit ({}; .[$unit] = null) as $units
-      | . as $record | $units | with_entries(.key as $unit | ($record | used($unit)) as $used
-        | .value = (if $used == null then null else $record.limits[$unit] - $used end));
+      . as $record | .limits | with_entries(.key as $unit | ($record | used($unit)) as $used
+        | .value = (if $used == null then null else .value - $used end));
     def round_evidence:
       if ($request.rounds | (.used | count) and (.next | count) and (.evidence | word))
       then .rounds = $request.rounds else error("invalid review round evidence") end;
@@ -984,11 +1007,10 @@ EFFORT_HELP
         | .models as $models | remaining as $remaining
         | ($request.parent // null) as $parent
         | ($request.coordinator // null) as $coordinator
-        | if $parent != null and ((entry($parent) | .station == "refine" and .state == "reserved" and .parent == null) // false | not)
-          then error("no matching refinement coordinator reservation") else . end
+        | (entry($parent) // null) as $active
         | if $coordinator != null and ($parent != null or all($request.actions[]; .id != $coordinator))
           then error("coordinator must be a planned action") else . end
-        | if ($parent != null or $coordinator != null) and any($request.actions[]; .station != "refine")
+        | if $coordinator != null and any($request.actions[]; .station != "refine")
           then error("only refinement phases may use a coordinator reservation") else . end
         | ($request.actions | map(select(.kind == "start")) | length) as $starts
         | [$request.actions[].id] as $ids
@@ -1003,7 +1025,13 @@ EFFORT_HELP
         | (.retried + ($request.retry // []) | unique) as $retried
         | ([.entries[] | select(.state == "failed" and (.id as $id | $retried | index($id) == null))]
             | map(.station) | unique) as $failed
-        | if any(.entries[]; .id as $id | $ids | index($id) != null) then stop("action already recorded")
+        | if $parent != null and ($parent_live == false or $active.state != "reserved" or $active.parent != null)
+          then stop("parent must be the outstanding action of the live issue lock owner")
+          elif $parent != null and (($request.actions | length == 1 and
+            all(.[]; .kind == "attempt" and .station == $active.station and .worker == $active.worker))
+            or ($active.station == "refine" and all($request.actions[]; .station == "refine" and .kind == "start")) | not)
+          then stop("parent permits only its own retry or refinement phase starts")
+          elif any(.entries[]; .id as $id | $ids | index($id) != null) then stop("action already recorded")
           elif any($request.actions[]; .station == "review" and .extra == true) or
             ([$request.actions[] | select(.station == "review")] | length) > 1
           then stop("review uses one independent reviewer")
@@ -1036,7 +1064,7 @@ EFFORT_HELP
               else {decision: "reserved", entry: $entry, record: .} end
           elif ($request.state | outcome | not) or ($request.proof | word | not) then error("invalid effort outcome or proof")
           elif $request.state == "complete" and any(.entries[]; .parent == $entry.id and (.state == "reserved" or .state == "indeterminate"))
-          then stop("refinement phases still need reconciliation")
+          then stop("dependent actions still need reconciliation")
           elif $entry.state == "reserved" or $entry.state == "indeterminate" then
             .entries |= map(if .id == $request.id then . + {state: $request.state, proof: $request.proof} else . end)
             | {decision: "recorded", record: .}

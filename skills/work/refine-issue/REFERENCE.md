@@ -574,7 +574,7 @@ Lead with blockers and decisions. Give tracker, state, prior-work checks, four s
 
 ## Task effort
 
-Use `sh "$skill/templates/work-loop.sh" effort help` before dispatch or direct work, including each consensus phase. Announce both workers, limits, evidence and stopping conditions. Reserve the initial pair together (queue launches worker 1, coordinator launches worker 2). A direct pass reserves itself and both starts before claiming. Check reservations at entry and before deferred launches. The launcher finishes its actions from witnessed evidence. Reserve later phases under the coordinator. Keep both workers and configured round ceilings. On refusal, failure or uncertainty, return the claim, save eligible pending writes and report outstanding work and what permits resumption.
+Use `sh "$skill/templates/work-loop.sh" effort help`. Announce both workers, limits, evidence and stops. Reserve the initial pair together (queue launches worker 1, coordinator launches worker 2). A direct pass reserves itself and both starts before claiming. Check reservations at entry and before deferred launches. Reserve retries and later phases under the coordinator's live issue lock using its action as `parent`. The launcher settles starts from witnessed evidence. Keep both workers and configured ceilings. On refusal, failure or uncertainty, return the claim, save eligible pending writes and report work owed and what permits resumption.
 
 ## Consensus mode
 

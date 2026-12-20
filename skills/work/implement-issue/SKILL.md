@@ -92,11 +92,11 @@ In this order:
    - **Orphaned** → treated as held, and reported with its owner, age, path and removal command. Never remove it unattended.
 3. **Assert a clean tree, before the lease.** Dirty → release the locks, write nothing to the tracker, and report what is uncommitted. Under `branch:<name>` an unpushed commit that is not this issue's counts as dirty too, except a `local` tracker's **store commit** ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
 4. **Recheck eligibility under lock**, including holds and any [stack admission](REFERENCE.md#native-stack-layers). `implementing` with committed work is a **resume** where step 3 allows it.
-5. **Lease**: flip to `implementing`, record [any assignment added](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
+5. **Lease** where enabled: set `implementing`, [record assignment](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
 
 **On a stop after claiming**, return to the opening label or set `blocked` or `escalated`. Apply [lease cleanup](REFERENCE.md#lease-assignee) before releasing the locks. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**. Uncovered edits or unreadable approval take step 3's authority stop.
 
-Before pushing, handing off or returning a lease, re-read the tracker (`local`: [store branch](trackers/local.md#which-tree-is-the-tracker)). Require an open issue with `implementing` as its sole lifecycle state. A changed assignee alone is fine. If state changed, preserve it, keep work as for `brief changed`, release locks and report `skipped` with the kept work or published head.
+Before push, hand-off or return, re-read tracker (`local`: [store branch](trackers/local.md#which-tree-is-the-tracker)). Require open, unheld and only `implementing`, or the opening lifecycle with lease off. Ignore assignee changes. On intervention leave the issue alone, keep work as for `brief changed`, unlock and report `skipped` with work location or head.
 
 Apply [Task effort](REFERENCE.md#task-effort) before the lease and recheck before hand-off. A refusal after leasing uses the return or block above with work kept. Heartbeat both locks each step and release issue lock first.
 
