@@ -34,7 +34,7 @@
     "check": "pnpm lint && pnpm format",
     "check:fix": "pnpm lint:fix && pnpm format:fix",
     "typecheck": "tsc",
-    "test": "node --test 'test/*.test.ts'",
+    "test": "node test/run.ts",
     "test:ci-evidence": "node --test test/ci-evidence.test.ts",
     "verify": "pnpm check && pnpm skills:check && pnpm typecheck && pnpm test",
     "taze": "taze",

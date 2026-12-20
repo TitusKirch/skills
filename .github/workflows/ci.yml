@@ -33,7 +33,7 @@ jobs:
     # on dev's tree, not on the merge ref the PR is judged by. Only the pull_request run
     # is `CI / Gate`; the push run reports as `CI (push) / Gate`.
     name: ${{ github.event_name == 'push' && 'CI (push)' || 'CI' }}
-    uses: kirchDev/workflows/.github/workflows/_ci-check.yml@ac1150c23ab228030b3e7c698112fafcf81c5b3d # v0.24.0
+    uses: kirchDev/workflows/.github/workflows/_ci-check.yml@64c9b97de457836aaaafd1463667258cd48a138e # v0.25.0
     with:
       node-version: '26'
       # The whole history, not the tip: `test/plugin-version.test.ts` merges this tree with
@@ -43,3 +43,4 @@ jobs:
       # This repo's gate is `verify`, which chains `check`, `skills:check`,
       # `typecheck` and `test` — the body expands it recursively.
       gate-script: verify
+      test-shards: '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]'
