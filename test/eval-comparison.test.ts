@@ -4387,6 +4387,7 @@ function executableComparison(
         env: {
           PATH: `${bin}:${process.env.PATH}`,
           HOME: dir,
+          TMPDIR: dir,
           ANTHROPIC_API_KEY: 'synthetic-credential',
           CODEX_API_KEY: 'synthetic-credential'
         }
@@ -4601,6 +4602,8 @@ while [ "$1" != --plugin-dir ]; do shift; done
 file="$2/skills/work/implement-issue/SKILL.md"
 digest=$(sha256sum "$file" | cut -d ' ' -f 1)
 printf '%s\\n' '{"type":"system","subtype":"init","claude_code_version":"1.2.3","model":"synthetic-engine","skills":["implement-issue"]}'
+printf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"load","name":"Skill","input":{"skill":"implement-issue"}}]}}'
+jq -nc --rawfile text "$file" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:"load",content:$text}]}}'
 jq -nc --arg digest "$digest" '{type:"result",subtype:"success",result:$digest,permission_denials:[]}'
 `,
     { mode: 0o700 }
@@ -4636,6 +4639,25 @@ jq -nc --arg digest "$digest" '{type:"result",subtype:"success",result:$digest,p
     identical.map((row) => 'result' in row && row.result.result),
     [current, current, current, current]
   );
+  const attempt = dirname(result(1));
+  const reported = spawnSync(
+    process.execPath,
+    ['scripts/eval-run.ts', 'report', attempt],
+    { cwd: join(dir, 'source'), encoding: 'utf8' }
+  );
+  assert.equal(reported.status, 0, reported.stderr);
+  const report = readFileSync(join(attempt, 'README.md'), 'utf8');
+  assert.match(
+    report,
+    /Task success — control: 2 planned, 2 observed, 2 usable, 0 excluded/
+  );
+  for (const variant of ['cut', 'minimal'])
+    assert.ok(
+      report.includes(
+        `Task success — current vs ${variant}: 1 planned, 1 observed, 1 usable, 0 excluded`
+      ),
+      report
+    );
 });
 
 it('preflights the binary in a packaged Codex release', (t) => {

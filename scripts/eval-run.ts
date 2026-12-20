@@ -3530,7 +3530,11 @@ async function run(
   trial: number,
   keep: boolean,
   seal = true,
-  comparison?: { world: World; recordUsage?: (usage: Usage) => void }
+  comparison?: {
+    world: World;
+    cleanSource?: () => boolean;
+    recordUsage?: (usage: Usage) => void;
+  }
 ): Promise<Result> {
   const found = loadCase(skill, id);
   const world = comparison?.world ?? build(found.fixture as string);
@@ -3724,6 +3728,13 @@ async function run(
     comparison ? ['rev-parse', 'HEAD'] : ['rev-parse', '--short=12', 'HEAD'],
     ROOT
   );
+  const clean =
+    comparison?.cleanSource?.() ??
+    !sh(
+      'git',
+      ['status', '--porcelain', '--', 'evals', 'scripts', 'skills'],
+      ROOT
+    );
   const measured = {
     skill,
     case: id,
@@ -3732,13 +3743,7 @@ async function run(
     trial,
     attempt: 1,
     evaluation: commit,
-    tree: sh(
-      'git',
-      ['status', '--porcelain', '--', 'evals', 'scripts', 'skills'],
-      ROOT
-    )
-      ? ('modified' as const)
-      : ('clean' as const),
+    tree: clean ? ('clean' as const) : ('modified' as const),
     isolation: sealed ? ('namespace' as const) : ('none' as const),
     exit: {
       code: ended.code,
@@ -4598,6 +4603,7 @@ async function compare(
               true,
               {
                 world,
+                cleanSource: plan.control ? cleanSource : undefined,
                 recordUsage: plan.control
                   ? (known) => {
                       usage = known;
