@@ -2215,10 +2215,17 @@ it('reserves whole file output that starts after an unterminated read', (t) => {
 it('keeps ambiguous installed excerpts out of both routing and content credit', (t) => {
   deliveryReports(t, (cwd, text) => {
     const target = text.indexOf('# merge-deps') + '# merge-deps\n\n'.length;
-    const other = readFileSync(
-      join(cwd, 'update-deps/SKILL.md'),
-      'utf8'
-    ).indexOf('Move a repo');
+    const otherText = readFileSync(join(cwd, 'update-deps/SKILL.md'), 'utf8');
+    const otherHeading = '\n# update-deps\n\n';
+    const otherHeadingIndex = otherText.indexOf(otherHeading);
+    assert.notEqual(
+      otherHeadingIndex,
+      -1,
+      'Expected the update-deps body heading'
+    );
+    const other = Array.from(
+      otherText.slice(0, otherHeadingIndex + otherHeading.length)
+    ).length;
     const cases: Record<string, Delivery[]> = {};
     for (const size of [39, 40]) {
       const slice = (name: string, offset: number) =>
