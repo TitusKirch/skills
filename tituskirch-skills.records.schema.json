@@ -9,6 +9,15 @@
     "$schema": {
       "type": "string"
     },
+    "declinedProductSkills": {
+      "description": "Product skill IDs explicitly declined for this repository. Written by tituskirch-skills-setup.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      }
+    },
     "featuresOffered": {
       "$ref": "tituskirch-skills.schema.json#/$defs/featureOfferRecord",
       "description": "Highest catalogue version shown in a confirmed attended offer. Written by tituskirch-skills-setup."

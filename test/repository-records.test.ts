@@ -48,6 +48,57 @@ function runRecipe(
 const read = (cwd: string, owner: string, key: string) =>
   runRecipe(cwd, owner, 'read', 'read_record "$1"', key);
 
+test('a project product refusal can coexist with the scaffold record', () => {
+  const cwd = mkdtempSync(join(scratch, 'product-refusal-'));
+  git(cwd, 'init', '-q');
+  writeFileSync(
+    join(cwd, records),
+    JSON.stringify({
+      declinedProductSkills: ['gitignore-sync'],
+      syncTemplate: { tag: 'v1.0.0' }
+    })
+  );
+  const refusal = read(cwd, owners[0], 'declinedProductSkills');
+  assert.equal(refusal.status, 0, refusal.stderr);
+  assert.deepEqual(JSON.parse(refusal.stdout), {
+    source: 'records',
+    value: ['gitignore-sync']
+  });
+  const sync = read(cwd, owners[1], 'syncTemplate');
+  assert.equal(sync.status, 0, sync.stderr);
+  assert.deepEqual(JSON.parse(sync.stdout), {
+    source: 'records',
+    value: { tag: 'v1.0.0' }
+  });
+});
+
+test('only unique product IDs in the records file count as refusals', () => {
+  const cwd = mkdtempSync(join(scratch, 'product-refusal-'));
+  git(cwd, 'init', '-q');
+  writeFileSync(
+    join(cwd, '.tituskirch-skills.json'),
+    '{"declinedProductSkills":["gitignore-sync"]}'
+  );
+  const missing = read(cwd, owners[0], 'declinedProductSkills');
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.deepEqual(JSON.parse(missing.stdout), {
+    source: 'missing',
+    value: null
+  });
+  for (const value of [['duxt', 'duxt'], ['duxt\n'], { duxt: false }]) {
+    writeFileSync(
+      join(cwd, records),
+      JSON.stringify({ declinedProductSkills: value })
+    );
+    const invalid = read(cwd, owners[0], 'declinedProductSkills');
+    assert.notEqual(invalid.status, 0, invalid.stdout);
+    assert.match(
+      invalid.stderr,
+      /records\.json: invalid declinedProductSkills/
+    );
+  }
+});
+
 test('a fresh clone and a linked worktree read their checked-out records', () => {
   const main = mkdtempSync(join(scratch, 'main-'));
   git(main, 'init', '-q', '-b', 'main');

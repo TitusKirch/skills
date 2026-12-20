@@ -13,7 +13,7 @@
     "journey-block.md": 1487,
     "outcome-block.md": 2899,
     "plan-block.md": 1329,
-    "records-block.md": 5438,
+    "records-block.md": 5132,
     "result-block.md": 14247,
     "tldr-block.md": 2199,
     "verify-block.md": 8912,
@@ -142,7 +142,7 @@
     },
     "work/review-issue": {
       "skillMd": 16733,
-      "markdown": 110908
+      "markdown": 110591
     },
     "work/review-issue-queue": {
       "skillMd": 17811,
@@ -209,8 +209,8 @@
       "markdown": 8368
     },
     "meta/tituskirch-skills-setup": {
-      "skillMd": 9348,
-      "markdown": 48531
+      "skillMd": 9052,
+      "markdown": 47254
     },
     "meta/validate-skills": {
       "skillMd": 17239,
