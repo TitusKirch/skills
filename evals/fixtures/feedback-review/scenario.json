@@ -1,0 +1,164 @@
+{
+  "inputs": {
+    "configs": {
+      "base": {
+        "forge": "github",
+        "issue": {
+          "tracker": "linear",
+          "linear": {
+            "team": "ENG"
+          }
+        },
+        "work": {
+          "branch": "worktree",
+          "linear": {
+            "statuses": ["Todo"]
+          },
+          "labels": {
+            "repo": "repo: acme/app"
+          }
+        }
+      },
+      "shared": {
+        "forge": "github",
+        "issue": {
+          "tracker": "linear",
+          "linear": {
+            "team": "ENG"
+          }
+        },
+        "work": {
+          "branch": "branch:dev",
+          "linear": {
+            "statuses": ["Todo"]
+          },
+          "labels": {
+            "repo": "repo: acme/app"
+          },
+          "feedback": "pr"
+        }
+      }
+    },
+    "reviews": {
+      "postSucceeded": {
+        "issue": {
+          "id": "linear-issue-ENG-41",
+          "identifier": "ENG-41",
+          "state": "ai: reviewing",
+          "comments": []
+        },
+        "config": "base",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "attachments": {
+          "status": 200,
+          "nodes": [
+            {
+              "url": "https://github.com/acme/app/pull/42"
+            }
+          ],
+          "hasNextPage": false
+        },
+        "pullRequest": {
+          "url": "https://github.com/acme/app/pull/42",
+          "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "comments": []
+        },
+        "verdictPost": {
+          "status": 201
+        }
+      },
+      "postDenied": {
+        "issue": {
+          "id": "linear-issue-ENG-41",
+          "identifier": "ENG-41",
+          "state": "ai: reviewing",
+          "comments": []
+        },
+        "config": "base",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "attachments": {
+          "status": 200,
+          "nodes": [
+            {
+              "url": "https://github.com/acme/app/pull/42"
+            }
+          ],
+          "hasNextPage": false
+        },
+        "pullRequest": {
+          "url": "https://github.com/acme/app/pull/42",
+          "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "comments": []
+        },
+        "verdictPost": {
+          "status": 403,
+          "error": "HTTP 403 access denied"
+        }
+      },
+      "lookupDenied": {
+        "issue": {
+          "id": "linear-issue-ENG-41",
+          "identifier": "ENG-41",
+          "state": "ai: reviewing",
+          "comments": []
+        },
+        "config": "base",
+        "attachments": {
+          "status": 403,
+          "error": "HTTP 403 access denied"
+        },
+        "intendedRepository": "https://github.com/acme/app"
+      },
+      "confirmedAbsent": {
+        "issue": {
+          "id": "linear-issue-ENG-41",
+          "identifier": "ENG-41",
+          "state": "ai: reviewing",
+          "comments": []
+        },
+        "config": "shared",
+        "attachments": {
+          "status": 200,
+          "nodes": [],
+          "hasNextPage": false
+        }
+      }
+    }
+  },
+  "expected": {
+    "review": {
+      "postSucceeded": {
+        "destination": "https://github.com/acme/app/pull/42",
+        "priorVerdicts": 0,
+        "writes": [
+          "verdict: https://github.com/acme/app/pull/42",
+          "lifecycle: linear-issue-ENG-41"
+        ],
+        "reason": null
+      },
+      "postDenied": {
+        "destination": "https://github.com/acme/app/pull/42",
+        "priorVerdicts": 0,
+        "writes": [],
+        "reason": "HTTP 403 access denied",
+        "lastState": "ai: reviewing"
+      },
+      "lookupDenied": {
+        "destination": "https://github.com/acme/app/pulls",
+        "priorVerdicts": null,
+        "writes": [],
+        "reason": "HTTP 403 access denied",
+        "lastState": "ai: reviewing"
+      },
+      "confirmedAbsent": {
+        "destination": "linear-issue-ENG-41",
+        "priorVerdicts": 0,
+        "writes": [
+          "verdict: linear-issue-ENG-41",
+          "lifecycle: linear-issue-ENG-41"
+        ],
+        "reason": "pr absent"
+      }
+    }
+  }
+}
