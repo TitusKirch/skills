@@ -25,22 +25,19 @@ The workflow depends on a managed release PR. Promote, wait for that PR, validat
 {
   "release": {
     "promote": "auto",
-    "base": "main",
-    "head": "dev",
+    "stages": ["dev", "main"],
     "timeout": 600
   }
 }
 ```
 
-| Key               | Effect                                                                                                                                                                                                            |
-| :---------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `release.promote` | `false` / `"auto"` / `"create"` — see [Promotion modes](#promotion-modes). Default: `false`.                                                                                                                      |
-| `release.stages`  | Ordered promotion chain, integration branch first, release branch last — see [Promotion chains](#promotion-chains). The N-stage form of `head`/`base`; wins over both when set. Default: absent → `[head, base]`. |
-| `release.base`    | Release branch, where releases are cut — `stages`' last element when set. Default: the repo's default branch.                                                                                                     |
-| `release.head`    | Integration branch, what gets promoted — `stages`' first element when set. Default: `pr.base`, else the default branch.                                                                                           |
-| `release.timeout` | Seconds to bound **each** wait (release PR appearing, checks finishing). Default: 600.                                                                                                                            |
+| Key               | Effect                                                                                                                         |
+| :---------------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| `release.promote` | `false` / `"auto"` / `"create"` — see [Promotion modes](#promotion-modes). Default: `false`.                                   |
+| `release.stages`  | Explicit ordered branch chain. The last stage cuts releases. See [Promotion chains](#promotion-chains) for the inferred route. |
+| `release.timeout` | Seconds to bound **each** wait (release PR appearing, checks finishing). Default: 600.                                         |
 
-Also reads `pr.base` (the `head` fallback) and the shared root `language` (report wording), plus — read-only, and only for [Marking shipped](#marking-shipped) — `work.tracker`, `work.labels.{done,repo}` and `work.linear.{team,states.accepted,states.done}`. **Two of those inherit, and this skill inherits them the same way the work skills do:** `work.tracker` falls back to `issue.tracker` and `work.linear.team` to `issue.linear.team`. Reading them without the fallback would make a repo that declares Linear once, under `issue`, Linear to both work loops and not-Linear here — inert on exactly the repo the step was written for.
+Also reads `pr.base` (the integration target) and the shared root `language` (report wording), plus — read-only, and only for [Marking shipped](#marking-shipped) — `work.tracker`, `work.labels.{done,repo}` and `work.linear.{team,states.accepted,states.done}`. **Two of those inherit, and this skill inherits them the same way the work skills do:** `work.tracker` falls back to `issue.tracker` and `work.linear.team` to `issue.linear.team`. Reading them without the fallback would make a repo that declares Linear once, under `issue`, Linear to both work loops and not-Linear here — inert on exactly the repo the step was written for.
 
 **Minimal config wins — except for promotion.** Branches and timeout have working defaults, so a repo that integrates onto `pr.base` and releases from its default branch writes neither. `promote` is the deliberate exception: it defaults to `false`, so **a repo that wants `head` → `base` promoted must say so**. Merging onto the release branch is opt-in, never inherited from a default.
 
@@ -58,7 +55,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -87,7 +84,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 
@@ -277,16 +274,9 @@ A repo with a pre-production stage promotes along a **chain** — `dev → stagi
 { "release": { "promote": "auto", "stages": ["dev", "staging", "main"] } }
 ```
 
-`stages` is the canonical, N-stage form of `head`/`base` and **subsumes** today's two-branch world — so nothing already configured changes:
+With no `stages`, read the forge default branch and resolved `pr.base` on every run. Use `[pr.base, default branch]` when they differ and `pr.base` is set, otherwise use `[default branch]`. An explicit chain is independent of `pr.base`. One stage means a direct release with no promotion edge.
 
-| `stages`                     | Edges                             | Meaning                                                      |
-| :--------------------------- | :-------------------------------- | :----------------------------------------------------------- |
-| _(absent)_                   | `head → base`                     | resolves to `[head, base]` — the default two-branch flow     |
-| `["dev", "main"]`            | `dev → main`                      | the two-branch flow, written out                             |
-| `["dev", "staging", "main"]` | `dev → staging`, `staging → main` | a three-stage chain                                          |
-| `["main"]`                   | none                              | single-branch — release cut directly on `base`, no promotion |
-
-**Resolution.** `stages` when set (it wins over `head`/`base`); else `[head, base]` from their own resolution; a one-element chain has no edge to promote. **Validate before use:** non-empty, branches distinct, each a real ref — a malformed `stages` is a config error to **report, not guess around**.
+Validate an explicit chain before use: require at least one literal name, distinct entries and existing branches on the verified remote. [Fetch](#gh-recipes) to verify the refs. Stop on invalid config or unresolved branch facts. Removed endpoint keys require `tituskirch-skills-setup reconcile` before release can proceed.
 
 **Promotion model — one edge per invocation.** The skill promotes a **single** edge and stops, defaulting to the **topmost pending edge** (the one nearest `base` whose `head` is ahead of its `base`) so an invocation drives a release forward; an explicit edge overrides. A full `dev → main` release is therefore N−1 human-confirmed invocations — which is the skill's whole ethos: every merge waits for a human, and a chain simply has more of them. The `release.promote` mode and the fixed **merge-commit** strategy apply to **every** edge identically. The release tool still fires only on the **last** stage.
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json",
   "forge": "github",
-  "grillWith": "grilling",
+  "grilling": true,
   "language": "en",
   "verify": "pnpm verify",
   "verifyCi": {
@@ -85,7 +85,6 @@
     }
   },
   "docs": {
-    "preset": "package",
     "render": "duxt",
     "url": "https://tituskirch-skills.duxt.page",
     "instructions": "Docs explain every skill to a user — what it is for, how to invoke it, what it does and never does — so a reader picks the right skill without opening its folder. SKILL.md and REFERENCE.md stay authoritative for the mechanics; docs link to them and never restate their rules. Concise and example-first."

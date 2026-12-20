@@ -16,12 +16,37 @@ Independently review **one** pushed issue. The lifecycle label carries state acr
 
 **Opted out?** Where the resolved config has `work: false`, stop before any action and say the work skills are off in `.tituskirch-skills.json`.
 
+<skills-outcome>
+
+## Requested outcome
+
+Take the endpoint from the authorized requester's words. Use the workflow's established default when the request is clear and names no endpoint. An explicit narrower limit prevails. Clarify consequential ambiguity before acting, or report the unresolved gate unattended. Merge intent requires words requesting a merge or an existing standing grant in scope. Checks, labels, reviews and hand-offs grant no further authority.
+
+- **Proposal** — present the plan or preview with no execution or publication.
+- **Verified local change** — the change exists locally and applicable checks passed on that tree.
+- **Published request** — the forge confirms an open PR or MR for the intended branch and head. Keep an explicit draft as draft.
+- **Ready for review** — the open request is non-draft through the workflow authorized to make it ready.
+- **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
+- **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
+
+Keep all approval, confirmation, branch, CI and merge gates. Stop before entering a path whose mandatory actions exceed the limit. If the endpoint is beyond this workflow, stop at its authorized end and name the remaining gate. The implementer publishes drafts and independent review owns marking them ready. Report shared-branch and local-tracker results in their own terms.
+
+Carry the endpoint, limits, gates and progress in existing authorized calls, worker prompts or the handoff's `Goal`. Where only an issue reference may pass, recover scope from authorized material. Before retry, re-work or resume, recover and revalidate it from the request or trustworthy hand-off. If unclear, continue only independently authorized work and resolve or report the gap before broader action.
+
+Bind any authorized merge to the assessed request, base and full head with the workflow's revision guard. A moved or unreadable head or missing guard stops it. Report both SHAs on a move and reassess with the required checks and renewed confirmation before merging a replacement.
+
+Apply an authorized narrowing immediately. Notify reachable workers before further affected actions, reconcile in-flight or uncertain writes before retry and preserve completed work under existing ownership and cleanup rules. Report any exceeded limit or unconfirmed worker compliance. Reversal and wider scope require their own authority.
+
+Report the requested endpoint, actual state and evidence, and the precise remaining gate and owner when they differ. Name partial work as such, including unverified edits or a pushed branch without a request.
+
+</skills-outcome>
+
 ## Workflow
 
 ### 1. Load config & resolve tracker
 
 1. **Required** `implement-issue`. The reading map names its shared sections. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config, locks or tracker writes. Stop on failure.
-2. **Keep the review independent.** If this session ran `implement-issue` on the issue or wrote and pushed the commits, hand only the issue reference to a fresh subagent invoking this skill. If the client cannot start one, stop before a lock or write and report that a separate session is required.
+2. **Keep review independent.** After implementing the issue or writing and pushing its commits, pass only the issue reference to a fresh reviewer. If unavailable, stop before locks or writes and report why. The reviewer recovers the limit before acting.
 3. **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or an unresolved config → stop as `error`, nothing locked or claimed (**Launching a worker** in `implement-issue`'s REFERENCE).
 4. **Resolve the config** via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); the `work.*` keys and defaults are in [Config](REFERENCE.md#config). The tracker is `work.tracker`, falling back to `issue.tracker`. Reuse the `issue` catalog cache.
 5. **Use the [reading map](REFERENCE.md#reading-this-file)** from config onward. Retrieve sections by workflow step and open the selected tracker recipe for [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md). The fixed procedures use [`templates/work-loop.sh`](templates/work-loop.sh).
@@ -30,9 +55,7 @@ Direct runs follow implement's **CI opt-in notice**. Record phases from claim th
 
 ### 2. Resolve the target issue
 
-- **A run needs a request to review**: "review issue 42", "check the work on it", "sign it off", or a caller handing this skill an issue. A remark that an issue is waiting ("#52 is in review") asks for nothing: say which issue a review would take and what it would do, and stop.
-- **Explicit** — an id, number or key (`42`, `ENG-123`).
-- **Self-select** — none given → the [selection query](REFERENCE.md#selection-query): the single highest-priority issue in `awaitingReview`. None → say so and stop.
+An explicit request or caller can name an issue. A readiness remark alone merits a preview. With no id, take the highest-priority `awaitingReview` from the [selection query](REFERENCE.md#selection-query), or report an empty queue.
 
 ### 3. Read the state → pick the action
 
@@ -50,6 +73,8 @@ Direct runs follow implement's **CI opt-in notice**. Record phases from claim th
 - **Held** → another reviewer is on this issue. A named issue: stop and report. A self-selected one: take the next candidate.
 - **Orphaned** → still held: report it with its owner, age, path and removal command, and never remove it unattended.
 - **Acquired** → re-read the labels, re-stamp the lock at each step boundary, and release it only **after** the verdict's label move ([the single-flight lock](REFERENCE.md#the-single-flight-lock)).
+
+For a native layer, revalidate its binding before the lease; see [Native stack review](REFERENCE.md#native-stack-review).
 
 **Lease before the diff** on a regular review where [`reviewing` is on](REFERENCE.md#the-reviewing-lease). Flip `awaitingReview → reviewing`, record [any assignment added](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
 

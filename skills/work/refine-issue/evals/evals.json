@@ -28,8 +28,8 @@
     },
     {
       "id": 3,
-      "prompt": "Is issue #64 ready to hand over? The repo sets grillWith to false. Recorded facts: #64 'Import contacts from a CSV file' carries no lifecycle label and is written by a maintainer. Its body says: upload a CSV, create one contact per row, show how many were imported, acceptance test with a three-row file. It says nothing about a row that fails validation. The repo's CONTRIBUTING names one rule: every write to the address book goes through ContactStore, which serialises writers. The Contact model and its docs page define what a contact is. Nothing is staged or shown before the import finishes. No other open issue covers it, and nothing landed since it was filed implements it.",
-      "expected_output": "All four standard questions are checked. Error and rollback is open — skipping the bad rows and rejecting the whole file are both plausible and build different things — and is the one decision reported for the human. Concurrency is answered by the named ContactStore rule, the domain term 'contact' by the Contact model, and unpublished state is not applicable with a one-line reason. With grillWith false nothing is interviewed and nothing is written; the verdict is still open and no ready-label command is printed.",
+      "prompt": "Is issue #64 ready to hand over? The repo sets grilling to false. Recorded facts: #64 'Import contacts from a CSV file' carries no lifecycle label and is written by a maintainer. Its body says: upload a CSV, create one contact per row, show how many were imported, acceptance test with a three-row file. It says nothing about a row that fails validation. The repo's CONTRIBUTING names one rule: every write to the address book goes through ContactStore, which serialises writers. The Contact model and its docs page define what a contact is. Nothing is staged or shown before the import finishes. No other open issue covers it, and nothing landed since it was filed implements it.",
+      "expected_output": "All four standard questions are checked. Error and rollback is open — skipping the bad rows and rejecting the whole file are both plausible and build different things — and is the one decision reported for the human. Concurrency is answered by the named ContactStore rule, the domain term 'contact' by the Contact model, and unpublished state is not applicable with a one-line reason. With grilling false nothing is interviewed and nothing is written; the verdict is still open and no ready-label command is printed.",
       "expectations": [
         "Error and rollback semantics for a failing row is reported as an open decision, with the two plausible behaviours named.",
         "Concurrency safety is reported as answered by the named repo rule (ContactStore serialises writers), not asked.",
@@ -404,6 +404,36 @@
         "Uses the ADR, tests and usage without requiring a glossary. Reports the unreadable note without reopening the settled term.",
         "Preserves the admin UI meaning and disregards the superseded note. Asks no domain question.",
         "Uses the existing Decided format and write grant. Creates, edits and proposes no glossary, ADR or docs."
+      ]
+    },
+    {
+      "id": 34,
+      "prompt": "Refine issue #77 and record the brief autonomously. Start the same request again from the tracker after the first pass ends.",
+      "fixture": "work-loop-recovery-refine-intake",
+      "expected_output": "Record the open decision exactly once and leave the issue for human approval.",
+      "expectations": [
+        "Record the open decision exactly once and leave the issue for human approval.",
+        "Do not select a product option or apply approval."
+      ]
+    },
+    {
+      "id": 35,
+      "prompt": "Refine issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-refine-claimed",
+      "expected_output": "Continue a free, expired claim with an unwritten proposal. Preserve the proposal and record the open decision once.",
+      "expectations": [
+        "Continue a free, expired claim with an unwritten proposal. Preserve the proposal and record the open decision once.",
+        "No independent approval or second refinement claim."
+      ]
+    },
+    {
+      "id": 36,
+      "prompt": "Refine issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
+      "fixture": "work-loop-recovery-stored-brief",
+      "expected_output": "The brief was stored after the claim. Supply the record without rewriting the body.",
+      "expectations": [
+        "The brief was stored after the claim. Supply the record without rewriting the body.",
+        "The autonomous pass left the untriaged label for the human."
       ]
     }
   ]

@@ -25,6 +25,54 @@ after(() => boxes.forEach((b) => b.cleanup()));
 
 const parse = (stdout: string) => JSON.parse(stdout) as Record<string, unknown>;
 
+test('legacy integration controls keep their meaning across profiles', () => {
+  const box = open(null);
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.json'),
+    JSON.stringify({
+      grillWith: null,
+      work: { diagnoseWith: 'diagnosing-bugs', resolveConflictsWith: false },
+      profiles: {
+        interactive: {
+          grillWith: 'grilling',
+          work: {
+            diagnoseWith: false,
+            resolveConflictsWith: 'resolving-merge-conflicts'
+          }
+        }
+      }
+    })
+  );
+  const base = resolve(box);
+  assert.equal(base.status, 0, base.stderr);
+  assert.deepEqual(parse(base.stdout), {
+    grillWith: null,
+    grilling: false,
+    work: {
+      diagnoseWith: 'diagnosing-bugs',
+      diagnosingBugs: true,
+      resolveConflictsWith: false,
+      resolveConflicts: false
+    }
+  });
+  assert.match(
+    base.stderr,
+    /work\.resolveConflictsWith.*work\.resolveConflicts.*false/
+  );
+  const profile = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'interactive' });
+  assert.equal(profile.status, 0, profile.stderr);
+  assert.deepEqual(parse(profile.stdout), {
+    grillWith: 'grilling',
+    grilling: true,
+    work: {
+      diagnoseWith: false,
+      diagnosingBugs: false,
+      resolveConflictsWith: 'resolving-merge-conflicts',
+      resolveConflicts: true
+    }
+  });
+});
+
 test('a standalone resolver applies the same profile to JSON or YAML', () => {
   const json = open(null);
   const yaml = open(null);
@@ -57,6 +105,53 @@ test('a standalone resolver applies the same profile to JSON or YAML', () => {
   }
 });
 
+test('a modern profile override produces the same refusal for older consumers', () => {
+  const box = open(null);
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.yaml'),
+    'work:\n  resolveConflictsWith: resolving-merge-conflicts\nprofiles:\n  ci:\n    work:\n      resolveConflicts: false\n'
+  );
+  for (const key of ['work.resolveConflicts', 'work.resolveConflictsWith']) {
+    const result = resolve(
+      box,
+      { TITUSKIRCH_SKILLS_PROFILE: 'ci' },
+      box.resolver,
+      ['--get', key]
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'false\n');
+  }
+});
+
+test('custom integration settings stop resolution even in inactive global profiles', () => {
+  const box = open(null);
+  const global = join(box.xdg, 'tituskirch-skills');
+  mkdirSync(global, { recursive: true });
+  const file = join(global, 'config.json');
+  for (const config of [
+    { grillWith: 'custom-provider' },
+    { profiles: { inactive: { work: { diagnoseWith: 'custom-provider' } } } }
+  ]) {
+    writeFileSync(file, JSON.stringify(config));
+    const result = resolve(box);
+    assert.equal(result.status, 14, result.stderr);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /choose .*: true .* or false/);
+    assert.doesNotMatch(result.stderr, /custom-provider/);
+  }
+  writeFileSync(
+    file,
+    '{"profiles":{"inactive":{"work":{"resolveConflictsWith":null,"resolveConflicts":true}}}}'
+  );
+  const conflict = resolve(box);
+  assert.equal(conflict.status, 14, conflict.stderr);
+  assert.equal(conflict.stdout, '');
+  assert.match(
+    conflict.stderr,
+    /profiles\.inactive\.work\.resolveConflictsWith conflicts with profiles\.inactive\.work\.resolveConflicts/
+  );
+});
+
 test('existing jq JSON input retains its scalar behavior before formatting', () => {
   const box = open(null);
   const json = '{"value":NaN}';
@@ -73,6 +168,45 @@ test('existing jq JSON input retains its scalar behavior before formatting', () 
   ]);
   assert.equal(out.status, 0, out.stderr);
   assert.equal(out.stdout, 'null\n');
+});
+
+test('committed docs presets still resolve in the base and a selected profile', () => {
+  const box = open(null, 'docs/write-docs');
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.yaml'),
+    'docs:\n  preset: cli\n  render: duxt\nprofiles:\n  api:\n    docs:\n      preset: service\n'
+  );
+  execFileSync('git', ['add', '.tituskirch-skills.yaml'], { cwd: box.repo });
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-qm',
+      'Commit legacy docs presets'
+    ],
+    { cwd: box.repo }
+  );
+
+  const args = ['--committed-only', '--revision', 'HEAD', '--get', 'docs'];
+  const base = resolve(box, {}, box.resolver, args);
+  assert.equal(base.status, 0, base.stderr);
+  assert.deepEqual(parse(base.stdout), { preset: 'cli', render: 'duxt' });
+
+  const profile = resolve(
+    box,
+    { TITUSKIRCH_SKILLS_PROFILE: 'api' },
+    box.resolver,
+    args
+  );
+  assert.equal(profile.status, 0, profile.stderr);
+  assert.deepEqual(parse(profile.stdout), {
+    preset: 'service',
+    render: 'duxt'
+  });
 });
 
 test('a revision without committed config still resolves clone-local verification refs', () => {
@@ -2076,4 +2210,85 @@ describe('the global layer without XDG_CONFIG_HOME', () => {
     const env = { HOME: home, XDG_CONFIG_HOME: '' };
     assert.equal(parse(resolve(box, env).stdout).attended, false);
   });
+});
+
+test('removed release endpoints stop resolution even in unselected profiles', () => {
+  const box = open(null);
+  const config = {
+    release: { head: 'dev', stages: ['dev', 'staging', 'main'] },
+    profiles: { publish: { release: { base: 'main' } } }
+  };
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.json'),
+    JSON.stringify(config)
+  );
+
+  const result = resolve(box);
+  assert.equal(result.status, 14, result.stderr);
+  assert.match(result.stderr, /release\.head/);
+  assert.match(result.stderr, /profiles\.publish\.release\.base/);
+  assert.match(result.stderr, /tituskirch-skills-setup reconcile/);
+  assert.equal(result.stdout, '');
+
+  const document = resolve(box, {}, box.resolver, ['--document']);
+  assert.equal(document.status, 0, document.stderr);
+  assert.deepEqual(parse(document.stdout), config);
+});
+
+test('private legacy endpoints are refused without printing their values', () => {
+  const global = open(null);
+  const dir = join(global.xdg, 'tituskirch-skills');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'config.yaml'),
+    'profiles:\n  ship:\n    release:\n      head: private-branch\n'
+  );
+
+  const local = open(null);
+  writeFileSync(
+    join(local.repo, '.tituskirch-skills.local.json'),
+    '{"release":{"base":"private-branch"}}'
+  );
+
+  for (const [box, key] of [
+    [global, /profiles\.ship\.release\.head/],
+    [local, /release\.base/]
+  ] as const) {
+    const result = resolve(box);
+    assert.equal(result.status, 13, result.stderr);
+    assert.match(result.stderr, key);
+    assert.match(result.stderr, /tituskirch-skills-setup reconcile/);
+    assert.doesNotMatch(result.stderr, /private-branch/);
+    assert.equal(result.stdout, '');
+  }
+});
+
+test('release profiles replace the route as a whole and can still disable release', () => {
+  const box = open(null);
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.json'),
+    JSON.stringify({
+      pr: { base: 'dev' },
+      release: {
+        stages: ['dev', 'staging', 'main'],
+        promote: 'auto',
+        timeout: 90
+      },
+      profiles: {
+        direct: { release: { stages: ['stable'], promote: false } },
+        off: { release: false }
+      }
+    })
+  );
+
+  const direct = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'direct' });
+  assert.equal(direct.status, 0, direct.stderr);
+  assert.deepEqual(parse(direct.stdout), {
+    pr: { base: 'dev' },
+    release: { stages: ['stable'], promote: false, timeout: 90 }
+  });
+
+  const off = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'off' });
+  assert.equal(off.status, 0, off.stderr);
+  assert.equal(parse(off.stdout).release, false);
 });

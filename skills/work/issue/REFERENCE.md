@@ -9,7 +9,7 @@ The [SKILL.md](SKILL.md) workflow uses one recipe under `trackers/` and resolves
 ```json
 {
   "language": "de",
-  "grillWith": "grilling",
+  "grilling": true,
   "issue": {
     "tracker": "github",
     "language": { "title": "en", "body": "de" },
@@ -37,13 +37,13 @@ The [SKILL.md](SKILL.md) workflow uses one recipe under `trackers/` and resolves
 | `issue.linear.{project,defaultState}` | optional Linear defaults                                                                                                                                                                                                   |
 | `issue.template`                      | forces one issue template on **either tracker** — a repo-relative **path** to the file, not a template name; absent **or** an explicit `null`, the skill chooses by reading them (see [Issue templates](#issue-templates)) |
 | `issue.labels.exclude`                | glob patterns (e.g. `stack:*`, `autorelease:*`, `dependencies`) for catalog labels the agent must never apply                                                                                                              |
-| `grillWith` (**root**)                | the interview skill the grilling pass drives — absent means `grilling`, `null`/`false` means never grill ([which engine](#which-engine--the-root-grillwith-key)); at the root because `refine-issue` drives it too         |
+| `grilling` (**root**)                 | enables [grilling](#sharpening-the-request-grilling) for attended runs, default true                                                                                                                                       |
 
 `issue.template` sits at the `issue.*` level, not under `issue.github`, because the templates it points at are read on **both** trackers ([Issue templates](#issue-templates)). `issue.github.template` is the older location and is still read as a fallback when `issue.template` is **absent**, so an existing config keeps working; it is deprecated, GitHub-only by its nesting, and setup writes the new key.
 
 **An explicit `null` is not the same as absent, and it is terminal.** `"template": null` means _no forced template_ — the skill chooses per issue by reading the templates — and it **ends the lookup**: it does not fall through to `issue.github.template`. Only an **absent** `issue.template` reaches that fallback. A profile can therefore clear a forced template the base config sets, and clearing it must not resurrect the deprecated key it was migrated away from.
 
-`language` and `grillWith` are shared root keys; `issue.*` is this skill's section (`commit.*`/`pr.*` belong to the other skills). `issue.instructions` mirrors `commit.instructions` / `pr.instructions` — additive wording guidance that never overrides the tracker rules, template, or guardrails. On Linear it also reads the cross-skill key `work.labels.repo` to pin a repo-scope tag on create. Full schema: the repo-root `tituskirch-skills.schema.json`.
+`language` and `grilling` are shared root keys; `issue.*` is this skill's section (`commit.*`/`pr.*` belong to the other skills). `issue.instructions` mirrors `commit.instructions` / `pr.instructions` — additive wording guidance that never overrides the tracker rules, template, or guardrails. On Linear it also reads the cross-skill key `work.labels.repo` to pin a repo-scope tag on create. Full schema: the repo-root `tituskirch-skills.schema.json`.
 
 The `null`-versus-absent distinction above has to survive the read, and `// empty` destroys it — that collapses both into the same empty string. **Ask whether the key is there before reading its value:**
 
@@ -81,7 +81,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -110,7 +110,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 
@@ -287,7 +287,7 @@ Triggered when the config is missing/incomplete or the user runs `/issue setup`.
 
 ## Sharpening the request (grilling)
 
-Drafting from **thin or ambiguous** input means guessing a scope the confirmation gate can reject but never supply. So an interview engine — `grilling` by default, or whichever [`grillWith`](#which-engine--the-root-grillwith-key) names — resolves the open decisions in order, a recommended answer each, **before** the draft hardens. Its answers **feed the draft**; the one plan preview and its confirmation are unchanged.
+Drafting from **thin or ambiguous** input means guessing a scope the confirmation gate can reject but never supply. The optional `grilling` integration resolves the open decisions in order, a recommended answer each, **before** the draft hardens. Its answers **feed the draft**; the one plan preview and its confirmation are unchanged.
 
 **Auto-engaged, proportional.** The skill decides for itself, per request, rather than waiting for a flag:
 
@@ -299,37 +299,14 @@ Drafting from **thin or ambiguous** input means guessing a scope the confirmatio
 - **`--grill` / "grill me first" forces it** even on a request that looks complete.
 - **Always skippable.** The human may decline the offered pass or cut it short and let the skill draft from what it has. Grilling never blocks a draft.
 
-### Which engine — the root `grillWith` key
-
-`grilling` is one interview _style_: one question at a time, dependency-ordered. It is not the only one worth having — a round-based interview that asks the whole settled **frontier** each round is far faster on a wide decision tree, at the cost of the convergence one-at-a-time buys. Which one a repo wants is the repo's decision, so it is configured rather than hard-named:
-
-```jsonc
-"grillWith": "grilling" // a model-invocable interview skill, or null to never grill
-```
-
-| Value                | The pass drives                       |
-| :------------------- | :------------------------------------ |
-| **absent**           | `grilling`                            |
-| **a skill name**     | that skill, as the interview engine   |
-| **`null` / `false`** | nothing — never grill, draft directly |
-
-The root key is shared with `refine-issue` and names a skill directly. New engines need no schema change. Check root-key presence before reading its value: the `labelOrOff` recipe filters explicit null, which would otherwise re-enable the default.
+Check `attended` first. The root `grilling` control defaults to true.
 
 ```sh
 # $resolved is the resolved root config.
-if printf '%s' "$resolved" | jq -e 'has("grillWith")' >/dev/null 2>&1; then
-  engine=$(printf '%s' "$resolved" | jq -r '.grillWith | select(. != null) | tostring' 2>/dev/null) || engine=
-  [ "$engine" = 'false' ] && engine=
-else
-  engine='grilling'
-fi
+engine=$(printf '%s' "$resolved" | jq -sr '(.[0] // {}) | select(.attended != false and .grilling != false) | "grilling"') || exit
 ```
 
-**Check `attended: false` first.** Unattended runs skip interviews and draft directly even with `--grill`. Use the unattended profile to disable prompts and interviews together (see **Attended or not**).
-
-### What is a valid value
-
-Drive an installed, model-invocable interview skill. If absent, report the optional-call fallback and draft directly. A skill with `disable-model-invocation: true`, including `grill-me` and `batch-grill-me`, is an invalid engine. Report the config error, skip the pass and draft directly without substituting an engine.
+With a nonempty result, check the exact provider with `--optional grilling` using the active registry scopes and recheck its binding before invocation. Report a disabled, missing, ambiguous, unusable or manual-only provider and draft from available information, flagging open choices. Skip discovery and interviews unattended, even with `--grill`.
 
 ## Drafting — the full rules
 
@@ -350,11 +327,11 @@ For a wide migration, start with a compatible transition. Group consumers so eac
 
 ## Relations
 
-**Three relations, decided from the request and the session context**: the **parent/sub-issue** edge, the **prerequisite** edge (A must land before B: B is blocked by A) and the **work order** — the edges the work loop reads (Dependency ordering in `implement-issue`'s REFERENCE). A mutex label or a related link is not decided here.
+**Three relations from the request and session** — parent/sub-issue, prerequisite (B is blocked by A), and work order. See **Dependency ordering** in `implement-issue`'s REFERENCE for their queue effects. Mutex labels and related links are outside this step.
 
-- **Order has no field of its own.** A must-land-before is a prerequisite. A preferred sequence between otherwise independent issues writes no edge and changes no priority: the issues are created in that sequence, which the implement queue's oldest-first tiebreak follows among equal priorities. A prerequisite would defer the dependent, too strong for a preference.
+- **Order has no field of its own.** A must-land-before is a prerequisite. Only an explicitly authorized and verified GitHub worktree stack edge permits early admission. Create independent issues in the preferred sequence to use the queue's oldest-first tiebreak among equal priorities.
 - **Open only where the context supports two or more readings that write different edges** — another parent, the opposite direction, an edge versus none — **or implies edges that conflict**, such as a cycle. One supported reading is decided and never asked.
-- **An open relation is asked before the plan, in the [sharpening pass](#sharpening-the-request-grilling)**, `grillWith`'s three states unchanged. Skipped, not askable or answered inconclusively → it is not written, and the plan and the report name it as open with its readings. Never guessed.
+- **An open relation is asked before the plan, in the [sharpening pass](#sharpening-the-request-grilling)**, Skipped, not askable or answered inconclusively → it is not written, and the plan and the report name it as open with its readings. Never guessed.
 - **An existing issue may be either end**, also in a single create, where the request or the session context identifies it and the direction; never search the tracker for candidate ends. The plan shows the edge's effect on it. A relation it already has is removed or replaced, reparenting included, only on an explicit request.
 - **A prerequisite goes into the tracker's own relation**, never into body text alone — the write each tracker recipe names. A relation a tracker cannot take is reported as not applied.
 
@@ -364,7 +341,7 @@ For a split, check for cycles in the graph the tracker will store. Include relev
 
 ```text
 relations
-  #2 blocked by #1                   (prerequisite — the queue defers #2 until #1 lands)
+  #2 blocked by #1                   (ordinary prerequisite — #2 waits for #1 to land)
   #3 sub-issue of 42 (existing)      (42 gains a child)
   order: #1, #2, #3                  (creation order; no edge)
   ? #4 parent: 42 or 57              (open — not written)

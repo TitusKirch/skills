@@ -76,6 +76,7 @@ describe('a run reports, writes, and then has nothing left to do', () => {
       'skills/work/gamma/SKILL.md tldr block',
       'skills/work/gamma/SKILL.md decision block',
       'skills/work/gamma/SKILL.md result block',
+      'skills/work/gamma/SKILL.md outcome block',
       'skills/repo/beta/SKILL.md forge block'
     ]) {
       assert.ok(
@@ -258,6 +259,8 @@ describe('what a write actually puts on disk', () => {
     assert.ok(!gamma.includes('stale result body'));
     assert.ok(gamma.includes('Fixture journey contract.'));
     assert.ok(!gamma.includes('stale journey body'));
+    assert.ok(gamma.includes('Fixture published docs contract.'));
+    assert.ok(!gamma.includes('stale published docs body'));
   });
 
   test('sync renders the review unit result and check detects template drift', () => {

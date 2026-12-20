@@ -22,7 +22,7 @@ const catalog = discoverSkills(paths(ROOT));
 const consumers = [
   { name: 'atomic-commit', key: 'commit', fields: '"$lang" "$scopes"' },
   { name: 'issue', key: 'issue', fields: '"$tracker" "$template" "$engine"' },
-  { name: 'write-docs', key: 'docs', fields: '"$preset" "$render" "$lang"' }
+  { name: 'write-docs', key: 'docs', fields: '"$render" "$lang"' }
 ] as const;
 
 type Box = ReturnType<typeof sandbox>;
@@ -117,9 +117,11 @@ docs:
   preset: cli
 profiles:
   batch:
+    docs:
+      preset: infra
     issue:
       template: null
-    grillWith: false
+    grilling: false
   disabled:
     commit: false
     issue: false
@@ -147,7 +149,7 @@ function layers(box: Box) {
 function decisions(skill: string, consumer: (typeof consumers)[number]) {
   const settings = recipe(skill, '# $resolved comes from the resolver');
   const interview =
-    consumer.key === 'issue' ? recipe(skill, 'has("grillWith")') : '';
+    consumer.key === 'issue' ? recipe(skill, 'and .grilling != false') : '';
   return `${settings}\n${interview}\nprintf '<%s>\\n' "$value" "$attended" ${consumer.fields}`;
 }
 
@@ -206,9 +208,11 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
       const pilot = join(installed, consumer.name);
       const declaration = join(pilot, 'dependencies.tsv');
       if (!full) install(join(output, consumer.name), pilot, linked);
-      assert.match(
-        readFileSync(declaration, 'utf8'),
-        /^core\tresolve-config\t1\tshared\ttituskirch-core$/m
+      const version = consumer.key === 'issue' ? 2 : 1;
+      assert.ok(
+        readFileSync(declaration, 'utf8')
+          .split('\n')
+          .includes(`core\tresolve-config\t${version}\tshared\ttituskirch-core`)
       );
       assert.ok(!existsSync(join(pilot, 'templates/resolve-config.sh')));
       const probe = decisions(pilot, consumer);
@@ -217,7 +221,9 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
       assert.equal(missing.stdout, '');
       assert.match(
         missing.stderr,
-        /resolve-config.*interface 1.*provider is missing.*standalone/
+        new RegExp(
+          `resolve-config.*interface ${version}.*provider is missing.*standalone`
+        )
       );
 
       mkdirSync(installedCore);
@@ -226,16 +232,19 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
         join(installedCore, 'capabilities.tsv')
       );
       const entry = join(installedCore, 'resolve-config.sh');
+      const oldVersion = version === 2 ? 1 : 2;
       writeFileSync(
         entry,
-        '#!/bin/sh\n# skill-capability: resolve-config 2\nprintf "provider executed\\n"\n'
+        `#!/bin/sh\n# skill-capability: resolve-config ${oldVersion}\nprintf "provider executed\\n"\n`
       );
       const incompatible = readConfig(box, pilot, probe, args);
       assert.equal(incompatible.status, 1, incompatible.stderr);
       assert.equal(incompatible.stdout, '');
       assert.match(
         incompatible.stderr,
-        /resolve-config.*interface 1.*observed 2.*standalone/
+        new RegExp(
+          `resolve-config.*interface ${version}.*observed ${oldVersion}.*standalone`
+        )
       );
       rmSync(installedCore, { recursive: true });
 
@@ -253,7 +262,7 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
           {
             commit: '<de>\n<false>\n',
             issue: '<local>\n<>\n<>\n',
-            docs: '<cli>\n<>\n<de>\n'
+            docs: '<>\n<de>\n'
           }[consumer.key]
       });
       assert.deepEqual(readConfig(box, pilot, probe, args), expected);
@@ -287,6 +296,8 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
             assert.match(baseline.stdout, /^<5>\n<true>\n/);
             if (consumer.key === 'issue')
               assert.match(baseline.stdout, /<legacy\.md>\n<grilling>\n$/);
+            if (consumer.key === 'docs')
+              assert.equal(baseline.stdout, '<5>\n<true>\n<>\n<de>\n');
             assert.match(baseline.stderr, /no profile named 'ci'/);
           }
         }

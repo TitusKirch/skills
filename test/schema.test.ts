@@ -17,9 +17,8 @@ import { ROOT } from './helpers.ts';
 const schema = JSON.parse(
   readFileSync(join(ROOT, 'tituskirch-skills.schema.json'), 'utf8')
 ) as AnySchema;
-const validate = new Ajv2020({ strict: false, allErrors: true }).compile(
-  schema
-);
+const ajv = new Ajv2020({ strict: false, allErrors: true });
+const validate = ajv.compile(schema);
 
 const why = () =>
   (validate.errors ?? [])
@@ -34,6 +33,45 @@ const rejects = (config: unknown, note: string) =>
     false,
     `${note} — was accepted but should not be`
   );
+
+test('repository records accept both owners and refuse preferences', () => {
+  const validateRecords = ajv.compile(
+    JSON.parse(
+      readFileSync(join(ROOT, 'tituskirch-skills.records.schema.json'), 'utf8')
+    ) as AnySchema
+  );
+  const both = {
+    featuresOffered: '0.31.0',
+    syncTemplate: {
+      tag: 'v0.5.0',
+      deviations: [
+        {
+          item: 'renovate.json',
+          verdict: 'keep',
+          reason: 'we use Dependabot',
+          revision: 'v0.6.0'
+        }
+      ]
+    }
+  };
+  assert.ok(validateRecords(both));
+  assert.ok(validateRecords({}));
+  assert.equal(validateRecords({ ...both, work: false }), false);
+  assert.equal(validateRecords({ featuresOffered: null }), false);
+  assert.equal(validateRecords({ syncTemplate: { deviations: [] } }), false);
+  assert.ok(
+    validateRecords({ ...both, declinedProductSkills: ['gitignore-sync'] })
+  );
+  assert.equal(
+    validateRecords({ declinedProductSkills: ['duxt', 'duxt'] }),
+    false
+  );
+  assert.equal(validateRecords({ declinedProductSkills: ['duxt\n'] }), false);
+  rejects(
+    { declinedProductSkills: ['gitignore-sync'] },
+    'refusals are records'
+  );
+});
 
 describe('configs that actually exist', () => {
   test("this repo's own config validates", () => {
@@ -1081,85 +1119,49 @@ describe('the GitLab issue tracker', () => {
   });
 });
 
-// grillWith names the interview skill this repo's skills drive when they put a
-// question to a human, at the root because several of them do (issue, refine-issue
-// and decide) and an interview style is a property of the repo. It names a *skill*,
-// not a mode, so a round-based engine docks by having its name typed here — no
-// schema change, no release.
-describe('the interview engine', () => {
-  test('a skill name is what the key takes', () => {
-    accepts({ grillWith: 'grilling' }, 'the default engine, named explicitly');
-    accepts(
-      { grillWith: 'batch-grilling' },
-      'a second engine docks by name alone'
-    );
-  });
-
-  test('off is spelled either way, and absent is not off', () => {
-    accepts({ grillWith: null }, 'null — never grill');
-    accepts({ grillWith: false }, "false — the repo's other spelling for off");
-    accepts({ language: 'en' }, 'absent — drive grilling when installed');
-  });
-
-  test('a profile may switch the engine for its context', () => {
-    accepts(
-      { grillWith: 'grilling', profiles: { ci: { grillWith: null } } },
-      'an unattended context never grills'
-    );
-  });
-
-  test('rejects what cannot name a skill', () => {
-    rejects({ grillWith: '' }, 'empty skill name');
-    rejects({ grillWith: true }, 'true names no skill');
-    rejects({ grillWith: ['grilling'] }, 'one engine, not a list');
-    rejects({ grillWith: { skill: 'grilling' } }, 'a name, not an object');
-  });
-});
-
-// work.resolveConflictsWith and work.diagnoseWith name the two skills implement-issue
-// drives as optional calls. They sit in `work`, not at the root beside grillWith,
-// because only the work loop drives either one; their three states match grillWith's.
-describe('the work loop’s conflict and diagnosis skills', () => {
-  const KEYS = ['resolveConflictsWith', 'diagnoseWith'] as const;
-
-  for (const key of KEYS) {
-    test(`${key} takes a skill name`, () => {
-      accepts({ work: { [key]: 'some-skill' } }, `${key} names a skill`);
-    });
-
-    test(`${key} is switched off either way, and absent is not off`, () => {
-      accepts({ work: { [key]: null } }, `${key}: null — never drive one`);
-      accepts({ work: { [key]: false } }, `${key}: false — never drive one`);
-      accepts({ work: { cap: 3 } }, `${key} absent — today's skill`);
-    });
-
-    test(`${key} is writable inside a profile`, () => {
-      accepts(
-        { profiles: { ci: { work: { [key]: false } } } },
-        `a profile turns ${key} off`
+describe('fixed optional integrations', () => {
+  for (const [scope, control, legacy, provider] of [
+    ['root', 'grilling', 'grillWith', 'grilling'],
+    ['work', 'diagnosingBugs', 'diagnoseWith', 'diagnosing-bugs'],
+    [
+      'work',
+      'resolveConflicts',
+      'resolveConflictsWith',
+      'resolving-merge-conflicts'
+    ]
+  ] as const) {
+    const setting = (key: string, value: unknown) =>
+      scope === 'root' ? { [key]: value } : { work: { [key]: value } };
+    test(`${control} is boolean in the base and in profiles`, () => {
+      accepts(setting(control, false), 'explicit disable');
+      accepts({ profiles: { ci: setting(control, true) } }, 'explicit enable');
+      rejects(setting(control, provider), 'a control cannot name a provider');
+      rejects(
+        { profiles: { ci: setting(control, null) } },
+        'null is legacy only'
       );
     });
 
-    test(`${key} rejects what cannot name a skill`, () => {
-      rejects({ work: { [key]: '' } }, `${key}: empty skill name`);
-      rejects({ work: { [key]: true } }, `${key}: true names no skill`);
+    test(`${legacy} accepts the standard provider and legacy refusals`, () => {
+      for (const value of [provider, false, null]) {
+        accepts(setting(legacy, value), 'legacy base');
+        accepts({ profiles: { ci: setting(legacy, value) } }, 'legacy profile');
+      }
       rejects(
-        { work: { [key]: ['some-skill'] } },
-        `${key}: one skill, not a list`
+        setting(legacy, 'custom-provider'),
+        'requires an explicit migration'
       );
       rejects(
-        { work: { [key]: { skill: 'x' } } },
-        `${key}: a name, not an object`
+        { profiles: { ci: setting(legacy, 'custom-provider') } },
+        'inactive profiles must migrate too'
       );
     });
   }
 
-  test('neither key is a root key', () => {
-    rejects(
-      { resolveConflictsWith: 'some-skill' },
-      'root resolveConflictsWith'
-    );
-    rejects({ diagnoseWith: 'some-skill' }, 'root diagnoseWith');
+  test('diagnosis and conflict controls belong under work', () => {
+    rejects({ diagnosingBugs: true }, 'root diagnosis');
+    rejects({ resolveConflicts: false }, 'root conflict resolution');
+    rejects({ work: { grilling: false } }, 'grilling belongs at the root');
   });
 });
 
@@ -1170,13 +1172,17 @@ describe('the work loop’s conflict and diagnosis skills', () => {
 // to stay valid and has to mean the portable default, since that is what every config
 // written before the key existed means, and `null` has to be sayable so a profile can
 // switch the mode back off for its context.
+test('new config rejects the retired docs preset in the base and profiles', () => {
+  rejects({ docs: { preset: 'package' } }, 'retired base key');
+  rejects(
+    { profiles: { ci: { docs: { preset: 'cli' } } } },
+    'retired profile key'
+  );
+});
+
 describe('the docs render mode', () => {
   test('accepts the one target, at the root and in a profile', () => {
     accepts({ docs: { render: 'duxt' } }, 'the mode the key exists for');
-    accepts(
-      { docs: { preset: 'package', render: 'duxt' } },
-      'it sits beside preset, not instead of it'
-    );
     accepts(
       { profiles: { ci: { docs: { render: 'duxt' } } } },
       'a profile may switch the target for its context'
@@ -1184,7 +1190,7 @@ describe('the docs render mode', () => {
   });
 
   test('omitting it stays valid — absent is the portable default', () => {
-    accepts({ docs: { preset: 'package' } }, 'no render key');
+    accepts({ docs: { language: 'en' } }, 'no render key');
     accepts({ docs: { render: null } }, 'null — portable, said out loud');
     accepts(
       {
@@ -1269,7 +1275,7 @@ describe('docs.locales — the additional locale trees', () => {
       'a default locale plus two more'
     );
     accepts(
-      { docs: { preset: 'package', locales: ['de-DE'] } },
+      { docs: { render: 'duxt', locales: ['de-DE'] } },
       'alongside the other docs keys'
     );
   });
@@ -2486,5 +2492,35 @@ describe('preview — where a client reaches the app', () => {
       },
       'the constraint still applies inside a profile'
     );
+  });
+});
+
+describe('release routes use only stages', () => {
+  test('legacy endpoints are invalid even beside an explicit route', () => {
+    rejects({ release: { head: 'dev', stages: ['dev', 'main'] } }, 'head');
+    rejects(
+      { profiles: { ship: { release: { base: 'main' } } } },
+      'profile base'
+    );
+  });
+
+  test('explicit routes support one or more distinct literal branches', () => {
+    accepts({ release: { stages: ['main'] } }, 'direct');
+    accepts(
+      {
+        pr: { base: 'dev' },
+        release: {
+          stages: ['integration/a', 'staging', 'stable'],
+          promote: 'auto'
+        },
+        profiles: {
+          direct: { release: { stages: ['stable'], promote: false } }
+        }
+      },
+      'custom route independent of pr.base'
+    );
+    rejects({ release: { stages: [] } }, 'empty chain');
+    rejects({ release: { stages: ['dev', 'dev'] } }, 'repeated stage');
+    rejects({ profiles: { bad: { release: { stages: [''] } } } }, 'empty name');
   });
 });

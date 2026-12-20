@@ -44,7 +44,7 @@ The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tit
 
 Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
 For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Add `--optional <name-or-config-key>` and `--candidate "$value"` for an explicit setting. Recheck the combined bindings with the same options. Unavailable calls take their fallback. Skip disabled calls.
+Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -73,7 +73,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 | The step would …                              | Unattended, the skill                                                                                  |
 | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | holds none, **whatever `grillWith` says**; it reports the open questions instead                       |
+| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
 | confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
 | confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
 
@@ -808,6 +808,12 @@ A human may settle a question on an issue already in the loop by appending a dat
 3. **The confirmation's brief record is this round's.** A `Decided` entry it does not list sends the issue back again.
 4. **Apply the ordinary verdict rules.** The entry counts, as does a verdict carrying a blocker.
 
+## Native stack review
+
+Use implement's **Native stack layers** and `stack-check bind` before leasing and at diff, ready and verdict boundaries, also on the late-CI and human-verdict paths. Include the binding in the verdict. For an upper layer compare its verified immediate parent SHA to its published SHA; review a root against its trunk merge base. Gate the exact head under trunk requirements and check CI for both trunk requirements and actual PR triggers. GitHub approvals settle no drift.
+
+On parent drift, partial merge or rebase return the affected lease. Once verified, refresh diff, gate and CI for both SHAs, even at the same child head. Unproven CI on the current binding stays missing. Report stale accepted work for authorized re-review, leaving it terminal.
+
 ## Fetching the diff
 
 The command follows the **forge**, not the tracker — a Linear issue's code still lives in a GitHub pull request — and runs against the resolved host ([the forge and its host](#the-forge-and-its-host)).
@@ -833,7 +839,7 @@ glab mr list --source-branch <branch> --all --output json
 
 ## A request no longer open
 
-**A merge or close can settle it**, whatever gate and CI say. Under the issue lock, read its state, its head and who merged it (**Binding the pushed artifact** in `implement-issue`'s REFERENCE):
+Under the issue lock read its bound state, head and merge actor. For native layers follow [Native stack review](#native-stack-review); merging does not supply acceptance. For ordinary PRs:
 
 - **Merged by someone with [authority](#author-authority)** → `accepted`: that merge is the acceptance. The comment comes first: it opens `AI review — accepted (head <sha>): …` with the request's full head at the merge, which `release` reads, and names who merged.
 - **Closed, unmerged** → a comment saying so, which a closed request still takes, then `blocked`.
@@ -952,7 +958,7 @@ The proof checks the newest bound run, current attempt and all jobs and verifica
 
 ### Protected landing hand-off
 
-A separate human-confirmed operation takes ready, open, bound requests with current accepted SHAs and a common base. Present the exact set for confirmation. Re-read state, SHAs, base, required checks and effective protections before submission. Use GitHub’s native merge queue. For other forges, use a queue, train or integration that gates the candidate with the latest base and predecessors. Submit without serial CI waits. Read each queued, merged, refused or unresolved outcome. Reconcile before retrying only eligible failures; changed heads need fresh acceptance. Otherwise leave requests for manual protected landing. Neither loop submits merges. Record acceptance, submission and landing times per SHA. See the [operator procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
+Outside both loops, confirm ordered accepted heads. Check combined-candidate protection. Reconfirm target, protection, membership or head changes. Keep confirmation on a proven same-trunk fast-forward with refreshed evidence and otherwise identical scope. Per issue and accepted SHA, record acceptance, submission or admission, and observed merge or removal. Keep unfinished waits open. See the [protected landing procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
 
 ## Marking ready, then waiting for CI
 
@@ -970,7 +976,7 @@ sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 | `moved [<sha>]` | the head is another one, or could not be read; nothing was flipped         | writes **no** verdict: reviews the new head afresh, or inside a drain leaves the issue in `awaitingReview` and reports both SHAs |
 | `unreadable`    | open or draft state unreadable, or the flip failed — never "already ready" | `escalated`, saying that the PR could not be marked ready                                                                        |
 
-**Decide what to expect before the first poll**, from the workflow files: every workflow whose pull-request trigger matches this PR's base, its event type and the paths this head changes. One that matches but for `types` without `ready_for_review` is expected too where its draft gate skipped this head. Then poll, each workflow name one quoted argument. **Poll at least once, also where none is expected**: a deployment preview or another app's check is in no workflow file.
+Before polling, expect each workflow whose PR trigger matches the base, event and changed paths, including draft-gated jobs with no `ready_for_review` trigger. Poll once even for an empty list to catch standalone checks.
 
 ```sh
 sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow>…]
@@ -989,15 +995,9 @@ Poll `pending` or `missing` while `left` is positive. Measure `work.review.timeo
 | **unreadable**              | checks, runs or the timeline could not be read       | `escalated`, saying which read failed — never `none`, never `green`                                                                                   |
 | **none**                    | nothing was expected, and nothing but skips reported | `accepted` stands on step 5's own `verify`, the full gate                                                                                             |
 
-**What counts, and the command applies it:**
+The command ignores unrelated events and treats skipped jobs, unfinished runs and cancellations as missing or pending. A draft-gated workflow needs a run created after the latest un-draft. A workflow without a draft gate can pass on a draft. Failures count whenever they ran, including standalone checks and optional jobs.
 
-- **`skipping` is never a pass**: the job said nothing about this head. Where a workflow skipped work, only a **run** created after the newest un-draft can pass it.
-- **A passing job is no passed run**: until the run is over, it is `pending`, whatever a sibling skipped.
-- **A workflow without a draft gate ran for real on the draft**, so its finished run counts too. A failure counts whenever it ran, and so does every check outside a workflow.
-- **A run for another event** (`push`, `schedule`) on the same commit says nothing about the pull request. **A cancelled run** is `pending`: a replacement is expected.
-- **Checks that are not marked required count too.**
-
-Compare `head` with the reviewed SHA. A mismatch settles nothing. `evidence`, `missingWorkflows` and `staleRuns` explain gaps. Follow `failures` to the job or pipeline log. On `runs-unchecked`, say sibling jobs may still run.
+Compare `head` with the reviewed SHA before using any result. Read `evidence`, `missingWorkflows` and `staleRuns` for gaps, and follow `failures` to logs. On `runs-unchecked`, say sibling jobs may still run.
 
 **Inert** under `branch:<name>` and on `local` without a forge, where there is no pull request. On **Linear** the pull request is the one [bound from the attachment](trackers/linear.md#binding-an-attached-github-pr).
 

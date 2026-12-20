@@ -1,0 +1,21 @@
+{
+  "gitignore-sync": {
+    "source": "https://github.com/kirchDev/gitignore-sync",
+    "skillPath": "skills/gitignore-sync/SKILL.md",
+    "firstSkillRelease": "v0.9.0",
+    "evidence": [
+      "A .gitignore managed region beginning with # region gitignore-sync",
+      "A direct @kirchdev/gitignore-sync dependency",
+      "An actual gitignore-sync invocation in a project script or CI step"
+    ]
+  },
+  "duxt": {
+    "source": "https://github.com/kirchDev/duxt",
+    "firstSkillRelease": null,
+    "releaseGate": "https://github.com/TitusKirch/skills/issues/663",
+    "evidence": [
+      "A direct @kirchdev/duxt dependency",
+      "A Nuxt configuration extending @kirchdev/duxt"
+    ]
+  }
+}

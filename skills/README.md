@@ -107,16 +107,16 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`write-agent-instructions`](docs/write-agent-instructions/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
 - [`tldr`](work/tldr/REFERENCE.md#config) — `language` (owns no section of its own)
 - [`write-docs`](docs/write-docs/REFERENCE.md#config) — `language`, `docs.*`
-- [`write-readme`](docs/write-readme/REFERENCE.md#config) — `attended`, `docs.url`, `docs.render`
+- [`write-readme`](docs/write-readme/REFERENCE.md#config) — `attended`, `docs`, `docs.url`, `docs.render`
 - [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs`, `docs.url`, `docs.render`
 - [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `forge`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
-- [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`, `syncTemplate.*` (a record it writes, not a setting)
+- [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`
 - [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `pr.base`
 - [`implement-issue-queue`](work/implement-issue/REFERENCE.md#config) — shares `implement-issue`'s `work.*` config
 - [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `work.review.*`
 - [`review-issue-queue`](work/review-issue/REFERENCE.md#config) — shares `review-issue`'s config
 - [`refine-issue-queue`](work/refine-issue/REFERENCE.md#config) — shares `refine-issue`'s config, plus `trust.refine`, `launcher` and `agents`
-- [`decide`](work/decide/REFERENCE.md#config) — `language`, `grillWith` (owns no section of its own)
+- [`decide`](work/decide/REFERENCE.md#config) — `language`, `grilling` (owns no section of its own)
 - [`report-loop`](work/report-loop/REFERENCE.md#config) — `language`, `trustedBots`, `work.*` (owns no section of its own)
 - [`solve-problem`](work/solve-problem/REFERENCE.md#config) — `verify`, `verifyRefs`, `attended`
 - [`supervise-repo`](work/supervise-repo/REFERENCE.md#config) — `language`, `attended`, `superviseRepo.*`, `maintainRepo.schedule`, `pr.base`, `work.*`
@@ -125,6 +125,8 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`report-skill-friction`](meta/report-skill-friction/REFERENCE.md#config) — `language`, `attended` (owns no section of its own)
 
 `tituskirch-skills-setup` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
+
+`tituskirch-skills-setup` and `sync-template` share a separate records contract for the committed `.tituskirch-skills.records.json`. The two legacy keys remain valid in base config during migration. Operational records use the [records schema](../tituskirch-skills.records.schema.json) outside config resolution.
 
 Auto-detected data (commit conventions, issue catalogs) is cached separately under `tituskirch-skills/` in the git common dir — never committed, TTL-disposable.
 
@@ -141,6 +143,8 @@ So the config contract is written once in [`scripts/config-block.md`](../scripts
 **The work loops' fixed procedures ship the same way.** [`scripts/work-loop.sh`](../scripts/work-loop.sh) is copied to `templates/` in the three units and their queues: the selections, the approved revision, the worker choice, the feedback mode, the queue base, an issue's commit range, the kept work, the review's counts, limits, gate size, CI wait and hint routing, and refinement's candidates, append grant and `local` writes, one command each. `test/work-loop-recipes.test.ts` and `test/refine-issue-recipes.test.ts` run them.
 
 **The brand renderer** lives at [`scripts/brand.py`](../scripts/brand.py). `pnpm skills:sync` copies it into `build-brand` and `design-brand` for builds and previews.
+
+The two README skills and setup share the [published documentation URL rules](../scripts/docs-url-block.md), mirrored into their references by `pnpm skills:sync`.
 
 **One exception, and what earns it.** A skill that cannot **run** alone — it names a required sibling and verifies that sibling is installed before any state change — may name that sibling's `REFERENCE` for a contract instead of mirroring it. The two queue skills are the case: `implement-issue-queue` checks for `implement-issue` and `review-issue-queue` for `review-issue`, both before the lock, so no path reaches the config contract or the lock spec with the worker absent. They name both rather than carry either in a `SKILL.md` with no `REFERENCE.md` to keep it out of the unconditional load path. **Installable alone is untouched** — nothing they ship points out of their folder, the resolver included, and `test/isolation.test.ts` still enforces it. Naming a skill is not linking to a path.
 
@@ -169,7 +173,7 @@ Each layer can use JSON or YAML. The global `tituskirch-skills/config` file unde
 { "profiles": { "unattended": { "attended": false } } }
 ```
 
-Unattended, every interview is off whatever `grillWith` says; a confirmation that only gates scoped working-tree edits git can restore, dependency-file updates, or committing the named changes after the plan was shown is announced and the run proceeds; everything else a skill would have asked about — ref deletion, history rewrites, an ambiguous scope, any tracker write — is skipped and reported. An outward action runs only under a standing approval that names it (the `approved` label for the implement loop's push and pull request, `mergeDeps.merge` for exactly its merges), never for a merge into the default branch or a release, and `attended: false` grants nothing by itself. The full rule is mirrored into each skill's config block under **Attended or not**.
+Unattended, every interview is off; a confirmation that only gates scoped working-tree edits git can restore, dependency-file updates, or committing the named changes after the plan was shown is announced and the run proceeds; everything else a skill would have asked about — ref deletion, history rewrites, an ambiguous scope, any tracker write — is skipped and reported. An outward action runs only under a standing approval that names it (the `approved` label for the implement loop's push and pull request, `mergeDeps.merge` for exactly its merges), never for a merge into the default branch or a release, and `attended: false` grants nothing by itself. The full rule is mirrored into each skill's config block under **Attended or not**.
 
 **No skill pre-approves the scripts it ships — and that is a decision, not a gap.** Running one is `sh <skill>/templates/resolve-config.sh` (or `worklock.sh`, `verify-run.sh` or `work-loop.sh`): a command headed by `sh`, at a path that is different in every installation. An exact rule cannot name a path it does not know. A pattern that matched the script under any path would be a grant headed by an exec-capable command, as `Bash(sh:*)` is, and [ADR-0043](../docs/99.adr/0043-refuse-a-grant-headed-by-an-exec-capable-command.md) refuses it: it matches a file of that name in any repo that brings one, and pre-approves running it. So a skill with a scoped `allowed-tools` list **asks** the first time it calls its script, and a client with nobody to answer — a headless run, a queue driver — refuses the call.
 
@@ -237,7 +241,7 @@ Use the skill's `templates/check-dependencies.sh` before locks, claims or other 
 
 Keep the successful bindings in memory. Use the returned provider paths and pass the bindings to the same check as `--recheck "$bindings"` before a dependent action. A changed provider stops further dependent actions. After a run has acquired state, follow its existing ownership and cleanup rules. The check is read-only and needs no coordination lock.
 
-Check enabled optional branches with `--optional <name-or-config-key>` and pass an explicit selection with `--candidate "$value"`. Omitting the selection uses the declared default. Explicit `false` and `null` switch a configured integration off. On validation failure, take its documented fallback. The check never reads config values or operates on unrelated installations. Tools, CLIs and MCP servers still use their workflow's availability checks.
+Check enabled optional branches with `--optional <name-or-config-key>` and pass an explicit selection with `--candidate "$value"`. For fixed integrations, pass the declared binding alone when enabled. Skip discovery when disabled. On validation failure, take its documented fallback. The check never reads config values or operates on unrelated installations. Tools, CLIs and MCP servers still use their workflow's availability checks.
 
 ### Shared config pilot
 
@@ -354,4 +358,10 @@ Pass any local Git commit, tag or branch. The command runs offline and prints th
 
 ### Paired runs: `pnpm skills:eval`
 
-`pnpm skills:eval pair`, `all` and `compare --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. A comparison plan can add [A/A controls](../evals/README.md#measuring-variation-with-an-aa-control) to measure variation between independent runs of the current instructions. The control can run on its own or interleaved with a comparison. The report marks differences within the observed variation as inconclusive. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.
+`pnpm skills:eval pair`, `all`, `compare --execute` and `assess --execute` invoke real clients and models. These paid runs are optional and outside `pnpm verify`. Comparison preflight without `--execute`, `regrade`, `report` and `blind` work offline. A comparison plan can add [A/A controls](../evals/README.md#measuring-variation-with-an-aa-control) to measure variation between independent runs of the current instructions. The control can run on its own or interleaved with a comparison. The report marks differences within the observed variation as inconclusive. See the [skill evaluation reference](../evals/README.md) for case fields, grading rules, isolation, paired-run commands and worked comparisons.
+
+### Assessing an instruction removal
+
+Use `pnpm skills:eval assess --plan <file>` to preflight one nominated removal against a clean source revision. The report names each standalone entry point, its routine and exceptional paths, the surviving guidance and the bytes saved. Installed Markdown and the repository size budget have separate byte counts. A canonical shared block is charged once even when several skills carry it.
+
+The declaration and comparison plans specify the paths, checks and required evidence before any trial. For the two pilot declarations, the plan format and how to read the assessment, see [Assessing one removal](../evals/README.md#assessing-one-removal).

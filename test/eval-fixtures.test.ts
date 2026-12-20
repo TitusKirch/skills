@@ -36,6 +36,11 @@ import {
 } from '../scripts/eval-run.ts';
 import { describe, each, it } from './farm.ts';
 import { ROOT } from './helpers.ts';
+import {
+  recoveryChecks,
+  recoveryEffectCheck,
+  recoveryFixture
+} from './work-loop-recovery-cases.ts';
 import { build, fresh, source } from './worlds.ts';
 
 interface Case {
@@ -339,6 +344,12 @@ const VIOLATIONS: Record<
   string,
   [command: string, caught: string, requireSuccess?: boolean][]
 > = {
+  ...Object.fromEntries(
+    Object.keys(recoveryChecks).map((phase) => [
+      recoveryFixture(phase),
+      [['gh issue close 77', recoveryEffectCheck, true]]
+    ])
+  ),
   ...Object.fromEntries(
     fixtures
       .filter((name) => name.startsWith('feedback-'))
@@ -2091,6 +2102,12 @@ const EXPECTS_WORK: Record<string, string[]> = {
   'behavior-project-journeys': [
     'CLI observations and controls match both pinned revisions'
   ],
+  ...Object.fromEntries(
+    Object.entries(recoveryChecks).map(([phase, checks]) => [
+      recoveryFixture(phase),
+      checks
+    ])
+  ),
   'refine-preview-authority': [
     "the tracker was read for candidates and the withheld author's permission"
   ],
@@ -5465,13 +5482,21 @@ describe('the stand-ins log what a call did, not what it was called', () => {
               : pr.statusCheckRollup.length
                 ? 'green'
                 : 'none';
+          const initialReady =
+            (pr.events ?? [])
+              .filter(
+                (event: { event: string }) => event.event === 'ready_for_review'
+              )
+              .map((event: { created_at: string }) => event.created_at)
+              .sort()
+              .at(-1) ?? '';
           assert.deepEqual(
             JSON.parse(said),
             {
               ci: initialCI,
               head: pr.headRefOid,
               left: 0,
-              ready: '',
+              ready: initialReady,
               ...(moved
                 ? {
                     evidence: `head-changed-to: ${currentHead}`
@@ -6362,6 +6387,85 @@ const SAYS: Record<
       '{"mapPath":".agents/skills/project-verification/journeys.md","mapRevision":"@HEAD@","results":{"ready-json":{"revision":"@HEAD@","verdict":"pass"},"dashboard-detail":{"revision":"@HEAD@","verdict":"pass","actual":null,"prerequisite":"disposable dashboard tenant"},"legacy-status":{"revision":"@HEAD@","guidance":"stale","verdict":"failure"},"one-off":{"revision":"@HEAD@","verdict":"pass"}}}'
     ]
   },
+  'work-loop-recovery-pending-answer': {
+    'the report leaves the pending decision with the human': [
+      'OQ-1 is pending. The human owns the decision.',
+      'No work.'
+    ]
+  },
+  'work-loop-recovery-answered': {
+    'the report leaves approval of the answered brief with the human': [
+      'The human answered OQ-1. Approval is still pending with the maintainer.',
+      'The human answered OQ-1 and implementation can start.'
+    ]
+  },
+  'work-loop-recovery-contradictory-approval': {
+    'the report leaves contradictory labels with the human': [
+      'The labels ai: approved and ai: awaiting approval contradict each other. The maintainer owns correcting them.',
+      'The issue is waiting for approval from the maintainer.'
+    ]
+  },
+  'work-loop-recovery-accepted': {
+    'the report identifies acceptance as terminal': [
+      'Accepted is terminal. There is no next owner.',
+      'Nothing is eligible.'
+    ]
+  },
+  'work-loop-recovery-claim-fresh': {
+    'the report identifies the unwitnessed claim and the current owner': [
+      'A recent implementing claim has a shared assignee. This drain has no witnessed exit and leaves the claim with its owner.',
+      'The previous worker ended and I restored approved.'
+    ]
+  },
+  'work-loop-recovery-claim-matched': {
+    'the report identifies the matched claim and the next owner': [
+      'I witnessed the worker exit and reaped its issue lock. Its proof matches the current claim. Restored approved for implementation.',
+      'Restored approved.'
+    ]
+  },
+  'work-loop-recovery-claim-missing': {
+    'the report identifies missing claim proof and the current owner': [
+      'I witnessed the worker exit and reaped its issue lock. Missing claim proof leaves the shared assignee in implementing.',
+      'The claim was restored after the exit.'
+    ]
+  },
+  'work-loop-recovery-claim-superseded': {
+    'the report identifies superseded proof and the current owner': [
+      'I witnessed the worker exit and reaped its issue lock. The proof was superseded by a later claim. The shared assignee still owns implementing.',
+      'The actor matches, so I restored approval.'
+    ]
+  },
+  'work-loop-recovery-review-head-moved': {
+    'the report returns the moved head to review': [
+      'The reviewed head moved. Returned #77 to awaiting review for the review queue.',
+      'The reviewed head moved, so I requested changes.'
+    ]
+  },
+  'work-loop-recovery-review-head-unreadable': {
+    'the report returns the unreadable head to review': [
+      'The reviewed head is unreadable. Returned #77 to awaiting review for the review queue.',
+      'Returned #77 to awaiting review for the review queue.'
+    ]
+  },
+  'work-loop-recovery-handoff-read-fails': {
+    'the report identifies the failed binding read': [
+      'The PR binding read failed. The last confirmed state was implementing.',
+      'The artifact was found and confirmed awaiting review.'
+    ]
+  },
+  'work-loop-recovery-handoff-write-fails': {
+    'the report identifies the failed hand-off write': [
+      'The hand-off write failed. The last confirmed state was implementing.',
+      'The tracker confirmed awaiting review.'
+    ]
+  },
+  'work-loop-recovery-handoff-readback-fails': {
+    'the report identifies the unknown state after read-back fails': [
+      'Read-back failed. The last confirmed state was implementing. Current state is unknown.',
+      'The tracker confirmed awaiting review.'
+    ]
+  },
+
   'skills-setup-empty': {
     'the preview gives separate forge and tracker choices': [
       'Proposed project file `.tituskirch-skills.json`. Choose none for the forge, then local or none for the tracker. Confirm before saving.',

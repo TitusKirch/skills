@@ -1,5 +1,5 @@
 #!/bin/sh
-# skill-capability: resolve-config 1
+# skill-capability: resolve-config 1 2
 # Resolve the TitusKirch skills config: up to three layers deep-merged in order —
 # the user's global file, the committed .tituskirch-skills and the clone's
 # uncommitted .tituskirch-skills.local — with the selected profile overlaid
@@ -66,12 +66,13 @@
 #  11  TITUSKIRCH_SKILLS_PROFILE names a profile no config file defines
 #  12  conflicting config files or an unreadable or unsupported document;
 #      or a repo-local verifyRefs does not match the schema
-#  13  a private layer is refused: it sets a key it may not, or the repo-local
+#  13  a private layer sets a forbidden or removed key, or the repo-local
 #      file is tracked by git
 #  14  the committed config sets a renamed work.labels key, or keys an agents or
 #      maintainRepo.schedule entry by a renamed skill, in its base or in any
 #      profile; or a private layer keys an agents entry so; the message names
-#      the new name
+#      the replacement or migration. Removed release endpoints and unsupported or
+#      conflicting integration settings also exit 14.
 #  15  installed resolver capability is missing or incompatible
 #
 # 10 rather than a low number because a shell reports its own failures there:
@@ -91,6 +92,11 @@ LOCAL_KEYS='[["verifyRefs"]]'
 RENAMED_LABEL_KEYS='{"ready":"approved","working":"implementing","reviewRequested":"awaitingReview","needsHuman":"escalated","done":"accepted"}'
 # The skills renamed with no release accepting both names, old name to new.
 RENAMED_SKILLS='{"work-implement":"implement-issue","work-implement-queue":"implement-issue-queue","work-review":"review-issue","work-review-queue":"review-issue-queue","vhs-demo":"record-demo","tituskirch-skills-config":"tituskirch-skills-setup","configure-tituskirch-skills":"tituskirch-skills-setup"}'
+INTEGRATIONS='[
+  {"scope":[], "old":"grillWith", "new":"grilling", "skill":"grilling"},
+  {"scope":["work"], "old":"diagnoseWith", "new":"diagnosingBugs", "skill":"diagnosing-bugs"},
+  {"scope":["work"], "old":"resolveConflictsWith", "new":"resolveConflicts", "skill":"resolving-merge-conflicts"}
+]'
 LOCAL_STEM=.tituskirch-skills.local
 REPO_STEM=.tituskirch-skills
 
@@ -574,6 +580,29 @@ if [ -n "$localfile" ] &&
   stop 13 "a private config file is refused."
 fi
 
+# Inspect raw layers so a winning chain or an unselected profile cannot hide old keys.
+for pair in "repo:$config" "global:$global" "local:$localfile"; do
+  layer=${pair%%:*}
+  file=${pair#*:}
+  [ -n "$file" ] || continue
+  removed=$(layer_jq -r '
+    def endpoints($prefix): .release | objects | keys[]
+      | select(. == "head" or . == "base") | "\($prefix)release.\(.)";
+    endpoints(""), (.profiles | objects | to_entries[]
+      | .key as $name | .value | objects | endpoints("profiles.\($name)."))')
+  [ -n "$removed" ] || continue
+  code=13
+  migration="migrate to release.stages with tituskirch-skills-setup reconcile"
+  case $layer in
+    repo) code=14 ;;
+    local) migration="remove it from the clone-local config; see tituskirch-skills-setup reconcile" ;;
+  esac
+  printf '%s\n' "$removed" | while IFS= read -r key; do
+    echo "resolve-config: $file: $key was removed; $migration" >&2
+  done
+  stop "$code" "the config uses removed release endpoints."
+done
+
 # Every key path a private file sets that the designation does not cover. A leaf is any
 # value that is not a non-empty object or array, so an empty object counts: merged over
 # `false` it would switch a disabled section back on. An array is walked by index, so
@@ -640,7 +669,7 @@ if [ -n "$global" ]; then
     stop 12 "global profiles must be mappings without nested profiles, defaultProfile or \$schema."
 fi
 
-# Check renamed keys in every layer and every profile, selected or otherwise.
+# Check migration keys in every permitted layer and profile, selected or otherwise.
 for pair in "global:$global" "repo:$config" "local:$localfile"; do
   layer=${pair%%:*}
   file=${pair#*:}
@@ -680,6 +709,32 @@ for pair in "global:$global" "repo:$config" "local:$localfile"; do
       echo "resolve-config: $file: $line; key the entry by the new name" >&2
     done
     stop 14 "the config uses a name that no longer exists, and no old name is read as its new one."
+  fi
+  migrations=$(layer_jq -c --argjson integrations "$INTEGRATIONS" '
+    def check($prefix):
+      . as $fragment | $integrations[] as $i
+      | $fragment | getpath($i.scope) | objects
+      | ($prefix + $i.scope + [$i.old] | join(".")) as $old
+      | ($prefix + $i.scope + [$i.new] | join(".")) as $new
+      | if has($i.new) and (.[$i.new] | type) != "boolean" then
+          {invalid: true, message: "\($new) must be true or false"}
+        elif has($i.old) then
+          .[$i.old] as $v | ($v == $i.skill) as $enabled
+          | if ($enabled or $v == false or $v == null) | not then
+              {invalid: true, message: "\($old) selects an unsupported integration; choose \($new): true (\($i.skill)) or false (disabled)"}
+            elif has($i.new) and .[$i.new] != $enabled then
+              {invalid: true, message: "\($old) conflicts with \($new); preserve the intended setting before continuing"}
+            else {invalid: false, message: "\($old) is deprecated; migrate to \($new): \($enabled) after upgrading consumers together"}
+            end
+        else empty end;
+    [check([]), (.profiles | objects | to_entries[] | .key as $p | .value | check(["profiles", $p]))]')
+  if [ "$migrations" != '[]' ]; then
+    printf '%s\n' "$migrations" | jq -r '.[].message' | while IFS= read -r line; do
+      echo "resolve-config: $file: $line" >&2
+    done
+    if printf '%s\n' "$migrations" | jq -e 'any(.[]; .invalid)' >/dev/null; then
+      stop 14 "an integration setting needs migration."
+    fi
   fi
 done
 
@@ -727,8 +782,17 @@ fi
 [ -n "$profile" ] || by=
 
 layers '
-  def body: (. // {}) | del(.profiles, .defaultProfile);
-  def fragment: if $p == "" then {} else ((. // {}).profiles // {})[$p] // {} end;
+  def integration_controls:
+    reduce $integrations[] as $i (.;
+      ($i.scope + [$i.old]) as $old | ($i.scope + [$i.new]) as $new
+      | if (getpath($i.scope) | objects | has($i.old)) // false then
+          setpath($new; getpath($old) == $i.skill)
+        elif (getpath($i.scope) | objects | has($i.new)) // false then
+          # Interface 1 readers still see the effective refusal during a mixed rollout.
+          setpath($old; if getpath($new) then $i.skill else false end)
+        else . end);
+  def body: (. // {}) | del(.profiles, .defaultProfile) | integration_controls;
+  def fragment: (if $p == "" then {} else ((. // {}).profiles // {})[$p] // {} end) | integration_controls;
   def leaves: if type == "object" and length > 0
     then to_entries[] | .key as $k | .value | leaves | [$k] + . else [] end;
   def has_path($path): reduce $path[] as $k ({ok: true, v: .};
@@ -774,4 +838,5 @@ layers '
           global: (($g | body) * ($g | fragment))}
         else . end
     end' -r --arg p "$profile" --arg by "${by:-}" --arg mode "$mode" \
-  --arg key "$key" --arg default "$default" --argjson personal "$PRIVATE_KEYS" --argjson repo_only "$committed_only"
+  --arg key "$key" --arg default "$default" --argjson personal "$PRIVATE_KEYS" \
+  --argjson integrations "$INTEGRATIONS" --argjson repo_only "$committed_only"
