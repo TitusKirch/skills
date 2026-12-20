@@ -1,5 +1,5 @@
 {
-  "total": 2046035,
+  "total": 2045544,
   "aboveLimit": {
     "repo/merge-deps": 23794,
     "repo/update-deps": 25361,
@@ -23,8 +23,8 @@
       "markdown": 39585
     },
     "repo/atomic-commit": {
-      "skillMd": 12008,
-      "markdown": 34295
+      "skillMd": 11127,
+      "markdown": 33804
     },
     "repo/explain-why": {
       "skillMd": 3469,
