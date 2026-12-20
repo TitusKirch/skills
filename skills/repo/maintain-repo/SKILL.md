@@ -113,17 +113,17 @@ One confirmation starts the pass.
 
 ### 3. Run the steps, one at a time
 
-**Measure the base again immediately before step 1** — the plan was confirmed against a state that may have moved, and after a switch to the base it is the first time it can be measured there at all.
+**Measure the base again immediately before step 1**, after any branch switch. The base may have moved since confirmation.
 
 For each step that runs:
 
-1. **Call the step** in this session or through its [worker](REFERENCE.md#starting-and-reading-a-worker) with the scoped request and all applicable limits. Pass its branch for bot requests and any inherited tree lock for manifest links. Return local edits to the caller for its gate and commit. Forward plans and confirmations unchanged. A decline with a clean tree lets the pass continue. Apply the same rules to a delegated product operation.
-2. **Tree changed → run the gate, in a runner** — after a worker too, whatever its result says — [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record. A green the step's own skill reports counts only for **this** tree: the same source identity the record names, the same gate command, a runner, exit 0. Anything else — another tree, a file changed after its run — and the gate runs again.
+1. **Pass the scoped request and all limits** to each step or delegated product operation, here or via its [worker](REFERENCE.md#starting-and-reading-a-worker). Pass the upkeep branch for bot requests and any inherited tree lock for manifest links. Return local edits to the caller for its gate and commit. Forward plans and confirmations unchanged. Continue after a decline if the tree is clean.
+2. **Gate every changed tree**, even after a worker. Use [`templates/verify-run.sh --tree`](templates/verify-run.sh) or an equivalent runner record. Reuse a green result only if it records this exact tree's source identity, the same gate command, a runner and exit 0. Otherwise rerun.
 3. **Green → commit the step** once through **Optional** `atomic-commit`, under the pass's confirmation. If unavailable, end here with the edits uncommitted.
-4. **The tree is clean again, and holds exactly that commit.** A commit that was declined, failed or took only part of the changes, a file left over, or a commit the pass did not make — the step's skill committed after all — **stops the pass** before the next step.
+4. **Continue only with a clean tree and exactly the pass's commit.** A declined, failed, partial or unexpected commit, or any leftover file, stops the pass.
 5. **Record** the result, commits and holds for the report. For due-only or forced runs, [log the step outcome](REFERENCE.md#the-run-log). Keep product tooling gaps in the report only.
 
-**Step 1 is the one step that changes the forge, not the tree.** Under the pass `merge-deps` takes only the requests whose base is the pass's branch; a request into another branch **stays where it is** and is named in the report — a run of `merge-deps` on its own is what takes it. After a merge: pull, then run the gate on the base — each request was verified on its own head, not all of them together.
+Only step 1 changes the forge. In the pass, `merge-deps` handles requests targeting the pass's branch. Report requests for other branches and leave them for standalone `merge-deps`. After a merge, pull and gate the base to verify the combined tree.
 
 ### 4. Stop — and leave it readable
 
