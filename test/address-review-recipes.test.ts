@@ -65,8 +65,14 @@ esac
 `,
       { mode: 0o755 }
     );
-    const run = (pushUrl: string, advertised: string, after = '') => {
+    const run = (
+      pushUrl: string,
+      advertised: string,
+      after = '',
+      extra = ''
+    ) => {
       git('remote', 'set-url', '--push', 'origin', pushUrl);
+      if (extra) git('remote', 'set-url', '--add', '--push', 'origin', extra);
       return spawnSync(
         'sh',
         [
@@ -124,8 +130,7 @@ ${publish}`
       assert.notEqual(done.status, 0, url);
       assert.doesNotMatch(done.stdout, /^pushed /m);
     }
-    git('remote', 'set-url', '--push', '--add', 'origin', ssh);
-    const multiple = run(https, https);
+    const multiple = run(https, https, '', ssh);
     assert.notEqual(multiple.status, 0, multiple.stdout);
     assert.doesNotMatch(multiple.stdout, /^pushed /m);
   } finally {
