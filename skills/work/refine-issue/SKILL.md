@@ -142,7 +142,7 @@ Selected by `agents.refine-issue.consensus` in the resolved config, never by a r
 - **Awaiting the write** means autonomous refinement closed every question and the body still lacks the proposed text. Report the proposal and pending write.
 - **Not worth working** names what already covers the issue and recommends closure.
 
-Only readiness prints the label command. See the [attended report and command](REFERENCE.md#report-output) and the [autonomous report](REFERENCE.md#the-autonomous-report), with its TL;DR, advisory model and decision records.
+Only readiness prints the label command. Follow [Progress updates](REFERENCE.md#progress-updates) and the [attended](REFERENCE.md#report-output) or [autonomous](REFERENCE.md#the-autonomous-report) report rules.
 
 **Then record the state the brief stands in** ([the record](REFERENCE.md#the-claim-the-record-and-the-way-back)):
 
