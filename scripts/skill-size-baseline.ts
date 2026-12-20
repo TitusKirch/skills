@@ -64,6 +64,14 @@ const isSha = (value: unknown): value is string =>
   /^[a-f0-9]{40}$/.test(value) &&
   !/^0+$/.test(value);
 
+function contains(root: string, ancestor: string, descendant: string) {
+  return (
+    spawnSync('git', ['merge-base', '--is-ancestor', ancestor, descendant], {
+      cwd: root
+    }).status === 0
+  );
+}
+
 interface Baseline {
   ledger: Sizes;
   total: number;
@@ -89,7 +97,7 @@ export function sizeBaseline(root: string, env: Env): Baseline {
           !['dev', 'main'].includes(pr.base.ref)
         )
           throw new Error('invalid pull request base or head');
-        expected = base;
+        expected = `pull request target origin/${pr.base.ref}`;
         pullRequest = { head: pr.head.sha, branch: pr.base.ref };
       } else if (
         env.GITHUB_EVENT_NAME === 'push' &&
@@ -113,29 +121,54 @@ export function sizeBaseline(root: string, env: Env): Baseline {
       throw new Error('SKILL_SIZE_TARGET must be dev or main');
     }
 
-    const revision = git(root, 'rev-parse', '--verify', `${expected}^{commit}`);
     if (pullRequest) {
+      const [targetParent, headParent, ...otherParents] = git(
+        root,
+        'show',
+        '-s',
+        '--format=%P',
+        candidate
+      ).split(' ');
       if (
-        git(root, 'show', '-s', '--format=%P', candidate) !==
-        `${revision} ${pullRequest.head}`
+        !isSha(targetParent) ||
+        headParent !== pullRequest.head ||
+        otherParents.length
       )
         throw new Error('pull request merge candidate has different parents');
-      const current = git(
+      expected = targetParent;
+      const targetRef = `refs/heads/${pullRequest.branch}`;
+      const targetTip = git(
         root,
         'ls-remote',
         '--exit-code',
         'origin',
-        `refs/heads/${pullRequest.branch}`
+        targetRef
       ).split('\t')[0];
-      if (current !== revision)
-        throw new Error(
-          `pull request target ${pullRequest.branch} moved to ${current}; verify the new combined candidate`
+      if (!isSha(targetTip)) throw new Error('invalid pull request target tip');
+      // The branch may have advanced since checkout. Fetch its history
+      // if needed, without changing local refs or the candidate.
+      if (
+        spawnSync('git', ['cat-file', '-e', `${targetTip}^{commit}`], {
+          cwd: root
+        }).status !== 0
+      )
+        git(
+          root,
+          'fetch',
+          '--no-tags',
+          '--no-write-fetch-head',
+          '--refmap=',
+          'origin',
+          targetRef
         );
-    } else if (
-      spawnSync('git', ['merge-base', '--is-ancestor', revision, candidate], {
-        cwd: root
-      }).status !== 0
-    ) {
+      if (!contains(root, targetParent, targetTip))
+        throw new Error(
+          `pull request target parent is not in the history of origin/${pullRequest.branch}`
+        );
+    }
+
+    const revision = git(root, 'rev-parse', '--verify', `${expected}^{commit}`);
+    if (!pullRequest && !contains(root, revision, candidate)) {
       throw new Error(
         'candidate does not contain the integration target or pre-push commit'
       );
