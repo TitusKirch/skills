@@ -385,7 +385,7 @@ normalize_plan() {
     version[$2]=$6
     if ($2 ~ /^(resolve-config|work-loop|worklock|verify-run)$/) {
       dir=$3
-      sub(/\/[^/]+$/, "", dir)
+      sub(/\/[^\/]+$/, "", dir)
       folder[$2]=dir
     }
   }

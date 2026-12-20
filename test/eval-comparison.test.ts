@@ -4394,6 +4394,8 @@ function executableComparison(
     'scripts/skill-dependencies.ts',
     'scripts/skill-size-baseline.ts',
     'scripts/shared-config-pilot.ts',
+    'scripts/shared-work-helpers.ts',
+    'cores/tituskirch-core',
     '.claude-plugin/plugin.json',
     'evals/bin',
     'evals/fixtures/lib.sh',

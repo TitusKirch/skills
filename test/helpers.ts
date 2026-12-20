@@ -15,15 +15,22 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { paths } from '../scripts/gen-skills.ts';
-import { copyStandaloneSkill } from '../scripts/shared-work-helpers.ts';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 export function copyStandalone(skillPath: string, target: string) {
+  // Some fixtures copy this scaffolding without the registry generator.
+  const load = createRequire(import.meta.url);
+  const { paths } = load(
+    '../scripts/gen-skills.ts'
+  ) as typeof import('../scripts/gen-skills.ts');
+  const { copyStandaloneSkill } = load(
+    '../scripts/shared-work-helpers.ts'
+  ) as typeof import('../scripts/shared-work-helpers.ts');
   copyStandaloneSkill(paths(ROOT), join(ROOT, 'skills', skillPath), target);
 }
 

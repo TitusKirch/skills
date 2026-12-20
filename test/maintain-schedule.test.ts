@@ -18,7 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from './farm.ts';
-import { ROOT } from './helpers.ts';
+import { ROOT, checkoutRuntime } from './helpers.ts';
 
 const SKILL = join(ROOT, 'skills', 'repo', 'maintain-repo');
 const SCRIPT = join(SKILL, 'templates', 'schedule.sh');
@@ -88,10 +88,18 @@ function run(
   shell = 'sh',
   env: Record<string, string> = {}
 ) {
-  const done = spawnSync(shell, [SCRIPT, ...args], {
+  const argv =
+    shell === 'busybox' ? ['sh', SCRIPT, ...args] : [SCRIPT, ...args];
+  const done = spawnSync(shell, argv, {
     cwd: dir,
     encoding: 'utf8',
-    env: { ...process.env, TITUSKIRCH_SKILLS_PROFILE: '', CI: '', ...env }
+    env: {
+      ...process.env,
+      ...checkoutRuntime(SKILL),
+      TITUSKIRCH_SKILLS_PROFILE: '',
+      CI: '',
+      ...env
+    }
   });
   return {
     status: done.status,
@@ -864,17 +872,14 @@ describe('the script runs under the shells a skill meets', () => {
   for (const shell of shells)
     it(`${shell}: due, recorded, nothing due`, () => {
       const dir = repo(scheduled({ 'update-deps': 7, 'write-docs': 30 }));
-      const call = (args: string[]) =>
-        shell === 'busybox'
-          ? spawnSync('busybox', ['sh', SCRIPT, ...args], {
-              cwd: dir,
-              encoding: 'utf8'
-            }).status
-          : run(dir, args, shell).status;
-      assert.equal(call(['check']), DUE);
-      assert.equal(call(['record', 'update-deps', 'changed']), 0);
-      assert.equal(call(['record', 'write-docs', 'unchanged']), 0);
-      assert.equal(call(['status']), NOTHING);
+      const call = (args: string[], status: number) => {
+        const result = run(dir, args, shell);
+        assert.equal(result.status, status, result.out + result.err);
+      };
+      call(['check'], DUE);
+      call(['record', 'update-deps', 'changed'], 0);
+      call(['record', 'write-docs', 'unchanged'], 0);
+      call(['status'], NOTHING);
     });
 });
 

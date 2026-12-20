@@ -229,6 +229,7 @@ test('CI requires clean checks on the reviewed head and the integration candidat
   for (const script of [
     'gen-skills.ts',
     'shared-config-pilot.ts',
+    'shared-work-helpers.ts',
     'skill-dependencies.ts',
     'skill-size-baseline.ts'
   ])
