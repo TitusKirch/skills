@@ -12,8 +12,10 @@
   "skills": [
     "./skills/repo/address-review",
     "./skills/repo/atomic-commit",
+    "./skills/repo/create-verification-skill",
     "./skills/repo/explain-why",
     "./skills/repo/maintain-repo",
+    "./skills/repo/maintain-verification-skill",
     "./skills/repo/merge-deps",
     "./skills/repo/modernize-pr",
     "./skills/repo/optimize",

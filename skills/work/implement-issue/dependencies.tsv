@@ -21,6 +21,7 @@ candidate	address-review
 candidate	atomic-commit
 candidate	build-brand
 candidate	compact-readme
+candidate	create-verification-skill
 candidate	decide
 candidate	design-brand
 candidate	explain-why
@@ -29,6 +30,7 @@ candidate	implement-issue
 candidate	implement-issue-queue
 candidate	issue
 candidate	maintain-repo
+candidate	maintain-verification-skill
 candidate	merge-deps
 candidate	modernize-pr
 candidate	optimize

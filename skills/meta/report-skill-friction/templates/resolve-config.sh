@@ -228,7 +228,7 @@ discover() {
   esac
 }
 
-# Use an immutable Git tree for the discovery as well as the read.
+# Discover and read the repo layer in the same Git tree.
 if [ -n "$revision" ]; then
   dir=$repo
   if [ -z "$dir" ]; then dir=$(git rev-parse --show-toplevel 2>/dev/null) || dir=; fi
@@ -237,10 +237,10 @@ if [ -n "$revision" ]; then
   paths=$(git -C "${dir:-.}" ls-tree --full-tree --name-only "$commit" -- \
     "$REPO_STEM.json" "$REPO_STEM.yaml" "$REPO_STEM.yml") ||
     revision_error "cannot list repo config files at $revision"
-  # The only possible words are the three fixed root filenames above.
+  # Only the three fixed filenames can appear.
   set -- $paths
   case $# in
-    0) exit 0 ;;
+    0) [ "$mode" != document ] || exit 0 ;;
     1) config=$revision:$1
        blob=$commit:$1 ;;
     *) printf 'resolve-config: conflicting repo config files at %s:\n' "$revision" >&2
@@ -262,8 +262,8 @@ else
   else config=$(discover repo "${dir:+$dir/$REPO_STEM}"); fi
 fi
 
-# The main worktree's root, so a linked worktree shares its clone's local file. A bare
-# main worktree has no working tree to hold one. Outside git, the file sits beside the config.
+# Linked trees share the main tree's local file. Bare repos have none.
+# Outside Git, it sits beside the config.
 localfile=
 if [ "$replacement" = local ]; then
   localfile=$snapshot
@@ -527,7 +527,7 @@ read_layer() {
 }
 
 repo_input=$config
-if [ -n "$revision" ]; then
+if [ -n "$revision" ] && [ -n "$config" ]; then
   umask 077
   snapshot=$(mktemp) || revision_error "cannot stage a private snapshot of repo config $config"
   repo_input=$snapshot
@@ -579,12 +579,13 @@ for pair in "global:$global" "local:$localfile"; do
   [ -n "$file" ] || continue
   local_keys='[]'
   [ "$layer" != local ] || local_keys=$LOCAL_KEYS
-  refused=$(layer_jq -c --argjson keys "$PRIVATE_KEYS" --argjson localKeys "$local_keys" '
+  refused=$(layer_jq -c --argjson keys "$PRIVATE_KEYS" --argjson localKeys "$local_keys" --arg layer "$layer" '
     def leaves($path):
+      if $path == ["fullGate"] then $path else
       (if $path[0] == "profiles" then $path[2:] else $path end) as $key
       | if any($localKeys[]; . == $key) then $path
         elif (type == "object" or type == "array") and length > 0
-        then to_entries[] | .key as $k | .value | leaves($path + [$k]) else $path end;
+        then to_entries[] | .key as $k | .value | leaves($path + [$k]) else $path end end;
     # agents.<skill>.<mode>, or one entry of the pair such a mode lists.
     def worker($p): ($p[1:3] | length == 2 and all(type == "string"))
       and (($p | length) == 3 or (($p | length) == 4 and ($p[3] | type) == "number"));
@@ -592,7 +593,8 @@ for pair in "global:$global" "local:$localfile"; do
     . as $c
     | [ leaves([]) | select(length > 0) as $p
       | select(
-          if $p[0] == "$schema" then $p != ["$schema"]
+          if $p == ["fullGate"] then $layer != "global"
+          elif $p[0] == "$schema" then $p != ["$schema"]
           elif $p[0] == "profiles" then
             if ($p[1] | type) != "string" then true
             elif ($p | length) == 2 then ($c | getpath($p)) != {}
@@ -637,6 +639,18 @@ for pair in "global:$global" "repo:$config" "local:$localfile"; do
   layer=${pair%%:*}
   file=${pair#*:}
   [ -n "$file" ] || continue
+  reserved=$(layer_jq -r --arg layer "$layer" '
+    (($layer != "global" and has("fullGate")) or
+      any(.profiles | objects | .[] | objects; has("fullGate")))')
+  [ "$reserved" != true ] || stop 13 "fullGate belongs in the global base config only."
+  if [ "$layer" = global ]; then
+    valid=$(layer_jq -r '
+      def positive: type == "number" and . > 0 and . == floor;
+      if has("fullGate") | not then true
+      else .fullGate | . == false or
+        (type == "object" and keys == ["slots", "wait"] and all(.[]; positive)) end')
+    [ "$valid" = true ] || stop 12 "fullGate requires false or positive integer slots and wait."
+  fi
   renamed=$(layer_jq -r --argjson m "$RENAMED_LABEL_KEYS" '
     [ {at: "work.labels", v: (objects | .work | objects | .labels | objects)},
       (objects | .profiles | objects | to_entries[]

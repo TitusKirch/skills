@@ -10,18 +10,18 @@ Mechanics for the [SKILL.md](SKILL.md) workflow. One tracker (GitHub `gh` / GitL
 
 The tracker settings under `work.*` / `issue.*` and the root `language` in the repo-root `.tituskirch-skills.json`. This skill owns **no section of its own**: what it reads is the loop's config, and the report has nothing a repo needs to vary. Resolution per setting: **config → default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how.
 
-| Key                     | Effect                                                                                                                                                                                   |
-| :---------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work`                  | `false` turns the work loop off for the repo — stop and say there is no loop to report on; absent is not off                                                                             |
-| `work.tracker`          | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                   |
-| `work.labels.*`         | the lifecycle strings the events are matched on, by config key — the report names each state by its **key**, never by the repo's own string ([Aggregates](#what-the-default-leaves-out)) |
-| `pr.base` (root)        | the base a bound pull or merge request targets, beside the head of a queue request into it ([Where verdicts are read](#where-verdicts-are-read))                                         |
-| `work.review.maxRounds` | read only to state it beside the round distribution; never used to reclassify an escalation                                                                                              |
-| `work.linear.*`         | the Linear team, the repo-scope label `work.labels.repo` and the state mapping (`states.accepted`, `states.done`)                                                                        |
-| `work.local.dir`        | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                      |
-| `forgeHost` (root)      | the host a forge-native tracker's CLI is pointed at; absent means derive it from the remote                                                                                              |
-| `language` (root)       | the language the report is written in                                                                                                                                                    |
-| `trustedBots` (root)    | the apps and bots whose verdicts count as an authorized author's ([Author authority](#author-authority))                                                                                 |
+| Key                  | Effect                                                                                                                                                                                   |
+| :------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `work`               | `false` turns the work loop off for the repo — stop and say there is no loop to report on; absent is not off                                                                             |
+| `work.tracker`       | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                   |
+| `work.labels.*`      | the lifecycle strings the events are matched on, by config key — the report names each state by its **key**, never by the repo's own string ([Aggregates](#what-the-default-leaves-out)) |
+| `pr.base` (root)     | the base a bound pull or merge request targets, beside the head of a queue request into it ([Where verdicts are read](#where-verdicts-are-read))                                         |
+| `work.review`        | report current ceilings beside historical rounds via `templates/work-loop.sh limits`. Flag unreadable or rejected limits.                                                                |
+| `work.linear.*`      | the Linear team, the repo-scope label `work.labels.repo` and the state mapping (`states.accepted`, `states.done`)                                                                        |
+| `work.local.dir`     | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                      |
+| `forgeHost` (root)   | the host a forge-native tracker's CLI is pointed at; absent means derive it from the remote                                                                                              |
+| `language` (root)    | the language the report is written in                                                                                                                                                    |
+| `trustedBots` (root) | the apps and bots whose verdicts count as an authorized author's ([Author authority](#author-authority))                                                                                 |
 
 ```sh
 # $resolved comes from the resolver — see "Reading the config" in this file.
@@ -233,7 +233,7 @@ Every addition of `escalated` inside the period — plus every implement-side `b
 | **implement — blocked**   | `implementing`, to `blocked`                                     |
 | **other**                 | anything else, or set by hand outside the loop's moves           |
 
-**A reason is counted by category only where a record names it** — a structured field of a run record, never the verdict's prose. Today the review writes its escalation reason as prose, so most escalations land in **unclassified**, and the report shows that share. Two things are never done to shrink it: reading a category out of the prose, and deriving one — "the round count had reached `maxRounds`, so it must have been the cap" — from numbers that only make it likely.
+**A reason is counted by category only where a record names it** — a structured field of a run record, never the verdict's prose. Today the review writes its escalation reason as prose, so most escalations land in **unclassified**, and the report shows that share. Keep the recorded reasons and historical counts. Current bounds cannot explain earlier verdicts.
 
 ### Findings by kind
 
@@ -344,7 +344,7 @@ Separately count distinct issues by normalized finding kind where at least two i
 
 ### Elapsed time
 
-The time between two tracker events of one issue, **labelled elapsed** — it includes nights, queues and waiting on a human, and says nothing about how long anything worked. Measured only where both events are recorded and the later one falls inside the period:
+For elapsed time, use pairs of recorded tracker events with the later event in the period. Elapsed includes idle and human waits.
 
 | Span                   | From → to                                                                    |
 | :--------------------- | :--------------------------------------------------------------------------- |
@@ -352,19 +352,21 @@ The time between two tracker events of one issue, **labelled elapsed** — it in
 | **waiting for review** | `awaitingReview` added → the next verdict label                              |
 | **ready to accepted**  | the last `approved` added before the first `implementing` → `accepted` added |
 
-Given as a median and as counts per bucket — under 1 h, 1–4 h, 4–24 h, 1–7 days, over 7 days — never a per-issue list outside the drill-down.
+Report a median and bucket counts (under 1 h, 1–4 h, 4–24 h, 1–7 days, over 7 days).
+
+Read authorized phases from hand-offs, verdicts and failure reports. Group by issue, run and station. Deduplicate and union spans for wall time. Report work, checking, capacity, branch, CI and landing waits separately. Flag conflicting overlaps and unknown gaps. Count human waits only with evidence. Use submission and terminal times per accepted SHA; show open waits and partial outcomes. Count local full starts and distinct CI attempts. Show totals, durations and coverage, with intervals and sources in drill-down.
 
 ### Runtime and cost per model
 
-Use recorded runtime, model and cost per run. Give separate coverage per field. If none are recorded, say so in one line.
+Give runtime, model and cost coverage separately. Say when none are recorded.
 
-**The runs lacking a record are counted against the runs observed, never against rounds.** One implement run and one review run make one hand-off but two runs, and an implement run that blocks before its hand-off makes none. So the run population is the **distinct runs observed** in the period:
+Count missing records against **distinct observed runs** in the period:
 
 - an **implement run** — each `implementing` addition, and each implement-side authority stop: an `escalated` addition from `approved` or `changesRequested` with no `implementing` between ([Escalations](#escalations)), which a run makes before it claims;
 - a **review run** — each `reviewing` addition where that label is on, otherwise each verdict the review loop wrote;
 - a run record that matches none of these adds its own run.
 
-Match records by their proven start event, including authority stops. Starts with neither an event nor a record are unobserved. Missing claim history (including Linear or a disabled claim label), unreadable histories or ambiguous matches make the population a lower bound.
+Match records by proven start event, including authority stops. Missing or unreadable history and ambiguous matches make the count a lower bound.
 
 ### Token usage per accepted issue
 
@@ -402,14 +404,7 @@ Write terminal text in the root `language`. Omit empty sections. Order: TL;DR, I
 
 ### What the default leaves out
 
-The default report is meant to be shared as it stands, so it carries **aggregates only**: counts, the normalized categories above, and distributions given as counts. It never carries:
-
-- a row, link, number or title of an individual issue or pull request;
-- a quotation of an issue, comment or verdict;
-- a custom label name — states are named by their config key (`awaitingReview`, not the repo's label string);
-- a person, an account or a bot name;
-- the repository's name, or a component name such as a hint id;
-- a date or time more precise than the period itself, where it would pick out one issue.
+Keep the default shareable: aggregates and normalized categories only. Omit individual IDs, links, titles, quotations, custom labels, identities, repository and component names, and timestamps finer than the period.
 
 ### Drill-down
 

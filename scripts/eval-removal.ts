@@ -615,17 +615,24 @@ function proseCitations(cut: InstructionCut, titles: Map<string, boolean>) {
       '(?![\\w/-]|\\.md)',
     'i'
   );
-  const loop = new RegExp(
-    '\\b' +
-      RegExp.escape(skillName.replace(/-issue$/, '')) +
-      " loop's own (" +
-      list +
-      ')(?![\\w-])',
-    'gi'
-  );
+  const unit = skillName.endsWith('-issue')
+    ? RegExp.escape(skillName.slice(0, -6))
+    : undefined;
+  const shorthand =
+    unit &&
+    new RegExp(
+      '(?<![\\w-])' + unit + "(?: loop)?'s (?:own )?(" + list + ')(?![\\w-])',
+      'gi'
+    );
   const step = new RegExp('(?<![\\w/-])' + owner + "'s (step \\d+)\\b", 'gi');
   const tracker = new RegExp(
-    '(?<![\\w/-])' + owner + "'s tracker recipe\\b",
+    '(?<![\\w/-])(?:' +
+      owner +
+      "'s tracker recipe" +
+      (unit && cut.name === 'trackers/local.md'
+        ? '|' + unit + "'s local recipe"
+        : '') +
+      ')\\b',
     'i'
   );
   return (paragraph: string) => {
@@ -645,7 +652,9 @@ function proseCitations(cut: InstructionCut, titles: Map<string, boolean>) {
       [...text.matchAll(implied)].some((match) => {
         const sections = before.exec(text.slice(0, match.index))?.[1];
         return sections !== undefined && relevant(sections);
-      }) || [...text.matchAll(loop)].some(([, section]) => relevant(section!))
+      }) ||
+      (!!shorthand &&
+        [...text.matchAll(shorthand)].some(([, section]) => relevant(section!)))
     );
   };
 }

@@ -117,41 +117,50 @@ test('the selection query cut reports the queue and other standalone readers as 
   const root = snapshot(t);
   const file = 'skills/work/implement-issue/REFERENCE.md';
   const planPath = 'evals/removal/selection.json';
+  const reader = 'repo/optimize';
+  const readerFile = join(root, 'skills', reader, 'SKILL.md');
   writeFileSync(
-    join(root, planPath),
-    JSON.stringify({
-      version: 1,
-      rule: 'A hold prevents a claim.',
-      occurrence: {
-        file,
-        text: ' is **held**: named, never worked ([the hold](#the-hold)).'
-      },
-      retained: [
-        {
-          id: 'hold',
-          file: 'skills/work/implement-issue/SKILL.md',
-          text: '[held](REFERENCE.md#the-hold)**, named or not, checked first'
-        }
-      ],
-      paths: [
-        {
-          id: 'implement',
-          entry: 'work/implement-issue',
-          kind: 'exceptional',
-          behavior: 'Skip a held issue.',
-          reachable: [
-            { guidance: 'hold', before: 'Read the hold rule before claiming.' }
-          ],
-          gap: 'No matched case for a hold.'
-        }
-      ]
-    })
+    readerFile,
+    readFileSync(readerFile, 'utf8') +
+      "\nUse implement's **Selection query** and follow implement's local recipe.\n"
   );
+  const declaration = {
+    version: 1,
+    rule: 'A hold prevents a claim.',
+    occurrence: {
+      file,
+      text: ' is **held**: named, never worked ([the hold](#the-hold)).'
+    },
+    retained: [
+      {
+        id: 'hold',
+        file: 'skills/work/implement-issue/SKILL.md',
+        text: '[held](REFERENCE.md#the-hold)**, named or not, checked first'
+      }
+    ],
+    paths: [
+      {
+        id: 'implement',
+        entry: 'work/implement-issue',
+        kind: 'exceptional',
+        behavior: 'Skip a held issue.',
+        reachable: [
+          { guidance: 'hold', before: 'Read the hold rule before claiming.' }
+        ],
+        gap: 'No matched case for a hold.'
+      }
+    ]
+  };
+  writeFileSync(join(root, planPath), JSON.stringify(declaration));
   commit(root);
   const run = assess(root, planPath);
   assert.equal(run.status, 0, run.stderr);
   const report = JSON.parse(run.stdout);
-  for (const entry of ['work/implement-issue-queue', 'work/review-issue']) {
+  for (const entry of [
+    'work/implement-issue-queue',
+    'work/review-issue',
+    reader
+  ]) {
     const gap = report.paths.find(
       (path: { entry: string }) => path.entry === entry
     );
@@ -160,6 +169,21 @@ test('the selection query cut reports the queue and other standalone readers as 
     assert.match(gap.gap, /No dependent path declared/);
   }
   assert.equal(report.recommendation, 'none');
+
+  const recipe = 'skills/work/implement-issue/trackers/local.md';
+  declaration.occurrence = {
+    file: recipe,
+    text: 'Only one side ever edits the file, so the merge stays clean.'
+  };
+  writeFileSync(join(root, planPath), JSON.stringify(declaration));
+  commit(root);
+  const local = assess(root, planPath);
+  assert.equal(local.status, 0, local.stderr);
+  const gap = JSON.parse(local.stdout).paths.find(
+    (path: { entry: string }) => path.entry === reader
+  );
+  assert.equal(gap?.status, 'missing coverage');
+  assert.deepEqual(gap.through, [recipe]);
 });
 
 test('preflight accounts for the repository’s Markdown and prose citations', (t) => {

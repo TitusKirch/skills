@@ -6,8 +6,10 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 
 - **[address-review](./address-review/SKILL.md)** — Works through the unresolved review comments on your own pull request (GitLab, a merge request) — a fix, a reply or a suggestion per thread, after confirmation.
 - **[atomic-commit](./atomic-commit/SKILL.md)** — Commits session work as atomic Conventional Commits (or just plans).
+- **[create-verification-skill](./create-verification-skill/SKILL.md)** — Validate user journeys and save them in a project-local verification skill.
 - **[explain-why](./explain-why/SKILL.md)** — Traces why a repository decision was made and which constraints still apply, with citations.
 - **[maintain-repo](./maintain-repo/SKILL.md)** — Runs the maintenance skills as one ordered pass — dependencies, config, manifest links, instructions, README, docs — gated per step.
+- **[maintain-verification-skill](./maintain-verification-skill/SKILL.md)** — Audit project verification journeys for drift and repair confirmed stale guidance.
 - **[merge-deps](./merge-deps/SKILL.md)** — Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.
 - **[modernize-pr](./modernize-pr/SKILL.md)** — Reassesses an open pull request against today's base and updates an eligible head only with explicit approval.
 - **[optimize](./optimize/SKILL.md)** — Pursues measurable engineering goals through controlled experiments and evidence-based stopping.
