@@ -42,8 +42,8 @@ Run conversion only for the named layer and format. Preview the paths and losses
 
 ## Onboard or update
 
-- **Empty project.** Propose minimal config from repo signals. Ask for forge and tracker separately, with working choices and `none`. See [Setup](REFERENCE.md#setup--config-missing-or-a-section-incomplete).
-- **Existing installation.** Report available skills, verified missing prerequisites, drift and migrations. After an update, [check](REFERENCE.md#reconcile--check--config-exists) and separate [new features from deferred choices](REFERENCE.md#features--offer-what-the-repo-has-not-decided) using `featuresOffered`. Report-only requests end there.
+- **Empty project.** [Propose minimal config](REFERENCE.md#setup--config-missing-or-a-section-incomplete) from repo signals. Offer working forge and intake tracker choices separately, including `none`.
+- **Existing install.** Report available skills, verified gaps, drift and migrations. After updates, [check](REFERENCE.md#reconcile--check--config-exists) and classify [features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) by `featuresOffered`. End report-only requests there.
 - **Partial upgrade.** Follow [Recovery](#recovery) even if resolution fails. Name affected workflows, verified incompatibilities, unknowns and the next safe step.
 
 Use the local schema or fetch the canonical copy with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness if a documented section is missing and ask before a cache-busted fetch. Without a usable schema, give recovery guidance and defer writes.
@@ -52,13 +52,15 @@ The keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verifyRe
 
 Resolution is **config → native → built-in default**. Omit defaults from proposals, preserve explicit opt-outs and offer the [unattended profile](REFERENCE.md#the-unattended-profile) where relevant. [Layers](REFERENCE.md#layers--committed-global-repo-local) and [Profiles](REFERENCE.md#profiles--one-config-several-execution-contexts) cover where settings belong.
 
-**Features.** After setup, reconcile or features, offer applicable undecided entries from [the catalogue](templates/features.json). Check only lists them. Yes writes the agreed value, no writes `false`, and deferral leaves the key absent. Record answered offers in `featuresOffered`. Unattended, export [decision records](REFERENCE.md#decision-records) without answers.
+Show [effective destinations](REFERENCE.md#tracker-and-feedback-destinations) in setup, reconcile and check.
+
+**Features.** Offer applicable undecided [entries](templates/features.json) after setup, reconcile or features. Check lists them. Yes writes the value, no writes `false`, deferral leaves it absent. Record answers in `featuresOffered`. Unattended, export unanswered [decision records](REFERENCE.md#decision-records).
 
 ## Recovery
 
-Start here even if preflight or config resolution fails. Use installation facts supplied by the user or a verified read-only check, plus the repo and config facts the selected job already reads. If the suite provides read-only installation or local discovery checks, use their documented interface and explain their findings. Otherwise say what cannot be checked, including installed versions, the selected core, or compatibility. A missing check provides no evidence of a complete install.
+Diagnose installation health before config preflight. Run the bundled [installation script](templates/installation.py) with `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>`. Add each other active registry root with `--additional-scope`. Report affected workflows, compatible core interfaces and scope. Use the client's fresh-session check for discovery.
 
-If a shared variant reports a missing, ambiguous or incompatible core, relay the unmet capability or binding and scope without private values. Explain how to repair the matching installation in that scope or return to the standalone version of the affected skill. Install the entire standalone setup folder, with its templates, if setup itself is absent. If the bundled resolver stops, report its reason and use the read-only reconcile or check instructions to locate drift where possible, including renamed keys on exit 14. Explain any missing prerequisite, such as `jq` for config reads. Do not substitute defaults for failed resolution, assert compatibility without evidence, or install, link, repair or remove anything.
+For incompatible or partial installs, preview the matching release and give its repair or standalone recovery command. Applying an installation plan requires separate explicit consent. Restore the complete standalone setup folder if the diagnostic script or its checker is missing. For resolver failure, report its reason and use read-only reconcile or check, including renamed keys on exit 14.
 
 ## Upgrade from a former name
 

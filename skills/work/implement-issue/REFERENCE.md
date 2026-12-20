@@ -627,19 +627,20 @@ Check comments directly above or trailing rewritten lines for redundancy and con
 
 Apply the prose-only delete test directly. `prune-comments` requires confirmation and protects ticket references. Repeat the test after later edits and verify the final tree in step 7.
 
+## Checkout discovery
+
+For a named repository whose checkout the request leaves open, invoke **Optional** `forgemap` for read-only repository and linked-worktree lookup. Assigned checkouts, queue hand-offs and the coordinating clone bypass discovery. Verify the candidate's Git origin and checkout identity against the requested forge, host and namespace/repository before reading its config. Then confirm its resolved forge, host and tracker scope match the request before selecting or claiming the issue. Git still finds the issue branch and registered worktree in step 4.
+
+Distinguish a complete no-match from failure or incomplete evidence. Report failures with their diagnostic and stop dependent selection and writes. Show qualified candidates, including checkout paths, on ambiguity. Ask attended callers to choose and stop unattended. Report a complete miss or missing skill, executable or compatible config. Use an independently established checkout where available. Otherwise ask for an explicit checkout when attended or report and stop unattended. Lookup and implementation authorize no clone or checkout mutation.
+
 ## Optional skill calls
 
-Every skill installs on its own, so a sibling is never a given. **Invoke it when it is installed; when it is absent, take the stated fallback, carry on, and name the fallback in the report.**
+Invoke installed, model-invocable skills. Report the fallback when unavailable or when a decision requires a human in an unattended run. The caller retains authority over outcomes.
 
-| Call site                                                          | Skill                                                           | Fallback when absent                                                                                   |
-| :----------------------------------------------------------------- | :-------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| Commit (step 8)                                                    | `atomic-commit`                                                 | commit directly, in the repo's own Conventional Commits conventions, carrying the same issue reference |
-| Open / update the PR (step 8, `worktree` only)                     | `pull-request`                                                  | open the PR with the forge CLI, same base and head                                                     |
-| Rebase conflict under `branch:<name>` ([below](#rebase-conflicts)) | `work.resolveConflictsWith`, absent `resolving-merge-conflicts` | `blocked` — the work stays unpushed, deliberately                                                      |
-| A bug (steps 6 and 7)                                              | `work.diagnoseWith`, absent `diagnosing-bugs`                   | implement or block without a loop ([diagnosis](#diagnosis-discipline))                                 |
-
-- **The caller keeps its own authority.** A called skill's rules govern its **method**, never this loop's outcomes: "always resolve, never `--abort`" does not override [`blocked`](#rebase-conflicts).
-- **Where a called skill expects a human, that part does not run unattended.** Take the fallback for what it would have decided, and **record the deviation**.
+- Commit directly in the repo's Conventional Commits style with the issue footer if `atomic-commit` is unavailable.
+- Use the forge CLI with the same base and head if `pull-request` is unavailable.
+- On a [rebase conflict](#rebase-conflicts) without the resolver, block with work unpushed.
+- Without the configured [diagnosis skill](#diagnosis-discipline), implement or block without a loop.
 
 ## Worker effort
 
@@ -1053,12 +1054,17 @@ The **lifecycle label** always stays on the issue. The **round-by-round output**
 | `pr`    | the **pull request's** thread     | its requirement, its lifecycle label, and a link to the thread |
 | `issue` | the **issue's** comments          | everything                                                     |
 
-**Only writing is routed.** A re-work and a re-review read feedback from **both** places, whatever the mode: it may have changed between rounds, and existing comments are not migrated.
+A re-work and re-review read both threads, regardless of current mode. Earlier comments stay in
+place and equivalent verdicts count once.
 
-**The destination routes feedback, it never gates it.** Two fallbacks, each named in the run report:
-
-- **`pr` mode with no pull request → the issue.** A fresh `worktree` run that blocks before its push has none yet; a re-work that blocks has one and uses it. On a `branch:<name>` loop, which opens none, the report names the mode as the thing to fix.
-- **The formal review is refused → the same body as a plain comment.** GitHub refuses `gh pr review --request-changes` and `--approve` on a pull request the caller authored, the normal case where both loops run as one account. `gh pr comment` is the primitive; use the formal review only where the reviewer's identity differs from the author's.
+- **Confirmed no PR/MR in `pr` mode** → use the issue and name the fallback. This includes a
+  fresh worktree before its first push and a shared branch. On a shared branch flag explicit
+  `pr` as incompatible.
+- **Formal review refused** → use a plain comment on the same request and report the fallback.
+  Use a formal GitHub review only where the reviewer differs from the author.
+- **Required read or post fails** → stop and report the intended destination, reason and last
+  confirmed state. Keep landed writes. Inaccessible evidence or a failed binding cannot trigger
+  the no-request fallback or license an ordinary lifecycle advance.
 
 **Finding the thread** — only ever the [bound](#binding-the-pushed-artifact) request of **this** repository:
 

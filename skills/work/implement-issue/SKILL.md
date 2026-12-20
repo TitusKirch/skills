@@ -14,15 +14,17 @@ allowed-tools:
 
 # implement-issue
 
-Implement **one** issue and push it for independent review. Resume kept work by lifecycle label and leave verdicts to the review loop. Follow [Progress updates](REFERENCE.md#progress-updates).
+Push **one** issue's implementation for independent review. Resume by lifecycle label. See [Progress updates](REFERENCE.md#progress-updates).
 
-**Opted out?** Where the resolved config has `work: false`, stop before any action or indexing of `.work.*` and say the work skills are off. An _absent_ `work` block takes the defaults.
+With resolved `work: false`, report the opt-out and stop before acting or indexing `.work.*`. Absent `work` uses defaults.
 
 ## Workflow
 
 ### 1. Load config & resolve tracker
 
-Resolve `.tituskirch-skills.json` via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); each setting is **config → default**. Determine the tracker (`work.tracker`, falling back to `issue.tracker`) and confirm it is available and authenticated.
+If the request names a repository and leaves its checkout open, follow [Checkout discovery](REFERENCE.md#checkout-discovery) first. Use any assigned or already established checkout directly.
+
+Resolve config via [`templates/resolve-config.sh`](templates/resolve-config.sh) ([how](REFERENCE.md#reading-the-config)). Use config before defaults. Confirm the tracker (`work.tracker`, then `issue.tracker`) is available and authenticated.
 
 - Direct runs follow the [CI opt-in notice](REFERENCE.md#ci-opt-in-notice).
 - **Use the [reading map](REFERENCE.md#reading-this-file)** to retrieve sections by workflow step. Open the selected tracker recipe for [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md).
