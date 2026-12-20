@@ -783,12 +783,20 @@ layers '
     {layer: "repo", profile: $p, v: ($r | fragment)},
     {layer: "local", profile: $p, v: ($l | fragment | held($committed))} ]
   | map(.profile |= (if . == "" then null else . end))
-  | (if $repo_only then map(select(.layer == "repo")) else whole_agents end) as $sources
-  | (reduce $sources[].v as $v ({}; . * $v)) as $out
+  | (if $repo_only then map(select(.layer == "repo")) else whole_agents end) as $layers
+  # A cap-only overlay can tighten an enabled stage, but cannot open a disabled one.
+  | reduce $layers[] as $source ({out: {}, sources: []};
+      .out as $prior
+      | ($source | reduce ["work","triageInbox","mergeDeps"][] as $stage (.;
+          if $prior[$stage] == false and (.v[$stage] | type == "object" and has("cap")
+              and (keys - (if $stage == "work" then ["cap","concurrency"] else ["cap"] end) == []))
+          then del(.v[$stage]) else . end)) as $next
+      | .out *= $next.v | .sources += [$next])
+  | .out as $out | .sources as $sources
   | if $mode == "config" then $out
     elif $mode == "task-limits" then
       def ceiling($path):
-        [$sources[].v | select(has_path($path)) | getpath($path)]
+        [$layers[].v | select(has_path($path)) | getpath($path)]
         | if all(.[]; type == "number" and . > 0 and . == floor)
           then min
           else error("\($path | join(".")) must be a positive integer")

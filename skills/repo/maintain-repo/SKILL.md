@@ -57,9 +57,9 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 | README             | **Optional** `compact-readme`           | Compact a grown README                                     |
 | Docs               | **Optional** `write-docs`               | Reconcile                                                  |
 
-Dependencies can change the tools later steps run. Config feeds the links and writing steps. Instructions and guide precede the README and docs that link to them.
+Run steps in order so tool, config and link changes reach later steps.
 
-Report uninstalled skills as skipped and continue. [Check each step's signal](REFERENCE.md#step-catalogue), report missing files and scaffold only on request through the named skill. Stop if no step can run.
+Skip uninstalled skills. [Check each step's signal](REFERENCE.md#step-catalogue), report missing files and scaffold through the named skill only on request. Stop if no step can run.
 
 Run selected steps under the narrower of the request and config. Ask or hold if a step cannot honor it.
 
@@ -115,7 +115,7 @@ One confirmation starts the pass.
 
 **Measure the base again immediately before step 1**, after any branch switch. The base may have moved since confirmation.
 
-For dependency work, follow `sh "$skill/templates/work-loop.sh" task help`. Announce limits and pass the same task ID through workers, retries and schedules. Exhaustion stops new dependency work.
+For bot requests, see `sh "$skill/templates/work-loop.sh" task help`. Announce limits and carry the task ID across retries and workers. Exhaustion stops only the admissions or submissions it governs. Continue authorized assessments at the merge ceiling and run other authorized steps, including `update-deps`.
 
 For each step that runs:
 

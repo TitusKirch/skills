@@ -2150,7 +2150,7 @@ work-loop.sh task begin <task> [<request limit>]
 work-loop.sh task continue <task> [<request limit>]
 work-loop.sh task admit <task> <admission> <stage> <qualified item> <revision> <drain>
 work-loop.sh task finish <task> <admission>
-work-loop.sh task reserve-merge <task> <admission> <submission>
+work-loop.sh task reserve-merge <task> <admission> <submission> <governing commit>
 work-loop.sh task resolve-merge <task> <submission> <refused|queued|merged>
 
 Stages are implement, review, refine, triageInbox and mergeDeps. IDs are
@@ -2171,9 +2171,11 @@ Finish after a terminal outcome, including a failed start or a hold found
 after admission, and its mandatory read-back and cleanup. An indeterminate
 outcome stays outstanding. A later pass uses a fresh admission ID.
 
-Reserve a merge only after the existing approval, verification and live-head
-checks. Only reserved allows the one head-bound submission. After authoritative
-forge read-back resolve it. A timeout or inconclusive read stays reserved.
+Reserve a merge after approval, verification and live-head checks. Pass the
+verified pushed target's full commit ID. Its committed cap tightens the task
+before reservation and stays bound on continuation. Only reserved allows the
+one head-bound submission. Resolve it after authoritative forge read-back.
+A timeout or inconclusive read stays reserved.
 A queued merge counts once even if it later completes or is cancelled.
 Recover pending or queued submissions from the forge before any further
 submission for that request. A refusal frees its reservation, and permits
@@ -2193,10 +2195,17 @@ HELP
     printf '%s\n' "$resolved"
     exit
   fi
+  target=null
+  if [ "${1-}" = reserve-merge ] && [ "$#" -eq 5 ]; then
+    governing=$(git rev-parse --verify --end-of-options "$5^{commit}") || exit 1
+    [ "$governing" = "$5" ] || { echo "task allowance: pass the full governing commit ID" >&2; exit 1; }
+    config --revision "$governing" --committed-only --task-limits
+    target=$resolved
+  fi
   config --task-limits
   common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
   umask 077
-  python3 - "$common" "$resolved" "$@" <<'PY'
+  python3 - "$common" "$resolved" "$target" "$@" <<'PY'
 import json
 from pathlib import Path
 import re
@@ -2228,7 +2237,7 @@ def report(record):
         limit = limits[key] if stage != "mergeDeps" else None
         used = sum(row["stage"] == stage for row in admissions)
         stages[stage] = {"limit": limit, "used": used, "remaining": balance(limit, used),
-                         "drainLimit": (limit or 10) if stage != "mergeDeps" else None}
+                         "drainLimit": minimum(10, limit) if stage != "mergeDeps" else None}
     consumed = [row for row in operations if row["state"] in ("queued", "merged")]
     uncertain = [row for row in operations if row["state"] == "reserved"]
     return {
@@ -2272,7 +2281,7 @@ def admit(record, status, args, disabled):
 
 
 def reserve_merge(record, status, args, disabled):
-    ident, submission = args
+    ident, submission = args[:2]
     admissions = record["admissions"]
     merges = record["merges"]
     admission = admissions.get(ident)
@@ -2310,9 +2319,9 @@ def resolve_merge(record, args):
         raise ValueError("cannot replace the recorded merge outcome")
 
 
-def run(directory, config, action, task, args):
+def run(directory, config, target, action, task, args):
     sizes = {"begin": (0, 1), "continue": (0, 1), "admit": (5,), "finish": (1,),
-             "reserve-merge": (2,), "resolve-merge": (2,)}
+             "reserve-merge": (3,), "resolve-merge": (2,)}
     if action not in sizes or len(args) not in sizes[action] or not task or not all(args):
         raise ValueError("invalid task command (see task help)")
     request = None
@@ -2350,6 +2359,9 @@ def run(directory, config, action, task, args):
         elif action == "finish":
             record["admissions"][args[0]]["finished"] = True
         elif action == "reserve-merge":
+            if "mergeDeps" in target["disabled"]:
+                raise ValueError("merge submissions are disabled on the governing target")
+            record["limits"]["mergeDeps"] = minimum(record["limits"]["mergeDeps"], target["mergeDeps"])
             result = reserve_merge(record, report(record), args, disabled)
         elif action == "resolve-merge":
             resolve_merge(record, args)
@@ -2359,9 +2371,9 @@ def run(directory, config, action, task, args):
 
 
 try:
-    if len(sys.argv) < 5:
+    if len(sys.argv) < 6:
         raise ValueError("task action and ID are required (see task help)")
-    run(sys.argv[1], json.loads(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5:])
+    run(sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6:])
 except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
     print(f"task allowance: {error}", file=sys.stderr)
     sys.exit(1)

@@ -206,12 +206,12 @@ Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituski
 1. **not in the lifecycle** — it carries none of the resolved `work.labels.*` strings (`approved`, `implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `accepted`, `blocked`, `refining`, `awaitingApproval`), skipping any that resolve to `false`. `needsTriage` is **not** a lifecycle state and excludes nothing: it is the marker this inbox mostly consists of. Nor is `hold`;
 2. **not yet covered at its current revision** — with posting approved, no [earlier assessment](#finding-the-earlier-assessment) by this run's account bound to it; without, no `reported` line for it in [the ledger](#the-ledger). A `held` line whose cause still stands, or an `unwritable` one, covers it either way.
 
-**Every page is read in turn, and the cap counts issues taken, not issues fetched.** The walk goes through the open issues outside the lifecycle newest first and takes each one the second filter lets through, until the effective drain or task limit is reached. Use the smaller of the remaining limits. At zero, read to identify eligible work left without taking it. A run that stops at the cap **leaves a cursor** — the page it stopped in — so the next run starts there, runs to the last page, wraps round to the newest and stops where it began. No fixed fetch limit sits in front of the inbox.
+Use the smallest remaining drain, stage or task limit. Walk from the saved page to the last page, then wrap. A live walk stopped by the cap saves its page. Preview preserves the cursor. At zero, exit 4 on the first eligible item without emitting it. Report eligible work left and incomplete inventory.
 
 ```sh
 # walk:begin
-# walk_inbox <tracker> <cap>: prints the inbox's candidates, one issue JSON per line, until <cap>
-# are taken. Needs ledger_file, and two functions:
+# walk_inbox <tracker> <cap> [preview]: prints up to <cap> candidate JSON lines.
+# Preview and zero-cap inventory require read-only eligibility checks. Needs ledger_file and:
 #   inbox_page <cursor>  the tracker recipe's: {"next": <the following page's cursor or null>,
 #                        "issues": [...]} for the page <cursor> opens; "" opens the newest page.
 #                        Its issues have a number, iid or id.
@@ -223,6 +223,8 @@ Reuses the `issue` cache verbatim — `$(git rev-parse --git-common-dir)/tituski
 walk_inbox() {
   w_state="$(ledger_file).cursor-$1"
   w_start=$(cat "$w_state" 2>/dev/null) || w_start=
+  w_readonly=${3-}
+  [ "$2" -ne 0 ] || w_readonly=preview
   w_cur=$w_start w_taken=0 w_wrapped=false w_seen=' '
   while :; do
     # A page is read and checked before anything on it is taken or the cursor moves past it:
@@ -246,10 +248,13 @@ walk_inbox() {
       w_got=0
       take "$w_issue" < /dev/null || w_got=$?
       case $w_got in 0) ;; 1) continue ;; *) return 1 ;; esac
+      [ "$2" -ne 0 ] || return 4
       printf '%s\n' "$w_issue"
       w_taken=$((w_taken + 1))
       if [ "$w_taken" -ge "$2" ]; then
-        mkdir -p "${w_state%/*}" && printf '%s\n' "$w_cur" > "$w_state"
+        if [ "$w_readonly" != preview ]; then
+          mkdir -p "${w_state%/*}" && printf '%s\n' "$w_cur" > "$w_state" || return 1
+        fi
         return 4
       fi
     done <<EOF
@@ -259,13 +264,13 @@ EOF
     if [ -n "$w_next" ]; then
       w_cur=$w_next
     elif [ -z "$w_start" ] || [ "$w_wrapped" = true ]; then
-      rm -f "$w_state"
+      [ "$w_readonly" = preview ] || rm -f "$w_state" || return 1
       return 0
     else
       w_wrapped=true w_cur=
     fi
     if [ "$w_wrapped" = true ] && [ "$w_cur" = "$w_start" ]; then
-      rm -f "$w_state"
+      [ "$w_readonly" = preview ] || rm -f "$w_state" || return 1
       return 0
     fi
   done

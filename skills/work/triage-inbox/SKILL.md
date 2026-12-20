@@ -43,7 +43,7 @@ Config and everything a run needs whatever its tracker: [REFERENCE.md](REFERENCE
 
 ### 2. Build the inbox
 
-For batch triage, follow `sh "$skill/templates/work-loop.sh" task help`. Begin a new authorized task or continue the inherited ID and announce its limits. A preview uses `task limits` without reservations or cursor writes. One directly named issue selects no batch.
+For batch triage, use `sh "$skill/templates/work-loop.sh" task help`. Announce limits for the new authorized task or inherited ID. For preview, use `task limits` and pass `preview` to the walk. Named issues select no batch.
 
 - **Named issues** — assess the named id, number or key on the configured tracker regardless of labels or ledger.
 - **Inbox runs** use the [walk](REFERENCE.md#the-inbox) and its cursor and ledger. A revision change can restore eligibility. Report partial discovery and assess only eligible candidates already taken. A confirmed empty inbox ends the run.

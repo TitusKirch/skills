@@ -212,8 +212,7 @@
       "$ref": "#/$defs/linksShape"
     },
     "taskAllowance": {
-      "type": "integer",
-      "minimum": 1,
+      "$ref": "#/$defs/taskAllowance",
       "x-repoLocalLayer": true,
       "description": "Optional maximum ordinary admissions across one authorized batch task, including its drains, stages and restarts. Absent gives no shared ceiling. Applicable config layers, profiles and request limits can only tighten it. Grants no authority and leaves merge and concurrency limits independent."
     },
@@ -357,6 +356,10 @@
     ]
   },
   "$defs": {
+    "taskAllowance": {
+      "type": "integer",
+      "minimum": 1
+    },
     "featureOfferRecord": {
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+$"
@@ -1857,7 +1860,7 @@
           "$ref": "#/$defs/linksShape"
         },
         "taskAllowance": {
-          "$ref": "#/properties/taskAllowance"
+          "$ref": "#/$defs/taskAllowance"
         },
         "work": {
           "description": "work-issue / work-queue settings, or false to disable both skills for the repo.",

@@ -132,7 +132,7 @@ An absent key drives the default and is **not** an undecided feature, so nothing
 
 ### Cap and concurrency
 
-An explicit `work.cap` caps each loop across a task. Absent gives 10 per drain. Root `taskAllowance` can tighten all stages together. Parallelism uses `work.concurrency` (defaults to resolved `work.cap` or 10), regardless of the task limit. See [rolling admission](#rolling-admission).
+Each drain caps at 10. Explicit `work.cap` can tighten it and caps each loop across the task. Root `taskAllowance` can tighten all stages together. Parallelism uses `work.concurrency` (defaults to resolved `work.cap` or 10). See [rolling admission](#rolling-admission).
 
 ### The board has a second writer
 

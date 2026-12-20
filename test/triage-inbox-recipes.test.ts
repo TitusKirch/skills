@@ -673,6 +673,29 @@ take() { ! grep -qx "$(printf '%s' "$1" | jq -r .number)" covered 2>/dev/null; }
     assert.deepEqual(w.walk(3), { status: 4, taken: [6, 5, 4] });
   });
 
+  it('leaves the saved cursor through capped preview, full preview and zero-balance inventory', () => {
+    const w = walker();
+    w.walk(3);
+    const cursor = () =>
+      w
+        .run([REVISION(), LEDGER()], 'cat "$(ledger_file).cursor-github"')
+        .stdout.trim();
+    const inspect = (cap: number, mode: string) =>
+      w.run(
+        [REVISION(), LEDGER(), recipe('REFERENCE.md', 'walk'), PAGES],
+        'walk_inbox github "$1" "$2"',
+        [String(cap), mode]
+      );
+    assert.equal(inspect(3, 'preview').status, 4);
+    assert.equal(cursor(), '4');
+    assert.equal(inspect(10, 'preview').status, 0);
+    assert.equal(cursor(), '4');
+    const exhausted = inspect(0, '');
+    assert.equal(exhausted.status, 4);
+    assert.equal(exhausted.stdout, '');
+    assert.equal(cursor(), '4');
+  });
+
   it('starts the next run on the page it stopped in, past what the newest pages hold', () => {
     const w = walker();
     w.walk(3);

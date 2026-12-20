@@ -110,7 +110,7 @@ In both modes, read the [merge ceiling](REFERENCE.md#merge-modes) from the verif
 - **A hand-back on GitLab is reported, never waited on.** Renovate is self-run, so it acts on its own schedule rather than in seconds; the next run picks up whatever it has done.
 - **Held back is an outcome, not a failure.** A major bump under `"grouped"`, an undeterminable update type, a red verify, an `unknown` check list — report each with its reason and move on.
 
-After all existing merge checks pass, call `task reserve-merge` immediately before the forge command. Submit only on `reserved` and record read-back with `task resolve-merge`. Finish assessments at their settled outcome. Report both ceilings, usage, uncertain or queued submissions and eligible work left. When only merges are exhausted, keep assessing within the ordinary allowance.
+After the merge checks, pass the verified target commit to `task reserve-merge`. Submit only on `reserved`, then use `task resolve-merge` for read-back. Finish settled assessments and report ceilings, usage, queued or uncertain submissions and eligible work left. At the merge ceiling keep assessing within the ordinary allowance.
 
 ### 5. Security advisories
 
