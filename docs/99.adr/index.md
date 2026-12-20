@@ -84,4 +84,4 @@ Landed records are not rewritten to fit a rule that came later, so the log says 
 
 - **Section order.** ADR-0048 and ADR-0049 put `Alternatives considered` before `Consequences`. They stay that way and are no precedent: a new record follows the template.
 - **Size.** Many records written before the size budget are longer than it allows. Length alone is no reason to touch an accepted record; a deliberate trim is `prune-adrs`' job.
-  | [ADR-0063](/adr/0063-allow-global-defaults-with-scoped-refinement-grants) | Allow global defaults with scoped refinement grants | accepted | 2026-12-20 |
+  | [ADR-0064](/adr/0064-allow-global-defaults-with-scoped-refinement-grants) | Allow global defaults with scoped refinement grants | accepted | 2026-12-20 |

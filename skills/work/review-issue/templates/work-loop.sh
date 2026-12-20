@@ -22,8 +22,8 @@
 #   work-loop.sh worker
 #       The worker an issue gets, from its approved revision on stdin: {"start":"today"},
 #       {"start":"run"|"hard","worker":…} or {"hold":…}.
-#   work-loop.sh worker-result <hc address> <station> <issue> <lock ref> [<observation JSON>]
-#       One bounded wait: {state, wait, result?, reason?, observation?}.
+#   work-loop.sh worker-result [--drain <run> | --solo <run>] <hc address> <station> <issue> <lock ref> [<observation JSON>]
+#       Bounded wait and observation: {state, wait, result?, reason?, observation?}.
 #       state is working | result | indeterminate; wait preserves the full witnessed exit.
 #   work-loop.sh usage-start <run> <implement|review> <issue>
 #   work-loop.sh usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
@@ -37,6 +37,9 @@
 #   work-loop.sh keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
 #       Moves this run's unpushed work commits onto ai/kept/<ref> and off <branch>. Exit 1 with
 #       `stop:` where the range holds a commit that is not the issue's; nothing has moved then.
+#   work-loop.sh keep-pending <path-safe ref> <run>
+#   work-loop.sh restore-pending <path-safe ref>
+#       Save or restore this issue's tracked and untracked edits, including the index.
 #   work-loop.sh worktree-remove <implement | review> <path-safe ref> <run> <head> <remote ref>
 #       After the caller confirms eligibility under the loop's locks, remove its derived tree.
 #       Exit 0: removed; exit 1: kept, with the path and reason. Fetches the exact ref from origin.
@@ -48,8 +51,13 @@
 #       GitLab: every open issue of the project as one JSON array.
 #   work-loop.sh limits
 #       "<maxRounds> <hardCap>". Exit 3: an explicit hardCap below maxRounds.
-#   work-loop.sh tier <base rev> <head sha>
-#       The verifyTiers entry that covers the change, as JSON. Nothing: the full gate.
+#   work-loop.sh full-gate <implement | review> <run> <ref> [--branch NAME | --tree-run RUN] -- <runner…>
+#       Run a full local gate under the operator capacity and optional review branch lock.
+#   work-loop.sh tier <base rev> <head sha> [--ci]
+#       First covering verifyTiers entry, or nothing: the full local gate. --ci requires
+#       committed verifyCi and adds its workflow and jobs as .ci to the selected tier.
+#   work-loop.sh ci-proof <pr> <host/owner/repo> <base branch> <head sha>
+#       Exact-head full-suite evidence for a bound GitHub request, as JSON.
 #   work-loop.sh ready <pr> <host/owner/repo> <reviewed sha>
 #       Marks a draft ready. `ready`, or exit 1 with `closed` where the request was closed unmerged,
 #       `moved [<head>]` or `unreadable`. On GitLab, here and in `ci`, <pr> is the merge request's iid.
@@ -611,6 +619,29 @@ read_worker_screen() {
     then .[0] else error("invalid hc read response") end'
 }
 
+worker_drain_deadline() {
+  deadline=
+  tree_lock=
+  [ "$station" != implement ] || tree_lock=tree
+  for name in "$station" $tree_lock; do
+    code=0
+    owner=$(sh "$(dirname "$0")/worklock.sh" judge "$name") || code=$?
+    case $code in 0 | 10 | 11) ;; *) return "$code" ;; esac
+    if [ "$(printf '%s\n' "$owner" | sed -n 's/^run=//p')" != "$drain_run" ]; then
+      [ "$name" != tree ] || continue
+      echo "worker-result: $name drain lock is not held by $drain_run" >&2
+      return 1
+    fi
+    refreshed=$(printf '%s\n' "$owner" | sed -n 's/^refreshed=//p')
+    stale=$(printf '%s\n' "$owner" | sed -n 's/^window=//p')
+    case $refreshed in '' | *[!0-9]*) return 1 ;; esac
+    case $stale in '' | *[!0-9]*) return 1 ;; esac
+    due=$(jq -nr --arg refreshed "$refreshed" --arg stale "$stale" '
+      ($refreshed | tonumber) + ($stale | tonumber) | [., 9007199254740991] | min') || return 1
+    if [ -z "$deadline" ] || [ "$due" -lt "$deadline" ]; then deadline=$due; fi
+  done
+}
+
 observe_working_worker() {
   history=$(read_worker_screen 2000) || return "$?"
   if printf '%s\n' "$history" | jq -e '.how == "history"' >/dev/null; then
@@ -647,16 +678,14 @@ observe_working_worker() {
     printf '%s\n' "$address" "$station" "$issue" "$lock_ref" "$stamp" "$source" "$output" |
       git hash-object --stdin
   ) || return "$?"
-  observation=$(jq -cn --arg hash "$digest" --argjson now "$now" --argjson previous "$previous" '
+  observation=$(jq -cn --arg hash "$digest" --argjson now "$now" --argjson previous "$previous" \
+    --argjson checkAt "${check_at:-null}" --argjson window "$window" --argjson lock "$lock_status" '
     {hash: $hash, since: (if $previous.hash == $hash and $previous.since <= $now
-                        then $previous.since else $now end)}') || return 1
-  if [ "$lock_status" -ne 10 ] && printf '%s\n' "$observation" |
-    jq -e --argjson now "$now" --argjson window "$window" '$now - .since >= $window' >/dev/null
-  then
-    report_worker indeterminate silent
-  else
-    report_worker working
-  fi
+                        then $previous.since else $now end)}
+    # An early maintenance return must leave the scheduled progress check in place.
+    | if $checkAt != null and $now < $checkAt then .checkAt = $checkAt else . end
+    | if $lock == 10 then . else .silentAt = ([.since + $window, 9007199254740991] | min) end') || return 1
+  silent_at=$(printf '%s\n' "$observation" | jq -r '.silentAt // empty') || return 1
 }
 
 usage_store() {
@@ -1761,38 +1790,89 @@ sys.exit(status)
 PY
   ;;
 worker-result)
+  mode='' drain_run=''
+  case ${1-} in
+    --drain | --solo) [ -n "${2-}" ] || usage; mode=$1 drain_run=$2; shift 2 ;;
+  esac
   [ "$#" -ge 4 ] && [ "$#" -le 5 ] || usage
   address=$1 station=$2 issue=$3 lock_ref=$4
   case $address in t[0-9a-z]*) case $address in *[!0-9a-z]*) usage ;; esac ;; *) usage ;; esac
   case $station in implement | review | refine) ;; *) usage ;; esac
   [ -n "$issue" ] && [ -n "$lock_ref" ] || usage
   previous=$(printf '%s\n' "${5-null}" | jq -sc '
+    def time: type == "number" and . >= 0 and floor == .;
+    def deadline: . == null or (time and . <= 9007199254740991);
     if length == 1 and (.[0] | . == null or (type == "object" and
-      (.hash | type == "string") and (.since | type == "number" and . >= 0 and floor == .)))
+      (if .hash == null then .since == null and .checkAt != null
+       else (.hash | type == "string") and (.since | time) end)
+      and (.checkAt | deadline) and (.silentAt | deadline)))
     then .[0] else error("invalid previous observation") end
   ') || exit 2
-  waited=$(hc wait --json --timeout 15 "$address") || exit "$?"
-  waited=$(printf '%s\n' "$waited" | jq -sec --arg address "$address" '
-    if length == 1 and (.[0] | .terminal == $address and (.reason | type) == "string"
-      and (.ended | type) == "boolean" and (.turn | type) == "number"
-      and (.reason != "exit" or .ended))
-    then .[0] | if .reason == "exit" then . else {terminal, ended, reason, status, turn} end
-    else error("invalid hc wait response") end') || exit 1
-  reason=$(printf '%s\n' "$waited" | jq -r .reason) || exit 1
-  status=$(printf '%s\n' "$waited" | jq -r .status) || exit 1
-  case $reason:$status in
-    message:*) observation=$previous report_worker working; exit ;;
-    exit:*) ;;
-    *:blocked) report_worker indeterminate waiting-for-input; exit ;;
-    *:error) report_worker indeterminate worker-error; exit ;;
-    status:done) ;;
-    status:idle)
-      if ! printf '%s\n' "$waited" | jq -e '.turn > 0' >/dev/null; then
-        observe_working_worker; exit
-      fi ;;
-    timeout:* | not_started:* | status:working) observe_working_worker; exit ;;
-    *) echo "unsupported hc wait response: $reason/$status" >&2; exit 1 ;;
-  esac
+  timeout=15
+  check_at=
+  if [ -n "$drain_run" ]; then
+    worker_drain_deadline || exit "$?"
+    started=$(date +%s) || exit "$?"
+    check_at=$(printf '%s\n' "$previous" | jq -r '.checkAt // empty') || exit 1
+    check_at=${check_at:-$((started + 15))}
+    left=$((deadline - started - 1))
+    until_check=$((check_at - started))
+    if [ "$until_check" -lt "$left" ]; then left=$until_check; fi
+    if [ "$mode" = --solo ]; then
+      silent_at=$(printf '%s\n' "$previous" | jq -r '.silentAt // empty') || exit 1
+      if [ -n "$silent_at" ] && [ "$((silent_at - started))" -lt "$left" ]; then
+        left=$((silent_at - started))
+      fi
+    fi
+    if [ "$left" -lt "$timeout" ]; then timeout=$((left > 0 ? left : 0)); fi
+  fi
+  for poll in 1 2; do
+    observation=
+    waited=$(hc wait --json --timeout "$timeout" "$address") || exit "$?"
+    waited=$(printf '%s\n' "$waited" | jq -sec --arg address "$address" '
+      if length == 1 and (.[0] | .terminal == $address and (.reason | type) == "string"
+        and (.ended | type) == "boolean" and (.turn | type) == "number"
+        and (.reason != "exit" or .ended))
+      then .[0] | if .reason == "exit" then . else {terminal, ended, reason, status, turn} end
+      else error("invalid hc wait response") end') || exit 1
+    reason=$(printf '%s\n' "$waited" | jq -r .reason) || exit 1
+    status=$(printf '%s\n' "$waited" | jq -r .status) || exit 1
+    case $reason:$status in
+      message:*)
+        observation=$previous
+        if [ "$mode" = --drain ]; then
+          observation=$(printf '%s\n' "$previous" | jq -c 'del(.checkAt) | if . == {} then null else . end') || exit 1
+        fi
+        report_worker working; exit ;;
+      exit:* | status:done) break ;;
+      *:blocked) report_worker indeterminate waiting-for-input; exit ;;
+      *:error) report_worker indeterminate worker-error; exit ;;
+      status:idle) if printf '%s\n' "$waited" | jq -e '.turn > 0' >/dev/null; then break; fi ;;
+      timeout:* | not_started:* | status:working) ;;
+      *) echo "unsupported hc wait response: $reason/$status" >&2; exit 1 ;;
+    esac
+    if [ "$mode" = --drain ]; then
+      # Refresh the drain without moving the batch's progress check or rotating its workers.
+      if [ "$reason" = timeout ] && [ "$timeout" -lt "$until_check" ]; then
+        observation=$(printf '%s\n' "$previous" | jq -c --argjson at "$check_at" '. + {checkAt: $at}') || exit 1
+        report_worker working; exit
+      fi
+      check_at=
+    fi
+    observe_working_worker || exit "$?"
+    if [ -n "$silent_at" ] && [ "$now" -ge "$silent_at" ]; then
+      report_worker indeterminate silent; exit
+    fi
+    # Keep the next progress check on the 15-second cadence, or give control back.
+    check_at=$((now + 15))
+    if [ "$mode:$poll:$reason:$status:$timeout" != --solo:1:timeout:working:15 ] ||
+      [ "$check_at" -ge "$deadline" ] ||
+      { [ -n "$silent_at" ] && [ "$check_at" -gt "$silent_at" ]; }
+    then
+      report_worker working; exit
+    fi
+    previous=$observation
+  done
   screen=$(read_worker_screen 2000) || exit "$?"
   # The shortcuts footer identifies a dividerless Codex composer.
   transcript=$(printf '%s\n' "$screen" | jq -r '
@@ -2095,6 +2175,39 @@ done
 # issue-range:end
   ;;
 
+keep-pending | restore-pending)
+  case $verb:$# in keep-pending:2 | restore-pending:1) ;; *) usage ;; esac
+  case $1 in '' | . | .. | *[!A-Za-z0-9._-]*) usage ;; esac
+  pending_ref="refs/tituskirch-skills/pending/$1"
+  git check-ref-format "$pending_ref" || usage
+  pending=$(git rev-parse --verify --quiet "$pending_ref")
+  case $? in 0 | 1) ;; *) exit 1 ;; esac
+  loose=$(git status --porcelain --untracked-files=all) || exit 1
+  if [ "$verb" = restore-pending ]; then
+    [ -n "$pending" ] || exit 0
+    [ -z "$loose" ] || { echo "stop: restore requires a clean tree" >&2; exit 1; }
+    git stash apply --index "$pending" || { echo "stop: snapshot remains at $pending_ref" >&2; exit 1; }
+    git update-ref -d "$pending_ref" "$pending" || exit 1
+    exit 0
+  fi
+  case $2 in '' | *[!A-Za-z0-9._-]*) usage ;; esac
+  [ -z "$pending" ] || { echo "stop: $pending_ref already holds edits" >&2; exit 1; }
+  [ -n "$loose" ] || exit 0
+  message="tituskirch-skills pending $1 $2"
+  git stash push --include-untracked --message "$message" || exit 1
+  # The stash stack is shared with linked trees. Find this snapshot by its run, not by position.
+  stashes=$(git stash list --format='%H%x09%gs') || exit 1
+  pending=$(printf '%s\n' "$stashes" | awk -F '\t' -v suffix=": $message" '
+    substr($2, length($2) - length(suffix) + 1) == suffix { print $1; exit }')
+  [ -n "$pending" ] || { echo "stop: cannot find stash for $message" >&2; exit 1; }
+  printf 'create %s %s\n' "$pending_ref" "$pending" | git update-ref --stdin || {
+    echo "stop: edits remain in stash $pending ($message)" >&2; exit 1;
+  }
+  echo "kept pending edits at $pending_ref ($pending)"
+  loose=$(git status --porcelain --untracked-files=all) || exit 1
+  [ -z "$loose" ] || { echo "stop: the tree still has edits" >&2; exit 1; }
+  ;;
+
 keep-work)
   [ $# -ge 4 ] || usage
   name=$1 ref=$2 tracker=$3 n=$4 dir=${5-}
@@ -2195,14 +2308,260 @@ limits)
   printf '%s\n' "$limits"
   ;;
 
+full-gate)
+  [ "$#" -ge 5 ] || usage
+  station=$1 run=$2 ref=$3; shift 3
+  case $station in implement | review) ;; *) usage ;; esac
+  branch= tree_run=$run
+  case $station:$1 in
+    review:--branch) [ "$#" -ge 4 ] || usage; branch=$2; shift 2 ;;
+    implement:--tree-run) [ "$#" -ge 4 ] || usage; tree_run=$2; shift 2 ;;
+  esac
+  [ "$1" = -- ] && [ "$#" -ge 2 ] || usage
+  shift
+  config --get fullGate
+  if [ -n "$branch" ] && { [ "$resolved" = '{}' ] || [ "$resolved" = false ]; }; then
+    echo "full-gate: --branch requires configured capacity" >&2
+    exit 2
+  fi
+  exec python3 - "$(dirname "$0")/worklock.sh" "$station" "$run" "$ref" "$branch" "$tree_run" "$resolved" "$@" 3<&0 <<'PY_GATE'
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timezone
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+lock, station, run, ref, branch, tree_run, raw, *command = sys.argv[1:]
+policy = json.loads(raw)
+began = time.monotonic()
+deadline = began + policy["wait"] if policy else float("inf")
+last_beat = float("-inf")
+gate = "gate:" + branch if branch else None
+held = False
+
+
+class Deferred(Exception):
+    pass
+
+
+def cancelled(signum, frame):
+    raise Deferred("cancelled")
+
+
+for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+    signal.signal(sig, cancelled)
+
+
+def say(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def utc():
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+@contextmanager
+def phase(name):
+    start = utc()
+    try:
+        yield
+    finally:
+        say(f"Verification phase {run} {station} {name} {start} {utc()}")
+
+
+def worklock(verb, name, owner=run):
+    return subprocess.run(["sh", lock, verb, name, owner, ref],
+                          stdout=subprocess.DEVNULL, check=False).returncode
+
+
+def heartbeat(force=False):
+    global last_beat
+    now = time.monotonic()
+    if force or now - last_beat >= 5:
+        names = [f"{station}:{ref}"]
+        if station == "implement":
+            if worklock("heartbeat", "tree", tree_run) != 0:
+                raise RuntimeError("tree heartbeat failed")
+        if held:
+            names.append(gate)
+        if any(worklock("heartbeat", name) != 0 for name in names):
+            raise RuntimeError("gate or issue heartbeat failed")
+        last_beat = now
+
+
+def wait():
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise Deferred("admission deadline expired")
+    heartbeat()
+    time.sleep(min(0.25, left))
+
+
+@contextmanager
+def exclusive(file):
+    fcntl.flock(file, fcntl.LOCK_EX)
+    try:
+        yield
+    finally:
+        fcntl.flock(file, fcntl.LOCK_UN)
+
+
+def live(root, kind):
+    paths = []
+    for path in sorted(root.glob(kind + "-*")):
+        with path.open("r") as fd:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                paths.append(path)
+            else:
+                path.unlink()
+    return paths
+
+
+@contextmanager
+def capacity():
+    root = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / f"tituskirch-full-gate-{os.getuid()}"
+    root.mkdir(mode=0o700, exist_ok=True)
+    metadata = root.lstat()
+    if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
+        raise RuntimeError("capacity directory must be private and owned by the operator")
+
+    with (root / "queue").open("a") as guard:
+        ticket = None
+        try:
+            with exclusive(guard):
+                ticket = root / f"wait-{time.monotonic_ns():024d}-{os.getpid()}"
+                owner = ticket.open("x")
+                fcntl.flock(owner, fcntl.LOCK_EX)
+
+            last_notice = float("-inf")
+            with phase("capacity-wait"):
+                while time.monotonic() < deadline:
+                    with exclusive(guard):
+                        if time.monotonic() >= deadline:
+                            raise Deferred("admission deadline expired")
+                        queue = live(root, "wait")
+                        used = live(root, "active")
+                        if queue[0] == ticket and len(used) < policy["slots"]:
+                            active = ticket.with_name(ticket.name.replace("wait-", "active-", 1))
+                            ticket.rename(active)
+                            ticket = active
+                            break
+                        now = time.monotonic()
+                        if now - last_notice >= 5:
+                            say(f"full-gate: waiting {now - began:.1f}s"
+                                f" (position {queue.index(ticket) + 1}; {len(used)}/{policy['slots']} active)")
+                            last_notice = now
+                    wait()
+                else:
+                    raise Deferred("admission deadline expired")
+            yield owner.fileno()
+        finally:
+            if ticket is not None:
+                with exclusive(guard):
+                    ticket.unlink(missing_ok=True)
+                if "owner" in locals():
+                    owner.close()
+
+
+def execute(fd):
+    with phase("checking"), subprocess.Popen(
+        command, stdin=3, pass_fds=(fd,) if fd is not None else (), start_new_session=True
+    ) as child:
+        say(f"Full local gate {run} {station} started {utc()}")
+        try:
+            while True:
+                try:
+                    code = child.wait(timeout=5)
+                    say(f"Full local gate {run} {station} exit {code}")
+                    return code if code >= 0 else 128 - code
+                except subprocess.TimeoutExpired:
+                    heartbeat(force=True)
+        except BaseException:
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            say(f"Full local gate {run} {station} exit {child.wait()}")
+            raise
+
+
+try:
+    heartbeat(force=True)
+    while True:
+        with capacity() if policy else nullcontext() as fd:
+            if not gate:
+                sys.exit(execute(fd))
+            status = worklock("acquire", gate)
+            if status == 0:
+                held = True
+                try:
+                    heartbeat(force=True)
+                    sys.exit(execute(fd))
+                except BaseException as exc:
+                    if not isinstance(exc, SystemExit):
+                        worklock("release", gate)
+                    raise
+            if status != 10:
+                raise RuntimeError("branch admission failed")
+        with phase("branch-wait"):
+            say(f"full-gate: waiting on a push to {branch}")
+            while True:
+                wait()
+                status = subprocess.run(
+                    ["sh", lock, "judge", "push:" + branch],
+                    stdout=subprocess.DEVNULL, check=False
+                ).returncode
+                if status in (0, 11):
+                    break
+                if status != 10:
+                    raise RuntimeError("branch wait failed")
+except Deferred as exc:
+    say(f"full-gate: deferred: {exc}")
+    sys.exit(75)
+except (OSError, RuntimeError) as exc:
+    say(f"full-gate: unavailable: {exc}")
+    sys.exit(69)
+PY_GATE
+;;
+
 tier)
   base_rev=${1-} head=${2-}
   [ -n "$base_rev" ] && [ -n "$head" ] || usage
   config
+  ci=null
+  case ${3-} in
+  --ci)
+    trusted=$(sh "$(dirname "$0")/resolve-config.sh" --revision "$base_rev") || exit 0
+    ci=$(printf '%s' "$trusted" | jq -ce --argjson live "$resolved" '
+      select(.work != false and (.forge // "github") == "github")
+      | select(.verify | type == "string" and test("\\S"))
+      | select([.verify, .verifyTiers, .verifyCi] == [$live.verify, $live.verifyTiers, $live.verifyCi])
+      | .verifyCi | select(type == "object" and (keys == ["jobs","workflow"])
+        and (.workflow | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_.-]*\\.ya?ml\\z"))
+        and (.jobs | type == "array" and length > 0 and length == (unique | length)
+          and all(.[]; type == "string" and test("\\S"))))' 2>/dev/null) || exit 0
+    workflow=$(printf '%s' "$ci" | jq -r '.workflow')
+    git cat-file -e "$base_rev:.github/workflows/$workflow" 2>/dev/null || exit 0
+    ;;
+  '') ;;
+  *) usage ;;
+  esac
   # Every failure falls through to nothing: a gate that could not be sized is the full gate.
   printf '%s' "$resolved" | jq -e '(if (.work | type) == "object" then .work.branch else null end // "worktree") == "worktree"
     and ((.verifyTiers // []) | length > 0)' >/dev/null 2>&1 || exit 0
-  base=$(git merge-base "$base_rev" "$head") || exit 0
+  if [ "$ci" = null ]; then base=$(git merge-base "$base_rev" "$head") || exit 0
+  else
+    base=$(git merge-base --all "$base_rev" "$head") || exit 0
+    case $base in *[!0-9a-f]*) exit 0 ;; esac
+  fi
   tmp=$(mktemp -d) || exit 0
   trap 'rm -rf "$tmp"' EXIT
   # Every changed path in the whole repository, gitlinks included, whatever this checkout's
@@ -2210,14 +2569,23 @@ tier)
   changed() { git diff --no-renames --ignore-submodules=none --no-relative --name-only -z "$base" "$head" -- "$@"; }
   changed >"$tmp/all" || exit 0
   [ -s "$tmp/all" ] || exit 0
-  changed ':(top,literal).tituskirch-skills.json' ':(top,literal).tituskirch-skills.yaml' \
-    ':(top,literal).tituskirch-skills.yml' >"$tmp/cfg" || exit 0
-  [ ! -s "$tmp/cfg" ] || exit 0
+  set -- ':(top,literal).tituskirch-skills.json' ':(top,literal).tituskirch-skills.yaml' \
+    ':(top,literal).tituskirch-skills.yml'
+  if [ "$ci" != null ]; then
+    set -- "$@" ':(top,literal).github'
+    git diff --quiet "$base_rev" "$head" -- "$@" || exit 0
+  fi
+  changed "$@" >"$tmp/policy" || exit 0
+  [ ! -s "$tmp/policy" ] || exit 0
   sort -zu "$tmp/all" >"$tmp/want" || exit 0
   n=$(printf '%s' "$resolved" | jq -e '.verifyTiers | length') || exit 0
   i=0
   while [ "$i" -lt "$n" ]; do
     tier=$(printf '%s' "$resolved" | jq -ce --argjson i "$i" '.verifyTiers[$i]') || exit 0
+    if [ "$ci" != null ]; then
+      printf '%s' "$tier" | jq -e '(.name | type == "string" and test("\\S"))
+        and (.verify | type == "string" and test("\\S"))' >/dev/null 2>&1 || exit 0
+    fi
     # git matches the patterns itself, in ONE call: each pattern its own :(glob) pathspec argument.
     specs=$(printf '%s' "$tier" | jq -er '[.paths[] | ":(top,glob)" + .] | @sh') || exit 0
     eval "set -- $specs"
@@ -2226,11 +2594,121 @@ tier)
     sort -zu "$tmp/hit" >"$tmp/got" || exit 0
     # Covered means the same set of distinct paths, compared byte for byte — never a count.
     if cmp -s "$tmp/want" "$tmp/got"; then
-      printf '%s\n' "$tier"
+      if [ "$ci" = null ]; then printf '%s\n' "$tier"
+      else printf '%s' "$tier" | jq -c --argjson ci "$ci" '. + {ci: $ci}'
+      fi
       exit 0
     fi
     i=$((i + 1))
   done
+  ;;
+
+ci-proof)
+  pr=${1-} pr_repo=${2-} base_branch=${3-} reviewed=${4-}
+  case $pr in '' | *[!0-9]*) usage ;; esac
+  case $pr_repo in ?*/?*/?*) ;; *) usage ;; esac
+  case $reviewed in '' | *[!0-9a-f]*) usage ;; esac
+  [ "${#reviewed}" -eq 40 ] && git check-ref-format "refs/heads/$base_branch" || usage
+  host=${pr_repo%%/*} repo=${pr_repo#*/}
+  base_rev=refs/remotes/origin/$base_branch
+  answer() {
+    jq -nc --arg ci "$1" --arg head "$reviewed" --arg evidence "${2-}" '
+      {ci: $ci, head: $head} + if $evidence == "" then {} else {evidence: $evidence} end'
+    exit
+  }
+  base=$(git rev-parse --verify "$base_rev^{commit}") || answer unreadable base-ref
+  tier=$(sh "$0" tier "$base" "$reviewed" --ci) || answer unreadable tier
+  [ -n "$tier" ] || answer ineligible tier
+  workflow=$(printf '%s' "$tier" | jq -er '.ci.workflow') || answer unreadable
+  want=$(printf '%s' "$tier" | jq -ce '.ci.jobs') || answer unreadable
+  api() { gh api "$@" --hostname "$host"; }
+  request() {
+    row=$(api "repos/$repo/pulls/$pr") || return 1
+    printf '%s' "$row" | jq -ce --argjson pr "$pr" --arg repo "$repo" '
+      select(.number == $pr and (.head.repo.full_name | ascii_downcase) == ($repo | ascii_downcase)
+        and (.base.repo.full_name | ascii_downcase) == ($repo | ascii_downcase))
+      | {state, draft, head: .head.sha, branch: .head.ref, base: .base.sha, target: .base.ref, repo: .base.repo.id}'
+  }
+  request_before=$(request) || answer unreadable request
+  printf '%s' "$request_before" | jq -e --arg head "$reviewed" --arg base "$base" --arg target "$base_branch" '
+    .state == "open" and .head == $head and .base == $base and .target == $target
+    and (.branch | type == "string" and length > 0) and (.repo | type == "number")' >/dev/null || answer moved
+  printf '%s' "$request_before" | jq -e '.draft == false' >/dev/null || answer pending
+
+  runs_endpoint="repos/$repo/actions/workflows/$workflow/runs?event=pull_request&head_sha=$reviewed&per_page=100"
+  # The workflow path and PR context bind a run before its result is considered.
+  context='def matching:
+    .event == "pull_request" and .path == $path and .head_sha == $request.head
+    and .head_branch == $request.branch and .repository.id == $request.repo
+    and .head_repository.id == $request.repo and any(.pull_requests[];
+      .number == $pr and .head.ref == $request.branch and .head.sha == $request.head
+      and .head.repo.id == $request.repo and .base.ref == $request.target
+      and .base.sha == $request.base and .base.repo.id == $request.repo);
+    def integer: type == "number" and . > 0 and floor == .;
+    def identity: (.id | integer) and (.run_number | integer) and (.run_attempt | integer);'
+  run_filter() {
+    jq -ce --argjson request "$request_before" --argjson pr "$pr" \
+      --arg path ".github/workflows/$workflow" "$context $1"
+  }
+  newest() {
+    pages=$(api "$runs_endpoint" --paginate --slurp) || return 1
+    printf '%s' "$pages" | run_filter '
+      select(type == "array" and length > 0 and all(.[]; (.workflow_runs | type == "array")))
+      | [.[].workflow_runs[]] as $rows
+      | select(all(.[]; .total_count == ($rows | length)) and ($rows | length) < 1000)
+      | [$rows[] | select(matching)] | select(all(.[]; identity))
+      | group_by(.run_number) | select(all(.[]; length == 1)) | last | first // {}'
+  }
+  listed=$(newest) || answer unreadable workflow-runs
+  [ "$listed" != '{}' ] || answer missing
+  run_id=$(printf '%s' "$listed" | jq -er .id) || answer unreadable
+  run_endpoint="repos/$repo/actions/runs/$run_id"
+  current() {
+    row=$(api "$run_endpoint") || return 1
+    printf '%s' "$row" | run_filter 'select(matching and identity)
+      | {id, run_number, run_attempt, status, conclusion}'
+  }
+  run=$(current) || answer unreadable workflow-run
+  expected_run=$(printf '%s' "$listed" | jq -c '{id, run_number, run_attempt, status, conclusion}')
+  [ "$run" = "$expected_run" ] || answer pending
+  status=$(printf '%s' "$run" | jq -r '[.status,.conclusion] | join("/")')
+  case $status in
+    completed/success | completed/failure) ;;
+    completed/cancelled | queued/* | in_progress/* | waiting/* | pending/* | requested/*) answer pending ;;
+    *) answer invalid workflow-result ;;
+  esac
+  attempt=$(printf '%s' "$run" | jq -er .run_attempt) || answer unreadable
+  pages=$(api "$run_endpoint/attempts/$attempt/jobs?per_page=100" --paginate --slurp) || answer unreadable attempt-jobs
+  jobs=$(printf '%s' "$pages" | jq -ce --argjson run "$run_id" --argjson attempt "$attempt" --arg head "$reviewed" '
+    select(type == "array" and length > 0 and all(.[]; (.jobs | type == "array")))
+    | [.[].jobs[]] as $jobs
+    | select(all(.[]; .total_count == ($jobs | length))
+      and ([$jobs[].id] | unique | length) == ($jobs | length)
+      and all($jobs[]; (.id | type == "number" and . > 0 and floor == .)
+        and .run_id == $run and .head_sha == $head
+        and (if has("run_attempt") then .run_attempt == $attempt else true end)))
+    | $jobs') || answer invalid attempt-jobs
+  after=$(newest) && now=$(current) || answer unreadable run-readback
+  [ "$after" = "$listed" ] && [ "$now" = "$run" ] || answer pending
+  request_after=$(request) || answer unreadable request-readback
+  [ "$request_after" = "$request_before" ] || answer moved
+  url="https://$pr_repo/actions/runs/$run_id/attempts/$attempt"
+  if [ "$status" = completed/failure ]; then
+    failures=$(printf '%s' "$jobs" | jq -ce --arg workflow "$workflow" \
+      --arg url "https://$pr_repo/actions/runs/$run_id/job/" '
+      [.[] | select(.status == "completed" and .conclusion == "failure")
+        | {workflow: $workflow, name, link: ($url + (.id | tostring))}] | select(length > 0)') || answer invalid failed-jobs
+    jq -nc --arg head "$reviewed" --argjson failures "$failures" '{ci: "red", head: $head, failures: $failures}'
+    exit
+  fi
+  printf '%s' "$jobs" | jq -e --argjson want "$want" '
+    ([.[].name] | sort) == ($want | sort)
+    and all(.[]; .status == "completed" and .conclusion == "success"
+      and ([.steps[] | select(.name == "Verify exact head") | [.status, .conclusion]] == [["completed","success"]]))' \
+    >/dev/null || answer invalid exact-head-steps
+  jq -nc --arg head "$reviewed" --argjson run "$run_id" --argjson attempt "$attempt" \
+    --arg workflow "$workflow" --arg url "$url" --argjson jobs "$want" \
+    '{ci: "green", head: $head, run: $run, attempt: $attempt, workflow: $workflow, url: $url, jobs: $jobs}'
   ;;
 
 ready)

@@ -5,7 +5,7 @@ status: 'accepted'
 date: '2026-12-20'
 ---
 
-# ADR-0063 — Allow global defaults with scoped refinement grants
+# ADR-0064 — Allow global defaults with scoped refinement grants
 
 ## Context
 

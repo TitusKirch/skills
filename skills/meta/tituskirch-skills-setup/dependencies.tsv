@@ -5,5 +5,6 @@ file	templates/check-dependencies.sh
 file	templates/config-schema.jq
 file	templates/convert-config.sh
 file	templates/features.json
+file	templates/installation.py
 optional	atomic-commit	atomic-commit	sibling
 optional	refine-issue	refine-issue	sibling

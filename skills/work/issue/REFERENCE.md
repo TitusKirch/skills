@@ -279,12 +279,11 @@ Triggered when the config is missing/incomplete or the user runs `/issue setup`.
    - No GitHub remote → ask "which tracker?", **no default**.
    - Write the answer to `issue.tracker`; from then on the config wins and the skill never re-guesses.
 2. **Language rules** — title and body (any language, or `match`).
-3. **Title convention** — `plain` (default) or `conventional`.
-4. **Tracker defaults (only what's needed):**
+3. **Tracker defaults (only what's needed):**
    - **Linear** — check the MCP is authenticated **first** (if not, send the user to authenticate, then continue). List teams from the catalog and have the user **pick `team`** (the one required field). `project`/`priority`/`defaultState` stay optional config keys — not asked here.
    - **GitHub** — nothing required; the tracker needs no defaults of its own.
-5. **Issue template (optional, either tracker)** — the repo may **force** one template via `issue.template`, given as a path under `.github/ISSUE_TEMPLATE/`. Ask only when the repo ships templates, and leave it unset in the normal case: the skill then picks per issue by reading the templates' own descriptions. Not a GitHub question — the same files are used on Linear.
-6. **Write the config** and **populate the cache** initially.
+4. **Issue template (optional, either tracker)** — the repo may **force** one template via `issue.template`, given as a path under `.github/ISSUE_TEMPLATE/`. Ask only when the repo ships templates, and leave it unset in the normal case: the skill then picks per issue by reading the templates' own descriptions. Not a GitHub question — the same files are used on Linear.
+5. **Write the config** and **populate the cache** initially.
 
 ## Sharpening the request (grilling)
 
@@ -336,7 +335,7 @@ Drive an installed, model-invocable interview skill. If absent, report the optio
 
 Follow the drafting order in `SKILL.md` step 4. [Issue templates](#issue-templates) covers selection and when a template is required.
 
-- **Title** — translate domain terms when the title language differs from the discussion. Keep proper nouns and literal names. Confirm ambiguous terms before deciding whether to translate them.
+- **Title** — apply issue rules and keep the template's literal `title:` prefix once. Use compatible guidance or `issue.title.convention` for the rest, defaulting to plain. Skip history and title samples. Report conflicts and stop if no title complies. Translate for the chosen language, keeping proper nouns and literal names. Confirm ambiguous terms.
 - **Body** — apply `issue.instructions` to wording within the drafting rules. Read code for a cheap, specific need such as a duplicate check or a filename, or when the user asks for an implementation plan. Preview tracker fields in the plan header and send them on the create call.
 - **Labels / state / team** — resolve template labels and assignees against the catalog. Show unresolved names in the plan and write the resolved ones. `issue.labels.exclude` (glob patterns with `*`) filters contextual additions. On Linear, resolve `issue.linear.team` by name or key in the cache and pin `work.labels.repo` on every create when configured as a string.
 - **Priority** — on Linear, seed the native field from `issue.linear.priority` and map it to a number using the tracker recipe. Change it only for requested urgency. On GitHub, choose `priority: …` from the catalog. `work.priorityLabels` orders the GitHub queue. Leave GitHub priority labels out of Linear drafts and previews.

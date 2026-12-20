@@ -111,9 +111,9 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs`, `docs.url`, `docs.render`
 - [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `forge`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
 - [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`, `syncTemplate.*` (a record it writes, not a setting)
-- [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `work.*`, `pr.base`
+- [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `pr.base`
 - [`implement-issue-queue`](work/implement-issue/REFERENCE.md#config) — shares `implement-issue`'s `work.*` config
-- [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `work.*`, `work.review.*`
+- [`review-issue`](work/review-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `work.review.*`
 - [`review-issue-queue`](work/review-issue/REFERENCE.md#config) — shares `review-issue`'s config
 - [`refine-issue-queue`](work/refine-issue/REFERENCE.md#config) — shares `refine-issue`'s config, plus `trust.refine`, `launcher` and `agents`
 - [`decide`](work/decide/REFERENCE.md#config) — `language`, `grillWith` (owns no section of its own)
@@ -285,23 +285,19 @@ A few skills depart from the layout above on purpose, and one frontmatter questi
 
 Every skill's text costs tokens on each run, so [`scripts/skill-sizes.json`](../scripts/skill-sizes.json) records how large each one is, and `pnpm skills:check` fails when one grows past its record.
 
-**What counts.** A skill's size is the UTF-8 bytes of all Markdown in its folder, `DESIGN.md` included and `evals/` left out. `SKILL.md` is also recorded on its own (`skillMd` beside `markdown`). A mirrored block counts once, at its source in `scripts/` (`blocks`), and not in the skills that carry it. `total` is the sum of `blocks` and every `markdown`.
+**What counts.** A skill's size is the UTF-8 bytes of all Markdown in its folder, including `DESIGN.md` and excluding `evals/`. The ledger records `SKILL.md` separately as `skillMd`. A mirrored block counts once at its source in `scripts/`. The sum of `blocks` and each skill's `markdown` is the aggregate budget.
 
-**A cut is recorded by the sync.** `pnpm skills:sync` lowers the recorded sizes and the total to what is there, and the check fails until it has. It never raises a number; it only adds an entry for a new skill or block and drops one that is gone.
+**Use a trusted integration revision.** Before local verification, fetch and incorporate `origin/dev`. For a promotion, incorporate `origin/main` and set `SKILL_SIZE_TARGET=main`. Keep that target for the whole unpublished change, including intermediate commits. If it advances, incorporate it and verify again before integration. Pull request CI checks the combined checkout against the event's target SHA and fails if the remote target has advanced. GitHub requires `CI / Gate` and **Require branches to be up to date before merging** on both `dev` and `main`. The [Protect main ruleset](https://github.com/TitusKirch/skills/rules/16768185) enforces this for promotions and release pull requests. If the target moves after CI passes, update the head with the new target and wait for the new combined candidate's required check. A direct dev push compares the entire pushed tree with the event's pre-push SHA. If the expected revision or its ledger cannot be verified, sync stops before writing. Fetch the trusted target and its history, or have the maintainer establish an independently reviewed initial ledger on the target branch. A legacy baseline's recorded total must agree with the sum of its entries.
 
-**A growth is paid for in the same change:**
+**Pay for growth in the same change.**
 
-1. Cut at least as much elsewhere. Any cut that keeps the required behaviour counts, a shorter wording of an existing rule included.
-2. Run `pnpm skills:sync`. It records the cuts and reports what still grew, and it keeps the total while a growth is open.
-3. Raise the grown skill's recorded size by hand to the reported one, and run the sync again. The raise and the cuts that pay for it then show side by side in the file's diff.
+1. Cut at least as many counted bytes elsewhere while preserving the required behaviour. A new skill pays for its full size.
+2. Run `pnpm skills:sync`. It records the cuts and any added or removed entries and reports increases still open against the individual records or the trusted aggregate.
+3. Raise an individually recorded size to the measured value where the cuts pay for it, then sync again. An integrated cut lowers the budget for the next change.
 
-If an earlier sync of the same change already lowered the total, setting it back to at most the value the change started from is not a raise. Where no cut covers the addition, take the shortfall in bytes, which the check names, to the maintainer.
+**A `SKILL.md` stays under 20,000 counted bytes**, the spec's 5,000-token recommendation at an estimated four bytes per token. A grandfathered file at or above that threshold can only shrink from its trusted `aboveLimit` ceiling. Once it drops below the threshold, sync removes its ceiling.
 
-**A new skill pays for its full size** in the same way. Its `SKILL.md` has to be under the limit below, and the sizes it lands with are its record.
-
-**A `SKILL.md` stays under 20,000 counted bytes** — the 5,000 tokens the spec recommends, at an estimated four bytes per token — because it is loaded whole on every trigger. An existing one may grow only below that. The ones that were at or above it when the sizes were first recorded are listed in `aboveLimit` and may only shrink, also where the growth is paid for elsewhere.
-
-**Raising the total, the 20,000-byte limit or an `aboveLimit` entry, or adding one, needs an issue the maintainer approved that names the increase in bytes.** That holds for a new skill too. A review reports such a raise without that approval as a blocking `requirement` finding. Anyone, an agent included, may propose a raise of one recorded size that is fully paid for, through ordinary review.
+**A budget exception needs explicit maintainer approval.** Prepare the final candidate tree, including its measured ledger, and obtain its tree SHA with `git write-tree` after staging it. For each grant, the repository owner posts a comment on the approving issue containing only `Skill-Size-Approval: #<issue> <target SHA before approval> <tree SHA> <scope> +<bytes>`. Use `total` for the aggregate and `aboveLimit/<category>/<skill>` for a ceiling. For a new ceiling, measure the increase from 19,999 bytes. On an empty commit on the trusted target, record the same trailer with the numeric GitHub comment ID appended. Incorporate that commit and check the clean committed candidate. The check reads the original comment from GitHub using `curl` and requires its issue, owner, text and exact candidate tree to match. An amended grant needs a new comment and a new approval commit. Changes to the 20,000-byte rule itself also require an approved issue.
 
 ## The reference pointer
 

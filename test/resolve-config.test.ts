@@ -1201,10 +1201,8 @@ describe('--attended answers whether a human is there', () => {
   });
 });
 
-// The two private layers — the user's global file and the clone's repo-local file — sit
-// around the committed config, and each one may carry only what the schema designates as a
-// personal or machine setting. Everything a reviewer of the repo relies on stays governed by
-// the committed file, however a private layer tries to reach it.
+// The global layer supplies defaults. The repo-local layer is restricted to
+// designated keys, and committed reads provide independent approval evidence.
 describe('private layers', () => {
   const writeGlobal = (box: Sandbox, config: unknown) => {
     const dir = join(box.xdg, 'tituskirch-skills');
@@ -1339,6 +1337,30 @@ describe('private layers', () => {
       work: false,
       verifyRefs: null
     });
+  });
+
+  test('full-gate capacity comes only from the global base', () => {
+    const box = open('minimal.json');
+    const fullGate = { slots: 2, wait: 180 };
+    writeGlobal(box, { fullGate });
+    assert.deepEqual(parse(resolve(box).stdout).fullGate, fullGate);
+
+    writeLocal(box, { fullGate: false });
+    assert.equal(resolve(box).status, 13);
+    writeLocal(box, {});
+    writeGlobal(box, { fullGate, profiles: { unused: { fullGate: false } } });
+    assert.equal(resolve(box).status, 13);
+
+    writeGlobal(box, { fullGate: { slots: 0, wait: 1 } });
+    assert.equal(resolve(box).status, 12);
+    writeGlobal(box, { fullGate: false });
+    assert.equal(parse(resolve(box).stdout).fullGate, false);
+
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify({ fullGate })
+    );
+    assert.equal(resolve(box).status, 13);
   });
 
   test('later layers win: global, then repo, then repo-local', () => {

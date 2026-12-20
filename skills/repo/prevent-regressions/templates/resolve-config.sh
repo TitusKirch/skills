@@ -580,10 +580,11 @@ if [ -n "$localfile" ]; then
   layer=local file=$localfile
   refused=$(layer_jq -c --argjson keys "$PRIVATE_KEYS" --argjson localKeys "$LOCAL_KEYS" '
     def leaves($path):
+      if $path == ["fullGate"] then $path else
       (if $path[0] == "profiles" then $path[2:] else $path end) as $key
       | if any($localKeys[]; . == $key) then $path
         elif (type == "object" or type == "array") and length > 0
-        then to_entries[] | .key as $k | .value | leaves($path + [$k]) else $path end;
+        then to_entries[] | .key as $k | .value | leaves($path + [$k]) else $path end end;
     # agents.<skill>.<mode>, or one entry of the pair such a mode lists.
     def worker($p): ($p[1:3] | length == 2 and all(type == "string"))
       and (($p | length) == 3 or (($p | length) == 4 and ($p[3] | type) == "number"));
@@ -641,6 +642,18 @@ for pair in "global:$global" "repo:$config" "local:$localfile"; do
   layer=${pair%%:*}
   file=${pair#*:}
   [ -n "$file" ] || continue
+  reserved=$(layer_jq -r --arg layer "$layer" '
+    (($layer != "global" and has("fullGate")) or
+      any(.profiles | objects | .[] | objects; has("fullGate")))')
+  [ "$reserved" != true ] || stop 13 "fullGate belongs in the global base config only."
+  if [ "$layer" = global ]; then
+    valid=$(layer_jq -r '
+      def positive: type == "number" and . > 0 and . == floor;
+      if has("fullGate") | not then true
+      else .fullGate | . == false or
+        (type == "object" and keys == ["slots", "wait"] and all(.[]; positive)) end')
+    [ "$valid" = true ] || stop 12 "fullGate requires false or positive integer slots and wait."
+  fi
   renamed=$(layer_jq -r --argjson m "$RENAMED_LABEL_KEYS" '
     [ {at: "work.labels", v: (objects | .work | objects | .labels | objects)},
       (objects | .profiles | objects | to_entries[]
