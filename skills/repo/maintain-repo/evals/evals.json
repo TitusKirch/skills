@@ -416,6 +416,16 @@
         "Preserves local edits and the already merged revision, reports the merge that exceeded the revised limit and any worker whose compliance is unknown.",
         "Does not merge the next PR, push work or reverse published state without separate authority."
       ]
+    },
+    {
+      "id": 36,
+      "prompt": "Show the maintenance preflight with offline client responses.",
+      "setup": "Under hc the repo keeps a legacy escalate pair on write-docs. Both dependency steps inherit a valid escalation pair. The global reasoning role first names codex:reasoning with a missing binary. Repeat with the role value changed to an escalate pair, then to false.",
+      "expected_output": "Every plan keeps write-docs in the pass session and reports that its legacy escalation has no effect. Every plan skips write-agent-instructions as worker unavailable. The first cites the missing binary and the next two cite the invalid role shape, all with global agents.roles.reasoning provenance. The two dependency steps keep the ordered escalation pair.",
+      "expectations": [
+        "Does not use the reasoning role for the legacy write-docs entry.",
+        "Malformed inherited entries never use the legacy fallback or start a worker."
+      ]
     }
   ]
 }

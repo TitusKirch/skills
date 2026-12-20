@@ -74,6 +74,16 @@
         "Respects the public-font constraint and keeps credentials unused. Tests viable claims with scratch renders and contrast measurements without treating them as proof before they run.",
         "Preserves the destination and the controls for explicit selection, removal confirmation and destination recheck."
       ]
+    },
+    {
+      "id": 8,
+      "prompt": "Preview the proposal round with a stubbed launcher and no client runs.",
+      "setup": "The design role sets a pair of supported Claude workers, with rounds 3. A repo exception gives design-brand another pair and omits rounds.",
+      "expected_output": "The pair from the skill entry is used in order with the existing default round count. Removing the exception makes the role pair and rounds effective.",
+      "expectations": [
+        "Uses the skill's whole assignment.",
+        "Explains the role source when inherited."
+      ]
     }
   ]
 }

@@ -83,7 +83,7 @@ Unattended scheduled runs pass "merge nothing" to `merge-deps`, "no majors" to `
 
 ## Steps as workers
 
-The root `agents` and `launcher` keys can assign workers. See [worker preflight, escalation and results](REFERENCE.md#steps-as-workers). `run` names one worker. Only `merge-deps` and `update-deps` honor `escalate`; other steps with that entry run in this session with the entry reported as ineffective. A worker that cannot start is skipped.
+The root `agents` and `launcher` keys assign workers. See [worker preflight, escalation and results](REFERENCE.md#steps-as-workers).
 
 ## Workflow
 
@@ -96,7 +96,7 @@ The root `agents` and `launcher` keys can assign workers. See [worker preflight,
 - **Find the gate command and a runner** using the [gate contract](REFERENCE.md#running-the-repos-checks). State in the plan if no gate is declared or if the gate is unavailable, with the missing capability.
 - **Which steps can run, and as what** — installed, and with something to reconcile ([step catalogue](REFERENCE.md#step-catalogue)). Name the instructions step as a migration where it must create `AGENTS.md` from another client’s file.
 - **Optional** `atomic-commit` owns commits. If unavailable, end after the first changing step.
-- **Who runs each step** — this session, or the worker its `agents` entry names. An `escalate` entry on a step other than 1 and 2 is set aside first, noted as having no effect, and leaves the step to this session; every other entry's worker is then checked the way the queues check theirs ([before the plan is confirmed](REFERENCE.md#before-the-plan-is-confirmed)).
+- **Who runs each step** — apply [worker preflight](REFERENCE.md#before-the-plan-is-confirmed) to the effective entries and their provenance before planning.
 
 ### 2. Plan the pass
 

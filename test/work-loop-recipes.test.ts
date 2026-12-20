@@ -6905,6 +6905,29 @@ describe('the implement queue starts the worker the approved brief asks for', ()
   const brief = (...blocks: string[]) =>
     ['### Problem', '', 'Something to build.', '', ...blocks].join('\n\n');
 
+  it('uses the inherited implement assignment, with no fall-through from an exception', () => {
+    const text = brief(block([asked]));
+    const roles = { implement: { run, hard } };
+    assert.deepEqual(verdict({ launcher: 'hc', agents: { roles } }, text), {
+      start: 'hard',
+      worker: hard
+    });
+    assert.match(
+      verdict({ agents: { roles, 'implement-issue': { run } } }, text).hold ??
+        '',
+      /names no hard worker/
+    );
+    assert.deepEqual(
+      verdict(
+        { launcher: 'builtin', agents: { roles, 'implement-issue': false } },
+        text
+      ),
+      {
+        start: 'today'
+      }
+    );
+  });
+
   it('no entry starts the worker as today, whatever the brief says', () => {
     for (const config of [{}, { agents: { 'review-issue': { run } } }]) {
       assert.deepEqual(verdict(config, brief(block([asked]))), {

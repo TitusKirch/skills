@@ -133,15 +133,15 @@ Append `.json`, `.yaml` or `.yml` to each stem. Discover each layer independentl
 | Repo       | `.tituskirch-skills` at the repository root                                                |
 | Repo-local | `.tituskirch-skills.local` in the main worktree                                            |
 
-Edit the discovered file, preserving format, layer, unrelated keys and comments. Default new files to JSON unless YAML is requested. Decode YAML with `sh "$skill/templates/resolve-config.sh" --document --format yaml "$snapshot"`. Validate the layer and schema, review decoded keys and diff, recheck source after confirmation, then resolve after writing.
+Edit the discovered file and preserve format, layer, other keys and comments. Default new files to JSON. Decode YAML with `sh "$skill/templates/resolve-config.sh" --document --format yaml "$snapshot"`. Validate layer and schema, review decoded keys and diff, recheck revision and discovery after confirmation, then resolve after writing.
 
-The global file accepts every schema setting. Set `fullGate` only in its base. Global project values default repo base and profile values. The usual profile precedence applies to `x-privateLayer` keys. Repo-local allows `$schema`, `x-privateLayer` and `x-repoLocalLayer` keys, including `verifyRefs`. Each `agents` entry comes whole from its winning layer.
+Global accepts all schema settings, with `fullGate` only in its base. Global project values default repo settings. Repo-local allows `$schema`, `x-privateLayer` and `x-repoLocalLayer` keys such as `verifyRefs`. Resolve each whole skill or role entry by file and profile overlay. Own entries win over roles, including `false`.
 
-Offer a confirmed move of committed machine keys where appropriate. Put shared values in the repository so the team and CI can reproduce them. A global approval applies only to refinement with a matching `work.refine.scope`. Other approvals and trust require committed evidence.
+Offer to move committed machine keys where appropriate, with confirmation. Keep shared values in the repo for team and CI reproducibility. Global approval covers only refinement with matching `work.refine.scope`. Other approvals and trust require committed evidence.
 
 **Private profiles** follow the [profile rules](#profiles--one-config-several-execution-contexts). Write one only when the user names the context and its changes.
 
-**A repo-local file is written only where it is ignored and untracked.** Set `$local_config` to the discovered or planned filename. Check it from the main worktree:
+**Write repo-local files only when ignored and untracked.** Set `$local_config` to the discovered or planned filename. Check from the main worktree.
 
 ```sh
 main=$(git worktree list --porcelain | awk 'NR == 1 { t = substr($0, 10) } NR == 2 && $0 != "bare" { print t }')
@@ -153,28 +153,32 @@ git check-ignore -q -- "$local_config" || echo not-ignored
 
 - **Tracked** → never write it: the resolver refuses it. Say so and offer `git rm --cached` plus the ignore rule, both after confirmation.
 - **Not ignored** → confirm the rule separately. Use `gitignore-sync add tituskirch-skills` where the CLI manages `.gitignore`, or add the exact path to the committed `.gitignore`. If declined, stop.
-- **Found an untracked, unignored local file** → check reports it. Reconcile offers the same separate confirmed rule even without a config write.
+- **Untracked, unignored local file** → check reports it. Reconcile offers the same separately confirmed rule even without a config write.
 
-**Explain a value from its layer.** The resolver's `--explain` lists each leaf's layer and profile. `selectedBy` identifies the environment, CI detection or the private default. Report private sources without printing values.
+**Explain provenance** with `--explain`: layer, profile, inherited `sourcePath` and `selectedBy`. Report private sources without values.
 
-The global file lives outside the repo: write it only where the user asks for a personal default, and say in the plan that it applies to every repo they work in.
+Write the external global file only on request for a personal default. State in the plan that it applies across repos.
 
 ## Reconcile & check — config exists
 
-1. Run the [integration migration check](#migrate-optional-integration-controls) before validation or auto-fix. For removed endpoints, see [release migration](#migrate-legacy-release-routes). Validate layers, base, profiles and resolved settings against schema and repo. Use `--document` for raw keys and exit 14 diagnostics. Report renames without private values. Leave coexisting keys for the owner.
-2. Apply the [legacy dependency check](#legacy-dependency-check), then group the findings.
-   - **Retired docs preset** — use `--document` to report `docs.preset` in the base and all profiles. It still resolves and has no effect on sections. Preview removal for confirmed reconcile. Check and unattended reconcile only report. Preserve format, comments and other keys, including `docs: false`.
-   - **Legacy review settings** — report `work.review.maxRounds`, `hardCap`, `hints.duringRound` and `hints.onDone` wherever set, including base layers and profiles. Setup leaves them as written and offers none for new config. See **Round limits** and **Where hints go** in `review-issue`'s REFERENCE for effective behaviour and the effects of removal.
-   - **Auto-fix** mechanical drift in the repo file, including unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Exclude old skill names, legacy release endpoints and `docs.preset`. Offer `work.labels` renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag old defaults as pins removable after the tracker labels are renamed.
-   - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, and missing or unusable settings. Check `pr.base`, templates, labels and teams. Linear intake requires `linear.team`. An effective Linear queue requires its team, required workspace, `work.linear.statuses` and `work.labels.repo`. Check that the selected `linear.workspace` is reachable.
-   - **Report only** redundant inherited defaults, missing template labels and unknown global keys. Preserve pins and declines. Use `--explain` to flag global-only settings such as `verify` and `pr.base` for the repo where the team or CI needs them.
-   - **Report only** old skill keys in `agents` or `maintainRepo.schedule`, including profiles. Use the resolver's rename diagnostics to name their replacements. Leave the keys as written. The `work` section keeps its name.
+1. Run the [integration migration check](#migrate-optional-integration-controls) before validation or auto-fix. See [release migration](#migrate-legacy-release-routes) for removed endpoints. Validate each base, profile and resolved config against schema and repo. Use `--document` for raw keys and exit 14 diagnostics. Report renames, redact private values and keep coexisting keys.
+2. Group findings after the [legacy dependency check](#legacy-dependency-check).
+   - **Retired docs preset** — report `docs.preset` in base and profiles via `--document`. It resolves without affecting sections. Preview removal for confirmed reconcile. Check and unattended reconcile only report. Preserve format, comments and other keys, including `docs: false`.
+   - **Legacy review settings** — report `work.review.maxRounds`, `hardCap`, `hints.duringRound` and `hints.onDone` in every base and profile. Keep them and omit them from new config offers. See **Round limits** and **Where hints go** in `review-issue`'s REFERENCE for behaviour and removal effects.
+   - **Auto-fix** mechanical repo drift such as unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Exclude old skill names, legacy release endpoints and `docs.preset`. Offer base and profile `work.labels` renames with values intact. Map `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated` and `done` → `accepted`. Flag old defaults as pins removable after tracker label renames.
+   - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, and missing or unusable settings. Check `pr.base`, templates, labels and teams. Linear intake needs `linear.team`. Linear queues need a team, any required workspace, `work.linear.statuses` and `work.labels.repo`. Check reachability of the selected `linear.workspace`.
+   - **Report only** redundant inherited defaults, missing template labels and unknown global keys. Preserve pins and declines. Use `--explain` to flag global-only settings the team or CI needs in the repo, such as `verify` and `pr.base`.
+   - **Report only** renamed skill keys in `agents` and `maintainRepo.schedule`, including profiles. Cite replacements. Keep the keys and `work`'s name.
    - **Report only** enabled `work.refine.append` on GitHub and GitLab, where it has no effect. Name `work.refine.replaceBody` and its authorization status from the read-only grant check in **Optional** `refine-issue`. If unavailable, report replacement authorization as unverified. Linear's connector determines append support at runtime.
-3. Preview the diff and write only confirmed config keys. Check only reports, separating new and pending feature offers.
+3. Preview and write confirmed keys. Check reports new and pending offers separately.
 
-Check and reconcile report all records even without config, including invalid or conflicting legacy copies. Keep legacy keys out of preference fixes. Refer scaffold findings to `sync-template`. Move legacy offer history only on separate attended confirmation.
+Compare stored workers (`--document`) with `--with-provenance`. Report redundant exceptions and cite invalid entries' sources. Legacy own escalation outside dependencies uses the pass session and suppresses inheritance. Offer removal or a supported entry for confirmation.
 
-**Sweep template labels.** Read `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Split comma-separated Markdown lists. Compare case-insensitively with all labels from GitHub (`gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate`) or the configured Linear team's cache. Report missing labels, templates and closest matches. GitHub forms drop unknown labels and the CLI rejects them.
+Consolidate on request only. Before confirmation, show old and proposed effective assignments for each skill and slot across layers and profiles. Include unchanged assignments, which skills inherit or stay opted out, and all differences and ambiguities. Preserve layers and redact private values.
+
+Check and reconcile report all records even without config, including invalid or conflicting legacy copies. Keep legacy keys out of preference proposals and auto-fixes. Refer scaffold findings to `sync-template`. Move legacy offer history only on separate attended confirmation.
+
+**Sweep template labels.** Split `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Match case-insensitively via `gh label list --limit 1000 --json name`, `gh api repos/{owner}/{repo}/labels --paginate` or the Linear team cache. Report missing labels, templates and closest matches.
 
 ### Documentation URL review
 

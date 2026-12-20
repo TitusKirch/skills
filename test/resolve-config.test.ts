@@ -1703,6 +1703,232 @@ describe('private layers', () => {
         JSON.stringify(config)
       );
 
+    test('a skill inherits its whole role with provenance unless it has its own entry', () => {
+      const box = open(null);
+      writeGlobal(box, {
+        agents: {
+          roles: { routine: { run: 'claude:global' } },
+          'compact-readme': { run: 'codex:exception' }
+        }
+      });
+      commit(box, { agents: { roles: { routine: { run: 'claude:repo' } } } });
+      writeLocal(box, {
+        agents: { 'sync-manifest-links': false },
+        profiles: {
+          p: { agents: { roles: { routine: { run: 'codex:local' } } } }
+        }
+      });
+      const result = resolve(
+        box,
+        { TITUSKIRCH_SKILLS_PROFILE: 'p' },
+        box.resolver,
+        ['--with-provenance']
+      );
+      assert.equal(result.status, 0, result.stderr);
+      const { config, keys } = JSON.parse(result.stdout) as {
+        config: { agents: Record<string, unknown> };
+        keys: { path: string[] }[];
+      };
+      assert.deepEqual(config.agents['tituskirch-skills-setup'], {
+        run: 'codex:local'
+      });
+      assert.deepEqual(config.agents['compact-readme'], {
+        run: 'codex:exception'
+      });
+      assert.equal(config.agents['sync-manifest-links'], false);
+      assert.deepEqual(
+        keys.find((key) => key.path[1] === 'tituskirch-skills-setup'),
+        {
+          path: ['agents', 'tituskirch-skills-setup', 'run'],
+          sourcePath: ['agents', 'roles', 'routine', 'run'],
+          layer: 'local',
+          profile: 'p'
+        }
+      );
+    });
+
+    test('role assignments match all twelve legacy assignments in each layer and profile', () => {
+      const box = open(null);
+      const pair = ['claude:first', 'claude:second@high'];
+      const roles = {
+        implement: { run: pair[0], hard: pair[1] },
+        review: { run: 'codex:review' },
+        refine: { consensus: pair, rounds: [1, 2] },
+        routine: { run: 'claude:routine' },
+        reasoning: { run: 'codex:reasoning@medium' },
+        dependencies: { escalate: pair },
+        design: { consensus: pair, rounds: 3 }
+      };
+      const legacy = {
+        'implement-issue': roles.implement,
+        'review-issue': roles.review,
+        'refine-issue': roles.refine,
+        'tituskirch-skills-setup': roles.routine,
+        'compact-readme': roles.routine,
+        'sync-manifest-links': roles.routine,
+        'write-contributing': roles.routine,
+        'write-agent-instructions': roles.reasoning,
+        'write-docs': roles.reasoning,
+        'merge-deps': roles.dependencies,
+        'update-deps': roles.dependencies,
+        'design-brand': roles.design
+      };
+      for (const [layer, write] of [
+        ['global', writeGlobal],
+        ['repo', commit],
+        ['local', writeLocal]
+      ] as const) {
+        for (const profile of [null, 'p']) {
+          for (const launcher of ['hc', 'builtin']) {
+            const env: Record<string, string> = profile
+              ? { TITUSKIRCH_SKILLS_PROFILE: profile }
+              : {};
+            const wrap = (agents: unknown) =>
+              profile
+                ? { profiles: { [profile]: { launcher, agents } } }
+                : { launcher, agents };
+            const read = () => {
+              const result = resolve(box, env, box.resolver, [
+                '--with-provenance'
+              ]);
+              assert.equal(result.status, 0, result.stderr);
+              return JSON.parse(result.stdout) as {
+                config: { agents: Record<string, unknown>; launcher: string };
+                keys: {
+                  path: string[];
+                  sourcePath?: string[];
+                  layer: string;
+                  profile: string | null;
+                }[];
+              };
+            };
+            write(box, wrap(legacy));
+            const original = read();
+            write(box, wrap({ roles }));
+            const inherited = read();
+            assert.equal(inherited.config.launcher, original.config.launcher);
+            assert.deepEqual(inherited.config.agents, { roles, ...legacy });
+            for (const path of original.keys
+              .map(({ path }) => path)
+              .filter(([root]) => root === 'agents')) {
+              const entry = inherited.keys.find(
+                ({ path: k }) => k.join('.') === path.join('.')
+              );
+              assert.ok(entry?.sourcePath);
+              assert.equal(
+                entry.sourcePath.slice(0, 2).join('.'),
+                'agents.roles'
+              );
+              assert.equal(entry.layer, layer);
+              assert.equal(entry.profile, profile);
+            }
+          }
+        }
+        write(box, {});
+      }
+    });
+
+    test('role entries replace across files and overlay within a file', () => {
+      const box = open(null);
+      writeGlobal(box, {
+        agents: {
+          roles: { implement: { run: 'claude:global', hard: 'claude:hard' } }
+        }
+      });
+      commit(box, {
+        agents: { roles: { implement: { run: 'claude:repo' } } },
+        profiles: {
+          p: { agents: { roles: { implement: { hard: 'claude:profile' } } } }
+        }
+      });
+      const effective = (env = {}) =>
+        JSON.parse(resolve(box, env, box.resolver).stdout).agents[
+          'implement-issue'
+        ];
+      assert.deepEqual(effective(), { run: 'claude:repo' });
+      assert.deepEqual(effective({ TITUSKIRCH_SKILLS_PROFILE: 'p' }), {
+        run: 'claude:repo',
+        hard: 'claude:profile'
+      });
+    });
+
+    test('a higher layer can replace a committed opt-out with a skill worker', () => {
+      const box = open(null);
+      commit(box, { agents: { 'review-issue': false } });
+      writeLocal(box, { agents: { 'review-issue': { run: 'codex:local' } } });
+      const result = resolve(box);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout).agents['review-issue'], {
+        run: 'codex:local'
+      });
+    });
+
+    test('a legacy no-effect escalation remains explicit and blocks role inheritance', () => {
+      const box = open(null);
+      writeGlobal(box, { agents: { 'write-docs': { escalate: pair } } });
+      commit(box, { agents: { roles: { reasoning: { run: 'claude:role' } } } });
+      const result = resolve(box);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout).agents['write-docs'], {
+        escalate: pair
+      });
+      assert.deepEqual(
+        JSON.parse(result.stdout).agents['write-agent-instructions'],
+        { run: 'claude:role' }
+      );
+    });
+
+    test('malformed role assignments retain their provenance beside a legacy escalation', () => {
+      for (const reasoning of [{ escalate: pair }, false, null]) {
+        const box = open(null);
+        writeGlobal(box, { agents: { 'write-docs': { escalate: pair } } });
+        const configFile = {
+          profiles: { p: { agents: { roles: { reasoning } } } }
+        };
+        if (reasoning === null) commit(box, configFile);
+        else writeLocal(box, configFile);
+        const result = resolve(
+          box,
+          { TITUSKIRCH_SKILLS_PROFILE: 'p' },
+          box.resolver,
+          ['--with-provenance']
+        );
+        assert.equal(result.status, 0, result.stderr);
+        const { config, keys } = JSON.parse(result.stdout);
+        assert.deepEqual(config.agents['write-docs'], { escalate: pair });
+        assert.deepEqual(config.agents['write-agent-instructions'], reasoning);
+        const suffix = reasoning ? ['escalate'] : [];
+        assert.deepEqual(
+          keys.find(
+            ({ path }: { path: string[] }) =>
+              path[1] === 'write-agent-instructions'
+          ),
+          {
+            path: ['agents', 'write-agent-instructions', ...suffix],
+            sourcePath: ['agents', 'roles', 'reasoning', ...suffix],
+            layer: reasoning === null ? 'repo' : 'local',
+            profile: 'p'
+          }
+        );
+      }
+    });
+
+    test('an unknown role is reported with its source even in an inactive profile', () => {
+      const box = open(null);
+      writeLocal(box, {
+        profiles: {
+          p: { agents: { roles: { typo: { run: 'claude:worker' } } } }
+        }
+      });
+      const result = resolve(box);
+      assert.equal(result.status, 12, result.stderr);
+      assert.equal(result.stdout, '');
+      assert.match(
+        result.stderr,
+        /\.local\.json: profiles\.p\.agents\.roles\.typo names an unknown worker role/
+      );
+    });
+
     test('reach every repo that names none', () => {
       const box = open('minimal.json');
       const agents = {

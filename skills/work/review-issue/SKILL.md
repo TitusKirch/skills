@@ -1,6 +1,7 @@
 ---
 name: review-issue
 metadata:
+  worker-role: review
   summary: Reviews one issue's pushed work as an independent agent — verdict routes to accepted, changes, escalated, or blocked.
 description: Reviews a single tracked issue's pushed implementation across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files as a fresh, independent agent — reads the issue's requirements and the pushed diff, adversarially checks whether the work is correct and complete, and writes a verdict that routes the issue to accepted, changes-requested (feedback, back to the implement loop), escalated, or blocked. It never implements or fixes anything — review only. It also applies a human's verdict on an escalated issue. Tracker, labels and the round cap come from the committed config (.tituskirch-skills.json). Use when the user wants to review, check, or sign off one specific issue's AI work, or says things like "review issue 42", "check the work on issue 42", "reviewe Issue 42", or gives a verdict on an escalated issue. Not on a mere remark that an issue is waiting.
 allowed-tools:
@@ -12,7 +13,7 @@ allowed-tools:
 
 # review-issue
 
-Independently review **one** pushed issue. The lifecycle label carries state across retries. Write a verdict comment and label, and route configured hints on acceptance.
+Independently review **one** pushed issue. Resume by label, record the verdict and route configured hints on acceptance.
 
 **Opted out?** Where the resolved config has `work: false`, stop before any action and say the work skills are off in `.tituskirch-skills.json`.
 

@@ -588,27 +588,23 @@ Use separate sessions to set effort per drain (Claude Code `/effort`, `--effort`
 
 ## Launching a worker
 
-Two root keys say how a **drain** starts each fresh worker and what it runs. Only the queues read them, and `maintain-repo` for its step workers; a direct run already is the worker.
+`launcher` starts the effective `agents.<skill>` worker. Use `--with-provenance` for its value, layer, profile and inherited `sourcePath`. Check for a missing key or own `false` before shape checks. A role value of `false` is invalid.
 
 ```json
 {
   "launcher": "builtin",
   "agents": {
-    "implement-issue": {
-      "run": "claude:opus@high",
-      "hard": "claude:claude-fable-5-2@high"
-    },
-    "review-issue": { "run": "codex:gpt-6.3-astra@high" }
-  },
-  "profiles": { "herdr": { "launcher": "hc" } }
+    "roles": { "implement": { "run": "claude:opus@high" } },
+    "review-issue": false
+  }
 }
 ```
 
-| Key                           | Effect                                                                                                                                                                           |
-| :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `launcher`                    | `builtin` (default): the host client's own spawn. `hc`: herdr's `hc` starts each worker as a terminal session of its own that an operator can attach to. A name, never a command |
-| `agents.<skill>.run`          | the worker the queue starts for that skill, as `client:model@effort`                                                                                                             |
-| `agents.implement-issue.hard` | optional: the worker the implement queue starts instead of `run` for an issue whose approved brief recommends it ([which worker an issue gets](#which-worker-an-issue-gets))     |
+| Key                           | Effect                                                                                                                                                                       |
+| :---------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `launcher`                    | `builtin` (default): the host client's own spawn. `hc`: herdr's `hc` starts each worker as a terminal session of its own that an operator can attach to. A launcher name     |
+| `agents.<skill>.run`          | the worker the queue starts for that skill, as `client:model@effort`                                                                                                         |
+| `agents.implement-issue.hard` | optional: the worker the implement queue starts instead of `run` for an issue whose approved brief recommends it ([which worker an issue gets](#which-worker-an-issue-gets)) |
 
 **A worker is `client:model@effort`.** `client` is `claude`, `codex` or `opencode`. The model goes to the client unchanged, so a short selector (`opus`) is allowed; an OpenCode model carries its provider. Without `@effort` the client's own default applies.
 
@@ -648,7 +644,7 @@ The queue checks the launch at step 1, after the config resolves and **before th
 
 1. `launcher` is `builtin` or `hc`.
 2. Under `hc`: `hc` is on the `PATH` and its server answers, by hc's own status command.
-3. The entry for the skill this queue starts parses as a worker, and its client has a row above — `hard` too, where the entry names one. Under `hc`, no entry is the failure.
+3. Missing or opted out under `hc` → stop. Otherwise validate any assignment as an object with only its skill's supported keys, modes and worker counts. Check every worker string, including `hard` and both slots of a pair.
 4. Under `hc`: each worker named has a start in its client's row, and an effort the row allows. Every executable the start names (`env` and the client's binary) is resolved here, in the drain's environment, to an absolute path that exists and is executable, and the start names that path: the hc core has a `PATH` of its own.
 5. Under `builtin`: the entry, if any, is one the host's spawn can carry — `run` and `hard` alike.
 6. Under `hc`: apply each client's rule below in its launch environment (including home, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`) to the **exact planned checkout**. If a prompt is expected or trust is unproven, stop and name the client, folder and remedy.
@@ -656,17 +652,17 @@ The queue checks the launch at step 1, after the config resolves and **before th
 - **`claude`** (Claude Code 2.1.337): if `CLAUDE_CODE_IGNORE_PERSISTED_TRUST` is enabled, stop and ask the operator for a launch environment that honours saved trust. Otherwise `.claude.json` must show `hasTrustDialogAccepted: true` for the git root (the main checkout for a worktree) or, outside Git, for the folder or a parent. Accept the dialog in Claude to save trust. For the home directory, assign and trust a checkout in a subfolder, where acceptance persists.
 - **`codex`** (codex-cli 0.173.0): none where the first `[projects."<path>"]` entry in `config.toml` — the folder's, else its project root's (a linked worktree's own), else its git root's (the main checkout) — sets `trust_level = "trusted"`. Remedy: trust the folder in Codex, or set its entry.
 
-Only the operator grants trust via client config. Leave dialogs and overrides to the operator (ADR-0058).
+Trust, dialogs and overrides belong to the operator (ADR-0058).
 
-Report failure with key, value and missing capability. End without substituting a worker, effort or launcher.
+Stop on failure and report the assignment, source and failed check. Use no substitute.
 
 ### Which worker an issue gets
 
-Immediately before dispatch, pass the verified [approved text](#which-revision-the-label-approved), including authorized edits, to `sh "$skill/templates/work-loop.sh" worker` on stdin. Check the read separately so an empty result from a failed read cannot select `run`.
+Before dispatching a configured worker, read the [approved text](#which-revision-the-label-approved) with authorized edits. Require success before passing it on stdin to `sh "$skill/templates/work-loop.sh" worker`.
 
 | It prints                     | The queue                                                                                                                                          |
 | :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `{"start":"today"}`           | no `agents.implement-issue` entry: starts the worker as without the key; the brief is not read for one                                             |
+| `{"start":"today"}`           | absent or opted out under `builtin`: start with the caller's model and effort without reading the brief                                            |
 | `{"start":"run","worker":…}`  | starts that worker                                                                                                                                 |
 | `{"start":"hard","worker":…}` | starts the `hard` worker: the brief carries one `- **agent-decided: Implement: hard.** <reason>` entry, as `refine-issue` writes it                |
 | `{"hold":…}`                  | **holds** the issue: the brief asks for `hard` and none is configured, or it carries the entry more than once — also as an example in a code fence |

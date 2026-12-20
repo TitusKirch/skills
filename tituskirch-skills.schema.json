@@ -453,46 +453,161 @@
       "type": "object",
       "minProperties": 1,
       "additionalProperties": false,
-      "description": "What each skill started as its own worker runs, keyed by that skill's name: implement-issue under implement-issue-queue, review-issue under review-issue-queue, refine-issue under refine-issue-queue — or, as a consensus, the two workers of every refine-issue pass, the first of which refine-issue-queue starts to coordinate it — and each step of maintain-repo's pass under maintain-repo. A queue skill without an entry runs as it does without this key under builtin — the caller's session picks model and effort — while hc, which has nothing to start without one, reports the missing entry before any issue is claimed; a maintenance step without an entry runs in the pass's own session. With an entry the caller passes that model and effort to the worker, and a model or effort the configured launcher cannot pass is reported before anything is claimed or run, never substituted. implement-issue may add hard, the worker for an issue whose approved brief recommends it. A maintenance step may instead name escalate: two workers, the first of which takes routine work and hands on hard work or an objective failure to the second; only merge-deps and update-deps act on it, and maintain-repo reports it as having no effect on any other step. Merged by a profile like any object, so a profile can overlay one skill's worker. A machine setting: the global and repo-local files may set it as well as the committed one. An entry is never mixed from two files: the last layer that sets a skill's entry supplies it whole.",
+      "description": "Operator-selected workers. Define a shared assignment under roles or an exception under a supported skill name. Each entry comes whole from its winning file, with its own profile overlay. A skill entry always wins over its role; false opts the skill out. Assigned workers retain the launcher checks. This machine setting is available in all config layers.",
       "properties": {
-        "implement-issue": {
-          "$ref": "#/$defs/implementAgentEntry"
-        },
-        "review-issue": {
-          "$ref": "#/$defs/agentEntry"
-        },
-        "refine-issue": {
-          "$ref": "#/$defs/refineAgentEntry"
-        },
-        "design-brand": {
-          "$ref": "#/$defs/designBrandAgentEntry"
+        "roles": {
+          "$ref": "#/$defs/agentRoles"
         },
         "merge-deps": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "update-deps": {
-          "$ref": "#/$defs/stepAgentEntry"
-        },
-        "tituskirch-skills-setup": {
-          "$ref": "#/$defs/stepAgentEntry"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stepAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
         "sync-manifest-links": {
-          "$ref": "#/$defs/stepAgentEntry"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
-        "write-agent-instructions": {
-          "$ref": "#/$defs/stepAgentEntry"
+        "update-deps": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stepAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
-        "write-contributing": {
-          "$ref": "#/$defs/stepAgentEntry"
+        "implement-issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/implementAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "refine-issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/refineAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "review-issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
         "compact-readme": {
-          "$ref": "#/$defs/stepAgentEntry"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "design-brand": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/designBrandAgentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "write-agent-instructions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "write-contributing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         },
         "write-docs": {
-          "$ref": "#/$defs/stepAgentEntry"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
+        },
+        "tituskirch-skills-setup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/agentEntry"
+            },
+            {
+              "const": false
+            }
+          ]
         }
       },
       "x-privateLayer": true
+    },
+    "agentRoles": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "implement": {
+          "$ref": "#/$defs/implementAgentEntry"
+        },
+        "review": {
+          "$ref": "#/$defs/agentEntry"
+        },
+        "refine": {
+          "$ref": "#/$defs/refineAgentEntry"
+        },
+        "routine": {
+          "$ref": "#/$defs/agentEntry"
+        },
+        "reasoning": {
+          "$ref": "#/$defs/agentEntry"
+        },
+        "dependencies": {
+          "$ref": "#/$defs/stepAgentEntry"
+        },
+        "design": {
+          "$ref": "#/$defs/designBrandAgentEntry"
+        }
+      }
     },
     "agentEntry": {
       "type": "object",

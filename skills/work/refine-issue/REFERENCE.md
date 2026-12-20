@@ -507,7 +507,7 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 - **A question entry** is one bullet: its **stable id** in bold (`OQ-<n>`), then the question; under it one sub-bullet per option, a **letter** in bold, then the option. **Exactly one** option carries `(recommended)` after its letter, except in a [consensus block](#the-consensus-blocks), where none does. Ids are numbered per issue, **continue** from the highest one in the body, and are never renumbered or reused.
 - **One choice, one id — reconcile before numbering.** Read every `OQ-<n>` already in the body first. A finding that asks the **same choice** as an entry still pending **is** that entry: the report names it by its existing id as still holding the issue, and nothing is appended for it. An entry answered since is a decision to read, not a question to ask again. Only a question **no entry asks yet** takes the next id.
 - **Settled choices sit in `Decided`, pending ones in `Open questions`**, never mixed. An empty block is omitted, and with both empty nothing is written.
-- **`Implement: hard` is a fixed entry.** Where the run suggests the strongest tier for the implementer, the agent-decided block carries one entry, exactly `- **agent-decided: Implement: hard.** <one-line reason>`. It recommends the `hard` worker `implement-issue` may carry under the root `agents` key, and counts only in the revision the approved label approved, wherever a line there starts with it. Without it the `run` worker is used. An example of it belongs nowhere in the brief. One per issue: never write it again where an earlier pass did. A lighter or mid tier writes none. Where the config has an `agents.implement-issue` entry without a `hard` worker, the report says so beside it, since the implement queue would hold the issue; with no such entry at all the queue starts its worker as usual.
+- **`Implement: hard` is a fixed entry.** For the strongest tier, write exactly `- **agent-decided: Implement: hard.** <one-line reason>`, once per issue. It counts only in the approved revision. Do not write examples in the brief. Without it the configured worker uses `run`. Report a configured implementation worker's missing `hard` slot because the queue would hold the issue. Absence or own `false` leaves worker selection to the queue's no-entry rules.
 - **In the configured language**, except the fixed markers (`Decided`, `Open questions`, `agent-decided`, `autonomous refine-issue pass`, `Implement: hard`, `OQ-<n>`, `(recommended)`).
 
 **Answering a question supersedes its entry; nothing is edited.** A human, or an interview run later (`decide`, an attended `refine-issue`), appends a dated `Decided` entry that names the id and the option: `- **OQ-1 → a.** Skip the bad rows. Supersedes OQ-1.` An entry is **pending** while no later `Decided` entry names its id, and **answered** once one does.
@@ -591,13 +591,13 @@ The resolved `agents` key selects the mode.
 
 | Entry under `agents.refine-issue` | The run                                                                                                                                   |
 | :-------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
-| none                              | one session, attended or autonomous                                                                                                       |
+| absent or own `false`             | one session, attended or autonomous                                                                                                       |
 | `run`                             | the same; only `refine-issue-queue` starts its workers as that worker                                                                     |
 | `consensus`                       | this mode, attended or autonomous. `refine-issue-queue` starts each pass as `consensus[0]`, which coordinates ([below](#under-the-queue)) |
 
-`consensus` names exactly two workers, `client:model@effort` each; both may be one provider's. `rounds` is `[cross, check]`, at most that many of each, default `[2, 2]`.
+`consensus` takes two `client:model@effort` workers, same provider allowed. Optional `rounds` sets positive `[cross, check]` limits, default `[2, 2]`.
 
-A resolved entry with both `run` and `consensus`, or with `rounds` outside consensus, ends `error` before any read, lock or claim. Name the key, value and profile.
+Use `--with-provenance`. Skip absent or own `false`. Require one `run` worker or `consensus` as above. Report invalid entries and their source, then `error` before issue reads, locks or claims.
 
 ### Who does what
 
