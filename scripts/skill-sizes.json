@@ -1,5 +1,4 @@
 {
-  "total": 2046035,
   "aboveLimit": {
     "repo/merge-deps": 23794,
     "repo/update-deps": 25361,
