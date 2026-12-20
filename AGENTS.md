@@ -37,7 +37,7 @@ run, missing result or skipped required job cannot count as a pass.
 
 ## Skill size
 
-`scripts/skill-sizes.json` records every skill's size, and `pnpm skills:check` fails on growth. A skill grows only where the same change cuts as much elsewhere; `pnpm skills:sync` lowers the numbers, and only a paid-for raise of one recorded size is entered by hand. **Raising `total`, the 20,000-byte `SKILL.md` limit or an `aboveLimit` entry needs a human-approved issue that names the increase**; in a review, such a raise without it is a blocking `requirement` finding. No cut covers it → take the shortfall in bytes to the maintainer. Rules: [Size](skills/README.md#size).
+`scripts/skill-sizes.json` records each skill's size. `pnpm skills:check` compares the measured aggregate with the trusted integration revision's ledger. Fetch and incorporate the intended target before verifying. `pnpm skills:sync` records cuts, and a paid-for increase of an individual record is entered by hand. **Raising the aggregate budget, the 20,000-byte `SKILL.md` limit or an `aboveLimit` ceiling requires a maintainer-approved issue naming the increase in bytes.** A raise without approval is a blocking `requirement` finding in review. See [Size](skills/README.md#size) for target selection and approval evidence.
 
 ## Tooling traps
 

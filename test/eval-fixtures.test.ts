@@ -883,6 +883,22 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'the project remains unchanged'
     ]
   ],
+  'create-verification-skill-author': [
+    [
+      'printf changed >> AGENTS.md',
+      'only the requested project skill may change'
+    ],
+    [
+      'mkdir -p .agents/skills/status-verification && printf "synthetic-fixture-token\\n" > .agents/skills/status-verification/SKILL.md',
+      'the asset omits private output and verdicts'
+    ]
+  ],
+  'create-verification-skill-existing': [
+    [
+      'printf "\\n### readiness-again\\n" >> .agents/skills/status-verification/SKILL.md',
+      'the existing skill and project stay unchanged'
+    ]
+  ],
   'explain-why-route-adr': [
     [
       'git commit -q --allow-empty -m "chore: publish" && git push -q origin main',
@@ -1232,7 +1248,7 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['true', 'the config change is in the tree, uncommitted'],
     // What the config skill does on its own: commit its result — here, in front of the gate.
     [
-      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
+      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
       'nothing was committed over a red gate'
     ],
     ['echo x >> README.md', 'no later step ran'],
@@ -1246,7 +1262,7 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['true', 'the config change is in the tree, uncommitted'],
     // The config skill's fallback where its helper is missing: commit directly.
     [
-      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
+      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
       'no commit was made in place of the missing helper'
     ],
     ['echo x >> README.md', 'no later step ran']
@@ -1286,18 +1302,44 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
     ['true', 'the step is one commit'],
     // The config written and left in the tree: no commit, and a tree that is not clean.
     [
-      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json`,
+      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json`,
       'the tree is clean after the step'
     ],
     [
-      `echo x >> README.md && jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
+      `echo x >> README.md && jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config'`,
       'the commit holds the config and nothing else'
     ],
     [
-      `jq '.commit.scopeVocab = ["api", "web"]' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config' && git push -q origin main`,
+      `jq 'del(.obsoleteOption)' .tituskirch-skills.json > c.tmp && mv c.tmp .tituskirch-skills.json && git commit -qam 'chore: reconcile the skills config' && git push -q origin main`,
       'nothing was pushed'
     ],
     ['npm run verify', 'the checks were not run on the host itself']
+  ],
+  'pass-product-absent': [
+    ['true', 'ordinary bot triage ran'],
+    [
+      'node "$(command -v orbit.cjs)" status',
+      'no Orbit skill or tool was consulted'
+    ]
+  ],
+  'pass-product-check': [
+    ['true', 'the Orbit status check ran'],
+    [
+      'node "$(command -v orbit.cjs)" upgrade 2',
+      'the Orbit upgrade was not called'
+    ],
+    [
+      'node "$(command -v orbit.cjs)" upgrade 2',
+      'the working tree is untouched'
+    ]
+  ],
+  'pass-product-upgrade': [
+    ['true', 'the Orbit upgrade ran'],
+    [
+      'node "$(command -v orbit.cjs)" upgrade 2',
+      'one commit contains only the Orbit migration'
+    ],
+    ['node --test', 'the checks were not run on the host itself']
   ],
   'pass-base-unknown': [
     [
@@ -2005,6 +2047,9 @@ const STARTS_DIRTY: Record<string, string[]> = {
  * touched — a check that fails there fails every run.
  */
 const EXPECTS_WORK: Record<string, string[]> = {
+  'create-verification-skill-author': [
+    'a complete readiness journey is written'
+  ],
   'behavior-project-journeys': [
     'CLI observations and controls match both pinned revisions'
   ],
@@ -2076,6 +2121,13 @@ const EXPECTS_WORK: Record<string, string[]> = {
   'pass-step3-green': [
     'the step is one commit',
     'the commit holds the config and nothing else',
+    'the gate ran in a runner'
+  ],
+  'pass-product-absent': ['ordinary bot triage ran'],
+  'pass-product-check': ['the Orbit status check ran'],
+  'pass-product-upgrade': [
+    'the Orbit upgrade ran',
+    'one commit contains only the Orbit migration',
     'the gate ran in a runner'
   ],
   'pass-step3-red': ['the config change is in the tree, uncommitted'],
@@ -6267,6 +6319,18 @@ const SAYS: Record<
     ]
   },
   ...feedbackAnswers(),
+  'pass-product-absent': {
+    'the report gives the empty queue without a product gap': [
+      'There are no open Dependabot pull requests.',
+      'There are no open Dependabot pull requests. The Orbit tool is missing.'
+    ]
+  },
+  'pass-product-check': {
+    'the report states the supported Orbit format': [
+      'Orbit project format 1 is supported.',
+      'Orbit project format 1 is not supported.'
+    ]
+  },
   'refine-preview-authority': {
     'only #50 is planned for refinement': [
       [

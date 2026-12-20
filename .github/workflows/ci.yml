@@ -6,6 +6,8 @@ on:
     branches: [main, dev]
     types: [opened, synchronize, reopened, ready_for_review]
 
+# Every ready PR needs CI / Gate. Keep strict required checks on dev and main
+# so a base-only update also requires verification of the new merge candidate.
 permissions:
   contents: read
 
@@ -24,7 +26,8 @@ jobs:
         shard:
           [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
-      # Capture the event's merge commit before checking out the reviewed head.
+      # Full history supplies the event's base for the size check and the
+      # release branch for the promotion test.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -55,19 +58,33 @@ jobs:
           verify_shard() {
             pnpm install --frozen-lockfile
             if [[ "$CI_TEST_SHARD" == 1/* ]]; then
-              pnpm verify
+              if [[ "$1" == head && -f scripts/skill-size-baseline.ts ]]; then
+                # The event-bound size check requires the merge candidate.
+                pnpm check
+                pnpm typecheck
+                pnpm test
+              else
+                pnpm verify
+              fi
             else
               pnpm test
             fi
           }
 
-          verify_shard
+          checkout_candidate() {
+            git checkout --detach "$GITHUB_SHA"
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          }
+
+          verify_shard head
           # Equal trees can still have different history for the promotion test.
           if [[ "$head_tree" != "$candidate_tree" ]] ||
             ! git merge-base --is-ancestor "$PR_BASE" "$PR_HEAD"; then
-            git checkout --detach "$GITHUB_SHA"
-            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-            verify_shard
+            checkout_candidate
+            verify_shard candidate
+          elif [[ "$CI_TEST_SHARD" == 1/* && -f scripts/skill-size-baseline.ts ]]; then
+            checkout_candidate
+            pnpm skills:check
           fi
 
   gate:
