@@ -76,19 +76,18 @@ link_skill() {
 # generator must stop the run before any destination is created, not leave two empty
 # directories behind an exit 0. Collected with read rather than mapfile, which bash 3.2
 # (still /bin/bash on macOS) does not have.
-listing="$(skills_md_paths "$REPO")" || { echo "error: skill discovery failed — nothing linked" >&2; exit 1; }
+listing="$(skill_install_dirs "$REPO")" || { echo "error: skill discovery failed — nothing linked" >&2; exit 1; }
 [ -n "$listing" ] || { echo "error: skill discovery found no skills — nothing linked" >&2; exit 1; }
-skill_mds=()
-while IFS= read -r skill_md; do
-  [ -n "$skill_md" ] && skill_mds+=("$skill_md")
+skill_dirs=()
+while IFS= read -r skill_dir; do
+  [ -n "$skill_dir" ] && skill_dirs+=("$REPO/$skill_dir")
 done <<<"$listing"
 
 # Preflight every destination before writing to any: one conflict anywhere leaves both
 # installations exactly as they were.
 conflicts=()
 for dest in "${SKILL_LINK_DESTS[@]}"; do
-  for skill_md in "${skill_mds[@]}"; do
-    src="$(dirname "$REPO/$skill_md")"
+  for src in "${skill_dirs[@]}"; do
     target="$dest/$(basename "$src")"
     target_is_free_or_ours "$target" || conflicts+=("$target (wanted -> $src, has -> $(readlink -f "$target" 2>/dev/null || echo "$target"))")
   done
@@ -104,9 +103,9 @@ fi
 # renamed or removed — goes first: its link points at nothing now, and nothing else would
 # ever take it away.
 is_current_skill() { # <name>
-  local skill_md
-  for skill_md in "${skill_mds[@]}"; do
-    [ "$(basename "$(dirname "$skill_md")")" = "$1" ] && return 0
+  local path
+  for path in "${skill_dirs[@]}"; do
+    [ "${path##*/}" = "$1" ] && return 0
   done
   return 1
 }
@@ -131,8 +130,7 @@ for dest in "${SKILL_LINK_DESTS[@]}"; do
   mkdir -p "$dest"
   echo "$dest:"
   drop_former "$dest"
-  for skill_md in "${skill_mds[@]}"; do
-    src="$(dirname "$REPO/$skill_md")"
+  for src in "${skill_dirs[@]}"; do
     name="$(basename "$src")"
     link_skill "$src" "$name" "$dest/$name"
   done

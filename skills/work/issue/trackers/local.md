@@ -82,7 +82,7 @@ mv "$claim" "$f"   # one rename: the claim becomes the issue file and nothing is
 
 Resolve the hold from the main tree's config. The target must belong to the local work store (`work.local.dir`, then `issue.local.dir`, then `.agents/issues`). Plan the requested change on its own line as a commit of that issue file in the main tree. Wait for explicit confirmation.
 
-Set `$lock` and `$loop` to the absolute paths of `worklock.sh` and `work-loop.sh` from the optional `implement-issue` install. Report missing helpers and stop the hold change. After confirmation:
+Set `$lock` and `$loop` to the validated `worklock.sh` and `work-loop.sh` paths from the [hold's optional dependency](../REFERENCE.md#labels-that-start-something). After confirmation:
 
 1. In the main tree, take `sh "$lock" acquire store <run>` with a run id from `sh "$lock" id`. Retry a live holder for about a minute. Check the tracker branch (`pr.base`, then the remote default), the confirmed hold configuration and `sh "$loop" unedited "$main" "$f"`. A failed check stops before editing.
 2. Read a snapshot under the lock. With `sh "$loop" local-hold "$main" "$snapshot"`, 0 means clear and 3 held. Report other results as read errors, including malformed frontmatter or labels, duplicate fields or hold entries. If the hold already matches the request, report it and stop.

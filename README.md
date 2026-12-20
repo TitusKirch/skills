@@ -69,6 +69,8 @@ Copy one skill folder into:
 - **User scope** — `~/.claude/skills/<skill-name>/` (Claude Code) or `~/.agents/skills/<skill-name>/` (Codex, Cursor, OpenCode, Gemini CLI) — available in every project.
 - **Project scope** — `.claude/skills/<skill-name>/` or `.agents/skills/<skill-name>/` — committed alongside the consuming project.
 
+For a dependency-aware install plan or a read-only dependency check, use [the installation operations bundled with setup](https://tituskirch-skills.duxt.page/configure-and-check/tituskirch-skills-setup#recover-from-a-partial-upgrade).
+
 </details>
 
 <details>

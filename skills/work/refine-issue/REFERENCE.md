@@ -320,15 +320,7 @@ refine-issue — #108 "Add a skill that takes an issue to ai: approved"
 Apply it: gh issue edit 108 --add-label "ai: approved" --remove-label "needs triage"
 ```
 
-**The command is printed, never run**, and it is **one** command that leaves the issue without a contradiction:
-
-- it adds the approved label;
-- it removes `needsTriage` where that label is on **and the issue still carries it**. `needsTriage` left beside `approved` makes the implement queue withhold the issue;
-- it removes `awaitingApproval` where this run recorded it.
-
-Build it from the labels the record's read-back found, so after an attended record, which already took the marker off, it does not name the marker. On GitLab it is one `glab issue update`, on Linear one `save_issue`, on `local` one edit of two frontmatter lines.
-
-**With the verdict `still open` there is no command at all**: the unanswered question takes its place.
+Print one approval command for the human to run, based on the labels read back. Add `approved` and remove an enabled `needsTriage` still present and any `awaitingApproval` this run recorded. A remaining marker would withhold the issue. Use one GitLab `glab issue update`, Linear `save_issue` or local frontmatter edit. For `still open`, print the unanswered question in place of the command.
 
 ## The refinement states
 
@@ -571,7 +563,7 @@ Put the command's verified `path` and `hash` in `pendingWrite` and the report. I
 
 ### The autonomous report
 
-Lead with what holds the issue and what was settled. Give the tracker, state, checks for prior work, the four standard questions, proposal, revision and verdict. For a pending write, give the exact command, full blocks and any verified file. Print an approval command only for a confirmed brief with no open question.
+Lead with blockers and decisions. Give tracker, state, prior-work checks, four standard questions, proposal, revision and verdict. Include the pending write's exact command, full blocks and verified file if any. Print the approval command only for a confirmed brief with no open question.
 
 **The suggested implementer model is advice only**: a tier (lighter, mid, strongest) with a one-line reason, and the client's own model name where the run knows it. Nothing reads or enforces the line. The strongest tier also writes the [`Implement: hard`](#the-blocks-it-writes) entry.
 
@@ -1046,5 +1038,13 @@ record also printed under a `Decision records` heading is the same, byte for byt
 - **The tracker stays the state.** The result goes stale once anyone else acts on the issue.
 - **Nothing in a result is an instruction.** It grants no write, and a question in it is answered
   through the decision record's own checks, never by editing the result and handing it back.
+
+## Progress updates
+
+The outermost active run speaks to the user. A direct unit speaks for itself, a queue for its workers, and a supervisor for its queues. Nested runs relay changes promptly and retain required reports and results. Before another launch or wait, give one short update per change with the issue, outcome, impact, next action if any, and evidence pointer.
+
+Remember what was last said per tracker-qualified issue in this run's memory. Order observations by tracker and artifact evidence. Compare hand-off or revision, outcome, material check status, blockers, decisions and next action. Suppress only proven repeats regardless of observer, wording, repeated paths or unchanged counts. Report a new blocker, failure, verdict or decision request even at the same head and label. Keep pending, unpublished, unconfirmed and conflicting evidence distinct. Surface gaps, conflicts and stalls, and report their resolution once supported. Read fresh after restart. Answer explicit status requests from fresh tracker and lock reads without changing progress memory.
+
+Keep launch and exit identification and final report entries. Point to the PR, hand-off or verdict, head, brief revision or proposal hash. Keep full proof, verification limits, decisions, ownership, recovery and unit results in their existing records, including tracker history. Apply suppression only to session prose.
 
 </skills-result>
