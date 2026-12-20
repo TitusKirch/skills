@@ -21,6 +21,8 @@ on:
 # check at all, and a required check that never reports does not pass the merge,
 # it blocks it forever. `CI / Gate` is meant to be a required check, so this
 # workflow has to run on every pull request, including a README-only one.
+# The required check must be strict on dev and main so a base-only update
+# also requires a fresh check for the new combined candidate.
 
 permissions:
   contents: read
@@ -36,9 +38,8 @@ jobs:
     uses: kirchDev/workflows/.github/workflows/_ci-check.yml@64c9b97de457836aaaafd1463667258cd48a138e # v0.25.0
     with:
       node-version: '26'
-      # The whole history, not the tip: `test/plugin-version.test.ts` merges this tree with
-      # the release branch the way a promotion will, and with one commit and one branch there
-      # is nothing to merge with — the test would skip exactly where it is meant to run.
+      # skills:check reads the PR base or the push's before SHA from the event payload.
+      # The promotion version test also needs history to construct its merge.
       fetch-depth: 0
       # This repo's gate is `verify`, which chains `check`, `skills:check`,
       # `typecheck` and `test` — the body expands it recursively.

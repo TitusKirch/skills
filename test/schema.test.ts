@@ -393,6 +393,23 @@ describe('the concurrency bound beside the run cap', () => {
 // the last offer showed is recorded once, at the root, so the next run can tell an
 // update's new features from ones already offered.
 describe('recording feature decisions', () => {
+  test('CI substitution takes an explicit decline or a workflow and complete job list', () => {
+    const verifyCi = { workflow: 'verify.yml', jobs: ['Verify'] };
+    accepts({ verifyCi: false }, 'the recorded decline');
+    accepts({ verifyCi }, 'the opted-in policy');
+    accepts({ profiles: { ci: { verifyCi } } }, 'a committed profile policy');
+    rejects({ verifyCi: true }, 'a bare switch does not declare equivalence');
+    rejects(
+      { verifyCi: { ...verifyCi, workflow: '../verify.yml' } },
+      'a workflow filename only'
+    );
+    rejects({ verifyCi: { ...verifyCi, jobs: [] } }, 'a nonempty job list');
+    rejects(
+      { verifyCi: { ...verifyCi, jobs: ['Verify', 'Verify'] } },
+      'unique job names'
+    );
+  });
+
   test('a schedule can be declined with false, taken as true, or given as a map', () => {
     accepts({ maintainRepo: { schedule: false } }, 'the recorded decline');
     accepts(
@@ -678,24 +695,17 @@ describe('the review blocking policy', () => {
   });
 });
 
-// work.review.hardCap is the emergency brake beside maxRounds: maxRounds counts only the
-// verdicts that carried a blocking finding, hardCap every entry into review. Its default
-// follows maxRounds, so the schema carries none; a value below maxRounds is a relation the
-// schema cannot express across a profile overlay, so the review rejects it at run time.
-describe('the review hard cap', () => {
+describe('deprecated review ceilings', () => {
   test('accepts it alone, beside maxRounds, and inside a profile', () => {
     accepts({ work: { review: { hardCap: 5 } } }, 'hardCap alone');
     accepts(
       { work: { review: { maxRounds: 3, hardCap: 8 } } },
       'beside maxRounds'
     );
-    accepts(
-      { work: { review: { maxRounds: 3 } } },
-      'omitting it stays valid — it follows maxRounds'
-    );
+    accepts({ work: { review: { maxRounds: 3 } } }, 'a blocking ceiling alone');
     accepts(
       { profiles: { ci: { work: { review: { hardCap: 10 } } } } },
-      'a profile may raise it for itself'
+      'a profile may retain a value above the internal bound'
     );
   });
 
@@ -761,11 +771,19 @@ describe('the review hint routing', () => {
       {
         profiles: {
           unattended: {
-            work: { review: { hints: { followUp: { hardening: 'list' } } } }
+            work: {
+              review: {
+                hints: {
+                  duringRound: 'ignore',
+                  onDone: 'drop',
+                  followUp: { hardening: 'issue' }
+                }
+              }
+            }
           }
         }
       },
-      'a profile may narrow it for itself'
+      'a profile can retain legacy modes alongside an independent route'
     );
   });
 
@@ -1424,6 +1442,17 @@ describe('mergeDeps.zeroMinorIsMajor — how a 0.x minor is tiered', () => {
       'a tier name is not the switch'
     );
   });
+});
+
+test('the deprecated dependency check still validates in base and profile config', () => {
+  accepts(
+    {
+      verify: 'pnpm verify',
+      mergeDeps: { verify: 'pnpm audit' },
+      profiles: { ci: { mergeDeps: { verify: 'pnpm audit --prod' } } }
+    },
+    'legacy dependency check'
+  );
 });
 
 describe('attended — whether a human is at the terminal', () => {

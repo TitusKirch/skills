@@ -75,6 +75,52 @@ test('existing jq JSON input retains its scalar behavior before formatting', () 
   assert.equal(out.stdout, 'null\n');
 });
 
+test('a revision without committed config still resolves clone-local verification refs', () => {
+  const box = open(null);
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '--allow-empty',
+      '-qm',
+      'No committed config'
+    ],
+    { cwd: box.repo }
+  );
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.yaml'),
+    'verify: echo uncommitted\nmergeDeps:\n  verify: echo uncommitted legacy\n'
+  );
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.local.json'),
+    '{"verifyRefs":["origin/main"]}'
+  );
+
+  const result = resolve(box, {}, box.resolver, [
+    '--revision',
+    'HEAD',
+    '--with-provenance'
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(parse(result.stdout), {
+    profile: null,
+    selectedBy: null,
+    keys: [{ path: ['verifyRefs'], layer: 'local', profile: null }],
+    config: { verifyRefs: ['origin/main'] }
+  });
+  const document = resolve(box, {}, box.resolver, [
+    '--document',
+    '--revision',
+    'HEAD'
+  ]);
+  assert.equal(document.status, 0, document.stderr);
+  assert.equal(document.stdout, '');
+});
+
 test('a committed config is resolved in the format at its own revision', () => {
   const box = open(null);
   const root = join(box.repo, '.tituskirch-skills');
@@ -1218,6 +1264,30 @@ describe('private layers', () => {
     );
   const work = (out: Record<string, unknown>) =>
     out.work as Record<string, unknown>;
+
+  test('full-gate capacity comes only from the global base', () => {
+    const box = open('minimal.json');
+    const fullGate = { slots: 2, wait: 180 };
+    writeGlobal(box, { fullGate });
+    assert.deepEqual(parse(resolve(box).stdout).fullGate, fullGate);
+
+    writeLocal(box, { fullGate: false });
+    assert.equal(resolve(box).status, 13);
+    writeLocal(box, {});
+    writeGlobal(box, { fullGate, profiles: { unused: { fullGate: false } } });
+    assert.equal(resolve(box).status, 13);
+
+    writeGlobal(box, { fullGate: { slots: 0, wait: 1 } });
+    assert.equal(resolve(box).status, 12);
+    writeGlobal(box, { fullGate: false });
+    assert.equal(parse(resolve(box).stdout).fullGate, false);
+
+    writeFileSync(
+      join(box.repo, '.tituskirch-skills.json'),
+      JSON.stringify({ fullGate })
+    );
+    assert.equal(resolve(box).status, 13);
+  });
 
   test('later layers win: global, then repo, then repo-local', () => {
     const box = open('minimal.json');

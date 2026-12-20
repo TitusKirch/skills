@@ -26,19 +26,19 @@ Report an unsupported forge rather than proposing a section it cannot serve. Set
 for a non-public host. Use a bare hostname with optional port, including for GitHub Enterprise and
 self-hosted GitLab.
 
-These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. Propose `verify` from the repository's check command and `verifyRefs` only for Git history it needs. Offer `verifyTiers`, `launcher`, `agents` and `preview` only on request. `syncTemplate` belongs to `sync-template`.
+These keys live at the root: `forge`, `forgeHost`, `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grillWith`, `attended`, `launcher`, `agents`, `preview`, `links`, `trustedBots`, `trust`, `featuresOffered`, `syncTemplate` and `defaultProfile`. Use the repo's check command for `verify` and its necessary Git history for `verifyRefs`. Offer `verifyTiers`, `launcher`, `agents` and `preview` on request. `syncTemplate` belongs to `sync-template`.
 
 - **root `language`** — existing config / repo language → ask → default `en`.
-- **`commit`** — usually omit the whole block; `scopes` defaults to `auto`. Add `scopeVocab` / `instructions` only on an explicit preference.
-- **`pr`** — `false`-or-omit; the forge comes from the root `forge` key (above). Propose `base` when the repo integrates onto a non-default branch (e.g. a `dev` branch exists). `title.convention` is `conventional` when commitlint or a Conventional-Commits history is present, else ask.
+- **`commit`** — omit unless recording message language or instructions.
+- **`pr`** — `false`-or-omit; the forge comes from the root `forge` key (above). Propose `base` when the repo integrates onto a non-default branch (e.g. a `dev` branch exists).
 - **`issue`** — ask for the intake tracker. For Linear, ask each reachable server for its
   workspace. Set `linear.workspace` to the chosen URL key when multiple servers answer or the
   user names a workspace other than the one connected. Offer the pin when the user works across
   workspaces. List the chosen server's teams and set `linear.team`. For `local`, write the
-  tracker and a directory only if it differs from `.agents/issues`. Set languages,
-  `title.convention` (default `plain`) and `labels.exclude` for labels never auto-applied.
+  tracker and a directory only if it differs from `.agents/issues`. Set languages
+  and `labels.exclude` for labels never auto-applied.
 - **`release`** — `promote` is the one key worth asking about: it defaults to `false` (promotion is opt-in), so a repo that wants `pr.base` merged onto its release branch **must say so**. Propose `auto` when automation already opens the rollup PR (a workflow opening `base ← head` on push), `create` when nothing does, and leave it out when promotion isn't this skill's business. Branches and `timeout` default — omit them. `false` for the whole section when the repo has neither release tool set up: release-please, or release-me (`release-me.yaml`).
-- **`mergeDeps`** — only when the repo wants its Dependabot (GitHub) or Renovate (GitLab) queue worked. On GitLab, ask for the bot account: `gitlab.bot`, its `id` and `login`, is required there and never guessed. `merge` is the key worth asking about: it defaults to `false` (report-only), so a repo that wants merges **must say so** (`patch` / `grouped` / `all`) — the same opt-in shape as `release.promote`. `verify` falls back to the root `verify`; `cap` defaults to 5 — omit both unless overriding.
+- **`mergeDeps`** — only when the repo wants its Dependabot (GitHub) or Renovate (GitLab) queue worked. On GitLab, ask for the bot account: `gitlab.bot`, its `id` and `login`, is required there and never guessed. `merge` is the key worth asking about: it defaults to `false` (report-only), so a repo that wants merges **must say so** (`patch` / `grouped` / `all`) — the same opt-in shape as `release.promote`. Use root `verify` for the project gate. Omit the deprecated `mergeDeps.verify` from setup. `cap` defaults to 5.
 - **`pruneBranches`** — only when the repo wants the built-in defaults changed. `age` defaults to 90 days and `protect` to empty, and the skill deletes nothing without a per-run confirmation, so there is no opt-in key to ask about — omit the section for most repos. Propose `protect` when the repo keeps long-lived branches the built-in set does not cover (a `release/*` it actually ships from, a `legacy-*` line); it **adds** to that set and can never shrink it.
 - **`maintainRepo.schedule`** — offer `true` for default intervals or `false` to decline. Use `{ "<step>": { "days": <n> } }` for custom steps or intervals. Ordinary upkeep needs no schedule.
 - **`links.chat`** — write the project's chat URL only where supplied. `sync-manifest-links` uses it for supported package metadata.
@@ -169,17 +169,27 @@ The global file lives outside the repo: write it only where the user asks for a 
 
 ## Reconcile & check — config exists
 
-Desired-state, idempotent — a `--fix` linter for the config. **check** is the same job in report-only mode — it runs steps 1–2 and reports the drift, but never writes.
-
-1. Read the config and schema fresh (local `tituskirch-skills.schema.json`, else the canonical URL).
-   On resolver exit 14, use `--document` with the affected file to inspect its base and profiles. Report each old key and its current name without exposing private values. Cover each permitted layer. If an old key and its replacement coexist, report the conflict for the owner to resolve.
-2. Diff against the schema **and the repo**, then group the plan:
-   - **Auto-fix (mechanical)** — unknown or removed keys (except a skill's old name, report only below), a value off the schema's enum with one unambiguous correction, a `commit.scopeVocab` missing a current skill / package scope, a missing `$schema` pointer, key ordering; and a **renamed lifecycle key** under `work.labels`, in the base or any profile — `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted` — offered as a rename with its value kept. No release accepts both names, so the resolver exits `14` on such a config and `--document` reads the affected layer before resolution. A kept value that is an old default string (`ai: ready` …) is now a pin of the label the tracker still carries; say so in the plan, since renaming the tracker's labels is the operator's job and the pin can be dropped once they are renamed.
-   - **Prompt (value-needing)** — every applicable feature the repo has **not decided** ([Features](#features--offer-what-the-repo-has-not-decided)), new ones first; a required value that is absent (`issue.tracker` `linear` with no `linear.team`, or an effective Linear queue missing a team, required workspace, `work.linear.statuses` or `work.labels.repo`), or a setting the repo can no longer satisfy (a `pr.base`, template, label, team, or `scopeVocab` folder that does not exist — or a `linear.workspace` no reachable Linear server reports).
-   - **Report only** — a key written to its own default (suggest dropping it — resolution order makes it a no-op), never auto-removing one that documents deliberate intent, and **never a feature key set to `false`**, which is a recorded decline rather than a default; and a **label an issue template declares that the tracker doesn't have** (below); and a **skill-keyed entry under a renamed skill's old name** — under `agents` or `maintainRepo.schedule`, in the base or any profile — reported as an unknown skill with its new name in the message, never renamed or kept as an alias: `work-implement` → `implement-issue`, `work-implement-queue` → `implement-issue-queue`, `work-review` → `review-issue`, `work-review-queue` → `review-issue-queue`, `vhs-demo` → `record-demo`, `tituskirch-skills-config` and `configure-tituskirch-skills` → `tituskirch-skills-setup`. The `work` section keeps its name.
-3. Show the **plan + diff**; on confirm, write **only** config keys. **check** stops here — it never writes; its report lists the undecided features, new and pending apart, and asks nothing.
+1. Reread config and schema (local `tituskirch-skills.schema.json` or canonical URL). On exit 14, inspect affected layers, base and profiles with `--document`. Report key renames without private values. Leave coexisting keys for the owner.
+2. Compare with the schema and repo. Apply the legacy check below first.
+   - **Legacy review settings** — report `work.review.maxRounds`, `hardCap`, `hints.duringRound` and `hints.onDone` wherever set, including base layers and profiles. Setup leaves them as written and offers none for new config. See **Round limits** and **Where hints go** in `review-issue`'s REFERENCE for effective behaviour and the effects of removal.
+   - **Auto-fix** unknown or removed keys (except old skill names), unambiguous enum corrections, missing `$schema`, and key order. For `work.labels`, offer these renames in base and profiles, keeping values: `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated`, `done` → `accepted`. Flag retained old defaults (e.g. `ai: ready`) as pins removable after the operator renames the tracker labels.
+   - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, missing required values (`linear.team` for Linear intake, or the team, required workspace, `work.linear.statuses` or `work.labels.repo` for an effective Linear queue), and unusable settings (missing `pr.base`, template, label, team or unreachable `linear.workspace`).
+   - **Report only** redundant defaults after inheritance, preserving intent and recorded feature declines (`false`), and missing template labels (below). For old skill keys in `agents` or `maintainRepo.schedule`, including profiles, report the unknown name and its replacement without rewriting or aliasing it. Use these mappings: `work-implement` → `implement-issue`, `work-implement-queue` → `implement-issue-queue`, `work-review` → `review-issue`, `work-review-queue` → `review-issue-queue`, `vhs-demo` → `record-demo`, `tituskirch-skills-config` and `configure-tituskirch-skills` → `tituskirch-skills-setup`. The `work` section keeps its name.
+3. Show the plan and diff. Reconcile writes only confirmed config keys. Check asks nothing and only reports, separating new and pending features.
 
 **Sweep template labels.** Read every `.github/ISSUE_TEMPLATE/*.{md,yml}` except the chooser's `config.yml`. Collect each template's `labels:` and split comma-separated Markdown front matter. Compare case-insensitively with the whole tracker catalogue (`gh label list --limit 1000 --json name` or `gh api repos/{owner}/{repo}/labels --paginate` on GitHub, or the configured Linear team's labels from the issue skill's cache). Report each missing label, its template and the closest match. Leave the repair to the maintainer. GitHub's web form drops unknown labels, and `gh issue create --label` rejects the create call.
+
+### Legacy dependency check
+
+Read committed `mergeDeps.verify` via `--document` in the base and every profile. Propose removal only if it exactly matches explicit root `verify` in every context it affects and all proposed removals preserve effective checks, including inherited checks. Report other entries by path and context for maintainer decision: fold into root `verify`, retire, or keep. Detected gates do not prove equivalence. Only confirmed, attended reconciliation removes proven redundancies. Check and unattended reconcile report the migration without editing config.
+
+### Scope and title exceptions
+
+Initial setup omits questions and generated values for `commit.scopes`, `commit.scopeVocab`, `pr.title.convention` and `issue.title.convention`. All remain valid exceptions.
+
+Compare behavior with and without each value or vocabulary entry across layers, base and applicable profiles, including inheritance. Use the same evidence: active rules and templates, compatible guidance and exceptions, reliable conventions and structured names, then defaults. Compare candidates, precedence and results. `scope-empty` controls presence independently of the allowlist. Scope history needs about 10 Conventional subjects in 80 and at least 60% or at most 40% scoped. Thin or mixed history falls through to a legal bounded area or enum when either guides scope, else omit it. PR and MR titles fall back to commit conventions then Conventional, applying squash rules where relevant. Issue titles use their own rules and template, then an exception or plain.
+
+Offer removal only for reproducible intent without a known pin. Report conflicts, pins, extras and uncertainty separately, including explicit `false` and inheritance. Preserve them pending confirmation. Exclude language settings. Recheck inputs after diff confirmation and reconfirm changes. An unchanged repeat needs no repair.
 
 ## Conversion
 
@@ -224,6 +234,7 @@ The catalogue's `version` is the newest `since` it lists. **Offer only what the 
 | `mergeDeps.merge`             | a dependency bot opens requests                                                                                                                            |
 | `mergeDeps.zeroMinorIsMajor`  | `mergeDeps.merge` is `"grouped"` or `"all"` — the only ceilings that let a minor through, so the only ones where tiering it as a major changes what merges |
 | `maintainRepo.schedule`       | `maintainRepo` is not `false`                                                                                                                              |
+| `verifyCi`                    | GitHub worktree PRs use an equivalent exact-head workflow and declared tiers                                                                               |
 | `work.*`                      | the repo runs the work loop                                                                                                                                |
 | `work.refine.append`          | `refine-issue` can run — `work` is not `false` — and has a tracker to write to, `work.tracker` else `issue.tracker`; the work loop itself need not run     |
 | `triageInbox.comment`         | `triage-inbox` has a tracker to post to — `work.tracker`, else `issue.tracker` — and `triageInbox` is not `false`                                          |
@@ -231,11 +242,11 @@ The catalogue's `version` is the newest `since` it lists. **Offer only what the 
 
 **`release`'s resolved chain** is `release.stages` when set, else `[head, base]` with `head` = `release.head`, else `pr.base`, else the default branch, and `base` = `release.base`, else the default branch. A repo with `pr.base: dev` and default branch `main` has an edge, no `stages` needed. **A tracker has a close** where `work.tracker`, else `issue.tracker`, is not `local`, and on Linear `work.linear.states.done` is mapped.
 
-Resolve a rule the way the skill that reads the key resolves it, never by a shortcut of this skill's own — a stricter test here drops a setup that skill supports. An inapplicable feature is not offered and nothing is written for it.
+Use the consuming skill's applicability rules. Leave inapplicable keys unset.
 
-**New against pending — measured against the last offer, not against the answers.** The baseline is the root key `featuresOffered`: the catalogue `version` the last attended offer showed. An undecided feature whose `since` is newer is **new** — an update introduced it after that offer; one at or below it is **pending** — offered before and not yet answered, a deferred one included. Without the key no offer is recorded, and every undecided feature is pending. Name the new ones first: _"new since the last offer"_, then _"still undecided"_.
+Compare each unset feature's `since` with `featuresOffered`, the last attended catalogue version. Newer means **new**, otherwise **pending**, including deferrals. With no baseline all are pending. Name _"new since the last offer"_ before _"still undecided"_.
 
-The answers cannot serve as the baseline: a repo that answered a `0.11.0` feature and deferred a `0.15.0` one has decided nothing newer than `0.11.0`, so the deferred feature would be announced as new again on every run. Only a record of what was **shown** tells a deferral from an update.
+Use what was shown as the baseline, including offers with deferred answers.
 
 **`featuresOffered` is written with the answers, in the same confirmed write**: set to the catalogue's `version` whenever an attended offer was answered — every answer _not now_ included, since the features were shown all the same. It is never lowered, never written by **check** or by an unattended run, never written when nothing was offered, and never placed in a profile. It records no answer: a deferred feature stays unset.
 
@@ -246,7 +257,7 @@ Two consecutive runs on one installed version, as the rule has to read them:
 | 1, catalogue `0.31.0` | `featuresOffered: "0.11.0"`, `release.promote` decided | new: `work.refine.append`; pending: `merge`, `parallel` | `merge` (yes), `featuresOffered: "0.31.0"`; `work.refine.append` deferred |
 | 2, same catalogue     | as written by run 1                                    | pending: `work.refine.append`, `parallel`               | the answers only; `featuresOffered` already `0.31.0`                      |
 
-**When the offer runs.** At the end of every setup and reconcile, in every `features` run, and — the skill raising it by itself — whenever any run of this skill finds an applicable undecided feature the last offer did not show: one that is **new**, or any at all where `featuresOffered` is absent. That is what a skills update looks like from here, and a deferred feature alone never raises it again. `maintain-repo` reaches it through its reconcile step. **check** names the undecided features and asks nothing.
+Offer after setup or reconcile, on `features`, or when a run sees a new applicable feature (any unset applicable feature without a baseline). A deferral alone triggers no offer. `maintain-repo` reaches it via reconcile. **check** reports without asking.
 
 **Each feature gets its own answer**, shown with its sentence and its recommendation — the catalogue's, adjusted where the repo's signals say otherwise, with the signal named (a `dev` branch and a promotion workflow make `release.promote` a yes):
 
@@ -256,7 +267,7 @@ Two consecutive runs on one installed version, as the rule has to read them:
 | **no**      | `false`, on the feature key itself — `schedule: false`, never the section |
 | **not now** | nothing — the feature stays unset and is offered again next run           |
 
-**The on-value** is `true` for a boolean; for an enum, the value the section's setup bullet proposes, asked when more than one fits; for a label, the repo's own string.
+Use `true` for a boolean, the proposed enum option (ask if several fit), and the repo's label string. For `verifyCi`, confirm the filename and complete job names, then write `{workflow, jobs}`. Offer for GitHub worktree PRs with declared tiers and an active workflow whose listed jobs check out, assert and fully verify the exact PR head. Confirm it runs after readiness and updates. If unproven, omit the offer.
 
 Setup and reconcile may present the features as one list, but **a list shown records nothing**: a feature the human did not answer is _not now_. A yes never creates the label or workflow the feature relies on — it names what is missing, and creating it stays the human's.
 
@@ -306,6 +317,7 @@ The config file is untouched by the export. **A returned answer is applied by an
 | `mergeDeps.merge`             | `merge-deps`                                                        |
 | `mergeDeps.zeroMinorIsMajor`  | `merge-deps`                                                        |
 | `maintainRepo.schedule`       | `maintain-repo`                                                     |
+| `verifyCi`                    | `implement-issue` and `review-issue`                                |
 | `work.parallel`               | `implement-issue-queue`, `review-issue-queue`, `refine-issue-queue` |
 | `work.refine.append`          | `refine-issue`, in its autonomous mode, and `refine-issue-queue`    |
 | `triageInbox.comment`         | `triage-inbox`                                                      |
