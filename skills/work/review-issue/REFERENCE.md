@@ -926,7 +926,7 @@ The proof checks the newest bound run, current attempt and all jobs and verifica
 
 ### Protected landing hand-off
 
-Outside both loops, confirm ordered accepted heads. Check combined-candidate protection. Reconfirm target, protection, membership or head changes. Keep confirmation on a proven same-trunk fast-forward with refreshed evidence and otherwise identical scope. Per issue and accepted SHA, record acceptance, submission or admission, and observed merge or removal. Keep unfinished waits open. See the [protected landing procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
+Hand off the bound request, full accepted SHA, verdict and check evidence. Outside the loops, the operator confirms exact heads or uses an explicit bounded `dev` grant with fresh evidence. Check combined-candidate protection. Record acceptance, submission or admission, and observed merge or removal for each accepted SHA. Keep unfinished waits open. See the [protected landing procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
 
 ## Marking ready, then waiting for CI
 

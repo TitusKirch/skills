@@ -182,6 +182,102 @@ echo "pushed $head"
 - **A commit the pass did not make stays the user's to publish**, an earlier run's unpushed upkeep and a `local` tracker's store commits included. One before the newest upkeep commit keeps the whole push local; the report names it too.
 - **A run that ends while waiting gives its place back**: `sh "$skill/templates/worklock.sh" release "push:$base" "$run"`.
 
+## Protected delivery
+
+Use the [bounded dev procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#bounded-delivery-through-dev) with the verified destination and task grant. Revalidate it before each submission and on resume. Reconcile outstanding attempts even after a stop. Report merge commits, queued entries and blockers separately. The grant conveys no tracker closure authority.
+
+### Bounded task decision
+
+Run this recipe with the fresh [snapshot](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#offline-decision-snapshot) on stdin and `loop=$skill/templates/work-loop.sh`. It evaluates evidence without contacting the forge. Use the existing protected submission and reconciliation procedures for any action.
+
+```sh
+# bounded-landing:begin
+proof=$(sh "$loop" landing proof) || exit $?
+printf '%s\n' "$proof" | jq -c '
+  def word: type == "string" and length > 0;
+  def number_id: type == "number" and . > 0 and floor == .;
+  def sha: type == "string" and test("\\A[0-9a-f]{40}\\z");
+  def distinct: length == (unique | length);
+  def words: type == "array" and all(.[]; word);
+  . as $s | .grant as $grant
+  | def block($reason): . + {outcome: "blocked", reason: $reason};
+  def checks_pass($member):
+    ($s.protection.required | words and length > 0)
+    and ($member.applicableChecks | words)
+    and ($member.checks | type) == "array"
+    and (($member.checks | map(.name) | sort)
+      == ($s.protection.required + $member.applicableChecks | unique))
+    and all($member.checks[]; .sha == $member.sha and .result == "success");
+  if $grant == null then {action: "acceptance-only", records: []}
+  elif ($grant.request | word | not) or $grant.endpoint != "merged"
+    or $s.proof.target != true or $s.target.trunk != "dev"
+    or $grant.target != $s.target
+    or $s.destination != $grant.destination
+    or ($s.destination | .provider != "github" or .host != $s.target.host
+      or .repository != $s.target.repo or .id != $s.target.repoId or (.remote | word | not))
+    or ($grant.issues | type) != "array" or ($grant.issues | length) == 0
+    or any($grant.issues[]; number_id | not) or ($grant.issues | distinct | not)
+    or ($s.members | type) != "array"
+    or any([$s.members | map(.issue), map(.pr), map(.node), map(.branch)][]; distinct | not)
+  then {action: "manual", reason: "unverified bounded dev scope", records: []}
+  elif ($s.journal | type) != "array"
+    or any($s.journal[];
+      (.issue | number_id | not) or (.pr | number_id | not)
+      or (.sha | sha | not) or (.startedAt | number_id | not)
+      or (.outcome | IN("queued", "merged", "ejected", "refused", "unknown") | not)
+      or (.outcome == "merged" and (.merge | sha | not)))
+    or ([$s.journal[] | [.pr, .startedAt]] | distinct | not)
+  then {action: "manual", reason: "landing journal needs reconciliation", records: []}
+  else
+    {action: "task", records: [
+      $grant.issues[] as $issue
+      | ([$s.members[] | select(.issue == $issue)] | first) as $member
+      | [$s.journal[] | select(.issue == $issue or .pr == $member.pr)] as $attempts
+      | [$attempts[] | select(.outcome | IN("merged", "queued", "unknown"))] as $pending
+      | {issue: $issue, pr: $member.pr, sha: $member.sha}
+      | if ($pending | length) == 1 and $pending[0].issue == $issue
+          and ($pending[0].outcome | IN("merged", "queued"))
+        then $pending[0] | {issue, pr, sha, outcome} + (if .outcome == "merged" then {merge} else {} end)
+        elif ($pending | length) > 0
+        then block("reconcile prior submission")
+        elif $s.authority != {request: $grant.request, active: true}
+        then block("authority withdrawn or unreadable")
+        elif ($s.protection | type) != "object" or $grant.protection != $s.protection
+        then block("protection changed")
+        elif ($s.tip | sha | not) or ($grant.tip | sha | not)
+          or ($s.tip != $grant.tip and $s.advancedFrom != $grant.tip)
+        then block("base movement lacks ancestry evidence")
+        elif ($s.proof.eligible | index($issue)) == null or $member.base != $s.target.trunk
+          or $member.held != false or $member.covered != true
+        then block("missing eligible in-scope binding")
+        elif $member.stack != null
+        then block("atomic native stack guards unavailable")
+        elif $member.verdict.independent != true or ($member.revision | sha | not)
+          or $member.verdict.revision != $member.revision
+        then block("missing independent acceptance for the approved revision")
+        elif checks_pass($member) | not
+        then block("missing, stale or failed required checks")
+        elif $member.clear != true or (any($attempts[]; .issue != $issue or .pr != $member.pr))
+          or (($attempts | length) > 0 and $member.retry != true)
+        then block("reconcile prior submission and verify retry")
+        elif $s.limitAvailable != true
+        then block("task merge allowance unavailable")
+        elif ($member.integration | .tip != $s.tip or .head != $member.sha or .protected != true)
+        then block("missing current integration evidence")
+        elif ($s.protection.queue | word)
+        then .outcome = "enqueue"
+        elif ($s.protection | has("queue") and .queue == null and .queueRequired == false
+          and .queueConfigured == false and .serialAllowed == true)
+        then if ($member.integration | .guarded == true and (.commit | sha))
+          then .outcome = "serial"
+          else block("missing guarded serial candidate") end
+        else block("required or configured queue is unverified")
+        end
+    ]}
+  end'
+# bounded-landing:end
+```
+
 ## Closing accepted issues
 
 Off by default. After the loops settle, consider this run's confirmed acceptances.
