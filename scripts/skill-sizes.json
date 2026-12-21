@@ -11,7 +11,7 @@
     "docs-url-block.md": 929,
     "forge-block.md": 1809,
     "journey-block.md": 1487,
-    "outcome-block.md": 2899,
+    "outcome-block.md": 2475,
     "plan-block.md": 1329,
     "records-block.md": 5132,
     "result-block.md": 14247,
@@ -142,7 +142,7 @@
     },
     "work/review-issue": {
       "skillMd": 16654,
-      "markdown": 110914
+      "markdown": 110796
     },
     "work/review-issue-queue": {
       "skillMd": 17840,
@@ -153,8 +153,8 @@
       "markdown": 3979
     },
     "work/supervise-repo": {
-      "skillMd": 6424,
-      "markdown": 25603
+      "skillMd": 6188,
+      "markdown": 24961
     },
     "work/tldr": {
       "skillMd": 6603,

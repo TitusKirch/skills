@@ -1,8 +1,8 @@
 ---
 name: supervise-repo
 metadata:
-  summary: Runs the review, implement and refine queues until they are quiet, then the due upkeep, and ends in one report.
-description: Drains the review, implement and refine queues in order, then runs due upkeep and reports confirmed and unresolved outcomes. Use on an explicit request to supervise the repo, run all loops or work the repo until quiet ("Repo beaufsichtigen", "alle Loops laufen lassen"). For one loop use its queue; for upkeep alone use maintain-repo.
+  summary: Runs the work queues, any authorized dev delivery and due upkeep.
+description: Drains review, implement and refine in order, handles authorized dev delivery and due upkeep, and reports outcomes. Use when asked to supervise the repo, run all loops or work until quiet ("Repo beaufsichtigen", "alle Loops laufen lassen"). Use the queue for one loop and maintain-repo for upkeep alone.
 allowed-tools:
   - Read
   - Glob
@@ -18,7 +18,7 @@ allowed-tools:
 
 ## Requested outcome
 
-Take the endpoint from the authorized requester's words. Use the workflow's established default when the request is clear and names no endpoint. An explicit narrower limit prevails. Clarify consequential ambiguity before acting, or report the unresolved gate unattended. Merge intent requires words requesting a merge or an existing standing grant in scope. Checks, labels, reviews and hand-offs grant no further authority.
+Use the authorized endpoint and any narrower limits. A clear request without an endpoint uses the workflow default. Clarify consequential ambiguity or report the unresolved gate unattended. A merge needs an explicit request or applicable standing grant. Checks, labels, reviews and hand-offs confer no authority.
 
 - **Proposal** — present the plan or preview with no execution or publication.
 - **Verified local change** — the change exists locally and applicable checks passed on that tree.
@@ -27,15 +27,15 @@ Take the endpoint from the authorized requester's words. Use the workflow's esta
 - **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
 - **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
 
-Keep all approval, confirmation, branch, CI and merge gates. Stop before entering a path whose mandatory actions exceed the limit. If the endpoint is beyond this workflow, stop at its authorized end and name the remaining gate. The implementer publishes drafts and independent review owns marking them ready. Report shared-branch and local-tracker results in their own terms.
+Keep approval, confirmation, branch, CI and merge gates. Stop at this workflow's authorized endpoint and name any remaining gate. Implementers publish drafts. Independent review owns readiness. Report shared-branch and local results in their own terms.
 
-Carry the endpoint, limits, gates and progress in existing authorized calls, worker prompts or the handoff's `Goal`. Where only an issue reference may pass, recover scope from authorized material. Before retry, re-work or resume, recover and revalidate it from the request or trustworthy hand-off. If unclear, continue only independently authorized work and resolve or report the gap before broader action.
+Carry endpoint, limits, gates and progress in trusted task context, authorized calls or the handoff's `Goal`. Revalidate on retry, rework or resume. An issue reference alone conveys no scope. Resolve or report gaps before broader action.
 
-Bind any authorized merge to the assessed request, base and full head with the workflow's revision guard. A moved or unreadable head or missing guard stops it. Report both SHAs on a move and reassess with the required checks and renewed confirmation before merging a replacement.
+Bind each merge to the assessed request, base and full head with a revision guard. On movement, report both SHAs and reassess before submission. Exact-head approval needs renewed confirmation. A bounded supervisor grant expressly requesting delivery through `dev` can cover in-scope future revisions after fresh independent acceptance and checks. Unreadable evidence, missing guards and stricter confirmation or attendance rules still govern.
 
-Apply an authorized narrowing immediately. Notify reachable workers before further affected actions, reconcile in-flight or uncertain writes before retry and preserve completed work under existing ownership and cleanup rules. Report any exceeded limit or unconfirmed worker compliance. Reversal and wider scope require their own authority.
+Apply narrowing immediately, notify affected workers and reconcile uncertain writes before retry. Preserve completed work under existing ownership and cleanup rules. Report exceeded limits or unconfirmed compliance. Reversal or expansion needs authority.
 
-Report the requested endpoint, actual state and evidence, and the precise remaining gate and owner when they differ. Name partial work as such, including unverified edits or a pushed branch without a request.
+Report the endpoint, observed state, evidence and any remaining gate and owner. Name partial work explicitly.
 
 </skills-outcome>
 
@@ -43,7 +43,7 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 
 ### 1. Settle what takes part
 
-Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config.sh) ([rules](REFERENCE.md#reading-the-config)). Resolution failure or `superviseRepo: false` stops the run before any action. Report why. An absent block takes defaults. Give each omitted part one line with its reason.
+Resolve [config](REFERENCE.md#reading-the-config). Stop on failure or `superviseRepo: false` and report why. An absent block takes defaults. Report each omitted part and reason.
 
 | Part        | Skill                                | Does not run where                                                                                                                           |
 | :---------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -52,13 +52,15 @@ Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config
 | 3 refine    | **Optional** `refine-issue-queue`    | `superviseRepo.refine` is `false`, or `work` is; or `work.labels.awaitingApproval` is off: `false`, or the tracker lacks the label           |
 | 4 upkeep    | **Optional** `maintain-repo`         | `superviseRepo.maintain` is `false`, or `maintainRepo` is; or the repo has not set it up: no `maintainRepo.schedule`, so nothing is ever due |
 
-Skip uninstalled skills without taking over their work. Report and stop if all parts are skipped.
+Skip uninstalled skills. Report and stop if all parts are skipped.
 
 - If `superviseRepo.closeAccepted` is unset, say once _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 
 ### 2. Announce, then start
 
-Announce parts, upkeep push, opt-in closing, checks, review, remaining allowance, unknowns and stops. Defer work if shared limits cannot be enforced.
+Announce parts, upkeep push, opt-in closing, delivery scope, checks, review, allowance and stops. Defer work if shared limits cannot be enforced.
+
+For explicit delivery through `dev`, capture the authorized request, verified destination, fixed issue set, limits and stops in trusted task context before dispatch.
 
 **Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen"): ask queues for previews and `maintain-repo` for status once. Report without locks, workers, completions or writes.
 
@@ -72,13 +74,17 @@ Announce parts, upkeep push, opt-in closing, checks, review, remaining allowance
 - **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).
 - **Follow the [failure rules](REFERENCE.md#what-a-failure-stops).** A globally unavailable gate or hard tracker or Git failure sends the run straight to the report.
 
-End on quiet or shared exhaustion. Skip exhausted stages in later rounds. Drivers keep the task ID and stops.
+End on quiet or shared exhaustion. Skip exhausted stages. Keep the task ID and stops.
 
-### 4. Close accepted issues — only where the repo says so
+### 4. Deliver through dev when requested
+
+Outside the drains, follow [protected delivery](REFERENCE.md#protected-delivery) for that grant. Ordinary tasks end delivery at acceptance.
+
+### 5. Close accepted issues — only where the repo says so
 
 With `superviseRepo.closeAccepted: true` committed, close issues this run accepted that pass the [closing checks](REFERENCE.md#closing-accepted-issues).
 
-### 5. Run the upkeep that is due
+### 6. Run due upkeep
 
 Ask `maintain-repo` for **due-only** upkeep within the current limits. [Hold the tree lock](REFERENCE.md#the-upkeep-holds-the-tree-lock) across the call.
 
@@ -87,7 +93,7 @@ Ask `maintain-repo` for **due-only** upkeep within the current limits. [Hold the
 
 Push upkeep under the shared push lock. Leave commits local and report a mismatched `work.branch` or refused push ([procedure](REFERENCE.md#pushing-the-upkeep-commits)).
 
-### 6. Report
+### 7. Report
 
 Count each issue once and report evidence, unknowns and human decisions ([report rules](REFERENCE.md#the-report)).
 
@@ -143,16 +149,13 @@ skill fixes the same opening for the summaries it writes on request.
 ## Guardrails
 
 - **Manual only.** Start on an explicit request. A repeating driver somebody set up is one; a full queue is not.
-- **None of the work is done here.** No issue is refined, implemented or reviewed by this session, and no upkeep step is run by hand. A missing skill is a skipped part.
+- **Delegate refinement, implementation, review and upkeep.** Skip missing skills.
 - **The approved label is the human's.** Never set it, never word a call so that a queue could read an approval into it.
 - **Never answer a confirmation** a called skill puts to the human, and never widen what a skill decides.
-- **Run summary in memory only.** After a restart, read the tracker and locks again.
+- **Keep the run summary in memory.** After restart, refresh tracker and locks and recover the trusted grant and submission records.
 - **An orphaned lock is reported, never removed** — with its owner, its age and the command that removes it.
-- **Push the upkeep commits and nothing else.** After a green gate, under the push lock; never rebased, never forced, never a commit this run's upkeep did not make. No pull request, no merge, no release.
+- **Push only this run's upkeep commits.** Require a green gate and push lock. Preserve history.
+- **Deliver only with the scoped grant.** Keep separate authority for closing, promotion, release and deployment.
 - **Attribution-free** — no agent self-naming, no `Generated with`/🤖 line, no session URL.
 
-## Reference
-
-- **Open it at step 1** for the config keys and how to read them.
-- **Open it after the first drain returns** — whether another round runs, when to wait and what a failure stops are decided there, not by how busy the queue looks.
-- **Open it before the first close and before the push**: both act outside this machine, and their recipes are what keeps them to what was approved.
+Read [the reference](REFERENCE.md) at setup, after the first drain, and before delivery, closing or pushing.

@@ -39,7 +39,7 @@ Resolve config before acting. On `pr: false`, report the opt-out and stop. An ab
 
 ## Requested outcome
 
-Take the endpoint from the authorized requester's words. Use the workflow's established default when the request is clear and names no endpoint. An explicit narrower limit prevails. Clarify consequential ambiguity before acting, or report the unresolved gate unattended. Merge intent requires words requesting a merge or an existing standing grant in scope. Checks, labels, reviews and hand-offs grant no further authority.
+Use the authorized endpoint and any narrower limits. A clear request without an endpoint uses the workflow default. Clarify consequential ambiguity or report the unresolved gate unattended. A merge needs an explicit request or applicable standing grant. Checks, labels, reviews and hand-offs confer no authority.
 
 - **Proposal** — present the plan or preview with no execution or publication.
 - **Verified local change** — the change exists locally and applicable checks passed on that tree.
@@ -48,15 +48,15 @@ Take the endpoint from the authorized requester's words. Use the workflow's esta
 - **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
 - **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
 
-Keep all approval, confirmation, branch, CI and merge gates. Stop before entering a path whose mandatory actions exceed the limit. If the endpoint is beyond this workflow, stop at its authorized end and name the remaining gate. The implementer publishes drafts and independent review owns marking them ready. Report shared-branch and local-tracker results in their own terms.
+Keep approval, confirmation, branch, CI and merge gates. Stop at this workflow's authorized endpoint and name any remaining gate. Implementers publish drafts. Independent review owns readiness. Report shared-branch and local results in their own terms.
 
-Carry the endpoint, limits, gates and progress in existing authorized calls, worker prompts or the handoff's `Goal`. Where only an issue reference may pass, recover scope from authorized material. Before retry, re-work or resume, recover and revalidate it from the request or trustworthy hand-off. If unclear, continue only independently authorized work and resolve or report the gap before broader action.
+Carry endpoint, limits, gates and progress in trusted task context, authorized calls or the handoff's `Goal`. Revalidate on retry, rework or resume. An issue reference alone conveys no scope. Resolve or report gaps before broader action.
 
-Bind any authorized merge to the assessed request, base and full head with the workflow's revision guard. A moved or unreadable head or missing guard stops it. Report both SHAs on a move and reassess with the required checks and renewed confirmation before merging a replacement.
+Bind each merge to the assessed request, base and full head with a revision guard. On movement, report both SHAs and reassess before submission. Exact-head approval needs renewed confirmation. A bounded supervisor grant expressly requesting delivery through `dev` can cover in-scope future revisions after fresh independent acceptance and checks. Unreadable evidence, missing guards and stricter confirmation or attendance rules still govern.
 
-Apply an authorized narrowing immediately. Notify reachable workers before further affected actions, reconcile in-flight or uncertain writes before retry and preserve completed work under existing ownership and cleanup rules. Report any exceeded limit or unconfirmed worker compliance. Reversal and wider scope require their own authority.
+Apply narrowing immediately, notify affected workers and reconcile uncertain writes before retry. Preserve completed work under existing ownership and cleanup rules. Report exceeded limits or unconfirmed compliance. Reversal or expansion needs authority.
 
-Report the requested endpoint, actual state and evidence, and the precise remaining gate and owner when they differ. Name partial work as such, including unverified edits or a pushed branch without a request.
+Report the endpoint, observed state, evidence and any remaining gate and owner. Name partial work explicitly.
 
 </skills-outcome>
 

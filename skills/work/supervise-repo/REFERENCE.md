@@ -79,22 +79,20 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## Rounds
 
-One **round** runs the loops that take part, in the order review, implement, refine. Each drain ends by naming its queue's state, and that state decides what follows:
+Each round runs enabled loops in review, implement, refine order. Use the drain's queue state:
 
-| The drain reports                        | Then                                                                                                                                                                                                                                                      |
-| :--------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work remaining`                         | The loop has more it can reach: it runs again in the next round.                                                                                                                                                                                          |
-| `backpressure`                           | Its input comes from the counterpart — implement for review, review for implement. This run drives that loop → no wait, the next round runs it. Another session holds it → [wait](#a-loop-another-session-holds). Neither → nothing here feeds it: quiet. |
-| `quiescent`                              | Quiet.                                                                                                                                                                                                                                                    |
-| nothing, a preview or a refusal to start | The loop does not take part any more; the report carries its reason.                                                                                                                                                                                      |
+| State                        | Next action                                                                                                                                             |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `work remaining`             | Run it again next round.                                                                                                                                |
+| `backpressure`               | If this run drives the counterpart, run it next round. If another session holds it, [wait](#a-loop-another-session-holds). Otherwise the loop is quiet. |
+| `quiescent`                  | Quiet.                                                                                                                                                  |
+| No state, preview or refusal | Skip the loop and report why.                                                                                                                           |
 
-`exhausted` ends the affected loop. Shared exhaustion ends all loops. Preserve the task ID and summarize cumulative use and eligible work left.
+`exhausted` ends the affected loop. Shared exhaustion ends all loops. Keep the task ID, cumulative use and eligible work left.
 
-**Another round needs a reason and progress.** Follow the table or run again when an issue moved into another loop's input. Progress means an issue changed state this round or first reached a worker of that loop in this run. **End the loops after a round without progress.**
+Run another round when the table calls for it or an issue feeds another loop, provided an issue changed state this round or first reached a worker of that loop this run. Stop after a round without progress.
 
-Refine in the first round and again only while refinement reports `work remaining`.
-
-Keep worker visits, issue observations and upkeep commits in memory. Report totals never drive rounds.
+Refine in the first round and again only while refinement reports `work remaining`. Track worker visits, issue observations and upkeep commits in memory. Schedule from progress.
 
 ### A loop another session holds
 
@@ -193,6 +191,10 @@ echo "pushed $head"
 - **Exit 1** → the commits stay on the local branch. Report the reason and the commits; pushing them is the user's. **Nothing is rebased, merged or forced to get them out.**
 - **A commit the pass did not make stays the user's to publish**, an earlier run's unpushed upkeep and a `local` tracker's store commits included. One before the newest upkeep commit keeps the whole push local; the report names it too.
 - **A run that ends while waiting gives its place back**: `sh "$skill/templates/worklock.sh" release "push:$base" "$run"`.
+
+## Protected delivery
+
+Use the [bounded dev procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#bounded-delivery-through-dev) with the verified destination and task grant. Revalidate it before each submission and on resume. Reconcile outstanding attempts even after a stop. Report merge commits, queued entries and blockers separately. The grant conveys no tracker closure authority.
 
 ## Closing accepted issues
 

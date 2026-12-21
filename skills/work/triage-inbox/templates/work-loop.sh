@@ -21,7 +21,7 @@
 #       GitLab: {withheld, queue}, from the issue lists (JSON arrays) on stdin.
 #   work-loop.sh stack-check <start | bind | landing>
 #       Verify a GitHub worktree snapshot from stdin. Prints a native binding or a reason to stop.
-#   work-loop.sh landing <preview | submit | reconcile>
+#   work-loop.sh landing <preview | submit | reconcile | task>
 #       Protected GitHub landing, invoked separately by the operator. Reads JSON on stdin.
 #   work-loop.sh admit
 #       One parallel dispatch decision from a scoped queue and worker snapshot on stdin.
@@ -2903,7 +2903,7 @@ stack-check)
 
 landing)
   [ "$#" -eq 1 ] || usage
-  case $1 in preview | submit | reconcile) ;; *) usage ;; esac
+  case $1 in preview | submit | reconcile | task) ;; *) usage ;; esac
   plan=$(jq -sec --arg mode "$1" '
     def word: type == "string" and length > 0;
     def number_id: type == "number" and . > 0 and floor == .;
@@ -2959,15 +2959,93 @@ landing)
               elif .terminalAt != null then .terminalAt - .admittedAt
               elif .outcome == "queued" then $s.now - .admittedAt
               else null end)];
-      if $mode == "reconcile" then {action: "reconciled", scope: $s.confirmed, records: reconcile}
-      else {target, protection, tip, members: (.members | map(identity))} as $scope
-    | def manual($reason): {action: "manual", scope: $scope, reason: $reason};
       def valid_member:
         (.issue | number_id) and (.pr | number_id) and (.node | word)
         and (.issue as $issue | .branch | word and startswith("ai/\($issue)-"))
         and (.base | word) and (.sha | sha)
         and (.verdict.id | word) and (.verdict.at | number_id) and .verdict.sha == .sha
         and has("stack");
+      def task:
+        $s.grant as $grant
+        | def checks_pass($member):
+            ($s.protection.required | type) == "array"
+            and ($s.protection.required | length) > 0
+            and all($s.protection.required[]; word)
+            and ($member.checks | type) == "array"
+            and all($s.protection.required[];
+              . as $name | [$member.checks[] | select(.name == $name)]
+              | length == 1 and (first | .sha == $member.sha and .result == "success"));
+          if $grant == null then {action: "acceptance-only", records: []}
+          elif ($grant.request | word | not) or $grant.endpoint != "merged"
+            or $grant.target != $s.target or $s.target.trunk != "dev"
+            or ($s.target.repoId | number_id | not)
+            or $s.destination != $grant.destination
+            or ($s.destination | .provider != "github" or .host != $s.target.host
+              or .repository != $s.target.repo or .id != $s.target.repoId or (.remote | word | not))
+            or ($grant.issues | type) != "array" or ($grant.issues | length) == 0
+            or any($grant.issues[]; number_id | not) or ($grant.issues | distinct | not)
+            or ($s.members | type) != "array"
+            or any([$s.members | map(.issue), map(.pr), map(.node), map(.branch)][]; distinct | not)
+          then {action: "manual", reason: "unverified bounded dev scope", records: []}
+          elif ($s.journal | type) != "array"
+            or any($s.journal[];
+              (.issue | number_id | not) or (.pr | number_id | not)
+              or (.sha | sha | not) or (.startedAt | number_id | not)
+              or (.outcome | IN("queued", "merged", "ejected", "refused", "unknown") | not)
+              or (.outcome == "merged" and (.merge | sha | not)))
+            or ([$s.journal[] | [.pr, .startedAt]] | distinct | not)
+          then {action: "manual", reason: "landing journal needs reconciliation", records: []}
+          else
+            {action: "task", records: [
+              $grant.issues[] as $issue
+              | ([$s.members[] | select(.issue == $issue)] | first) as $member
+              | [$s.journal[] | select(.issue == $issue or .pr == $member.pr)] as $attempts
+              | [$attempts[] | select(.outcome | IN("merged", "queued", "unknown"))] as $pending
+              | {issue: $issue, pr: $member.pr, sha: $member.sha}
+              | if ($pending | length) == 1 and $pending[0].issue == $issue
+                  and ($pending[0].outcome | IN("merged", "queued"))
+                then $pending[0] | {issue, pr, sha, outcome} + (if .outcome == "merged" then {merge} else {} end)
+                elif ($pending | length) > 0
+                then .outcome = "blocked" | .reason = "reconcile prior submission"
+                elif $s.authority != {request: $grant.request, active: true}
+                then .outcome = "blocked" | .reason = "authority withdrawn or unreadable"
+                elif ($s.protection | type) != "object" or $grant.protection != $s.protection
+                then .outcome = "blocked" | .reason = "protection changed"
+                elif ($s.tip | sha | not) or ($grant.tip | sha | not)
+                  or ($s.tip != $grant.tip and $s.advancedFrom != $grant.tip)
+                then .outcome = "blocked" | .reason = "base movement lacks ancestry evidence"
+                elif ($member | valid_member | not) or $member.base != $s.target.trunk
+                  or $member.eligible != true or $member.held != false or $member.covered != true
+                then .outcome = "blocked" | .reason = "missing eligible in-scope binding"
+                elif $member.stack != null
+                then .outcome = "blocked" | .reason = "atomic native stack guards unavailable"
+                elif $member.verdict.independent != true or ($member.revision | sha | not)
+                  or $member.verdict.revision != $member.revision
+                then .outcome = "blocked" | .reason = "missing independent acceptance for the approved revision"
+                elif checks_pass($member) | not
+                then .outcome = "blocked" | .reason = "missing, stale or failed required checks"
+                elif $member.clear != true or (any($attempts[]; .issue != $issue or .pr != $member.pr))
+                  or (($attempts | length) > 0 and $member.retry != true)
+                then .outcome = "blocked" | .reason = "reconcile prior submission and verify retry"
+                elif $s.limitAvailable != true
+                then .outcome = "blocked" | .reason = "task merge allowance unavailable"
+                elif ($member.integration | .tip != $s.tip or .head != $member.sha or .protected != true)
+                then .outcome = "blocked" | .reason = "missing current integration evidence"
+                elif ($s.protection.queue | word)
+                then .outcome = "enqueue"
+                elif ($s.protection | has("queue") and .queue == null and .queueRequired == false
+                  and .queueConfigured == false and .serialAllowed == true)
+                then if ($member.integration | .guarded == true and (.commit | sha))
+                  then .outcome = "serial"
+                  else .outcome = "blocked" | .reason = "missing guarded serial candidate" end
+                else .outcome = "blocked" | .reason = "required or configured queue is unverified"
+                end
+            ]}
+          end;
+      if $mode == "task" then task
+      elif $mode == "reconcile" then {action: "reconciled", scope: $s.confirmed, records: reconcile}
+      else {target, protection, tip, members: (.members | map(identity))} as $scope
+    | def manual($reason): {action: "manual", scope: $scope, reason: $reason};
       def layer: {issue, pr, branch, sha, base};
       def stack_bound:
         . as $member | .stack as $binding

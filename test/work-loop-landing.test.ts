@@ -121,6 +121,225 @@ function git(cwd: string, ...args: string[]) {
   assert.equal(result.status, 0, result.stderr);
 }
 
+function taskFixture() {
+  const snapshot = fixture();
+  const protection = {
+    ...snapshot.protection,
+    required: ['CI / Gate', 'CodeQL'],
+    queueRequired: true,
+    queueConfigured: true,
+    serialAllowed: false
+  };
+  const destination = {
+    provider: 'github',
+    host: target.host,
+    repository: target.repo,
+    id: target.repoId,
+    remote: 'upstream'
+  };
+  return {
+    ...snapshot,
+    protection,
+    destination,
+    grant: {
+      request: 'operator-request-1',
+      endpoint: 'merged',
+      target,
+      destination,
+      issues: [31, 32],
+      tip: snapshot.tip,
+      protection
+    },
+    authority: { request: 'operator-request-1', active: true },
+    members: snapshot.members.map((member) => ({
+      ...member,
+      covered: true,
+      held: false,
+      revision: sha(7),
+      verdict: { ...member.verdict, revision: sha(7), independent: true },
+      checks: protection.required.map((name) => ({
+        name,
+        sha: member.sha,
+        result: 'success'
+      })),
+      integration: { tip: snapshot.tip, head: member.sha, protected: true },
+      clear: true,
+      retry: false
+    })),
+    journal: [],
+    limitAvailable: true
+  };
+}
+
+test('only an explicit bounded dev request permits landing the same accepted heads', () => {
+  const snapshot = taskFixture();
+  assert.deepEqual(run('task', { ...snapshot, grant: null }), {
+    action: 'acceptance-only',
+    records: []
+  });
+  const authorized = run('task', snapshot);
+  assert.equal(authorized.action, 'task');
+  assert.deepEqual(
+    authorized.records.map(
+      ({ pr, outcome }: { pr: number; outcome: string }) => [pr, outcome]
+    ),
+    [
+      [51, 'enqueue'],
+      [52, 'enqueue']
+    ]
+  );
+  assert.equal(authorized.records[0].sha, sha(1));
+});
+
+test('only fresh exact-head results qualify a covered correction', () => {
+  const snapshot = taskFixture();
+  const member = snapshot.members[0];
+  assert.ok(member);
+  member.sha = sha(3);
+  member.integration.head = member.sha;
+  assert.equal(run('task', snapshot).records[0].outcome, 'blocked');
+
+  member.verdict = { ...member.verdict, id: 'new-verdict', sha: member.sha };
+  assert.match(run('task', snapshot).records[0].reason, /checks/);
+  member.checks = [{ name: 'CI / Gate', sha: member.sha, result: 'success' }];
+  assert.match(run('task', snapshot).records[0].reason, /checks/);
+  member.checks.push({ name: 'CodeQL', sha: member.sha, result: 'failure' });
+  const records = run('task', snapshot).records;
+  assert.match(records[0].reason, /checks/);
+  assert.equal(records[1].outcome, 'enqueue');
+  member.checks[1]!.result = 'success';
+  assert.equal(run('task', snapshot).records[0].outcome, 'enqueue');
+  member.covered = false;
+  assert.equal(run('task', snapshot).records[0].outcome, 'blocked');
+});
+
+test('withdrawal and protection drift stop landing while a held issue stops only its entry', () => {
+  const snapshot = taskFixture();
+  const held = { ...snapshot.members[0]!, held: true };
+  const records = run('task', {
+    ...snapshot,
+    members: [held, snapshot.members[1]]
+  }).records;
+  assert.deepEqual(
+    records.map(({ outcome }: { outcome: string }) => outcome),
+    ['blocked', 'enqueue']
+  );
+  const withdrawn = run('task', {
+    ...snapshot,
+    authority: { ...snapshot.authority, active: false }
+  });
+  assert.ok(
+    withdrawn.records.every(({ reason }: { reason: string }) =>
+      reason.includes('authority')
+    )
+  );
+  const changed = run('task', {
+    ...snapshot,
+    protection: { ...snapshot.protection, queue: 'replacement-queue' }
+  });
+  assert.ok(
+    changed.records.every(({ reason }: { reason: string }) =>
+      reason.includes('protection')
+    )
+  );
+});
+
+test('reports an observed merge, a rejected candidate and a live queue entry separately', () => {
+  const snapshot = taskFixture();
+  const first = snapshot.members[0]!;
+  const last = layer(33, 53, 3);
+  const results = run('task', {
+    ...snapshot,
+    grant: { ...snapshot.grant, issues: [31, 32, 33] },
+    members: [
+      first,
+      { ...snapshot.members[1], stack: { layers: [30, 32] } },
+      last
+    ],
+    journal: [
+      {
+        issue: 31,
+        pr: 51,
+        sha: sha(1),
+        startedAt: 110,
+        outcome: 'merged',
+        merge: sha(4)
+      },
+      { issue: 33, pr: 53, sha: sha(3), startedAt: 120, outcome: 'queued' }
+    ]
+  }).records;
+  assert.deepEqual(
+    results.map(({ outcome }: { outcome: string }) => outcome),
+    ['merged', 'blocked', 'queued']
+  );
+  assert.equal(results[0].merge, sha(4));
+  assert.match(results[1].reason, /stack/);
+  assert.equal(results[2].merge, undefined);
+});
+
+test('requires reconciliation and fresh integration evidence before retrying on a moving base', () => {
+  const snapshot = taskFixture();
+  const member = snapshot.members[0]!;
+  const attempt = {
+    issue: 31,
+    pr: 51,
+    sha: sha(1),
+    startedAt: 110,
+    outcome: 'unknown'
+  };
+  const advanced = { ...snapshot, tip: sha(8), advancedFrom: snapshot.tip };
+  assert.match(
+    run('task', { ...advanced, journal: [attempt] }).records[0].reason,
+    /reconcile/
+  );
+  const reconciled = {
+    ...advanced,
+    journal: [{ ...attempt, outcome: 'ejected' }]
+  };
+  member.retry = true;
+  assert.match(run('task', reconciled).records[0].reason, /integration/);
+  member.integration.tip = advanced.tip;
+  assert.equal(run('task', reconciled).records[0].outcome, 'enqueue');
+  assert.match(
+    run('task', { ...reconciled, advancedFrom: null }).records[0].reason,
+    /base/
+  );
+  assert.equal(
+    run('task', {
+      ...reconciled,
+      journal: [{ ...attempt, outcome: 'merged', merge: sha(4) }]
+    }).records[0].outcome,
+    'merged'
+  );
+});
+
+test('uses serial landing only when the verified policy permits a guarded combined candidate', () => {
+  const snapshot = taskFixture();
+  const protection = {
+    ...snapshot.protection,
+    queue: null,
+    serialAllowed: true
+  };
+  const serial = (queueRequired: boolean, queueConfigured: boolean) => {
+    const policy = { ...protection, queueRequired, queueConfigured };
+    return {
+      ...snapshot,
+      protection: policy,
+      grant: { ...snapshot.grant, protection: policy },
+      members: snapshot.members.map((member) => ({
+        ...member,
+        integration: { ...member.integration, guarded: true, commit: sha(6) }
+      }))
+    };
+  };
+  assert.match(run('task', serial(true, false)).records[0].reason, /queue/);
+  assert.match(run('task', serial(false, true)).records[0].reason, /queue/);
+  const permitted = serial(false, false);
+  assert.equal(run('task', permitted).records[0].outcome, 'serial');
+  permitted.members[0]!.integration.guarded = false;
+  assert.match(run('task', permitted).records[0].reason, /serial/);
+});
+
 test('requires a new confirmation when the selected remote changes after preview', () => {
   withForge((cwd, mutations) => {
     const snapshot = fixture();
