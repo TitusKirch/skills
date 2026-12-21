@@ -347,17 +347,16 @@ Validate the full records file and replacement with the schema or the reader's o
 
 ## Product skills
 
-Match [roster signals](templates/product-skills.json) in the project or explicit requests. Ignore generic stacks, plain ignore files and incidental mentions. In active scopes, reuse compatible installs and preserve other copies.
+Use [roster signals](templates/product-skills.json) or explicit requests. Ignore generic stacks, plain ignore files and incidental mentions. Report signal, source, tag, path, installed version, requirements and gaps. Bind to the official stable tag's commit. Offline, use verified local artifacts and tools. Defer missing proof.
 
-Report signal, source, tag, path, installed version and requirements, including incompatibility, ambiguity, gaps and unknowns. Bind the skill to the official stable tag's commit. Use `gitignore-sync info --json`: skill v0.13.0 needs CLI ≥0.8.0 and stops on newer regions. Verify other tags and report recovery for a missing CLI. Hold Duxt until #663 verifies the public skill in a stable release newer than `duxt@v0.26.0`.
+- Use `gitignore-sync info --json`. Skill v0.13.0 needs CLI ≥0.8.0 and stops on newer regions. Verify other tags and give recovery for a missing CLI. See the [installer guide](https://github.com/kirchDev/gitignore-sync/blob/v0.13.0/docs/3.manage/4.use-a-coding-agent.md).
+- The public Duxt skill starts at `duxt@v0.27.0` ([release evidence](https://github.com/TitusKirch/skills/issues/663)). Verify every bundled reference and example against that installation's selected tag. Defer baseline-only, unpublished, incomplete or unverified artifacts. Check the target renderer separately before Duxt authoring.
 
-Offline, use verified local releases and installed tools. Defer missing artifacts or proof, including unreachable sources.
+Check reports matches. Unattended mode reports questions. In attended setup, reconcile or on request, ask yes, no or not now. [Read](#repository-records) `declinedProductSkills` first. Defer on errors and suppress refusals. Confirm repo-wide refusal or reopening. Preview the ID change and apply it under the records lock. Silence and deferral leave records alone.
 
-Check reports matches and unattended reports questions. In attended setup, reconcile or on request, ask yes, no or not now. [Read](#repository-records) `declinedProductSkills` before offers or writes. Defer on errors and suppress refusals. Confirm repo-wide refusal or reopening. Preview and add or remove its ID under the records lock. Silence, deferral and lists leave records alone.
+Confirm the exact release, command, client, destination and effects separately. Use `skills add <verified-local-source> --skill <name> --agent <client> --project` for a supported project install. With pin support use the verified commit for remote sources. Use `--global` only for confirmed user scope. Upgrade on request with the same checks.
 
-Confirm release, exact command, client, scope and effects separately. Upgrade on request with the same checks. Use the [documented installer](https://github.com/kirchDev/gitignore-sync/blob/v0.13.0/docs/3.manage/4.use-a-coding-agent.md). With pin support use `skills add kirchDev/gitignore-sync@<verified-commit> --skill gitignore-sync --agent <client>` and `--global` only for user scope. Offline, use a local installer. Require exact artifact and destination selection and no unrelated writes.
-
-Before applying, recheck artifact, target, scope, installs and refusals. Reuse equivalents that appeared and reconfirm conflicts. Verify discovery and report per product. Preserve usable installs and successes. Give the installer recovery for partial installs. Retry, repair and cleanup need separate action.
+Recheck the artifact, target, scope, installs and refusals before applying. Reuse compatible installs, preserve other copies and reconfirm conflicts. Verify client discovery. Report successes and installer recovery for partial installs. Retry, repair and cleanup need separate action.
 
 ### Ignore-rule hand-off
 
