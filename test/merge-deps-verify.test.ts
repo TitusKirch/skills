@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { ROOT, checkoutRuntime } from './helpers.ts';
 
 const reference = readFileSync(
   join(ROOT, 'skills/repo/merge-deps/REFERENCE.md'),
@@ -39,6 +39,9 @@ function runRecipe(
     encoding: 'utf8',
     env: {
       ...process.env,
+      ...(skill.startsWith(join(ROOT, 'skills/'))
+        ? checkoutRuntime(skill)
+        : {}),
       skill,
       sha,
       resolved: JSON.stringify(config),
@@ -206,7 +209,11 @@ it(
             '--revision',
             'HEAD'
           ],
-          { cwd, encoding: 'utf8' }
+          {
+            cwd,
+            encoding: 'utf8',
+            env: { ...process.env, ...checkoutRuntime(options.skill) }
+          }
         );
         assert.equal(resolved.status, 0, resolved.stderr);
         const { config: localConfig } = JSON.parse(resolved.stdout) as {

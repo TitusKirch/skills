@@ -1,7 +1,10 @@
 skill	supervise-repo
-core	resolve-config	1	standalone	templates/resolve-config.sh
+core	resolve-config	1	shared	tituskirch-core
+core	work-loop	1	shared	tituskirch-core
+core	worklock	1	shared	tituskirch-core
 file	REFERENCE.md
 file	templates/check-dependencies.sh
+file	templates/resolve-config.sh
 file	templates/work-loop.sh
 file	templates/worklock.sh
 optional	implement-issue	implement-issue	sibling
@@ -9,3 +12,4 @@ optional	implement-issue-queue	implement-issue-queue	sibling
 optional	maintain-repo	maintain-repo	sibling
 optional	refine-issue-queue	refine-issue-queue	sibling
 optional	review-issue-queue	review-issue-queue	sibling
+optional	tituskirch-skills-setup	tituskirch-skills-setup	sibling

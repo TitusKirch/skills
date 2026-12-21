@@ -157,8 +157,10 @@ describe('installed suite bytes drive aggregate enforcement', () => {
       'utf8'
     )
       .replace('export const configConsumers', 'const configConsumers')
-      .replace('export const configCore', 'const configCore')
-      .replace("'tituskirch-core'", "'historical-core'")
+      .replace(
+        'export const configCore = coreName;',
+        "const configCore = 'historical-core';"
+      )
       .replace(
         'mkdirSync(provider);',
         "mkdirSync(provider); writeFileSync(join(provider, 'old-release.txt'), 'abc');"
