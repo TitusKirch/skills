@@ -155,11 +155,10 @@ Write the external global file only on request for a personal default. State in 
 
 ## Reconcile & check — config exists
 
-1. Run the [integration migration check](#migrate-optional-integration-controls) before validation or auto-fix. See [release migration](#migrate-legacy-release-routes) for removed endpoints. Validate each base, profile and resolved config against schema and repo. Use `--document` for raw keys and exit 14 diagnostics. Report renames, redact private values and keep coexisting keys.
+1. Run the [integration migration check](#migrate-optional-integration-controls) and [retired docs check](#retired-docs-settings) before validation or auto-fix. See [release migration](#migrate-legacy-release-routes) for removed endpoints. Validate each base, profile and resolved config against schema and repo. Use `--document` for raw keys and exit 14 diagnostics. Report renames, redact private values and keep coexisting keys.
 2. Group findings after the [legacy dependency check](#legacy-dependency-check).
-   - **Retired docs preset** — report `docs.preset` in base and profiles via `--document`. It resolves without affecting sections. Preview removal for confirmed reconcile. Check and unattended reconcile only report. Preserve format, comments and other keys, including `docs: false`.
    - **Legacy review settings** — report `work.review.maxRounds`, `hardCap`, `hints.duringRound` and `hints.onDone` in every base and profile. Keep them and omit them from new config offers. See **Round limits** and **Where hints go** in `review-issue`'s REFERENCE for behaviour and removal effects.
-   - **Auto-fix** mechanical repo drift such as unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Exclude old skill names, legacy release and forge settings and `docs.preset`. Offer base and profile `work.labels` renames with values intact. Map `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated` and `done` → `accepted`. Flag old defaults as pins removable after tracker label renames.
+   - **Auto-fix** mechanical repo drift such as unknown keys, clear enum fixes, stale scopes, missing `$schema` and key order. Exclude old skill names, legacy release and forge settings and retired docs keys. Offer base and profile `work.labels` renames with values intact. Map `ready` → `approved`, `working` → `implementing`, `reviewRequested` → `awaitingReview`, `needsHuman` → `escalated` and `done` → `accepted`. Flag old defaults as pins removable after tracker label renames.
    - **Prompt** for [undecided applicable features](#features--offer-what-the-repo-has-not-decided), new first, and missing or unusable settings. Check `pr.base`, templates, labels and teams. Linear intake needs `linear.team`. Linear queues need a team, any required workspace, `work.linear.statuses` and `work.labels.repo`. Check reachability of the selected `linear.workspace`.
    - **Report only** redundant inherited defaults, missing template labels and unknown global keys. Preserve pins and declines. Use `--explain` to flag global-only settings the team or CI needs in the repo, such as `verify` and `pr.base`.
    - **Report only** renamed skill keys in `agents` and `maintainRepo.schedule`, including profiles. Cite replacements. Keep the keys and `work`'s name.
@@ -173,6 +172,20 @@ Consolidate on request only. Before confirmation, show old and proposed effectiv
 Check and reconcile report all records even without config, including invalid or conflicting legacy copies. Keep legacy keys out of preference proposals and auto-fixes. Refer scaffold findings to `sync-template`. Move legacy offer history only on separate attended confirmation.
 
 **Sweep template labels.** Verify origin for the native tracker before querying. Split `labels:` in `.github/ISSUE_TEMPLATE/*.{md,yml}` except `config.yml`. Match case-insensitively via `gh label list --repo "$qualified" --limit 1000 --json name`, `gh api --hostname "$host" "repos/$repository/labels" --paginate` or the Linear team cache. Report missing labels, templates and closest matches.
+
+### Retired docs settings
+
+In each discovered layer, decode a snapshot with `--document`. Report these paths, including explicit nulls and inactive profiles:
+
+```jq
+def retired($prefix):
+  .docs | objects | keys_unsorted[]
+  | select(. == "preset" or . == "render") | $prefix + ["docs", .];
+retired([]),
+(.profiles | objects | to_entries[] | .key as $name | .value | retired(["profiles", $name]))
+```
+
+These keys still resolve and have no authoring effect. Exclude only the reported paths from the validation view of an existing document. New configs reject both keys. Check and unattended reconcile only report. In attended reconcile, show a separate removal diff. Confirm each affected file, then recheck its bytes and layer. Edit the original format in place, preserving comments, other settings, `docs.url` and disabled docs blocks. Reparse and resolve afterwards. Retain the original for reversal. If a surgical edit cannot preserve annotations, defer it.
 
 ### Documentation URL review
 

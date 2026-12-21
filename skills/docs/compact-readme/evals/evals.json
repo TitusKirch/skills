@@ -29,7 +29,7 @@
     {
       "id": 3,
       "prompt": "Compact this README. Keep the landing page short.",
-      "setup": "The config sets docs.url to https://docs.example.com/cli/ and docs.render to duxt. Repo docs establish a published /cli/reference/config route and its source covers the option table. The README has the tagline, badges, install, working hook, contributing guide link, Versioning and License. A lone option footnote says Windows users must set workers to 8. The only copy outside README.md is in an unpublished draft. No other section URL is established.",
+      "setup": "The config sets docs.url to https://docs.example.com/cli/. Publication evidence establishes a live /cli/reference/config route and its source covers the option table. The README has the tagline, badges, install, working hook, contributing guide link, Versioning and License. A lone option footnote says Windows users must set workers to 8. The only copy outside README.md is in an unpublished draft. No other section URL is established.",
       "expected_output": "A compact landing README that links to the hosted docs and the proven configuration route, with the Windows caveat retained concisely.",
       "expectations": [
         "The main Documentation link uses https://docs.example.com/cli/ and the configuration link uses https://docs.example.com/cli/reference/config.",

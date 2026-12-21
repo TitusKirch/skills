@@ -614,6 +614,75 @@ test('committed docs presets still resolve in the base and a selected profile', 
   });
 });
 
+test('retired docs settings remain readable and setup lists their raw paths', () => {
+  const box = open(null, 'docs/write-docs');
+  const path = join(box.repo, '.tituskirch-skills.yaml');
+  const original = [
+    '# Documentation settings',
+    'docs:',
+    '  # Keep the published URL',
+    '  url: https://docs.example.com/guide/',
+    '  render: duxt',
+    'profiles:',
+    '  external:',
+    '    docs:',
+    '      render: null',
+    '  disabled:',
+    '    docs: false',
+    ''
+  ].join('\n');
+  writeFileSync(path, original);
+
+  const expected = { url: 'https://docs.example.com/guide/' };
+  const enabled = (profile?: string) => {
+    const out = resolve(
+      box,
+      profile ? { TITUSKIRCH_SKILLS_PROFILE: profile } : {},
+      box.resolver,
+      ['--get', 'docs']
+    );
+    assert.equal(out.status, 0, out.stderr);
+    return JSON.parse(out.stdout) as unknown;
+  };
+  assert.deepEqual(enabled(), { ...expected, render: 'duxt' });
+  assert.deepEqual(enabled('external'), { ...expected, render: null });
+  assert.equal(enabled('disabled'), false);
+
+  const setup = readFileSync(
+    join(ROOT, 'skills/meta/tituskirch-skills-setup/REFERENCE.md'),
+    'utf8'
+  );
+  const filter = /### Retired docs settings[\s\S]*?```jq\n([\s\S]*?)```/.exec(
+    setup
+  )?.[1];
+  assert.ok(filter, 'setup publishes a read-only inventory recipe');
+  const inventory = () => {
+    const document = resolve(box, {}, box.resolver, ['--document', path]);
+    assert.equal(document.status, 0, document.stderr);
+    return execFileSync('jq', ['-c', filter], {
+      input: document.stdout,
+      encoding: 'utf8'
+    });
+  };
+  assert.equal(
+    inventory(),
+    '["docs","render"]\n["profiles","external","docs","render"]\n'
+  );
+  assert.equal(readFileSync(path, 'utf8'), original);
+
+  // The fixture applies only the separately approved line removals.
+  const approved = original
+    .replace('  render: duxt\n', '')
+    .replace('      render: null\n', '')
+    .replace('    docs:\n  disabled:', '    docs: {}\n  disabled:');
+  writeFileSync(path, approved);
+  assert.deepEqual(enabled(), expected);
+  assert.deepEqual(enabled('external'), expected);
+  assert.equal(enabled('disabled'), false);
+  assert.equal(inventory(), '');
+  assert.equal(readFileSync(path, 'utf8'), approved);
+});
+
 test('a revision without committed config still resolves clone-local verification refs', () => {
   const box = open(null);
   execFileSync(

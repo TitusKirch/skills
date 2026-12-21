@@ -1316,11 +1316,6 @@
           "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s/?#@<>\\\\]+(?:[/?#][^\\s<>\\\\]*)?$",
           "description": "Explicit absolute HTTP(S) URL of the project's published documentation. It overrides publication evidence in write-readme and compact-readme. When omitted, those skills infer the URL from unambiguous production documentation evidence or use the ordinary README layout."
         },
-        "render": {
-          "type": ["string", "null"],
-          "enum": ["duxt", null],
-          "description": "The rendering target this repo's docs/ tree is published through, which flips the five page rules a rendered site needs (no body H1, absolute doc paths, ::page-cards in a section index, theme frontmatter fields, ::callout for the status marker). null or absent is the portable default: plain Markdown with relative .md links, which is what a tree read on the forge needs and what most repos are. Declared, never detected — duxt is multi-repo, so a tree pulled into someone else's site carries no dependency to detect, and detection would read that tree as portable and write the wrong contract into exactly the one that needs the other."
-        },
         "language": {
           "$ref": "#/$defs/language",
           "description": "Overrides the root language for generated docs. It is also the docs tree's default locale — the tree at the source root, with no folder of its own. docs.locales names the additional ones."

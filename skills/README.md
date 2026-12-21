@@ -109,8 +109,8 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`write-agent-instructions`](docs/write-agent-instructions/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
 - [`tldr`](work/tldr/REFERENCE.md#config) — `language` (owns no section of its own)
 - [`write-docs`](docs/write-docs/REFERENCE.md#config) — `language`, `docs.*`
-- [`write-readme`](docs/write-readme/REFERENCE.md#config) — `attended`, `docs`, `docs.url`, `docs.render`
-- [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs`, `docs.url`, `docs.render`
+- [`write-readme`](docs/write-readme/REFERENCE.md#config) — `attended`, `docs`, `docs.url`
+- [`compact-readme`](docs/compact-readme/REFERENCE.md#config) — `docs`, `docs.url`
 - [`write-devcontainer`](repo/write-devcontainer/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `attended` (owns no section of its own)
 - [`sync-template`](repo/sync-template/REFERENCE.md#config) — `language`, `attended`
 - [`implement-issue`](work/implement-issue/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `work.*`, `pr.base`

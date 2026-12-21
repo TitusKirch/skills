@@ -28,7 +28,7 @@ const catalog = discoverSkills(paths(ROOT));
 const consumers = [
   { name: 'atomic-commit', key: 'commit', fields: '"$lang" "$scopes"' },
   { name: 'issue', key: 'issue', fields: '"$tracker" "$template" "$engine"' },
-  { name: 'write-docs', key: 'docs', fields: '"$render" "$lang"' }
+  { name: 'write-docs', key: 'docs', fields: '"$lang" "$locales"' }
 ] as const;
 
 type Box = ReturnType<typeof sandbox>;
@@ -388,7 +388,7 @@ test('the installed recipes keep resolver modes, provenance and read failures', 
   );
   assert.equal(trace.config.commit.scopes, false);
   assert.equal(trace.config.issue.template, null);
-  assert.equal(trace.config.docs.render, undefined);
+  assert.equal(trace.config.docs.url, undefined);
   assert.equal(compare('read_config --explain').status, 0);
   assert.equal(
     compare('read_config --document .tituskirch-skills.yaml').status,
@@ -403,8 +403,9 @@ test('the installed recipes keep resolver modes, provenance and read failures', 
     'fallback\n'
   );
   assert.equal(
-    compare('read_config --get docs.render --default portable').stdout,
-    'portable\n'
+    compare('read_config --get docs.url --default https://docs.example.com/')
+      .stdout,
+    'https://docs.example.com/\n'
   );
   assert.deepEqual(compare('read_config --get commit.scopeVocab'), {
     status: 0,

@@ -3,8 +3,6 @@ title: '{What the reader can do}'
 description: '{The feature and its purpose}'
 ---
 
-# {What the reader can do}
-
 {Introduce the feature with its smallest command or API call in inline code.}
 
 ```{lang}

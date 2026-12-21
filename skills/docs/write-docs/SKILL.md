@@ -15,7 +15,7 @@ allowed-tools:
 
 # write-docs
 
-Use the [reference](REFERENCE.md) for editorial, locale and media decisions. Start new pages from a [template](templates/) and apply the [target format](REFERENCE.md#render-mode).
+Use the [Duxt site contract](REFERENCE.md#duxt-site-contract) for every enabled docs source. Use the [templates](templates/) for new pages.
 
 ## Choose the job
 
@@ -25,7 +25,7 @@ Follow [Reading the config](REFERENCE.md#reading-the-config) before work. If `do
 - Offer add or edit after a feature reaches final approval, with the same plan → confirm → apply workflow. Honor previews and dry runs.
 - Check the live tree for [released agent skills](REFERENCE.md#agent-installation) when scaffolding, updating setup or reconciling.
 - Before a scaffold or reconcile, find the repo's [enforced docs rules](REFERENCE.md#enforced-docs-rules) and plan within them.
-- For a Duxt edit, establish [target and release evidence](REFERENCE.md#duxt-authoring-evidence). Read the relevant technical references directly. Withhold edits that need missing evidence and continue independent approved work.
+- For site edits, establish [target and release evidence](REFERENCE.md#duxt-authoring-evidence). Read the relevant technical references directly. Withhold edits that need missing evidence and continue independent approved work.
 
 ## Route a topic
 
@@ -51,12 +51,12 @@ Use the [section catalogue](REFERENCE.md#section-catalogue) for new topics. Pref
 ## Add or edit a page
 
 1. Search for the canonical page and update it in place. Preserve inbound heading anchors. For `getting-started`, preserve or supply the short first run and verify the lead install channel is available at the documented version. For a requested translation only, scope the change to that locale and its index.
-2. For new pages, append in the relevant section or retained subject folder using the target format. Preserve navigation order. [Get separate approval](REFERENCE.md#reconcile-rules) for each file or URL move, including renumbering. Apply the [render rules](REFERENCE.md#render-mode) and [mark unshipped features](REFERENCE.md#status-marker).
+2. For new pages, append in the relevant section or retained subject folder using the target format. Preserve navigation order. [Get separate approval](REFERENCE.md#reconcile-rules) for each file or URL move, including renumbering. Apply the [site contract](REFERENCE.md#duxt-site-contract) and [mark unshipped features](REFERENCE.md#status-marker).
 3. After [approval and revalidation](REFERENCE.md#apply-the-approved-preview), write the page and matched locale changes, including index links as needed. Translate visible prose, captions and diagram labels. Preserve shared media or verified local variants; report any missing capture.
 
 ## Reconcile
 
-1. Read the whole live tree and resolve render mode before building the diff. Follow the [reconcile rules](REFERENCE.md#reconcile-rules) for mechanical fixes, explicit decisions about unknown keys and URL changes, missing values and ADR hand-offs.
+1. Inventory the live tree and routes before building a [migration preview](REFERENCE.md#migration-preview). Follow the [reconcile rules](REFERENCE.md#reconcile-rules) for mechanical fixes, explicit decisions about unknown keys and URL changes, missing values and ADR hand-offs.
 2. Read default-locale prose in context and run [prose lint](REFERENCE.md#prose-lint). Report findings with paths and evidence, including interchangeable wording, unsupported claims, split features, missing first runs, how-to checklists even mid-page, stock counts, duplication, secrets, media and [agent setup gaps](REFERENCE.md#agent-installation). Leave these fixes for separate work.
 3. Preview the diff. Confirm and [revalidate](REFERENCE.md#apply-the-approved-preview) additions and scoped fixes, with separate approval for every file or URL move. Regenerate affected locale pages with ADR IDs and status intact and report missing localized media. An unchanged run leaves an empty diff.
 
@@ -81,5 +81,3 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 ## Gap report (mandatory final step)
 
 Report uncatalogued sections and page types (`Gap report: section "{x}" — no catalogue entry.`). For subject sections, show each page's proposed home and adjacent topics. Under duxt, feature areas split from `guides` are no gap. Exclude [named directories](REFERENCE.md#named-directories-that-are-not-sections) and [locale roots](REFERENCE.md#locales). If everything matched, write `Gap report: no gaps.`
-
-**Report the gap, not the rule you had to break.** Pages needing a form the convention forbids call for the [render mode](REFERENCE.md#render-mode): name `docs.render` once instead of a gap per rule. Following the mode's flips is never a gap.

@@ -68,7 +68,7 @@ One **batch map** per batch, tab-separated, one record per line, `#` comments an
 | `move`  | a repo path — a docs page or a component's `DESIGN.md` — or the site path the repo already links with (`/concepts/…`) | the text that replaces a bare `ADR-NNNN` |
 | `drop`  | —                                                                                                                     | —                                        |
 
-**Use the link form the repo already uses.** A rendered site that links records as `/adr/NNNN-slug` links pages the same way, so its `move` targets are site paths; a portable tree links files, so its targets are `docs/` paths. Mixing them leaves a tree that half-renders.
+**Verify each destination.** Use verified Duxt routes for published site links and literal file paths for repository readers. Preserve locale and version prefixes, query strings and fragments. Keep uncertain routes pending evidence. Preview moves and retained redirects before editing.
 
 **The label reads in a sentence.** It replaces `ADR-0609` wherever it stands — a code comment, a link text, a table cell — so a noun phrase (`the dragon egg page`) works where a path would not.
 
@@ -278,12 +278,10 @@ Admission has **four** outcomes, all of them proposed in the same plan:
 | :--------------- | :-------------------------------------------------------------------------------- |
 | `docs` = `false` | the skill is **disabled** — stop with a notice; an _absent_ block is not disabled |
 | `docs.language`  | the language moved material is framed in on a new page                            |
-| `docs.render`    | which link form a `move` target uses ([the map](#the-map))                        |
 
 ```bash
 # $resolved comes from the resolver — see "Reading the config" in this file.
 disabled=$(printf '%s' "$resolved" | jq -er 'if .docs == false then 1 else empty end' 2>/dev/null) || disabled=
-render=$(printf '%s' "$resolved" | jq -er '.docs.render // empty' 2>/dev/null) || render= # empty = portable: docs/ paths
 ```
 
 <skills-config>

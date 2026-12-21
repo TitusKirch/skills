@@ -3,8 +3,6 @@ title: '{Concept / subsystem name}'
 description: '{One line — the model this page explains.}'
 ---
 
-# {Concept / subsystem name}
-
 {The idea in one paragraph: what it is and the problem it solves.}
 
 ## How it works
