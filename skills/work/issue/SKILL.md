@@ -44,13 +44,13 @@ Read `issue.tracker`. For GitHub and GitLab [verify the repository](REFERENCE.md
 
 ### 3. Detect the action
 
-From the phrasing: **create** (default for a new description), **update** ("edit", "close", "relabel" a named issue / `#N`; one named only as a relation's end, "blocked by #42", leaves it create), or **search/list** ("find", "list", "is there an issue about…"). Before creating, a quick search to avoid an obvious duplicate is good practice.
+Choose **create** for new work, **update** for a requested change to an existing issue, or **search/list** for a lookup. An existing issue named only as a relation's end ("blocked by #42") leaves the action as create.
 
 ### 4. Draft the content
 
 **Sharpen a thin request first.** Offer **Optional** `grilling` via `grilling` for ambiguity or open choices. A clear request skips the offer, and `--grill` requests the pass even on clear input. [Check enablement and the provider](REFERENCE.md#sharpening-the-request-grilling). On disablement, decline or unavailable integration, draft from the evidence and flag unresolved choices. Unattended, skip the pass and stop at the plan. The single confirmation in step 6 still gates filing.
 
-For a requested split, [choose the increments](REFERENCE.md#splitting-into-verifiable-increments) before drafting. For each issue, choose the template first. It sets the shape of the body and some of the labels.
+At intake or when refinement suggests a split, [choose the issue boundaries](REFERENCE.md#splitting-into-verifiable-increments) before drafting. Choose each issue's template before filling its fields.
 
 - **Template** — `issue.template` forces one; unset, pick by the templates' own `description` (`.yml`) / `about` (`.md`) text. Read on **both trackers**: the tracker decides where an issue is filed, never what shape its body has.
 - **Title** — summarize in about 60 characters or fewer with the [title rules and template prefix](REFERENCE.md#drafting--the-full-rules).
@@ -62,9 +62,7 @@ When drafting, read [the full rules](REFERENCE.md#drafting--the-full-rules) for 
 
 ### 5. Bulk & relations
 
-- "Make X issues" / "split this into sub-issues" → preview **all** drafts in **one** bundled plan. Keep ticket boundaries the request already names.
-- **Relations are decided, not asked** — the parent/sub-issue edge, the prerequisite (blocked-by) edge and the work order, from the request and the session context. They are shown in the plan, applied with the issues and listed in the report. Only a relation the context leaves **genuinely open** is asked, in step 4's sharpening pass; one still open is never written. Rules: [Relations](REFERENCE.md#relations); each write is in the tracker's recipe.
-- **A bulk run resumed after a partial failure reads before it writes.** Before retrying, search the tracker for each drafted title (or marker) and its relations, and skip what already exists — **never create a duplicate**. A write whose outcome is unclear (a timeout, no id returned) is settled by reading, never by writing again.
+Resolve [membership, prerequisites and work order](REFERENCE.md#relations) from the request and session. Ask only about an open relation, during sharpening, and leave it out of writes if unresolved. For a split or bulk request, carry all drafts and relations into one preview. On resume, [reconcile partial writes](REFERENCE.md#reconciling-a-bulk-write) before sending any missing writes.
 
 ### 6. Present the plan (always, before any write)
 

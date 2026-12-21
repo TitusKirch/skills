@@ -244,3 +244,168 @@ describe('a GitLab description is sent as it was written', () => {
     );
   });
 });
+
+describe('issue split proposals', () => {
+  const skill = read('skills/work/issue/SKILL.md');
+  const reference = read('skills/work/issue/REFERENCE.md');
+  const github = read('skills/work/issue/trackers/github.md');
+
+  it('chooses a single fix, a checklist for one result, or a staged migration', () => {
+    assert.match(skill, /At intake or when refinement suggests a split/);
+    assert.match(reference, /Fix a typo in help output\s*\| One issue/);
+    assert.match(reference, /Add CSV export with tests\s*\| One checklist/);
+    assert.match(
+      reference,
+      /A adding compatible support, B and C migrating one consumer each/
+    );
+    assert.match(
+      reference,
+      /B and C can run in parallel after A lands\. D waits for both/
+    );
+    assert.match(
+      reference,
+      /stable draft ID, an observable result, exclusions and a check/
+    );
+    assert.match(
+      read('skills/work/refine-issue/SKILL.md'),
+      /use the `issue` skill's \*\*Splitting into verifiable increments\*\*/
+    );
+  });
+
+  it('shows parallel siblings and the existing prerequisite without implicit gates', () => {
+    assert.match(
+      reference,
+      /A, B and C are children of P\s+\(membership only\)/
+    );
+    assert.match(
+      reference,
+      /B blocked by #42 \(existing\)\s+\(B needs the interface #42 adds\)/
+    );
+    assert.match(reference, /parallel now: A and C/);
+    assert.match(
+      reference,
+      /including any membership edge the tracker treats as blocking/
+    );
+    assert.match(
+      reference,
+      /Surface cycles and unreadable or unsupported relations and omit the affected writes/
+    );
+    assert.match(
+      reference,
+      /Early admission requires an explicitly authorized and verified GitHub worktree stack edge/
+    );
+    assert.match(
+      reference,
+      /A split grants neither stack permission nor child approval/
+    );
+    assert.match(
+      read('skills/work/issue/trackers/gitlab.md'),
+      /Report membership-only links as unsupported and leave them out/
+    );
+  });
+
+  for (const interrupted of ['create', 'link'] as const) {
+    it(`reconciles an interrupted ${interrupted} against existing records and links`, () => {
+      assert.match(reference, /Plan-only stops there with zero writes/);
+      assert.match(
+        reference,
+        /search the target tracker for duplicate outcomes/
+      );
+      assert.match(reference, /Create only when absence is confirmed/);
+      assert.match(reference, /Count an identical edge as applied/);
+      assert.match(
+        reference,
+        /After an interrupted link, read it back before retrying/
+      );
+
+      // The mock driver exercises the documented write commands against a tracker
+      // where a successful mutation can lose its response.
+      const create = github.match(/\*\*Create\*\* — `([^\n`]+) \[--label/)?.[1];
+      const link = github.match(/# add a child to a parent\n([^\n]+)/)?.[1];
+      assert.ok(create && link);
+      const command = (recipe: string, extra: Record<string, string>) => {
+        const result = spawnSync(
+          'sh',
+          [
+            '-c',
+            `gh() { printf '%s\\n' "$@"; }; ${recipe.replace('<t>', '"$title"').replace('<f>', '"$draft"')}`
+          ],
+          {
+            encoding: 'utf8',
+            env: {
+              host: 'github.example',
+              repository: 'team/project',
+              qualified: 'github.example/team/project',
+              draft: 'draft.md',
+              ...extra
+            }
+          }
+        );
+        assert.equal(result.status, 0, result.stderr);
+        return result.stdout.trim().split('\n');
+      };
+      const records = new Map([
+        ['Parent', '100'],
+        ['Existing sibling', '101']
+      ]);
+      const children = new Set(['101']);
+      const writes: string[][] = [];
+      const apply = (confirmed: boolean, fail?: typeof interrupted) => {
+        for (const title of ['Existing sibling', 'New sibling']) {
+          let id = records.get(title);
+          if (!confirmed) continue;
+          if (!id) {
+            const args = command(create, { title });
+            assert.deepEqual(args, [
+              'issue',
+              'create',
+              '--repo',
+              'github.example/team/project',
+              '--title',
+              title,
+              '--body-file',
+              'draft.md'
+            ]);
+            writes.push(args);
+            id = '102';
+            records.set(title, id);
+            if (fail === 'create') return;
+          }
+          if (children.has(id)) continue;
+          const args = command(link, { parent: '42', child_db_id: id });
+          assert.deepEqual(args, [
+            'api',
+            '--hostname',
+            'github.example',
+            '--method',
+            'POST',
+            'repos/team/project/issues/42/sub_issues',
+            '-F',
+            `sub_issue_id=${id}`
+          ]);
+          writes.push(args);
+          children.add(id);
+          if (fail === 'link') return;
+        }
+      };
+
+      apply(false);
+      assert.equal(writes.length, 0);
+      apply(true, interrupted);
+      assert.equal(writes.length, interrupted === 'create' ? 1 : 2);
+      apply(true);
+      assert.equal(writes.length, 2);
+      apply(true);
+      assert.equal(writes.length, 2);
+      assert.deepEqual(
+        [...records],
+        [
+          ['Parent', '100'],
+          ['Existing sibling', '101'],
+          ['New sibling', '102']
+        ]
+      );
+      assert.deepEqual([...children], ['101', '102']);
+    });
+  }
+});
