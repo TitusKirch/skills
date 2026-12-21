@@ -3,13 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { ROOT } from './helpers.ts';
+import { ROOT, checkoutRuntime } from './helpers.ts';
 
 type Candidate = {
   ref: string;
   mutex?: string[];
   wait?: { reason: string; until: string };
-  workers?: number;
+  slots?: number;
   needs?: Partial<Record<Resource, number>>;
   pools?: Partial<Record<Resource, string>>;
 };
@@ -27,7 +27,9 @@ type Attempt = {
   ref: string;
   mutex?: string[];
   state: 'starting' | 'live' | 'unresolved' | 'ended' | 'noStart';
-  workers?: number;
+  priorDrain?: true;
+  pools?: Candidate['pools'];
+  slots?: number;
   needs?: Candidate['needs'];
 };
 
@@ -45,10 +47,12 @@ type Snapshot = {
 };
 
 function admission(snapshot: Snapshot, queue: string) {
-  const script = join(ROOT, 'skills/work', queue, 'templates/work-loop.sh');
+  const skill = join(ROOT, 'skills/work', queue);
+  const script = join(skill, 'templates/work-loop.sh');
   const result = spawnSync('sh', [script, 'admit'], {
     input: JSON.stringify(snapshot),
-    encoding: 'utf8'
+    encoding: 'utf8',
+    env: { ...process.env, ...checkoutRuntime(skill) }
   });
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
@@ -90,18 +94,20 @@ for (const resource of resources) {
 }
 
 it('retains a refinement pair as one indivisible dispatch across a restart', () => {
-  const snapshot = adaptive([{ ref: 'pair', workers: 2, needs }]);
-  snapshot.attempts = [{ ref: 'existing', state: 'unresolved' }];
+  const snapshot = adaptive([{ ref: 'pair', slots: 2, needs }]);
+  const existing: Attempt = { ref: 'existing', state: 'unresolved' };
+  snapshot.attempts = [existing];
   assert.equal(admission(snapshot, refine).start, null);
-  snapshot.attempts[0].state = 'ended';
+  existing.state = 'ended';
   const first = admission(snapshot, refine);
   assert.equal(first.start, 'pair');
-  assert.equal(first.workers, 2);
-  snapshot.attempts.push({ ref: 'pair', workers: 2, state: 'starting' });
+  assert.equal(first.slots, 2);
+  const pair: Attempt = { ref: 'pair', slots: 2, state: 'starting' };
+  snapshot.attempts.push(pair);
   snapshot.mode = 'fixed';
   snapshot.candidates.push({ ref: 'next' });
   assert.equal(admission(snapshot, refine).start, null);
-  snapshot.attempts[1].state = 'noStart';
+  pair.state = 'noStart';
   // The slot is free. The existing failed-launch stop still controls dispatch.
   assert.equal(admission(snapshot, refine).action, 'finish');
 });
@@ -126,14 +132,17 @@ it('allows a single uncertain start only with reconciled idle occupancy', () => 
 
 it('accounts for resource reservations until their use is included in telemetry', () => {
   const snapshot = adaptive([{ ref: 'next', needs }]);
-  snapshot.attempts = [
-    { ref: 'first', state: 'starting', needs: { ...needs, memory: 2 } }
-  ];
+  const first: Attempt = {
+    ref: 'first',
+    state: 'starting',
+    needs: { ...needs, memory: 2 }
+  };
+  snapshot.attempts = [first];
   assert.equal(
     admission(snapshot, review).waiting[0].reason,
     'insufficient memory'
   );
-  snapshot.attempts[0].state = 'ended';
+  first.state = 'ended';
   assert.equal(admission(snapshot, review).start, 'next');
 });
 
@@ -240,6 +249,34 @@ it('replays a burst, telemetry outage and provider reset with fixed and adaptive
   );
 });
 
+it('refills the same slot beyond starts ten and twenty at fixed concurrency', () => {
+  const queue = 'refine-issue-queue';
+  for (const count of [9, 10, 11, 25]) {
+    const scope = Array.from({ length: count }, (_, i) => `local:${i + 1}`);
+    const snapshot: Snapshot = {
+      cap: scope.length,
+      concurrency: 2,
+      scope,
+      candidates: [{ ref: 'local:arrival' }, ...scope.map((ref) => ({ ref }))],
+      attempts: []
+    };
+    for (const [i, ref] of scope.entries()) {
+      assert.equal(admission(snapshot, queue).start, ref);
+      const attempt: Attempt = { ref, state: 'live' };
+      snapshot.attempts.push(attempt);
+      if (i === 0) continue;
+      assert.equal(admission(snapshot, queue).action, 'wait');
+      attempt.state = 'ended';
+    }
+    const first = snapshot.attempts[0];
+    assert.ok(first);
+    assert.equal(first.state, 'live');
+    assert.equal(admission(snapshot, queue).start, null);
+    first.state = 'ended';
+    assert.equal(admission(snapshot, queue).action, 'finish');
+  }
+});
+
 for (const queue of [implement, review]) {
   it(`${queue} fills a released slot at the first qualifying event`, () => {
     const long: Attempt = { ref: 'long', state: 'starting' };
@@ -325,6 +362,54 @@ it('passes mutexes and unsatisfied prerequisites while preserving selection orde
   assert.equal(admission(snapshot, implement).start, 'dependent');
   long.state = 'ended';
   assert.equal(admission(snapshot, implement).start, 'conflict');
+});
+
+it('retains a surviving worker and its mutex across a drain restart', () => {
+  const surviving: Attempt = {
+    ref: 'a',
+    state: 'live',
+    mutex: ['group:store-migration'],
+    priorDrain: true
+  };
+  const snapshot: Snapshot = {
+    cap: 1,
+    concurrency: 2,
+    scope: ['a', 'conflict', 'b'],
+    candidates: [
+      { ref: 'a' },
+      { ref: 'conflict', mutex: surviving.mutex },
+      { ref: 'b' }
+    ],
+    attempts: [surviving]
+  };
+  assert.deepEqual(admission(snapshot, implement), {
+    start: 'b',
+    action: 'start',
+    waiting: [
+      {
+        ref: 'a',
+        reason: 'worker already owns a',
+        until: 'worker completion and retry checks'
+      },
+      {
+        ref: 'conflict',
+        reason: 'mutex with a',
+        until: 'that worker releases the slot'
+      }
+    ]
+  });
+
+  snapshot.concurrency = 1;
+  assert.equal(admission(snapshot, implement).start, null);
+  assert.equal(
+    admission(snapshot, implement).waiting[2].reason,
+    'all worker slots occupied'
+  );
+  snapshot.attempts = [];
+  snapshot.candidates = [{ ref: 'b' }];
+  assert.equal(admission(snapshot, implement).start, 'b');
+  snapshot.attempts.push({ ref: 'b', state: 'starting' });
+  assert.equal(admission(snapshot, implement).start, null);
 });
 
 it('admits authorized arrivals and returned reviews only in continuous mode', () => {
@@ -418,4 +503,35 @@ it('stops admissions on a failed launch, hard error or unavailable gate and obse
   );
   long.state = 'ended';
   assert.equal(admission(snapshot, implement).action, 'finish');
+});
+
+it('reserves an unresolved prior pair and its mutex without using the new cap', () => {
+  const prior: Attempt = {
+    ref: 'prior',
+    state: 'unresolved',
+    slots: 2,
+    mutex: ['group:docs'],
+    priorDrain: true
+  };
+  const snapshot: Snapshot = {
+    cap: 1,
+    concurrency: 3,
+    scope: null,
+    candidates: [
+      { ref: 'conflict', mutex: prior.mutex },
+      { ref: 'pair', slots: 2 },
+      { ref: 'safe' }
+    ],
+    attempts: [prior]
+  };
+  const decision = admission(snapshot, refine);
+  assert.equal(decision.start, 'safe');
+  assert.equal(decision.waiting[0].reason, 'mutex with prior');
+  assert.equal(decision.waiting[1].reason, 'worker group needs 2 slots');
+
+  snapshot.attempts.push({ ref: 'safe', state: 'ended' });
+  snapshot.candidates = [{ ref: 'another' }];
+  const counted = admission(snapshot, refine);
+  assert.equal(counted.start, null);
+  assert.equal(counted.waiting[0].reason, 'launch cap');
 });

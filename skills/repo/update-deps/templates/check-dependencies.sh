@@ -6,10 +6,67 @@ set -eu
 consumer=$1
 shift
 consumer=${consumer%/}
+if [ "${1-}" = --shared-helper ]; then
+  helper=$2
+  shift 2
+  unavailable() {
+    printf '%s: unavailable — %s. Restore this installation or use the standalone distribution.\n' "$helper" "$1" >&2
+    case $helper in verify-run) exit 3 ;; *) exit 1 ;; esac
+  }
+  check_runtime() {
+    sh "$0" "$consumer" "$@"
+  }
+  if [ "$helper" = resolve-config ] && [ "${1-}" = --bind ]; then
+    shift
+    exec sh "$0" "$consumer" "$@"
+  fi
+  bindings=${TITUSKIRCH_RUNTIME_BINDINGS-}
+  [ -n "$bindings" ] ||
+    unavailable 'validate the shared runtime with templates/resolve-config.sh --bind before starting'
+  entry=$(printf '%s\n' "$bindings" | command -p awk -F '\t' -v key="$helper" '
+    $1 == "shared" && $2 == key && !seen[$3]++ { print $3; found++ }
+    END { if (found != 1) exit 1 }
+  ') || unavailable 'missing shared runtime binding'
+  if ! check_runtime --recheck "$bindings" >/dev/null; then
+    case "$helper/${1-}" in
+      worklock/heartbeat | worklock/release)
+        # An unrelated break in the graph cannot swap the provider used for cleanup.
+        original_lock=$(printf '%s\n' "$bindings" | command -p awk -F '\t' '
+          $1 == "shared" && ($2 == "worklock" || $2 == "resolve-config") &&
+            !seen[$2 FS $3 FS $4]++ { print $3 FS $4; count++ }
+          END { if (count != 2) exit 1 }
+        ') || exit 1
+        while IFS="$(printf '\t')" read -r original checksum; do
+          [ "$(command -p readlink -f "$original")" = "$original" ] &&
+            [ "$(cksum < "$original")" = "$checksum" ] || exit 1
+        done << EOF
+$original_lock
+EOF
+        ;;
+      *) unavailable 'the validated runtime failed recheck' ;;
+    esac
+  fi
+  case $helper in
+    work-loop | worklock)
+      checker=$(command -p readlink -f "$0") || unavailable 'dependency checker is missing'
+      checker_sum=$(printf '%s\n' "$bindings" | command -p awk -F '\t' -v path="$checker" '
+        $1 == "file" && $3 == path { print $4; found = 1; exit }
+        END { exit !found }
+      ') || unavailable 'dependency checker is absent from the binding'
+      case $consumer in /*) ;; *) consumer=$PWD/$consumer ;; esac
+      TITUSKIRCH_RUNTIME_CHECKER="$consumer/templates/check-dependencies.sh"
+      TITUSKIRCH_RUNTIME_CHECKER_SUM=$checker_sum
+      export TITUSKIRCH_RUNTIME_CHECKER TITUSKIRCH_RUNTIME_CHECKER_SUM
+      ;;
+  esac
+  exec sh "$entry" "$@"
+fi
 case $consumer in
   */*) scopes=${consumer%/*} ;;
   *) scopes=. ;;
 esac
+scopes="$scopes
+${TITUSKIRCH_RUNTIME_SCOPES-}"
 tab=$(printf '\t')
 core_only= optional= candidate= explicit= previous= substitutes= inventory=
 usage() {
@@ -23,20 +80,10 @@ while [ "$#" -gt 0 ]; do
       scopes="$scopes
 $2"
       shift 2 ;;
-    # Check a proposed registry without copying it.
-    --scope-only) scopes=; shift ;;
-    --substitute)
-      [ "$#" -ge 3 ] || usage
-      case "$2$3" in *"$tab"* | *'
-'*) usage ;; esac
-      substitutes="${substitutes}${2}${tab}${3}
-"
-      shift 3 ;;
     --optional) [ "$#" -ge 2 ] || usage; optional=$2; shift 2 ;;
     --candidate) [ "$#" -ge 2 ] || usage; candidate=$2; explicit=1; shift 2 ;;
     --recheck) [ "$#" -ge 2 ] || usage; previous=$2; shift 2 ;;
     --core-only) core_only=1; shift ;;
-    --provider-index) inventory=1; shift ;;
     *) usage ;;
   esac
 done
@@ -137,7 +184,12 @@ capability() (
       END { if (count != 1) exit 1 }
     ' "$index") ||
       fail "$chain" "$wanted, capability index is missing, malformed or ambiguous"
-    [ "$binding" = inventory ] || record file "$capability" "$index" "$chain" || exit "$?"
+    case $binding/$capability in
+      shared/work-loop | shared/worklock | shared/verify-run)
+        [ "$entry" = "$capability.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$index" ||
+          fail "$chain" 'shared helpers must adjoin the resolver' ;;
+    esac
+      record file "$capability" "$index" "$chain" || exit "$?"
   fi
   file=$(provider_file "$directory" "$entry" "${index:+capabilities.tsv}") ||
     fail "$chain" "$wanted, capability entry is missing"
@@ -153,10 +205,6 @@ capability() (
     END { if (count != 1) exit 1 }
   ' "$file" 2>/dev/null) ||
     fail "$chain" "$wanted, version evidence is missing or malformed"
-  if [ "$binding" = inventory ]; then
-    printf '%s\t%s\t%s\n' "$capability" "$versions" "$file"
-    exit 0
-  fi
   case " $versions " in
     *" $version "*) ;;
     *) fail "$chain" "$wanted, observed $versions" ;;
@@ -183,14 +231,6 @@ provider() (
   while IFS= read -r root; do
     [ -n "$root" ] || continue
     candidate=$root/$wanted
-    while IFS="$tab" read -r visible replacement; do
-      if [ "$visible" = "$candidate" ]; then
-        candidate=$replacement
-        break
-      fi
-    done << EOF
-$substitutes
-EOF
     [ -e "$candidate" ] || [ -L "$candidate" ] || continue
     directory=$(cd -P "$candidate" 2>/dev/null && pwd -P) ||
       fail "$chain" 'incomplete installation'
@@ -221,14 +261,49 @@ visit() (
     fail "$chain" 'dependency declaration is missing'
   rows=$(manifest "$directory" "$expected") ||
     fail "$chain" 'dependency declaration is missing or malformed'
+  if [ -z "$core_only" ]; then
+    # Validate only the helper entries this installed skill carries. A resolver-only
+    # pilot has no local entry and calls its selected provider directly.
+    entries=$(printf '%s\n' "$rows" | awk -F '\t' '
+      $1 == "core" && $4 == "shared" { core[$2] = $5 }
+      $1 == "file" { files[$2] = 1 }
+      END {
+        split("resolve-config work-loop worklock verify-run", names, " ")
+        shared = core[names[2]] || core[names[3]] || core[names[4]] ||
+          (core[names[1]] && files["templates/resolve-config.sh"])
+        for (i = 1; i <= 4; i++) {
+          name = names[i]
+          if (i > 1 && core[name] && core[name] != core[names[1]]) exit 1
+          path = "templates/" name ".sh"
+          print name, path, (files[path] ? 1 : 0), (core[name] && shared ? 1 : 0), (shared ? 1 : 0)
+        }
+      }') || fail "$chain -> resolve-config" 'shared helpers must use the same provider as the resolver'
+    while IFS=' ' read -r key path declared bound shared; do
+      installed=$directory/$path
+      dispatch='exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"'
+      if [ "$bound" = 1 ]; then
+        [ "$declared" = 1 ] && command -p grep -Fxq "$dispatch" "$installed" 2>/dev/null ||
+          fail "$chain -> $key" 'shared helper entry is missing or incompatible'
+        [ "$key" != resolve-config ] || grep -Fxq 'if [ "${1-}" = --shared-helper ]; then' "$directory/templates/check-dependencies.sh" 2>/dev/null ||
+          fail "$chain" 'incompatible shared dependency checker'
+      elif [ -e "$installed" ] || [ -L "$installed" ] || [ "$declared" = 1 ]; then
+        if [ "$shared" = 1 ] || command -p grep -Fxq "$dispatch" "$installed" 2>/dev/null; then
+          fail "$chain -> $key" 'shared helper binding is missing or incompatible'
+        fi
+      fi
+    done << EOF
+$entries
+EOF
+  fi
   record skill "$expected" "$skill_file" "$chain" || exit "$?"
   record file "$expected" "$declaration" "$chain" || exit "$?"
   while IFS="$tab" read -r kind key version binding entry; do
     case $kind in
       core)
         if [ -n "$core_only" ]; then
-          [ "$key/$binding/$entry" = 'resolve-config/standalone/templates/resolve-config.sh' ] ||
-            fail "$chain -> resolve-config" 'bundled resolver binding is missing or incompatible'
+          [ "$key" = resolve-config ] || continue
+          [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
+            fail "$chain -> $key" 'bundled capability binding is missing or incompatible'
           resolved=1
         fi
         capability "$directory" "$key" "$version" "$binding" "$entry" "$chain" || exit "$?"
@@ -254,56 +329,10 @@ EOF
 )
 
 optional_branch() (
-  chain="$name -> $optional"
-  declaration=$(manifest "$consumer" "$name") || fail "$name" 'optional dependency declaration changed'
-  row=$(printf '%s\n' "$declaration" | awk -F '\t' -v key="$optional" '
-    $1 == "optional" && $2 == key { print $3 FS $4; count++ }
-    END { if (count != 1) exit 1 }
-  ') || fail "$name" 'optional binding is undeclared or malformed'
-  default=${row%%"$tab"*}
-  kind=${row#*"$tab"}
-  if [ -z "$explicit" ]; then
-    candidate=$default
-  else
-    case $optional in
-      "$default" | work.diagnosingBugs | work.resolveConflicts)
-        fail "$chain" 'this binding has a fixed provider' ;;
-    esac
-  fi
-  case $candidate in '' | false | null) return 0 ;; esac
-  printf '%s\n' "$candidate" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' ||
-    fail "$chain" 'optional skill selection is malformed'
-  case $candidate in *'
-'*) fail "$chain" 'optional skill selection is malformed' ;; esac
-  directory=$(provider "$candidate" "$chain") || exit "$?"
-  skill_file=$(provider_file "$directory" SKILL.md) && [ "$(entry_name "$directory")" = "$candidate" ] ||
-    fail "$chain" 'SKILL.md is missing, malformed or names a different skill'
-  if awk 'NR > 1 && /^---$/ { exit } /^disable-model-invocation:[[:space:]]*true/ { found=1 } END { exit !found }' "$directory/SKILL.md"; then
-    fail "$chain" 'skill disables model invocation'
-  fi
-  if [ "$candidate" = "$default" ] && [ "$kind" = sibling ] ||
-     [ -e "$directory/dependencies.tsv" ] || [ -L "$directory/dependencies.tsv" ] ||
-     printf '%s\n' "$declaration" | grep -Fxq "candidate$tab$candidate"; then
-    visit "$directory" "$candidate" "$chain" '|'
-  else
-    record skill "$candidate" "$skill_file" "$chain"
-  fi
+  fail "$name" 'optional binding is undeclared or malformed'
 )
 
 consumer=$(cd -P "$consumer" 2>/dev/null && pwd -P) || fail 'consumer' 'incomplete installation'
-if [ -n "$inventory" ]; then
-  index=$(provider_file "$consumer" capabilities.tsv capabilities.tsv) ||
-    fail "${consumer##*/}" 'capability index is missing'
-  names=$(awk -F '\t' '
-    NF != 2 || $1 !~ /^[a-z0-9]+(-[a-z0-9]+)*$/ || seen[$1]++ { exit 1 }
-    { print $1 }
-    END { if (!NR) exit 1 }
-  ' "$index") || fail "${consumer##*/}" 'capability index is malformed'
-  for key in $names; do
-    capability "$consumer" "$key" any inventory '' "${consumer##*/}" || exit "$?"
-  done
-  exit 0
-fi
 name=$(entry_name "$consumer") || fail 'consumer' 'SKILL.md is missing or malformed'
 required_plan=$(visit "$consumer" "$name" "$name" '|') || exit "$?"
 [ -z "$core_only" ] || exit 0
@@ -330,7 +359,6 @@ normalize_plan() {
 plan=$(printf '%s\n%s\n' "$required_plan" "$optional_plan" | normalize_plan) ||
   fail "$(printf '%s\n' "$plan" | tail -n 1)" 'more than one shared provider was selected'
 if [ -n "$previous" ] && [ "$previous" != "$plan" ]; then
-  [ -n "$optional" ] && [ "$previous" = "$(printf '%s\n' "$required_plan" | normalize_plan)" ] ||
     fail "$name" 'a validated provider changed during the run'
 fi
 printf '%s\n' "$plan"

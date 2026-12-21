@@ -15,6 +15,8 @@ import { ROOT } from './helpers.ts';
 import type { Comparison } from '../scripts/eval-compare.ts';
 import type { Result } from '../scripts/eval-run.ts';
 import { scriptStarts } from '../scripts/eval-distribution.ts';
+import { discoverSkills, paths } from '../scripts/gen-skills.ts';
+import { installedSuites } from '../scripts/installed-skill-sizes.ts';
 
 test('comparison preflight stages both pilot distributions without starting a client', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'eval-distribution-'));
@@ -48,6 +50,15 @@ test('comparison preflight stages both pilot distributions without starting a cl
     ['standalone', 'shared']
   );
   assert.notEqual(design.variants[0].digest, design.variants[1].digest);
+  const source = paths(ROOT);
+  const { standalone, shared } = installedSuites(
+    source,
+    discoverSkills(source)
+  );
+  assert.deepEqual(
+    design.variants.map(({ bytes }: { bytes: number }) => bytes),
+    [standalone.total, shared.total]
+  );
   assert.ok(design.variants[0].bytes > design.variants[1].bytes);
   assert.deepEqual(design.observations, []);
   const contents = JSON.parse(readFileSync(plan, 'utf8'));

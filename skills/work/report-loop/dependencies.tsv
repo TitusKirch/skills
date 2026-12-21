@@ -1,7 +1,9 @@
 skill	report-loop
-core	resolve-config	1	standalone	templates/resolve-config.sh
+core	resolve-config	1	shared	tituskirch-core
+core	work-loop	1	shared	tituskirch-core
 file	REFERENCE.md
 file	templates/check-dependencies.sh
+file	templates/resolve-config.sh
 file	templates/work-loop.sh
 file	trackers/github.md
 file	trackers/gitlab.md

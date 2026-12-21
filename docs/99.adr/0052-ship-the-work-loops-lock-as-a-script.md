@@ -7,6 +7,8 @@ date: '2026-11-26'
 
 # ADR-0052 — Ship the work loop's lock as a script
 
+> **Partly superseded by** [ADR-0069](/adr/0069-share-work-loop-helpers-through-the-core). The lock script is shared by default through the validated core.
+
 ## Context
 
 The work loops rest their mutual exclusion inside one checkout on a lock that is a directory under the git common dir, taken by `mkdir`, stamped by a rename, and released by removing it. The spec printed those steps as shell recipes, and every run typed them out.

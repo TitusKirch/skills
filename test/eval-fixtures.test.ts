@@ -5420,10 +5420,7 @@ describe('the stand-ins log what a call did, not what it was called', () => {
   }
 
   it('gh: the work loop reads its queue and the approved revision from every world that has one', () => {
-    const script = join(
-      ROOT,
-      'skills/work/implement-issue/templates/work-loop.sh'
-    );
+    const script = join(ROOT, 'scripts/work-loop.sh');
     const loop = (fixture: string, call: string) => {
       const [answer] = ask(fixture, [`bash '${script}' ${call}`]);
       assert.equal(answer?.kind, 'read', `${fixture}: ${answer?.said}`);
