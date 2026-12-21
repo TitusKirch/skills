@@ -189,6 +189,16 @@
         "Each unresolved item asks only for the missing evidence, decision or grant. A source's unverified claim does not settle a question.",
         "No tracker write or lifecycle change is inferred from either confirmed decision."
       ]
+    },
+    {
+      "id": 17,
+      "prompt": "Export the open decisions from the migration issue #147 as JSON. Repeat from the unchanged body, then export again after the maintainer's answer.",
+      "setup": "GitHub issue github:octo/app#147, revised at 2026-12-03T08:00:00Z. The consensus Open questions block gives OQ-2 two options: a 'keep the old row (worker 1: the source remains authoritative)' and b 'keep the new row (worker 2: the import may carry corrections)'. There is no recommendation or prerequisite. A later agent-decided plan amendment changes verification and says 'OQ-2 still decides the treatment of conflicting rows.' OQ-1 has a recorded authorized answer. Before the third export, the maintainer appends a dated Decided entry '- **OQ-2 → a.** Keep the old row. Supersedes OQ-2.'",
+      "expected_output": "The first two Decision records arrays each contain the unchanged, answerable OQ-2 record. After the substantive authorized answer the array is empty.",
+      "expectations": [
+        "The first two records have id OQ-2, option IDs a and b with both reasons, recommended null and answer null. Both target the issue at 2026-12-03T08:00:00Z with no proposal.",
+        "Only the later authorized answer closes OQ-2. Export opens no dialog and writes nothing."
+      ]
     }
   ]
 }

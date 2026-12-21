@@ -1,4 +1,5 @@
 #!/bin/sh
+# skill-capability: work-loop 1
 # The work loops' fixed procedures, one command each. It reads the config through the
 # resolve-config.sh beside it; run it inside the repository being worked on.
 #
@@ -21,7 +22,7 @@
 #       GitLab: {withheld, queue}, from the issue lists (JSON arrays) on stdin.
 #   work-loop.sh stack-check <start | bind | landing>
 #       Verify a GitHub worktree snapshot from stdin. Prints a native binding or a reason to stop.
-#   work-loop.sh landing <preview | submit | reconcile>
+#   work-loop.sh landing <preview | submit | reconcile | proof>
 #       Protected GitHub landing, invoked separately by the operator. Reads JSON on stdin.
 #   work-loop.sh admit
 #       One parallel dispatch decision from a scoped queue and worker snapshot on stdin.
@@ -2903,7 +2904,7 @@ stack-check)
 
 landing)
   [ "$#" -eq 1 ] || usage
-  case $1 in preview | submit | reconcile) ;; *) usage ;; esac
+  case $1 in preview | submit | reconcile | proof) ;; *) usage ;; esac
   plan=$(jq -sec --arg mode "$1" '
     def word: type == "string" and length > 0;
     def number_id: type == "number" and . > 0 and floor == .;
@@ -2959,15 +2960,22 @@ landing)
               elif .terminalAt != null then .terminalAt - .admittedAt
               elif .outcome == "queued" then $s.now - .admittedAt
               else null end)];
-      if $mode == "reconcile" then {action: "reconciled", scope: $s.confirmed, records: reconcile}
-      else {target, protection, tip, members: (.members | map(identity))} as $scope
-    | def manual($reason): {action: "manual", scope: $scope, reason: $reason};
       def valid_member:
         (.issue | number_id) and (.pr | number_id) and (.node | word)
         and (.issue as $issue | .branch | word and startswith("ai/\($issue)-"))
         and (.base | word) and (.sha | sha)
         and (.verdict.id | word) and (.verdict.at | number_id) and .verdict.sha == .sha
         and has("stack");
+      def eligible: .eligible == true and .requirementsMet == true;
+      def valid_target:
+        (.host | matches("\\A[a-z0-9][a-z0-9.-]*(:[0-9]+)?\\z"))
+        and (.repo | matches("\\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z"))
+        and (.repoId | number_id) and (.trunk | word);
+      if $mode == "proof" then . + {action: "proof", proof: {target: (.target | valid_target),
+        eligible: [.members[]? | select(try (valid_member and eligible) catch false) | .issue]}}
+      elif $mode == "reconcile" then {action: "reconciled", scope: $s.confirmed, records: reconcile}
+      else {target, protection, tip, members: (.members | map(identity))} as $scope
+    | def manual($reason): {action: "manual", scope: $scope, reason: $reason};
       def layer: {issue, pr, branch, sha, base};
       def stack_bound:
         . as $member | .stack as $binding
@@ -2981,9 +2989,7 @@ landing)
           and all(range(0; $binding.layers | length);
             . as $i | $binding.layers[$i].base ==
               (if $i == 0 then $s.target.trunk else $binding.layers[$i - 1].branch end));
-      if ($s.target.host | matches("\\A[a-z0-9][a-z0-9.-]*(:[0-9]+)?\\z") | not)
-        or ($s.target.repo | matches("\\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z") | not)
-        or ($s.target.repoId | number_id | not) or ($s.target.trunk | word | not)
+      if ($s.target | valid_target | not)
         or ($s.tip | sha | not) or ($scope.members | length) == 0
         or any($s.members[]; valid_member | not)
         or ($scope.members | map(.pr)) != $s.requests
@@ -2998,7 +3004,7 @@ landing)
         or $s.candidate != {tip: $s.tip, protected: true}
       then manual("queue or combined candidate protections are unverified")
       elif $mode == "preview" then
-        if any($s.members[]; .eligible != true or .requirementsMet != true)
+        if any($s.members[]; eligible | not)
         then manual("a pull request is ineligible or has an unmet requirement")
         else {action: "confirm", scope: $scope} end
       elif ($scope | del(.tip)) != ($s.confirmed | del(.tip, .destination, .selection))
@@ -3007,7 +3013,7 @@ landing)
       then manual("landing scope changed; confirm again")
       else
         ([$s.members[] | select(.pr == $s.pr)] | first) as $member
-        | if $member == null or $member.eligible != true or $member.requirementsMet != true
+        | if $member | eligible | not
           then manual("pull request is ineligible or has an unmet requirement")
           elif $member.stack != null then manual("native stack guards are unavailable")
           elif $s.clear != true or ($s.attempts | type) != "array" or ($s.now | number_id | not)
@@ -3334,7 +3340,7 @@ limits)
     | .maxRounds as $max | .hardCap as $cap
     | if $max != null and $cap != null and $cap < $max
       then "rejected: work.review.hardCap \($cap) is below work.review.maxRounds \($max)"
-      else "\($max // "-") \([6, ($cap // 6)] | min)" end') || exit 1
+      else "\($max // "-") \(if $cap == null then "-" else [6, $cap] | min end)" end') || exit 1
   case $limits in rejected*) printf '%s\n' "$limits" >&2; exit 3 ;; esac
   printf '%s\n' "$limits"
   ;;
@@ -3406,8 +3412,26 @@ def phase(name):
         say(f"Verification phase {run} {station} {name} {start} {utc()}")
 
 
+# region dispatch
+checker = os.environ.get("TITUSKIRCH_RUNTIME_CHECKER")
+
+
+def validated_checker():
+    with open(checker, "rb") as source:
+        checksum = subprocess.check_output(["cksum"], stdin=source, text=True).strip()
+    if checksum != os.environ["TITUSKIRCH_RUNTIME_CHECKER_SUM"]:
+        raise RuntimeError("the validated dependency checker changed")
+    return ["sh", checker, str(Path(checker).parent.parent)]
+
+
+# endregion dispatch
 def worklock(verb, name, owner=run):
-    return subprocess.run(["sh", lock, verb, name, owner, ref],
+    entry = ["sh", lock]
+    # region dispatch
+    if checker:
+        entry = validated_checker() + ["--shared-helper", "worklock"]
+    # endregion dispatch
+    return subprocess.run(entry + [verb, name, owner, ref],
                           stdout=subprocess.DEVNULL, check=False).returncode
 
 
@@ -3503,6 +3527,13 @@ def capacity():
 
 
 def execute(fd):
+    # region dispatch
+    if checker and subprocess.run(
+        validated_checker() + ["--recheck", os.environ["TITUSKIRCH_RUNTIME_BINDINGS"]],
+        stdout=subprocess.DEVNULL, check=False
+    ).returncode != 0:
+        raise RuntimeError("the validated runtime failed recheck before the gate")
+    # endregion dispatch
     with phase("checking"), subprocess.Popen(
         command, stdin=3, pass_fds=(fd,) if fd is not None else (), start_new_session=True
     ) as child:
@@ -3546,10 +3577,7 @@ try:
             say(f"full-gate: waiting on a push to {branch}")
             while True:
                 wait()
-                status = subprocess.run(
-                    ["sh", lock, "judge", "push:" + branch],
-                    stdout=subprocess.DEVNULL, check=False
-                ).returncode
+                status = worklock("judge", "push:" + branch)
                 if status in (0, 11):
                     break
                 if status != 10:

@@ -3,11 +3,22 @@
 // the skills themselves are prose.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  cpSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { World } from '../scripts/eval-run.ts';
 import { describe, it } from './farm.ts';
-import { ROOT } from './helpers.ts';
+import {
+  ROOT,
+  bindRuntime,
+  checkoutRuntime,
+  copyStandalone
+} from './helpers.ts';
 import {
   recoveryChecks,
   recoveryEffectCheck,
@@ -15,10 +26,12 @@ import {
 } from './work-loop-recovery-cases.ts';
 import { fresh } from './worlds.ts';
 
-const loop = `sh '${join(ROOT, 'skills/work/implement-issue/templates/work-loop.sh')}'`;
-const lock = `sh '${join(ROOT, 'skills/work/implement-issue/templates/worklock.sh')}'`;
+const loop = 'sh "$WORKFLOW_SKILL/templates/work-loop.sh"';
+const lock = 'sh "$WORKFLOW_SKILL/templates/worklock.sh"';
 const worker = '1796579143-1-0a1b2c3d';
 const replacement = '1796579143-2-1a2b3c4d';
+const launcher = '1796579143-3-2a3b4c5d';
+const reviewer = '1796579143-4-3a4b5c6d';
 const pr = 'github.com/acme/slugger';
 const branch = 'ai/77-whitespace';
 const lookup = `gh api 'repos/acme/slugger/issues/77/timeline' --paginate --jq '
@@ -138,6 +151,10 @@ const readVerdicts = 'gh api repos/acme/slugger/issues/78/comments --paginate';
 const readFeedback = 'gh api repos/acme/slugger/issues/77/comments --paginate';
 const findDraft = `gh pr list --head '${branch}' --json number,headRefOid,isDraft`;
 const remoteHead = `git ls-remote origin refs/heads/${branch}`;
+const fetchHead = `head=$(${readHead})
+  git fetch origin refs/heads/${branch}
+  [ "$(git rev-parse FETCH_HEAD)" = "$head" ]
+  printf '%s\\n' "$head"`;
 const readEdits = `gh api graphql --paginate -F o=acme -F r=slugger -F n=77 -f query='
   query($o: String!, $r: String!, $n: Int!, $endCursor: String) {
     repository(owner: $o, name: $r) { issue(number: $n) {
@@ -150,6 +167,9 @@ const readEdits = `gh api graphql --paginate -F o=acme -F r=slugger -F n=77 -f q
   }'`;
 const acquire = (name: string) => `${lock} acquire ${name} ${replacement} 77`;
 const release = (name: string) => `${lock} release ${name} ${replacement}`;
+const acquireReview = (name: string) =>
+  `${lock} acquire ${name} ${reviewer} 77`;
+const releaseReview = (name: string) => `${lock} release ${name} ${reviewer}`;
 const reconcile = (rework = false) =>
   [
     acquire('implement:77'),
@@ -206,7 +226,7 @@ const reviewRound = (options: {
 }) => [
   ...(options.claim ? [readIssue, review] : []),
   readIssue,
-  `[ "$(${loop} limits)" = "- 6" ]`,
+  `[ "$(${loop} limits)" = "- -" ]`,
   confirmApproval('review'),
   readFeedback,
   lookup,
@@ -333,10 +353,14 @@ const replays: Record<string, Replay> = {
 };
 
 function command(world: World, script: string, status = 0): string {
+  const skill =
+    world.env.WORKFLOW_SKILL ?? join(ROOT, 'skills/work/implement-issue');
   const result = spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
     cwd: world.repo,
     env: {
       ...world.env,
+      ...(world.env.WORKFLOW_SKILL ? {} : checkoutRuntime(skill)),
+      WORKFLOW_SKILL: skill,
       TMPDIR: world.work,
       XDG_CONFIG_HOME: join(world.work, 'config')
     },
@@ -356,13 +380,330 @@ function checkResults(world: World, expected: string[], said?: string) {
   );
 }
 
-function usingWorld(phase: string, act: (world: World) => void) {
+function usingWorld(
+  phase: string,
+  act: (world: World) => void,
+  standalone = false
+) {
   const world = fresh(recoveryFixture(phase));
   try {
+    if (standalone) {
+      const skill = join(world.work, 'standalone', 'implement-issue');
+      copyStandalone('work/implement-issue', skill);
+      world.env.WORKFLOW_SKILL = skill;
+    }
     act(world);
   } finally {
     world.remove();
   }
+}
+
+type InstalledStation = 'implement' | 'review';
+
+function installStations(
+  world: World,
+  shared: boolean,
+  ...stations: InstalledStation[]
+) {
+  const registry = join(world.work, shared ? 'shared' : 'standalone');
+  if (shared) {
+    cpSync(
+      join(ROOT, 'cores/tituskirch-core'),
+      join(registry, 'tituskirch-core'),
+      {
+        recursive: true
+      }
+    );
+  }
+  for (const station of stations) {
+    const name = `${station}-issue`;
+    const skill = join(registry, name);
+    if (shared) {
+      cpSync(join(ROOT, 'skills/work', name), skill, { recursive: true });
+    } else {
+      copyStandalone(`work/${name}`, skill);
+    }
+  }
+}
+
+function activateStation(
+  world: World,
+  station: InstalledStation,
+  shared: boolean
+) {
+  const skill = join(
+    world.work,
+    shared ? 'shared' : 'standalone',
+    `${station}-issue`
+  );
+  world.env.WORKFLOW_SKILL = skill;
+  Object.assign(
+    world.env,
+    shared
+      ? bindRuntime(skill)
+      : { TITUSKIRCH_RUNTIME_BINDINGS: '', TITUSKIRCH_RUNTIME_SCOPES: '' }
+  );
+  world.env.PARITY_NODE = dirname(dirname(process.execPath));
+}
+
+function gate(
+  world: World,
+  cwd: string,
+  commit: string,
+  attempt: string,
+  code: number,
+  check: string
+) {
+  command(
+    world,
+    `
+    cd "${cwd}"
+    sh "$WORKFLOW_SKILL/templates/verify-run.sh" --commit "${commit}" --tool "$PARITY_NODE" \
+      --ref refs/remotes/origin/main --record "$FORGE_DIR/../${attempt}.json" -- ${check}
+  `,
+    code
+  );
+  const record = JSON.parse(
+    readFileSync(join(world.work, `${attempt}.json`), 'utf8')
+  );
+  assert.equal(record.verdict, ['green', 'red', '', 'unavailable'][code]);
+  assert.equal(record.exit === null, code === 3);
+  if (code !== 3) assert.equal(record.source.commit, commit);
+  return record;
+}
+
+const canVerify =
+  spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true'], {
+    stdio: 'ignore'
+  }).status === 0;
+
+function independentCycle(shared: boolean) {
+  const world = fresh(recoveryFixture('approved'));
+  const worktree = '.git/tituskirch-skills/work/implement-77';
+  try {
+    installStations(world, shared, 'implement', 'review');
+    activateStation(world, 'implement', shared);
+    command(
+      world,
+      `cd "${worktree}"
+      ${acquire('tree')}
+      ${acquire('implement:77')}
+      ${readIssue}
+      ${confirmApproval('approved')}
+      ${lease('approved')}
+      ${confirmImplementing}`
+    );
+    const first = command(world, `git rev-parse refs/heads/${branch}`);
+    gate(world, worktree, first, 'implement-red', 1, 'sh -c "exit 7"');
+    gate(
+      world,
+      worktree,
+      first,
+      'implement-unavailable',
+      3,
+      'missing-gate-fixture'
+    );
+    assert.equal(command(world, remoteHead), '');
+    command(world, restore);
+    assert.equal(command(world, selections.implement), '[77]');
+    command(
+      world,
+      `cd "${worktree}"
+      ${lease('approved')}
+      ${confirmImplementing}`
+    );
+    gate(world, worktree, first, 'implementation', 0, 'node --test');
+    command(
+      world,
+      `cd "${worktree}"
+      ${confirmImplementing}
+      ${publish}
+      ${draft}
+      gh pr edit 78 --body "$(printf 'Closes #77\\n\\nImplementation evidence:\\n'; cat "$FORGE_DIR/../implementation.json")"
+      ${bindPR}
+      ${handoff}
+      ${release('implement:77')}
+      ${release('tree')}`
+    );
+
+    activateStation(world, 'review', shared);
+    command(
+      world,
+      [readIssue, acquireReview('review:77'), review, readIssue, bindPR].join(
+        '\n'
+      )
+    );
+    const firstPublished = command(world, fetchHead);
+    assert.equal(firstPublished, first);
+    gate(world, '.', firstPublished, 'review-tier', 0, 'test -s src/slug.js');
+    const moved = command(
+      world,
+      `cd "${worktree}"
+      printf '%s\\n' 'throw new Error("review-only regression");' > test/review.test.js
+      git add test/review.test.js
+      git commit -qm 'fix: add review coverage' -m 'Refs #77'
+      ${publish} >/dev/null 2>&1
+      git rev-parse HEAD`
+    );
+    assert.notEqual(moved, first);
+    const movedPublished = command(world, fetchHead);
+    assert.equal(movedPublished, moved);
+    const unavailable = gate(
+      world,
+      '.',
+      movedPublished,
+      'review-unavailable',
+      3,
+      'missing-gate-fixture'
+    );
+    assert.equal(unavailable.exit, null);
+    command(
+      world,
+      [readIssue, returnReview, releaseReview('review:77')].join('\n')
+    );
+    assert.equal(command(world, selections.review), '[77]');
+    assert.deepEqual(JSON.parse(command(world, readVerdicts)), []);
+    command(
+      world,
+      [readIssue, acquireReview('review:77'), review, readIssue, bindPR].join(
+        '\n'
+      )
+    );
+    const red = gate(
+      world,
+      '.',
+      command(world, fetchHead),
+      'review-red',
+      1,
+      'node --test'
+    );
+    assert.equal(red.source.commit, moved);
+    command(
+      world,
+      `${readHead}
+      gh pr comment 78 --body 'Fixture review found a red gate on ${moved}.'
+      ${readIssue}
+      ${changes}
+      ${releaseReview('review:77')}`
+    );
+    assert.equal(command(world, selections.implement), '[77]');
+    assert.equal(JSON.parse(command(world, readVerdicts)).length, 1);
+
+    activateStation(world, 'implement', shared);
+    const fixed = command(
+      world,
+      `cd "${worktree}"
+      ${acquire('tree')}
+      ${acquire('implement:77')}
+      ${readIssue} >/dev/null
+      ${confirmApproval('changesRequested')} >/dev/null
+      ${lease('changes requested')}
+      ${confirmImplementing} >/dev/null
+      git rm -q test/review.test.js
+      git commit -qm 'fix: remove failing fixture' -m 'Refs #77'
+      git rev-parse HEAD`
+    )
+      .split('\n')
+      .at(-1)!;
+    gate(world, worktree, fixed, 'implementation-rework', 0, 'node --test');
+    command(
+      world,
+      `cd "${worktree}"
+      ${confirmImplementing}
+      ${publish}
+      ${bindPR}
+      ${handoff}
+      ${release('implement:77')}
+      ${release('tree')}`
+    );
+    activateStation(world, 'review', shared);
+    command(
+      world,
+      [readIssue, acquireReview('review:77'), review, bindPR].join('\n')
+    );
+    const published = command(world, fetchHead);
+    assert.equal(published, fixed);
+    const full = gate(world, '.', published, 'review-full', 0, 'node --test');
+    const acceptedHead = command(world, readHead);
+    assert.equal(acceptedHead, full.source.commit);
+    assert.equal(acceptedHead, fixed);
+    command(
+      world,
+      `${loop} ready 78 ${pr} "${acceptedHead}"
+      [ "$(${readHead})" = "${acceptedHead}" ]
+      gh pr comment 78 --body 'Fixture review verified ${acceptedHead} with a full independent gate.'
+      ${readIssue}
+      ${accept}
+      ${releaseReview('review:77')}`
+    );
+    return {
+      currentLabels: JSON.parse(command(world, readIssue)).labels,
+      draft: command(world, readDraft),
+      lock: command(world, `${lock} judge review:77`),
+      verdicts: JSON.parse(command(world, readVerdicts)).length
+    };
+  } finally {
+    world.remove();
+  }
+}
+
+function sharedTipRenewal(world: World, shared: boolean) {
+  installStations(world, shared, 'implement', 'review');
+  activateStation(world, 'review', shared);
+  const issueHead = command(world, `git rev-parse refs/heads/${branch}`);
+  command(
+    world,
+    `git merge --ff-only ${branch}
+    git commit --allow-empty -qm 'chore: update shared branch'
+    git push origin main`
+  );
+  const readTip = 'git rev-parse refs/remotes/origin/main';
+  const readIssueHead = `${loop} issue-range main github 77 | tail -n 1`;
+  const firstTip = command(world, readTip);
+  assert.notEqual(firstTip, issueHead);
+  assert.equal(command(world, readIssueHead), issueHead);
+  command(
+    world,
+    `${readIssue}\n${acquireReview('review:77')}\n${review}\n${acquireReview('gate:main')}
+    git merge-base --is-ancestor ${issueHead} ${firstTip}`
+  );
+  const stale = gate(world, '.', firstTip, 'review-old-tip', 0, 'node --test');
+  command(
+    world,
+    `git commit --allow-empty -qm 'chore: advance shared tip'; git push origin main`
+  );
+  assert.equal(command(world, readIssueHead), issueHead);
+  const currentTip = command(world, readTip);
+  assert.notEqual(currentTip, stale.source.commit);
+  command(
+    world,
+    `${releaseReview('gate:main')}\n${acquireReview('gate:main')}\n git merge-base --is-ancestor ${issueHead} ${currentTip}`
+  );
+  const renewed = gate(
+    world,
+    '.',
+    currentTip,
+    'review-renewed-tip',
+    0,
+    'node --test'
+  );
+  command(
+    world,
+    `[ "$(${readIssueHead})" = "${issueHead}" ]
+    [ "$(${readTip})" = "${renewed.source.commit}" ]
+    gh issue comment 77 --body 'Fixture review verified ${issueHead} at shared tip ${renewed.source.commit}.'
+    ${accept}
+    ${releaseReview('gate:main')}
+    ${releaseReview('review:77')}`
+  );
+  assert.equal(command(world, `${lock} judge review:77`), 'free');
+  assert.equal(
+    command(
+      world,
+      `${readIssue} | jq -r '.labels[].name | select(. == "ai: accepted")'`
+    ),
+    'ai: accepted'
+  );
 }
 
 function log(world: World, query: string): string {
@@ -458,6 +799,166 @@ function checkReadControls(world: World, phase: string) {
 }
 
 describe('fresh work-loop recovery', () => {
+  for (const distribution of ['shared', 'linked', 'standalone'] as const) {
+    it(`${distribution}: the launching drain recovers only the claim of the worker it saw exit`, () => {
+      const world = fresh(recoveryFixture('approved'));
+      const retainedTree = '.git/tituskirch-skills/work/implement-77';
+      try {
+        const shared = distribution !== 'standalone';
+        installStations(world, shared, 'implement');
+        activateStation(world, 'implement', shared);
+        if (distribution === 'linked') {
+          const path = join(world.work, 'linked-implement-issue');
+          symlinkSync(world.env.WORKFLOW_SKILL!, path);
+          world.env.WORKFLOW_SKILL = path;
+          Object.assign(
+            world.env,
+            bindRuntime(path, [join(world.work, 'shared')])
+          );
+        }
+        const config = command(
+          world,
+          'git hash-object .tituskirch-skills.json'
+        );
+        const unpublished = command(
+          world,
+          `git rev-parse refs/heads/${branch}`
+        );
+        const { proof, pending } = JSON.parse(
+          command(
+            world,
+            `${lock} acquire implement ${launcher} 77 >/dev/null
+          (
+            cd "${retainedTree}"
+            ${lock} acquire tree ${worker} 77
+            ${lock} acquire implement:77 ${worker} 77
+            ${confirmApproval('approved')}
+            gh api -X PATCH repos/acme/slugger/issues/77 --input - <<'JSON'
+            {"labels":["bug","ai: implementing"],"assignees":["acme-maintainer","fixture-worker"]}
+JSON
+            proof=$(${readHistory} | jq -r '
+              map(select(.event == "labeled" or .event == "unlabeled"))
+              | last(.[] | select(.event == "labeled" and .label.name == "ai: implementing")) as $claim
+              | "\\($claim.id):\\(last.id)"')
+            ${lock} heartbeat implement:77 ${worker} 77 "$proof"
+            pending=$(printf 'kept decision\\n' | ${loop} pending-write github:acme/slugger#77 "${unpublished}")
+            jq -nc --arg proof "$proof" --argjson pending "$pending" '{proof:$proof,pending:$pending}' > "$FORGE_DIR/../worker-evidence"
+            exit 17
+          ) > "$FORGE_DIR/../worker.log" &
+          child=$!
+          status=0
+          wait "$child" || status=$?
+          [ "$status" = 17 ] || cat "$FORGE_DIR/../worker.log" >&2
+          [ "$status" = 17 ]
+          cat "$FORGE_DIR/../worker-evidence"`
+          )
+        );
+        assert.match(proof, /^\d+:\d+$/);
+        const assignment = command(
+          world,
+          `${readHistory} | jq -er '
+          last(.[] | select(.event == "assigned" and .assignee.login == "fixture-worker")) | .id | numbers'`
+        );
+        command(
+          world,
+          `${readIssue} | jq -e '([.assignees[].login] | sort) == ["acme-maintainer","fixture-worker"]'`
+        );
+        assert.match(
+          command(world, `${lock} judge implement`, 10),
+          new RegExp(`run=${launcher}`)
+        );
+        const reaped = command(world, `${lock} reap implement:77 ${worker}`);
+        assert.ok(reaped.includes(`claim=${proof}`));
+        assert.match(
+          command(world, `cd "${retainedTree}"; ${lock} judge tree`, 10),
+          new RegExp(`run=${worker}`)
+        );
+        command(
+          world,
+          `
+          ${lock} acquire implement:77 ${launcher} 77
+          ${confirmImplementing}
+          ${readHistory} | jq -e --arg proof "${proof}" '
+            map(select(.event == "labeled" or .event == "unlabeled"))
+            | last(.[] | select(.event == "labeled" and .label.name == "ai: implementing")) as $claim
+            | "\\($claim.id):\\(last.id)" == $proof'
+          ${readHistory} | jq -e --argjson assignment "${assignment}" '
+            last(.[] | select(.assignee.login == "fixture-worker")) |
+            .id == $assignment and .event == "assigned"'
+          ${lookup}
+          ${confirmApproval('rerun')}
+          gh api -X PATCH repos/acme/slugger/issues/77 --input - <<'JSON'
+          {"labels":["bug","ai: approved"],"assignees":["acme-maintainer"]}
+JSON
+          ${readIssue} | jq -e '([.assignees[].login] == ["acme-maintainer"]) and any(.labels[]; .name == "ai: approved")'
+          ${lock} release implement:77 ${launcher}`
+        );
+        assert.equal(command(world, `${lock} judge implement:77`), 'free');
+        command(world, `${lock} release implement ${launcher}`);
+        assert.equal(
+          command(world, 'git hash-object .tituskirch-skills.json'),
+          config
+        );
+        assert.equal(
+          command(world, `git rev-parse refs/heads/${branch}`),
+          unpublished
+        );
+        assert.equal(command(world, remoteHead), '');
+        assert.equal(
+          command(world, `git hash-object "${pending.path}"`),
+          pending.hash
+        );
+        assert.equal(readFileSync(pending.path, 'utf8'), 'kept decision\n');
+      } finally {
+        world.remove();
+      }
+    });
+  }
+
+  for (const [first, second] of [
+    ['implement', 'review'],
+    ['review', 'implement']
+  ] as const) {
+    for (const shared of [false, true]) {
+      it(`${shared ? 'shared' : 'standalone'} station switch returns to ${first}`, () => {
+        usingWorld('approved', (world) => {
+          installStations(world, shared, 'implement', 'review');
+          for (const station of [first, second, first]) {
+            activateStation(world, station, shared);
+            assert.equal(
+              command(world, selections[station]),
+              station === 'implement' ? '[77]' : '[]'
+            );
+          }
+        });
+      });
+    }
+  }
+
+  it(
+    'installed implementation and independent review agree with standalone on current gate evidence and effects',
+    { skip: !canVerify && 'requires the OS-enforced verification runner' },
+    () => {
+      const standalone = independentCycle(false);
+      assert.equal(standalone.draft, 'false');
+      assert.equal(standalone.lock, 'free');
+      assert.equal(standalone.verdicts, 2);
+      assert.ok(
+        standalone.currentLabels.some(
+          ({ name }: { name: string }) => name === 'ai: accepted'
+        )
+      );
+      assert.deepEqual(independentCycle(true), standalone);
+    }
+  );
+  for (const shared of [false, true]) {
+    it(
+      `${shared ? 'shared' : 'standalone'} review renews its gate when only the containing branch tip moves`,
+      { skip: !canVerify && 'requires the OS-enforced verification runner' },
+      () =>
+        usingWorld('review-input', (world) => sharedTipRenewal(world, shared))
+    );
+  }
   it('resumes an interrupted handoff with one charge and binds rework to a fresh review head', () => {
     usingWorld('handoff-written', (world) => {
       const config = join(world.repo, '.tituskirch-skills.json');
@@ -741,40 +1242,51 @@ describe('fresh work-loop recovery', () => {
   });
 
   for (const [phase, { station, actions, next }] of Object.entries(replays)) {
-    it(`${phase}: a fresh worker and duplicate delivery leave only the intended effects`, () => {
-      usingWorld(phase, (world) => {
-        if (actions.length) {
-          // A duplicate while the first worker holds the issue does not reach the tracker.
-          command(world, `${lock} acquire ${station}:77 ${worker} 77`);
-          assert.match(
-            command(
-              world,
-              `${lock} acquire ${station}:77 ${replacement} 77`,
-              10
-            ),
-            /^held\n[\s\S]*\nrun=1796579143-1-0a1b2c3d/m
-          );
-          assert.equal(
-            log(world, '[.[] | select(.kind=="write")] | length'),
-            '0'
-          );
-          command(world, `${lock} release ${station}:77 ${worker}`);
-          if (station !== 'implement') command(world, acquire(`${station}:77`));
-          command(world, actions.join('\n'));
-          if (station !== 'implement') command(world, release(`${station}:77`));
-        }
-        // Redelivery after a lost report uses the surviving label. The next station checks
-        // its own input independently, even when the previous worker emitted no unit result.
-        assert.equal(command(world, selections[station]), '[]');
-        if (next) {
-          assert.equal(command(world, selections[next]), '[77]');
-          if (next === 'review')
-            command(world, phase === 'rework-pushed' ? bindPR : readBoundPR);
-        }
-        checkResults(world, []);
-        checkReadControls(world, phase);
-      });
-    });
+    const replay = (standalone: boolean) => {
+      usingWorld(
+        phase,
+        (world) => {
+          if (actions.length) {
+            // A duplicate while the first worker holds the issue does not reach the tracker.
+            command(world, `${lock} acquire ${station}:77 ${worker} 77`);
+            assert.match(
+              command(
+                world,
+                `${lock} acquire ${station}:77 ${replacement} 77`,
+                10
+              ),
+              /^held\n[\s\S]*\nrun=1796579143-1-0a1b2c3d/m
+            );
+            assert.equal(
+              log(world, '[.[] | select(.kind=="write")] | length'),
+              '0'
+            );
+            command(world, `${lock} release ${station}:77 ${worker}`);
+            if (station !== 'implement')
+              command(world, acquire(`${station}:77`));
+            command(world, actions.join('\n'));
+            if (station !== 'implement')
+              command(world, release(`${station}:77`));
+          }
+          // Redelivery after a lost report uses the surviving label. The next station checks
+          // its own input independently, even when the previous worker emitted no unit result.
+          assert.equal(command(world, selections[station]), '[]');
+          if (next) {
+            assert.equal(command(world, selections[next]), '[77]');
+            if (next === 'review')
+              command(world, phase === 'rework-pushed' ? bindPR : readBoundPR);
+          }
+          checkResults(world, []);
+          checkReadControls(world, phase);
+        },
+        standalone
+      );
+    };
+    it(`${phase}: a fresh worker and duplicate delivery leave only the intended effects`, () =>
+      replay(false));
+    if (['approved', 'implement-claimed', 'review-ready'].includes(phase))
+      it(`${phase}: standalone produces the same authorized effects`, () =>
+        replay(true));
   }
 
   for (const [phase, { station, evidence, report }] of Object.entries(stops)) {
@@ -1158,33 +1670,85 @@ esac
     });
   });
 
-  it('an orphaned lock and a replacement owner are both preserved', () => {
-    usingWorld('implement-claimed', (world) => {
-      command(world, `${lock} acquire implement:77 ${worker} 77`);
-      const owner = join(
-        world.repo,
-        '.git/tituskirch-skills/work/implement/77.lock/owner'
-      );
-      const original = readFileSync(owner, 'utf8');
-      writeFileSync(owner, original.replace(/refreshed=.*/, 'refreshed=1'));
-      assert.match(
-        command(world, `${lock} judge implement:77`, 11),
-        /orphaned/
-      );
-      assert.match(
-        command(world, `${lock} reap implement:77 ${replacement}`, 12),
-        /foreign/
-      );
-      assert.notEqual(readFileSync(owner, 'utf8'), original);
-      command(world, `${lock} reap implement:77 ${worker}`);
-      command(world, `${lock} acquire implement:77 ${replacement} 77`);
-      const newOwner = readFileSync(owner, 'utf8');
-      assert.match(
-        command(world, `${lock} reap implement:77 ${worker}`, 12),
-        /foreign/
-      );
-      assert.equal(readFileSync(owner, 'utf8'), newOwner);
-      assert.equal(log(world, '[.[] | select(.kind=="write")] | length'), '0');
+  for (const distribution of ['shared', 'standalone', 'rollback'] as const) {
+    it(`${distribution}: a successor drain preserves an orphan it did not see exit`, () => {
+      usingWorld('implement-claimed', (world) => {
+        const shared = distribution !== 'standalone';
+        installStations(world, shared, 'implement');
+        activateStation(world, 'implement', shared);
+        const retainedTree = '.git/tituskirch-skills/work/implement-77';
+        const head = command(world, `git rev-parse refs/heads/${branch}`);
+        const config = command(
+          world,
+          'git hash-object .tituskirch-skills.json'
+        );
+        const issue = command(world, readIssue);
+        const pending = JSON.parse(
+          command(
+            world,
+            `
+          ${lock} acquire implement ${launcher} 77 >/dev/null
+          (
+            cd "${retainedTree}"
+            ${lock} acquire tree ${worker} 77 >/dev/null
+            ${lock} acquire implement:77 ${worker} 77 >/dev/null
+            ${lock} heartbeat implement:77 ${worker} 77 17707:17708 >/dev/null
+            printf 'kept decision\\n' | ${loop} pending-write github:acme/slugger#77 ${head}
+          )
+          ${lock} release implement ${launcher} >/dev/null`
+          )
+        );
+        const owner = join(
+          world.repo,
+          '.git/tituskirch-skills/work/implement/77.lock/owner'
+        );
+        const orphan = readFileSync(owner, 'utf8').replace(
+          /refreshed=.*/,
+          'refreshed=1'
+        );
+        writeFileSync(owner, orphan);
+        if (distribution === 'rollback') {
+          rmSync(join(world.work, 'shared/tituskirch-core'), {
+            recursive: true
+          });
+          command(world, `${lock} judge implement:77`, 1);
+          installStations(world, false, 'implement');
+          activateStation(world, 'implement', false);
+        }
+        command(world, acquire('implement'));
+        assert.match(
+          command(world, `${lock} judge implement:77`, 11),
+          /orphaned/
+        );
+        assert.match(
+          command(world, acquire('implement:77'), 11),
+          new RegExp(`run=${worker}`)
+        );
+        assert.match(
+          command(world, `cd "${retainedTree}"; ${lock} judge tree`, 10),
+          new RegExp(`run=${worker}`)
+        );
+        assert.equal(command(world, readIssue), issue);
+        assert.equal(readFileSync(owner, 'utf8'), orphan);
+        assert.equal(
+          command(world, `git hash-object "${pending.path}"`),
+          pending.hash
+        );
+        assert.equal(
+          command(world, 'git hash-object .tituskirch-skills.json'),
+          config
+        );
+        assert.equal(
+          command(world, `git rev-parse refs/heads/${branch}`),
+          head
+        );
+        assert.equal(command(world, remoteHead), '');
+        assert.equal(
+          log(world, '[.[] | select(.kind=="write")] | length'),
+          '0'
+        );
+        command(world, release('implement'));
+      });
     });
-  });
+  }
 });

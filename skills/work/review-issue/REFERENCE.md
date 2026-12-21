@@ -8,7 +8,7 @@ Check for required `implement-issue` before config or any write. Follow [SKILL.m
 
 - Steps 1–2: [Config](#config), [Reading the config](#reading-the-config), the tracker recipe and [forge and host](#the-forge-and-its-host). For queues, read implement's **Launching a worker**.
 - Steps 3–4: implement's **Lifecycle state machine**, **The hold**, [lock](#the-single-flight-lock), [lease](#the-reviewing-lease), [assignee](#lease-assignee) and [claim proof](#a-worker-seen-to-end). Recheck state and assignee on resume.
-- Step 5: [Author authority](#author-authority), tracker approval and implement's brief, comments and artifact binding. For Linear use the [attached PR recipe](trackers/linear.md#binding-an-attached-github-pr). Fetch the [diff](#fetching-the-diff) or [shared range](#review-after-land-branchname). Check [confirmation](#a-confirmation-round) or [changed brief](#a-decided-block-after-the-push) where applicable.
+- Step 5: [Author authority](#author-authority) and [approved outcome](#assessing-the-approved-outcome). Bind the [diff](#fetching-the-diff) or [shared range](#review-after-land-branchname), using the [attached PR recipe](trackers/linear.md#binding-an-attached-github-pr) on Linear. Check [confirmation](#a-confirmation-round) or [changed brief](#a-decided-block-after-the-push) where applicable.
 - Steps 5–7: [gate](#verifying-the-pushed-head), [tier](#sizing-the-gate-to-the-change), [capacity](#full-gate-capacity), [blocking](#what-blocks), [round count](#round-count), [limits](#round-limits) and [escalation](#escalation-to-escalated). Follow [request closure](#a-request-no-longer-open) and [late CI](#a-late-ci-result) where applicable.
 - Step 7: [feedback](#feedback-recipes), [assignee](#lease-assignee), [readiness and CI](#marking-ready-then-waiting-for-ci), [hint routing](#where-hints-go), [cleanup](#cleaning-up-a-runner-checkout) and [unit result](#unit-result).
 
@@ -24,7 +24,7 @@ The two loops meet at two hand-off labels: `awaitingReview` (implement → revie
 
 Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; every key, type and default: [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json)). Review-specific keys:
 
-- Review allows six entries by default. Deprecated `work.review.maxRounds` and `hardCap` can tighten [round limits](#round-limits).
+- Deprecated `work.review.maxRounds` and `hardCap` impose [round limits](#round-limits) only when set.
 - `work.review.blockOn` adds `hardening` or `style` to the [blocking floor](#what-blocks), default `[]`. `work.review.hints` routes [hints](#where-hints-go), with no tracker writes by default.
 - `work.review.timeout` bounds CI after un-drafting (600 seconds by default). `work.feedback` sends [verdicts](#feedback-recipes) to `pr` or `issue`, defaulting by `work.branch`.
 - `work.labels` uses the lifecycle defaults from `implement-issue`. The [review lease](#the-reviewing-lease) is off on `local` unless set. See [Accepted is not shipped](#accepted-is-not-shipped) for the terminal state.
@@ -38,13 +38,11 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 
 ### Reading the config
 
-The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
-The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
+Root config `.tituskirch-skills.{json,yaml,yml}` is optional. [The resolver](templates/resolve-config.sh) applies one file per layer using the [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Validate before reading or writing:
 
-Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
-For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
+- **Shared work helpers** in `dependencies.tsv`: export `TITUSKIRCH_RUNTIME_SCOPES` with any additional registry roots, one absolute path per line. Set `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit` and export it with the scopes across commands. Report state left by a failed recheck.
+- **Standalone**: save bindings from `sh "$skill/templates/check-dependencies.sh" "$skill"` (add `--scope <root>` as needed). Stop on failure. Run `--recheck "$bindings"` before using paths.
+- **Enabled optional calls**: use `--optional <name-or-config-key>` and, for selectable providers, `--candidate "$value"`. Keep the required and extended plans. Use the same options on recheck and the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -59,11 +57,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
-- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
-- **`--revision REV`** pins the repo layer. `--committed-only` reads that layer under the selected profile. Without repo config, layered reads can still use private settings. `--repo DIR` supplies clone context.
-- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
+- **Non-zero exit** stops dependent work. Report the diagnostic.
+- **`--get`** preserves `false`, defaults only on absent or null, and prints array entries line by line.
+- **`--explain`** gives layers, profiles and `selectedBy`. Report global keys used and standing approval sources. Omit private values.
+- **`--revision REV`** pins the repo layer. `--committed-only` reads just that layer under the selected profile. Layered reads can use private settings alone. `--repo DIR` sets clone context.
+- **`--document`** decodes one file by extension or `--format json|yaml|yml`. Capture its output.
 
 ### Attended or not
 
@@ -448,7 +446,7 @@ sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":�
 
 Where it is a **string**, claim before reading the diff. The queue returns an orphan to `awaitingReview` under the assignee/age guard.
 
-**What it is worth depends on the tracker.** On a server tracker it is the claim another clone can see, so it **narrows** the race of two clones writing competing verdicts, and does not close it. **On `local` it buys nothing the review lock does not already give — leave it off.** The store is a directory inside the checkout, so a second clone sees no lease and writes its own verdict; neither the assignee/age guard nor the `assignee` field, which is only as distinct as the runner's git identity, settles that. Setting it there breaks nothing, and the reclaim still works within the checkout.
+Server leases narrow the race between clones by making the claim visible. Leave leases off on `local`. Each clone has its own store, and the assignee and age guard cannot protect against a different clone's verdict. Local reclaim still works within a checkout.
 
 ## Round count
 
@@ -462,20 +460,20 @@ sh "$skill/templates/work-loop.sh" rounds <tracker> <n>
 
 **Linear** — read the issue's history and count the changes onto the `awaitingReview` state or label.
 
-**`local`** — count the verdicts: `grep -c '^## AI review — round '` on the issue file in the **main working tree's** store; a per-issue worktree's copy is stale. `0` there is a genuine zero. Never derive it from `git log`, which a rebase or a squash rewrites.
+**`local`** — count with `grep -c '^## AI review — round '` on the issue file in the **main working tree's** store. A readable file with zero matches gives zero. Never count from Git history.
 
-- **The rules the command keeps, for any count read by hand too**: capture the response and check its status before filtering it, since an error body arrives on stdout; filter in a local `jq` with the label as `--arg`, never as filter text; read every page, and accept nothing but page arrays.
-- **A count that could not be read is no zero**: an unresolved label, a failed request, a missing or unreadable file. It escalates to `escalated`.
-- **Exit 3** → `labels.awaitingReview` is `false`: count the reviewer's `changes-requested` verdicts on the artifact instead, and escalate where neither is countable.
-- **A reclaim can over-count by one**: returning a `reviewing` orphan, and the implement reconcile's crash-after-push advance, add the label again. That is left as it is, since it only escalates earlier.
+- For manual counts check the request status, require every page as an array, and pass the label to local `jq` via `--arg`.
+- Escalate unresolved labels, failed reads and missing or unreadable files.
+- **Exit 3** means `labels.awaitingReview: false`. Count `changes-requested` verdicts on the artifact or escalate if unreadable.
+- Reclaims from `reviewing` or after a push can add an entry. Keep it in the count.
 
 ## Round limits
 
-**Six review entries are the emergency bound.** Legacy `hardCap` can lower it. Legacy `maxRounds`, if set, caps blocking verdicts including this one. There is no default blocking-verdict ceiling.
+**Unset limits impose no ceiling.** `hardCap` caps entries, including reclaims, at the smaller of its value and six. `maxRounds` caps authorized blocking verdicts, including this one.
 
-With blockers left, escalate for [no progress](#no-progress), an exhausted bound or [rejected limits](#the-hard-cap). Within the bounds, send the first blocking verdict in scope back to establish the baseline, and later ones back on evidenced progress. A clean head meeting every acceptance condition can still be accepted at a limit. Unreadable counts or history escalate even on a clean head.
+Escalate remaining blockers for [no progress](#no-progress), an exhausted bound or [rejected limits](#the-hard-cap). The first proven in-scope blocking verdict sets the baseline. With allowance, verified progress can reach entry seven and beyond. A clean head at a ceiling can pass if acceptance and effort checks hold. Unreadable required counts or history always escalate.
 
-Apply holds, approval withdrawals, authorized escalation verdicts, repo markers and stricter explicit stops first. Apply budgets in their own units and scope. No retry, new head, brief change or restart renews an allowance. At a stop, name every applicable limit, outstanding work and the next action. Keep the evidence for the maintainer's hand-off.
+Before returning for changes, refresh eligibility, holds, approval, head, history and [effort](#effort-stop) under the issue lock. Honor authorized escalations and repo markers. Only fresh human authorization can extend allowance. At a stop, record evidence, limits, remaining or unknown allowance, outstanding checks and the smallest decision or proof needed.
 
 ### Reading the blocking verdicts
 
@@ -483,7 +481,7 @@ Apply holds, approval withdrawals, authorized escalation verdicts, repo markers 
 
 - **Count only [authorized](#author-authority) verdicts.**
 - **A blocking verdict has a finding marked `blocking`** with its [blocker id](#the-blocker-id). Hints and [post-push `Decided` blocks](#a-decided-block-after-the-push) alone count zero.
-- **Count identical heads and blocker ids once**, across destinations and retries.
+- **Deduplicate by full head and set of blocker ids**, across copies and retries.
 - **An unreadable destination or page makes the history unreadable.**
 - **Keep all historical counts.** A poll, unchanged CI and same-head reconciliation add no blocking verdict and show no progress. A new review entry still counts.
 
@@ -496,9 +494,9 @@ Apply holds, approval withdrawals, authorized escalation verdicts, repo markers 
 
 ### No progress
 
-Recheck the concrete failures of the **newest authorized blocking verdict on a different issue head** in the same approved scope. A report on this head belongs to this round. A scope-changing authorized `Decided` entry or edit resets only the baseline.
+On the current SHA, recheck every blocker from the newest authorized blocking verdict on a different head in the approved scope. Compare current ids with all earlier in-scope ids to detect returns. Same-head reports belong to this round. An authorized scope change resets only the baseline.
 
-**A blocker that persists or returns escalates**, even if the total fell. Keep its id across moves, rewording and variants of the violation. If all prior blockers are demonstrably fixed and independent evidence establishes a distinct material regression, send it back within the bounds even if the total stayed level or rose. Unknown resolutions, an unproven difference and other material uncertainty establish no progress.
+**Escalate persistent or returning blockers immediately**, even when the total falls. Keep their ids across moves, rewording and variants. Continue only on independently verified fixes and materially distinct remaining blockers. Escalate unresolved material uncertainty even with green CI.
 
 **Explain every no-progress escalation**, including overlapping limits. Cite current-head triggers and expected behaviour, what is fixed, what still reproduces and which supported cases differ.
 
@@ -509,18 +507,22 @@ Name the smallest decision needed to continue. Say whether the brief suffices, n
 ### The hard cap
 
 ```sh
-sh "$skill/templates/work-loop.sh" limits     # <blocking ceiling or -> <entry ceiling>
+sh "$skill/templates/work-loop.sh" limits     # <blocking ceiling or -> <entry ceiling or ->
 ```
 
 **Exit 3** rejects an explicit `hardCap` below explicit `maxRounds` before applying six. Report both values and that adjusting or removing an override resolves the conflict. Escalate unresolved work. A passing head remains eligible for acceptance. Other read failures escalate.
 
-Both keys are deprecated in every layer and profile. Report explicit values, effective ceilings and the effect of removal. `hardCap` cannot extend six. `maxRounds` cannot grant an extra entry. Leave config edits to the operator.
+Both keys are deprecated in every layer and profile. Report explicit values, effective ceilings and the effect of removal. Leave config edits to the operator.
 
 ### Earlier verdicts without blocker ids
 
-Before and through the first verdict with ids, compare any explicit `maxRounds` to the [round count](#round-count) if earlier blocking verdicts lack ids. The first verdict with ids sets the baseline. From then on, count an id-less verdict only if it required a blocker fixed. A [`Decided` block after the push](#a-decided-block-after-the-push) alone counts zero. An id-less verdict cannot serve as the baseline.
+Recheck readable legacy blocker descriptions. Count an authorized legacy verdict only when its required fix is clear and its full head and findings identify it across copies and retries. A `Decided`-only confirmation counts zero. Escalate when required history or deduplication is indeterminate. Entry counts cannot substitute for blocking verdicts.
 
-A verdict whose blocking findings cannot be told apart is a verdict **without ids**, never one with none. Where the round count is unreadable too, the issue escalates.
+## Assessing the approved outcome
+
+Recover the approved body through tracker history and [author authority](#author-authority). Apply authorized amendments to the clauses they supersede. Read dated `Decided` entries headed `Implementation plan.` or `agent-decided: Implementation plan.` Verify shared choices cited by a child plan against their authorized source and revision. Settled outcomes, constraints and criteria bind. Suggested steps allow equivalent designs. A cited open question stays open until a later authorized `Decided` answer settles it. Older briefs supply obligations in approved prose and decisions. A hand-off can point to evidence. Review independently when it is absent.
+
+On the bound SHA map each material criterion and applicable repository rule to the diff, affected callers and an independent probe or decisive inspection. In verdict prose give its source, disposition, expected and observed behavior, revision and any gap. Include supported cases beyond the brief's examples. Escalate material uncertainty and keep all required gates.
 
 ## Follow-up reviews
 
@@ -535,7 +537,7 @@ Focus on the delta only when all four checks hold.
 
 If any check fails, including an unavailable old SHA or delta, review the whole issue diff and give the reason in one line. Broaden whenever coverage is uncertain. Unreadable approval, verdict history or count, failed binding and an invalid current range keep their existing stops. Follow the confirmation procedure for confirmations.
 
-Independently check the approved brief and each prior blocker on the current SHA. Trace the delta through newly affected supported callers and documented entry points, including unchanged consumers and moved code. State the scope and evidence in the verdict. Report defects anywhere in scope, size the independent gate by the whole diff, and apply the existing CI and head checks.
+Recheck criteria affected by the delta and all open blockers on the current SHA. Trace newly affected supported callers, including unchanged consumers and moved code. State coverage and gaps. Size the gate by the whole diff and apply the existing CI and head checks.
 
 Every follow-up verdict, including acceptance, gives one prose disposition per prior blocker id with one line of current-head evidence. A late CI result carries forward the dispositions from the timeout verdict on that head.
 
@@ -546,6 +548,8 @@ Every follow-up verdict, including acceptance, gives one prose disposition per p
 Hints have no disposition. Exclude resolved and unverified blockers from current findings, their record and blocker counts. For a verdict without ids, recheck readable blocker descriptions in the full review and apply the [legacy count rules](#earlier-verdicts-without-blocker-ids).
 
 ## What blocks
+
+Tie each proposed blocker to a missing requirement, an applicable rule or a demonstrated defect under the policy below. Give the supported trigger and impact where applicable. Apply the same evidence standard to changes that follow the suggested design.
 
 ### Testing a suspected regression
 
@@ -569,7 +573,7 @@ Use the first applicable kind. The first three always block.
 
 1. `gate` — the required gate is red on the reviewed head, or on the gated tip and [attributed](#verifying-the-pushed-head) to this issue on a shared branch.
 2. `severe` — reachable data loss, privilege escalation, crash or demonstrable disclosure of protected data, including a committed secret.
-3. `requirement` — a missing, violated or regressed approved requirement (including `Decided` entries) or established supported contract. Check ordinary use, cases the brief names and edges with realistic triggers.
+3. `requirement` — a violated approved requirement (including `Decided` entries), applicable repository rule or supported contract. Check ordinary use, named cases and realistic triggers.
 4. `hardening` — a defect under a hypothetical or unsupported condition, such as an injected fault or future caller, or an edge case without a realistic trigger. Blocks when `blockOn` lists `hardening`.
 5. `style` — taste, naming, wording or formatting with no behavioural consequence. Blocks when `blockOn` lists `style`.
 
@@ -652,16 +656,13 @@ Prefix `work-loop.sh` with `--forge-target HOST/REPO` for an operator selection.
 
 `<k>` is `hardening` or `style`, the kinds that can be a hint; one that [`blockOn`](#workreviewblockon-adds-to-the-floor) lists blocks instead.
 
+An optional product idea alone adds no blocker. Mention it as a nonblocking proposal. If it qualifies for hint routing, use the existing authority and deduplication rules before any follow-up write.
+
 Honor explicit legacy modes from any layer or profile. Report them and the effect of removing them. Only `blockOn` can make a hint kind block, and only a committed `followUp` route can grant a write.
 
 ### The hint id
 
-**Every hint carries one stable id per underlying problem and affected component** — `<component>/<problem>`, two short kebab-case slugs, the component named from the repo's own structure (a module, a skill, a file's role), never a line number. Every destination deduplicates on it:
-
-- **Reused across rounds and retries**: read the ids the issue's earlier rounds gave first.
-- **Reused across issues**: where a follow-up issue or a collection entry for the same problem and component exists, its id is the hint's id.
-- **Provenance is not identity.** The source issue and the reviewed SHA stand beside the id, never in it.
-- **Separate fixes keep separate ids**; one problem shown in several places is one hint naming each place.
+**Use one stable `<component>/<problem>` id per hint**, with short kebab-case slugs named for the repository component and underlying problem. Keep locations, source issue and SHA alongside it. Reuse an existing id from earlier rounds, retries, follow-up issues or collection entries. One problem across several locations gets one hint listing them. Separate fixes get separate ids.
 
 ### During a round — `duringRound`
 
@@ -673,14 +674,14 @@ What the re-work of a round that a **blocking finding** opened does with the rou
 
 ### On acceptance — `onDone`
 
-**The hints still left** are every hint, of any round, that the accepted head still has — each once, by id, an earlier round's repeated here.
+On the accepted head, list or drop each remaining hint once by id, including earlier rounds.
 
 - **`list`** — list each once in the verdict and, where present, the bound request's body, with id, kind, severity, location and destination.
 - **`drop`** — list none. The follow-ups below are still made.
 
-**Only an `accepted` the review reached itself routes hints**, a [late CI result](#a-late-ci-result)'s included, never a human's verdict on an `escalated` issue.
+Route hints only on the reviewer's own acceptance, including [late CI](#a-late-ci-result).
 
-**A failed routing read, write or verification** withholds acceptance. Return the ordinary lease to `awaitingReview` and keep a late review's escalation for recovery. Report landed writes and reuse their ids on retry.
+Failed routing withholds acceptance. Return an ordinary lease to `awaitingReview` or keep a late review's escalation. Report landed writes and reuse their ids on retry.
 
 ### After acceptance — `followUp`
 
@@ -704,7 +705,7 @@ A collection entry is one line: the checkbox, the id, `<kind> · <severity> — 
 
 A follow-up issue's body opens with the hint's own line, then the same provenance, then `Hint id: <id>` on a line of its own.
 
-**A ticked entry that recurs keeps its one entry, and the verdict says the hint is back**: a human's signal that the earlier fix did not hold. The state comes from the tracker recipe's answer, never from a second guess.
+For a recurring ticked entry, keep it and report recurrence. Read its state through the tracker recipe.
 
 #### Concurrent reviews
 
@@ -842,7 +843,7 @@ sh "$skill/templates/work-loop.sh" issue-range <name> <tracker> <reference> [<si
 
 ## Accepted is not shipped
 
-Accepted work sits on `pr.base`, unreleased. On Linear the accept verdict therefore writes **`work.linear.states.accepted`**, **never `states.done`**, the shipped state: that one is written by Linear's own GitHub integration where `pr.base` **is** the default branch, otherwise by the `release` skill. Full rule, an unmapped key included: **AI-accepted is not shipped** in `implement-issue`'s REFERENCE. The **label** `work.labels.accepted` is unaffected.
+Acceptance is a verdict on the assessed revision. Landing requires its own authority and guard. On Linear acceptance writes **`work.linear.states.accepted`** where mapped. Linear's GitHub integration advances the shipped state on a default-branch merge, otherwise the `release` skill owns it. See **AI-accepted is not shipped** in `implement-issue`'s REFERENCE.
 
 **Every verdict state is a best-effort write.** Linear's GitHub integration overwrites that field on any event on the issue's pull request, a human may move the card, and no reconcile repairs it. The **label** carries every verdict and is what the loops read, so never promise a repo that the board holds (**The board has a second writer** in `implement-issue`'s REFERENCE, also for where the label gate does not cover for it).
 
@@ -913,58 +914,78 @@ Use implement's **Full local gate capacity** with station `review`, including fa
 
 Match every displayed job. Together they run full `verify` with equivalent toolchain and inputs. Each checks out `github.event.pull_request.head.sha` and asserts `git rev-parse HEAD` equals it in the same `Verify exact head` step as its required command. A mismatch or command failure must fail the job. Inspect the workflow and pinned dependencies for this contract. Without proof of applicability or equivalence, run the full local gate.
 
-Only the reviewer marks ready, after independent review, a green isolated tier and fresh binding, brief, base and head. Add the workflow's display name to ordinary CI expectations. Require ordinary CI and this proof green:
+Only the reviewer marks ready, after independent review, a green isolated tier and fresh binding, brief, base and head. Include the workflow file and jobs in the CI plan. Require ordinary CI and this proof green:
 
 ```sh
 sh "$skill/templates/work-loop.sh" ci-proof <pr> <host/owner/repo> <base> <head sha>
 ```
 
-The proof checks the newest bound run, current attempt and all jobs and verification steps. Record workflow, URL, attempt, jobs, SHA and tier. Refresh both CI reads after a wait and before the first verdict write, including hints. A moved binding invalidates evidence. Attribute red, wait for missing or pending, and escalate unreadable or invalid proof. Local success cannot override expected CI. Keep [timeout evidence](#a-late-ci-result).
+The proof checks the newest bound run, current attempt and all jobs and verification steps. Record workflow, URL, attempt, jobs, SHA and tier. Refresh both CI reads after a wait and before the first verdict write, including hints. Match their run and attempt. A moved binding invalidates evidence. Attribute red, wait for missing or pending, and escalate unreadable or invalid proof. Local success cannot override expected CI. Keep [timeout evidence](#a-late-ci-result).
 
 ### Protected landing hand-off
 
-Outside both loops, confirm ordered accepted heads. Check combined-candidate protection. Reconfirm target, protection, membership or head changes. Keep confirmation on a proven same-trunk fast-forward with refreshed evidence and otherwise identical scope. Per issue and accepted SHA, record acceptance, submission or admission, and observed merge or removal. Keep unfinished waits open. See the [protected landing procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
+Hand off the bound request, full accepted SHA, verdict and check evidence. Outside the loops, the operator confirms exact heads or uses an explicit bounded `dev` grant with fresh evidence. Check combined-candidate protection. Record acceptance, submission or admission, and observed merge or removal for each accepted SHA. Keep unfinished waits open. See the [protected landing procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#protected-landing).
 
 ## Marking ready, then waiting for CI
 
-Mark the draft ready only if the diff and [step 5's own gate](#verifying-the-pushed-head) would earn **`accepted`**.
+Mark ready after the diff and [local gate](#verifying-the-pushed-head) would earn **`accepted`**. Revalidate the binding first.
 
 ```sh
-# The bound PR (GitLab: the MR's iid), its HOST/OWNER/REPO, and the full head SHA steps 5–6 judged. Revalidate the binding first.
 sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 ```
 
-| Answer          | Means                                                                      | The review                                                                                                                       |
-| :-------------- | :------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
-| `ready`         | the pull request is ready, flipped now or in an earlier round              | waits for CI                                                                                                                     |
-| `closed`        | the request was closed unmerged; nothing was flipped                       | writes no verdict on the work: [a request no longer open](#a-request-no-longer-open)                                             |
-| `moved [<sha>]` | the head is another one, or could not be read; nothing was flipped         | writes **no** verdict: reviews the new head afresh, or inside a drain leaves the issue in `awaitingReview` and reports both SHAs |
-| `unreadable`    | open or draft state unreadable, or the flip failed — never "already ready" | `escalated`, saying that the PR could not be marked ready                                                                        |
+`closed` follows [request closure](#a-request-no-longer-open). `moved` invalidates the review and returns it for the new head. `unreadable` escalates. On `ready`, collect CI.
 
-Before polling, expect each workflow whose PR trigger matches the base, event and changed paths, including draft-gated jobs with no `ready_for_review` trigger. Poll once even for an empty list to catch standalone checks.
+### GitHub evidence
+
+Read trusted workflow rules and job requirements for the PR's base, paths and trigger. Include required `CI / Gate` and separate checks such as CodeQL. Escalate on a proven trigger gap. Unreadable rules or unbound required checks prevent acceptance.
+
+- Bind repo, PR, base ref and SHA, and reviewed SHA. Anchor once to the ready event or a newer push on an already-ready PR. Use head-repo `activity` with the exact ref and `after` SHA. Escalate if unreadable. Carry the anchor and deadline across restarts.
+- Page `actions/workflows/<file>/runs?event=pull_request&head_sha=<sha>`. Match path, trigger, repo IDs, PR, refs and SHAs. Draft-gated jobs need post-ready runs. Pick the latest bound run number and page its current attempt's `actions/runs/<id>/attempts/<attempt>/jobs`. Verify jobs and reread the PR, run and attempt.
+- Bind standalone checks even with no expected workflow. Attribute current failures, including optional jobs, with job, run, attempt, SHA and link while siblings run. Use `queued` before jobs start, `running` in execution, `missing` for absent required evidence from a complete read, `incomplete` for required skips or cancellations, and `unreadable` for failed reads. `green` requires a successful terminal run and all required jobs successful.
+- Diagnose queue or execution overruns against distinct comparable attempts of the same workflow and trigger. Identical replies prove no stall.
+
+Reduce a validated snapshot with one row per expected workflow or standalone check, including absent evidence. Set `binding` to repo, PR, base ref and SHA, and head SHA. Rows carry `file`, `state`, `run` (number), `attempt`, and `marks` (stable job starts and job or step completions). Pass the previous result. Use epoch seconds for `anchor`, `now` and any earlier `deadline`, and seconds for `timeout`.
+
+```jq
+def recorded($file): first(.[]? | select(.file == $file)) // null;
+. as $p
+| if $p.previous and ($p.previous.binding != $p.binding or $p.previous.anchor != $p.anchor)
+  then {ci: "unreadable", next: "revalidate"}
+  else
+    ([$p.anchor + ($p.timeout // 600), ($p.deadline, $p.previous.deadline | numbers)] | min) as $deadline
+    | [.workflows[] | . as $row | ($p.previous.workflows | recorded($row.file)) as $old
+      | if $old.run and .run and [$old.run, $old.attempt] > [.run, .attempt]
+        then $old + {state: "unreadable", progress: null}
+        elif $old.run and (.run | not)
+        then $old + {state: .state, progress: null}
+        elif $old and .run and .attempt then
+          (if [.run, .attempt] == [$old.run, $old.attempt] then ($old.marks // []) else [] end) as $seen
+          | .progress = (if (((.marks // []) | unique) - $seen | length) > 0 then "advancing"
+              elif .state == "queued" then "queued" else "unchanged" end)
+          | .marks = ((.marks // []) + $seen | unique)
+        else . end] as $rows
+    | ($rows | map(.state)) as $states
+    | ((["red", "unreadable", "incomplete", "missing"] | map(select(. as $s | $states | index($s))) | first)
+      // (if any($states[]; IN("queued", "running")) then "pending"
+          elif ($states | length) == 0 then "none"
+          elif all($states[]; . == "green") then "green" else "unreadable" end)) as $ci
+    | {ci: $ci, binding: $p.binding, anchor: $p.anchor, deadline: $deadline, workflows: $rows,
+       left: ([$deadline - $p.now, 0] | max)}
+  end
+```
+
+Wait for pending or missing within `left` unless a trigger gap is proven. Heartbeat and keep independent eligible reviews moving. After waits, recheck binding, brief and proof before verdict or hint writes. Mark a timeout only when pending or missing CI alone barred acceptance at the deadline. Late green follows [reconciliation](#a-late-ci-result). Substitution requires [exact-head proof](#substituting-ci-for-the-full-local-gate) on the same attempt.
+
+### GitLab evidence
 
 ```sh
 sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow>…]
 ```
 
-**On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where the project's CI file (`ci_config_path` in `glab api --hostname "$host" "projects/$project"`, else `.gitlab-ci.yml`) creates one for it, and where either cannot be read. Only a pipeline of the head itself with the source `merge_request_event` counts; one that ran on a merged result is `unreadable`. Marking ready normally starts no new one, so the draft's counts too. Where its rules read the draft state, one whose `created` in the answer is older than `ready` settles nothing: `escalated`, saying so.
+Pass `pipeline` when the trusted CI file creates an MR pipeline or cannot be read. Require source `merge_request_event` and the reviewed SHA. If rules depend on draft state, escalate on `created` before `ready`. Poll pending or missing within `left` and any earlier operator deadline. Escalate if `left` is null or evidence unreadable. Attribute red. With no expected or reported CI, require the full local gate.
 
-Poll `pending` or `missing` while `left` is positive. Measure `work.review.timeout` from the latest un-draft, head commit, PR run or start of a standalone check, and from the push on re-work. Escalate with the reason if `left` is null. For an override, compare required attempts on the same workflow and trigger, including queue time, completion time and observable lower bounds for incomplete attempts.
-
-| `ci`                        | What it means                                        | Verdict                                                                                                                                               |
-| :-------------------------- | :--------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **green**                   | every expected workflow has a finished, passed run   | `accepted`                                                                                                                                            |
-| **red**                     | a check failed, possibly while others still run      | [attributed](#attributing-a-red-check) first; the attribution names it                                                                                |
-| **pending at the deadline** | the pipeline is slower than `work.review.timeout`    | `escalated` with the [timeout marker](#a-late-ci-result)                                                                                              |
-| **missing at the deadline** | an expected workflow never reported                  | `escalated` with the [timeout marker](#a-late-ci-result), naming the workflow. The usual cause is a trigger without `ready_for_review` in its `types` |
-| **unreadable**              | checks, runs or the timeline could not be read       | `escalated`, saying which read failed — never `none`, never `green`                                                                                   |
-| **none**                    | nothing was expected, and nothing but skips reported | `accepted` stands on step 5's own `verify`, the full gate                                                                                             |
-
-The command ignores unrelated events and treats skipped jobs, unfinished runs and cancellations as missing or pending. A draft-gated workflow needs a run created after the latest un-draft. A workflow without a draft gate can pass on a draft. Failures count whenever they ran, including standalone checks and optional jobs.
-
-Compare `head` with the reviewed SHA before using any result. Read `evidence`, `missingWorkflows` and `staleRuns` for gaps, and follow `failures` to logs. On `runs-unchecked`, say sibling jobs may still run.
-
-**Inert** under `branch:<name>` and on `local` without a forge, where there is no pull request. On **Linear** the pull request is the one [bound from the attachment](trackers/linear.md#binding-an-attached-github-pr).
+CI is inert under `branch:<name>` and on `local` without a forge. On Linear use the [bound attachment](trackers/linear.md#binding-an-attached-github-pr).
 
 ## Attributing a red check
 
@@ -990,7 +1011,7 @@ When **pending** or **missing** CI alone blocked acceptance at the deadline, put
 Escalation: CI timeout only — head <full SHA>
 ```
 
-List hint ids in that comment. If clearing the lease assignment, record the assignee and claim evidence.
+Record criterion evidence and gaps, hint ids, the independent gate, tested head and integration candidate. For lease removal, record the assignee and claim evidence. Carry criterion evidence forward on a proven same-head late verdict.
 
 Check all four conditions in the read-only sweep, under the issue lock and immediately before the first write, including hints or red attribution.
 
@@ -1003,7 +1024,7 @@ Check all four conditions in the read-only sweep, under the issue lock and immed
 
 Use only the issue lock. Keep the issue, assignee and escalation marker until the verdict.
 
-Read [CI](#marking-ready-then-waiting-for-ci) once with fresh workflow expectations, ignoring `left`. Polls leave both counts intact. Only new blocking verdicts enter blocking history. Apply red attribution and check [round limits](#round-limits).
+Read [CI](#marking-ready-then-waiting-for-ci) once with fresh expectations and the binding and history above. Use actual CI evidence independent of the old deadline. Polls add no entry, blocking verdict or correction evidence. Apply red attribution and [round limits](#round-limits). Recheck current integration-candidate evidence, acceptance and effort before reuse.
 
 On substitution timeout, record `CI substitution: <base SHA> <workflow>` on its own line. For late CI, recover the authorized marker and local tier result, confirm the same committed policy still applies, and repeat `ci-proof` at all three checks above. Late acceptance requires ordinary CI and proof both green. Missing or invalid proof keeps the escalation.
 
@@ -1060,7 +1081,7 @@ Append the section **and** rewrite the `state` field in the **same** command, by
 
 **De-dupe on re-review.** Before posting, look for an equivalent comment of a crashed run: the same reviewed head, the same verdict and the same blocker ids. It is this round's own report and counts once.
 
-- **It still records everything this verdict has to say** → post nothing, and complete the label move it called for.
+- **It still records everything this verdict has to say** → complete its label move under the issue lock without another dispatch. Bind the comment to the interrupted claim and recheck the brief, head, evidence, holds, limits and current lifecycle. If already applied, leave it in place.
 - **It lacks something** — a `Decided` entry, the gated tip, the findings record, a follow-up disposition or a required no-progress explanation. Update it in place with its record, then move the label.
 
 ## What the review writes
@@ -1144,8 +1165,10 @@ contents.
 ### Where the records live
 
 - **Issue refinement** appends readable `Open questions` entries to the body and exports them in
-  the unit result using the same `OQ-<n>` and option letters. A later `Decided` entry closes its
-  named question. Export only open entries, against the body revision holding them.
+  the unit result using the same `OQ-<n>` and option letters. Only a later authorized answer in
+  `Decided` that settles the choice closes the entry. A plan or amendment may cite an open id.
+  Export open entries at their body revision with both positions of any dispute and `null` for
+  an absent recommendation.
 - **Pending writes** export against the body revision read and print the proposed blocks. Two
   proposals at that revision can assign `OQ-1` to different choices. Only questions found solely in
   a pending append carry `target.proposal`, the git blob hash of the exact append

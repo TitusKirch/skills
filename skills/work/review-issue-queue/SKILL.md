@@ -27,7 +27,7 @@ Drain the repo's queue of issues **awaiting review** — every issue in `awaitin
 
 ### 1. Load config & lock
 
-- **Required** `review-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
+- **Required** `review-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - **Required** `implement-issue` for reconcile, feedback and artifact binding. The same check validates both.
 - Resolve config with this skill's [`templates/resolve-config.sh`](templates/resolve-config.sh). Follow **Config**, **Round limits** and **The forge and its host** in `review-issue`'s REFERENCE and pass the verified identity and any explicit target to workers.
 - Once per drain, report each applicable unset opt-in (`work.parallel`, `verifyCi`) on its own line naming `tituskirch-skills-setup`. See **CI opt-in notice** in implement's REFERENCE. Include notices in unattended reports. Proceed on defaults without questions or config writes. Tell workers to stay quiet.
@@ -49,7 +49,7 @@ After taking the drain lock, sweep leftover review worktrees by **Cleaning up wo
 - **PR open / no PR** → leave it — it is a normal review candidate (the drain will review it).
 - **The lookup failed** → leave it and say so; an unreadable pull request is neither merged nor closed.
 
-**(b) Stale review leases** — where `labels.reviewing` is on, return orphans to `awaitingReview` under the issue lock. Apply the same assignee/age guard and **Lease assignee** rule as implement reconcile in `implement-issue`'s REFERENCE. A live or orphaned lock keeps the lease. A review pushes no artifact.
+**(b) Stale review leases** — apply implement's **Reconcile** and **Lease assignee**. Under the issue lock, use review's **Feedback recipes** for posted verdicts before returning to `awaitingReview`. Stop on gaps or conflicts.
 
 **(c) Late CI results** — apply **A late CI result** in `review-issue`'s REFERENCE to each `escalated` issue. Hand only proven green or red candidates to step 5, ahead of the queue and within the cap. Report the failed condition or unresolved CI. The sweep writes nothing.
 
@@ -83,7 +83,7 @@ Start a fresh `review-issue` worker per issue, using the configured launcher, mo
 
 **Per-issue lease.** With `labels.reviewing` on, the worker claims before review and clears the lease on exit by **Lease assignee** in `implement-issue`'s REFERENCE. Server labels narrow races across clones. Local leases only cover this checkout and default to off. With reviewing off or for late CI, workers take just the issue lock and preserve assignees.
 
-Before dispatch apply **Task effort**, **Launching a worker** and **Worker usage records** in implement's REFERENCE. For hard limits apply **Effort stop** in review's REFERENCE. Reconcile unresolved work.
+At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort**, **Launching a worker** and **Worker usage records**. Reconcile admissions, reservations and verdicts before retry. Apply review's **Effort stop**.
 
 On a capacity deferral, record the returned claim and intervals, exclude the issue this drain and continue. If only capacity deferrals remain, report backpressure and wait at least `work.loop.wait` before a new drain.
 

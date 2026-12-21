@@ -67,13 +67,11 @@ Unattended runs skip interviews. Otherwise `sh "$skill/templates/work-loop.sh" s
 
 ### Reading the config
 
-The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
-The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
+Root config `.tituskirch-skills.{json,yaml,yml}` is optional. [The resolver](templates/resolve-config.sh) applies one file per layer using the [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Validate before reading or writing:
 
-Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
-For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
+- **Shared work helpers** in `dependencies.tsv`: export `TITUSKIRCH_RUNTIME_SCOPES` with any additional registry roots, one absolute path per line. Set `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit` and export it with the scopes across commands. Report state left by a failed recheck.
+- **Standalone**: save bindings from `sh "$skill/templates/check-dependencies.sh" "$skill"` (add `--scope <root>` as needed). Stop on failure. Run `--recheck "$bindings"` before using paths.
+- **Enabled optional calls**: use `--optional <name-or-config-key>` and, for selectable providers, `--candidate "$value"`. Keep the required and extended plans. Use the same options on recheck and the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -88,11 +86,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
-- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
-- **`--revision REV`** pins the repo layer. `--committed-only` reads that layer under the selected profile. Without repo config, layered reads can still use private settings. `--repo DIR` supplies clone context.
-- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
+- **Non-zero exit** stops dependent work. Report the diagnostic.
+- **`--get`** preserves `false`, defaults only on absent or null, and prints array entries line by line.
+- **`--explain`** gives layers, profiles and `selectedBy`. Report global keys used and standing approval sources. Omit private values.
+- **`--revision REV`** pins the repo layer. `--committed-only` reads just that layer under the selected profile. Layered reads can use private settings alone. `--repo DIR` sets clone context.
+- **`--document`** decodes one file by extension or `--format json|yaml|yml`. Capture its output.
 
 ### Attended or not
 
@@ -182,9 +180,40 @@ sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target
 
 **Present the list and ask**: newest first, each with its priority label. The run works exactly the one the human picks. An empty list is reported as "nothing is waiting on refinement", never as an error.
 
+## Parent and child plans
+
+Before claim, brief or state write, approval handoff and recovery, read current membership and
+prerequisites. On GitHub verify node IDs, read `parent` and page `subIssues` and `blockedBy`.
+On Linear read `get_issue` with relations and page `list_issues` by `parentId`. On `local` read
+`parent:` and `blockedBy:` in the committed store. Report unsupported membership on GitLab.
+An incomplete read withholds the affected write or recommendation. A missing sibling page
+leaves the aggregate incomplete while children with verified inputs can continue.
+
+Keep the parent read-only; withhold it from refinement while children are open. Verify shared choices against authorized parent
+body revisions and comments under **Author authority**. Cite each applicable choice, its
+source, revision and affected criterion in the child's plan and handoff. Preserve child
+constraints and surface conflicts with both sources for a human.
+
+Reuse confirmed choices and existing per-target question IDs. A queue worker returns the
+affected records without an interview. For an attended direct pass bind **Optional** `decide`
+with `--optional decide` and recheck before using **Shared choices in related plans**. If binding
+fails, report the choice and its affected records. Apply revision and grant checks per target.
+
+Compare the cited clauses, their authority and relevant native edges against fresh evidence.
+Reassess only dependent criteria when a choice or relation changes, is unreadable or conflicts.
+Keep supported work and flag stale approvals for human review, withholding affected readiness
+or dispatch. A known unlanded prerequisite may coexist with a complete plan. Assess admission
+using the child's own approval and **Dependency ordering** in `implement-issue`'s REFERENCE.
+Membership and preferred split order confer neither approval nor prerequisites.
+
+Resume splits via `issue`'s **Reconciling partial writes**. Preserve confirmed draft mappings
+and links, read back uncertain links before retrying and defer only affected handoffs.
+Reconcile existing records, claims and admissions before dispatch. Revalidate related evidence
+before reusing a pending proposal even if the child revision is unchanged.
+
 ## What counts as an open decision
 
-Check conventions, precedents, ADRs and prior issues for answers. Humans own durable architecture, scope, cost and risk trade-offs, unlanded or unfiled dependencies, and unverifiable success criteria. Implementers own naming, layout, helpers and test shape.
+Check conventions, precedents, ADRs and prior issues for answers. Humans own durable architecture, scope, cost and risk trade-offs, unresolved dependency choices and unverifiable success criteria. Implementers own naming, layout, helpers and test shape.
 
 Report readiness text that contradicts the current state.
 
@@ -196,7 +225,7 @@ When parser or evaluator interpretation changes, bound support by authorized req
 
 State what each conclusion requires. Missing or unmatched required evidence leaves the result unknown. Preserve documented failure, fallback and precedence. Give a realistic positive case and close counterexample with outcomes. For example, a successful current workflow and matching required jobs support success in either order. Missing jobs or jobs from another run leave success unknown.
 
-Recap the outcome only in the report. Omit it for complete briefs. Reuse complete requirements. Record material settled gaps in `Decided`. Route product choices via the interview or `Open questions`. Keep stable IDs and original authority. Apply revision, lock and pending-write rules. In consensus step 5, frame independently and follow agreement and dispute rules. No extra questions or confirmation.
+Use complete requirements in the plan. Route open choices through the interview or `Open questions`. In consensus step 5, frame independently and apply agreement and dispute rules.
 
 ### The four standard questions
 
@@ -261,22 +290,28 @@ On GitLab `glab issue list --repo "$webUrl" --search`, on Linear `list_issues` f
 
 ## Writing the answers into the body
 
-Append a block, never a rewrite:
+### Implementation plan
 
-```markdown
-Decided (grilling pass, 2026-07-31):
+Read current callers, rules, tests and applicable decisions. Give a fresh worker the outcome,
+approach and check for a small fix. As risk grows, cover current and desired behavior, scope and
+exclusions, component boundaries, trade-offs, ordered steps, dependencies and applicable failure,
+migration and rollback paths. Link an existing durable architecture decision where it governs work.
 
-- **The skill drives `grilling` rather than carrying its own interview.** Same optional-call shape as elsewhere — absent, it reports what it found and stops.
-- **The answers go into the issue body**, not into a comment.
-- Supersedes the "an open question" line above, which was written before this was settled.
-```
+Treat settled outcomes, constraints and acceptance criteria as binding. Mark suggested steps and
+leave equivalent implementation details to the worker. Map each requirement to a check with an
+observable result, including relevant failure cases. Keep an unresolved choice or material
+uncertainty open with its implementation effect. Name a known unmet prerequisite and the work it
+delays in the plan and report. Use a question only where the choice itself remains open.
 
-- **Dated, and named for how it was decided.**
-- **One bullet per decision**, stating the answer rather than the discussion. The reasoning belongs in it only where it constrains the work.
-- **Superseding is stated, never silent.** An answer that contradicts an earlier line says so in the block; the earlier line stays where the human wrote it.
-- **In the configured language** (`issue.language`, else the root `language`), whatever language the interview was in.
+Use one bullet per decision in the dated `Decided` block. Introduce a human-confirmed plan with
+`- **Implementation plan.**` and an autonomous or agreed consensus plan with
+`- **agent-decided: Implementation plan.**`. Use the same forms for amendments.
+Indent details. In consensus, cross-check material points, write agreements and keep dissent open.
+Use the existing write and read-back in `issue.language`, then `language`.
 
-Write it with the tracker's own call (below), after the preview is confirmed, and never together with a label change.
+Reread the brief with authorized amendments applied. Reuse an unchanged plan, including author
+text. Append only changed clauses and identify what they supersede. Preserve original bytes and IDs.
+If a write is refused, return the exact proposal via preview or pending write.
 
 ### Bound to the revision it was built from
 
@@ -314,7 +349,7 @@ Use the committed destination and lifecycle settings or the tracker recipe's def
 
 - **The lock comes first**, then a re-read of the label under it, then the claim. `acquire refine:<ref>` exiting `10` (held) or `11` (probably orphaned) stops the run before any write, naming the holder from the lock's owner record; an orphaned lock is reported with its removal command, never removed by a run. Heartbeat at each step boundary: `12` means the lock is no longer this run's, so stop before the next write and report.
 - **What the claim may replace.** From **no lifecycle state** it adds `refining`. From **`awaitingApproval`**, only on an explicit request for another pass, it swaps the two in one call. On an **`approved`** issue a requested second pass writes **no** state. Every other state stopped the run at step 3.
-- **The record needs a brief in the body.** A pass that ends **ready for the label / ready for approval** or **still open / awaiting answers** records `awaitingApproval` where **nothing it proposed is left out of the body**: every proposed block was written and read back, or it proposed nothing, as when it only names questions the body already asks. A pass with a block or question that exists only in its report takes the way back, whatever its verdict. So do `awaiting the write`, `not worth working` and an error.
+- **Record `awaitingApproval`** for ready or still-open briefs once every proposed block is in the body and read back. An unchanged brief can qualify. Return the claim for pending proposals, a question only in the report, `not worth working` or error.
 - **Each is a write of its own**: one tracker call that touches only those labels, never in the call that writes the body, and the record only after the body's read-back.
 - **An attended record removes `needsTriage` in the same write.** Other passes leave the marker for the human's approval.
 - **Read the labels back after each write.** Include any remaining marker in the approval command. On a failed record or return, report `error` and the remaining state, release the lock and omit the approval command. The next run reconciles it.
@@ -477,7 +512,6 @@ Every finding of step 5, the four standard questions included, lands in exactly 
 | a gap the implementer is allowed to close, that a reviewer would otherwise dispute                              | an **agent-decided** entry in `Decided`, with a one-line reason           |
 | a choice a **named** repo rule already settles                                                                  | an **agent-decided** entry that **cites the rule**                        |
 | an architectural choice, a trade-off, product semantics, an unverifiable requirement, an open standard question | a **question** in `Open questions`, **even when one option looks better** |
-| an unlanded prerequisite                                                                                        | a **question** naming it, never an agent-decided order                    |
 | naming, file layout, which helper, how to test                                                                  | nowhere: neither recorded nor asked                                       |
 
 **What the implement loop reserves for a human is never agent-decided**: a public contract, a global switch or config key, a concurrency or retry policy, a recovery path, an architecture test, and a product decision that is externally visible or durable (a persisted field, a permission, visibility, the meaning of a user-facing term). These are questions here (**Review fixes and open decisions** in `implement-issue`'s REFERENCE). A named repo rule that already settles one is cited, not decided.
@@ -511,7 +545,7 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 - **`Implement: hard` is a fixed entry.** For the strongest tier, write exactly `- **agent-decided: Implement: hard.** <one-line reason>`, once per issue. It counts only in the approved revision. Do not write examples in the brief. Without it the configured worker uses `run`. Report a configured implementation worker's missing `hard` slot because the queue would hold the issue. Absence or own `false` leaves worker selection to the queue's no-entry rules.
 - **In the configured language**, except the fixed markers (`Decided`, `Open questions`, `agent-decided`, `autonomous refine-issue pass`, `Implement: hard`, `OQ-<n>`, `(recommended)`).
 
-**Answering a question supersedes its entry; nothing is edited.** A human, or an interview run later (`decide`, an attended `refine-issue`), appends a dated `Decided` entry that names the id and the option: `- **OQ-1 → a.** Skip the bad rows. Supersedes OQ-1.` An entry is **pending** while no later `Decided` entry names its id, and **answered** once one does.
+Reconcile pending questions using the [issue closure rule](#where-the-records-live). An interview can append the choice in dated `Decided` as `- **OQ-1 → a.** Skip the bad rows. Supersedes OQ-1.`
 
 ### The write and its approval
 
@@ -538,13 +572,13 @@ The pass saves any complete, unwritten proposal against the original title-LF-bo
 sh "$skill/templates/work-loop.sh" pending-write "$issue" "$fingerprint" < "$append"
 ```
 
-The command atomically publishes the exact append bytes, including separators. The issue-reference hash, revision fingerprint and append blob hash identify the immutable file. Later passes keep it even after `awaitingApproval`.
+This atomically saves the append bytes, separators included, keyed by issue, revision and blob hash. Keep the file even after `awaitingApproval`.
 
-Put the command's verified `path` and `hash` in `pendingWrite` and the report. If saving or verification fails, set `pendingWrite` to `null`, report why and include the full proposal, and give the claim back. Keep the outcome and use the original append bytes' blob hash for `Proposal` and any `target.proposal`.
+Report the verified `path` and `hash` in `pendingWrite`. On failure set it to `null`, report why with the full proposal and return the claim. Keep the outcome and use the append blob hash for `Proposal` and `target.proposal`.
 
 ### The autonomous report
 
-Lead with blockers and decisions. Give tracker, state, prior-work checks, four standard answers, revision and verdict. Name global keys used and the grant source (`repo`, `global` or explicit permission). For a pending write include the reason, exact command, full proposal and verified file if any. Keep private values out. Print the approval command only for a confirmed brief with no open question.
+Lead with blockers and decisions. Give tracker, state, prior-work checks, four standard answers, revision and verdict. Name global keys used and the grant source (`repo`, `global` or explicit permission). For a pending write include the reason, exact command, full proposal and verified file if any. Keep private values out. Print the approval command only for a confirmed, complete plan with no open question.
 
 **The suggested implementer model is advice only**: a tier (lighter, mid, strongest) with a one-line reason, and the client's own model name where the run knows it. Nothing reads or enforces the line. The strongest tier also writes the [`Implement: hard`](#the-blocks-it-writes) entry.
 
@@ -559,7 +593,7 @@ Lead with blockers and decisions. Give tracker, state, prior-work checks, four s
 
 | Verdict              | When                                                                                                                                                                                  | The report                                                                                                           |
 | :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------- |
-| `ready for approval` | no question collected, and the refined text is in the body or nothing was proposed                                                                                                    | the **exact revision** a label would approve (below) and the approved command, as in [Report output](#report-output) |
+| `ready for approval` | the complete plan is in the body and every decision is closed                                                                                                                         | the **exact revision** a label would approve (below) and the approved command, as in [Report output](#report-output) |
 | `awaiting the write` | no question collected, but proposed blocks were **not** written — no approval, a tracker that takes no append, a body that moved — or an append landed behind text the run never read | the proposal and the pending write, and **no** approved command: the revision to approve does not exist              |
 | `awaiting answers`   | questions collected, or still pending in the body                                                                                                                                     | each by id, no approved command                                                                                      |
 
@@ -649,7 +683,6 @@ The coordinator counts as worker 1. It checks profile, takes the refine lock and
 | still disputed — a counter, or a point not stated on  | a question for the human, **disputed**, carrying **both positions**           |
 | both hold it open and neither can answer it           | a question for the human, **open on both sides**, carrying what the two found |
 | implementation detail — naming, file layout, a helper | nowhere, not even when both hold it open                                      |
-| an unlanded prerequisite                              | a question naming it, never an agreed order                                   |
 
 **Agreed is still agent-decided**: it never counts as a human's decision and never gives an in-flight issue back. The human approves it with the approved label.
 
@@ -682,9 +715,9 @@ Open questions (consensus refine-issue pass, 2026-12-05):
 
 ### Writing the consensus
 
-**Attended, the agreed block is written without a preview**: starting an attended consensus run is the authority to write it. It uses the tracker's attended write, **bound to the revision step 3 read** ([how](#bound-to-the-revision-it-was-built-from)); a body that moved since is not written to, and the run reports the pending write. Then the human answers **only the points still disputed or open on both sides**, through the engine step 6 names, each question carrying both positions. Those answers are a human's `Decided` block, previewed and written as step 7 says. An engine that is absent or switched off lists the points and stops.
+An attended start authorizes the agreed [revision-bound write](#bound-to-the-revision-it-was-built-from) without preview. A moved body leaves the proposal pending. Interview on disputed or open points with both positions, then preview and confirm the human's `Decided` block. With no engine, list the points and stop.
 
-**Autonomous**, [the write and its approval](#the-write-and-its-approval) holds unchanged, for both blocks.
+**Autonomous** uses the [same grant checks](#the-write-and-its-approval) for both blocks.
 
 **The outcomes and the record are the pass's**: `recommendReady` where nothing is left for the human and the refined text is in the body, `awaitingAnswers` naming each disputed and open point by id, `awaitingWrite` where the proposal is not in the body, and `awaitingApproval` recorded only as [the record](#the-claim-the-record-and-the-way-back) allows.
 
@@ -736,7 +769,7 @@ A run started **as a consensus worker** — its prompt names the issue, revision
 | :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `refine` | the worker's own points, each with an id (`P<worker>-<n>`), the question, the options it saw, its answer or `open`, a reason, and the pending `OQ-<n>` of the revision that already asks the same choice, where one does                  |
 | `cross`  | a statement on each of the other's points — `agree`, `counter` with `position` and `reason`, or `open` — and the name of any point of its own that another one duplicates                                                                 |
-| `draft`  | the two blocks as text                                                                                                                                                                                                                    |
+| `draft`  | the two blocks as text, with the plan in `Decided`                                                                                                                                                                                        |
 | `check`  | `matches`, `differs` (with the point as it was sorted) or `missing` on each point of the sorted set, by its id — on a point carrying a pending id, whether the revision still asks it there — and any drafted entry that answers no point |
 
 The run reads only the **last** `Consensus result` in that worker's output. A missing key, another issue, revision, worker or phase is no result; a valid `counter`, `open` or `differs` completes its phase.
@@ -814,8 +847,10 @@ contents.
 ### Where the records live
 
 - **Issue refinement** appends readable `Open questions` entries to the body and exports them in
-  the unit result using the same `OQ-<n>` and option letters. A later `Decided` entry closes its
-  named question. Export only open entries, against the body revision holding them.
+  the unit result using the same `OQ-<n>` and option letters. Only a later authorized answer in
+  `Decided` that settles the choice closes the entry. A plan or amendment may cite an open id.
+  Export open entries at their body revision with both positions of any dispute and `null` for
+  an absent recommendation.
 - **Pending writes** export against the body revision read and print the proposed blocks. Two
   proposals at that revision can assign `OQ-1` to different choices. Only questions found solely in
   a pending append carry `target.proposal`, the git blob hash of the exact append

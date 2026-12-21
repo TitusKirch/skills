@@ -1,6 +1,7 @@
 import {
   copyFileSync,
   cpSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -9,8 +10,10 @@ import {
 import { join } from 'node:path';
 import type { Paths, Skill } from './gen-skills.ts';
 
+import { coreName } from './shared-work-helpers.ts';
+
 export const configConsumers = ['atomic-commit', 'issue', 'write-docs'];
-export const configCore = 'tituskirch-core';
+export const configCore = coreName;
 const entry = 'resolve-config.sh';
 const bundledEntry = `templates/${entry}`;
 
@@ -48,13 +51,10 @@ function sharedReference(reference: string): string {
       heading +
       section
         .replace(
-          /^\[The resolver\].*$/m,
-          'The shared resolver applies one file per layer.'
+          /\[The resolver\]\(templates\/resolve-config\.sh\)/,
+          'The shared resolver'
         )
-        .replace(
-          'sh "$skill/templates/check-dependencies.sh" "$skill"',
-          'check_config_dependencies'
-        )
+        .replace(/^- \*\*(Shared work helpers|Standalone)\*\*[^\n]*\n/gm, '')
         .replace(
           '# Resolve all keys as JSON.',
           `${bootstrap}\n# Resolve all keys as JSON.`
@@ -93,13 +93,17 @@ export function exportSharedConfig(
   mkdirSync(output);
   try {
     const provider = join(output, configCore);
-    mkdirSync(provider);
-    // The top-level entry uses the resolver outside its standalone templates layout.
-    copyFileSync(paths.resolver, join(provider, entry));
-    writeFileSync(
-      join(provider, 'capabilities.tsv'),
-      `resolve-config\t${entry}\n`
-    );
+    const core = join(paths.root, 'cores', configCore);
+    if (existsSync(core)) {
+      cpSync(core, provider, { recursive: true, verbatimSymlinks: true });
+    } else {
+      mkdirSync(provider);
+      copyFileSync(paths.resolver, join(provider, entry));
+      writeFileSync(
+        join(provider, 'capabilities.tsv'),
+        `resolve-config\t${entry}\n`
+      );
+    }
     for (const { name, source, reference, dependencies } of variants) {
       const target = join(output, name);
       cpSync(source, target, { recursive: true, verbatimSymlinks: true });

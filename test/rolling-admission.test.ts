@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { ROOT } from './helpers.ts';
+import { ROOT, checkoutRuntime } from './helpers.ts';
 
 type Candidate = {
   ref: string;
@@ -27,10 +27,12 @@ type Snapshot = {
 };
 
 function admission(snapshot: Snapshot, queue: string) {
-  const script = join(ROOT, 'skills/work', queue, 'templates/work-loop.sh');
+  const skill = join(ROOT, 'skills/work', queue);
+  const script = join(skill, 'templates/work-loop.sh');
   const result = spawnSync('sh', [script, 'admit'], {
     input: JSON.stringify(snapshot),
-    encoding: 'utf8'
+    encoding: 'utf8',
+    env: { ...process.env, ...checkoutRuntime(skill) }
   });
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);

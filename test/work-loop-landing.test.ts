@@ -44,18 +44,31 @@ function fixture() {
 }
 
 function run(mode: string, input: object, cwd = ROOT) {
-  const result = spawnSync(
-    'sh',
-    [join(ROOT, 'scripts/work-loop.sh'), 'landing', mode],
-    {
-      cwd,
-      input: JSON.stringify(input),
-      encoding: 'utf8',
-      env: { ...process.env, PATH: `${cwd}:${process.env.PATH}` }
-    }
-  );
+  const loop = join(ROOT, 'scripts/work-loop.sh');
+  const args =
+    mode === 'task' ? ['-c', boundedLandingRecipe()] : [loop, 'landing', mode];
+  const result = spawnSync('sh', args, {
+    cwd,
+    input: JSON.stringify(input),
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${cwd}:${process.env.PATH}`, loop }
+  });
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
+}
+
+function boundedLandingRecipe() {
+  const reference = readFileSync(
+    join(ROOT, 'skills/work/supervise-repo/REFERENCE.md'),
+    'utf8'
+  );
+  const start = reference.indexOf('# bounded-landing:begin');
+  const end = reference.indexOf('# bounded-landing:end');
+  assert.ok(
+    start !== -1 && end > start,
+    'the bounded landing recipe lost its markers'
+  );
+  return reference.slice(start, end);
 }
 
 function withForge<T>(
@@ -120,6 +133,368 @@ function git(cwd: string, ...args: string[]) {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
 }
+
+function taskFixture() {
+  const snapshot = fixture();
+  const protection = {
+    ...snapshot.protection,
+    required: ['CI / Gate', 'CodeQL'],
+    queueRequired: true,
+    queueConfigured: true,
+    serialAllowed: false
+  };
+  const destination = {
+    provider: 'github',
+    host: target.host,
+    repository: target.repo,
+    id: target.repoId,
+    remote: 'upstream'
+  };
+  return {
+    ...snapshot,
+    protection,
+    destination,
+    grant: {
+      request: 'operator-request-1',
+      endpoint: 'merged',
+      target,
+      destination,
+      issues: [31, 32],
+      tip: snapshot.tip,
+      protection
+    },
+    authority: { request: 'operator-request-1', active: true },
+    members: snapshot.members.map((member) => ({
+      ...member,
+      covered: true,
+      held: false,
+      revision: sha(7),
+      verdict: { ...member.verdict, revision: sha(7), independent: true },
+      applicableChecks: [],
+      checks: protection.required.map((name) => ({
+        name,
+        sha: member.sha,
+        result: 'success'
+      })),
+      integration: { tip: snapshot.tip, head: member.sha, protected: true },
+      clear: true,
+      retry: false
+    })),
+    journal: [],
+    limitAvailable: true
+  };
+}
+
+test('only an explicit bounded dev request permits landing the same accepted heads', () => {
+  const snapshot = taskFixture();
+  assert.deepEqual(run('task', { ...snapshot, grant: null }), {
+    action: 'acceptance-only',
+    records: []
+  });
+  const authorized = run('task', snapshot);
+  assert.equal(authorized.action, 'task');
+  assert.deepEqual(
+    authorized.records.map(
+      ({ pr, outcome }: { pr: number; outcome: string }) => [pr, outcome]
+    ),
+    [
+      [51, 'enqueue'],
+      [52, 'enqueue']
+    ]
+  );
+  assert.equal(authorized.records[0].sha, sha(1));
+});
+
+test('the common landing proof replaces caller flags without dispatching a forge action', () => {
+  const snapshot = fixture();
+  const [first, second] = snapshot.members;
+  withForge((cwd, mutations) => {
+    const result = run(
+      'proof',
+      {
+        ...snapshot,
+        action: 'confirm',
+        members: [{ ...first, eligible: false }, second],
+        proof: { target: true, eligible: [31, 32] }
+      },
+      cwd
+    );
+    assert.equal(result.action, 'proof');
+    assert.deepEqual(result.proof, { target: true, eligible: [32] });
+    assert.deepEqual(mutations(), []);
+  });
+});
+
+test('requires an eligible issue and proven admission for queue and guarded serial landing', () => {
+  const queued = taskFixture();
+  const protection = {
+    ...queued.protection,
+    queue: null,
+    queueRequired: false,
+    queueConfigured: false,
+    serialAllowed: true
+  };
+  const serial = {
+    ...queued,
+    protection,
+    grant: { ...queued.grant, protection },
+    members: queued.members.map((member) => ({
+      ...member,
+      integration: { ...member.integration, guarded: true, commit: sha(6) }
+    }))
+  };
+  for (const [snapshot, action] of [
+    [queued, 'enqueue'],
+    [serial, 'serial']
+  ] as const) {
+    const [first, second] = snapshot.members;
+    assert.ok(first);
+    assert.equal(run('task', snapshot).records[0].outcome, action);
+    for (const evidence of [
+      { eligible: false },
+      { requirementsMet: false },
+      { requirementsMet: undefined }
+    ]) {
+      const { records } = run('task', {
+        ...snapshot,
+        members: [{ ...first, ...evidence }, second]
+      });
+      assert.equal(records[0].outcome, 'blocked');
+      assert.equal(records[1].outcome, action);
+    }
+  }
+});
+
+test('requires complete matching destination identity before using a grant or its journal', () => {
+  const snapshot = taskFixture();
+  for (const [identity, destination] of [
+    [
+      { ...target, host: undefined },
+      { ...snapshot.destination, host: undefined }
+    ],
+    [
+      { ...target, repo: undefined },
+      { ...snapshot.destination, repository: undefined }
+    ]
+  ] as const) {
+    const journal = [
+      { issue: 31, pr: 51, sha: sha(1), startedAt: 110, outcome: 'queued' }
+    ];
+    for (const attempts of [[], journal]) {
+      const result = run('task', {
+        ...snapshot,
+        target: identity,
+        destination,
+        grant: { ...snapshot.grant, target: identity, destination },
+        journal: attempts
+      });
+      assert.equal(result.action, 'manual');
+      assert.deepEqual(result.records, []);
+    }
+  }
+});
+
+test('only fresh exact-head results qualify a covered correction', () => {
+  const snapshot = taskFixture();
+  const member = snapshot.members[0];
+  assert.ok(member);
+  member.sha = sha(3);
+  member.integration.head = member.sha;
+  assert.equal(run('task', snapshot).records[0].outcome, 'blocked');
+
+  member.verdict = { ...member.verdict, id: 'new-verdict', sha: member.sha };
+  assert.match(run('task', snapshot).records[0].reason, /checks/);
+  member.checks = [{ name: 'CI / Gate', sha: member.sha, result: 'success' }];
+  assert.match(run('task', snapshot).records[0].reason, /checks/);
+  member.checks.push({ name: 'CodeQL', sha: member.sha, result: 'failure' });
+  const records = run('task', snapshot).records;
+  assert.match(records[0].reason, /checks/);
+  assert.equal(records[1].outcome, 'enqueue');
+  member.checks[1]!.result = 'success';
+  assert.equal(run('task', snapshot).records[0].outcome, 'enqueue');
+  member.covered = false;
+  assert.equal(run('task', snapshot).records[0].outcome, 'blocked');
+});
+
+test('requires separate applicable checks even when the branch rules only name CI', () => {
+  const snapshot = taskFixture();
+  const protection = { ...snapshot.protection, required: ['CI / Gate'] };
+  const [first, second] = snapshot.members;
+  assert.ok(first);
+  const checks = first.checks;
+  const input = {
+    ...snapshot,
+    protection,
+    grant: { ...snapshot.grant, protection },
+    members: [
+      { ...first, applicableChecks: ['CodeQL'] },
+      { ...second!, applicableChecks: ['CodeQL'] }
+    ]
+  };
+  const [member] = input.members;
+  assert.ok(member);
+  assert.equal(run('task', input).records[0].outcome, 'enqueue');
+  assert.equal(
+    run('task', {
+      ...input,
+      members: [
+        { ...member, applicableChecks: ['CI / Gate', 'CodeQL'] },
+        input.members[1]
+      ]
+    }).records[0].outcome,
+    'enqueue'
+  );
+  for (const evidence of [
+    { ...member, applicableChecks: undefined },
+    { ...member, checks: checks.filter(({ name }) => name !== 'CodeQL') },
+    { ...member, checks: [...checks, checks[0]] },
+    {
+      ...member,
+      checks: checks.map((check) =>
+        check.name === 'CodeQL' ? { ...check, result: 'failure' } : check
+      )
+    }
+  ]) {
+    const records = run('task', {
+      ...input,
+      members: [evidence, input.members[1]]
+    }).records;
+    assert.equal(records[0].outcome, 'blocked');
+    assert.match(records[0].reason, /checks/);
+    assert.equal(records[1].outcome, 'enqueue');
+  }
+});
+
+test('withdrawal and protection drift stop landing while a held issue stops only its entry', () => {
+  const snapshot = taskFixture();
+  const held = { ...snapshot.members[0]!, held: true };
+  const records = run('task', {
+    ...snapshot,
+    members: [held, snapshot.members[1]]
+  }).records;
+  assert.deepEqual(
+    records.map(({ outcome }: { outcome: string }) => outcome),
+    ['blocked', 'enqueue']
+  );
+  for (const authority of [
+    { ...snapshot.authority, active: false },
+    { ...snapshot.authority, request: 'different-operator-request' },
+    null
+  ]) {
+    const records = run('task', { ...snapshot, authority }).records;
+    assert.ok(
+      records.every(
+        ({ outcome, reason }: { outcome: string; reason: string }) =>
+          outcome === 'blocked' && reason.includes('authority')
+      )
+    );
+  }
+  const changed = run('task', {
+    ...snapshot,
+    protection: { ...snapshot.protection, queue: 'replacement-queue' }
+  });
+  assert.ok(
+    changed.records.every(({ reason }: { reason: string }) =>
+      reason.includes('protection')
+    )
+  );
+});
+
+test('reports an observed merge, a rejected candidate and a live queue entry separately', () => {
+  const snapshot = taskFixture();
+  const first = snapshot.members[0]!;
+  const last = layer(33, 53, 3);
+  const results = run('task', {
+    ...snapshot,
+    grant: { ...snapshot.grant, issues: [31, 32, 33] },
+    members: [
+      first,
+      { ...snapshot.members[1], stack: { layers: [30, 32] } },
+      last
+    ],
+    journal: [
+      {
+        issue: 31,
+        pr: 51,
+        sha: sha(1),
+        startedAt: 110,
+        outcome: 'merged',
+        merge: sha(4)
+      },
+      { issue: 33, pr: 53, sha: sha(3), startedAt: 120, outcome: 'queued' }
+    ]
+  }).records;
+  assert.deepEqual(
+    results.map(({ outcome }: { outcome: string }) => outcome),
+    ['merged', 'blocked', 'queued']
+  );
+  assert.equal(results[0].merge, sha(4));
+  assert.match(results[1].reason, /stack/);
+  assert.equal(results[2].merge, undefined);
+});
+
+test('requires reconciliation and fresh integration evidence before retrying on a moving base', () => {
+  const snapshot = taskFixture();
+  const member = snapshot.members[0]!;
+  const attempt = {
+    issue: 31,
+    pr: 51,
+    sha: sha(1),
+    startedAt: 110,
+    outcome: 'unknown'
+  };
+  const advanced = { ...snapshot, tip: sha(8), advancedFrom: snapshot.tip };
+  assert.match(
+    run('task', { ...advanced, journal: [attempt] }).records[0].reason,
+    /reconcile/
+  );
+  const reconciled = {
+    ...advanced,
+    journal: [{ ...attempt, outcome: 'ejected' }]
+  };
+  member.retry = true;
+  assert.match(run('task', reconciled).records[0].reason, /integration/);
+  member.integration.tip = advanced.tip;
+  assert.equal(run('task', reconciled).records[0].outcome, 'enqueue');
+  assert.match(
+    run('task', { ...reconciled, advancedFrom: null }).records[0].reason,
+    /base/
+  );
+  assert.equal(
+    run('task', {
+      ...reconciled,
+      journal: [{ ...attempt, outcome: 'merged', merge: sha(4) }]
+    }).records[0].outcome,
+    'merged'
+  );
+});
+
+test('uses serial landing only when the verified policy permits a guarded combined candidate', () => {
+  const snapshot = taskFixture();
+  const protection = {
+    ...snapshot.protection,
+    queue: null,
+    serialAllowed: true
+  };
+  const serial = (queueRequired: boolean, queueConfigured: boolean) => {
+    const policy = { ...protection, queueRequired, queueConfigured };
+    return {
+      ...snapshot,
+      protection: policy,
+      grant: { ...snapshot.grant, protection: policy },
+      members: snapshot.members.map((member) => ({
+        ...member,
+        integration: { ...member.integration, guarded: true, commit: sha(6) }
+      }))
+    };
+  };
+  assert.match(run('task', serial(true, false)).records[0].reason, /queue/);
+  assert.match(run('task', serial(false, true)).records[0].reason, /queue/);
+  const permitted = serial(false, false);
+  assert.equal(run('task', permitted).records[0].outcome, 'serial');
+  permitted.members[0]!.integration.guarded = false;
+  assert.match(run('task', permitted).records[0].reason, /serial/);
+});
 
 test('requires a new confirmation when the selected remote changes after preview', () => {
   withForge((cwd, mutations) => {
