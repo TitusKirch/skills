@@ -15,6 +15,7 @@ type Attempt = {
   ref: string;
   mutex?: string[];
   state: 'starting' | 'live' | 'ended' | 'noStart';
+  priorDrain?: true;
 };
 
 type Snapshot = {
@@ -126,6 +127,54 @@ it('passes mutexes and unsatisfied prerequisites while preserving selection orde
   assert.equal(admission(snapshot, implement).start, 'dependent');
   long.state = 'ended';
   assert.equal(admission(snapshot, implement).start, 'conflict');
+});
+
+it('retains a surviving worker and its mutex across a drain restart', () => {
+  const surviving: Attempt = {
+    ref: 'a',
+    state: 'live',
+    mutex: ['group:store-migration'],
+    priorDrain: true
+  };
+  const snapshot: Snapshot = {
+    cap: 1,
+    concurrency: 2,
+    scope: ['a', 'conflict', 'b'],
+    candidates: [
+      { ref: 'a' },
+      { ref: 'conflict', mutex: surviving.mutex },
+      { ref: 'b' }
+    ],
+    attempts: [surviving]
+  };
+  assert.deepEqual(admission(snapshot, implement), {
+    start: 'b',
+    action: 'start',
+    waiting: [
+      {
+        ref: 'a',
+        reason: 'worker already owns a',
+        until: 'worker completion and retry checks'
+      },
+      {
+        ref: 'conflict',
+        reason: 'mutex with a',
+        until: 'that worker releases the slot'
+      }
+    ]
+  });
+
+  snapshot.concurrency = 1;
+  assert.equal(admission(snapshot, implement).start, null);
+  assert.equal(
+    admission(snapshot, implement).waiting[2].reason,
+    'all worker slots occupied'
+  );
+  snapshot.attempts = [];
+  snapshot.candidates = [{ ref: 'b' }];
+  assert.equal(admission(snapshot, implement).start, 'b');
+  snapshot.attempts.push({ ref: 'b', state: 'starting' });
+  assert.equal(admission(snapshot, implement).start, null);
 });
 
 it('admits authorized arrivals and returned reviews only in continuous mode', () => {
