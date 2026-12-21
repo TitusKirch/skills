@@ -4391,6 +4391,7 @@ function executableComparison(
     'scripts/eval-noise.ts',
     'scripts/eval-distribution.ts',
     'scripts/gen-skills.ts',
+    'scripts/installed-skill-sizes.ts',
     'scripts/skill-dependencies.ts',
     'scripts/skill-size-baseline.ts',
     'scripts/shared-config-pilot.ts',

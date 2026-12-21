@@ -60,17 +60,13 @@ Check [installation freshness](REFERENCE.md#installation-freshness). Announce pa
 
 **Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen"): ask queues for previews and `maintain-repo` for status once. Report without locks, workers, completions or writes.
 
-### 3. Run the loops until they are quiet
+### 3. Coordinate the queues
 
-**One drain at a time: review, implement, refine.**
+Own one authorized task, including its work set, endpoint, dispatch, cancellation, recovery and report. Carry its ID, forge target, limits and evidence through all queues, corrections, upkeep and restarts (`task help` in [`templates/work-loop.sh`](templates/work-loop.sh)).
 
-- Call queues by name. Use `sh "$skill/templates/work-loop.sh" task help` to begin or continue the authorized task. Carry its ID, limits, evidence and any explicit forge target through queues, rounds, upkeep and restarts, including [effort stops and recovery](REFERENCE.md#progress-updates).
-- **Ask the refine queue to skip briefs awaiting a write or answer** until the issue title or body changes.
-- Use queue state for [rounds](REFERENCE.md#rounds) and issue evidence for the [report](REFERENCE.md#the-report).
-- **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).
-- **Follow the [failure rules](REFERENCE.md#what-a-failure-stops).** A globally unavailable gate or hard tracker or Git failure sends the run straight to the report.
+Where parallel work has shared capacity and the client supports individual completion events, call the existing queues under [Rounds](REFERENCE.md#rounds). Review, implement, refine is the priority among eligible starts. Otherwise run serial rounds in that order and report the reason. Keep the existing [failure stops](REFERENCE.md#what-a-failure-stops) and route decisions to the operator.
 
-End on quiet or shared exhaustion. Skip exhausted stages in later rounds. Drivers keep the task ID and stops.
+Settle active work before closing or upkeep. On a user stop or whole-run failure, follow the stop through the [report](REFERENCE.md#the-report).
 
 ### 4. Close accepted issues — only where the repo says so
 
@@ -144,7 +140,7 @@ skill fixes the same opening for the summaries it writes on request.
 - **None of the work is done here.** No issue is refined, implemented or reviewed by this session, and no upkeep step is run by hand. A missing skill is a skipped part.
 - **The approved label is the human's.** Never set it, never word a call so that a queue could read an approval into it.
 - **Never answer a confirmation** a called skill puts to the human, and never widen what a skill decides.
-- **Run summary in memory only.** After a restart, read the tracker and locks again.
+- **Keep the run summary in memory.** Resume from the existing task, queue and live tracker evidence.
 - **An orphaned lock is reported, never removed** — with its owner, its age and the command that removes it.
 - **Push the upkeep commits and nothing else.** After a green gate, under the push lock; never rebased, never forced, never a commit this run's upkeep did not make. No pull request, no merge, no release.
 - **Attribution-free** — no agent self-naming, no `Generated with`/🤖 line, no session URL.
@@ -152,5 +148,5 @@ skill fixes the same opening for the summaries it writes on request.
 ## Reference
 
 - **Open it at step 1** for the config keys and how to read them.
-- **Open it after the first drain returns** — whether another round runs, when to wait and what a failure stops are decided there, not by how busy the queue looks.
+- **Open Rounds before dispatch** for shared capacity, evidence, waits and stops.
 - **Open it before the first close and before the push**: both act outside this machine, and their recipes are what keeps them to what was approved.
