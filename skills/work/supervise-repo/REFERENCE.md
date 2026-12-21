@@ -90,11 +90,7 @@ One **round** runs the loops that take part, in the order review, implement, ref
 
 `exhausted` ends the affected loop. Shared exhaustion ends all loops. Preserve the task ID and summarize cumulative use and eligible work left.
 
-**Another round needs a reason and progress.** Follow the table or run again when an issue moved into another loop's input. Progress means an issue changed state this round or first reached a worker of that loop in this run. **End the loops after a round without progress.**
-
-Refine in the first round and again only while refinement reports `work remaining`.
-
-Keep worker visits, issue observations and upkeep commits in memory. Report totals never drive rounds.
+**Continue only after progress** and a table reason or newly fed loop. Progress is a state change this round or an issue's first visit to that loop's worker this run. Refine first, then only on `work remaining`. Track visits, observations and upkeep commits in memory.
 
 ### A loop another session holds
 
@@ -131,15 +127,43 @@ printf '%s\n' "$said"
 
 ## What a failure stops
 
-**A failure stops only what it affects.**
+| Event                                         | What stops                                                       |
+| :-------------------------------------------- | :--------------------------------------------------------------- |
+| Missing result, approval wait or stale worker | Its issue. Reconcile through the queue before a new start.       |
+| Missing skill, launcher or worker             | Its loop.                                                        |
+| Red upkeep gate or unfinished upkeep          | Upkeep. [Publish](#pushing-the-upkeep-commits) eligible commits. |
+| Refused or unapproved coordinator action      | The action and work that depends on its result.                  |
+| Explicit stop or revoked authority            | The full scope named by the stop or revocation.                  |
+| Gate unavailable, broken tracker or Git       | The whole run. End further loops and writes.                     |
 
-| What happened                                                                                                        | What stops                                                                                                                                                               |
-| :------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A worker ended without a clear result, waits for an approval, or has been silent for `work.lock.staleAfter`          | Nothing but its issue. The queue treats it as indeterminate and leaves the issue to its reconcile; the issue is not started again on the missing reply. The run goes on. |
-| A loop cannot start: its skill or its worker's is not installed, its launcher or worker is not available             | That loop. The others run.                                                                                                                                               |
-| A pass of the upkeep stopped on a red gate, a declined commit or an unfinished step                                  | The upkeep. What it committed before that is [pushed](#pushing-the-upkeep-commits) where the rules allow it.                                                             |
-| **The gate cannot run** — a loop or the upkeep ended `gate unavailable`                                              | **The whole run.** No further loop, no upkeep, no push, no closing; then the report.                                                                                     |
-| **The tracker or git is broken** — a drain stopped on a hard error, a config that does not resolve, a failing remote | **The whole run**, the same way. A push the remote **refuses** is not this: those commits stay local and the run ends as it would have.                                  |
+A refused push leaves commits local. Identify each action's authority and dependents
+before dispatch. Send actions with distinct permissions separately.
+
+On refusal, park the action and its dependents across rounds. Use the same path for a
+scoped stop or unmet unattended approval. Set `scope` to `run` for a whole-run stop.
+List outstanding work in `remaining`, eligible independent work in `next_work`, and the
+specific missing `decision` or `none`.
+
+```sh
+# coordinator-refusal:begin
+printf 'Stopped %s (%s). Remaining: %s. Decision: %s.\n' \
+  "$action" "$reason" "${remaining:-none}" "$decision"
+if [ "$uncertain" = yes ]; then
+  read_effects "$action" || printf 'Reconciliation incomplete: %s\n' "$action"
+fi
+release_idle_owned "$action" || printf 'Cleanup unresolved: %s\n' "$action"
+if [ "$scope" = run ] || [ -z "$next_work" ]; then
+  printf 'Blocked: %s (%s). Decision: %s.\n' "$action" "$reason" "$decision"
+  exit 1
+fi
+# coordinator-refusal:end
+```
+
+`read_effects` uses permitted reads of the exact PR, head, tracker record or worker.
+Record confirmed effects once and keep uncertain effects pending. `release_idle_owned`
+uses existing cleanup rules on this action's proven idle resources. Start independent
+work at the next opportunity. Never retry through another command. Report the refusal,
+pending effects, cleanup and decision.
 
 ## Pushing the upkeep commits
 

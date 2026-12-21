@@ -58,7 +58,7 @@ Skip uninstalled skills without taking over their work. Report and stop if all p
 
 ### 2. Announce, then start
 
-Announce parts, upkeep push, opt-in closing, checks, review, remaining allowance, unknowns and stops. Defer work if shared limits cannot be enforced.
+Announce parts, upkeep push, closing, checks, review, allowance, unknowns and stops. Defer if shared limits cannot be enforced.
 
 **Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen"): ask queues for previews and `maintain-repo` for status once. Report without locks, workers, completions or writes.
 
@@ -70,7 +70,7 @@ Announce parts, upkeep push, opt-in closing, checks, review, remaining allowance
 - **Ask the refine queue to skip briefs awaiting a write or answer** until the issue title or body changes.
 - Use queue state for [rounds](REFERENCE.md#rounds) and issue evidence for the [report](REFERENCE.md#the-report).
 - **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).
-- **Follow the [failure rules](REFERENCE.md#what-a-failure-stops).** A globally unavailable gate or hard tracker or Git failure sends the run straight to the report.
+- **Apply the [failure rules](REFERENCE.md#what-a-failure-stops) to every coordinator action**, including closing, upkeep and publication.
 
 End on quiet or shared exhaustion. Skip exhausted stages in later rounds. Drivers keep the task ID and stops.
 
