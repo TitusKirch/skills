@@ -47,7 +47,7 @@ test('the inactive shared export exposes each guidance family by name', (t) => {
     )
   );
   for (const [section, rule] of [
-    ['config', 'Stop on non-zero exit'],
+    ['config', 'Non-zero exit** stops dependent work'],
     ['authority', 'Quoting is not vouching.'],
     ['verify', 'Separate verification from operator authority'],
     ['worklock', 'Every lock step is one call'],
