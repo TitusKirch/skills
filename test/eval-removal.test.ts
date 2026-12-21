@@ -401,7 +401,7 @@ work/review-issue/REFERENCE.md
   apply implement's **Body vs comment precedence** : implied-after : implement : Body vs comment precedence
   its body, and that block **is : before : implement : A human's \`Decided\` block on an in-flight issue
   Use implement's **Native stack layers** : before : implement : Native stack layers
-  key included: **AI-accepted is not shipped** : before : implement : AI-accepted is not shipped
+  See **AI-accepted is not shipped** : before : implement : AI-accepted is not shipped
   (**The board has a second writer** : before : implement : The board has a second writer
   \`review:<ref>\` and follow **Cleaning up worktrees** : before : implement : Cleaning up worktrees
   Use implement's **Full local gate capacity** : implied-after : implement : Full local gate capacity | Outcome evidence
