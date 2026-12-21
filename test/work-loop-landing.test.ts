@@ -989,6 +989,17 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
           questions.add(decisionKey);
       }
     };
+    const readChecks = (issue: number, tick: number, head: string) => ({
+      tick,
+      head,
+      checks: snapshot.protection.required
+        .filter((name) => issue !== 33 || tick < 22 || name !== 'CodeQL')
+        .map((name) => ({ name, result: 'success', sha: head }))
+    });
+    const checkEvidence: {
+      review?: ReturnType<typeof readChecks>;
+      delivery?: ReturnType<typeof readChecks>;
+    } = {};
     const review = (issue: number, round: ReviewRound) => {
       const findings = round.finding
         ? [
@@ -1020,15 +1031,29 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
         round.finding ? [round.finding] : []
       );
       rounds.set(issue, [...(rounds.get(issue) ?? []), round]);
-      if (read.findings.length === 0) checkedHeads.set(issue, round.head);
+      if (read.findings.length === 0) {
+        const observed = readChecks(issue, round.verdict, round.head);
+        assert.deepEqual(
+          observed.checks,
+          snapshot.protection.required.map((name) => ({
+            name,
+            result: 'success',
+            sha: round.head
+          }))
+        );
+        if (issue === 33) checkEvidence.review = observed;
+        checkedHeads.set(issue, round.head);
+      }
     };
 
-    const members = () =>
+    const members = (tick: number, liveTip: string) =>
       issues.flatMap((issue) => {
         const head = checkedHeads.get(issue);
         if (head === undefined) return [];
         const reviewed = rounds.get(issue)!.at(-1)!;
         const member = snapshot.members[0]!;
+        const observed = readChecks(issue, tick, head);
+        if (issue === 33) checkEvidence.delivery = observed;
         return [
           {
             ...member,
@@ -1040,10 +1065,8 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
               sha: head,
               at: epoch + reviewed.verdict
             },
-            checks: member.checks
-              .filter(({ name }) => issue !== 33 || name !== 'CodeQL')
-              .map(({ name, result }) => ({ name, result, sha: head })),
-            integration: { ...member.integration, tip, head }
+            checks: observed.checks,
+            integration: { ...member.integration, tip: liveTip, head }
           }
         ];
       });
@@ -1059,21 +1082,25 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
       merge?: { oid: string; at: number };
     };
     const attempts: Attempt[] = [];
-    const decide = (journal: object[] = []) =>
-      run(
+    const decide = (tick: number, journal: object[] = []) => {
+      const liveTip = git(cwd, 'rev-parse', 'dev');
+      git(cwd, 'merge-base', '--is-ancestor', tip, liveTip);
+      return run(
         'task',
         {
           ...snapshot,
-          tip,
-          members: members(),
+          tip: liveTip,
+          advancedFrom: liveTip === tip ? null : tip,
+          members: mergeAuthorized ? members(tick, liveTip) : [],
           journal,
           grant: mergeAuthorized ? grant : null
         },
         cwd
       );
+    };
     const confirmedScopes = new Map<number, ReturnType<typeof run>>();
     const submit = (issue: number, tick: number) => {
-      const decision = decide();
+      const decision = decide(tick);
       if (!mergeAuthorized) {
         assert.deepEqual(decision, { action: 'acceptance-only', records: [] });
         return;
@@ -1083,7 +1110,7 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
           .outcome,
         'enqueue'
       );
-      const member = members().find((row) => row.issue === issue)!;
+      const member = members(tick, tip).find((row) => row.issue === issue)!;
       const input = {
         ...snapshot,
         tip,
@@ -1134,7 +1161,7 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
       const attempt = attempts.find((row) => row.issue === issue)!;
       attempt.observedAt = epoch + tick;
       assert.equal(reconcile(attempt, tick).outcome, 'unknown');
-      const pending = decide([{ ...attempt, outcome: 'unknown' }]);
+      const pending = decide(tick, [{ ...attempt, outcome: 'unknown' }]);
       assert.match(
         pending.records.find((row: { issue: number }) => row.issue === issue)
           .reason,
@@ -1266,7 +1293,7 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
       ...reconcile(attempt, end),
       issue: attempt.issue
     }));
-    const outcome = decide(delivery);
+    const outcome = decide(end, delivery);
     if (mergeAuthorized) {
       assert.deepEqual(
         outcome.records
@@ -1329,6 +1356,7 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
     return {
       summary,
       acceptedHeads: Object.fromEntries(checkedHeads),
+      checkEvidence,
       questions: questions.size,
       mergeCommit,
       started
@@ -1369,6 +1397,25 @@ test('replays a mixed batch with independent work, restart and protected deliver
   const acceptance = deliveryReplay(false, true);
   const delivery = deliveryReplay(true, true);
   assert.deepEqual(acceptance.acceptedHeads, delivery.acceptedHeads);
+  assert.deepEqual(acceptance.checkEvidence, {
+    review: {
+      tick: 20,
+      head: sha(3),
+      checks: ['CI / Gate', 'CodeQL'].map((name) => ({
+        name,
+        result: 'success',
+        sha: sha(3)
+      }))
+    }
+  });
+  assert.deepEqual(delivery.checkEvidence, {
+    ...acceptance.checkEvidence,
+    delivery: {
+      tick: 36,
+      head: sha(3),
+      checks: [{ name: 'CI / Gate', result: 'success', sha: sha(3) }]
+    }
+  });
   assert.deepEqual(acceptance.started, [31, 32, 33]);
   assert.deepEqual(delivery.started, [31, 32, 33, 34]);
   const reviewEvidence = ({
