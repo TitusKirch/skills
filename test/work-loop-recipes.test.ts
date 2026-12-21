@@ -27,6 +27,55 @@ import { build } from './worlds.ts';
 const WORK_LOOP = 'scripts/work-loop.sh';
 const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
 
+describe('approved implementation plans', () => {
+  const skill = readFileSync(join(IMPLEMENT, 'SKILL.md'), 'utf8');
+  const reference = readFileSync(join(IMPLEMENT, 'REFERENCE.md'), 'utf8');
+  const plan = reference
+    .split('## Approved plan and base\n')[1]
+    ?.split('\n## ')[0];
+  const evidence = reference
+    .split('## Outcome evidence\n')[1]
+    ?.split('\n## ')[0];
+
+  it('checks the approved plan at intake and on base refresh before publication', () => {
+    assert.match(
+      skill,
+      /\[approved plan\]\(REFERENCE\.md#approved-plan-and-base\)\*\* before editing/
+    );
+    assert.match(skill, /after a base refresh \[revalidate the plan\]/);
+    assert.match(
+      plan ?? '',
+      /Before editing and after every base refresh.*callers, interfaces, decisions and prerequisites/
+    );
+    assert.match(
+      plan ?? '',
+      /private rename or equivalent simplification.*approved contract still holds/
+    );
+    assert.match(plan ?? '', /\[blocked path\].*\[changed-brief return\]/);
+    assert.match(plan ?? '', /Other eligible issues can proceed/);
+  });
+
+  it('binds legacy and rework handoff evidence to the criterion and revision', () => {
+    assert.match(
+      plan ?? '',
+      /clear legacy brief supplies the same facts without a plan heading/
+    );
+    assert.match(
+      plan ?? '',
+      /On rework recover the original plan and amendments, bind findings.*reviewed revision/
+    );
+    assert.match(
+      evidence ?? '',
+      /each material criterion to the change, disposition.*tested revision or tree.*any gap/
+    );
+    assert.match(
+      evidence ?? '',
+      /reviewed revision and each finding's disposition/
+    );
+    assert.match(evidence ?? '', /Record skipped or unrun checks as gaps/);
+  });
+});
+
 it('keeps parallel refinement on the shared per-worker hc wait', () => {
   const refinement = readFileSync(
     join(ROOT, 'skills/work/refine-issue-queue/SKILL.md'),

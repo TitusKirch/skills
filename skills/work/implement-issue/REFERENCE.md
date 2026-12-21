@@ -9,7 +9,7 @@ Follow [SKILL.md](SKILL.md). Read each step's sections together and use the reso
 - **Resolve config and target (steps 1–2).** [Config](#config), [Reading the config](#reading-the-config) and, for GitHub or GitLab operations, [The forge and its host](#the-forge-and-its-host). With `issue: false` use [Setup](#setup) before resolving the tracker. Check a queue hand-off under [Launching a worker](#launching-a-worker) before locks. For selection use [Selection query](#selection-query) and [Dependency ordering](#dependency-ordering).
 - **Read the state and settle scope (step 3, before claiming).** [Lifecycle state machine](#lifecycle-state-machine), [The hold](#the-hold), [Contradictory labels](#contradictory-labels), [Author authority](#author-authority), [Which revision the label approved](#which-revision-the-label-approved) with **Approved revision** in the tracker recipe, [Label vs body precedence](#label-vs-body-precedence) and [Body vs comment precedence](#body-vs-comment-precedence). For a named blocked issue, add [An explicit re-run of a blocked issue](#an-explicit-re-run-of-a-blocked-issue).
 - **Claim and prepare (steps 4–5).** [Finding the kept work](#finding-the-kept-work) before either lock, then [Lease & race rules](#lease--race-rules), [The single-flight lock](#the-single-flight-lock), [Lease assignee](#lease-assignee) and [bind the claim](#a-worker-seen-to-end). Use [Branch strategy](#branch-strategy) for the configured mode.
-- **Implement and verify (steps 6–7).** Read [Simpler options](#simpler-options) for proposed additions. For re-work, design or decisions, read [Review fixes and open decisions](#review-fixes-and-open-decisions). Code adds [Test discipline](#test-discipline-tdd) and [Comments in the change](#comments-in-the-change). Bugs and red checks use [Diagnosis discipline](#diagnosis-discipline). For the gate, read [Running the repo's checks](#running-the-repos-checks) and [Outcome evidence](#outcome-evidence).
+- **Implement and verify (steps 6–7).** [Approved plan and base](#approved-plan-and-base), [Simpler options](#simpler-options) for additions, [Review fixes and open decisions](#review-fixes-and-open-decisions) for rework or design. Code adds [TDD](#test-discipline-tdd) and [Comments in the change](#comments-in-the-change). For bugs or red checks use [Diagnosis discipline](#diagnosis-discipline). Verify with [Running the repo's checks](#running-the-repos-checks) and [Outcome evidence](#outcome-evidence).
 - **Publish and hand off (step 8).** [Optional skill calls](#optional-skill-calls), [Binding the pushed artifact](#binding-the-pushed-artifact), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) (including [The brief record](#the-brief-record)) and [Feedback destination](#feedback-destination). With a PR, add [The draft gate](#the-draft-gate) and [Cleaning up worktrees](#cleaning-up-worktrees). On a shared branch use [The shared-branch gate lock](#the-shared-branch-gate-lock) and [the commit guard](#kept-work-on-a-shared-branch). A rebase conflict goes to [Rebase conflicts](#rebase-conflicts).
 - **Stop or recover.** Use [What the block carries, and the way back](#what-the-block-carries-and-the-way-back) and [Feedback destination](#feedback-destination) when blocking. For an authority stop use [Author authority](#author-authority) and [Which revision the label approved](#which-revision-the-label-approved). For a lease return use [Lease assignee](#lease-assignee) and [Setting `approved` back](#setting-approved-back) when applicable. A drain recovering a lease starts at [Reconcile](#reconcile) and [the worker-exit proof](#a-worker-seen-to-end). End every path with [Unit result](#unit-result).
 
@@ -405,13 +405,17 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 
 </skills-verify-isolated>
 
+## Approved plan and base
+
+Each run rereads the body and comments. Recover the approved outcome, decisions, exclusions, prerequisites and checks. The refinement plan uses a dated `Decided` bullet headed `Implementation plan.` (including the `agent-decided` form). Outcomes, constraints and criteria bind. Suggested steps leave room for equivalent choices. Apply authorized amendments and identify any superseded clauses. A clear legacy brief supplies the same facts without a plan heading. On rework recover the original plan and amendments, bind findings to the authorized verdict and its reviewed revision, and check which still apply.
+
+Before editing and after every base refresh, record the base and compare affected callers, interfaces, decisions and prerequisites with the plan. A private rename or equivalent simplification can proceed if the approved contract still holds. Record meaningful variations and the checks that prove equivalence.
+
+If a changed assumption alters scope, public behavior, risk, cost or migration, or a prerequisite becomes unmet, isolate and keep affected work. Use the existing [blocked path](#what-the-block-carries-and-the-way-back) with the observed change, the affected criterion and the smallest decision or prerequisite needed. Apply the [changed-brief return](#a-humans-decided-block-on-an-in-flight-issue) for a qualifying post-lease decision. Continue independent checks. Publish only after the whole issue meets its brief. Other eligible issues can proceed.
+
 ## Simpler options
 
-Check additions the run proposes. Build expressly required mechanisms as approved. Routine edits need no check or record.
-
-Prefer the fewest lasting concepts that meet the brief, gate and outcome probes. Supported behavior includes documented behavior, public contracts and existing tests. Remove a duplicate adapter with equivalent behavior available. Keep or extend a necessary boundary. Preserve unrelated work, public contracts, persisted fields and schemas, tests, permissions and safeguards. Line counts, deletion targets and compressed code give no credit.
-
-Choose within scope. When a necessary extension meets the brief, use the existing hand-off to explain only trade-offs material to the choice. [Block](#what-the-block-carries-and-the-way-back) on missing design approval, open material choices or unmet requirements. Diagnose failed checks and reverify under step 7.
+Check proposed additions. Build expressly required mechanisms as approved. Prefer the fewest lasting concepts that meet the brief and checks. Remove redundant adapters and keep necessary boundaries. Preserve unrelated work, supported behavior, schemas, tests, permissions and safeguards. Judge by behavior, never size or compression. Record material trade-offs in the hand-off.
 
 ## Test discipline (tdd)
 
@@ -421,13 +425,11 @@ Step 7 decides delivery. Hand off seams, slices and results, or say prose-only o
 
 ## Outcome evidence
 
-In the hand-off or same-head confirmation, record each affected criterion's probe, expected and actual results, tested revision or tree, and environment. Reuse evidence that proves a case, including gate tests. For prose, record the inspection and result beside the full gate.
+In the hand-off or same-head confirmation, map each material criterion to the change, disposition, expected and actual check results, tested revision or tree, environment and any gap. Include the approved revision, applied amendments and, on rework, the reviewed revision and each finding's disposition alongside the candidate's evidence. Reuse applicable evidence, including gate tests, after checking its revision and assumptions. Record skipped or unrun checks as gaps. For prose, record the inspection and result beside the full gate.
 
-For a shared-rule fix, show before and after, a valid control and materially different supported cases. Check equivalent inputs and ordered evidence agree, and preserve distinctions such as incomplete evidence. Record gaps within [review scope](#a-review-fix-is-the-smallest-change-that-removes-the-defect).
+For a shared-rule fix, show before and after, a valid control and materially different supported cases. Check equivalence across inputs and evidence order while preserving incomplete evidence as a distinct case.
 
-Run isolated probes directly or via **Optional** `verify-behavior`. Report gaps, substitutes and reused evidence. [Diagnose](#diagnosis-discipline) failures. Missing proof → `blocked`. Unavailable gate → `gateUnavailable`.
-
-Repeat affected probes after changes or retries. Keep gate reruns, locks and tracker checks.
+Run isolated probes directly or via **Optional** `verify-behavior` and name substitutes. Repeat affected probes after changes or retries. Apply step 7's diagnosis and stops.
 
 Record every attempt from claim through exit in the hand-off or failure report. Preserve authorized prior records; the drain carries failures into its report. Use UTC RFC 3339: `Verification phase <run> <implement|review> <phase> <start> <end>`. Close each interval on transition or failure. Phases: `working`, `checking`, `capacity-wait`, `branch-wait`, `ci-wait`. Include retries and ordinary shared-branch push waits. Give each started full gate its own start/end and exit evidence; identify CI by workflow, run, attempt and SHA.
 
@@ -478,15 +480,7 @@ During rework opened by a blocker, address listed hints with the smallest in-sco
 
 ### A design needs text that approves the design
 
-**Each of these needs human-approved text that expressly covers the design:**
-
-- a new **public contract** — an exported interface, a command, a flag, a format another party reads;
-- a **global switch or config key**;
-- a **concurrency or retry policy**;
-- a **recovery path**;
-- an **architecture test**.
-
-That text is the **approved revision of the body** or a **`Decided` entry an authorized human wrote**. An entry **marked agent-decided** and a **reviewer's suggestion** supply no authority. Without such text the run sets `blocked`, **names the concrete choice** and **the scope it leaves unfinished** — also when the design is the only answer it sees to a blocking finding.
+New public contracts (including interfaces, commands, flags and consumed formats), global switches, config keys, concurrency or retry policies, recovery paths and architecture tests require express approval in the approved body revision or an authorized human's `Decided` entry. Agent decisions and review suggestions supply no such approval. Otherwise block with the choice and unfinished scope, including for a blocking finding.
 
 ### Product decisions are the human's
 
@@ -915,9 +909,9 @@ The last three are [`issue-range`](#binding-the-pushed-artifact)'s. It points `a
 
 <a id="the-brief-record"></a>**The hand-off records the brief it was checked against.** The hand-off note of step 8 (the PR body under `worktree`, the issue comment under `branch:<name>`) names what the re-read before the push saw:
 
-- the **full head SHA** handed off — under `branch:<name>` this issue's own newest commit as pushed, after any rebase, the last line `issue-range` prints;
-- the **body revision** read: its last-edit time where the tracker reports one, the issue file's blob id under `tracker: local`;
-- **every `Decided` entry** it carried, by date and first line.
+- **Full head SHA**. For `branch:<name>`, the last line from `issue-range`.
+- **Body revision**. Use the latest edit time where available, or blob id for local.
+- **Every `Decided` entry** by date and first line.
 
 An entry the body carries and the record does not list is one the implementer never saw for this head. Neither the push time nor the label event shows that.
 
