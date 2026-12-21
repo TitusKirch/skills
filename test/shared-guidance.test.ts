@@ -130,7 +130,7 @@ for (const layout of ['copy', 'folder link', 'entry links'] as const) {
     const output = join(dirname(box.xdg), 'guidance');
     exportGuidance(output);
     const projectScope = join(box.repo, '.agents/skills');
-    const userScope = join(dirname(box.xdg), 'user "profile"/.agents/skills');
+    const userScope = join(dirname(box.xdg), 'user $scope/.agents/skills');
     mkdirSync(projectScope, { recursive: true });
     mkdirSync(userScope, { recursive: true });
     const installed = join(projectScope, 'issue');
