@@ -79,22 +79,24 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## Rounds
 
-One **round** runs the loops that take part, in the order review, implement, refine. Each drain ends by naming its queue's state, and that state decides what follows:
+Each round runs participating loops in review, implement, refine order. Use the drain's result:
 
-| The drain reports                        | Then                                                                                                                                                                                                                                                      |
-| :--------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work remaining`                         | The loop has more it can reach: it runs again in the next round.                                                                                                                                                                                          |
-| `backpressure`                           | Its input comes from the counterpart — implement for review, review for implement. This run drives that loop → no wait, the next round runs it. Another session holds it → [wait](#a-loop-another-session-holds). Neither → nothing here feeds it: quiet. |
-| `quiescent`                              | Quiet.                                                                                                                                                                                                                                                    |
-| nothing, a preview or a refusal to start | The loop does not take part any more; the report carries its reason.                                                                                                                                                                                      |
+- `work remaining` runs again next round.
+- `backpressure` needs its counterpart. If this run drives it, run it next round. If another session holds it, [wait when it is all that remains](#a-loop-another-session-holds). Otherwise the loop is quiet.
+- `quiescent` is quiet. A missing result, preview or refusal ends participation and goes in the report.
+- `exhausted` ends the loop or all loops if shared. Retain the task ID, cumulative use and eligible work left.
 
-`exhausted` ends the affected loop. Shared exhaustion ends all loops. Preserve the task ID and summarize cumulative use and eligible work left.
-
-**Another round needs a reason and progress.** Follow the table or run again when an issue moved into another loop's input. Progress means an issue changed state this round or first reached a worker of that loop in this run. **End the loops after a round without progress.**
+Run another round for a result that calls for one or an issue that moved into another loop's input. Stop after a round where no issue changed state or first reached that loop's worker.
 
 Refine in the first round and again only while refinement reports `work remaining`.
 
 Keep worker visits, issue observations and upkeep commits in memory. Report totals never drive rounds.
+
+### Pending decisions
+
+Before asking an attended named decision, identify work that needs the answer and independent work that can advance, including live workers due to hand off. With independent work ready, request the question asynchronously or post numbered options as a progress message. Park only work that needs the answer and continue scheduling independent work in the existing drain order.
+
+Use the existing handoff to carry the decision record, including the ID, options, recommendation and prerequisites, plus affected items and revisions. On reply or restart, recover the original handoff and let the owning decision workflow revalidate and confirm before resuming the affected work. If the answer is missing, deferred or stale, report the ID and reason at quiet. Unattended runs report the unresolved ID without asking.
 
 ### A loop another session holds
 

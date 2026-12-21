@@ -64,11 +64,11 @@ Announce parts, upkeep push, opt-in closing, checks, review, remaining allowance
 
 ### 3. Run the loops until they are quiet
 
-**One drain at a time: review, implement, refine.**
+**Run one drain at a time in review, implement, refine order.**
 
 - Call queues by name. Use `sh "$skill/templates/work-loop.sh" task help` to begin or continue the authorized task. Carry its ID, limits, evidence and any explicit forge target through queues, rounds, upkeep and restarts, including [effort stops and recovery](REFERENCE.md#progress-updates).
 - **Ask the refine queue to skip briefs awaiting a write or answer** until the issue title or body changes.
-- Use queue state for [rounds](REFERENCE.md#rounds) and issue evidence for the [report](REFERENCE.md#the-report).
+- Use queue state for [rounds](REFERENCE.md#rounds) and issue evidence for the [report](REFERENCE.md#the-report). When a named decision comes up, [keep scheduling the work it leaves runnable](REFERENCE.md#pending-decisions).
 - **Wait only where another session holds a loop's lock**, and only once nothing else is left to run ([how](REFERENCE.md#a-loop-another-session-holds)).
 - **Follow the [failure rules](REFERENCE.md#what-a-failure-stops).** A globally unavailable gate or hard tracker or Git failure sends the run straight to the report.
 
@@ -153,6 +153,4 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Reference
 
-- **Open it at step 1** for the config keys and how to read them.
-- **Open it after the first drain returns** — whether another round runs, when to wait and what a failure stops are decided there, not by how busy the queue looks.
-- **Open it before the first close and before the push**: both act outside this machine, and their recipes are what keeps them to what was approved.
+Read the reference for config at step 1, scheduling after the first drain, and the recipes before any close or push.
