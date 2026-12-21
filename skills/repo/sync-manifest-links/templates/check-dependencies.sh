@@ -280,7 +280,7 @@ visit() (
     fail "$chain" 'dependency declaration is missing or malformed'
   if [ -z "$core_only" ]; then
     # A shared distribution needs a binding and an entry for each helper it carries.
-    # The resolver-only pilot invokes its provider directly and has no local entry.
+    # Resolver-only bindings without a declared local entry invoke their provider directly.
     helper_entries=$(printf '%s\n' "$rows" | awk -F '\t' '
       $1 == "core" { binding[$2] = $4 }
       $1 == "file" { files[$2] = 1 }
@@ -309,7 +309,7 @@ visit() (
       if [ -f "$installed" ] && command -p grep -Fxq 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$installed"; then
         [ "$binding/$declared" = shared/declared ] ||
           fail "$chain -> $helper_key" 'shared helper binding or entry declaration is missing'
-      elif [ "$binding" = shared ]; then
+      elif [ "$distribution" = shared ]; then
         fail "$chain -> $helper_key" 'shared helper entry is missing or incompatible'
       fi
     done << EOF
