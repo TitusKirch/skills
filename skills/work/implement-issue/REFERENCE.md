@@ -123,7 +123,7 @@ Run `sh "$skill/templates/work-loop.sh" skill <integration>` with `diagnosing-bu
 
 ### Cap and concurrency
 
-Each drain caps at 10. Explicit `work.cap` can tighten it and caps each loop across the task. Root `taskAllowance` can tighten all stages together. Parallelism uses `work.concurrency` (defaults to resolved `work.cap` or 10). See [rolling admission](#rolling-admission).
+Ordinary drains cap at 10. Explicit `work.cap` caps each loop across the task and `taskAllowance` caps all stages together. A finite authorized backlog can continue in one drain. Parallelism uses `work.concurrency` (defaults to resolved `work.cap` or 10). See [rolling admission](#rolling-admission).
 
 ### The board has a second writer
 
@@ -446,15 +446,15 @@ Direct workers and drains announce `verifyCi` and `tituskirch-skills-setup` once
 
 ### Full local gate capacity
 
-Global base config `"fullGate": {"slots": 2, "wait": 300}` caps full gates and bounds admission in seconds. Share config and `XDG_RUNTIME_DIR` across repos on one host. Change capacity between runs. Unset or `false` keeps the usual runner. Wrap each full gate, fallback and retry (Unix, Python 3):
+Start with global base `"fullGate": {"slots": 2, "wait": 300}`. Share config and `XDG_RUNTIME_DIR` across repos. Unset or `false` keeps the usual runner. Wrap full gates, fallbacks and retries (Unix, Python 3):
 
 ```sh
 sh "$skill/templates/work-loop.sh" full-gate implement <run> <ref> -- "$runner" "$@"
 ```
 
-FIFO admission reports wait and occupancy, heartbeats both locks and releases on runner exit. Pass `--tree-run <drain run>` before `--` only for a drain-owned tree. Worker-owned trees, including separate kept worktrees, use the default. Targeted checks, pushes and CI waits bypass capacity.
+FIFO admission heartbeats the locks and holds capacity through runner exit. `full-gate status` reports occupancy, ceiling and admission reasons. Optional `fullGate.pressure: true` adapts to host pressure. Pass `--tree-run <drain run>` before `--` for drain-owned trees only. Review waits for pending pushes before FIFO admission, then takes the branch gate. Setup, focused checks, pushes and equivalent CI bypass capacity.
 
-On `full-gate: deferred`, use the template’s `keep-pending <ref> <run>` to save this issue’s uncommitted edits, then keep commits as for a changed brief. For a local tracker, hold the store lock through claim return and check for a clean store before saving. Return the claim with lease cleanup and the approval check, release locks and report `skipped`, phases and saved location. Exclude the issue for this drain. On preservation failure report the reason and stop the drain in that tree. Other exits follow normal gate rules.
+On `full-gate: deferred`, save edits with `keep-pending <ref> <run>` and keep commits as for a changed brief. For local, check the store is clean before saving and hold its lock through claim return. Return the claim with lease cleanup and the approval check, then unlock. Report `skipped`, phases and saved location. Exclude the issue for this drain. If preservation fails, report why and stop that tree's drain. Other exits follow normal gate rules.
 
 ## Diagnosis discipline
 
@@ -628,7 +628,7 @@ Run `hc run --bg` in the assigned checkout with the issue and run id in its name
 
 Keep the default parent so notes reach the caller, including in consensus and `maintain-repo`. Set `--cwd` for a worktree. Reserve `--outlive-parent` for queues or drivers that must survive the parent. Report each terminal's address and name at launch and exit, top-level starts included.
 
-Use the launch table for units and refine coordinators. Only parallel implementation and review use [rolling admission](#rolling-admission). For other waits, run in the drain's checkout:
+Use the launch table for units and refine coordinators. Use [rolling admission](#rolling-admission) for parallel implementation, review and bounded or adaptive refinement. For other waits, run in the drain's checkout:
 
 ```sh
 sh "$skill/templates/work-loop.sh" worker-result --drain "$run" "$address" "$station" "$issue" "$ref"
@@ -658,13 +658,13 @@ Reconcile recovers crashes. An authorized fresh worker takes kept work. `handoff
 
 ### Task effort
 
-Authorization and consumption follow the issue across attempts, heads and drains. Only fresh human authorization extends limits. Keep stricter rules for review history, no progress, consensus, checks and independence.
+Use follows the issue across heads and drains. Report plan, checks, reviewer, limits, remaining use, unknowns and stops. Keep stricter progress, review, consensus and verification rules.
 
-Use `sh "$skill/templates/work-loop.sh" effort help`. Announce plan, checks, reviewer, limits, remaining allowance, unknowns and stops. Carry limits across restarts. Reserve the first action by worker run id. Under its live issue lock reserve and settle each authorized retry with that action as `parent`. The launcher settles queued starts. On refusal or failed write take the station's stop with evidence.
+Run `templates/work-loop.sh effort help` in the coordinating clone with a qualified issue. Start uses the run ID; attempt uses a fresh ID. Station is implement, review or refine; worker is client:model@effort or null. Extra work needs `extra: true`, a named `question` and an existing authorized mechanism. Reserve initial consensus together with the first ID as `coordinator`. Only the refine coordinator reserves further starts. Under the live issue lock reserve and settle each retry with the original ID as `parent` and the same station and worker. With only an issue, verify its sole reservation via `status`.
 
-Routine review has one independent worker. Use only existing configured mechanisms for extra work on a named risk or disputed question. Reassess need and limits before starting any further attempt. Preserve the configured consensus pair. A model or effort restriction grants no fallback. Unresolved uncertainty goes through each station's existing stop, even with passing checks.
+Pass authorized `limits` (starts, attempts, rounds) and exact `models`. Recheck `rounds: {used,next,evidence}` before entering review or returning changes. Use `baseline: {counts,evidence}` only with complete history; an unknown under a hard limit stops work. Fresh authorization with `renewal: {id,limits?,models?}` changes named limits once per ID; `models: null` clears the restriction. Use `retry` for authorized failed IDs.
 
-At the hand-off report ran and outstanding attempts, known costs in their own units, unknowns, limits, required checks still owed, findings, unpublished work and what permits resumption. Never derive money from tokens. Indeterminate work keeps its reservation and evidence until reconciled. Implementation returns or blocks with kept work, review escalates, and refinement keeps any eligible pending write and returns the claim. Before using kept evidence, revalidate its revision and assumptions.
+Finish is complete, failed, indeterminate or proved noStart with nonsecret proof. Failed and indeterminate stay charged. The launcher settles queued starts. On refusal or failed write retain uncertainty. Implement returns or blocks, review escalates, and refine retains any eligible pending write and returns. At handoff report attempts, outstanding work, known costs in their own units, unknowns, checks owed, findings, unpublished work and resumption conditions. Never price work from tokens. Revalidate kept evidence against its revision and assumptions.
 
 ### Worker usage records
 
@@ -1041,13 +1041,13 @@ printf '%s' "$pages" | sh "$skill/templates/work-loop.sh" partition
 
 Separate locks serialize drains of one loop, workers on one issue and edits in one tree.
 
-| Lock                   | Name for the script                                 | Taken by                                                                                                                          | Excludes                                                                        |
-| :--------------------- | :-------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **drain**              | `implement`, `review`, `refine`                     | `implement-issue-queue`, `review-issue-queue`, `refine-issue-queue`, each for its whole batch                                     | a second drain of that loop                                                     |
-| **issue**              | `implement:<ref>`, `review:<ref>`, `refine:<ref>`   | every worker of that loop, direct or under a drain, from before its lease to its hand-off, verdict or record                      | a second worker of that loop on the issue                                       |
-| **tree**               | `tree` — of the working tree the call is made in    | every `implement-issue` worker, in the tree it edits; a **sequential** implement drain for its batch; `supervise-repo`'s upkeep   | a second run editing that tree                                                  |
-| **store**              | `store`                                             | under `tracker: local` only: any run writing a transition, for that one write                                                     | a second write to the store's index and branch tip                              |
-| shared-branch **gate** | `gate:<name>` (review), `push:<name>` (implementer) | under `branch:<name>` only: every review gate and every implement push on `<name>`, and `supervise-repo`'s push of upkeep commits | a push landing while a review gate runs ([below](#the-shared-branch-gate-lock)) |
+| Script name                                       | Resource protected                             | Owner and interval                                                                                                     |
+| :------------------------------------------------ | :--------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
+| `implement`, `review`, `refine`                   | One drain of the loop                          | Queue from reconciliation through the batch report                                                                     |
+| `implement:<ref>`, `review:<ref>`, `refine:<ref>` | One claim per issue in that loop               | Direct or queued worker before its lease through hand-off, verdict or record                                           |
+| `tree`                                            | Writes to one checkout                         | Implementer before edits through hand-off, sequential drain for its batch, or supervisor during upkeep                 |
+| `store`                                           | Local tracker index and branch tip             | Transition writer from the state re-read through the issue-file commit                                                 |
+| `gate:<name>`, `push:<name>`                      | Review results and pushes on the shared branch | Review worker during its gate, or implementer or supervisor during integration ([below](#the-shared-branch-gate-lock)) |
 
 `<ref>` is the issue as its tracker spells it: the number, the Linear key, the `local` file's id. The locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/` (a drain's is `<loop>.lock`, an issue's `<loop>/<ref>.lock`), where every worktree of the clone sees them. The tree lock is in that tree's own git dir.
 
@@ -1260,14 +1260,14 @@ Keep dirty, uncheckable, unpublished or Git-refused trees. `git worktree remove`
 
 ### Rebase conflicts
 
-`push → rebase → retry` answers the **race**: give back the push's turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)), rebase onto the new tip, **re-run the gate** (step 4 below), take the turn again, retry. It cannot answer a **conflict**. This is the rule for a rebase that stops with conflicted files, on any shared branch and at either `parallel` setting. Under `worktree`, conflicts surface at PR merge, outside this run.
+On an authorized shared-branch refresh, release the [push turn](#the-shared-branch-gate-lock) before rebasing. A conflict stops the retry at either `parallel` setting. Worktree PR integration is outside this run. An assessment grants no repair authority. Repair grants no additional authority to push, rewrite published history or merge.
 
-Use [integration discovery](#integration-discovery) for `resolving-merge-conflicts`. If disabled or unavailable, **block at the conflict without making resolution edits**. Report the reason, conflicted files and recovery path. Keep the work unpushed.
+Use [integration discovery](#integration-discovery) for `resolving-merge-conflicts`. If disabled or unavailable, **block before resolution edits**.
 
-1. **Recover both intents from the issues, not from the diff**, and **hand the sources in**: this side is the issue being worked, the other a **sibling issue of the same drain**, whose number and body the run holds. Where it is not a sibling (a human's commit, a dependency PR), hand in the commit and its PR and say that is all there was.
-2. **Resolve preserving both intents.** Where they are incompatible, keep the side matching the goal of the branch; never invent behaviour that was in neither.
-3. **Where the intents do not carry, stop: `blocked`**, with the conflicted files and both sides in the comment and the work unpushed. This overrides the called skill's "always resolve".
-4. **Re-run the [checks](#running-the-repos-checks) after every rebase that changed the tree, before the push**, a clean one included: two green changes can break each other. Note `git rev-parse 'HEAD^{tree}'` when the gate passes and compare it after the rebase. Red after a resolution is `blocked`, not another retry.
+1. **Pin both revisions and recover both intents.** Give the resolver the current issue and the sibling issue number and body, or the other commit and its PR when that is all there is. Block if the intents conflict or cannot be established. This overrides the resolver's instruction to always resolve.
+2. **Resolve compatible inputs first** in an isolated candidate. Confirm the repository's declared inputs, output sections and generator in its trusted execution context. For mixed files, reconcile manual fields from both sides before regenerating their derived sections. Preserve existing allowances and unrelated edits. Unknown ownership, conflicting inputs or an unavailable trusted generator block the repair. Rebuild only declared outputs. In this repository use `pnpm skills:sync` and apply both installed size checks and the shrink-only ceilings. A required budget increase blocks.
+3. **Compare the candidate with both pinned revisions.** Check that both intended changes survive. Snapshot the diff, repeat generation and require the same diff. Block on unexpected paths or sections, a second-run change, or a lost intent. Keep the candidate unpushed and report the revisions, inputs, paths, blocker and recovery path.
+4. **Re-run the [checks](#running-the-repos-checks) on every changed tree**, even after a clean rebase. Include applicable drift, budget and integration checks. Record the checked tree with `git rev-parse 'HEAD^{tree}'` and compare it before publication. A changed head goes through fresh verification and independent review. Failed checks block. Resume the authorized push sequence only after its existing gates pass.
 
 ## Dependency ordering
 
@@ -1355,12 +1355,11 @@ Apply symmetric mutexes in parallel implementation under either branch strategy.
 
 ## Rolling admission
 
-Parallel implementation and review keep drain locks, claims, checkouts and branch gates.
-
-1. **Scope.** A one-shot drain revalidates its initial authorized set, including temporary dependency deferrals. Admit new hand-offs and returned reviews only in authorized continuous operation and within the original issue list and filters. Keep late CI first. Recheck holds, contradictions, prerequisites, live leases and retry exclusions.
-2. **Refill.** On startup, hand-off, completion or bounded wake, process failures then run `printf '%s\n' "$admission" | sh "$skill/templates/work-loop.sh" admit`. Pass `cap`, `concurrency`, `scope` (initial refs, or null for a filtered continuous selection), ordered `candidates` and this drain's `attempts`. Candidate rows carry string `ref`, optional `mutex` keys and optional `wait: {reason, until}`. Repeat until no `start` remains. Report `waiting` reasons and clearing events, including work left at cap.
-3. **Account.** Before dispatching `start`, record its worker run id and attempt row (`ref`, optional `mutex`, `state: "starting"`). Update that row to `live` on confirmed start. Both reserve capacity and allowance. A hand-off keeps both. Confirmed completion or witnessed exit with recovery moves it to `ended`, freeing the slot while counting the start. A proven no-start frees the dispatch slot. Keep its durable admission charged. Uncertain ownership keeps its reservation pending reconciliation. On launch failure, hard error or unavailable gate, retain `stopped` with the reason. Observe active peers and preserve unpublished work. Report unresolved reservations if recovery reaches its bound.
-4. **Wait.** On `action: "wait"`, heartbeat and bound the wait by 15 seconds or the next heartbeat or stall deadline. Under `hc`, run `hc wait --children any --json --timeout "$seconds"` once. Check signaled and pending workers with `worker-result --observe <run> <address> <station> <issue> <ref> [<observation>]`; keep observations and exit evidence per worker. Under `builtin`, launch independent tasks and use individual completion events or wait-for-any. A handle still occupies a slot; a host with only a batch barrier stops admissions and reports the missing capability. On hand-off, completion or timeout, refresh tracker evidence and refill. Once peers settle, use [queue state](#queue-state) and release the lock before between-drain waits.
+1. **Scope.** Bind an authorized finite backlog before admission with `task drain TASK STAGE DRAIN SCOPE_JSON CONCURRENCY`. Include ordered qualified refs and deferred dependencies. Use concurrency 1 for sequential. Resume with the same IDs and no scope arguments. Ordinary drains default to ten starts. Only authorized continuous drains admit arrivals and returns inside the original filters.
+2. **Refill.** On startup, handoff, exit or wake, handle failures and recheck authority, eligibility, holds, contradictions, dependencies, leases, decision stops, retry exclusions and mutexes. Prioritize late CI. Pipe JSON to `templates/work-loop.sh admit` with `cap`, `concurrency`, `scope`, ordered `candidates` and `attempts`. For bounded drains use scope length and qualified refs. Otherwise pass the cap and initial refs, or null for filtered continuous intake. Rows use `ref`, optional `mutex` and `slots` (one or two). Candidates may carry `wait: {reason, until}`. Attempts use `starting`, `live`, `unresolved`, `ended` or `noStart`. Isolated preparation may overlap. Refill until nothing fits.
+3. **Pressure.** Resolve `work.admission` per parallel drain. Default to fixed. Adaptive adds `mode: "adaptive"`, epoch `now` and `reconciled: true` only after verifying occupancy. Supply summed `needs` per candidate or pending attempt. Match `telemetry` signals `{available, observedAt, expiresAt, retryAt?}` by `cpu` (core headroom), `memory` (bytes under limit), `disk` (checkout/install free bytes) and `provider` (start quota). Name separate pools in row `pools`, keyed by resource; key signals by pool under that resource. Use current host/provider evidence. Omit unsupported values; zero need exempts a resource. Mark starts live once measured. Unknown capacity allows one start only from reconciled idle occupancy within known constraints.
+4. **Account.** Require coordinated grants where applicable. Bound starts pass launch mutexes to `task admit`. Pass ceiling and worker IDs for weighted starts. Reserve both consensus places before either launch; charge once. Keep weighted reservations across restarts, mode changes and handoffs. Launch once on `admitted` after effort reservation. `task finish` follows witnessed exit or proved no-start, read-back and cleanup. Bound rows need the confirmed outcome and weighted rows need all `{id,state,proof}` entries (`ended` or `noStart`). Uncertainty retains capacity and charge. Report use, outstanding work and limits.
+5. **Restart and wait.** Restore bound attempts and stops from `task drain`. Reconcile with launcher, locks and tracker claims. Keep launch mutexes and add current relations. Mark another drain's still occupied rows `priorDrain: true` for their weight and mutexes outside this drain's cap. Preserve charges and work. Stop affected dispatch on missing ownership or mutex evidence, lost authority, failed launch, hard error or unavailable gate. Report waits, clearing events and eligible remainder. Heartbeat and wait for an individual event or the earliest of `wakeAt`, heartbeat, stall deadline and 15 seconds. Under `hc` call `hc wait --children any --json --timeout "$seconds"` and observe pending workers with `worker-result --observe <run> <address> <station> <issue> <ref> [<observation>]`; keep exit evidence. Sleep to the wake when idle. Batch-only hosts stop admissions. Refresh even on unchanged intake. Follow [queue state](#queue-state) and unlock before between-drain waits.
 
 ## Setup
 

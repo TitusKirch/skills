@@ -969,7 +969,7 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
           attempts: recovery,
           concurrency: 3,
           stopped: null,
-          scope: null,
+          scope: issues.map(ref),
           cap: 12
         })
       });
@@ -1206,13 +1206,15 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
       askForSharedDecision();
       const next = scheduled([
         { issue: 32, stage: 'implement' },
-        ...children()
+        ...children(),
+        { issue: 35, stage: 'implement' }
       ]);
       assert.equal(next.start, ref(32));
       assert.deepEqual(
         next.waiting.map(({ ref }: { ref: string }) => ref),
-        [ref(33), ref(34)]
+        [ref(33), ref(34), ref(35)]
       );
+      assert.equal(next.waiting[2].reason, 'outside this drain');
       complete('fix-32', 'implement', 32, 'approved');
       started.push(32);
     }

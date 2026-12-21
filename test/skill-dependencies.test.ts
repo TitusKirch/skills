@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { copyStandalone } from './helpers.ts';
+import { bindRuntime, copyStandalone, ROOT } from './helpers.ts';
 
 function installation(t: TestContext) {
   const install = mkdtempSync(join(tmpdir(), 'skill-dependencies-'));
@@ -47,6 +47,99 @@ function preflight(skill: string, ...args: string[]) {
       encoding: 'utf8'
     }
   );
+}
+
+for (const variant of ['standalone', 'shared'] as const) {
+  test(`bounded builtin refinement has a recipe with only required providers (${variant})`, (t) => {
+    const install = installation(t);
+    for (const name of ['refine-issue-queue', 'refine-issue']) {
+      if (variant === 'standalone') copy(install, 'work', name);
+      else
+        cpSync(join(ROOT, 'skills/work', name), join(install, name), {
+          recursive: true
+        });
+    }
+    const queue = join(install, 'refine-issue-queue');
+    let runtime = {};
+    if (variant === 'shared') {
+      cpSync(
+        join(ROOT, 'cores/tituskirch-core'),
+        join(install, 'tituskirch-core'),
+        { recursive: true }
+      );
+      runtime = bindRuntime(queue, [install]);
+    } else {
+      const result = preflight(queue);
+      assert.equal(result.status, 0, result.stderr);
+    }
+    assert.equal(existsSync(join(install, 'implement-issue')), false);
+    const recipe = readFileSync(join(queue, 'SKILL.md'), 'utf8');
+    assert.match(recipe, /task drain .*scope JSON.*concurrency/);
+    assert.match(recipe, /task admit.*admitted/);
+    assert.match(recipe, /builtin.*wait-for-any/);
+    assert.match(recipe, /task finish .*error issue-local/);
+
+    const clone = join(install, 'clone');
+    assert.equal(spawnSync('git', ['init', '-q', clone]).status, 0);
+    const task = (...args: string[]) => {
+      const result = spawnSync(
+        'sh',
+        [join(queue, 'templates/work-loop.sh'), 'task', ...args],
+        { cwd: clone, encoding: 'utf8', env: { ...process.env, ...runtime } }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    task('begin', 't');
+    task('drain', 't', 'refine', 'd', '["local:1","local:2"]', '1');
+    assert.equal(
+      task('admit', 't', 'a', 'refine', 'local:1', 'rev', 'd', '[]').state,
+      'admitted'
+    );
+    task('finish', 't', 'a', 'error', 'issue-local');
+    task('continue', 't');
+    assert.equal(task('drain', 't', 'refine', 'd').drain.stopped, null);
+    assert.equal(
+      task('admit', 't', 'b', 'refine', 'local:2', 'rev', 'd', '[]').state,
+      'admitted'
+    );
+
+    task('begin', 'weighted');
+    task('drain', 'weighted', 'refine', 'd', '["local:1","local:2"]', '2');
+    assert.equal(
+      task(
+        'admit',
+        'weighted',
+        'pair',
+        'refine',
+        'local:1',
+        'rev',
+        'd',
+        '[]',
+        '2',
+        '["one","two"]'
+      ).state,
+      'admitted'
+    );
+    const settled = [
+      { id: 'one', state: 'ended', proof: 'observed exit' },
+      { id: 'two', state: 'noStart', proof: 'not invoked' }
+    ];
+    task(
+      'finish',
+      'weighted',
+      'pair',
+      'error',
+      'issue-local',
+      JSON.stringify(settled)
+    );
+    assert.equal(task('drain', 'weighted', 'refine', 'd').drain.stopped, null);
+    assert.equal(
+      task('admit', 'weighted', 'next', 'refine', 'local:2', 'rev', 'd', '[]')
+        .state,
+      'admitted'
+    );
+  });
 }
 
 test('a copied queue stops before changing the installation when its worker is missing', (t) => {

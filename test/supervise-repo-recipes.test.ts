@@ -110,7 +110,7 @@ type Candidate = {
 };
 type Attempt = {
   ref: string;
-  state: 'starting' | 'live' | 'ended';
+  state: 'starting' | 'live' | 'unresolved' | 'ended';
   slots?: 2;
 };
 
@@ -302,7 +302,7 @@ describe('concurrent queue dispatch', () => {
     assert.equal(choose(world, [pair], [...busy], 2).action, 'wait');
     assert.equal(choose(world, [pair], [...busy], 3).start, pair.ref);
     assert.equal(choose(world, [pair], [], 1).start, null);
-    for (const state of ['starting', 'live'] as const) {
+    for (const state of ['starting', 'live', 'unresolved'] as const) {
       const attempts = [{ ref: pair.ref, state, slots: pair.slots }];
       const decision = choose(world, [pair, review], attempts, 2);
       assert.equal(decision.action, 'wait');

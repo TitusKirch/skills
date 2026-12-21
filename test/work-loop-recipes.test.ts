@@ -81,7 +81,7 @@ describe('approved implementation plans', () => {
   });
 });
 
-it('keeps parallel refinement on the shared per-worker hc wait', () => {
+it('uses rolling waits for bounded or adaptive parallel refinement and retains per-worker waits otherwise', () => {
   const refinement = readFileSync(
     join(ROOT, 'skills/work/refine-issue-queue/SKILL.md'),
     'utf8'
@@ -91,18 +91,24 @@ it('keeps parallel refinement on the shared per-worker hc wait', () => {
     .split('### Under `hc`: run, wait, read, close\n')[1]
     ?.split('\n### ')[0];
   assert.ok(wait);
-  assert.match(refinement, /worker-result` as \*\*Launching a worker\*\*/);
-  assert.doesNotMatch(refinement, /rolling admission|worker-result --observe/i);
+  assert.match(
+    refinement,
+    /rolling waits for bounded or adaptive parallel drains/
+  );
+  assert.match(
+    refinement,
+    /worker-result` as \*\*Launching a worker\*\*.*specifies for other/
+  );
   assert.match(wait, /worker-result --drain/);
   assert.ok(
     /`observation\.checkAt`[^.]*resume that worker before rotating/.test(wait),
     'a heartbeat timeout must resume the same worker before rotating'
   );
   assert.ok(
-    /Only parallel implementation and review use \[rolling admission\]/.test(
+    /\[rolling admission\].*parallel implementation, review and bounded or adaptive refinement/.test(
       wait
     ),
-    'refinement must take the per-worker wait path'
+    'ordinary fixed refinement must take the per-worker wait path'
   );
 });
 

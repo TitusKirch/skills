@@ -3,7 +3,7 @@ name: tituskirch-skills-setup
 metadata:
   worker-role: routine
   summary: Sets up the TitusKirch skills, reconciles shared config, and guides upgrades and recovery.
-description: Sets up TitusKirch skills and creates, reconciles or checks shared config in .tituskirch-skills.json, .tituskirch-skills.yaml or .tituskirch-skills.yml. Guides onboarding, migration, updates and recovery from partial upgrades, including without a shared core. Previews and confirms config edits, preserves format and comments on ordinary edits, and converts one layer between JSON and YAML on explicit request. Use for onboarding, checking or fixing config, finding what's new, "skills config einrichten" or "config reparieren". Also checks for drift after a skill, scope, branch, template or label changes.
+description: Sets up TitusKirch skills and checks or reconciles .tituskirch-skills.json, .tituskirch-skills.yaml or .tituskirch-skills.yml. Covers upgrades, partial or standalone installs and JSON/YAML conversion. Use for setup, repair, what's new, "skills config einrichten" or "config reparieren".
 allowed-tools:
   - Read
   - Write
@@ -20,8 +20,7 @@ allowed-tools:
 
 # tituskirch-skills-setup
 
-Use the bundled resolver with [one JSON or YAML file per layer](REFERENCE.md#layers--committed-global-repo-local).
-Run the [config preflight](REFERENCE.md#reading-the-config) before resolving or writing config. On failure, use [Recovery](#recovery).
+Check [installation freshness](REFERENCE.md#installation-freshness), then [config](REFERENCE.md#reading-the-config). On failure use [Recovery](#recovery).
 
 <skills-outcome>
 
@@ -50,71 +49,47 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
 
 ## Jobs
 
-| State or intent                                                                  | Job                                               |
-| -------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Empty project, or an incomplete section the user wants to add                    | **setup**                                         |
-| Validate, align, fix or migrate existing config                                  | **reconcile**                                     |
-| Check config drift or explain diagnostic findings                                | **check**, report-only                            |
-| What's new, an update, or another skill's feature hint                           | **features**, with reconcile findings for updates |
-| Explicit conversion naming one layer and target format                           | [Conversion](REFERENCE.md#conversion)             |
-| Missing, broken or incompatible prerequisites, including after a partial upgrade | [Recovery](#recovery), then the applicable job    |
+Check after skill, scope, package, branch, template or label changes.
 
-Use plain language or `/tituskirch-skills-setup` with the job above. Check after skill, scope, package, integration branch, template or lifecycle label changes. Offer to reconcile drift.
+- [Set up](REFERENCE.md#setup--config-missing-or-a-section-incomplete) new projects or sections.
+- [Reconcile or check](REFERENCE.md#reconcile--check--config-exists) existing config. Report skills, gaps and diagnostics. Offer to reconcile drift.
+- [Features](REFERENCE.md#features--offer-what-the-repo-has-not-decided) reports offers and reconcile findings for updates.
+- [Convert](REFERENCE.md#conversion) a requested layer and format.
 
-## Onboard or update
-
-- **Empty project.** [Propose minimal config](REFERENCE.md#setup--config-missing-or-a-section-incomplete) using verified Git evidence. Offer trackers, including `none`.
-- **Existing install.** Report skills, verified gaps, drift and migrations. [Check](REFERENCE.md#reconcile--check--config-exists) after updates and use the offer history below.
-- **Partial upgrade.** Follow [Recovery](#recovery) even if resolution fails. Name affected workflows, verified incompatibilities, unknowns and the next safe step.
-
-Use the local schema or fetch it with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness for missing sections. Ask before bypassing cache. Offline, use only local evidence. Without a usable schema, report recovery and defer writes.
+Use the local schema or `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness for gaps. Confirm cache bypass. Stay local offline. Defer writes and report recovery if the schema fails.
 
 Preference keys at the root include `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `taskAllowance`, `trustedBots`, `trust` and `defaultProfile`.
 
-Resolve **config → native → default**. Omit defaults, preserve opt-outs and offer an [unattended profile](REFERENCE.md#the-unattended-profile) where relevant.
+Resolve **config → native → default**. Omit defaults. Offer an [unattended profile](REFERENCE.md#the-unattended-profile) as needed.
 
-Show [destinations](REFERENCE.md#tracker-and-feedback-destinations) and review the [docs URL](REFERENCE.md#documentation-url-review) in setup, reconcile and check.
+In setup, reconcile and check, show [destinations](REFERENCE.md#tracker-and-feedback-destinations) and review the [docs URL](REFERENCE.md#documentation-url-review).
 
-**Features.** Use the [catalogue and offer history](REFERENCE.md#features--offer-what-the-repo-has-not-decided).
-
-**Product skills.** End setup and reconcile with [product offers](REFERENCE.md#product-skills). Check reports matches. Use the same procedure for explicit product requests. In a running suite task, use [the ignore-rule hand-off](REFERENCE.md#ignore-rule-hand-off) on request.
+End setup and reconcile with [product offers](REFERENCE.md#product-skills). [Hand off](REFERENCE.md#ignore-rule-hand-off) suite ignore edits.
 
 ## Recovery
 
-Diagnose installation health before config preflight. Run the bundled [installation script](templates/installation.py) with `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>`. Add each other active registry root with `--additional-scope`. Report affected workflows, compatible core interfaces and scope. Use the client's fresh-session check for discovery.
+Run `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>` before config. Add other roots with `--additional-scope`. Report workflows, scope, core compatibility, unknowns and recovery. Verify discovery in a fresh session.
 
-For a partial install, preview the matching release and repair or standalone command. Installation requires separate consent. Restore the complete setup folder if its doctor or checker is missing. Report resolver failures. See migration for [release routes](REFERENCE.md#migrate-legacy-release-routes) or [integration controls](REFERENCE.md#migrate-optional-integration-controls). Other failures use read-only check.
+Preview the matching release and repair or standalone command. Confirm installs separately. Restore setup if doctor or checker is missing. Report resolver errors and check [release](REFERENCE.md#migrate-legacy-release-routes) and [integration](REFERENCE.md#migrate-optional-integration-controls) migrations. Otherwise run check.
 
 ## Upgrade from a former name
 
-This release replaces both former skill names. Update prompts, client commands and integrations.
+Replace `/tituskirch-skills-config` and `/configure-tituskirch-skills` with `/tituskirch-skills-setup` in prompts, commands and integrations. Keep suffixes. Report [old config keys](REFERENCE.md#reconcile--check--config-exists) without editing them.
 
-| Former invocation              | New invocation             |
-| ------------------------------ | -------------------------- |
-| `/tituskirch-skills-config`    | `/tituskirch-skills-setup` |
-| `/configure-tituskirch-skills` | `/tituskirch-skills-setup` |
-
-Keep the same verb suffix, for example `reconcile`. Check `agents` and `maintainRepo.schedule` in the relevant files and profiles. Report old keys and the replacement for the user to evaluate. The resolver stops with exit 14 for either former name. Reconcile never rewrites those entries.
-
-- **Selective installation** — select `tituskirch-skills-setup` from the updated TitusKirch suite in the original project or user scope.
-- **Full installation** — refresh the bundle in the original scope and verify the new skill is discoverable.
-- **Linked checkout** — update the checkout and rerun `pnpm skills:link` to refresh links and clear stale links owned by that checkout.
-- **Manual copy** — copy the entire `skills/meta/tituskirch-skills-setup/` folder to the same skill directory scope as before.
-
-Inspect an obsolete copy before removing it. Remove only copies you own in the selected scope, then reload discovery. Use [Recovery](#recovery) for unverified components.
+In the original scope, select setup, refresh the bundle or copy the whole setup folder. For links, update and run `pnpm skills:link`. Inspect old copies, remove only owned ones and reload.
 
 ## Confirm and apply
 
-1. Show the plan and diff before any change, including the target, scope and consequence. Distinguish committed project config, clone-local config, global defaults and user-wide installation. Label private findings by file, profile or key without exposing values. Preview ignore rules or untracking private config as separate changes.
-2. Validate config against the schema and layer permissions. Preserve format and comments. Confirm each change. Dry-run and check stop at the report. Set preferences for optional skills only on an explicit answer.
-3. Re-read affected config, layer state and installation facts before applying. If any relevant state changed, discard the affected preview and get fresh confirmation. Keep the revision checks on returned decision records.
-4. A failed prerequisite, invalid config, conflicting migration or declined confirmation stops the affected change. On a later failure, stop dependent operations and report what succeeded, failed or remains pending, with a safe next step. Read actual state again before retrying. Keep earlier confirmed changes in place and leave any installer recovery to its own procedure.
+1. Preview target, effect and diff. Redact private values. Preview ignores and untracking separately.
+2. Verify schema and permissions. Preserve format and comments. Confirm each change. Record optional preferences on explicit answers. Dry-run and check are read-only.
+3. Before writing, recheck config, layers, installation and decision revisions. Reconfirm on drift.
+4. Stop affected work and dependents on prerequisite, config, migration or consent failures. Preserve confirmed work. Report recovery and re-read before retry.
 
-Apply confirmed config changes and separately confirmed private-file housekeeping. In attended runs, also apply [product changes](REFERENCE.md#product-skills) within their confirmed scope: separately confirmed installations, explicitly requested and separately confirmed upgrades, and confirmed refusal or reopening records. Discovery, check and unattended runs are read-only for these actions.
+Confirm private-file edits and [attended product changes](REFERENCE.md#product-skills) separately.
 
-Write repo-local config only when ignored and untracked. Preserve opt-outs, deferrals and the scaffold record unless the user explicitly changes them. Keep private values out of commits and reports. Previews record nothing.
+Follow [repo-local rules](REFERENCE.md#layers--committed-global-repo-local). Preserve opt-outs, deferrals and scaffold records. Keep private values out of Git. Previews write nothing.
 
-Under `maintain-repo`, return the diff for its checks and commit. Standalone, commit project changes via **Optional** `atomic-commit` or the repo's style within the confirmed scope.
+Under `maintain-repo`, return the diff for checks and commit. Standalone, commit confirmed project changes via **Optional** `atomic-commit` or the repo's style.
 
 <skills-plan>
 
@@ -133,5 +108,3 @@ findings report — is read **once, in a terminal**, so **every part of it rende
   a pull request or a docs page renders in a browser and is fine there.
 
 </skills-plan>
-
-Open [REFERENCE.md](REFERENCE.md) when routing into setup, checking an existing file or deciding which layer to write.

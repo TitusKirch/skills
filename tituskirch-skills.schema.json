@@ -38,7 +38,11 @@
           "additionalProperties": false,
           "properties": {
             "slots": { "type": "integer", "minimum": 1 },
-            "wait": { "type": "integer", "minimum": 1 }
+            "wait": { "type": "integer", "minimum": 1 },
+            "pressure": {
+              "type": "boolean",
+              "description": "Use host CPU and memory pressure to lower the admission ceiling. Off by default."
+            }
           }
         }
       ]
@@ -1375,6 +1379,11 @@
           "minimum": 1,
           "description": "Max workers a drain runs at the same time under parallel: true — the ceiling the machine can stand (each worker costs a worktree, a full dependency install, CPU and tracker rate limit), which is a different question from how many issues the run may work in total. Never raises cap: the effective concurrency is the lower of the two. Inert when parallel is false, where one worker at a time is the construction. No static default — it defaults to work.cap, so a config that does not set it behaves exactly as before this key existed. A machine setting: the global and repo-local files may set it as well as the committed one.",
           "x-privateLayer": true
+        },
+        "admission": {
+          "enum": ["fixed", "adaptive"],
+          "default": "fixed",
+          "description": "Dispatch policy for a parallel implementation, review or refinement drain. Adaptive uses observed worker capacity under the same concurrency ceiling. Resolve it at the drain boundary. Sequential drains always use their existing dispatch."
         },
         "branch": {
           "oneOf": [

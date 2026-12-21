@@ -1,125 +1,61 @@
 #!/bin/sh
 # skill-capability: work-loop 1
-# The work loops' fixed procedures, one command each. It reads the config through the
-# resolve-config.sh beside it; run it inside the repository being worked on.
+# Run from the tracked repository. See the skill's REFERENCE for inputs and recovery.
 #
-#   work-loop.sh skill <resolving-merge-conflicts | diagnosing-bugs | grilling>
-#       The fixed integration name when enabled; nothing when disabled.
-#   work-loop.sh feedback
-#       pr | issue: where the loops write their round-by-round output.
-#   work-loop.sh approved <github | gitlab> <issue> <approved | changesRequested | rerun | review>
-#       The approval and the revision it covers, as JSON. The last argument is the label the
-#       issue is claimed from, `rerun` for an explicit re-run of a blocked issue and before the
-#       loop sets the approved label back, or `review`.
-#   work-loop.sh select
-#       GitHub: {truncated, withheld, held, queue}, each list in working order. Exit 3: the config
-#       leaves the loop no input label.
-#   work-loop.sh scratch-preview
-#       Read-only local inventory; JSON on stdout. Exit 3 if unavailable.
-#   work-loop.sh select review <github | gitlab>
-#       {truncated, queue}, plus held on GitHub. Exit 3: the label is off.
-#   work-loop.sh partition
-#       GitLab: {withheld, queue}, from the issue lists (JSON arrays) on stdin.
-#   work-loop.sh stack-check <start | bind | landing>
-#       Verify a GitHub worktree snapshot from stdin. Prints a native binding or a reason to stop.
-#   work-loop.sh landing <preview | submit | reconcile | proof>
-#       Protected GitHub landing, invoked separately by the operator. Reads JSON on stdin.
-#   work-loop.sh admit
-#       One parallel dispatch decision from a scoped queue and worker snapshot on stdin.
-#   work-loop.sh task help
-#       Batch task ledger, limits, admissions and dependency merge reservations.
-#   work-loop.sh worker
-#       The worker an issue gets, from its approved revision on stdin: {"start":"today"},
-#       {"start":"run"|"hard","worker":…} or {"hold":…}.
-#   work-loop.sh worker-result [--drain <run> | --solo <run> | --observe <run>] <hc address> <station> <issue> <lock ref> [<observation JSON>]
-#       Bounded wait and observation: {state, wait, result?, reason?, observation?}.
-#       state is working | result | indeterminate; wait preserves the full witnessed exit.
-#   work-loop.sh usage-start <run> <implement|review> <issue>
-#   work-loop.sh usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
-#       The coordinator records dispatch, then updates it from a bound native worker log.
-#   work-loop.sh usage-records
-#       Read the clone's aggregate usage records. Never reads a client log.
-#   work-loop.sh usage-report [--drill-down]
-#       Join clone usage to resolved period, issue and event evidence from JSON on stdin.
-#   work-loop.sh effort help | <reserve | finish | check | status> <issue>
-#       Reserve issue work, record an outcome, or read existing reservations.
-#   work-loop.sh issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
-#       The issue's own commits on origin/<branch>, oldest first. <since> may be empty.
-#   work-loop.sh keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
-#       Moves this run's unpushed work commits onto ai/kept/<ref> and off <branch>. Exit 1 with
-#       `stop:` where the range holds a commit that is not the issue's; nothing has moved then.
-#   work-loop.sh keep-pending <path-safe ref> <run>
-#   work-loop.sh restore-pending <path-safe ref>
-#       Save or restore this issue's tracked and untracked edits, including the index.
-#   work-loop.sh worktree-remove <implement | review> <path-safe ref> <run> <head> <remote ref>
-#       After the caller confirms eligibility under the loop's locks, remove its derived tree.
-#       Exit 0: removed; exit 1: kept, with the path and reason. Fetches the exact ref from origin.
-#   work-loop.sh rounds <github | gitlab> <issue>
-#       How often the issue entered review. Exit 3: the label is off.
-#   work-loop.sh notes <issue>
-#       GitLab: every note of the issue as one JSON array, system notes included.
-#   work-loop.sh open-issues
-#       GitLab: every open issue of the project as one JSON array.
-#   work-loop.sh limits
-#       "<blocking ceiling or -> <entry ceiling>". Exit 3: incompatible explicit ceilings.
-#   work-loop.sh full-gate <implement | review> <run> <ref> [--branch NAME | --tree-run RUN] -- <runner…>
-#       Run a full local gate under the operator capacity and optional review branch lock.
-#   work-loop.sh tier <base rev> <head sha> [--ci]
-#       First covering verifyTiers entry, or nothing: the full local gate. --ci requires
-#       committed verifyCi and adds its workflow and jobs as .ci to the selected tier.
-#   work-loop.sh ci-proof <pr> <host/owner/repo> <base branch> <head sha>
-#       Exact-head full-suite evidence for a bound GitHub request, as JSON.
-#   work-loop.sh ready <pr> <host/owner/repo> <reviewed sha>
-#       Marks a draft ready. `ready`, or exit 1 with `closed` where the request was closed unmerged,
-#       `moved [<head>]` or `unreadable`. On GitLab, here and in `ci`, <pr> is the merge request's iid.
-#   work-loop.sh ci <pr> <host/owner/repo> [<expected workflow>…]
-#       One poll: {ci, left, ready, head, evidence?, failures?}. ci is green | red | pending | missing | none | unreadable,
-#       left the seconds until the deadline, null where none could be derived. On GitLab any
-#       expected name asks for the merge request's pipeline, and `created` says when it was created.
-#   work-loop.sh hint-route <hardening | style>
-#       The route committed for that kind, as JSON; "list" where HEAD does not carry it.
-#   work-loop.sh hint-issue <hint id> <source issue> <reviewed sha> <title>
-#       GitHub: one follow-up issue, the hint's line on stdin. created | linked | duplicate.
-#   work-loop.sh hint-collect <collection> <hint id> <source issue> <reviewed sha>
-#       GitHub: one entry in the collection, its text on stdin. added | linked | duplicate.
-#       Exit 3: the collection is no open issue.
-#   work-loop.sh label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing | hold>
-#       That label, or `false` where it is off: switched off, or unset while the tracker does not
-#       have the default label, which stderr then names. `local` has no labels to look up, so an
-#       unset one is off there.
-#   work-loop.sh candidates <github | gitlab>
-#       The open issues without a lifecycle label: [{number, title, labels, createdAt}].
-#   work-loop.sh grant [replace] [--proof]
-#       true | false for native append or replacement. --proof returns source and binding
-#       for a grant. Refusals and ineffective append settings go to stderr.
-#   work-loop.sh pending-write <issue> <revision fingerprint>
-#       Publishes the exact append bytes from stdin in the common Git directory. Returns
-#       {path, hash} after read-back. On failure, stderr says why and stdout is empty.
-#   work-loop.sh store-branch
-#       Exit 1: the tracker is local and work.branch shares another branch than pr.base, which an
-#       implement run does not support; stderr names the settings that work.
-#   work-loop.sh local-hold <main tree> <snapshot>
-#       local: exit 0 clear, 3 held, 1 unreadable. Reads only opening frontmatter.
-#   work-loop.sh local-revision <main tree> <issue file> <commit as read> <hash as read>
-#       local: the current committed file's checkout hash if only holds changed. Exit 1 otherwise.
-#   work-loop.sh append <issue file> <its hash as read> [<commit as read>]
-#       local: appends the block on stdin and prints the file's new hash. Exit 1: the file moved
-#       or a step before the write failed, nothing written. Exit 3: the write failed, or the file
-#       is not confirmed to be the revision read and the block.
-#   work-loop.sh unedited <main tree> <issue file> [<its hash after the append> [<before it>]]
-#       local: exit 0 where the file is as HEAD holds it, or differs by this run's own append alone.
-#       Exit 1: somebody's uncommitted edit, which a commit of the file would take along.
-#   work-loop.sh unclaim <main tree> <issue file> <its hash after the append> <commit message>
-#       local: commits the `refining` line's removal alone, keeps the append uncommitted and
-#       prints the file's new hash. Exit 1: stderr says whether the claim is off.
-#   work-loop.sh stale-brief <main tree> <issue file>
-#       local: held | none | stored <the file's hash> | human.
+# Usage: sh work-loop.sh <command> [arguments]
+#   skill <resolving-merge-conflicts | diagnosing-bugs | grilling>
+#   feedback
+#   approved <github | gitlab> <issue> <approved | changesRequested | rerun | review>
+#   select
+#   scratch-preview
+#   select review <github | gitlab>
+#   partition
+#   stack-check <start | bind | landing>
+#   landing <preview | submit | reconcile | proof>
+#   admit
+#   task help
+#   worker
+#   worker-result [--drain <run> | --solo <run> | --observe <run>] <hc address> <station> <issue> <lock ref> [<observation JSON>]
+#   usage-start <run> <implement|review> <issue>
+#   usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
+#   usage-records
+#   usage-report [--drill-down]
+#   effort help | <reserve | finish | check | status> <issue>
+#   issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
+#   keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
+#   keep-pending <path-safe ref> <run>
+#   restore-pending <path-safe ref>
+#   worktree-remove <implement | review> <path-safe ref> <run> <head> <remote ref>
+#   rounds <github | gitlab> <issue>
+#   notes <issue>
+#   open-issues
+#   limits
+#   full-gate <implement | review> <run> <ref> [--branch NAME | --tree-run RUN] [--launcher] -- <runner…>
+#   full-gate status
+#   full-gate run -- <runner…>   Start the runner from a reserved trusted launcher.
+#   tier <base rev> <head sha> [--ci]
+#   ci-proof <pr> <host/owner/repo> <base branch> <head sha>
+#   ready <pr> <host/owner/repo> <reviewed sha>
+#   ci <pr> <host/owner/repo> [<expected workflow>…]
+#   hint-route <hardening | style>
+#   hint-issue <hint id> <source issue> <reviewed sha> <title>
+#   hint-collect <collection> <hint id> <source issue> <reviewed sha>
+#   label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing | hold>
+#   candidates <github | gitlab>
+#   grant [replace] [--proof]
+#   pending-write <issue> <revision fingerprint>
+#   store-branch
+#   local-hold <main tree> <snapshot>
+#   local-revision <main tree> <issue file> <commit as read> <hash as read>
+#   append <issue file> <its hash as read> [<commit as read>]
+#   unedited <main tree> <issue file> [<its hash after the append> [<before it>]]
+#   unclaim <main tree> <issue file> <its hash after the append> <commit message>
+#   stale-brief <main tree> <issue file>
 #
-# A failed read exits non-zero and prints no verdict: it is never a default, an empty queue or
-# "no artifact". Exit 2 is a call it cannot serve.
+# Failed reads return no verdict. Exit 2 means invalid usage.
 
 usage() {
-  sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,/^$/p' "$0" | sed 's/^#   \([^ ]\)/  work-loop.sh \1/; s/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -907,60 +843,10 @@ case $verb in
 effort)
   if [ "$#" -eq 1 ] && [ "$1" = help ]; then
     cat <<'EFFORT_HELP'
-Run effort reserve|check|finish ISSUE in the coordinating clone. Pass one JSON object
-on stdin. Use the same tracker-qualified issue as in the unit result. The private
-record is shared by linked worktrees and survives batches, new heads and profiles.
-Run effort status ISSUE without stdin for the current record. When only an issue
-reference was passed, verify the single matching reserved action before work.
-
-reserve: Pass actions, an array of {id, station, kind, worker}. Use the worker's
-run id for its first action and mint subsequent ids with worklock.sh id. station is
-implement, review or refine. Use start for a worker launch
-and attempt for work in the current session, including consequential retries. worker
-is the exact client:model@effort to be used, or null if unknown. For discretionary
-existing work add extra: true and question with the named risk or disputed question.
-Reserve initial consensus work together with coordinator set to the id of the
-coordinating action in the array. For an in-session retry or later consensus phase,
-pass the ongoing first action's id as parent. It must still own the live issue lock.
-A retry charges one attempt for the same station and worker. Finish it yourself,
-leaving the first action outstanding. Only the refine coordinator may reserve
-further starts under its own action. Launch each action only once. The result must
-say reserved before work starts. A stop or error defers
-the affected issue until its reason clears. Never relaunch to resolve uncertainty.
-
-Use only authorized constraints. Pass limits as a map from units to ceilings, using
-starts, attempts, or rounds for review entries. For a round ceiling pass rounds as
-{used, next, evidence} with the fresh tracker count, entries this action could add,
-and its evidence pointer. Recheck these counts before any review entry or return
-for changes. Unknown consumption or action cost under any hard ceiling stops work.
-For worker restrictions pass models as the exact allowed worker strings. Omit
-absent constraints. Tighter values and model intersections persist. Where the run
-can prove counts before the record opened, pass baseline: {counts, evidence} for
-starts and/or attempts. The absence of logs is not proof of zero. Use openedAt and
-the evidence pointers when reconciling history. Existing usage and tracker records
-can prove a count only if coverage is complete. Keep unknown units in their own
-units. If a shared limit cannot be proved for the plan, stop without launching.
-
-Use renewal: {id, limits?, models?} only for a fresh authorized human decision with
-a stable evidence id. It replaces only named constraints (models: null clears the
-model restriction), never usage or stricter repo rules. An already seen id cannot
-renew again. Pass retry as the ids of failed actions only with authority to retry.
-
-check: Queue units check their existing {id, station, worker} before work and do
-not reserve it again. The launcher owns finish for those units. Direct runs own
-their attempt and finish it themselves. Check actual client, model and effort.
-Before a review entry or return for changes, check again with fresh rounds evidence
-and the upcoming entry as next when an explicit round limit applies.
-
-finish: Pass {id, state, proof}. State is complete, failed, indeterminate, or
-noStart for a reservation proved unused before invocation. Keep a nonsecret
-evidence pointer. Failed and indeterminate actions remain charged. An unresolved
-reservation defers other work. Reconcile under existing locks from witnessed
-evidence, then finish the same id. An error is never evidence of a zero count.
-
-Report entries and proof, limits, remaining counts and unknowns. Keep required
-checks, independent judgment, findings, unpublished work and pending writes in
-their existing hand-off records. Do not copy prompts, credentials or logs here.
+effort reserve|check|finish|status ISSUE (qualified; JSON except status).
+reserve: {actions:[{id,station,kind,worker}]}; check: {id,station,worker};
+finish: {id,state,proof}. See Task effort for constraints, retries and proof.
+Launch only on reserved. The launcher settles queued starts.
 EFFORT_HELP
     exit 0
   fi
@@ -2464,48 +2350,17 @@ partition)
 task)
   if [ "${1-}" = help ]; then
     cat <<'HELP'
-work-loop.sh task limits
-work-loop.sh task begin <task> [<request limit>]
-work-loop.sh task continue <task> [<request limit>]
-work-loop.sh task admit <task> <admission> <stage> <qualified item> <revision> <drain>
-work-loop.sh task finish <task> <admission>
-work-loop.sh task reserve-merge <task> <admission> <submission> <governing commit>
-work-loop.sh task resolve-merge <task> <submission> <refused|queued|merged>
+work-loop.sh task
+  limits
+  begin|continue TASK [LIMIT]
+  drain TASK STAGE DRAIN [SCOPE_JSON CONCURRENCY]
+  admit TASK ID STAGE ITEM REVISION DRAIN [MUTEX_JSON] [CEILING WORKER_IDS_JSON]
+  finish TASK ID [OUTCOME [issue-local]] [WORKER_PROOFS_JSON]
+  reserve-merge TASK ID SUBMISSION FULL_TARGET_COMMIT
+  resolve-merge TASK SUBMISSION refused|queued|merged
 
-Stages are implement, review, refine, triageInbox and mergeDeps. IDs are
-coordinator-generated, unique in their scope and retained in hand-offs.
-Begin only for a new authorized task. Carry its ID to every participating
-stage, round, retry and restart, including scheduled continuations. Continue
-with that ID before processing and announce the returned limits. An unknown
-ID, missing record or failed read stops affected work until reconciled.
-A request can tighten the total with a nonnegative integer on continuation.
-Use limits for read-only plans. A direct named unit issue selects no batch.
-
-Admit only after existing eligibility, holds, worker and dispatch checks.
-Only admitted starts a new pass. Outstanding means reconcile the original
-admission with its live lease, revision and outcome. Recover under existing
-ownership rules using that admission, with no second charge. An unresolved
-revision blocks reassessing that item until its previous pass is reconciled.
-Finish after a terminal outcome, including a failed start or a hold found
-after admission, and its mandatory read-back and cleanup. An indeterminate
-outcome stays outstanding. A later pass uses a fresh admission ID.
-
-Reserve a merge after approval, verification and live-head checks. Pass the
-verified pushed target's full commit ID. Its committed cap tightens the task
-before reservation and stays bound on continuation. Only reserved allows the
-one head-bound submission. Resolve it after authoritative forge read-back.
-A timeout or inconclusive read stays reserved.
-A queued merge counts once even if it later completes or is cancelled.
-Recover pending or queued submissions from the forge before any further
-submission for that request. A refusal frees its reservation, and permits
-only a retry independently allowed by the merge skill. Reuse the admission
-for the same pass, with a new submission ID.
-
-Report cumulative uses, outstanding records, remaining allowances, binding
-limit and eligible items left, with incomplete inventory marked. A task or
-stage ceiling yields exhausted when eligible work remains. Stop the affected
-scope after settling admitted work. A drainLimit still allows a new drain
-with the same task ID. A merge-only stop leaves assessments eligible.
+See Rolling admission for dispatch. Only admitted launches. Reconcile
+outstanding with its original ID. Only reserved allows a merge submission.
 HELP
     exit
   fi
@@ -2535,6 +2390,7 @@ STAGES = {
     "implement": "work", "review": "work", "refine": "work",
     "triageInbox": "triageInbox", "mergeDeps": "mergeDeps",
 }
+STOP_OUTCOMES = {"noStart", "error", "gateUnavailable"}
 
 
 def minimum(*values):
@@ -2570,18 +2426,87 @@ def report(record):
     }
 
 
+def words(raw):
+    value = json.loads(raw)
+    if not isinstance(value, list) or not all(isinstance(word, str) and word for word in value):
+        raise ValueError("expected a JSON array of nonempty strings")
+    return value
+
+
+def drain_rows(record, stage, drain):
+    return [row for row in record["admissions"].values()
+            if (row["stage"], row["drain"]) == (stage, drain)]
+
+
+def stopping_attempt(rows):
+    return next((row for row in rows if row.get("outcome") in STOP_OUTCOMES
+                 and not row.get("issueLocal")), None)
+
+
+def positive(raw):
+    if not re.fullmatch(r"[1-9][0-9]*", raw):
+        raise ValueError("expected positive concurrency")
+    return int(raw)
+
+
+def weight(row, drain=None):
+    if "workers" in row:
+        return len(row["workers"])
+    return 1 + (row["stage"] == "refine" and row["drain"] != drain)
+
+
+def bounded_drain(record, args):
+    stage, drain = args[:2]
+    if STAGES.get(stage) != "work":
+        raise ValueError("stage does not support a bounded drain")
+    drains = record.setdefault("drains", {}).setdefault(stage, {})
+    rows = drain_rows(record, stage, drain)
+    binding = drains.get(drain)
+    if len(args) == 4:
+        scope = words(args[2])
+        if len(scope) != len(set(scope)) or not all(re.fullmatch(r"[^:\s]+:[^\s]+", item) for item in scope):
+            raise ValueError("bounded drain requires unique qualified items")
+        requested = {"scope": scope, "concurrency": positive(args[3])}
+        if binding is None and not rows:
+            drains[drain] = binding = requested
+        elif binding != requested:
+            raise ValueError("cannot change or retrofit a drain binding")
+    if binding is None:
+        raise ValueError("missing bounded drain; reconcile before dispatch")
+    attempted = {row["item"] for row in rows}
+    return {**binding, "stage": stage, "id": drain, "attempts": rows,
+            "stopped": stopping_attempt(rows),
+            "remainingItems": [item for item in binding["scope"] if item not in attempted]}
+
+
 def admit(record, status, args, disabled):
-    ident, stage, item, revision, drain = args
-    if stage not in STAGES:
+    ident, stage, item, revision, drain = args[:5]
+    stage_key = STAGES.get(stage)
+    if stage_key is None:
         raise ValueError("unknown admission stage")
+    binding = record.get("drains", {}).get(stage, {}).get(drain)
+    weighted = len(args) >= 7
+    mutex_arg = args[5:-2] if weighted else args[5:]
+    workers = words(args[-1]) if weighted else []
+    if weighted and (stage_key != "work" or not 1 <= len(workers) <= 1 + (stage == "refine")
+                     or len(set(workers)) != len(workers) or any(not w.strip() for w in workers)):
+        raise ValueError("invalid worker IDs")
+    ceiling = positive(args[-2]) if weighted else None
+    if (binding is not None) != bool(mutex_arg):
+        raise ValueError("bound drain and mutex array must agree")
     admissions = record["admissions"]
     prior = admissions.get(ident)
     if prior:
-        if (prior["stage"], prior["item"], prior["revision"]) != (stage, item, revision):
+        same_drain = prior.get("mutex") is None or prior["drain"] == drain
+        if not same_drain or (prior["stage"], prior["item"], prior["revision"]) != (stage, item, revision):
             raise ValueError("admission ID has a different binding")
+        if weighted and prior.get("workers") != workers:
+            raise ValueError("worker ID binding changed")
         return {"state": "finished" if prior["finished"] else "outstanding", "admission": prior}
-    if STAGES[stage] in disabled:
+    if stage_key in disabled:
         return {"state": "disabled", "stage": stage}
+    if binding is not None and item not in binding["scope"]:
+        return {"state": "outsideScope"}
     for row in status["outstanding"]:
         if (row["stage"], row["item"]) == (stage, item):
             return {"state": "outstanding", "admission": row}
@@ -2590,13 +2515,69 @@ def admit(record, status, args, disabled):
         limit = "request" if record["request"] == status["allowance"] else "taskAllowance"
         return {"state": "exhausted", "limit": limit}
     if scope["remaining"] == 0:
-        return {"state": "exhausted", "limit": STAGES[stage] + ".cap"}
-    in_drain = sum((row["stage"], row["drain"]) == (stage, drain) for row in admissions.values())
-    if scope["drainLimit"] is not None and in_drain >= scope["drainLimit"]:
-        return {"state": "drainLimit", "limit": scope["drainLimit"]}
-    admissions[ident] = {"id": ident, "stage": stage, "item": item, "revision": revision,
-                         "drain": drain, "finished": False}
-    return {"state": "admitted", "admission": admissions[ident]}
+        return {"state": "exhausted", "limit": stage_key + ".cap"}
+    rows = drain_rows(record, stage, drain)
+    drain_limit = scope["drainLimit"]
+    if binding is None and drain_limit is not None and len(rows) >= drain_limit:
+        return {"state": "drainLimit", "limit": drain_limit}
+    admission = {"id": ident, "stage": stage, "item": item, "revision": revision,
+                 "drain": drain, "finished": False}
+    if binding is not None:
+        if any(row["item"] == item for row in rows):
+            return {"state": "attempted"}
+        stop = stopping_attempt(rows)
+        if stop:
+            return {"state": "stopped", "admission": stop}
+    active = [row for row in status["outstanding"] if STAGES[row["stage"]] == "work"]
+    if binding is not None:
+        peers = [row for row in active if row["stage"] == stage]
+        if sum(weight(row, drain) for row in peers) + (len(workers) or 1) > binding["concurrency"]:
+            return {"state": "capacity"}
+        mutex = words(mutex_arg[0])
+        for row in peers:
+            if mutex and ("mutex" not in row or set(mutex).intersection(row["mutex"])):
+                return {"state": "mutex", "admission": row}
+        admission["mutex"] = mutex
+    if weighted:
+        if any(set(workers).intersection(row.get("workers", ())) for row in admissions.values()):
+            raise ValueError("worker ID already reserved")
+        occupied = sum(map(weight, active))
+        if occupied + len(workers) > ceiling:
+            return {"state": "capacity", "occupied": occupied, "limit": ceiling}
+        admission["workers"] = workers
+    admissions[ident] = admission
+    return {"state": "admitted", "admission": admission}
+
+
+def finish(record, args):
+    row = record["admissions"][args[0]]
+    binding = record.get("drains", {}).get(row["stage"], {}).get(row["drain"])
+    workers = row.get("workers")
+    if workers:
+        proof = json.loads(args.pop()) if len(args) > 1 else None
+        if (not isinstance(proof, list) or len(proof) != len(workers)
+            or {entry["id"] for entry in proof} != set(workers)
+            or any(entry["state"] not in ("ended", "noStart")
+                   or not isinstance(entry["proof"], str) or not entry["proof"].strip()
+                   for entry in proof)):
+            raise ValueError("incomplete worker proofs")
+        if not row["finished"]:
+            row["settlements"] = proof
+    if binding is not None:
+        if (len(args) not in (2, 3) or args[1] in ("indeterminate", "working", "starting", "live")
+                or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", args[1])):
+            raise ValueError("bounded admission needs a confirmed outcome")
+        issue_local = len(args) == 3
+        if issue_local and (row["stage"] != "refine" or args[1:] != ["error", "issue-local"]):
+            raise ValueError("issue-local requires a bounded refinement error")
+        if row["finished"] and (row["outcome"], row.get("issueLocal", False)) != (args[1], issue_local):
+            raise ValueError("cannot replace the recorded result")
+        row["outcome"] = args[1]
+        if issue_local:
+            row["issueLocal"] = True
+    elif len(args) != 1:
+        raise ValueError("outcome argument requires a bounded admission")
+    row["finished"] = True
 
 
 def reserve_merge(record, status, args, disabled):
@@ -2639,7 +2620,7 @@ def resolve_merge(record, args):
 
 
 def run(directory, config, target, action, task, args):
-    sizes = {"begin": (0, 1), "continue": (0, 1), "admit": (5,), "finish": (1,),
+    sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 4), "admit": (5, 6, 7, 8), "finish": (1, 2, 3, 4),
              "reserve-merge": (3,), "resolve-merge": (2,)}
     if action not in sizes or len(args) not in sizes[action] or not task or not all(args):
         raise ValueError("invalid task command (see task help)")
@@ -2673,10 +2654,12 @@ def run(directory, config, target, action, task, args):
             record["request"] = minimum(record["request"], request)
 
         result = {}
-        if action == "admit":
+        if action == "drain":
+            result = {"drain": bounded_drain(record, args)}
+        elif action == "admit":
             result = admit(record, report(record), args, disabled)
         elif action == "finish":
-            record["admissions"][args[0]]["finished"] = True
+            finish(record, args)
         elif action == "reserve-merge":
             if "mergeDeps" in target["disabled"]:
                 raise ValueError("merge submissions are disabled on the governing target")
@@ -3125,30 +3108,69 @@ admit)
     def word: type == "string" and length > 0;
     def count: type == "number" and . >= 0 and floor == .;
     def words: type == "array" and all(.[]; word);
-    def row: type == "object" and (.ref | word) and (.mutex == null or (.mutex | words));
-    def occupied: .state == "starting" or .state == "live";
+    def slots: .slots | if . == null then 1 else . end;
+    def row: type == "object" and (.ref | word) and (.mutex == null or (.mutex | words))
+      and (slots | IN(1, 2));
+    def occupied: .state | IN("starting", "live", "unresolved");
     def unique_refs: (map(.ref) | unique | length) == length;
     def valid:
       type == "object" and has("scope") and (.scope == null or (.scope | words))
       and (.cap | count) and (.concurrency | count and . > 0)
+      and ((.mode // "fixed") | IN("fixed", "adaptive"))
+      and (.mode != "adaptive" or (.now | count))
       and (.stopped == null or (.stopped | word))
       and (.candidates | type == "array" and unique_refs and all(.[];
         row and (.wait == null or (.wait | (.reason | word) and (.until | word)))))
       and (.attempts | type == "array" and all(.[];
-        row and (.state == "starting" or .state == "live" or .state == "ended" or .state == "noStart"))
+        row and (.state | IN("starting", "live", "unresolved", "ended", "noStart"))
+        and (.priorDrain == null or (.priorDrain == true and occupied)))
         and (map(select(occupied)) | unique_refs));
     def waiting($reason; $until): {reason: $reason, until: $until};
     def mutex_with($candidate):
       any(.mutex[]?; . as $group | ($candidate.mutex // []) | index($group) != null);
+    def amount: type == "number" and . >= 0;
+    def need($key): (.needs | objects | .[$key] | select(amount)) // null;
+    def pool($key): (.pools | objects | .[$key] | select(word)) // null;
+    def pressure($run; $pending; $occupied):
+      ($run.now + 15) as $wake
+      | if $run.reconciled != true then
+          waiting("occupancy unconfirmed"; "reconcile starts and leases") + {wakeAt: $wake}
+        else
+          . as $row
+          | [("cpu", "memory", "disk", "provider") as $key
+             | ($row | need($key)) as $need | select($need != 0)
+             | ($row | pool($key)) as $pool
+             | [$pending[] | select($pool == null or (pool($key) // $pool) == $pool)
+                | need($key)] as $peer
+             | ($run.telemetry | objects | .[$key] | objects
+                | if $pool then .[$pool] | objects else . end
+                | select((.available | amount) and (.observedAt | count) and (.expiresAt | count)
+                  and .observedAt <= $run.now and $run.now < .expiresAt)) // null
+             | if . and (.available == 0 or ($need != null and $need + ($peer | add // 0) > .available))
+               then {blocked: $key, retryAt}
+               elif $need == null or . == null or ($peer | index(null)) != null
+               then {unknown: $key} else empty end] as $limits
+          | [$limits[].blocked // empty] as $blocked
+          | [$limits[].unknown // empty] as $unknown
+          | if $blocked != [] then
+              waiting("insufficient " + ($blocked | join(", ")); "capacity release, refresh or reset")
+              + {wakeAt: ([$wake, ($limits[].retryAt | select(count and . > $run.now))] | min)}
+            elif $unknown != [] and ($occupied > 0 or slots > 1) then
+              waiting(($unknown | join(", ")) + " capacity unknown"; "fresh evidence or idle")
+              + {wakeAt: $wake}
+            else null end
+        end;
     if length != 1 or (.[0] | valid | not) then error("invalid admission snapshot") else .[0] end
     | . as $run
     | [.attempts[] | select(occupied)] as $active
-    | ([.attempts[] | select(.state != "noStart")] | length) as $reserved
+    | ([$active[] | slots] | add // 0) as $occupied
+    | [$active[] | select(.state != "live")] as $pending
+    | ([.attempts[] | select(.state != "noStart" and .priorDrain != true)] | length) as $reserved
     | (.stopped // (first(.attempts[] | select(.state == "noStart") | "launch failed for \(.ref)") // null)) as $stop
     | [.candidates[] | . as $candidate
       | (first($active[] | select(.ref == $candidate.ref)) // null) as $owner
       | (first($active[] | select(mutex_with($candidate))) // null) as $mutex
-      | {ref, wait: (
+      | {ref, slots: slots, wait: (
         if $run.scope != null and ($run.scope | index($candidate.ref)) == null
         then waiting("outside this drain"; "a new authorized drain")
         elif $owner then waiting("worker already owns \($owner.ref)"; "worker completion and retry checks")
@@ -3158,11 +3180,18 @@ admit)
         elif $stop then waiting($stop; "reconciliation and a new drain")
         elif $reserved >= $run.cap then waiting("launch cap"; "a new drain")
         elif $mutex then waiting("mutex with \($mutex.ref)"; "that worker releases the slot")
-        elif ($active | length) >= $run.concurrency then waiting("all worker slots occupied"; "any worker releases a slot")
+        elif slots > $run.concurrency then waiting("worker group exceeds concurrency"; "a higher ceiling")
+        elif $occupied + slots > $run.concurrency then
+          if slots == 1 then waiting("all worker slots occupied"; "any worker releases a slot")
+          else waiting("worker group needs \(slots) slots"; "more slots become free") end
+        elif $run.mode == "adaptive" then pressure($run; $pending; $occupied)
         else null end)}] as $queue
-    | (first($queue[] | select(.wait == null) | .ref) // null) as $start
-    | {start: $start, waiting: [$queue[] | select(.wait != null) | {ref} + .wait],
-       action: (if $start then "start" elif ($active | length) > 0 then "wait" else "finish" end)}
+    | (first($queue[] | select(.wait == null)) // null) as $start
+    | ([$queue[] | .wait.wakeAt // empty] | min) as $wake
+    | {start: $start.ref, waiting: [$queue[] | select(.wait != null) | {ref} + (.wait | del(.wakeAt))],
+       action: (if $start then "start" elif $occupied > 0 or $wake != null then "wait" else "finish" end)}
+      + (if $run.mode == "adaptive" then {slots: $start.slots, wakeAt: $wake}
+         else {} end)
   '
   ;;
 
@@ -3346,22 +3375,31 @@ limits)
   ;;
 
 full-gate)
-  [ "$#" -ge 5 ] || usage
-  station=$1 run=$2 ref=$3; shift 3
-  case $station in implement | review) ;; *) usage ;; esac
-  branch= tree_run=$run
-  case $station:$1 in
-    review:--branch) [ "$#" -ge 4 ] || usage; branch=$2; shift 2 ;;
-    implement:--tree-run) [ "$#" -ge 4 ] || usage; tree_run=$2; shift 2 ;;
+  station=${1-} run= ref= branch= tree_run= launcher= resolved=false
+  case $station in
+    status) [ "$#" -eq 1 ] || usage; shift; config --get fullGate ;;
+    run)
+      [ "$#" -ge 3 ] && [ "$2" = -- ] && [ -n "${TITUSKIRCH_FULL_GATE_RUN-}" ] || usage
+      shift 2 ;;
+    implement | review)
+      [ "$#" -ge 5 ] || usage
+      run=$2 ref=$3; shift 3
+      tree_run=$run
+      case $station:$1 in
+        review:--branch) [ "$#" -ge 4 ] || usage; branch=$2; shift 2 ;;
+        implement:--tree-run) [ "$#" -ge 4 ] || usage; tree_run=$2; shift 2 ;;
+      esac
+      if [ "$1" = --launcher ]; then launcher=yes; shift; fi
+      [ "${1-}" = -- ] && [ "$#" -ge 2 ] || usage
+      shift
+      config --get fullGate
+      if [ -n "$branch$launcher" ] && { [ "$resolved" = '{}' ] || [ "$resolved" = false ]; }; then
+        echo "full-gate: --branch and --launcher require configured capacity" >&2
+        exit 2
+      fi ;;
+    *) usage ;;
   esac
-  [ "$1" = -- ] && [ "$#" -ge 2 ] || usage
-  shift
-  config --get fullGate
-  if [ -n "$branch" ] && { [ "$resolved" = '{}' ] || [ "$resolved" = false ]; }; then
-    echo "full-gate: --branch requires configured capacity" >&2
-    exit 2
-  fi
-  exec python3 - "$(dirname "$0")/worklock.sh" "$station" "$run" "$ref" "$branch" "$tree_run" "$resolved" "$@" 3<&0 <<'PY_GATE'
+  exec python3 - "$0" "$station" "$run" "$ref" "$branch" "$tree_run" "$launcher" "$resolved" "$@" 3<&0 <<'PY_GATE'
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import fcntl
@@ -3374,8 +3412,11 @@ import subprocess
 import sys
 import time
 
-lock, station, run, ref, branch, tree_run, raw, *command = sys.argv[1:]
+entry, station, run, ref, branch, tree_run, launcher, raw, *command = sys.argv[1:]
+lock = Path(entry).with_name("worklock.sh")
 policy = json.loads(raw)
+reserved = b'"reserved"\n'
+run_context = "TITUSKIRCH_FULL_GATE_RUN"
 began = time.monotonic()
 deadline = began + policy["wait"] if policy else float("inf")
 last_beat = float("-inf")
@@ -3424,7 +3465,17 @@ def validated_checker():
     return ["sh", checker, str(Path(checker).parent.parent)]
 
 
+def recheck_runtime():
+    if checker and subprocess.run(
+        validated_checker() + ["--recheck", os.environ["TITUSKIRCH_RUNTIME_BINDINGS"]],
+        stdout=subprocess.DEVNULL, check=False
+    ).returncode != 0:
+        raise RuntimeError("the validated runtime failed recheck before the gate")
+
+
 # endregion dispatch
+
+
 def worklock(verb, name, owner=run):
     entry = ["sh", lock]
     # region dispatch
@@ -3480,20 +3531,112 @@ def live(root, kind):
     return paths
 
 
-@contextmanager
-def capacity():
+def capacity_root():
     root = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / f"tituskirch-full-gate-{os.getuid()}"
     root.mkdir(mode=0o700, exist_ok=True)
     metadata = root.lstat()
     if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
         raise RuntimeError("capacity directory must be private and owned by the operator")
+    return root
 
+
+def host_pressure():
+    high = False
+    try:
+        for resource, threshold in (("cpu", 20), ("memory", 5)):
+            lines = (Path("/proc/pressure") / resource).read_text().splitlines()
+            some = next(line.split() for line in lines if line.startswith("some "))
+            avg10 = next(float(field[6:]) for field in some if field.startswith("avg10="))
+            if not 0 <= avg10 <= 100:
+                return "telemetry-unavailable"
+            high |= avg10 >= threshold
+    except (OSError, StopIteration, ValueError):
+        return "telemetry-unavailable"
+    return "pressured" if high else "normal"
+
+
+def admission(root):
+    if not policy:
+        return None, "disabled"
+    slots = policy["slots"]
+    if not policy.get("pressure"):
+        return slots, "fixed"
+
+    reading = host_pressure()
+    state = root / "pressure"
+    try:
+        ceiling, healthy_since = json.loads(state.read_text())
+        if type(ceiling) is not int or ceiling < 1:
+            raise ValueError("invalid ceiling")
+        if healthy_since is not None and type(healthy_since) not in (int, float):
+            raise ValueError("invalid recovery timestamp")
+    except FileNotFoundError:
+        ceiling, healthy_since = slots, None
+    except (ValueError, TypeError):
+        ceiling, healthy_since = 1, None
+    previous = (ceiling, healthy_since)
+    ceiling = min(ceiling, slots)
+    if reading != "normal":
+        ceiling, healthy_since = 1, None
+    elif ceiling < slots:
+        now = time.monotonic()
+        if healthy_since is None or now < healthy_since:
+            healthy_since = now
+        elif now - healthy_since >= 5:
+            ceiling += 1
+            healthy_since = now
+        if ceiling < slots:
+            reading = "recovering"
+    if ceiling == slots and reading == "normal":
+        healthy_since = None
+    current = (ceiling, healthy_since)
+    if previous != current:
+        pending = state.with_suffix(".tmp")
+        pending.write_text(json.dumps(current))
+        pending.replace(state)
+    return ceiling, reading
+
+
+def occupancy(queued, active, ceiling, pressure):
+    counts = dict(queued=len(queued), reserved=0, executing=0, unknown=0,
+                  ceiling=ceiling, pressure=pressure)
+    for path in active:
+        try:
+            record = json.loads(path.read_bytes().split(b"\n", 1)[0])
+            if record == "reserved":
+                counts["reserved"] += 1
+                continue
+            pid, started = record
+            process = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+            if started is not None and process[19] == started and process[0] != "Z":
+                counts["executing"] += 1
+                continue
+        except (OSError, ValueError, TypeError, IndexError):
+            pass
+        counts["unknown"] += 1
+    counts["reason"] = (
+        "disabled" if ceiling is None else "capacity" if len(active) >= ceiling
+        else "fifo" if queued else "available"
+    )
+    return counts
+
+
+def status():
+    root = capacity_root()
+    with (root / "queue").open("a") as guard, exclusive(guard):
+        counts = occupancy(live(root, "wait"), live(root, "active"), *admission(root))
+    print(json.dumps(counts))
+
+
+@contextmanager
+def capacity():
+    root = capacity_root()
     with (root / "queue").open("a") as guard:
-        ticket = None
+        owner = None
         try:
             with exclusive(guard):
                 ticket = root / f"wait-{time.monotonic_ns():024d}-{os.getpid()}"
-                owner = ticket.open("x")
+                owner = ticket.open("x+")
                 fcntl.flock(owner, fcntl.LOCK_EX)
 
             last_notice = float("-inf")
@@ -3504,46 +3647,88 @@ def capacity():
                             raise Deferred("admission deadline expired")
                         queue = live(root, "wait")
                         used = live(root, "active")
-                        if queue[0] == ticket and len(used) < policy["slots"]:
+                        ceiling, pressure = admission(root)
+                        if queue[0] == ticket and len(used) < ceiling:
                             active = ticket.with_name(ticket.name.replace("wait-", "active-", 1))
+                            os.pwrite(owner.fileno(), reserved, 0)
                             ticket.rename(active)
-                            ticket = active
                             break
                         now = time.monotonic()
                         if now - last_notice >= 5:
+                            counts = occupancy(queue, used, ceiling, pressure)
                             say(f"full-gate: waiting {now - began:.1f}s"
-                                f" (position {queue.index(ticket) + 1}; {len(used)}/{policy['slots']} active)")
+                                f" (position {queue.index(ticket) + 1}; {json.dumps(counts)})")
                             last_notice = now
                     wait()
                 else:
                     raise Deferred("admission deadline expired")
             yield owner.fileno()
         finally:
-            if ticket is not None:
+            if owner is not None:
                 with exclusive(guard):
-                    ticket.unlink(missing_ok=True)
-                if "owner" in locals():
                     owner.close()
+                    live(root, "wait")
+                    live(root, "active")
+
+
+def exit_code(code):
+    return code if code >= 0 else 128 - code
+
+
+def run_reserved():
+    global run, station
+    fd, run, station = os.environ.pop(run_context).split()
+    fd = int(fd)
+    if os.pread(fd, len(reserved), 0) != reserved:
+        raise RuntimeError("no unstarted reservation")
+    # region dispatch
+    recheck_runtime()
+    # endregion dispatch
+    # Keep a supervisor alive even if the runner closes its inherited descriptor.
+    with subprocess.Popen(command, stdin=3, pass_fds=(fd,)) as child:
+        with phase("checking"):
+            started = utc()
+            try:
+                identity = Path(f"/proc/{child.pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+            except (OSError, IndexError):
+                identity = None
+            os.pwrite(fd, f"{json.dumps([child.pid, identity])}\n{started}\n".encode(), 0)
+            say(f"Full local gate {run} {station} started {started}")
+            code = child.wait()
+            say(f"Full local gate {run} {station} exit {code}")
+            return exit_code(code)
 
 
 def execute(fd):
     # region dispatch
-    if checker and subprocess.run(
-        validated_checker() + ["--recheck", os.environ["TITUSKIRCH_RUNTIME_BINDINGS"]],
-        stdout=subprocess.DEVNULL, check=False
-    ).returncode != 0:
-        raise RuntimeError("the validated runtime failed recheck before the gate")
+    recheck_runtime()
     # endregion dispatch
-    with phase("checking"), subprocess.Popen(
-        command, stdin=3, pass_fds=(fd,) if fd is not None else (), start_new_session=True
+    env = os.environ.copy()
+    runner = command
+    if fd is not None:
+        env[run_context] = f"{fd} {run} {station}"
+        if not launcher:
+            entry_command = ["sh", entry]
+            # region dispatch
+            if checker:
+                entry_command = validated_checker() + ["--shared-helper", "work-loop"]
+            # endregion dispatch
+            runner = entry_command + ["full-gate", "run", "--", *command]
+    with (phase("checking") if fd is None else nullcontext()), subprocess.Popen(
+        runner, env=env, stdin=3, pass_fds=(fd,) if fd is not None else (), start_new_session=True
     ) as child:
-        say(f"Full local gate {run} {station} started {utc()}")
+        if fd is None:
+            say(f"Full local gate {run} {station} started {utc()}")
         try:
             while True:
                 try:
                     code = child.wait(timeout=5)
-                    say(f"Full local gate {run} {station} exit {code}")
-                    return code if code >= 0 else 128 - code
+                    if fd is None:
+                        say(f"Full local gate {run} {station} exit {code}")
+                    elif os.pread(fd, len(reserved), 0) == reserved:
+                        say(f"full-gate: launcher exit {code} before runner start")
+                        return exit_code(code) or 69
+                    return exit_code(code)
                 except subprocess.TimeoutExpired:
                     heartbeat(force=True)
         except BaseException:
@@ -3551,13 +3736,36 @@ def execute(fd):
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-            say(f"Full local gate {run} {station} exit {child.wait()}")
+            code = child.wait()
+            if fd is None:
+                say(f"Full local gate {run} {station} exit {code}")
+            elif code == -signal.SIGKILL:
+                # The killed supervisor cannot close the interval itself.
+                _, _, started = os.pread(fd, 128, 0).partition(b"\n")
+                if started:
+                    say(f"Full local gate {run} {station} exit {code}")
+                    say(f"Verification phase {run} {station} checking {started.decode().strip()} {utc()}")
             raise
 
 
 try:
+    if station == "run":
+        sys.exit(run_reserved())
+    if station == "status":
+        status()
+        sys.exit(0)
     heartbeat(force=True)
     while True:
+        push = "push:" + branch
+        status = worklock("judge", push) if gate else 0
+        if status == 10:
+            with phase("branch-wait"):
+                say(f"full-gate: waiting on a push to {branch}")
+                while status == 10:
+                    wait()
+                    status = worklock("judge", push)
+        if status not in (0, 11):
+            raise RuntimeError("branch wait failed")
         with capacity() if policy else nullcontext() as fd:
             if not gate:
                 sys.exit(execute(fd))
@@ -3573,15 +3781,6 @@ try:
                     raise
             if status != 10:
                 raise RuntimeError("branch admission failed")
-        with phase("branch-wait"):
-            say(f"full-gate: waiting on a push to {branch}")
-            while True:
-                wait()
-                status = worklock("judge", "push:" + branch)
-                if status in (0, 11):
-                    break
-                if status != 10:
-                    raise RuntimeError("branch wait failed")
 except Deferred as exc:
     say(f"full-gate: deferred: {exc}")
     sys.exit(75)
