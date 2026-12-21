@@ -398,16 +398,15 @@ function usingWorld(
   }
 }
 
-function useInstalledStation(
+type InstalledStation = 'implement' | 'review';
+
+function installStations(
   world: World,
-  station: 'implement' | 'review',
-  shared: boolean
+  shared: boolean,
+  ...stations: InstalledStation[]
 ) {
   const registry = join(world.work, shared ? 'shared' : 'standalone');
-  const name = `${station}-issue`;
-  const skill = join(registry, name);
   if (shared) {
-    cpSync(join(ROOT, 'skills/work', name), skill, { recursive: true });
     cpSync(
       join(ROOT, 'cores/tituskirch-core'),
       join(registry, 'tituskirch-core'),
@@ -415,9 +414,28 @@ function useInstalledStation(
         recursive: true
       }
     );
-  } else {
-    copyStandalone(`work/${name}`, skill);
   }
+  for (const station of stations) {
+    const name = `${station}-issue`;
+    const skill = join(registry, name);
+    if (shared) {
+      cpSync(join(ROOT, 'skills/work', name), skill, { recursive: true });
+    } else {
+      copyStandalone(`work/${name}`, skill);
+    }
+  }
+}
+
+function activateStation(
+  world: World,
+  station: InstalledStation,
+  shared: boolean
+) {
+  const skill = join(
+    world.work,
+    shared ? 'shared' : 'standalone',
+    `${station}-issue`
+  );
   world.env.WORKFLOW_SKILL = skill;
   Object.assign(
     world.env,
@@ -463,7 +481,8 @@ function independentCycle(shared: boolean) {
   const world = fresh(recoveryFixture('approved'));
   const worktree = '.git/tituskirch-skills/work/implement-77';
   try {
-    useInstalledStation(world, 'implement', shared);
+    installStations(world, shared, 'implement', 'review');
+    activateStation(world, 'implement', shared);
     command(
       world,
       `cd "${worktree}"
@@ -507,7 +526,7 @@ function independentCycle(shared: boolean) {
       ${release('tree')}`
     );
 
-    useInstalledStation(world, 'review', shared);
+    activateStation(world, 'review', shared);
     command(
       world,
       [readIssue, acquireReview('review:77'), review, readIssue, bindPR].join(
@@ -570,7 +589,7 @@ function independentCycle(shared: boolean) {
     assert.equal(command(world, selections.implement), '[77]');
     assert.equal(JSON.parse(command(world, readVerdicts)).length, 1);
 
-    useInstalledStation(world, 'implement', shared);
+    activateStation(world, 'implement', shared);
     const fixed = command(
       world,
       `cd "${worktree}"
@@ -597,7 +616,7 @@ function independentCycle(shared: boolean) {
       ${release('implement:77')}
       ${release('tree')}`
     );
-    useInstalledStation(world, 'review', shared);
+    activateStation(world, 'review', shared);
     command(
       world,
       [readIssue, acquireReview('review:77'), review, bindPR].join('\n')
@@ -629,8 +648,8 @@ function independentCycle(shared: boolean) {
 }
 
 function sharedTipRenewal(world: World, shared: boolean) {
-  useInstalledStation(world, 'implement', shared);
-  useInstalledStation(world, 'review', shared);
+  installStations(world, shared, 'implement', 'review');
+  activateStation(world, 'review', shared);
   const issueHead = command(world, `git rev-parse refs/heads/${branch}`);
   command(
     world,
@@ -785,7 +804,9 @@ describe('fresh work-loop recovery', () => {
       const world = fresh(recoveryFixture('approved'));
       const retainedTree = '.git/tituskirch-skills/work/implement-77';
       try {
-        useInstalledStation(world, 'implement', distribution !== 'standalone');
+        const shared = distribution !== 'standalone';
+        installStations(world, shared, 'implement');
+        activateStation(world, 'implement', shared);
         if (distribution === 'linked') {
           const path = join(world.work, 'linked-implement-issue');
           symlinkSync(world.env.WORKFLOW_SKILL!, path);
@@ -892,6 +913,26 @@ JSON
         world.remove();
       }
     });
+  }
+
+  for (const [first, second] of [
+    ['implement', 'review'],
+    ['review', 'implement']
+  ] as const) {
+    for (const shared of [false, true]) {
+      it(`${shared ? 'shared' : 'standalone'} station switch returns to ${first}`, () => {
+        usingWorld('approved', (world) => {
+          installStations(world, shared, 'implement', 'review');
+          for (const station of [first, second, first]) {
+            activateStation(world, station, shared);
+            assert.equal(
+              command(world, selections[station]),
+              station === 'implement' ? '[77]' : '[]'
+            );
+          }
+        });
+      });
+    }
   }
 
   it(
@@ -1632,7 +1673,9 @@ esac
   for (const distribution of ['shared', 'standalone', 'rollback'] as const) {
     it(`${distribution}: a successor drain preserves an orphan it did not see exit`, () => {
       usingWorld('implement-claimed', (world) => {
-        useInstalledStation(world, 'implement', distribution !== 'standalone');
+        const shared = distribution !== 'standalone';
+        installStations(world, shared, 'implement');
+        activateStation(world, 'implement', shared);
         const retainedTree = '.git/tituskirch-skills/work/implement-77';
         const head = command(world, `git rev-parse refs/heads/${branch}`);
         const config = command(
@@ -1669,7 +1712,8 @@ esac
             recursive: true
           });
           command(world, `${lock} judge implement:77`, 1);
-          useInstalledStation(world, 'implement', false);
+          installStations(world, false, 'implement');
+          activateStation(world, 'implement', false);
         }
         command(world, acquire('implement'));
         assert.match(
