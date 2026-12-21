@@ -46,6 +46,19 @@ const text = (path: string) => readFileSync(path, 'utf8');
 const checksum = (body: string) =>
   execFileSync('cksum', { input: body, encoding: 'utf8' }).trim();
 
+const guidanceFiles = String.raw`guidance_files() {
+  command -p awk -F '\t' -v consumer="$1" '
+    $1 == "# guidance-files" && $2 == consumer {
+      if (NF != 6 || ++found != 1) exit 1
+      print "SKILL.md" FS $3
+      print "dependencies.tsv" FS $4
+      print "${recipe}" FS $5
+      if ($6 != "-") print "REFERENCE.md" FS $6
+    }
+    END { if (found != 1) exit 1 }
+  ' "$2"
+}`;
+
 function localRecipe(
   names: string[],
   sharedResolver: boolean,
@@ -108,10 +121,11 @@ ${reference}
 
 function coreReader(
   sections: ReadonlyMap<string, string>,
-  variants: ReadonlyMap<string, string>
+  contracts: string[]
 ) {
   return `#!/bin/sh
 # skill-capability: read-guidance 1
+${contracts.join('\n')}
 set -eu
 core=$(CDPATH= cd -- "${'$'}{0%/*}" && pwd -P)
 fail() {
@@ -122,6 +136,7 @@ require_file() {
   [ -f "$1" ] && actual=$(command -p cksum < "$1") && [ "$actual" = "$2" ] ||
     fail "missing or mixed payload: ${'$'}{1##*/}"
 }
+${guidanceFiles}
 section() {
   case $1 in
 ${[...sections].map(([name, body]) => `    ${name}) expected='${checksum(body)}' ;;`).join('\n')}
@@ -136,14 +151,18 @@ case ${'$'}{1-} in
     skill=$(CDPATH= cd -- "$2" && pwd -P) || fail "skill directory unavailable"
     name=$(command -p awk -F '\\t' 'NR == 1 {print $2}' "$skill/dependencies.tsv") ||
       fail "unreadable dependency declaration"
-    case $name in
-${[...variants.values()].join('\n')}
-      *) fail "unrecognized shared consumer" ;;
-    esac
+    files=$(guidance_files "$name" "$0") || fail "unrecognized shared consumer"
+    tab=$(printf '\\t')
+    while IFS="$tab" read -r path expected; do
+      require_file "$skill/$path" "$expected"
+    done <<EOF
+$files
+EOF
+    names=$(command -p awk -F '\\t' '$1 == "core" && $2 ~ /^guidance-/ { print substr($2, 10) }' "$skill/dependencies.tsv")
+    for name in $names; do section "$name"; done
     bound=$(printf '%s\\n' "$3" | command -p awk -F '\\t' '
       $1 == "shared" && $2 ~ /^guidance-/ && !seen[$2]++ { print substr($2, 10) FS $3 }
     ')
-    tab=$(printf '\\t')
     while IFS="$tab" read -r name path; do
       [ -n "$name" ] || fail "missing guidance bindings"
       section "$name"
@@ -172,16 +191,23 @@ function sharedChecker(checker: string) {
     throw new Error(
       'shared guidance: missing dependency checker insertion point'
     );
-  return checker.replace(
+  return checker.replace('visit() (', `${guidanceFiles}\n\nvisit() (`).replace(
     firstRecord,
-    String.raw`  if printf '%s\n' "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}"; then
-    command -p grep -Fxq '${entrypoint}' "$skill_file" ||
-      fail "$chain" 'mixed guidance installation, SKILL.md does not match the shared declaration'
-    if printf '%s\n' "$rows" | command -p grep -Fxq "file${'$'}{tab}REFERENCE.md"; then
-      reference=$(provider_file "$directory" REFERENCE.md) &&
-        command -p grep -Fxq '${referenceMarker}' "$reference" ||
-        fail "$chain" 'mixed guidance installation, REFERENCE.md does not match the shared declaration'
-    fi
+    String.raw`  if command -p grep -Fxq '${entrypoint}' "$skill_file" ||
+    printf '%s\n' "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}"; then
+    # Validate the exported contract before the installed rows select dependencies.
+    core=$(provider '${configCore}' "$chain -> read-guidance") || exit "$?"
+    contract=$(provider_file "$core" '${reader}' capabilities.tsv) ||
+      fail "$chain" 'shared guidance contract is missing'
+    files=$(guidance_files "$expected" "$contract") ||
+      fail "$chain" 'shared guidance contract is missing or incomplete'
+    while IFS="$tab" read -r path wanted; do
+      file=$(provider_file "$directory" "$path") &&
+        actual=$(command -p cksum < "$file") && [ "$actual" = "$wanted" ] ||
+        fail "$chain" "mixed guidance installation, $path is missing or changed"
+    done <<EOF
+$files
+EOF
   fi
 ${firstRecord}`
   );
@@ -246,16 +272,16 @@ function replaceBlocks(
       throw new Error(`${where}: shared guidance source drift in ${name}`);
     used.add(name);
 
-    // Keep headings in place for links from workflow steps and required siblings.
-    const headings = [...previous.matchAll(/^#{2,6} .+$/gm)].map(
-      (heading) => heading[0]
-    );
+    // Keep link targets in place for workflow steps and required siblings.
+    const targets = [
+      ...previous.matchAll(/^#{2,6} .+$|^<a id="[^"]+"><\/a>/gm)
+    ].map(([target]) => target);
     const pointer = `${occasion}, read \`read_guidance ${name}\`.`;
-    const replacement = headings.length
-      ? headings
+    const replacement = targets.length
+      ? targets
           .map(
-            (heading, i) =>
-              `${heading}\n\n${i === 0 ? pointer : `Read \`read_guidance ${name}\`.`}`
+            (target, i) =>
+              `${target}\n\n${i === 0 ? pointer : `Read \`read_guidance ${name}\`.`}`
           )
           .join('\n\n')
       : pointer;
@@ -271,7 +297,7 @@ export function exportSharedGuidance(
   output: string
 ) {
   const mirrors = instructionMirrors(paths);
-  const variants = new Map<string, string>();
+  const contracts: string[] = [];
   const allSections = new Set<string>();
   const pilot = catalog.some(({ name }) => configConsumers.includes(name));
   if (pilot) exportSharedConfig(paths, catalog, output);
@@ -359,16 +385,15 @@ export function exportSharedGuidance(
       installed.set(recipe, localRecipe(names, sharedResolver, reference));
       for (const [file, body] of installed)
         writeFileSync(join(target, file), body);
-      variants.set(
-        name,
+      contracts.push(
         [
-          `      ${name})`,
-          ...[...installed].map(
-            ([file, body]) =>
-              `        require_file "$skill/${file}" '${checksum(body)}'`
-          ),
-          `        for name in ${names.join(' ')}; do section "$name"; done ;;`
-        ].join('\n')
+          '# guidance-files',
+          name,
+          ...['SKILL.md', 'dependencies.tsv', recipe, 'REFERENCE.md'].map(
+            (file) =>
+              installed.has(file) ? checksum(installed.get(file)!) : '-'
+          )
+        ].join('\t')
       );
     }
 
@@ -390,7 +415,7 @@ export function exportSharedGuidance(
           .map((name) => `guidance-${name}\tguidance/${name}.md\n`)
           .join('')
     );
-    writeFileSync(join(provider, reader), coreReader(sections, variants));
+    writeFileSync(join(provider, reader), coreReader(sections, contracts));
   } catch (error) {
     rmSync(output, { recursive: true, force: true });
     throw error;

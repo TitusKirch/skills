@@ -142,6 +142,7 @@ test('the staged shared distribution preserves the standalone guidance roster an
     result: withResultBlock,
     'result-review': withReviewResult
   };
+  const retainedAnchors = new Map<string, Set<string>>();
   for (const { path, name } of catalog) {
     const target = join(output, name);
     const applicable = Object.entries(rosters)
@@ -174,6 +175,37 @@ test('the staged shared distribution preserves the standalone guidance roster an
         const headings: string[] = block.match(/^#{2,6} .+$/gm) ?? [];
         for (const heading of headings)
           assert.ok(after.split('\n').includes(heading), `${path} ${heading}`);
+        for (const [anchor, id] of block.matchAll(/<a id="([^"]+)"><\/a>/g)) {
+          assert.ok(after.includes(anchor), `${path}/${file}#${id}`);
+          const targetFile = join(target, file);
+          const ids = retainedAnchors.get(targetFile) ?? new Set<string>();
+          ids.add(id!);
+          retainedAnchors.set(targetFile, ids);
+        }
+      }
+    }
+  }
+  for (const { path, name } of catalog) {
+    const target = join(output, name);
+    if (!existsSync(target)) continue;
+    for (const file of ['SKILL.md', 'REFERENCE.md']) {
+      const before = documents.get(join(source.skills, path, file));
+      if (before === undefined) continue;
+      const after = readFileSync(join(target, file), 'utf8');
+      for (const [, linkPath, id] of before.matchAll(
+        /\]\(([^)#]*)#([^)]*)\)/g
+      )) {
+        if (
+          !id ||
+          !retainedAnchors.get(join(target, linkPath || file))?.has(id)
+        )
+          continue;
+        const link = `](${linkPath}#${id})`;
+        assert.equal(
+          after.split(link).length,
+          before.split(link).length,
+          `${path}/${file} ${link}`
+        );
       }
     }
   }

@@ -278,3 +278,77 @@ test('a queue validates the required worker’s exceptional sections before clai
   assert.equal(valid.stdout, 'worktree\n');
   assert.ok(existsSync(join(box.repo, 'claim-marker')));
 });
+
+test('shared guidance preflight rejects incomplete required consumers', async (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const scope = join(dirname(box.xdg), 'guidance');
+  exportGuidance(scope);
+  const relationships = [
+    ['refine-issue-queue', 'refine-issue', 'result'],
+    ['implement-issue-queue', 'implement-issue', 'result'],
+    ['review-issue-queue', 'implement-issue', 'result'],
+    ['review-issue-queue', 'review-issue', 'result-review'],
+    ['review-issue', 'implement-issue', 'result'],
+    ['prune-adrs', 'write-adr', null]
+  ] as const;
+  for (const [caller, required, section] of relationships) {
+    const skill = join(scope, caller);
+    const dependency = join(scope, required);
+    const reference = join(dependency, 'REFERENCE.md');
+    const manifest = join(dependency, 'dependencies.tsv');
+    const referenceBody = readFileSync(reference, 'utf8');
+    const manifestBody = readFileSync(manifest, 'utf8');
+    const marker = 'printf "reached\\n"';
+    await t.test(
+      `${caller} → ${required} accepts a complete installation`,
+      () => {
+        const intact = runRecipe(box, skill, scope, marker);
+        assert.equal(intact.status, 0, intact.stderr);
+        assert.equal(intact.stdout, 'reached\n');
+      }
+    );
+    await t.test(
+      `${caller} → ${required} rejects a truncated reference`,
+      () => {
+        try {
+          writeFileSync(reference, referenceBody.split('\n')[0] + '\n');
+          const incomplete = runRecipe(box, skill, scope, marker);
+          assert.equal(incomplete.status, 1, incomplete.stderr);
+          assert.match(
+            incomplete.stderr,
+            new RegExp(`${required}.*REFERENCE\\.md`)
+          );
+          assert.equal(incomplete.stdout, '');
+        } finally {
+          writeFileSync(reference, referenceBody);
+        }
+      }
+    );
+    await t.test(
+      `${caller} → ${required} rejects omitted guidance declarations`,
+      () => {
+        const omitted = manifestBody.indexOf(
+          `core\t${section ? `guidance-${section}` : 'read-guidance'}\t`
+        );
+        assert.ok(omitted > 0);
+        const payload =
+          section && join(scope, 'tituskirch-core/guidance', `${section}.md`);
+        try {
+          writeFileSync(manifest, manifestBody.slice(0, omitted));
+          if (payload) renameSync(payload, payload + '.old');
+          const incomplete = runRecipe(box, skill, scope, marker);
+          assert.equal(incomplete.status, 1, incomplete.stderr);
+          assert.match(
+            incomplete.stderr,
+            new RegExp(`${required}.*dependencies\\.tsv`)
+          );
+          assert.equal(incomplete.stdout, '');
+        } finally {
+          writeFileSync(manifest, manifestBody);
+          if (payload) renameSync(payload + '.old', payload);
+        }
+      }
+    );
+  }
+});
