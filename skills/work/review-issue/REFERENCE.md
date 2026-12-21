@@ -24,7 +24,7 @@ The two loops meet at two hand-off labels: `awaitingReview` (implement → revie
 
 Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; every key, type and default: [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json)). Review-specific keys:
 
-- Review allows six entries by default. Deprecated `work.review.maxRounds` and `hardCap` can tighten [round limits](#round-limits).
+- Deprecated `work.review.maxRounds` and `hardCap` impose [round limits](#round-limits) only when set.
 - `work.review.blockOn` adds `hardening` or `style` to the [blocking floor](#what-blocks), default `[]`. `work.review.hints` routes [hints](#where-hints-go), with no tracker writes by default.
 - `work.review.timeout` bounds CI after un-drafting (600 seconds by default). `work.feedback` sends [verdicts](#feedback-recipes) to `pr` or `issue`, defaulting by `work.branch`.
 - `work.labels` uses the lifecycle defaults from `implement-issue`. The [review lease](#the-reviewing-lease) is off on `local` unless set. See [Accepted is not shipped](#accepted-is-not-shipped) for the terminal state.
@@ -469,11 +469,11 @@ sh "$skill/templates/work-loop.sh" rounds <tracker> <n>
 
 ## Round limits
 
-**Six review entries are the emergency bound.** Legacy `hardCap` can lower it. Legacy `maxRounds`, if set, caps blocking verdicts including this one. There is no default blocking-verdict ceiling.
+**Unset limits impose no ceiling.** `hardCap` caps entries, including reclaims, at the smaller of its value and six. `maxRounds` caps authorized blocking verdicts, including this one.
 
-With blockers left, escalate for [no progress](#no-progress), an exhausted bound or [rejected limits](#the-hard-cap). Within the bounds, send the first blocking verdict in scope back to establish the baseline, and later ones back on evidenced progress. A clean head meeting every acceptance condition can still be accepted at a limit. Unreadable counts or history escalate even on a clean head.
+Escalate remaining blockers for [no progress](#no-progress), an exhausted bound or [rejected limits](#the-hard-cap). The first proven in-scope blocking verdict sets the baseline. With allowance, verified progress can reach entry seven and beyond. A clean head at a ceiling can pass if acceptance and effort checks hold. Unreadable required counts or history always escalate.
 
-Apply holds, approval withdrawals, authorized escalation verdicts, repo markers and stricter explicit stops first. Apply budgets in their own units and scope. No retry, new head, brief change or restart renews an allowance. At a stop, name every applicable limit, outstanding work and the next action. Keep the evidence for the maintainer's hand-off.
+Before returning for changes, refresh eligibility, holds, approval, head, history and [effort](#effort-stop) under the issue lock. Honor authorized escalations and repo markers. Only fresh human authorization can extend allowance. At a stop, record evidence, limits, remaining or unknown allowance, outstanding checks and the smallest decision or proof needed.
 
 ### Reading the blocking verdicts
 
@@ -481,7 +481,7 @@ Apply holds, approval withdrawals, authorized escalation verdicts, repo markers 
 
 - **Count only [authorized](#author-authority) verdicts.**
 - **A blocking verdict has a finding marked `blocking`** with its [blocker id](#the-blocker-id). Hints and [post-push `Decided` blocks](#a-decided-block-after-the-push) alone count zero.
-- **Count identical heads and blocker ids once**, across destinations and retries.
+- **Deduplicate by full head and set of blocker ids**, across copies and retries.
 - **An unreadable destination or page makes the history unreadable.**
 - **Keep all historical counts.** A poll, unchanged CI and same-head reconciliation add no blocking verdict and show no progress. A new review entry still counts.
 
@@ -494,9 +494,9 @@ Apply holds, approval withdrawals, authorized escalation verdicts, repo markers 
 
 ### No progress
 
-Recheck the concrete failures of the **newest authorized blocking verdict on a different issue head** in the same approved scope. A report on this head belongs to this round. A scope-changing authorized `Decided` entry or edit resets only the baseline.
+On the current SHA, recheck every blocker from the newest authorized blocking verdict on a different head in the approved scope. Compare current ids with all earlier in-scope ids to detect returns. Same-head reports belong to this round. An authorized scope change resets only the baseline.
 
-**A blocker that persists or returns escalates**, even if the total fell. Keep its id across moves, rewording and variants of the violation. If all prior blockers are demonstrably fixed and independent evidence establishes a distinct material regression, send it back within the bounds even if the total stayed level or rose. Unknown resolutions, an unproven difference and other material uncertainty establish no progress.
+**Escalate persistent or returning blockers immediately**, even when the total falls. Keep their ids across moves, rewording and variants. Continue only on independently verified fixes and materially distinct remaining blockers. Escalate unresolved material uncertainty even with green CI.
 
 **Explain every no-progress escalation**, including overlapping limits. Cite current-head triggers and expected behaviour, what is fixed, what still reproduces and which supported cases differ.
 
@@ -507,18 +507,16 @@ Name the smallest decision needed to continue. Say whether the brief suffices, n
 ### The hard cap
 
 ```sh
-sh "$skill/templates/work-loop.sh" limits     # <blocking ceiling or -> <entry ceiling>
+sh "$skill/templates/work-loop.sh" limits     # <blocking ceiling or -> <entry ceiling or ->
 ```
 
 **Exit 3** rejects an explicit `hardCap` below explicit `maxRounds` before applying six. Report both values and that adjusting or removing an override resolves the conflict. Escalate unresolved work. A passing head remains eligible for acceptance. Other read failures escalate.
 
-Both keys are deprecated in every layer and profile. Report explicit values, effective ceilings and the effect of removal. `hardCap` cannot extend six. `maxRounds` cannot grant an extra entry. Leave config edits to the operator.
+Both keys are deprecated in every layer and profile. Report explicit values, effective ceilings and the effect of removal. Leave config edits to the operator.
 
 ### Earlier verdicts without blocker ids
 
-Before and through the first verdict with ids, compare any explicit `maxRounds` to the [round count](#round-count) if earlier blocking verdicts lack ids. The first verdict with ids sets the baseline. From then on, count an id-less verdict only if it required a blocker fixed. A [`Decided` block after the push](#a-decided-block-after-the-push) alone counts zero. An id-less verdict cannot serve as the baseline.
-
-A verdict whose blocking findings cannot be told apart is a verdict **without ids**, never one with none. Where the round count is unreadable too, the issue escalates.
+Recheck readable legacy blocker descriptions. Count an authorized legacy verdict only when its required fix is clear and its full head and findings identify it across copies and retries. A `Decided`-only confirmation counts zero. Escalate when required history or deduplication is indeterminate. Entry counts cannot substitute for blocking verdicts.
 
 ## Assessing the approved outcome
 
@@ -1013,7 +1011,7 @@ When **pending** or **missing** CI alone blocked acceptance at the deadline, put
 Escalation: CI timeout only — head <full SHA>
 ```
 
-Record criterion evidence and gaps and list hint ids in that comment. If clearing the lease assignment, record the assignee and claim evidence. Carry the criterion evidence forward on a proven same-head late verdict.
+Record criterion evidence and gaps, hint ids, the independent gate, tested head and integration candidate. For lease removal, record the assignee and claim evidence. Carry criterion evidence forward on a proven same-head late verdict.
 
 Check all four conditions in the read-only sweep, under the issue lock and immediately before the first write, including hints or red attribution.
 
@@ -1026,7 +1024,7 @@ Check all four conditions in the read-only sweep, under the issue lock and immed
 
 Use only the issue lock. Keep the issue, assignee and escalation marker until the verdict.
 
-Read [CI](#marking-ready-then-waiting-for-ci) once with fresh workflow expectations, using the history and binding above. Use actual CI evidence independent of the old deadline. Polls leave both counts intact. Only new blocking verdicts enter blocking history. Apply red attribution and check [round limits](#round-limits).
+Read [CI](#marking-ready-then-waiting-for-ci) once with fresh expectations and the binding and history above. Use actual CI evidence independent of the old deadline. Polls add no entry, blocking verdict or correction evidence. Apply red attribution and [round limits](#round-limits). Recheck current integration-candidate evidence, acceptance and effort before reuse.
 
 On substitution timeout, record `CI substitution: <base SHA> <workflow>` on its own line. For late CI, recover the authorized marker and local tier result, confirm the same committed policy still applies, and repeat `ci-proof` at all three checks above. Late acceptance requires ordinary CI and proof both green. Missing or invalid proof keeps the escalation.
 
@@ -1083,7 +1081,7 @@ Append the section **and** rewrite the `state` field in the **same** command, by
 
 **De-dupe on re-review.** Before posting, look for an equivalent comment of a crashed run: the same reviewed head, the same verdict and the same blocker ids. It is this round's own report and counts once.
 
-- **It still records everything this verdict has to say** → post nothing, and complete the label move it called for.
+- **It still records everything this verdict has to say** → complete its label move under the issue lock without another dispatch. Bind the comment to the interrupted claim and recheck the brief, head, evidence, holds, limits and current lifecycle. If already applied, leave it in place.
 - **It lacks something** — a `Decided` entry, the gated tip, the findings record, a follow-up disposition or a required no-progress explanation. Update it in place with its record, then move the label.
 
 ## What the review writes
