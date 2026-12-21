@@ -272,135 +272,141 @@ def link_destination(path):
     return None
 
 
-def git_read(root, *args):
+def local_git(root, *args, missing=False):
     env = os.environ.copy()
-    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
-                "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"):
-        env.pop(key, None)
+    for key in ("DIR", "WORK_TREE", "COMMON_DIR", "INDEX_FILE", "OBJECT_DIRECTORY",
+                "ALTERNATE_OBJECT_DIRECTORIES", "NAMESPACE"):
+        env.pop("GIT_" + key, None)
     env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
     try:
-        return subprocess.run(
+        run = subprocess.run(
             ["git", "--no-optional-locks", "--no-replace-objects", "-C", str(root),
              "-c", "core.fsmonitor=false", *args],
-            env=env, text=True, errors="replace", capture_output=True, timeout=5, check=False,
+            env=env, text=True, errors="replace", capture_output=True, timeout=5,
         )
+        if run.returncode == 0 or (missing and run.returncode == 1):
+            return run.stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
-        return None
-
-
-def git_value(root, *args):
-    result = git_read(root, *args)
-    return result.stdout.strip() if result is not None and result.returncode == 0 else None
+        pass
+    return None
 
 
 def checkout_for(loaded):
-    if len(loaded.parents) < 4 or loaded.parents[2].name != "skills":
-        return None
-    root = loaded.parents[3]
-    top = git_value(root, "rev-parse", "--show-toplevel")
-    if top and Path(top).resolve() == root:
-        if git_value(root, "cat-file", "-t", f"HEAD:{loaded.relative_to(root).as_posix()}") == "blob":
+    if len(loaded.parents) >= 4 and loaded.parents[2].name == "skills":
+        root = loaded.parents[3]
+        if local_git(root, "rev-parse", "--show-prefix") != "":
+            return None
+        kind = local_git(root, "cat-file", "-t", f"HEAD:{loaded.relative_to(root).as_posix()}")
+        if kind == "blob":
             return root
     return None
 
 
-def unknown_freshness(copy):
-    return dict(copy=str(copy), status="unknown", observed=None, intended=None, source=None,
-                evidenceAt=None, dirty=None, mismatch=False,
-                nextStep="Identify the source or release for this loaded copy.")
-
-
 def checkout_revisions(root):
-    head = git_value(root, "rev-parse", "--verify", "HEAD^{commit}")
-    branch = git_value(root, "symbolic-ref", "--quiet", "HEAD")
-    ref = (git_value(root, "for-each-ref", "--format=%(upstream)", branch) or None) if branch else None
-    upstream = git_value(root, "rev-parse", "--verify", f"{ref}^{{commit}}") if ref else None
-    return head, ref, upstream
+    head = local_git(root, "rev-parse", "--verify", "HEAD^{commit}")
+    branch = local_git(root, "symbolic-ref", "--quiet", "HEAD")
+    ref = local_git(root, "for-each-ref", "--format=%(upstream)", branch) if branch else None
+    target = local_git(root, "rev-parse", "--verify", f"{ref}^{{commit}}") if ref else None
+    return head, ref or None, target
+
+
+def comparison(root, head, target):
+    if head == target:
+        return "current"
+    counts = local_git(root, "rev-list", "--left-right", "--count", f"{head}...{target}")
+    if not counts:
+        return "unknown"
+    ahead, behind = map(int, counts.split())
+    if not ahead:
+        return "behind"
+    if not behind:
+        return "ahead"
+    if local_git(root, "rev-parse", "--is-shallow-repository") == "false":
+        return "diverged"
+    return "unknown"
 
 
 def checkout_freshness(root):
-    result = unknown_freshness(root)
-    observed, ref, intended = checkout_revisions(root)
-    filters = git_read(root, "config", "--name-only", "--get-regexp", r"^filter\..*\.(clean|process)$")
-    # Status can run clean filters. Leave dirty state unknown when one is configured.
-    dirty = None
-    if filters is not None and filters.returncode == 1:
-        status = git_value(root, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=all")
-        dirty = None if status is None else bool(status)
-    result.update(observed=observed, source=ref, intended=intended, dirty=dirty,
-                  nextStep="Check the configured upstream and refresh its tracking data explicitly.")
-    if observed and intended:
-        log = git_value(root, "reflog", "show", "-1", "--date=iso-strict", "--format=%H%x09%gD", ref)
-        if log:
-            sha, _, selector = log.partition("\t")
-            if sha == intended and (stamp := re.fullmatch(r".+@\{(.+)\}", selector)):
-                result["evidenceAt"] = stamp[1]
-        if observed == intended:
-            result.update(status="current", nextStep=None)
-        else:
-            counts = git_value(root, "rev-list", "--left-right", "--count", f"{observed}...{intended}")
-            if counts and re.fullmatch(r"\d+\s+\d+", counts):
-                ahead, behind = map(int, counts.split())
-                if ahead and behind:
-                    if git_value(root, "rev-parse", "--is-shallow-repository") == "false":
-                        result.update(status="diverged", mismatch=True,
-                                      nextStep="Inspect both histories and preserve local work before choosing a revision.")
-                elif behind:
-                    result.update(status="behind", mismatch=True,
-                                  nextStep="Review local changes and explicitly fast-forward if the upstream is intended.")
-                elif ahead:
-                    result.update(status="ahead", mismatch=True,
-                                  nextStep="Review the local commits before changing this checkout.")
-    if dirty and result["nextStep"] is None:
-        result["nextStep"] = "Review local changes before refreshing the checkout."
-    if checkout_revisions(root) != (observed, ref, intended):
-        return unknown_freshness(root)
-    return result
+    head, ref, target = checkout_revisions(root)
+    dirty, date, status = None, None, "unknown"
+    filters = local_git(root, "config", "--get-regexp", r"^filter\..*\.(clean|process)$", missing=True)
+    # Status can invoke clean filters.
+    if filters == "":
+        changes = local_git(root, "status", "--porcelain", "-unormal", "--ignore-submodules=all")
+        if changes is not None:
+            dirty = bool(changes)
+    if head and target:
+        status = comparison(root, head, target)
+        log = local_git(root, "reflog", "show", "-1", "--date=iso-strict", "--format=%H%x09%gD", ref)
+        if log and log.startswith(target + "\t"):
+            date = log.partition("@{")[2][:-1] or None
+    if checkout_revisions(root) == (head, ref, target):
+        return dict(status=status, observed=head, source=ref, intended=target, dirty=dirty, evidenceAt=date)
+    return {}
+
+
+def managed_entry(path, name, scope=None):
+    if path and path.name == name and path.parent.name.startswith(".tituskirch-"):
+        data = receipt(path.parent, scope)
+        if data and name in data["entries"]:
+            return data
+    return None
+
+
+def fingerprint(manifest):
+    return hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
 
 
 def release_freshness(copy):
-    result = unknown_freshness(copy)
-    generation = copy.parent
-    if not generation.name.startswith(".tituskirch-"):
-        return result
-    try:
-        data = receipt(generation)
-        if not data or not (generation / ".complete").is_file():
-            return result
-        activation = Path(data["scope"]) / copy.name
-        expected = data["entries"].get(copy.name)
-        if link_destination(activation) != copy or not isinstance(expected, dict) or "SKILL.md" not in expected:
-            return result
-        receipt_path = generation / RECEIPT
-        evidence_at = datetime.fromtimestamp(receipt_path.stat().st_mtime, timezone.utc).isoformat()
-        observed = snapshot(copy)
-        if link_destination(activation) != copy or receipt(generation) != data:
-            return result
-    except (InspectionError, OSError, RuntimeError, ValueError):
-        return result
+    data = managed_entry(copy, copy.name)
+    if not data or not (copy.parent / ".complete").is_file():
+        return {}
+    activation = Path(data["scope"]) / copy.name
+    expected = data["entries"][copy.name]
+    if link_destination(activation) != copy or not isinstance(expected, dict) or "SKILL.md" not in expected:
+        return {}
+    source = copy.parent / RECEIPT
+    date = datetime.fromtimestamp(source.stat().st_mtime, timezone.utc).isoformat()
+    observed = snapshot(copy)
+    if link_destination(activation) != copy or receipt(copy.parent) != data:
+        return {}
+    return dict(status="pinned" if observed == expected else "mismatch",
+                observed=fingerprint(observed), intended=fingerprint(expected),
+                source=str(source), evidenceAt=date)
 
-    def fingerprint(manifest):
-        return hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
 
-    same = observed == expected
-    result.update(status="pinned" if same else "mismatch", observed=fingerprint(observed),
-                  intended=fingerprint(expected), source=str(receipt_path), evidenceAt=evidence_at,
-                  mismatch=not same,
-                  nextStep=None if same else "Review doctor findings before restoring the selected release.")
-    return result
+NEXT_STEP = {
+    "ahead": "Review local commits before refreshing.",
+    "behind": "Review local changes and explicitly fast-forward if intended.",
+    "diverged": "Compare both histories before choosing a revision.",
+    "mismatch": "Run doctor before restoring the selected release.",
+    "unknown": "Check the installation source or local tracking data.",
+}
 
 
 def freshness(args):
     assessments = {}
     for entry in args.loaded:
+        copy = entry.parent
         try:
             loaded = entry.resolve(strict=True)
+            copy = loaded.parent
             root = checkout_for(loaded)
-        except (OSError, RuntimeError, ValueError):
-            loaded, root = entry, None
-        copy = root or loaded.parent
-        if copy not in assessments:
-            assessments[copy] = checkout_freshness(root) if root else release_freshness(copy)
+            copy = root or copy
+            if copy in assessments:
+                continue
+            facts = checkout_freshness(root) if root else release_freshness(copy)
+        except (InspectionError, OSError, RuntimeError, ValueError):
+            facts = {}
+        result = dict(copy=str(copy), status="unknown", observed=None, intended=None,
+                      source=None, evidenceAt=None, dirty=None)
+        result.update(facts)
+        status = result["status"]
+        result["mismatch"] = status in ("ahead", "behind", "diverged", "mismatch")
+        result["nextStep"] = NEXT_STEP.get(status)
+        if status == "current" and result["dirty"]:
+            result["nextStep"] = "Review local changes before refreshing."
+        assessments[copy] = result
     print(json.dumps(list(assessments.values())))
     return 0
 
@@ -408,17 +414,15 @@ def freshness(args):
 def entry_state(target, scope):
     if not present(target):
         return None, None
-    if target.is_symlink():
-        link = os.readlink(target)
-        path = Path(os.path.abspath(target.parent / link))
-        generation = path.parent
-        data = receipt(generation, scope)
-        if path.name == target.name and data and target.name in data["entries"]:
-            expected = data["entries"][target.name]
-            if path.is_dir() and snapshot(path) == expected:
-                info = target.lstat()
-                return (info.st_dev, info.st_ino, link), expected
-            raise InspectionError(f"{target}: managed entry was locally modified")
+    link = os.readlink(target) if target.is_symlink() else None
+    path = Path(os.path.abspath(target.parent / link)) if link else None
+    data = managed_entry(path, target.name, scope)
+    if data:
+        expected = data["entries"][target.name]
+        if path.is_dir() and snapshot(path) == expected:
+            info = target.lstat()
+            return (info.st_dev, info.st_ino, link), expected
+        raise InspectionError(f"{target}: managed entry was locally modified")
     raise InspectionError(f"{target}: foreign or unproven installation")
 
 
@@ -428,42 +432,36 @@ def generation_issues(scope, selected):
         data = receipt(generation, scope)
         if not data:
             continue
-        names = [name for name in data["entries"] if NAME.fullmatch(name)]
+        entries = data["entries"]
+        names = [name for name in entries if NAME.fullmatch(name)]
         complete = (generation / ".complete").is_file()
         if not complete and not any(link_destination(scope / name) == generation / name for name in names):
             continue
-        for name in names:
-            if selected and name != selected:
-                continue
+        for name in (name for name in names if not selected or name == selected):
             target = scope / name
             if not present(target):
-                yield f"{name}: missing from {scope}; rerun the installation for {generation} or the original release."
-            elif complete:
-                if link_destination(target) == generation / name:
-                    try:
-                        entry_state(target, scope)
-                    except InspectionError:
-                        yield (f"{name}: damaged managed entry in {scope}; restore it from the original release "
-                               "or move the confirmed owned link aside and reinstall.")
-                else:
-                    expected = data["entries"][name]
-                    if "SKILL.md" in expected:
-                        available = all((target / marker).is_file() for marker in ("SKILL.md", "dependencies.tsv"))
-                    else:
-                        available = is_provider(target)
-                    if not available:
-                        yield f"{name}: expected entry is incomplete in {scope}; restore it from a complete release."
-            else:
-                # An active incomplete release can be repaired from the original release.
-                # Its completed successors count as a deliberate replacement.
-                try:
-                    state, current = entry_state(target, scope)
-                except InspectionError:
-                    state, current = None, None
-                if current != data["entries"][name]:
-                    previous = Path(state[2]).parent if state else None
-                    if previous is None or not (previous / ".complete").is_file() or previous.stat().st_mtime_ns < generation.stat().st_mtime_ns:
-                        yield f"{name}: incomplete activation in {scope}; resume with the original release or restore a complete earlier release."
+                yield f"{name}: missing from {scope}; reinstall {generation} or the original release."
+                continue
+            expected = entries[name]
+            if complete and link_destination(target) != generation / name:
+                available = (all((target / file).is_file() for file in ("SKILL.md", "dependencies.tsv"))
+                             if "SKILL.md" in expected else is_provider(target))
+                if not available:
+                    yield f"{name}: expected entry is incomplete in {scope}; restore a complete release."
+                continue
+            try:
+                state, current = entry_state(target, scope)
+            except InspectionError:
+                if complete:
+                    yield (f"{name}: damaged managed entry in {scope}; restore the original release "
+                           "or set aside the owned link and reinstall.")
+                    continue
+                state, current = None, None
+            if not complete and current != expected:
+                # A completed successor counts as a deliberate replacement.
+                prior = Path(state[2]).parent if state else None
+                if not prior or not (prior / ".complete").is_file() or prior.stat().st_mtime_ns < generation.stat().st_mtime_ns:
+                    yield f"{name}: incomplete activation in {scope}; resume or restore an earlier complete release."
 
 
 def closure(selected, source, roots):

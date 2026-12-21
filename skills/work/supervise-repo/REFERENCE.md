@@ -4,25 +4,12 @@ Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 ## Config
 
-Read [resolved config](#reading-the-config) for the supervisor and its queues.
+Read [resolved config](#reading-the-config) and follow the [participation rules](SKILL.md#1-settle-what-takes-part). The queue's approval label defaults to `ai: awaiting approval`. An empty or false upkeep schedule also skips upkeep.
 
-| Key                                       | Effect here                                                        |
-| :---------------------------------------- | :----------------------------------------------------------------- |
-| `superviseRepo`                           | false disables supervision                                         |
-| `superviseRepo.review`                    | false skips review; default true                                   |
-| `superviseRepo.implement`                 | false skips implementation; default true                           |
-| `superviseRepo.refine`                    | false skips refinement; default true                               |
-| `superviseRepo.maintain`                  | false skips upkeep; default true                                   |
-| `superviseRepo.closeAccepted`             | committed true enables [closing](#closing-accepted-issues)         |
-| `work`                                    | false stops all loops and permits upkeep                           |
-| `work.labels.awaitingApproval`            | default ai: awaiting approval; missing or off skips refinement     |
-| `maintainRepo.schedule`                   | unset, empty or false skips upkeep, as does maintainRepo: false    |
-| `work.branch`, `pr.base`                  | upkeep pushes require branch:<pr.base>                             |
-| `work.lock.staleAfter`                    | heartbeat age limit                                                |
-| `work.loop.maxWait`                       | single wait limit in seconds; default 600                          |
-| `work.tracker`, `work.linear.states.done` | closing tracker and Linear done state; falls back to issue.tracker |
-| `attended` (root)                         | false applies unattended upkeep rules                              |
-| `language` (root)                         | report language; replies follow the conversation                   |
+- Committed `superviseRepo.closeAccepted: true` enables [closing](#closing-accepted-issues). Use `work.tracker` or `issue.tracker`, and `work.linear.states.done` for Linear.
+- Upkeep pushes require `work.branch: branch:<pr.base>`. Root `attended: false` applies unattended upkeep rules. Attendance defaults to true.
+- `work.lock.staleAfter` bounds heartbeat age. `work.loop.maxWait` bounds each wait, default 600 seconds.
+- Root `language` sets the report language. Replies follow the conversation.
 
 <skills-config>
 

@@ -43,22 +43,20 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 
 ### 1. Settle what takes part
 
-Resolve [config](REFERENCE.md#reading-the-config). Stop and report resolution failure or `superviseRepo: false` before action. Use defaults for an absent block. Report the reason for each omitted part in one line.
+Resolve [config](REFERENCE.md#reading-the-config). An absent block uses defaults. Stop and report config failure or `superviseRepo: false`. Give one line per omitted part.
 
-| Part        | Skill                                | Does not run where                                                                                                                           |
-| :---------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 review    | **Optional** `review-issue-queue`    | `superviseRepo.review` is `false`, or `work` is                                                                                              |
-| 2 implement | **Optional** `implement-issue-queue` | `superviseRepo.implement` is `false`, or `work` is                                                                                           |
-| 3 refine    | **Optional** `refine-issue-queue`    | `superviseRepo.refine` is `false`, or `work` is; or `work.labels.awaitingApproval` is off: `false`, or the tracker lacks the label           |
-| 4 upkeep    | **Optional** `maintain-repo`         | `superviseRepo.maintain` is `false`, or `maintainRepo` is; or the repo has not set it up: no `maintainRepo.schedule`, so nothing is ever due |
+Skip disabled `superviseRepo` parts and uninstalled skills. Stop if none remain. `work: false` skips all queues.
 
-Skip uninstalled skills without taking over their work. Report and stop if all parts are skipped.
+1. Review via **Optional** `review-issue-queue`.
+2. Implement via **Optional** `implement-issue-queue`.
+3. Refine via **Optional** `refine-issue-queue` when `work.labels.awaitingApproval` is on and exists on the tracker.
+4. Upkeep via **Optional** `maintain-repo` unless `maintainRepo: false` or `maintainRepo.schedule` is absent.
 
 - If `superviseRepo.closeAccepted` is unset, say once _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 
 ### 2. Announce, then start
 
-Check [installation freshness](REFERENCE.md#installation-freshness). Announce parts, upkeep push, opt-in closing, checks, review, allowance, unknowns and stops. Defer work if shared limits cannot be enforced.
+Check [installation freshness](REFERENCE.md#installation-freshness). Announce parts, upkeep push, closing, checks, review, allowance, unknowns and stops. Defer if shared limits cannot be enforced.
 
 **Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen"): ask queues for previews and `maintain-repo` for status once. Report without locks, workers, completions or writes.
 

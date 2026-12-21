@@ -2,13 +2,13 @@
 
 ## Installation freshness
 
-Run the bundled [inspector](templates/installation.py) with the actual entry point loaded by the client:
+Pass the actual loaded entry point to the [inspector](templates/installation.py).
 
 ```sh
 python3 "$skill/templates/installation.py" freshness --loaded "$skill/SKILL.md"
 ```
 
-Batch known entry points with `--loaded`. Compare Git's local upstream and date it by its reflog. The managed receipt pins release content. Report each copy once with status, revisions, evidence date, dirty state and next step. Missing evidence is unknown. Continue config checks and recovery. Refresh only on request.
+Batch entry points with `--loaded`. Use the local upstream and its reflog date, or the managed release receipt. Report each copy once with status, revisions, evidence date, dirty state and next step. Missing evidence is unknown. Continue config checks and recovery. Refresh only on request.
 
 ## Setup — config missing, or a section incomplete
 
@@ -347,21 +347,21 @@ Validate the full records file and replacement with the schema or the reader's o
 
 ## Product skills
 
-Read the [roster](templates/product-skills.json). Match only its signals in this project or an explicit request naming the product. A generic stack, plain ignore file or mention elsewhere is insufficient. With no match, skip the offer.
+Offer products named explicitly or signaled in this project by the [roster](templates/product-skills.json). Generic stacks, plain ignore files and mentions elsewhere add no match.
 
-Check active client scopes for the named skill. Reuse a compatible installation regardless of owner. Report incompatible, ambiguous, incomplete or unknown installations and leave them alone. Upgrade only on explicit request with the same verification and consent as an install.
+Check active client scopes. Reuse compatible installs regardless of owner. Report and preserve incompatible, ambiguous, incomplete or unknown installs. Upgrade only on request, with installation checks and consent.
 
-Show the match, official source, exact release and skill path, observed product version and that skill's requirements. Distinguish compatible, incompatible, missing release and unverifiable. Use `gitignore-sync info --json` for the CLI version and managed region status. The v0.13.0 skill requires CLI 0.8.0 or later and stops on a newer region. Check other tags individually. If the CLI is absent, show the prerequisite and its documented recovery without provisioning it.
+Report the match, official source, release, skill path, installed version and requirements. Distinguish compatibility, incompatibility, absent release and unknown. Check CLI and region with `gitignore-sync info --json`. Skill v0.13.0 needs CLI 0.8.0 or later and stops on newer regions. Verify each other tag. Report the documented recovery for an absent CLI.
 
-Verify that the stable tag contains the skill and bind it to its commit. Use offline evidence where available, including a locally verified release and installed CLI. Offline, make no network calls. An unreachable source leaves unresolved facts unchecked. Defer if the artifact or evidence is missing. A verified absence of a published skill is a missing release. Keep Duxt gated until #663 verifies a stable release newer than `duxt@v0.26.0` that ships the public skill. Branch heads, merged PRs and unrelated package releases are insufficient.
+Bind the skill in a stable tag to its commit. Offline, use local releases and the installed CLI without network calls. An unreachable source leaves facts unknown. Defer missing artifacts or evidence. A proven absence of the published skill counts as a missing release. Hold Duxt until #663 verifies a stable release newer than `duxt@v0.26.0` containing the public skill. Require release evidence for that product.
 
-Discovery, check and unattended runs are read-only for installations, upgrades and refusal or reopening records. These actions always require attended confirmation. Check reports matches. Unattended, report what an attended run would ask.
+Use attended confirmation for installs, upgrades and refusal or reopening records. Discovery and check are read-only. Check reports matches. Unattended, report pending questions.
 
-In attended setup or reconcile, or on explicit request, ask yes, no or not now per eligible product. Read `declinedProductSkills` with the [records reader](#repository-records). Suppress recorded refusals until explicitly reopened. A confirmed **no for this repository** adds its ID to that array; confirmed reopening removes it. Preview the shared-file diff and apply under the records lock. An unreadable record defers the affected offer or write. Silence, deferral and a displayed list record nothing.
+In attended setup, reconcile or an explicit request, ask yes, no or not now for each eligible product. Read `declinedProductSkills` via the [records reader](#repository-records). Suppress refusals until reopened. A confirmed **no for this repository** adds the ID. Confirmed reopening removes it. Preview the diff and write under the records lock. Defer offers and writes on unreadable records. Silence, deferral and lists leave records alone.
 
-**Yes** selects a verified compatible artifact. Separately confirm release, exact command and destination, client, project or user scope and installer side effects. For gitignore-sync use its [documented skills CLI](https://github.com/kirchDev/gitignore-sync/blob/v0.13.0/docs/3.manage/4.use-a-coding-agent.md). With a CLI that supports pinning, use `skills add kirchDev/gitignore-sync@<verified-commit> --skill gitignore-sync --agent <client>`, adding `--global` only for user scope. A verified local release path can supply the source offline with a local installer. Defer if the CLI cannot select the artifact and destination or avoid unrelated writes. Config approval grants no installation, upgrade or ignore edit.
+**Yes** selects a verified compatible artifact. Separately confirm release, exact command, destination, client, scope and side effects. Use the [documented skills CLI](https://github.com/kirchDev/gitignore-sync/blob/v0.13.0/docs/3.manage/4.use-a-coding-agent.md). Where pinning works, use `skills add kirchDev/gitignore-sync@<verified-commit> --skill gitignore-sync --agent <client>` with `--global` for user scope. Offline, use a verified local release and local installer. Defer if the CLI cannot select the artifact and destination or avoid unrelated writes.
 
-Recheck artifact, target, scope, installed state and refusals immediately before applying. Reuse an equivalent install that appeared meanwhile; reconfirm conflicts. Verify client discovery and report the outcome per product. Preserve successful work and usable installs when another product fails. Give the product installer's recovery route for an incomplete install. Setup does no automatic retry, repair or cleanup.
+Recheck artifact, target, scope, install and refusals before applying. Reuse an intervening equivalent install. Reconfirm conflicts. Verify client discovery and report outcomes per product. Preserve successes and usable installs on other failures. Report the product's recovery route for partial installs. Retry, repair and cleanup require separate action.
 
 ### Ignore-rule hand-off
 
