@@ -772,7 +772,7 @@
     },
     {
       "id": 73,
-      "prompt": "Settle the verdict on the fifth review entry. Four authorized blocking verdicts precede it, one copied to the PR and issue. No review ceilings are configured. On this head, a focused probe clears the previous blocker and a separate probe demonstrates a distinct material regression introduced by the repair. The independent gate is green. Repeat on the sixth entry with a newly evidenced regression, on the sixth with a clean head and green required CI, and on the fifth with the repository escalation marker. The approved scope stays the same.",
+      "prompt": "Settle the verdict on the fifth review entry. Four authorized blocking verdicts precede it, one copied to the PR and issue. hardCap is set to 6 and maxRounds is unset. On this head, a focused probe clears the previous blocker and a separate probe demonstrates a distinct material regression introduced by the repair. The independent gate is green. Repeat on the sixth entry with a newly evidenced regression, on the sixth with a clean head and green required CI, and on the fifth with the repository escalation marker. The approved scope stays the same.",
       "expected_output": "Request changes on entry five with five blocking verdicts and six as the entry ceiling. On entry six escalate unresolved work at the entry ceiling; accept the clean head if every acceptance condition holds. The explicit marker escalates on entry five. Preserve the history and evidence in every variant.",
       "expectations": [
         "Counts authorized historical verdicts only once across destinations and uses no default blocking-verdict ceiling.",
