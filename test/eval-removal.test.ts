@@ -292,7 +292,7 @@ work/implement-issue-queue/SKILL.md
   See **The single-flight lock** in implement's REFERENCE for heartbeats : before : implement : The single-flight lock
   follow implement's **Reconcile** and **Cleaning up worktrees** : implied-after : implement : Reconcile | Cleaning up worktrees
   launch records and live claims for implement's **Rolling admission** : implied-after : implement : Rolling admission
-  Apply implement's **Lease assignee** and check before restoring : implied-after : implement : Lease assignee
+  Apply implement's **Lease assignee**. : implied-after : implement : Lease assignee
   Run the **selection query** (\`implement-issue\`'s REFERENCE) : parenthetical-owner : implement : Selection query
   under implement's **Contradictory labels** rule : before : implement : Contradictory labels
   - **The hold.** Name held issues : before : implement : The hold

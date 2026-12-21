@@ -41,7 +41,7 @@ Drain approved and changes-requested issues through fresh `implement-issue` work
 
 ### 2. Reconcile — reclaim crashed implementations
 
-Under the drain lock, follow implement's **Reconcile** and **Cleaning up worktrees** before selection. Match outstanding admissions to launch records and live claims for implement's **Rolling admission**. Advance claims with newer bound artifacts or apply the assignee/age guard. Apply implement's **Lease assignee** and check before restoring `approved`. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with removal commands and each worktree kept or removed with its reason. Preview computes the sweep without cleanup.
+Under the drain lock, follow implement's **Reconcile** and **Cleaning up worktrees** before selection. Match outstanding admissions to launch records and live claims for implement's **Rolling admission**. Advance claims with newer bound artifacts or apply the assignee/age guard. Apply implement's **Lease assignee**. **`approved` takes a check first**. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with removal commands and each worktree kept or removed with its reason. Preview computes the sweep without cleanup.
 
 ### 3. Build the queue
 
