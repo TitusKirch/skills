@@ -7,7 +7,7 @@
   "blocks": {
     "authority-block.md": 9370,
     "config-block.md": 4869,
-    "decision-block.md": 15647,
+    "decision-block.md": 15672,
     "docs-url-block.md": 929,
     "forge-block.md": 1809,
     "journey-block.md": 1487,
@@ -109,8 +109,8 @@
       "markdown": 53994
     },
     "work/decide": {
-      "skillMd": 11620,
-      "markdown": 20289
+      "skillMd": 11532,
+      "markdown": 20023
     },
     "work/handoff": {
       "skillMd": 10432,
@@ -130,7 +130,7 @@
     },
     "work/refine-issue": {
       "skillMd": 16425,
-      "markdown": 103445
+      "markdown": 103386
     },
     "work/refine-issue-queue": {
       "skillMd": 26969,

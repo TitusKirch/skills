@@ -71,7 +71,7 @@ Keep the caller's wording for named choices from a refinement, plan, finding or 
 
 - **Find one target.** Use the established plan artifact or parent issue, with or without sub-issues. Limit discovery to the requested effort. If ambiguous, ask which before resuming, or report the ambiguity if unattended. Use the verified tracker route for a named issue and its links. Report an unavailable route. Without an established target, show the proposed record in the terminal. Creation needs a separate explicit request. A separately requested tracker operation uses **Optional** `issue` with its preview and confirmation. If unavailable, report the operation as pending.
 - **Recover the record read-only.** Recover the intended outcome and success conditions, settled choices with their sources, unresolved and deferred choices, genuine dependencies and exclusions. Read the current artifact or issue body and comments, the tracker state of what it links, and applicable repo rules, ADRs, code and tests. Apply [author authority](#author-authority). Earlier summaries and transcripts supply context. Name gaps in the outcome, dependencies and exclusions. Keep executable work whose scope is established apart from unresolved planning in a separate part of the report.
-- **Reconcile each choice.** Cite current evidence for decisions that stand and preserve its original authority. A verified answer by an authorized author, including in an issue comment, settles the choice for the round. Keep a comment-only answer distinct from a saved body decision. An existing `OQ-<n>` stays pending in the body until a later `Decided` entry names it. Applying a returned answer still requires step 7.
+- **Reconcile each choice.** Cite current evidence and preserve its authority. An authorized answer, including in a comment, can settle the choice for the round. For questions recorded in the body, use the [issue closure rule](#where-the-records-live). Applying a returned answer still requires step 7.
 - **Explain changes and their effects.** Give the prior answer, its source, and the authorized replacement or contradicting evidence and its source. State what an explicit replacement supersedes. If evidence invalidates an answer and supplies no replacement, refer the unresolved choice to the human. Reassess each dependent decision or piece of work. Say which still stands and why, and which is held because its basis is unresolved. Retain independently supported choices.
 - **Keep uncertainty visible.** Name unread, conflicting or unverifiable evidence and leave affected choices unresolved. Withhold edits that depend on those choices. List newly discovered material questions separately for planning or interviewing. Only ask choices already named for this run. A recommendation, preview or unsaved answer is still unrecorded. Unsaved questions may be unavailable next session.
 
@@ -89,7 +89,7 @@ An option is a **decision stated as taken**, not a label for a debate:
 Rules for a dialog:
 
 - **Two to four options.** One is not a question; five is a list the human has to re-read before answering, which costs more than typing.
-- **The recommendation is first and is named as the recommendation**, with the one clause that makes it the recommendation. An unmarked "best" option is an opinion presented as an ordering.
+- **Put a recommendation first when present** and label it with its reason. Preserve an existing dispute without a recommendation.
 - **Options are mutually distinct.** Two spellings of the same choice is a dialog that decides nothing, and it is how a fabricated option usually enters.
 - **An escape is always available** — decline, defer, or answer off-menu. A decision answered off-menu takes the answer given; a declined one stays open.
 
@@ -234,9 +234,10 @@ contents.
   `refine-issue` defines — readable entries, appended and never edited — and carries the same
   decisions as records in its unit result. A record for such an entry takes the entry's ids: the
   question's `OQ-<n>` and each option's letter, so the entry in the body and the record outside it
-  name one decision the same way. Which entries are still open — none named by a later `Decided`
-  entry — is `refine-issue`'s rule, and an answered entry is not exported again; one still open is,
-  by its existing id, against the revision that holds it. A pass that wrote nothing, for want of a
+  name one decision the same way. Only a later authorized answer in `Decided` that settles the
+  choice closes the entry. A plan or amendment may cite an open id. Export open entries with
+  their existing options, reasons and recommendation (including `null`) at the body revision.
+  A pass that wrote nothing, for want of a
   standing approval, exports against the revision it read and prints its new blocks as a pending
   write. That pending write is part of the export **for the questions only it holds**: an answer to
   one of them is applied as **one edit** that appends the printed blocks and then the answer, and

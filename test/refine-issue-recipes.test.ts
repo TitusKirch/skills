@@ -1314,15 +1314,6 @@ describe('implementation plans in the existing refinement write paths', () => {
     const stored = readFileSync(s.file, 'utf8');
     assert.equal(stored, expected);
     const fresh = claimedStore({ body: stored.slice(frontmatter.length) });
-    const reference = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
-    assert.match(
-      reference,
-      /pending until a later authorized answer settles it/
-    );
-    assert.match(
-      reference,
-      /A plan or amendment may cite an open ID without answering it/
-    );
     const instructions = readFileSync(join(skill, 'SKILL.md'), 'utf8');
     assert.match(
       instructions,

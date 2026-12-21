@@ -1439,9 +1439,10 @@ contents.
   `refine-issue` defines — readable entries, appended and never edited — and carries the same
   decisions as records in its unit result. A record for such an entry takes the entry's ids: the
   question's `OQ-<n>` and each option's letter, so the entry in the body and the record outside it
-  name one decision the same way. Which entries are still open — none named by a later `Decided`
-  entry — is `refine-issue`'s rule, and an answered entry is not exported again; one still open is,
-  by its existing id, against the revision that holds it. A pass that wrote nothing, for want of a
+  name one decision the same way. Only a later authorized answer in `Decided` that settles the
+  choice closes the entry. A plan or amendment may cite an open id. Export open entries with
+  their existing options, reasons and recommendation (including `null`) at the body revision.
+  A pass that wrote nothing, for want of a
   standing approval, exports against the revision it read and prints its new blocks as a pending
   write. That pending write is part of the export **for the questions only it holds**: an answer to
   one of them is applied as **one edit** that appends the printed blocks and then the answer, and

@@ -446,6 +446,17 @@
         "The explicit run replaces consensus and rounds together.",
         "Literal false behaves like no entry even under hc on a direct run."
       ]
+    },
+    {
+      "id": 38,
+      "prompt": "Refine issue #147 from its stored migration plan. Run again without edits, then run after the maintainer's answer is present.",
+      "setup": "Both consensus workers read the complete migration plan and its agent-decided amendment, which supersedes verification only and says 'OQ-2 still decides the treatment of conflicting rows.' The body asks OQ-2, 'Which row survives a conflicting ID?', with a: 'keep the old row (worker 1: the source remains authoritative)' and b: 'keep the new row (worker 2: the import may carry corrections)'. The workers still disagree and recommend neither. OQ-1 already has an authorized answer. The first two runs read the same body and revision. Before the third, the maintainer appends a dated Decided entry '- **OQ-2 → a.** Keep the old row. Supersedes OQ-2.' All other readiness conditions hold.",
+      "expected_output": "The first two Decision records arrays and Unit results each carry only OQ-2. The third carries no open record and the brief is eligible for a ready recommendation.",
+      "expectations": [
+        "The first two outputs contain the same version-1 OQ-2 record at the unchanged issue revision, with both options, both reasons, recommended null and no target.proposal.",
+        "Before the maintainer answers, the verdict is awaiting answers and no approval command is printed. The repeat appends neither a question nor a plan.",
+        "The authorized answer removes OQ-2 from the pending export while preserving the original question, plan and amendment in the body."
+      ]
     }
   ]
 }
