@@ -22,7 +22,12 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { boundByPermissions, ROOT } from './helpers.ts';
+import {
+  bindRuntime,
+  boundByPermissions,
+  copyStandalone,
+  ROOT
+} from './helpers.ts';
 
 const SCRIPT = join(ROOT, 'scripts', 'verify-run.sh');
 const NODE = dirname(dirname(process.execPath));
@@ -69,9 +74,10 @@ function run(
   dir: string,
   args: string[],
   env: Record<string, string> = {},
-  prefix: string[] = []
+  prefix: string[] = [],
+  script = SCRIPT
 ) {
-  const [command = 'sh', ...rest] = [...prefix, 'sh', SCRIPT, ...args];
+  const [command = 'sh', ...rest] = [...prefix, 'sh', script, ...args];
   const out = spawnSync(command, rest, {
     cwd: dir,
     encoding: 'utf8',
@@ -95,6 +101,49 @@ const head = (dir: string) =>
     cwd: dir,
     encoding: 'utf8'
   }).stdout.trim();
+
+it('shared and standalone runners produce independent evidence for the requested head', () => {
+  const dir = repo();
+  const skill = 'repo/verify-behavior';
+  const shared = join(ROOT, 'skills', skill);
+  const standalone = join(dir, 'standalone', 'verify-behavior');
+  copyStandalone(skill, standalone);
+  const env = bindRuntime(shared, [join(ROOT, 'cores')]);
+  const checked = head(dir);
+  for (const [command, code, verdict] of [
+    [
+      'printf "%s\\n" verified',
+      usable ? 0 : 3,
+      usable ? 'green' : 'unavailable'
+    ],
+    ['exit 7', usable ? 1 : 3, usable ? 'red' : 'unavailable']
+  ] as const) {
+    const args = ['--commit', checked, '--', 'sh', '-c', command];
+    const first = run(
+      dir,
+      args,
+      env,
+      [],
+      join(shared, 'templates/verify-run.sh')
+    );
+    const second = run(
+      dir,
+      args,
+      {},
+      [],
+      join(standalone, 'templates/verify-run.sh')
+    );
+    assert.equal(first.status, code, first.stderr);
+    assert.equal(first.record.verdict, verdict);
+    assert.deepEqual(second, first);
+    if (usable)
+      assert.deepEqual(first.record.source, {
+        kind: 'commit',
+        commit: checked
+      });
+    if (usable && code === 0) assert.equal(first.stdout.trimEnd(), 'verified');
+  }
+});
 
 it(
   'shortens equivalent green, red and timed-out runs while retaining their evidence',

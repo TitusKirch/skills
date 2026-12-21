@@ -1,0 +1,4 @@
+resolve-config	resolve-config.sh
+work-loop	work-loop.sh
+worklock	worklock.sh
+verify-run	verify-run.sh
