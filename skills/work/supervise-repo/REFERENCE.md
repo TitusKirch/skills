@@ -4,12 +4,12 @@ Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 ## Config
 
-Read [resolved config](#reading-the-config) and follow the [participation rules](SKILL.md#1-settle-what-takes-part). The queue's approval label defaults to `ai: awaiting approval`. An empty or false upkeep schedule also skips upkeep.
+Resolve [config](#reading-the-config) and follow [participation](SKILL.md#1-settle-what-takes-part). Parts default on. The refinement label defaults to `ai: awaiting approval`. Empty or false schedules skip upkeep.
 
-- Committed `superviseRepo.closeAccepted: true` enables [closing](#closing-accepted-issues). Use `work.tracker` or `issue.tracker`, and `work.linear.states.done` for Linear.
-- Upkeep pushes require `work.branch: branch:<pr.base>`. Root `attended: false` applies unattended upkeep rules. Attendance defaults to true.
-- `work.lock.staleAfter` bounds heartbeat age. `work.loop.maxWait` bounds each wait, default 600 seconds.
-- Root `language` sets the report language. Replies follow the conversation.
+- Push upkeep with `work.branch: branch:<pr.base>`. Attendance defaults to true.
+- Committed `superviseRepo.closeAccepted: true` enables [closing](#closing-accepted-issues). Use `work.tracker` (fallback `issue.tracker`) and Linear's `work.linear.states.done`.
+- `work.lock.staleAfter` bounds heartbeat age. `work.loop.maxWait` sets each wait, default 600 seconds.
+- Root `language` sets report language. Replies follow the conversation.
 
 <skills-config>
 
@@ -66,7 +66,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## Installation freshness
 
-Use **Optional** `tituskirch-skills-setup`'s installation freshness procedure with this supervisor's loaded `SKILL.md` and any other known entry points as `--loaded` arguments. Show one notice per copy with status, revisions, evidence date, dirty state and next step. Reuse it across rounds and workers sharing that copy and revision. Assess a different copy or revision separately. Missing evidence or tooling is unknown. Continue valid runs.
+Use **Optional** `tituskirch-skills-setup`'s freshness procedure. Pass the supervisor's loaded `SKILL.md` and known worker entry points as `--loaded` arguments. Share each inspector notice across rounds and workers on the same copy and revision. Treat missing evidence or tooling as unknown and continue.
 
 ## Rounds
 

@@ -27,6 +27,9 @@ class InspectionError(Exception):
     pass
 
 
+INSPECTION_ERRORS = (InspectionError, OSError, ValueError)
+
+
 def scoped_path(value):
     path = Path(value).absolute()
     if any(c in str(path) for c in "\t\r\n"):
@@ -95,6 +98,15 @@ def binding_report(plan):
                    f"at {path} ({kind})")
 
 
+def binding_entries(plan):
+    for row in plan.splitlines():
+        kind, key, file, *_ = row.split("\t")
+        if kind == "skill":
+            yield key, True
+        elif kind == "file" and Path(file).name == "capabilities.tsv":
+            yield Path(file).parent.name, False
+
+
 def inspect_skill(path, scopes):
     origin = link_destination(path / "SKILL.md") or link_destination(path)
     if path.is_symlink() and not path.is_dir():
@@ -138,12 +150,18 @@ def doctor(args):
     print("Inspecting " + ", ".join(map(str, scopes)))
     visible = {}
     incomplete = False
+
+    def failed(location, error, retry=False):
+        nonlocal incomplete
+        suffix = ". Run doctor again." if retry else ""
+        print(f"{location}: inspection incomplete ({error}){suffix}")
+        incomplete = True
+
     for scope in scopes:
         try:
             visible[scope] = registry_view([scope])
         except (InspectionError, OSError) as error:
-            print(f"{scope}: inspection incomplete ({error})")
-            incomplete = True
+            failed(scope, error)
     paths = [path for view in visible.values() for path in view]
     providers = [path for path in paths if is_provider(path)]
     installed = [path for path in paths if path not in providers
@@ -159,9 +177,8 @@ def doctor(args):
     for path in [*providers, *installed]:
         try:
             inspected[path] = probe(path)
-        except (InspectionError, OSError, ValueError) as error:
-            print(f"{path.name}: inspection incomplete ({error})")
-            incomplete = True
+        except INSPECTION_ERRORS as error:
+            failed(path.name, error)
     # Compare complete checker plans, including checksums of the files they bind.
     for path, observation in inspected.items():
         try:
@@ -169,25 +186,23 @@ def doctor(args):
                 raise InspectionError("dependency evidence changed")
             runnable, report, _ = observation
             print(*report, sep="\n")
-            healthy = healthy and runnable
-        except (InspectionError, OSError, ValueError) as error:
-            print(f"{path.name}: inspection incomplete ({error}). Run doctor again.")
-            incomplete = True
+            healthy &= runnable
+        except INSPECTION_ERRORS as error:
+            failed(path.name, error, retry=True)
     problems = []
     for scope, view in visible.items():
         try:
             problems.extend(generation_issues(scope.resolve(), args.skill))
             if registry_view([scope]) != view:
                 raise InspectionError("the registry changed while it was inspected")
-        except (InspectionError, OSError, ValueError) as error:
-            print(f"{scope}: inspection incomplete ({error}). Run doctor again.")
-            incomplete = True
+        except INSPECTION_ERRORS as error:
+            failed(scope, error, retry=True)
     if problems:
         print(*problems, sep="\n")
     elif not installed:
-        print(f"{args.skill or 'Skills'} missing. Install the selected distribution into the intended scope.")
+        print(f"{args.skill or 'Skills'} missing. Install the selected release in the intended scope.")
     if not healthy or problems:
-        print("Repair the named scope with a compatible distribution, or restore a complete standalone installation.")
+        print("Repair the named scope with a compatible release or restore a complete standalone install.")
     return 2 if incomplete else int(not healthy or bool(problems) or not installed)
 
 
@@ -250,19 +265,20 @@ def generation_prefix(scope):
 
 def receipt(generation, scope=None):
     file = generation / RECEIPT
-    if generation.is_symlink() or not file.is_file() or file.is_symlink():
+    if generation.is_symlink() or file.is_symlink() or not file.is_file():
         return None
     info = generation.stat()
     if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
         return None
-    payload = json.loads(file.read_text())
-    if not isinstance(payload, dict) or not isinstance(payload.get("scope"), str):
+    data = json.loads(file.read_text())
+    if not isinstance(data, dict) or not isinstance(data.get("scope"), str):
         return None
-    scope = scope if scope is not None else Path(payload["scope"])
+    declared = Path(data["scope"])
+    scope = scope or declared
+    entries = data.get("entries")
     if (generation.parent == scope.parent and generation.name.startswith(generation_prefix(scope))
-            and payload.get("version") == 1 and payload.get("scope") == str(scope)
-            and isinstance(payload.get("entries"), dict)):
-        return payload
+            and data.get("version") == 1 and data["scope"] == str(scope) and isinstance(entries, dict)):
+        return declared, entries
     return None
 
 
@@ -273,16 +289,12 @@ def link_destination(path):
 
 
 def local_git(root, *args, missing=False):
-    env = os.environ.copy()
-    for key in ("DIR", "WORK_TREE", "COMMON_DIR", "INDEX_FILE", "OBJECT_DIRECTORY",
-                "ALTERNATE_OBJECT_DIRECTORIES", "NAMESPACE"):
-        env.pop("GIT_" + key, None)
-    env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", LC_ALL="C")
     try:
         run = subprocess.run(
-            ["git", "--no-optional-locks", "--no-replace-objects", "-C", str(root),
-             "-c", "core.fsmonitor=false", *args],
-            env=env, text=True, errors="replace", capture_output=True, timeout=5,
+            ["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false", *args],
+            cwd=root, env=env, text=True, errors="replace", capture_output=True, timeout=5,
         )
         if run.returncode == 0 or (missing and run.returncode == 1):
             return run.stdout.strip()
@@ -305,29 +317,16 @@ def checkout_for(loaded):
 def checkout_revisions(root):
     head = local_git(root, "rev-parse", "--verify", "HEAD^{commit}")
     branch = local_git(root, "symbolic-ref", "--quiet", "HEAD")
-    ref = local_git(root, "for-each-ref", "--format=%(upstream)", branch) if branch else None
+    fmt = "%(upstream)%09%(upstream:track,nobracket)"
+    line = local_git(root, "for-each-ref", "--format=" + fmt, branch) if branch else ""
+    ref, _, tracking = (line or "").partition("\t")
     target = local_git(root, "rev-parse", "--verify", f"{ref}^{{commit}}") if ref else None
-    return head, ref or None, target
-
-
-def comparison(root, head, target):
-    if head == target:
-        return "current"
-    counts = local_git(root, "rev-list", "--left-right", "--count", f"{head}...{target}")
-    if not counts:
-        return "unknown"
-    ahead, behind = map(int, counts.split())
-    if not ahead:
-        return "behind"
-    if not behind:
-        return "ahead"
-    if local_git(root, "rev-parse", "--is-shallow-repository") == "false":
-        return "diverged"
-    return "unknown"
+    return head, ref or None, target, tracking
 
 
 def checkout_freshness(root):
-    head, ref, target = checkout_revisions(root)
+    evidence = checkout_revisions(root)
+    head, ref, target, tracking = evidence
     dirty, date, status = None, None, "unknown"
     filters = local_git(root, "config", "--get-regexp", r"^filter\..*\.(clean|process)$", missing=True)
     # Status can invoke clean filters.
@@ -336,21 +335,21 @@ def checkout_freshness(root):
         if changes is not None:
             dirty = bool(changes)
     if head and target:
-        status = comparison(root, head, target)
+        if head == target:
+            status = "current"
+        elif tracking.startswith("behind "):
+            status = "behind"
+        elif tracking.startswith("ahead "):
+            if ", behind " not in tracking:
+                status = "ahead"
+            elif local_git(root, "rev-parse", "--is-shallow-repository") == "false":
+                status = "diverged"
         log = local_git(root, "reflog", "show", "-1", "--date=iso-strict", "--format=%H%x09%gD", ref)
         if log and log.startswith(target + "\t"):
             date = log.partition("@{")[2][:-1] or None
-    if checkout_revisions(root) == (head, ref, target):
-        return dict(status=status, observed=head, source=ref, intended=target, dirty=dirty, evidenceAt=date)
-    return {}
-
-
-def managed_entry(path, name, scope=None):
-    if path and path.name == name and path.parent.name.startswith(".tituskirch-"):
-        data = receipt(path.parent, scope)
-        if data and name in data["entries"]:
-            return data
-    return None
+    if checkout_revisions(root) == evidence:
+        return notice(root, status, head, target, ref, date, dirty)
+    return notice(root)
 
 
 def fingerprint(manifest):
@@ -358,30 +357,40 @@ def fingerprint(manifest):
 
 
 def release_freshness(copy):
-    data = managed_entry(copy, copy.name)
-    if not data or not (copy.parent / ".complete").is_file():
-        return {}
-    activation = Path(data["scope"]) / copy.name
-    expected = data["entries"][copy.name]
+    generation = copy.parent
+    data = receipt(generation) if (generation / ".complete").is_file() else None
+    if not data:
+        return notice(copy)
+    scope, entries = data
+    activation = scope / copy.name
+    expected = entries.get(copy.name)
     if link_destination(activation) != copy or not isinstance(expected, dict) or "SKILL.md" not in expected:
-        return {}
-    source = copy.parent / RECEIPT
+        return notice(copy)
+    source = generation / RECEIPT
     date = datetime.fromtimestamp(source.stat().st_mtime, timezone.utc).isoformat()
     observed = snapshot(copy)
-    if link_destination(activation) != copy or receipt(copy.parent) != data:
-        return {}
-    return dict(status="pinned" if observed == expected else "mismatch",
-                observed=fingerprint(observed), intended=fingerprint(expected),
-                source=str(source), evidenceAt=date)
+    if link_destination(activation) != copy or receipt(generation) != data:
+        return notice(copy)
+    status = "pinned" if observed == expected else "mismatch"
+    return notice(copy, status, fingerprint(observed), fingerprint(expected), str(source), date)
 
 
 NEXT_STEP = {
     "ahead": "Review local commits before refreshing.",
-    "behind": "Review local changes and explicitly fast-forward if intended.",
-    "diverged": "Compare both histories before choosing a revision.",
-    "mismatch": "Run doctor before restoring the selected release.",
-    "unknown": "Check the installation source or local tracking data.",
+    "behind": "Review local changes before any fast-forward.",
+    "diverged": "Compare both histories before changing revisions.",
+    "mismatch": "Run doctor before restoring the release.",
+    "unknown": "Check the source or tracking data.",
 }
+
+
+def notice(copy, status="unknown", observed=None, intended=None, source=None, date=None, dirty=None):
+    next_step = NEXT_STEP.get(status)
+    if status == "current" and dirty:
+        next_step = "Review local changes before refreshing."
+    return dict(copy=str(copy), status=status, observed=observed, intended=intended, source=source,
+                evidenceAt=date, dirty=dirty, nextStep=next_step,
+                mismatch=status in ("ahead", "behind", "diverged", "mismatch"))
 
 
 def freshness(args):
@@ -393,20 +402,10 @@ def freshness(args):
             copy = loaded.parent
             root = checkout_for(loaded)
             copy = root or copy
-            if copy in assessments:
-                continue
-            facts = checkout_freshness(root) if root else release_freshness(copy)
+            if copy not in assessments:
+                assessments[copy] = checkout_freshness(root) if root else release_freshness(copy)
         except (InspectionError, OSError, RuntimeError, ValueError):
-            facts = {}
-        result = dict(copy=str(copy), status="unknown", observed=None, intended=None,
-                      source=None, evidenceAt=None, dirty=None)
-        result.update(facts)
-        status = result["status"]
-        result["mismatch"] = status in ("ahead", "behind", "diverged", "mismatch")
-        result["nextStep"] = NEXT_STEP.get(status)
-        if status == "current" and result["dirty"]:
-            result["nextStep"] = "Review local changes before refreshing."
-        assessments[copy] = result
+            assessments.setdefault(copy, notice(copy))
     print(json.dumps(list(assessments.values())))
     return 0
 
@@ -416,9 +415,9 @@ def entry_state(target, scope):
         return None, None
     link = os.readlink(target) if target.is_symlink() else None
     path = Path(os.path.abspath(target.parent / link)) if link else None
-    data = managed_entry(path, target.name, scope)
-    if data:
-        expected = data["entries"][target.name]
+    data = receipt(path.parent, scope) if path and path.name == target.name else None
+    if data and target.name in data[1]:
+        expected = data[1][target.name]
         if path.is_dir() and snapshot(path) == expected:
             info = target.lstat()
             return (info.st_dev, info.st_ino, link), expected
@@ -432,7 +431,7 @@ def generation_issues(scope, selected):
         data = receipt(generation, scope)
         if not data:
             continue
-        entries = data["entries"]
+        _, entries = data
         names = [name for name in entries if NAME.fullmatch(name)]
         complete = (generation / ".complete").is_file()
         if not complete and not any(link_destination(scope / name) == generation / name for name in names):
@@ -478,14 +477,11 @@ def closure(selected, source, roots):
         print(f"Workflow {name}")
         for line in binding_report(result):
             print(line)
-        for row in result.splitlines():
-            kind, key, file, *_ = row.split("\t")
-            path = Path(file)
-            if kind == "skill":
-                needed.add(key)
+        for key, workflow in binding_entries(result):
+            if workflow:
                 workflows.add(key)
-            elif kind == "file" and path.name == "capabilities.tsv" and path.parent.name in source:
-                needed.add(path.parent.name)
+            if workflow or key in source:
+                needed.add(key)
     ordered = {}
 
     def order(name):
@@ -555,13 +551,7 @@ def affected_workflows(scopes, changes):
             healthy, result = check_skill(path, path.name, scopes)
             if not healthy:
                 continue
-            names = set()
-            for record in result.splitlines():
-                kind, key, file, *_ = record.split("\t")
-                if kind == "skill":
-                    names.add(key)
-                elif kind == "file" and Path(file).name == "capabilities.tsv":
-                    names.add(Path(file).parent.name)
+            names = {name for name, _ in binding_entries(result)}
             if names.intersection(changes):
                 affected[path] = names
                 print(f"Current workflow {path.name} ({path})")
@@ -647,7 +637,7 @@ def apply(scope, changes, scopes, workflows, selected, protected, registry):
         print(f"Apply stopped in {scope}: {reason}", file=sys.stderr)
         print("Activated: " + (", ".join(activated) or "none"), file=sys.stderr)
         print("Pending: " + (", ".join(name for name in changes if name not in activated) or "none"), file=sys.stderr)
-        print(f"Run doctor and rerun the same plan to finish. Previous owned releases are under {scope.parent}.", file=sys.stderr)
+        print(f"Run doctor, then rerun the same plan. Prior owned releases: {scope.parent}.", file=sys.stderr)
         return 1
     return 0
 
@@ -655,7 +645,8 @@ def apply(scope, changes, scopes, workflows, selected, protected, registry):
 def install(args):
     scope = args.scope
     scopes = [scope, *args.additional_scope]
-    print(f"Install scope {scope}; staged releases beside it under {scope.parent / (generation_prefix(scope) + '*')}")
+    releases = scope.parent / (generation_prefix(scope) + "*")
+    print(f"Install scope {scope}; staged releases under {releases}")
     try:
         source = release_entries(args.source)
         selected = sorted(name for name, path in source.items() if not is_provider(path)) if args.all else [args.skill]
@@ -674,7 +665,7 @@ def install(args):
         if protected:
             check_activation_order(scopes, protected, replacements, selected)
     except InspectionError as error:
-        print(f"Plan blocked: {error}. Preserve the existing entry and select a compatible release or a different scope.",
+        print(f"Plan blocked: {error}. Keep existing entries and choose a compatible release or another scope.",
               file=sys.stderr)
         return 1
     for name, (_, before, _) in changes.items():
@@ -713,7 +704,7 @@ def main():
         if not CHECK.is_file():
             raise InspectionError("restore the standalone setup folder and its dependency checker")
         return doctor(args) if args.operation == "doctor" else install(args)
-    except (InspectionError, OSError, ValueError) as error:
+    except INSPECTION_ERRORS as error:
         print(f"Inspection incomplete: {error}", file=sys.stderr)
         return 2
 
