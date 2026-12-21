@@ -911,13 +911,13 @@ Use implement's **Full local gate capacity** with station `review`, including fa
 
 Match every displayed job. Together they run full `verify` with equivalent toolchain and inputs. Each checks out `github.event.pull_request.head.sha` and asserts `git rev-parse HEAD` equals it in the same `Verify exact head` step as its required command. A mismatch or command failure must fail the job. Inspect the workflow and pinned dependencies for this contract. Without proof of applicability or equivalence, run the full local gate.
 
-Only the reviewer marks ready, after independent review, a green isolated tier and fresh binding, brief, base and head. Add the workflow's display name to ordinary CI expectations. Require ordinary CI and this proof green:
+Only the reviewer marks ready, after independent review, a green isolated tier and fresh binding, brief, base and head. Include the workflow file and jobs in the CI plan. Require ordinary CI and this proof green:
 
 ```sh
 sh "$skill/templates/work-loop.sh" ci-proof <pr> <host/owner/repo> <base> <head sha>
 ```
 
-The proof checks the newest bound run, current attempt and all jobs and verification steps. Record workflow, URL, attempt, jobs, SHA and tier. Refresh both CI reads after a wait and before the first verdict write, including hints. A moved binding invalidates evidence. Attribute red, wait for missing or pending, and escalate unreadable or invalid proof. Local success cannot override expected CI. Keep [timeout evidence](#a-late-ci-result).
+The proof checks the newest bound run, current attempt and all jobs and verification steps. Record workflow, URL, attempt, jobs, SHA and tier. Refresh both CI reads after a wait and before the first verdict write, including hints. Match their run and attempt. A moved binding invalidates evidence. Attribute red, wait for missing or pending, and escalate unreadable or invalid proof. Local success cannot override expected CI. Keep [timeout evidence](#a-late-ci-result).
 
 ### Protected landing hand-off
 
@@ -925,44 +925,64 @@ Outside both loops, confirm ordered accepted heads. Check combined-candidate pro
 
 ## Marking ready, then waiting for CI
 
-Mark the draft ready only if the diff and [step 5's own gate](#verifying-the-pushed-head) would earn **`accepted`**.
+Mark ready after the diff and [local gate](#verifying-the-pushed-head) would earn **`accepted`**. Revalidate the binding first.
 
 ```sh
-# The bound PR (GitLab: the MR's iid), its HOST/OWNER/REPO, and the full head SHA steps 5–6 judged. Revalidate the binding first.
 sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 ```
 
-| Answer          | Means                                                                      | The review                                                                                                                       |
-| :-------------- | :------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
-| `ready`         | the pull request is ready, flipped now or in an earlier round              | waits for CI                                                                                                                     |
-| `closed`        | the request was closed unmerged; nothing was flipped                       | writes no verdict on the work: [a request no longer open](#a-request-no-longer-open)                                             |
-| `moved [<sha>]` | the head is another one, or could not be read; nothing was flipped         | writes **no** verdict: reviews the new head afresh, or inside a drain leaves the issue in `awaitingReview` and reports both SHAs |
-| `unreadable`    | open or draft state unreadable, or the flip failed — never "already ready" | `escalated`, saying that the PR could not be marked ready                                                                        |
+`closed` follows [request closure](#a-request-no-longer-open). `moved` invalidates the review and returns it for the new head. `unreadable` escalates. On `ready`, collect CI.
 
-Before polling, expect each workflow whose PR trigger matches the base, event and changed paths, including draft-gated jobs with no `ready_for_review` trigger. Poll once even for an empty list to catch standalone checks.
+### GitHub evidence
+
+Read trusted workflow rules and job requirements for the PR's base, paths and trigger. Include required `CI / Gate` and separate checks such as CodeQL. Escalate on a proven trigger gap. Unreadable rules or unbound required checks prevent acceptance.
+
+- Bind repo, PR, base ref and SHA, and reviewed SHA. Anchor once to the ready event or a newer push on an already-ready PR. Use head-repo `activity` with the exact ref and `after` SHA. Escalate if unreadable. Carry the anchor and deadline across restarts.
+- Page `actions/workflows/<file>/runs?event=pull_request&head_sha=<sha>`. Match path, trigger, repo IDs, PR, refs and SHAs. Draft-gated jobs need post-ready runs. Pick the latest bound run number and page its current attempt's `actions/runs/<id>/attempts/<attempt>/jobs`. Verify jobs and reread the PR, run and attempt.
+- Bind standalone checks even with no expected workflow. Attribute current failures, including optional jobs, with job, run, attempt, SHA and link while siblings run. Use `queued` before jobs start, `running` in execution, `missing` for absent required evidence from a complete read, `incomplete` for required skips or cancellations, and `unreadable` for failed reads. `green` requires a successful terminal run and all required jobs successful.
+- Diagnose queue or execution overruns against distinct comparable attempts of the same workflow and trigger. Identical replies prove no stall.
+
+Reduce a validated snapshot with one row per expected workflow or standalone check, including absent evidence. Set `binding` to repo, PR, base ref and SHA, and head SHA. Rows carry `file`, `state`, `run` (number), `attempt`, and `marks` (stable job starts and job or step completions). Pass the previous result. Use epoch seconds for `anchor`, `now` and any earlier `deadline`, and seconds for `timeout`.
+
+```jq
+def recorded($file): first(.[]? | select(.file == $file)) // null;
+. as $p
+| if $p.previous and ($p.previous.binding != $p.binding or $p.previous.anchor != $p.anchor)
+  then {ci: "unreadable", next: "revalidate"}
+  else
+    ([$p.anchor + ($p.timeout // 600), ($p.deadline, $p.previous.deadline | numbers)] | min) as $deadline
+    | [.workflows[] | . as $row | ($p.previous.workflows | recorded($row.file)) as $old
+      | if $old.run and .run and [$old.run, $old.attempt] > [.run, .attempt]
+        then $old + {state: "unreadable", progress: null}
+        elif $old.run and (.run | not)
+        then $old + {state: .state, progress: null}
+        elif $old and .run and .attempt then
+          (if [.run, .attempt] == [$old.run, $old.attempt] then ($old.marks // []) else [] end) as $seen
+          | .progress = (if (((.marks // []) | unique) - $seen | length) > 0 then "advancing"
+              elif .state == "queued" then "queued" else "unchanged" end)
+          | .marks = ((.marks // []) + $seen | unique)
+        else . end] as $rows
+    | ($rows | map(.state)) as $states
+    | ((["red", "unreadable", "incomplete", "missing"] | map(select(. as $s | $states | index($s))) | first)
+      // (if any($states[]; IN("queued", "running")) then "pending"
+          elif ($states | length) == 0 then "none"
+          elif all($states[]; . == "green") then "green" else "unreadable" end)) as $ci
+    | {ci: $ci, binding: $p.binding, anchor: $p.anchor, deadline: $deadline, workflows: $rows,
+       left: ([$deadline - $p.now, 0] | max)}
+  end
+```
+
+Wait for pending or missing within `left` unless a trigger gap is proven. Heartbeat and keep independent eligible reviews moving. After waits, recheck binding, brief and proof before verdict or hint writes. Mark a timeout only when pending or missing CI alone barred acceptance at the deadline. Late green follows [reconciliation](#a-late-ci-result). Substitution requires [exact-head proof](#substituting-ci-for-the-full-local-gate) on the same attempt.
+
+### GitLab evidence
 
 ```sh
 sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow>…]
 ```
 
-**On GitLab the one unit is the merge request's pipeline**: pass `pipeline` where the project's CI file (`ci_config_path` in `glab api --hostname "$host" "projects/$project"`, else `.gitlab-ci.yml`) creates one for it, and where either cannot be read. Only a pipeline of the head itself with the source `merge_request_event` counts; one that ran on a merged result is `unreadable`. Marking ready normally starts no new one, so the draft's counts too. Where its rules read the draft state, one whose `created` in the answer is older than `ready` settles nothing: `escalated`, saying so.
+Pass `pipeline` when the trusted CI file creates an MR pipeline or cannot be read. Require source `merge_request_event` and the reviewed SHA. If rules depend on draft state, escalate on `created` before `ready`. Poll pending or missing within `left` and any earlier operator deadline. Escalate if `left` is null or evidence unreadable. Attribute red. With no expected or reported CI, require the full local gate.
 
-Poll `pending` or `missing` while `left` is positive. Measure `work.review.timeout` from the latest un-draft, head commit, PR run or start of a standalone check, and from the push on re-work. Escalate with the reason if `left` is null. For an override, compare required attempts on the same workflow and trigger, including queue time, completion time and observable lower bounds for incomplete attempts.
-
-| `ci`                        | What it means                                        | Verdict                                                                                                                                               |
-| :-------------------------- | :--------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **green**                   | every expected workflow has a finished, passed run   | `accepted`                                                                                                                                            |
-| **red**                     | a check failed, possibly while others still run      | [attributed](#attributing-a-red-check) first; the attribution names it                                                                                |
-| **pending at the deadline** | the pipeline is slower than `work.review.timeout`    | `escalated` with the [timeout marker](#a-late-ci-result)                                                                                              |
-| **missing at the deadline** | an expected workflow never reported                  | `escalated` with the [timeout marker](#a-late-ci-result), naming the workflow. The usual cause is a trigger without `ready_for_review` in its `types` |
-| **unreadable**              | checks, runs or the timeline could not be read       | `escalated`, saying which read failed — never `none`, never `green`                                                                                   |
-| **none**                    | nothing was expected, and nothing but skips reported | `accepted` stands on step 5's own `verify`, the full gate                                                                                             |
-
-The command ignores unrelated events and treats skipped jobs, unfinished runs and cancellations as missing or pending. A draft-gated workflow needs a run created after the latest un-draft. A workflow without a draft gate can pass on a draft. Failures count whenever they ran, including standalone checks and optional jobs.
-
-Compare `head` with the reviewed SHA before using any result. Read `evidence`, `missingWorkflows` and `staleRuns` for gaps, and follow `failures` to logs. On `runs-unchecked`, say sibling jobs may still run.
-
-**Inert** under `branch:<name>` and on `local` without a forge, where there is no pull request. On **Linear** the pull request is the one [bound from the attachment](trackers/linear.md#binding-an-attached-github-pr).
+CI is inert under `branch:<name>` and on `local` without a forge. On Linear use the [bound attachment](trackers/linear.md#binding-an-attached-github-pr).
 
 ## Attributing a red check
 
@@ -1001,7 +1021,7 @@ Check all four conditions in the read-only sweep, under the issue lock and immed
 
 Use only the issue lock. Keep the issue, assignee and escalation marker until the verdict.
 
-Read [CI](#marking-ready-then-waiting-for-ci) once with fresh workflow expectations, ignoring `left`. Polls leave both counts intact. Only new blocking verdicts enter blocking history. Apply red attribution and check [round limits](#round-limits).
+Read [CI](#marking-ready-then-waiting-for-ci) once with fresh workflow expectations, using the history and binding above. Use actual CI evidence independent of the old deadline. Polls leave both counts intact. Only new blocking verdicts enter blocking history. Apply red attribution and check [round limits](#round-limits).
 
 On substitution timeout, record `CI substitution: <base SHA> <workflow>` on its own line. For late CI, recover the authorized marker and local tier result, confirm the same committed policy still applies, and repeat `ci-proof` at all three checks above. Late acceptance requires ordinary CI and proof both green. Missing or invalid proof keeps the escalation.
 
