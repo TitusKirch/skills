@@ -279,15 +279,42 @@ visit() (
   rows=$(manifest "$directory" "$expected") ||
     fail "$chain" 'dependency declaration is missing or malformed'
   if [ -z "$core_only" ]; then
-    for helper_key in resolve-config work-loop worklock verify-run; do
+    # A shared distribution needs a binding and an entry for each helper it carries.
+    # The resolver-only pilot invokes its provider directly and has no local entry.
+    helper_entries=$(printf '%s\n' "$rows" | awk -F '\t' '
+      $1 == "core" { binding[$2] = $4 }
+      $1 == "file" { files[$2] = 1 }
+      END {
+        count = split("resolve-config work-loop worklock verify-run", keys, " ")
+        shared = binding["work-loop"] == "shared" || binding["worklock"] == "shared" ||
+          binding["verify-run"] == "shared" ||
+          (binding["resolve-config"] == "shared" && files["templates/resolve-config.sh"])
+        for (i=1; i<=count; i++) {
+          key = keys[i]
+          printf "%s\t%s\t%s\t%s\n", key, (binding[key] == "" ? "-" : binding[key]),
+            (files["templates/" key ".sh"] ? "declared" : "-"), (shared ? "shared" : "-")
+        }
+      }
+    ')
+    while IFS="$tab" read -r helper_key binding declared distribution; do
       installed="$directory/templates/$helper_key.sh"
-      if [ -f "$installed" ] && command -p grep -Fq 'exec sh "$checker" "$skill" --shared-helper ' "$installed"; then
-        printf '%s\n' "$rows" | awk -F '\t' -v key="$helper_key" '
-          $1 == "core" && $2 == key && $4 == "shared" { found = 1 }
-          END { exit !found }
-        ' || fail "$chain -> $helper_key" 'shared helper binding is missing'
+      if [ "$declared" = - ] && [ ! -e "$installed" ] && [ ! -L "$installed" ]; then
+        [ "$distribution/$binding" != shared/shared ] ||
+          fail "$chain -> $helper_key" 'shared helper entry is missing'
+        continue
       fi
-    done
+      if [ "$distribution" = shared ] && [ "$binding" != shared ]; then
+        fail "$chain -> $helper_key" 'shared helper binding is missing or incompatible'
+      fi
+      if [ -f "$installed" ] && command -p grep -Fxq 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$installed"; then
+        [ "$binding/$declared" = shared/declared ] ||
+          fail "$chain -> $helper_key" 'shared helper binding or entry declaration is missing'
+      elif [ "$binding" = shared ]; then
+        fail "$chain -> $helper_key" 'shared helper entry is missing or incompatible'
+      fi
+    done << EOF
+$helper_entries
+EOF
   fi
   # Helpers call the resolver and lock by filename in their provider directory.
   # Validate those same paths before allowing any helper from that directory.

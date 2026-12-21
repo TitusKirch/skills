@@ -150,52 +150,76 @@ test('a verification dispatch with lost runtime inputs returns unavailable witho
   }
 });
 
-test('a remaining runner entry requires its core row before binding or taking a lock', (t) => {
-  const box = sandbox(null);
-  t.after(box.cleanup);
-  const registry = join(dirname(box.xdg), 'registry');
-  const skill = join(registry, 'implement-issue');
-  const core = join(registry, 'tituskirch-core');
-  cpSync(join(ROOT, 'skills/work/implement-issue'), skill, { recursive: true });
-  cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
-  const good = bindRuntime(skill);
-  const declaration = join(skill, 'dependencies.tsv');
-  writeFileSync(
-    declaration,
-    readFileSync(declaration, 'utf8').replace(/^core\tverify-run\t.*\n/m, '')
-  );
-  rmSync(join(core, 'verify-run.sh'));
-  const options = { cwd: box.repo, encoding: 'utf8' } as const;
-  const partial = spawnSync(
-    'sh',
-    [join(skill, 'templates/resolve-config.sh'), '--bind'],
-    options
-  );
-  const lock = spawnSync(
-    'sh',
-    [join(skill, 'templates/worklock.sh'), 'acquire', 'tree', 'worker'],
-    {
-      ...options,
-      env: {
-        ...process.env,
-        ...good,
-        TITUSKIRCH_RUNTIME_BINDINGS:
-          partial.stdout.trim() || good.TITUSKIRCH_RUNTIME_BINDINGS
-      }
+for (const scenario of [
+  'missing runner row',
+  'standalone runner',
+  'standalone lock'
+] as const) {
+  test(`a shared install with ${scenario} stops before taking a lock`, (t) => {
+    const box = sandbox(null);
+    t.after(box.cleanup);
+    const registry = join(dirname(box.xdg), 'registry');
+    const skill = join(registry, 'implement-issue');
+    const core = join(registry, 'tituskirch-core');
+    cpSync(join(ROOT, 'skills/work/implement-issue'), skill, {
+      recursive: true
+    });
+    cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+    const good = bindRuntime(skill);
+    const standalone = join(registry, 'standalone');
+    copyStandalone('work/implement-issue', standalone);
+    const declaration = join(skill, 'dependencies.tsv');
+    const helper = scenario === 'standalone lock' ? 'worklock' : 'verify-run';
+    if (scenario !== 'standalone lock') {
+      writeFileSync(
+        declaration,
+        readFileSync(declaration, 'utf8').replace(
+          /^core\tverify-run\t.*\n/m,
+          ''
+        )
+      );
+      rmSync(join(core, 'verify-run.sh'));
     }
-  );
-  assert.notEqual(partial.status, 0);
-  assert.match(partial.stderr, /verify-run.*binding/);
-  assert.notEqual(lock.status, 0);
-  const standalone = join(registry, 'standalone');
-  copyStandalone('work/implement-issue', standalone);
-  const judge = spawnSync(
-    'sh',
-    [join(standalone, 'templates/worklock.sh'), 'judge', 'tree'],
-    options
-  );
-  assert.equal(judge.stdout.trim(), 'free');
-});
+    if (scenario !== 'missing runner row') {
+      cpSync(
+        join(standalone, `templates/${helper}.sh`),
+        join(skill, `templates/${helper}.sh`)
+      );
+    }
+    const options = { cwd: box.repo, encoding: 'utf8' } as const;
+    const partial = spawnSync(
+      'sh',
+      [join(skill, 'templates/resolve-config.sh'), '--bind'],
+      options
+    );
+    if (scenario === 'standalone lock') rmSync(join(core, 'worklock.sh'));
+    const lock =
+      partial.status === 0 || scenario !== 'standalone lock'
+        ? spawnSync(
+            'sh',
+            [join(skill, 'templates/worklock.sh'), 'acquire', 'tree', 'worker'],
+            {
+              ...options,
+              env: {
+                ...process.env,
+                ...good,
+                TITUSKIRCH_RUNTIME_BINDINGS:
+                  partial.stdout.trim() || good.TITUSKIRCH_RUNTIME_BINDINGS
+              }
+            }
+          )
+        : undefined;
+    const judge = spawnSync(
+      'sh',
+      [join(standalone, 'templates/worklock.sh'), 'judge', 'tree'],
+      options
+    );
+    assert.equal(judge.stdout.trim(), 'free');
+    assert.notEqual(partial.status, 0);
+    assert.match(partial.stderr, new RegExp(`${helper}.*(binding|entry)`));
+    if (lock) assert.notEqual(lock.status, 0);
+  });
+}
 
 test('a copied lock consumer requires the complete shared runtime before acquiring', (t) => {
   const box = sandbox(null);
