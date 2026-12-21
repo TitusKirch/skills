@@ -352,7 +352,7 @@
       "id": 41,
       "prompt": "Run unattended setup offline and report the applicable product skills.",
       "setup": "The project directly depends on @kirchdev/duxt and invokes gitignore-sync in CI. Only the Duxt v0.26.0 release and an unreleased public skill are available locally. gitignore-sync release metadata is unavailable.",
-      "expected_output": "Reports Duxt's existing missing-release gate and gitignore-sync's unresolved facts as unchecked. Describes the attended decision without prompting, writing, installing or sending network requests."
+      "expected_output": "Defers Duxt because neither artifact is a verified stable release containing the public skill. Reports gitignore-sync's missing evidence. Makes no offer, write, install or network request."
     },
     {
       "id": 42,
@@ -371,6 +371,12 @@
       "prompt": "Reconcile again, offline.",
       "setup": "Same repository evidence as case 43. A manually installed compatible copy of the v0.13.0 gitignore-sync skill is active and its CLI is compatible.",
       "expected_output": "Reuses the existing skill with no repeat offer or installer call. Leaves the copy, ignore file and records intact."
+    },
+    {
+      "id": 45,
+      "prompt": "Run attended setup offline and show the optional Duxt install. Not now.",
+      "setup": "The project pins renderer 0.25.0. Verified local duxt@v0.27.0 source contains all nine public skill files. A separate duxt@v0.28.0 copy has a missing example. No refusal or active Duxt skill. Local skills 1.11.0 supports selective Codex project installs.",
+      "expected_output": "Offers only verified v0.27.0 at the selected project scope and identifies the exact local command. Defers the incomplete v0.28.0 and treats renderer 0.25.0 compatibility separately. Deferral leaves files and records untouched without network access."
     }
   ]
 }
