@@ -8,7 +8,7 @@ Check for required `implement-issue` before config or any write. Follow [SKILL.m
 
 - Steps 1–2: [Config](#config), [Reading the config](#reading-the-config), the tracker recipe and [forge and host](#the-forge-and-its-host). For queues, read implement's **Launching a worker**.
 - Steps 3–4: implement's **Lifecycle state machine**, **The hold**, [lock](#the-single-flight-lock), [lease](#the-reviewing-lease), [assignee](#lease-assignee) and [claim proof](#a-worker-seen-to-end). Recheck state and assignee on resume.
-- Step 5: [Author authority](#author-authority), tracker approval and implement's brief, comments and artifact binding. For Linear use the [attached PR recipe](trackers/linear.md#binding-an-attached-github-pr). Fetch the [diff](#fetching-the-diff) or [shared range](#review-after-land-branchname). Check [confirmation](#a-confirmation-round) or [changed brief](#a-decided-block-after-the-push) where applicable.
+- Step 5: [Assess the approved outcome](#assessing-the-approved-outcome). Bind the [diff](#fetching-the-diff) or [shared range](#review-after-land-branchname), using the [attached PR recipe](trackers/linear.md#binding-an-attached-github-pr) on Linear. Check [confirmation](#a-confirmation-round) or [changed brief](#a-decided-block-after-the-push) where applicable.
 - Steps 5–7: [gate](#verifying-the-pushed-head), [tier](#sizing-the-gate-to-the-change), [capacity](#full-gate-capacity), [blocking](#what-blocks), [round count](#round-count), [limits](#round-limits) and [escalation](#escalation-to-escalated). Follow [request closure](#a-request-no-longer-open) and [late CI](#a-late-ci-result) where applicable.
 - Step 7: [feedback](#feedback-recipes), [assignee](#lease-assignee), [readiness and CI](#marking-ready-then-waiting-for-ci), [hint routing](#where-hints-go), [cleanup](#cleaning-up-a-runner-checkout) and [unit result](#unit-result).
 
@@ -448,7 +448,7 @@ sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":�
 
 Where it is a **string**, claim before reading the diff. The queue returns an orphan to `awaitingReview` under the assignee/age guard.
 
-**What it is worth depends on the tracker.** On a server tracker it is the claim another clone can see, so it **narrows** the race of two clones writing competing verdicts, and does not close it. **On `local` it buys nothing the review lock does not already give — leave it off.** The store is a directory inside the checkout, so a second clone sees no lease and writes its own verdict; neither the assignee/age guard nor the `assignee` field, which is only as distinct as the runner's git identity, settles that. Setting it there breaks nothing, and the reclaim still works within the checkout.
+Server leases narrow the race between clones by making the claim visible. Leave leases off on `local`. Each clone has its own store, and the assignee and age guard cannot protect against a different clone's verdict. Local reclaim still works within a checkout.
 
 ## Round count
 
@@ -462,12 +462,12 @@ sh "$skill/templates/work-loop.sh" rounds <tracker> <n>
 
 **Linear** — read the issue's history and count the changes onto the `awaitingReview` state or label.
 
-**`local`** — count the verdicts: `grep -c '^## AI review — round '` on the issue file in the **main working tree's** store; a per-issue worktree's copy is stale. `0` there is a genuine zero. Never derive it from `git log`, which a rebase or a squash rewrites.
+**`local`** — count with `grep -c '^## AI review — round '` on the issue file in the **main working tree's** store. A readable file with zero matches gives zero. Never count from Git history.
 
-- **The rules the command keeps, for any count read by hand too**: capture the response and check its status before filtering it, since an error body arrives on stdout; filter in a local `jq` with the label as `--arg`, never as filter text; read every page, and accept nothing but page arrays.
-- **A count that could not be read is no zero**: an unresolved label, a failed request, a missing or unreadable file. It escalates to `escalated`.
-- **Exit 3** → `labels.awaitingReview` is `false`: count the reviewer's `changes-requested` verdicts on the artifact instead, and escalate where neither is countable.
-- **A reclaim can over-count by one**: returning a `reviewing` orphan, and the implement reconcile's crash-after-push advance, add the label again. That is left as it is, since it only escalates earlier.
+- For manual counts check the request status, require every page as an array, and pass the label to local `jq` via `--arg`.
+- Escalate unresolved labels, failed reads and missing or unreadable files.
+- **Exit 3** means `labels.awaitingReview: false`. Count `changes-requested` verdicts on the artifact or escalate if unreadable.
+- Reclaims from `reviewing` or after a push can add an entry. Keep it in the count.
 
 ## Round limits
 
@@ -522,6 +522,12 @@ Before and through the first verdict with ids, compare any explicit `maxRounds` 
 
 A verdict whose blocking findings cannot be told apart is a verdict **without ids**, never one with none. Where the round count is unreadable too, the issue escalates.
 
+## Assessing the approved outcome
+
+Recover the approved body using tracker approval history and [author authority](#author-authority). Apply authorized amendments to the clauses they supersede. The refinement plan can appear in dated `Decided` entries as `Implementation plan.` or `agent-decided: Implementation plan.` Use settled outcomes, constraints and acceptance criteria as requirements. Suggested steps allow equivalent designs. A cited open question stays open until a later authorized `Decided` answer settles it. For older briefs recover the same obligations from the approved prose and decisions. A hand-off can point to evidence. Review independently even when it is absent.
+
+On the bound SHA map each material criterion and applicable repository rule to the diff, affected callers and an independent probe or decisive inspection. In verdict prose give its source, disposition, expected and observed behavior, revision and any gap. Include supported cases beyond the brief's examples. Escalate material uncertainty and keep all required gates.
+
 ## Follow-up reviews
 
 After binding the current issue head, read authorized verdicts across destinations and count equivalent copies once. Start with the newest verdict of any kind on a different head, both full SHAs, their delta and that verdict's blocker ids. Treat an unknown prior head as a comparison gap. A same-head retry keeps the round's obligations and leaves its own report out. [No progress](#no-progress) still uses the previous **blocking** verdict.
@@ -535,7 +541,7 @@ Focus on the delta only when all four checks hold.
 
 If any check fails, including an unavailable old SHA or delta, review the whole issue diff and give the reason in one line. Broaden whenever coverage is uncertain. Unreadable approval, verdict history or count, failed binding and an invalid current range keep their existing stops. Follow the confirmation procedure for confirmations.
 
-Independently check the approved brief and each prior blocker on the current SHA. Trace the delta through newly affected supported callers and documented entry points, including unchanged consumers and moved code. State the scope and evidence in the verdict. Report defects anywhere in scope, size the independent gate by the whole diff, and apply the existing CI and head checks.
+Recheck criteria affected by the delta and all open blockers on the current SHA. Trace newly affected supported callers, including unchanged consumers and moved code. State coverage and gaps. Size the gate by the whole diff and apply the existing CI and head checks.
 
 Every follow-up verdict, including acceptance, gives one prose disposition per prior blocker id with one line of current-head evidence. A late CI result carries forward the dispositions from the timeout verdict on that head.
 
@@ -546,6 +552,8 @@ Every follow-up verdict, including acceptance, gives one prose disposition per p
 Hints have no disposition. Exclude resolved and unverified blockers from current findings, their record and blocker counts. For a verdict without ids, recheck readable blocker descriptions in the full review and apply the [legacy count rules](#earlier-verdicts-without-blocker-ids).
 
 ## What blocks
+
+Tie each proposed blocker to a missing requirement, an applicable rule or a demonstrated defect under the policy below. Give the supported trigger and impact where applicable. Apply the same evidence standard to changes that follow the suggested design.
 
 ### Testing a suspected regression
 
@@ -569,7 +577,7 @@ Use the first applicable kind. The first three always block.
 
 1. `gate` — the required gate is red on the reviewed head, or on the gated tip and [attributed](#verifying-the-pushed-head) to this issue on a shared branch.
 2. `severe` — reachable data loss, privilege escalation, crash or demonstrable disclosure of protected data, including a committed secret.
-3. `requirement` — a missing, violated or regressed approved requirement (including `Decided` entries) or established supported contract. Check ordinary use, cases the brief names and edges with realistic triggers.
+3. `requirement` — a violated approved requirement (including `Decided` entries), applicable repository rule or supported contract. Check ordinary use, named cases and realistic triggers.
 4. `hardening` — a defect under a hypothetical or unsupported condition, such as an injected fault or future caller, or an edge case without a realistic trigger. Blocks when `blockOn` lists `hardening`.
 5. `style` — taste, naming, wording or formatting with no behavioural consequence. Blocks when `blockOn` lists `style`.
 
@@ -652,16 +660,13 @@ Prefix `work-loop.sh` with `--forge-target HOST/REPO` for an operator selection.
 
 `<k>` is `hardening` or `style`, the kinds that can be a hint; one that [`blockOn`](#workreviewblockon-adds-to-the-floor) lists blocks instead.
 
+An optional product idea alone adds no blocker. Mention it as a nonblocking proposal. If it qualifies for hint routing, use the existing authority and deduplication rules before any follow-up write.
+
 Honor explicit legacy modes from any layer or profile. Report them and the effect of removing them. Only `blockOn` can make a hint kind block, and only a committed `followUp` route can grant a write.
 
 ### The hint id
 
-**Every hint carries one stable id per underlying problem and affected component** — `<component>/<problem>`, two short kebab-case slugs, the component named from the repo's own structure (a module, a skill, a file's role), never a line number. Every destination deduplicates on it:
-
-- **Reused across rounds and retries**: read the ids the issue's earlier rounds gave first.
-- **Reused across issues**: where a follow-up issue or a collection entry for the same problem and component exists, its id is the hint's id.
-- **Provenance is not identity.** The source issue and the reviewed SHA stand beside the id, never in it.
-- **Separate fixes keep separate ids**; one problem shown in several places is one hint naming each place.
+**Use one stable `<component>/<problem>` id per hint**, with short kebab-case slugs named for the repository component and underlying problem. Keep locations, source issue and SHA alongside it. Reuse an existing id from earlier rounds, retries, follow-up issues or collection entries. One problem across several locations gets one hint listing them. Separate fixes get separate ids.
 
 ### During a round — `duringRound`
 
@@ -673,14 +678,14 @@ What the re-work of a round that a **blocking finding** opened does with the rou
 
 ### On acceptance — `onDone`
 
-**The hints still left** are every hint, of any round, that the accepted head still has — each once, by id, an earlier round's repeated here.
+On the accepted head, list or drop each remaining hint once by id, including earlier rounds.
 
 - **`list`** — list each once in the verdict and, where present, the bound request's body, with id, kind, severity, location and destination.
 - **`drop`** — list none. The follow-ups below are still made.
 
-**Only an `accepted` the review reached itself routes hints**, a [late CI result](#a-late-ci-result)'s included, never a human's verdict on an `escalated` issue.
+Route hints only on the reviewer's own acceptance, including [late CI](#a-late-ci-result).
 
-**A failed routing read, write or verification** withholds acceptance. Return the ordinary lease to `awaitingReview` and keep a late review's escalation for recovery. Report landed writes and reuse their ids on retry.
+Failed routing withholds acceptance. Return an ordinary lease to `awaitingReview` or keep a late review's escalation. Report landed writes and reuse their ids on retry.
 
 ### After acceptance — `followUp`
 
@@ -704,7 +709,7 @@ A collection entry is one line: the checkbox, the id, `<kind> · <severity> — 
 
 A follow-up issue's body opens with the hint's own line, then the same provenance, then `Hint id: <id>` on a line of its own.
 
-**A ticked entry that recurs keeps its one entry, and the verdict says the hint is back**: a human's signal that the earlier fix did not hold. The state comes from the tracker recipe's answer, never from a second guess.
+For a recurring ticked entry, keep it and report recurrence. Read its state through the tracker recipe.
 
 #### Concurrent reviews
 
@@ -842,7 +847,7 @@ sh "$skill/templates/work-loop.sh" issue-range <name> <tracker> <reference> [<si
 
 ## Accepted is not shipped
 
-Accepted work sits on `pr.base`, unreleased. On Linear the accept verdict therefore writes **`work.linear.states.accepted`**, **never `states.done`**, the shipped state: that one is written by Linear's own GitHub integration where `pr.base` **is** the default branch, otherwise by the `release` skill. Full rule, an unmapped key included: **AI-accepted is not shipped** in `implement-issue`'s REFERENCE. The **label** `work.labels.accepted` is unaffected.
+Acceptance is a verdict on the assessed revision. Landing requires its own authority and guard. On Linear acceptance writes **`work.linear.states.accepted`** where mapped. Linear's GitHub integration advances the shipped state on a default-branch merge, otherwise the `release` skill owns it. See **AI-accepted is not shipped** in `implement-issue`'s REFERENCE.
 
 **Every verdict state is a best-effort write.** Linear's GitHub integration overwrites that field on any event on the issue's pull request, a human may move the card, and no reconcile repairs it. The **label** carries every verdict and is what the loops read, so never promise a repo that the board holds (**The board has a second writer** in `implement-issue`'s REFERENCE, also for where the label gate does not cover for it).
 
@@ -990,7 +995,7 @@ When **pending** or **missing** CI alone blocked acceptance at the deadline, put
 Escalation: CI timeout only — head <full SHA>
 ```
 
-List hint ids in that comment. If clearing the lease assignment, record the assignee and claim evidence.
+Record criterion evidence and gaps and list hint ids in that comment. If clearing the lease assignment, record the assignee and claim evidence. Carry the criterion evidence forward on a proven same-head late verdict.
 
 Check all four conditions in the read-only sweep, under the issue lock and immediately before the first write, including hints or red attribution.
 
