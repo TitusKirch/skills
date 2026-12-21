@@ -242,6 +242,10 @@ Offer removal only for reproducible intent without a known pin. Report conflicts
 
 ## Conversion
 
+For lifecycle mappings, retain the existing board values as explicit `work.labels.*` overrides.
+See **Tracker mapping preview** in `implement-issue`'s REFERENCE for offline provider and
+profile comparisons. The setup preview below handles legacy config spellings.
+
 Use the canonical schema and bundled [validator](templates/config-schema.jq) in the target checkout. Convert only the requested layer (`global`, `repo`, `local`) and format (`json`, `yaml`, `yml`).
 
 ```sh

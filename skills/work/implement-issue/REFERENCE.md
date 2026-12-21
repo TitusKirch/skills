@@ -27,95 +27,42 @@ Implement owns `{approved | changesRequested} → implementing → awaitingRevie
 
 `work.*` in the resolved config, with defaults below. Root `verify`, `verifyRefs`, `verifyTiers` and `verifyCi` govern [checks](#selecting-the-implementation-gate). Only queues read `launcher` and `agents` ([launching a worker](#launching-a-worker)). `work: false` disables the work skills.
 
-```json
-{
-  "work": {
-    "tracker": "github",
-    "cap": 10,
-    "concurrency": 3,
-    "branch": "worktree",
-    "parallel": false,
-    "feedback": "pr",
-    "labels": {
-      "approved": "ai: approved",
-      "implementing": "ai: implementing",
-      "awaitingReview": "ai: awaiting review",
-      "reviewing": "ai: reviewing",
-      "changesRequested": "ai: changes requested",
-      "escalated": "ai: escalated",
-      "accepted": "ai: accepted",
-      "blocked": "ai: blocked",
-      "needsTriage": "needs triage",
-      "refining": "ai: refining",
-      "awaitingApproval": "ai: awaiting approval",
-      "repo": false
-    },
-    "priorityLabels": ["urgent", "high", "medium", "low"],
-    "loop": { "mode": "auto", "wait": 120, "maxWait": 600 },
-    "linear": {
-      "team": "Engineering",
-      "statuses": ["Todo", "In Progress", "Changes Requested", "Accepted"],
-      "states": {
-        "ready": "Todo",
-        "working": "In Progress",
-        "reviewRequested": "In Review",
-        "changesRequested": "Changes Requested",
-        "needsHuman": "Needs Human",
-        "accepted": "Accepted",
-        "done": "Done"
-      }
-    }
-  }
-}
-```
+Use [Lifecycle state machine](#lifecycle-state-machine) for state ownership and [Tracker mapping preview](#tracker-mapping-preview) for effective provider mappings. The Linear team, statuses and workflow state mappings are workspace-specific.
 
-| Key                                       | Effect                                                                                                                                                                  |
-| :---------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work.tracker`                            | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                  |
-| `work.cap`                                | deprecated per-loop ceiling across a task when explicit (otherwise 10 per drain) — [Cap and concurrency](#cap-and-concurrency)                                          |
-| `work.concurrency`                        | max workers running **at once** under `parallel: true`; defaults to `work.cap`, inert when `parallel` is `false`                                                        |
-| `work.branch`                             | `worktree` (own branch + PR per issue) or `branch:<name>` (all issues on one shared branch, e.g. `branch:dev`)                                                          |
-| `work.parallel`                           | `false` sequential / `true` concurrent — independent of `branch` ([Branch strategy](#branch-strategy))                                                                  |
-| `work.feedback`                           | where both loops write their round-by-round output: `pr` or `issue`; **no fixed default** — [it follows `branch`](#feedback-destination)                                |
-| `work.resolveConflicts`                   | enables [shared-branch conflict resolution](#rebase-conflicts), default true                                                                                            |
-| `work.diagnosingBugs`                     | enables [diagnosis](#diagnosis-discipline), default true                                                                                                                |
-| `work.labels.*`                           | lifecycle label names; each is a **string** or **`false`** (mechanic off, below)                                                                                        |
-| `work.labels.reviewing`                   | the review loop's **lease** label; default `ai: reviewing`                                                                                                              |
-| `work.labels.needsTriage`                 | the "nobody has assessed this yet" label, read and never written by the loops; default `needs triage` — [contradictory labels](#contradictory-labels)                   |
-| `work.labels.{refining,awaitingApproval}` | the two states before `approved`, written only by `refine-issue`; never an input here — [contradictory labels](#contradictory-labels)                                   |
-| `work.labels.repo`                        | Linear repo-scope label or `false` (`trackers/linear.md`)                                                                                                               |
-| `work.review.maxRounds`                   | deprecated explicit ceiling on blocking verdicts. See **Round limits** in `review-issue`'s REFERENCE                                                                    |
-| `work.review.hardCap`                     | deprecated entry ceiling, clamped to six. See **Round limits** in `review-issue`'s REFERENCE                                                                            |
-| `work.review.blockOn`                     | finding kinds (`hardening`, `style`) that send work back beside the fixed floor; default `[]` — **What blocks** in `review-issue`'s REFERENCE                           |
-| `work.review.hints`                       | optional rework and listing by default, deprecated mode overrides and per-kind `followUp`. See **Where hints go** in `review-issue`'s REFERENCE                         |
-| `work.lock.staleAfter`                    | seconds without a heartbeat before a lock reads as orphaned; default 14400 — [the single-flight lock](#the-single-flight-lock)                                          |
-| `work.loop.{mode,wait,maxWait}`           | how a [backpressure](#queue-state) wait is paced; defaults `auto`, 120, 600 — [how long to wait](#how-long-to-wait--workloopmode)                                       |
-| `work.priorityLabels`                     | GitHub and GitLab priority labels, highest first; the `local` tracker matches its `priority` field against the same ladder; Linear ignores them (native priority field) |
-| `work.local.dir`                          | `local` issue directory; falls back to `issue.local.dir`, then `.agents/issues` — `trackers/local.md`                                                                   |
-| `work.linear.team`                        | Linear team name/key/id, resolved via the cache; falls back to `issue.linear.team`                                                                                      |
-| `work.linear.statuses`                    | Linear workflow states an eligible issue may sit in; must cover what `states` writes — below                                                                            |
-| `work.linear.states`                      | Linear workflow state names; **no default**, and a [best-effort write](#the-board-has-a-second-writer) — below                                                          |
+Read enabled values and the priority ladder with `sh "$skill/templates/work-loop.sh" mappings resolved`.
+Use the tracker recipe for optional defaults, local keys and Linear state resolution. Before a
+claim or transition, confirm the applicable required and configured values against the verified
+catalog. An absent optional default leaves its mechanic off. Missing required or explicit
+resources, ambiguous mappings and incomplete reads stop the affected operation. Preserve the last
+confirmed state and read back any uncertain write before recovery.
 
-Reads `pr.base` (branch base) and the shared root `language` from the same file. Schema: the repo-root `tituskirch-skills.schema.json`.
+- Use `work.tracker` or fall back to `issue.tracker`. See [Branch strategy](#branch-strategy) for
+  `work.branch`, `work.parallel` and `pr.base`, [Cap and concurrency](#cap-and-concurrency) for
+  `work.cap` and `work.concurrency`, and [Queue state](#queue-state) for `work.loop`.
+- `work.feedback` follows [the branch strategy](#feedback-destination). The integrations for
+  [merge conflicts](#rebase-conflicts) and [diagnosis](#diagnosis-discipline) default to enabled.
+  `work.lock.staleAfter` defaults to 14400 seconds. The root `language` covers shared output.
+- See **Config** in `review-issue`'s REFERENCE for review limits, blocking findings and hints.
+- `work.priorityLabels` defaults to `["urgent", "high", "medium", "low"]` in descending priority.
+  GitHub and GitLab match labels, local matches the frontmatter priority and Linear uses native priority.
+  See the [local](trackers/local.md) and [Linear](trackers/linear.md) recipes for tracker settings.
 
-**`false` disables a mechanic**, and an absent key takes its default string:
+An absent mapping uses its default. For `reviewing`, `needsTriage`, `refining` and
+`awaitingApproval`, an unset default missing from the catalog is off. On local these opt-in
+mechanics need an explicit value. Run `sh "$skill/templates/work-loop.sh" label <tracker> <label key>`
+for GitHub, GitLab or local. Look up the team's labels on Linear.
 
-| `false` for      | Then                                                                              |
-| :--------------- | :-------------------------------------------------------------------------------- |
-| `approved`       | no AI gate: any matching issue is eligible                                        |
-| `implementing`   | no lease label, so weaker race protection                                         |
-| `awaitingReview` | the PR's existence is the signal                                                  |
-| `reviewing`      | no review lease: the review loop relies on its lock and acts off `awaitingReview` |
-| `blocked`        | a comment, or the Linear state, carries the exit                                  |
-| `needsTriage`    | no contradiction check                                                            |
-| `hold`           | nothing is held                                                                   |
-| `repo`           | no repo filter                                                                    |
+`false` disables that mechanic. With `approved` off, matching queue candidates still need the
+workflow's authority to act. With `implementing` or the review loop's **lease** label
+(`reviewing`) off, the lock guards work without a lease label. The PR supplies the handoff signal
+when `awaitingReview` is off. A comment or Linear state carries a blocked exit when `blocked`
+is off. Turning off `needsTriage`, `hold` or
+`repo` disables the respective independent filter.
 
-**`reviewing`, `needsTriage`, `refining` and `awaitingApproval` are on where the tracker has the label.** Unset and missing there, or unset on `local`, each is off. `sh "$skill/templates/work-loop.sh" label <tracker> <label key>` prints the label or `false`; on Linear, look the default up among the team's labels. Never create one.
-
-**`linear.states` has no default either, because state names are a team's own.** Each step is independent: mapped → the state is written **with** the label, in the same `save_issue` call; unmapped, or no `states` at all → the label alone carries the issue and the workflow state stays untouched, which is a defined outcome. **Never guess a state name.**
-
-**Every state an eligible issue can sit in belongs in `statuses`**: what `states.ready` and `states.changesRequested` name, where `awaitingReview` or an escalation leaves an issue a human may hand back, and `states.accepted`, from where a human hands back accepted work. `states` is what the loop writes and `statuses` what it selects, ANDed with the label, so a state missing there takes the issue out of the queue silently. Be generous: the label filter is what gates eligibility.
+Linear team states have no default. Write a mapped workflow state alongside the label in
+`save_issue`. Leave the workflow state alone when unmapped. Include every startable workflow
+state in `statuses`, including those a human can hand back from. See
+[The board has a second writer](#the-board-has-a-second-writer).
 
 ### Integration discovery
 
@@ -693,54 +640,42 @@ Reuse the `issue` cache at `$(git rev-parse --git-common-dir)/tituskirch-skills/
 
 ## Lifecycle state machine
 
-```mermaid
-flowchart LR
-  refining["refining"] -.->|"refine-issue:<br/>brief recorded"| awaiting{{"awaiting approval"}}
-  awaiting -.->|"human approves"| approved
-  awaiting -.->|"human: another pass"| refining
-  approved["approved"] ==>|"lease"| implementing["implementing"]
-  implementing ==>|"commit + push"| review["awaiting review"]
-  review ==>|"review lease"| reviewing["reviewing"]
-  reviewing ==>|"approve"| accepted(["accepted"])
+An issue in intake has no lifecycle state. Triage, hold, repo scope and priority are independent of lifecycle. Human approval covers a specific issue revision.
 
-  reviewing -->|"risky, or<br/>round limit reached"| escalated{{"escalated"}}
-  escalated -->|"human: ok"| accepted
-  escalated -->|"human: changes"| changes["changes-requested"]
-
-  reviewing -->|"feedback,<br/>no round limit"| changes
-  changes -->|"lease, re-work"| implementing
-
-  implementing -->|"checks unfixable,<br/>an open decision"| blocked(["blocked"])
-  blocked -.->|"explicit re-run,<br/>answered"| implementing
-  implementing -.->|"brief changed,<br/>before the push"| approved
-  reviewing -->|"broken"| blocked
-  reviewing -.->|"orphan reclaim"| review
-```
-
-| Transition                                     | Loop / Who                                                                                                     |
-| :--------------------------------------------- | :------------------------------------------------------------------------------------------------------------- |
-| `(none) \| awaitingApproval → refining`        | `refine-issue` — its claim, where `labels.refining` is on; the refine lock beside it                           |
-| `refining → awaitingApproval \| (none)`        | `refine-issue` — the record of a brief left for the human, or the claim given back                             |
-| `awaitingApproval → approved`                  | the human — one edit that adds `approved` and removes `awaitingApproval`, and the untriaged marker if still on |
-| `awaitingApproval → (none)`                    | the human — back for another pass; for the queue, with the marker restored where an attended record took it    |
-| `approved → implementing`                      | implement — lease, **before** any work                                                                         |
-| `changes-requested → implementing`             | implement — lease for re-work; reads the review feedback                                                       |
-| `implementing → awaitingReview`                | implement — after commit + **push** (the artifact is now reviewable)                                           |
-| `implementing → blocked`                       | implement — checks unfixable, an open decision, or scope it cannot finish                                      |
-| `implementing → approved \| changes-requested` | implement — **the brief changed**: a human's `Decided` block landed before the push; work kept, nothing pushed |
-| `approved \| changes-requested → escalated`    | implement — the **authority stop**: the scope rests on text nobody with authority approved; nothing claimed    |
-| `implementing → escalated`                     | implement — the same stop where [setting `approved` back](#setting-approved-back) would approve uncovered text |
-| `awaitingReview → reviewing`                   | review — **lease** before reviewing, where `labels.reviewing` is on                                            |
-| `reviewing → accepted`                         | review — AI approve (low-risk), **or** a human "looks good" via `escalated`                                    |
-| `reviewing → changes-requested`                | review — AI requests changes, no round limit reached (feedback posted)                                         |
-| `reviewing → escalated`                        | review — approve-but-risky, can't judge, or a blocking finding left at a round limit                           |
-| `reviewing → blocked`                          | review — broken beyond a fixable change                                                                        |
-| `reviewing → awaitingReview`                   | review reconcile — **orphan reclaim**: a crashed review returns to `awaitingReview`, assignee/age-guarded      |
-| `escalated → accepted \| changes-requested`    | the human's verdict, applied by `review-issue`                                                                 |
-| `blocked → approved \| changes-requested`      | the human, once answered in the brief — `approved` if nothing was pushed, else `changes-requested`             |
-| `blocked → implementing`                       | implement — an **explicit re-run** a human asked for, once answered in the brief; fresh or re-work by artifact |
+- **Refinement** claims intake or `awaitingApproval` as `refining`, then records
+  `awaitingApproval` or returns the claim to intake. A human approves or requests another pass.
+  On approval remove the waiting state and any triage marker in the same write.
+- **Implementation** leases `approved` or `changesRequested` as `implementing`, advances to
+  `awaitingReview` after the verified push, and returns to the opening state on a changed brief.
+  Unfixable checks, incomplete scope and open decisions go to `blocked`. Unapproved instructions
+  or unreadable approval go to `escalated`, including on a guarded return.
+- **Independent review** leases `awaitingReview` as `reviewing`, then records `accepted`,
+  `changesRequested`, `escalated` or `blocked` under its verdict rules. Recovery returns an orphan
+  to `awaitingReview`. The reviewer applies a human verdict from `escalated`.
+- **Blocked work** resumes when a human restores `approved` or `changesRequested` according to
+  the pushed artifact, or explicitly requests a rerun with the answer in the brief.
 
 The two states before `approved` exist only where they are on ([Config](#config)). **With `labels.reviewing` off** there is no review lease and no reclaim: read `awaitingReview` in `reviewing`'s place.
+
+### Tracker mapping preview
+
+Capture the resolved config and `--explain` result for each side as `{config, explain}` under
+`current` and `proposed`. Use the same `provider` and profile. Save the output of
+`sh "$skill/templates/work-loop.sh" mappings` as `defaults`. The preview reports the mapping and
+its config-layer source. Explicit `false` preserves disabled-mechanic fallbacks.
+
+Run `jq -sc -f templates/lifecycle-preview.jq preview.json` using the
+[preview recipe](templates/lifecycle-preview.jq). Supply `evidence.complete: true`, the catalog as
+`evidence.labels`, and normalized open `evidence.issues` with `id`, `labels` and `prerequisitesLanded`.
+Supply `createdAt` on server issues, `state` and optional `priority` on parsed local frontmatter, and `priority` and `status`
+on Linear. For Linear include workflow state names as `evidence.states` and verified identifying
+values for `scope.workspace` and `scope.team` as arrays. Capture every page and parse local
+frontmatter before marking the evidence complete.
+
+The preview exits nonzero on unresolved evidence or a newly eligible issue. Compare candidate order and
+planned transition targets. The preview has no tracker client and grants no claim or write
+authority. Use the existing guarded tracker recipes for actual transitions. To roll back, restore
+the previous resolver and compatibility mappings. Tracker data needs no reversal.
 
 <a id="terminal-done"></a>
 

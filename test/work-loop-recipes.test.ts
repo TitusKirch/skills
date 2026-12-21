@@ -4763,6 +4763,192 @@ describe('a collection counts checkbox entries, not the texts that hold them', (
   });
 });
 
+describe('read-only lifecycle mapping preview', () => {
+  const preview = join(IMPLEMENT, 'templates/lifecycle-preview.jq');
+  const defaults = JSON.parse(workLoop({}, ['mappings']).stdout) as {
+    states: Record<string, string>;
+  };
+  const labels = [
+    ...Object.values(defaults.states),
+    'needs triage',
+    'ai: hold',
+    'repo: here',
+    'custom ready'
+  ];
+  function explainKeys(value: unknown, path: string[] = []): unknown[] {
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      return Object.entries(value).flatMap(([key, child]) =>
+        explainKeys(child, [...path, key])
+      );
+    return [{ path, layer: 'repo', profile: 'fixture' }];
+  }
+  const input = (config: unknown = {}, keys = explainKeys(config)) => ({
+    config,
+    explain: { profile: 'fixture', keys }
+  });
+  const issue = (id: number, labels: string[], extra = {}) => ({
+    id,
+    labels,
+    createdAt: '2026-12-01',
+    prerequisitesLanded: true,
+    ...extra
+  });
+  function compare(
+    provider: string,
+    issues: unknown[],
+    current = input(),
+    proposed = current,
+    evidence: Record<string, unknown> = {}
+  ) {
+    const run = spawnSync('jq', ['-sc', '-f', preview], {
+      input: JSON.stringify({
+        provider,
+        defaults,
+        current,
+        proposed,
+        evidence: { complete: true, labels, issues, ...evidence }
+      }),
+      encoding: 'utf8'
+    });
+    assert.ok(run.stdout, run.stderr);
+    const result = JSON.parse(run.stdout);
+    const rejected =
+      result.newlyEligible.length > 0 ||
+      result.current.diagnostics.length > 0 ||
+      result.proposed.diagnostics.length > 0;
+    assert.equal(run.status, rejected ? 1 : 0, run.stderr);
+    return result;
+  }
+
+  it('preserves forge candidate order, excludes contradictions and compares matching by provider', () => {
+    const issues = [
+      issue(1, ['AI: APPROVED']),
+      issue(2, ['ai: approved', 'urgent']),
+      issue(3, ['ai: approved', 'needs triage']),
+      issue(4, ['ai: approved', 'ai: hold']),
+      issue(5, ['ai: changes requested'], { prerequisitesLanded: false }),
+      issue(6, ['ai: accepted'])
+    ];
+    const github = compare('github', issues);
+    assert.deepEqual(github.current.candidates, [2, 1]);
+    assert.deepEqual(
+      github.current.decisions.map((row: { decision: string }) => row.decision),
+      ['eligible', 'eligible', 'withheld', 'held', 'deferred', 'ineligible']
+    );
+    assert.deepEqual(github.newlyEligible, []);
+    assert.equal(github.writesChanged, false);
+    assert.deepEqual(compare('gitlab', issues).current.candidates, [2, 4]);
+  });
+
+  it('reports profile sources, new admissions and missing or ambiguous mappings', () => {
+    const custom = input({ work: { labels: { approved: 'custom ready' } } }, [
+      {
+        path: ['work', 'labels', 'approved'],
+        layer: 'repo',
+        profile: 'fixture'
+      }
+    ]);
+    const result = compare(
+      'github',
+      [issue(1, ['ai: approved']), issue(2, ['custom ready'])],
+      input(),
+      custom
+    );
+    assert.deepEqual(result.newlyEligible, [2]);
+    assert.deepEqual(result.proposed.labels.approved.source, {
+      layer: 'repo',
+      profile: 'fixture'
+    });
+    for (const catalog of [
+      labels.filter((label) => label !== 'custom ready'),
+      [...labels, 'CUSTOM READY']
+    ]) {
+      const bad = compare('github', [], input(), custom, { labels: catalog });
+      assert.match(
+        bad.proposed.diagnostics.join(' '),
+        /ambiguous mapping approved/
+      );
+      assert.deepEqual(bad.proposed.plannedWrites, []);
+    }
+    const off = input({ work: { labels: { approved: false } } });
+    assert.deepEqual(
+      compare('github', [issue(1, []), issue(2, ['ai: reviewing'])], off)
+        .current.candidates,
+      [1]
+    );
+  });
+
+  it('keeps canonical local fields and rejects malformed issue evidence', () => {
+    const configured = input({
+      work: { labels: { approved: 'custom ready', hold: 'park' } }
+    });
+    const issueRows = [
+      issue(2, [], { state: 'approved', priority: 'high' }),
+      issue(1, [], { state: 'approved' }),
+      issue(3, ['park'], { state: 'approved', priority: 'urgent' }),
+      issue(4, [], { state: null })
+    ];
+    const valid = compare('local', issueRows, configured);
+    assert.deepEqual(valid.current.candidates, [2, 1]);
+    assert.equal(valid.current.labels.approved.effective, 'approved');
+    const bad = compare(
+      'local',
+      [...issueRows, issue(5, [], { state: 'bogus' })],
+      configured
+    );
+    assert.deepEqual(bad.current.diagnostics, ['malformed issue evidence']);
+    assert.deepEqual(bad.current.candidates, []);
+  });
+
+  it('binds Linear workspace, team and repo and plans acceptance separately from shipping', () => {
+    const configured = input({
+      work: {
+        labels: { repo: 'repo: here' },
+        linear: {
+          workspace: 'workspace',
+          team: 'ENG',
+          statuses: ['Todo'],
+          states: { accepted: 'Accepted', done: 'Done' }
+        }
+      }
+    });
+    const rows = [
+      issue(1, ['repo: here', 'ai: approved'], {
+        id: 'ENG-1',
+        status: 'Todo',
+        priority: 2
+      }),
+      issue(2, ['repo: other', 'ai: approved'], {
+        id: 'ENG-2',
+        status: 'Todo',
+        priority: 1
+      }),
+      issue(3, ['repo: here', 'ai: approved'], {
+        id: 'ENG-3',
+        status: 'Other',
+        priority: 1
+      })
+    ];
+    const scope = { workspace: ['workspace'], team: ['ENG'] };
+    const catalog = { scope, states: ['Todo', 'Accepted', 'Done', 'Other'] };
+    const result = compare('linear', rows, configured, configured, catalog);
+    assert.deepEqual(result.current.candidates, ['ENG-1']);
+    assert.deepEqual(
+      result.current.plannedWrites.filter(
+        (step: { workflow: string }) => step.workflow
+      ),
+      [{ key: 'accepted', lifecycle: 'ai: accepted', workflow: 'Accepted' }]
+    );
+    assert.equal(result.current.shipped.effective, 'Done');
+    const other = compare('linear', rows, configured, configured, {
+      ...catalog,
+      scope: { workspace: ['other'], team: ['ENG'] }
+    });
+    assert.deepEqual(other.current.candidates, []);
+    assert.deepEqual(other.current.plannedWrites, []);
+  });
+});
+
 describe('the implement loop selects what its labels say, in working order', () => {
   const gate = { approved: 'ready', changesRequested: 'back' };
   const off = {

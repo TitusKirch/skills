@@ -27,26 +27,20 @@ Verify native trackers with `--forge --remote origin --provider "$tracker" ${for
 
 `work.*` and `issue.*` in the repo-root `.tituskirch-skills.json`, plus root keys. Each setting is **config → default**, read as [Reading the config](#reading-the-config) says.
 
-| Key                            | Effect                                                                                                                                                                                                     |
-| :----------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work`                         | `false` turns off the work skills, this one included                                                                                                                                                       |
-| `work.tracker`                 | `github`, `gitlab`, `linear` or `local`; falls back to `issue.tracker`                                                                                                                                     |
-| `work.labels.approved`         | the label the report says an issue has earned; default `ai: approved`, `false` = no approval gate                                                                                                          |
-| `work.labels.*` (the rest)     | lifecycle labels, plus `hold` to park an issue (step 3)                                                                                                                                                    |
-| `work.labels.needsTriage`      | the "not ready to hand over" marker; default `needs triage` ([who removes it](#the-claim-the-record-and-the-way-back))                                                                                     |
-| `work.labels.refining`         | this skill's claim while a pass runs; default `ai: refining`; off, the refine lock is the only guard                                                                                                       |
-| `work.labels.awaitingApproval` | where a finished brief waits for the human; default `ai: awaiting approval`; off, the pass records no state                                                                                                |
-| `work.labels.repo`             | Linear repo-scope label, or `false`; the candidate and duplicate queries filter on it                                                                                                                      |
-| `work.lock.staleAfter`         | the stale window in seconds, for the refine lock and a `refining` claim alike; default 14400                                                                                                               |
-| `work.linear.team`             | Linear team name, key or id, resolved via the cache; falls back to `issue.linear.team`                                                                                                                     |
-| `work.local.dir`               | the local store's directory; falls back to `issue.local.dir`, then `.agents/issues`                                                                                                                        |
-| `work.refine.append`           | grants native append, default `false` ([the grant](#the-write-and-its-approval))                                                                                                                           |
-| `work.refine.replaceBody`      | grants whole-body replacement, default `false`                                                                                                                                                             |
-| `issue.language`               | the language of what is written into the issue; falls back to the root `language`                                                                                                                          |
-| `grilling` (**root**)          | enable [grilling](#grilling) in attended runs, default true                                                                                                                                                |
-| `trustedBots` (**root**)       | the apps and bots whose comments count as instruction ([Author authority](#author-authority))                                                                                                              |
-| `agents` (**root**)            | `agents.refine-issue.consensus` selects the [consensus mode](#consensus-mode), with `rounds` as `[cross, check]`; `run` is only the worker `refine-issue-queue` starts and changes nothing on a direct run |
-| `launcher` (**root**)          | how the consensus workers start: `builtin` (default) or `hc`; read only under a `consensus` entry                                                                                                          |
+See **Config** and **Lifecycle state machine** in `implement-issue`'s REFERENCE. For refinement,
+use the approved mapping for the readiness recommendation, the triage marker for queue intake,
+`refining` for the claim and `awaitingApproval` for the completed brief. Where `refining`
+is off, the refine lock guards the pass. Where `awaitingApproval` is off, report the handoff.
+Apply the repo filter in Linear candidate and duplicate queries. The stale window applies to
+both the refine lock and the claim.
+
+- `work.refine.append` and `work.refine.replaceBody` default to false. See
+  [the grant](#the-write-and-its-approval).
+- `issue.language` falls back to root `language`. [Grilling](#grilling) defaults to enabled in
+  attended runs. Apply [Author authority](#author-authority) to trusted bots.
+- `agents.refine-issue.consensus` selects [consensus](#consensus-mode), with `rounds` as
+  `[cross, check]` and root `launcher` selecting `builtin` (default) or `hc`. The queue alone
+  uses `agents.refine-issue.run`.
 
 **Resolve labels before querying.** `false` switches a label off. Unset, `refining`, `awaitingApproval` and `needsTriage` default to their tracker labels if present. On `local`, these three need an explicit name.
 

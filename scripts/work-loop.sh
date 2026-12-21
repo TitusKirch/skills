@@ -38,6 +38,7 @@
 #   hint-issue <hint id> <source issue> <reviewed sha> <title>
 #   hint-collect <collection> <hint id> <source issue> <reviewed sha>
 #   label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing | hold>
+#   mappings [resolved]
 #   candidates <github | gitlab>
 #   grant [replace] [--proof]
 #   pending-write <issue> <revision fingerprint>
@@ -65,14 +66,35 @@ config() {
   [ -n "$resolved" ] || resolved='{}'
 }
 
-# A label that is switched off prints nothing, an absent one its default.
+# Canonical states, independent markers, and compatibility inputs shared by the adapters.
+work_rules='
+  def states: {
+    refining: "ai: refining", awaitingApproval: "ai: awaiting approval",
+    approved: "ai: approved", implementing: "ai: implementing", awaitingReview: "ai: awaiting review",
+    reviewing: "ai: reviewing", changesRequested: "ai: changes requested", escalated: "ai: escalated",
+    blocked: "ai: blocked", accepted: "ai: accepted"};
+  def markers: {needsTriage: "needs triage", hold: "ai: hold", repo: null};
+  def optional: ["needsTriage", "refining", "awaitingApproval", "reviewing", "hold"];
+  def settings: if (.work | type) == "object" then .work else {} end;
+  def override($k): settings | .labels[$k];
+  def mapping($k): override($k) as $v | if $v == null then (states + markers)[$k] else $v end;
+  def ladder: (settings | .priorityLabels) // ["urgent", "high", "medium", "low"];
+  def same($value; $tracker):
+    if $tracker == "github" then test("\\A\\Q\($value | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i")
+    else . == $value end;
+  def enabled: type == "string" and length > 0;
+  def has($values; $tracker):
+    any(.labels[] | if type == "object" then .name else . end;
+        any(same($values[] | select(enabled); $tracker); .));
+  def priority($ladder; $tracker):
+    . as $row | $ladder | map(. as $p | $row | has([$p]; $tracker)) | index(true) // length;
+'
+
 label() {
-  printf '%s' "$resolved" | jq -r --arg k "$1" --arg d "${2-}" '
-    (if (.work | type) == "object" then .work.labels[$k] else null end)
-    | if . == false then "" else . // $d end'
+  printf '%s' "$resolved" | jq -r --arg k "$1" "$work_rules"'mapping($k) | if enabled then . else "" end'
 }
 
-local_hold_label() ( config --repo "$1"; label hold; )
+local_hold_label() ( config --repo "$1"; optional_label local hold; )
 
 # Report the byte span of the opening labels field, its hold count, and the other labels in order.
 local_labels() {
@@ -225,18 +247,10 @@ local_revision() (
 # whole call over an unknown one, and a query for it finds nothing. A list that cannot be read
 # fails, it is not a missing label. Off prints nothing.
 optional_label() {
-  case $2 in
-  needsTriage) default='needs triage' ;;
-  refining) default='ai: refining' ;;
-  awaitingApproval) default='ai: awaiting approval' ;;
-  reviewing) default='ai: reviewing' ;;
-  hold)
-    case $1 in github) default='ai: hold' ;; local) default= ;; *) return 0 ;; esac ;;
-  *) return 2 ;;
-  esac
-  absent=$(printf '%s' "$resolved" | jq -r --arg k "$2" '
-    (if (.work | type) == "object" then .work.labels[$k] else null end) == null') || return 1
-  [ "$absent" = true ] || { label "$2"; return; }
+  case $1:$2 in gitlab:hold) return 0 ;; esac
+  default=$(label "$2") || return 1
+  absent=$(printf '%s' "$resolved" | jq -r --arg k "$2" "$work_rules"'override($k) == null') || return 1
+  if [ "$absent" = false ]; then printf '%s' "$default"; return; fi
   case $1 in github|gitlab)
     [ "${forge-}" = "$1" ] || tracker_context "$1" || return 1 ;;
   esac
@@ -246,8 +260,8 @@ optional_label() {
   gitlab) names=$(gitlab_rows "$api/labels?per_page=100" "$host") && names=$(printf '%s' "$names" | jq -c '.[] | {name}') ;;
   *) return 2 ;;
   esac || { echo "work-loop: the tracker's labels could not be read" >&2; return 1; }
-  found=$(printf '%s\n' "$names" | jq -s --arg d "$default" --arg tracker "$1" '
-    any(.[].name; . == $d or ($tracker == "github" and ascii_downcase == $d))') || return 1
+  found=$(printf '%s\n' "$names" | jq -s --arg d "$default" --arg tracker "$1" "$work_rules"'
+    any(.[].name; same($d; $tracker))') || return 1
   if [ "$found" = true ]; then
     printf '%s\n' "$default"
   else
@@ -362,34 +376,31 @@ partition() {
   jq -sc --argjson c "$resolved" --arg tracker "$1" \
     --arg working "$working" --arg blocked "$blocked" --arg escalated "${escalated-}" \
     --arg triage "$triage" --arg refining "$refining" --arg awaiting "$awaiting" --arg theirs "$theirs" \
-    --arg hold "$hold" '
-    def is($l): if type == "object" then (.name | test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i")) else . == $l end;
-    def has($set): any(.labels[]; any(is($set[] | select(. != "")); .));
-    (if ($c.work | type) == "object" then $c.work.priorityLabels else null end
-      // ["urgent", "high", "medium", "low"]) as $ladder
+    --arg hold "$hold" "$work_rules"'
+    ($c | ladder) as $ladder
     | if length == 0 or any(type != "array") then error("no issue list on stdin") else add end
     | unique_by(.number // .iid)
     | if $tracker == "gitlab" then
         map(with_entries(select(.key | IN("iid", "number", "title", "created_at", "createdAt", "web_url", "labels"))))
       else . end
-    | map(select(has([$working, $blocked, $escalated]) | not))
-    | map(select(has($theirs | split("\n")) | not))
-    | sort_by([(. as $i | $ladder | map(. as $l | $i | has([$l])) | index(true) // length),
+    | map(select(has([$working, $blocked, $escalated]; $tracker) | not))
+    | map(select(has($theirs | split("\n"); $tracker) | not))
+    | sort_by([priority($ladder; $tracker),
                (.createdAt // .created_at // ""), (.number // .iid)])
-    | {withheld: map(select(has([$triage, $refining, $awaiting]))),
-       queue: map(select(has([$triage, $refining, $awaiting, $hold]) | not))}
+    | {withheld: map(select(has([$triage, $refining, $awaiting]; $tracker))),
+       queue: map(select(has([$triage, $refining, $awaiting, $hold]; $tracker) | not))}
       + (if $tracker == "github" then
-        {held: map(select((has([$triage, $refining, $awaiting]) | not) and has([$hold])))}
+        {held: map(select((has([$triage, $refining, $awaiting]; $tracker) | not) and has([$hold]; $tracker)))}
         else {} end)'
 }
 
 # The implement loop's labels, $1 the tracker whose catalog decides an unset hold.
 inputs() {
   config
-  ready=$(label approved 'ai: approved') && chreq=$(label changesRequested 'ai: changes requested') &&
-    working=$(label implementing 'ai: implementing') && blocked=$(label blocked 'ai: blocked') &&
-    triage=$(label needsTriage 'needs triage') && refining=$(label refining 'ai: refining') &&
-    awaiting=$(label awaitingApproval 'ai: awaiting approval') || exit 1
+  ready=$(label approved) && chreq=$(label changesRequested) &&
+    working=$(label implementing) && blocked=$(label blocked) &&
+    triage=$(label needsTriage) && refining=$(label refining) &&
+    awaiting=$(label awaitingApproval) || exit 1
   if [ -z "$ready$chreq" ]; then
     echo "work-loop: labels.approved and labels.changesRequested are both off, so nothing is eligible: a config problem, not an empty queue" >&2
     exit 3
@@ -399,8 +410,8 @@ inputs() {
   # loop's or a human's. One label per line.
   theirs=
   [ -n "$ready" ] || theirs=$(
-    printf '%s\n' "$refining" "$awaiting" && label awaitingReview 'ai: awaiting review' &&
-      label reviewing 'ai: reviewing' && label escalated 'ai: escalated' && label accepted 'ai: accepted'
+    printf '%s\n' "$refining" "$awaiting" && label awaitingReview &&
+      label reviewing && label escalated && label accepted
   ) || exit 1
 }
 
@@ -444,7 +455,7 @@ bound() {
 
 # The label that puts an issue into review, $review. Exit 3 where the repo switched it off.
 review_label() {
-  review=$(label awaitingReview 'ai: awaiting review') || exit 1
+  review=$(label awaitingReview) || exit 1
   [ -n "$review" ] || { echo "work-loop: labels.awaitingReview is off, so the pull request is the signal" >&2; exit 3; }
 }
 
@@ -2184,8 +2195,8 @@ approved)
   [ -n "$n" ] || usage
   config
   set -eo pipefail
-  ready=$(label approved 'ai: approved')
-  changes=$(label changesRequested 'ai: changes requested')
+  ready=$(label approved)
+  changes=$(label changesRequested)
   case ${3-} in
   approved) claim=1 label=$ready ;;
   changesRequested) claim=1 label=$changes ;;
@@ -2308,8 +2319,8 @@ select)
     review_label
     # partition reads these: in flight, parked, held, and nothing to withhold.
     ready=$review triage= refining= awaiting= theirs=
-    working=$(label reviewing 'ai: reviewing') && blocked=$(label blocked 'ai: blocked') &&
-      escalated=$(label escalated 'ai: escalated') && hold=$(optional_label "$2" hold) || exit 1
+    working=$(label reviewing) && blocked=$(label blocked) &&
+      escalated=$(label escalated) && hold=$(optional_label "$2" hold) || exit 1
     if [ "$2" = github ]; then
       issues=$(github_issue_pages "$review") || exit 1
     else
@@ -3938,18 +3949,25 @@ label)
   printf '%s\n' "${name:-false}"
   ;;
 
+mappings)
+  case $#:$* in
+    0:) jq -nc "$work_rules"'{states: states, markers: markers, optional: optional, priority: ladder}' ;;
+    1:resolved)
+      config
+      printf '%s' "$resolved" | jq -c "$work_rules"'
+        . as $c | {labels: ((states + markers) | with_entries(.key as $k
+          | .value = ($c | mapping($k)))), priority: ladder}'
+      ;;
+    *) usage ;;
+  esac
+  ;;
+
 candidates)
   case ${1-} in github | gitlab) ;; *) usage ;; esac
   config
   tracker_context "$1" || exit 1
-  # Every state the config enables, the two refinement states with them.
-  lifecycle=$(printf '%s' "$resolved" | jq -c '
-    ((if (.work | type) == "object" then .work.labels else null end) // {}) as $l
-    | {approved: "ai: approved", implementing: "ai: implementing", awaitingReview: "ai: awaiting review",
-       reviewing: "ai: reviewing", changesRequested: "ai: changes requested", escalated: "ai: escalated",
-       accepted: "ai: accepted", blocked: "ai: blocked", refining: "ai: refining",
-       awaitingApproval: "ai: awaiting approval"}
-    | to_entries | map(if $l[.key] == null then .value else $l[.key] end | select(. != false and . != ""))') || exit 1
+  lifecycle=$(printf '%s' "$resolved" | jq -c "$work_rules"'
+    [states | keys[]] as $keys | [$keys[] as $k | mapping($k) | select(enabled)]') || exit 1
   # A page that fails after the first has already printed the ones before it, so the status is
   # checked before any row is used.
   if [ "$1" = github ]; then
@@ -3962,9 +3980,8 @@ candidates)
       issues=$(printf '%s' "$issues" | jq -c '.[] | {number: .iid, title, labels, createdAt: .created_at}') || issues=unread
   fi
   [ "$issues" != unread ] || { echo "work-loop: the open issues could not be read to the last page" >&2; exit 1; }
-  printf '%s\n' "$issues" | jq -sc --arg tracker "$1" --argjson lifecycle "$lifecycle" '
-    def is($l): if $tracker == "github" then test("\\A\\Q\($l | split("\\E") | join("\\E\\\\E\\Q"))\\E\\z"; "i") else . == $l end;
-    map(select(any(.labels[]; any(is($lifecycle[]); .)) | not))'
+  printf '%s\n' "$issues" | jq -sc --arg tracker "$1" --argjson lifecycle "$lifecycle" "$work_rules"'
+    map(select(has($lifecycle; $tracker) | not))'
   ;;
 
 grant)

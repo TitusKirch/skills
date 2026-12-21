@@ -1,0 +1,152 @@
+# Compare resolver snapshots from one provider/profile against complete offline evidence.
+def snapshot($tracker; $defaults):
+  .explain as $x | .config as $c
+  | def entry($value; $path; $fallback):
+      {value: $value, source: ([$x.keys[] | select(.path == $path) | {layer, profile}]
+        | if length == 1 then first elif length == 0 then
+            {layer: (if (try ($c | getpath($path)) catch null) == null then $fallback else "unverified" end)}
+          else error("ambiguous config source") end)};
+    if ($x.keys | type) != "array" or ($c | type) != "object" or
+       (($c.work.tracker? // $c.issue.tracker? // $tracker) != $tracker)
+    then error("resolver snapshot does not match provider") else . end
+  | (if ($c.work | type) == "object" then $c.work else {} end) as $work
+  | {provider: $tracker, profile: $x.profile, workEnabled: ($c.work != false),
+     labels: (($defaults.states + $defaults.markers) | to_entries | map(.key as $k | .value as $default
+       | .value = (entry((if $work.labels[$k] == null then $default else $work.labels[$k] end);
+                         ["work","labels",$k]; "default")
+                   + {optional: ($defaults.optional | index($k) != null)})) | from_entries),
+     priority: entry(($work.priorityLabels // $defaults.priority); ["work","priorityLabels"]; "default")}
+  | if $tracker != "linear" then . else
+      $work.linear as $linear
+      | . + {workspace: ($linear.workspace // $c.issue.linear.workspace),
+             team: ($linear.team // $c.issue.linear.team),
+             statuses: entry($linear.statuses; ["work","linear","statuses"]; "unmapped"),
+             states: ({approved: "ready", implementing: "working", awaitingReview: "reviewRequested",
+                       changesRequested: "changesRequested", escalated: "needsHuman", accepted: "accepted"}
+               | to_entries | map(.value as $legacy
+                 | .value = entry($linear.states[$legacy]; ["work","linear","states",$legacy]; "unmapped"))
+               | from_entries),
+             shipped: entry($linear.states.done; ["work","linear","states","done"]; "unmapped")}
+    end;
+def present: type == "string" and length > 0;
+def strings: type == "array" and all(.[]; present);
+def fold($provider): if $provider == "github" then ascii_downcase else . end;
+def count_in($catalog; $value; $provider):
+  [$catalog[] | select(fold($provider) == ($value | fold($provider)))] | length;
+def resolve($catalog; $provider):
+  . as $m | .effective = null
+  | if $m.value == false then .resolution = "disabled"
+    elif $m.value == null then .resolution = "unmapped"
+    else count_in($catalog; $m.value; $provider) as $count
+    | if $count == 1 then .effective = $m.value | .resolution = "mapped"
+      elif $count > 1 then .resolution = "ambiguous"
+      elif $m.optional and $m.source.layer == "default" then .resolution = "optionalMissing"
+      else .resolution = "missing" end
+    end;
+def ready_keys: ["approved","changesRequested"];
+def markers: ["needsTriage","hold","repo"];
+def contradictions: ["needsTriage","refining","awaitingApproval"];
+def ranked($map):
+  if $map.provider == "linear" then [(.priority | if . == 0 then 5 else . end), .createdAt, .id]
+  else . as $row | $map.priority.value as $ladder
+  | [([$ladder[] | . as $p | if $map.provider == "local"
+         then $row.priority == $p or $row.priority == ($p | split(": ")[-1])
+         else count_in($row.labels; $p; $map.provider) > 0 end] | index(true) // ($ladder | length)),
+     (if $map.provider == "local" then .id else .createdAt end), .id]
+  end;
+def selection($m):
+  . as $row | $m.provider as $p
+  | def has($k):
+      $m.labels[$k].effective as $name
+      | if $name == null then false
+        elif $p == "local" and (markers | index($k)) == null then $row.state == $k
+        else count_in($row.labels; $name; $p) > 0 end;
+    def some($keys): any($keys[]; has(.));
+    def malformed:
+      (type != "object" or (.labels | strings | not) or (.prerequisitesLanded | type) != "boolean")
+      or (if $p == "linear" then (.id | present | not) or (.priority | IN(0,1,2,3,4) | not) or
+            (.status | present | not) or (.createdAt | present | not)
+          else (.id | type) != "number"
+            or (if $p == "local" then (keys | index("state")) == null or
+                  (.state != null and (.state as $s | ((markers | index($s)) != null or $m.labels[$s] == null)))
+                else (.createdAt | present | not) end)
+          end);
+    if malformed then "malformed"
+    elif $p == "linear" and
+      (($m.statuses.value | index($row.status)) == null or ($m.labels.repo.effective != null and (has("repo") | not)))
+      then "outsideScope"
+    elif some(["implementing","blocked"]) then "ineligible"
+    elif (some(ready_keys) | not) and ($p == "local" or $m.labels.approved.effective != null
+      or some(["awaitingReview","reviewing","escalated","accepted"])) then "ineligible"
+    elif some(contradictions) then "withheld"
+    elif has("hold") then "held"
+    elif .prerequisitesLanded == false then "deferred"
+    else "eligible" end;
+def assess($e):
+  . as $m | .provider as $p
+  | def ignored: . + {effective: null, resolution: "inapplicable"};
+    .labels |= with_entries(.key as $k | .value |= (
+      if ($k == "hold" and $p == "gitlab") or ($k == "repo" and $p != "linear") then ignored
+      elif $p == "local" then
+        if .value == false or (.source.layer == "default" and
+            (.optional or (markers | index($k)) != null))
+        then . + {effective: null, resolution: "disabled"}
+        else . + {effective: (if (markers | index($k)) == null then $k else .value end), resolution: "mapped"} end
+      else resolve($e.labels; $p) end))
+  | (if $p != "linear" then . else
+      .states |= map_values(resolve($e.states; $p))
+      | .shipped |= resolve($e.states; $p)
+      | .statuses.missing = [.statuses.value[]? | select(count_in($e.states; .; $p) != 1)]
+    end) as $r
+  | [$r.labels, ($r.states // {}) | to_entries[] | select(.value.resolution | IN("missing","ambiguous")) | .key] as $unmapped
+  | [$r.labels | to_entries[] | select(.key != "repo" and .value.effective != null)
+       | .value.effective | fold($p)] as $mapped
+  | $r + {diagnostics: [
+      ([$r.labels[], $r.states[]?, $r.statuses, $r.priority, $r.shipped]
+       | if any(.[]; .source.layer == "unverified") then "missing config provenance" else empty end),
+      ($unmapped[] | "missing or ambiguous mapping \(.)"),
+      (if ($mapped | unique | length) != ($mapped | length) then "conflicting lifecycle or marker mappings" else empty end),
+      (if ([$r.labels.approved.effective,$r.labels.changesRequested.effective] | all(. == null))
+       then "both implementation inputs are off" else empty end),
+      (if $p == "linear" and
+          (($e.scope.workspace | strings | not) or ($e.scope.team | strings | not) or
+           (if $r.workspace == null then ($e.scope.workspace | length) != 1
+            else ($e.scope.workspace | index($r.workspace)) == null end) or
+           ($e.scope.team | index($r.team)) == null or
+           ($r.statuses.value | strings | not) or ($r.statuses.value | length) == 0 or
+           ($r.statuses.missing | length) > 0 or $r.labels.repo.value == null)
+       then "unverified Linear workspace, team, repo scope or allowed statuses" else empty end)],
+    candidates: [], decisions: [],
+    plannedWrites: (["refining","awaitingApproval","implementing","awaitingReview","reviewing",
+                     "changesRequested","escalated","blocked","accepted","approved"]
+      | map(. as $key | {key: $key, lifecycle: $r.labels[$key].effective,
+                         workflow: $r.states[$key].effective}))}
+  | if .workEnabled == false then .diagnostics = [] | .plannedWrites = []
+    else . as $result | .decisions = [$e.issues[] | {id, decision: selection($result)}]
+      | if any(.decisions[]; .decision == "malformed") then .diagnostics += ["malformed issue evidence"] else . end
+      | if (.diagnostics | length) > 0 then .plannedWrites = []
+        else [.decisions[] | select(.decision == "eligible") | .id] as $ids
+        | .candidates = [$e.issues[] | select(.id as $id | $ids | index($id) != null)]
+          | .candidates |= (sort_by(ranked($result)) | map(.id)) end
+    end;
+if length != 1 then error("expected one preview document") else first end
+| .provider as $provider | .defaults as $defaults | .evidence as $e
+| if ($defaults.states | type) != "object" or ($defaults.markers | type) != "object" or
+     ($defaults.optional | strings | not) or ($defaults.priority | strings | not)
+  then error("missing shared lifecycle defaults") else . end
+| .current |= snapshot($provider; $defaults)
+| .proposed |= snapshot($provider; $defaults)
+| if ($e.complete != true or ($e.issues | type) != "array" or
+       ([$e.issues[].id] | length != (unique | length)) or
+       (.current.provider != .proposed.provider) or (.current.profile != .proposed.profile) or
+       (.current.provider | IN("github","gitlab","linear","local") | not) or
+       (.current.provider != "local" and ($e.labels | strings | not)) or
+       (.current.provider == "linear" and ($e.states | strings | not)))
+  then error("incomplete or mismatched provider/profile evidence") else . end
+| {current: (.current | assess($e)), proposed: (.proposed | assess($e))}
+| . + {newlyEligible: (.proposed.candidates - .current.candidates),
+       eligibilityChanged: ((.proposed.candidates | sort) != (.current.candidates | sort)),
+       orderChanged: (.proposed.candidates != .current.candidates),
+       writesChanged: (.proposed.plannedWrites != .current.plannedWrites)}
+| ., (if (.current.diagnostics + .proposed.diagnostics + .newlyEligible | length) > 0
+      then "lifecycle preview failed\n" | halt_error(1) else empty end)

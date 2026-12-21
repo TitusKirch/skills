@@ -99,6 +99,7 @@ test('a cut to the shared hold rule requires paths from readers outside its skil
   assert.deepEqual(missing.through, [file]);
   const readers = [
     'work/implement-issue-queue',
+    'work/refine-issue',
     'work/review-issue',
     'work/review-issue-queue'
   ];
