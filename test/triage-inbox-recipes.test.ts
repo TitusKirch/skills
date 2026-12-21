@@ -39,7 +39,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { forgeIdentity, ROOT } from './helpers.ts';
+import { checkoutRuntime, forgeIdentity, ROOT } from './helpers.ts';
 
 const SKILL = join(ROOT, 'skills/work/triage-inbox');
 const read = (file: string) => readFileSync(join(SKILL, file), 'utf8');
@@ -85,6 +85,7 @@ function repo() {
         PATH: process.env.PATH ?? '',
         HOME: dir,
         TMPDIR: tmpdir(),
+        ...checkoutRuntime(SKILL),
         destination:
           '{"provider":"github","host":"github.com","repository":"o/r","id":42}',
         ...env

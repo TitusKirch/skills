@@ -1,4 +1,5 @@
 #!/bin/sh
+# skill-capability: worklock 1
 # The work loops' single-flight lock, as one command per step.
 #
 #   worklock.sh id                               print a new run id
@@ -62,6 +63,21 @@ usage() {
 verb=${1-}
 [ -n "$verb" ] || usage
 
+retry_acquire() {
+  # region dispatch
+  checker=${TITUSKIRCH_RUNTIME_CHECKER-}
+  if [ -n "$checker" ]; then
+    if [ ! -r "$checker" ] || [ "$(cksum < "$checker")" != "$TITUSKIRCH_RUNTIME_CHECKER_SUM" ]; then
+      echo 'worklock: unavailable — the validated dependency checker changed' >&2
+      return 1
+    fi
+    sh "$checker" "${checker%/templates/check-dependencies.sh}" --shared-helper worklock acquire "$@"
+    return "$?"
+  fi
+  # endregion dispatch
+  sh "$0" acquire "$@"
+}
+
 if [ "$verb" = id ]; then
   # Unique per run: the second, a pid and four random bytes — two runs started in the same
   # second on one host still differ.
@@ -85,7 +101,7 @@ wait)
   case $began in *[!0-9]*) usage ;; esac
   tries=0
   while
-    said=$(sh "$0" acquire "$name" "$run" "$4")
+    said=$(retry_acquire "$name" "$run" "$4")
     got=$?
     [ "$got" -eq 10 ]
   do
@@ -177,8 +193,16 @@ field() { sed -n "s/^$1=//p" "$owner" 2>/dev/null | head -n 1; }
 # The window: WORKLOCK_STALE_AFTER, else `work.lock.staleAfter` of the resolved config (the
 # resolver ships beside this script), else four hours. Seconds.
 window=${WORKLOCK_STALE_AFTER-}
-if [ -z "$window" ] && [ -f "$(dirname "$0")/resolve-config.sh" ]; then
-  window=$(sh "$(dirname "$0")/resolve-config.sh" --get work.lock.staleAfter 2>/dev/null)
+if [ -z "$window" ]; then
+  resolver="$(dirname "$0")/resolve-config.sh"
+  if [ -f "$resolver" ]; then
+    window=$(sh "$resolver" --get work.lock.staleAfter 2>/dev/null)
+  # region dispatch
+  elif [ -n "${TITUSKIRCH_RUNTIME_CHECKER-}" ]; then
+    echo 'worklock: unavailable — the validated resolver is missing' >&2
+    exit 1
+  # endregion dispatch
+  fi
 fi
 case $window in '' | *[!0-9]*) window=14400 ;; esac
 

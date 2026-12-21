@@ -7,14 +7,15 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { copyStandalone } from './helpers.ts';
 
 function installation(t: TestContext) {
   const install = mkdtempSync(join(tmpdir(), 'skill-dependencies-'));
@@ -24,7 +25,7 @@ function installation(t: TestContext) {
 
 function copy(install: string, category: string, name: string) {
   const path = join(install, name);
-  cpSync(join(ROOT, 'skills', category, name), path, { recursive: true });
+  copyStandalone(`${category}/${name}`, path);
   return path;
 }
 
@@ -227,6 +228,37 @@ test('an optional call extends required bindings and rechecks its own provider',
   assert.match(changed.stderr, /validated provider changed/);
 });
 
+test('refinement validates the split preview provider and can fall back without it', (t) => {
+  const install = installation(t);
+  const refine = copy(install, 'work', 'refine-issue');
+  const optional = ['--optional', 'issue'];
+  const required = preflight(refine);
+  assert.equal(required.status, 0, required.stderr);
+  const extend = [...optional, '--recheck', required.stdout.trimEnd()];
+  const missing = preflight(refine, ...extend);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(missing.stderr, /refine-issue -> issue.*missing/);
+  assert.match(
+    readFileSync(join(refine, 'SKILL.md'), 'utf8'),
+    /--optional issue[^\n]*recheck the binding before use[^\n]*If validation or recheck fails, report the proposed boundaries and defer filing/
+  );
+
+  const issue = copy(install, 'work', 'issue');
+  const bound = preflight(refine, ...extend);
+  assert.equal(bound.status, 0, bound.stderr);
+  const provider = realpathSync(join(issue, 'SKILL.md'));
+  assert.ok(bound.stdout.includes(`skill\tissue\t${provider}\t`));
+  const recheck = [...optional, '--recheck', bound.stdout.trimEnd()];
+  assert.equal(preflight(refine, ...recheck).status, 0);
+  rmSync(join(issue, 'REFERENCE.md'));
+  const incomplete = preflight(refine, ...recheck);
+  assert.equal(incomplete.status, 1, incomplete.stderr);
+  assert.match(
+    incomplete.stderr,
+    /refine-issue -> issue.*incomplete installation/
+  );
+});
+
 test('one linked provider can appear in two scopes; a competing copy cannot replace it', (t) => {
   const project = installation(t);
   const user = installation(t);
@@ -390,17 +422,23 @@ test('conflicting shared bindings identify both chains and the capability', (t) 
   const install = installation(t);
   const queue = copy(install, 'work', 'implement-issue-queue');
   const worker = copy(install, 'work', 'implement-issue');
-  for (const [skill, name] of [
-    [queue, 'core-a'],
-    [worker, 'core-b']
+  for (const [skill, name, version, required] of [
+    [queue, 'core-a', 1, 'required\timplement-issue\n'],
+    [worker, 'core-b', 2, '']
   ] as const) {
+    // Both resolver-only installs invoke their provider directly.
+    for (const helper of [
+      'resolve-config',
+      'work-loop',
+      'worklock',
+      'verify-run'
+    ]) {
+      rmSync(join(skill, `templates/${helper}.sh`), { force: true });
+    }
     const manifest = join(skill, 'dependencies.tsv');
     writeFileSync(
       manifest,
-      readFileSync(manifest, 'utf8').replace(
-        'standalone\ttemplates/resolve-config.sh',
-        `shared\t${name}`
-      )
+      `skill\t${basename(skill)}\ncore\tresolve-config\t${version}\tshared\t${name}\n${required}`
     );
     const provider = join(install, name);
     mkdirSync(provider);

@@ -21,11 +21,65 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { describe, it } from './farm.ts';
-import { belowFirstLine, forgeIdentity, ROOT } from './helpers.ts';
+import {
+  belowFirstLine,
+  checkoutRuntime,
+  forgeIdentity,
+  ROOT
+} from './helpers.ts';
 import { build } from './worlds.ts';
 
 const WORK_LOOP = 'scripts/work-loop.sh';
 const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
+
+describe('approved implementation plans', () => {
+  const skill = readFileSync(join(IMPLEMENT, 'SKILL.md'), 'utf8');
+  const reference = readFileSync(join(IMPLEMENT, 'REFERENCE.md'), 'utf8');
+  const plan = reference
+    .split('## Approved plan and base\n')[1]
+    ?.split('\n## ')[0];
+  const evidence = reference
+    .split('## Outcome evidence\n')[1]
+    ?.split('\n## ')[0];
+
+  it('checks the approved plan at intake and on base refresh before publication', () => {
+    assert.match(
+      skill,
+      /\[approved plan\]\(REFERENCE\.md#approved-plan-and-base\)\*\* before editing/
+    );
+    assert.match(skill, /after a base refresh \[revalidate the plan\]/);
+    assert.match(
+      plan ?? '',
+      /Before editing and after every base refresh.*callers, interfaces, decisions and prerequisites/
+    );
+    assert.match(
+      plan ?? '',
+      /private rename or equivalent simplification.*approved contract still holds/
+    );
+    assert.match(plan ?? '', /\[blocked path\].*\[changed-brief return\]/);
+    assert.match(plan ?? '', /Other eligible issues can proceed/);
+  });
+
+  it('binds legacy and rework handoff evidence to the criterion and revision', () => {
+    assert.match(
+      plan ?? '',
+      /clear legacy brief supplies the same facts without a plan heading/
+    );
+    assert.match(
+      plan ?? '',
+      /On rework recover the original plan and amendments, bind findings.*reviewed revision/
+    );
+    assert.match(
+      evidence ?? '',
+      /each material criterion to the change, disposition.*tested revision or tree.*any gap/
+    );
+    assert.match(
+      evidence ?? '',
+      /reviewed revision and each finding's disposition/
+    );
+    assert.match(evidence ?? '', /Record skipped or unrun checks as gaps/);
+  });
+});
 
 it('uses rolling waits for bounded parallel refinement and retains per-worker waits otherwise', () => {
   const refinement = readFileSync(
@@ -4011,7 +4065,8 @@ describe('the local recipes hold on their own', () => {
             env: {
               ...process.env,
               ...vars,
-              skill: join(ROOT, 'skills/work', skill)
+              skill: join(ROOT, 'skills/work', skill),
+              ...checkoutRuntime(join(ROOT, 'skills/work', skill))
             }
           })
       });
@@ -4201,7 +4256,11 @@ describe('an implement run on local files stops where its shared branch is not t
       const done = spawnSync('sh', ['-c', command], {
         cwd: dir,
         encoding: 'utf8',
-        env: { ...bare(dir), skill: join(ROOT, 'skills/work', skill) }
+        env: {
+          ...bare(dir),
+          skill: join(ROOT, 'skills/work', skill),
+          ...checkoutRuntime(join(ROOT, 'skills/work', skill))
+        }
       });
       return [done.status, done.stdout, done.stderr] as const;
     } finally {
@@ -5235,7 +5294,11 @@ cat "$label-$page"
         {
           cwd: dir,
           encoding: 'utf8',
-          env: { ...bare(dir), PATH: `${join(dir, 'bin')}:${process.env.PATH}` }
+          env: {
+            ...bare(dir),
+            ...checkoutRuntime(IMPLEMENT),
+            PATH: `${join(dir, 'bin')}:${process.env.PATH}`
+          }
         }
       );
       return {
@@ -5468,6 +5531,8 @@ esac
           ({ command, calls }) =>
             // It pushes: supervise-repo's suite gives it the remote it needs.
             !command.includes('# upkeep-push:begin') &&
+            // The shared bootstrap is exercised by shared-work-helpers.test.ts.
+            !command.includes('TITUSKIRCH_RUNTIME_BINDINGS=') &&
             calls.every(([, , script]) => RUN.includes(script ?? ''))
         );
         assert.ok(commands.length > 0, 'no printed command found');
@@ -5518,6 +5583,7 @@ set -e -- ready\n${drain}${filled}`
               encoding: 'utf8',
               env: {
                 ...bare(dir),
+                ...checkoutRuntime(join(skills, skill)),
                 PATH: `${join(dir, 'bin')}:${process.env.PATH}`
               }
             }
@@ -5817,10 +5883,10 @@ describe('the two round limits', () => {
       }
     );
 
-  it('allows six entries and has no default ceiling on blocking verdicts', () => {
+  it('leaves both ceilings unset by default', () => {
     for (const [review, want] of [
-      [undefined, '- 6'],
-      [{}, '- 6']
+      [undefined, '- -'],
+      [{}, '- -']
     ] as const) {
       const done = limits(review);
       assert.equal(done.status, 0, done.stderr);
@@ -5828,11 +5894,12 @@ describe('the two round limits', () => {
     }
   });
 
-  it('keeps explicit blocking ceilings and lets entry ceilings only tighten', () => {
+  it('applies each explicit ceiling independently and clamps entry ceilings to six', () => {
     for (const [review, want] of [
-      [{ maxRounds: 2 }, '2 6'],
+      [{ maxRounds: 2 }, '2 -'],
       [{ hardCap: 2 }, '- 2'],
-      [{ maxRounds: 6 }, '6 6'],
+      [{ hardCap: 9 }, '- 6'],
+      [{ maxRounds: 6 }, '6 -'],
       [{ maxRounds: 8, hardCap: 9 }, '8 6']
     ] as const) {
       const done = limits(review);

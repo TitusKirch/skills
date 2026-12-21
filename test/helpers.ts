@@ -10,15 +10,56 @@ import {
   cpSync,
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+export function copyStandalone(skillPath: string, target: string) {
+  // Some fixtures copy this scaffolding without the registry generator.
+  const load = createRequire(import.meta.url);
+  const { paths } = load(
+    '../scripts/gen-skills.ts'
+  ) as typeof import('../scripts/gen-skills.ts');
+  const { copyStandaloneSkill } = load(
+    '../scripts/shared-work-helpers.ts'
+  ) as typeof import('../scripts/shared-work-helpers.ts');
+  copyStandaloneSkill(paths(ROOT), join(ROOT, 'skills', skillPath), target);
+}
+
+export function bindRuntime(skill: string, scopes: string[] = []) {
+  const TITUSKIRCH_RUNTIME_SCOPES = scopes.join('\n');
+  const TITUSKIRCH_RUNTIME_BINDINGS = execFileSync(
+    'sh',
+    [join(skill, 'templates/resolve-config.sh'), '--bind'],
+    { encoding: 'utf8', env: { ...process.env, TITUSKIRCH_RUNTIME_SCOPES } }
+  ).trimEnd();
+  return { TITUSKIRCH_RUNTIME_SCOPES, TITUSKIRCH_RUNTIME_BINDINGS };
+}
+
+const checkoutBindings = new Map<string, ReturnType<typeof bindRuntime>>();
+
+export function checkoutRuntime(skill: string) {
+  const known = checkoutBindings.get(skill);
+  if (known) return known;
+  const rows = readFileSync(join(skill, 'dependencies.tsv'), 'utf8');
+  if (!/^core\tresolve-config\t\d+\tshared\t/m.test(rows)) return {};
+  const bound = bindRuntime(
+    skill,
+    ['cores', 'skills/repo', 'skills/work', 'skills/docs', 'skills/meta'].map(
+      (root) => join(ROOT, root)
+    )
+  );
+  checkoutBindings.set(skill, bound);
+  return bound;
+}
 
 /** A provider returns only the repository identities provisioned in this fixture. */
 export function forgeIdentity(
@@ -144,7 +185,7 @@ export function sandbox(
   }
 
   mkdirSync(dirname(skill), { recursive: true });
-  cpSync(join(ROOT, 'skills', skillPath), skill, { recursive: true });
+  copyStandalone(skillPath, skill);
 
   return {
     repo,
@@ -170,6 +211,12 @@ export function registry(): Registry {
   const base = mkdtempSync(join(tmpdir(), 'tituskirch-skills-registry-'));
   const root = join(base, 'repo');
   cpSync(join(ROOT, 'test', 'fixtures', 'registry'), root, { recursive: true });
+  for (const script of [
+    'shared-config-pilot.ts',
+    'skill-dependencies.ts',
+    'shared-work-helpers.ts'
+  ])
+    cpSync(join(ROOT, 'scripts', script), join(root, 'scripts', script));
   execFileSync('git', ['init', '-q'], { cwd: root });
   landRegistry(root);
   return {

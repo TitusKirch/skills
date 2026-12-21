@@ -228,7 +228,9 @@ test('CI requires clean checks on the reviewed head and the integration candidat
   assert.equal(generated.code, 0, generated.stderr);
   for (const script of [
     'gen-skills.ts',
+    'installed-skill-sizes.ts',
     'shared-config-pilot.ts',
+    'shared-work-helpers.ts',
     'skill-dependencies.ts',
     'skill-size-baseline.ts'
   ])
@@ -413,7 +415,7 @@ Integration with a missing parent
     const fixedBase = commit();
     git('merge', '--no-ff', '-qm', 'Integration', staleHead);
     const cleanCandidate = git('rev-parse', 'HEAD');
-    git('update-ref', 'refs/heads/dev', fixedBase);
+    git('update-ref', 'refs/remotes/origin/dev', fixedBase);
     const candidateCheck = generateSkills(
       ['--check'],
       cwd,

@@ -27,7 +27,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { after, describe, it } from './farm.ts';
-import { belowFirstLine, forgeIdentity, ROOT } from './helpers.ts';
+import {
+  belowFirstLine,
+  checkoutRuntime,
+  forgeIdentity,
+  ROOT
+} from './helpers.ts';
 
 const skill = join(ROOT, 'skills/work/refine-issue');
 const dirs: string[] = [];
@@ -51,6 +56,7 @@ const run = (
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       TITUSKIRCH_SKILLS_PROFILE: '',
+      ...checkoutRuntime(skill),
       CI: '',
       PATH: `${join(dirname(cwd), 'forge-bin')}:${process.env.PATH}`,
       ...env
@@ -1152,6 +1158,309 @@ const consensusDecided = (day: string) =>
 const consensusQuestions = (day: string) =>
   `Open questions (consensus refine-issue pass, ${day}):\n\n- **OQ-1** — Skip a bad row or reject the file? (disputed)\n  - **a** — skip the row (worker 1: partial data is useful)\n  - **b** — reject the file (worker 2: a partial import half-updates the book)\n- **OQ-2** — Which encodings does the import accept? (open on both sides)\n  - **a** — UTF-8 only\n  - **b** — UTF-8 and Latin-1\n  - Found: the existing export writes UTF-8.`;
 
+describe('implementation plans in the existing refinement write paths', () => {
+  const disputedRows = `- **OQ-2** — Which row survives a conflicting ID? (disputed)
+  - **a** — keep the old row (worker 1: the source remains authoritative)
+  - **b** — keep the new row (worker 2: the import may carry corrections)`;
+  const cases = [
+    {
+      mode: 'attended',
+      plan: '- **Implementation plan.** Keep zero-count categories visible. Remove the positive-count filter. The list shows a zero-count category with the label “0”.',
+      markers: [
+        'zero-count categories visible',
+        'positive-count filter',
+        'label “0”'
+      ]
+    },
+    {
+      mode: 'autonomous',
+      plan: `- **agent-decided: Implementation plan.** Add pagination to GET /contacts.
+  - Keep the current response when no cursor is supplied. Change only the contacts endpoint.
+  - Reuse the cursor codec and add response contract tests. An invalid cursor returns 400.
+  - Verify the old request returns the same schema, a next cursor resumes after the last row and an invalid cursor returns 400.`,
+      markers: [
+        'no cursor is supplied',
+        'same schema',
+        'resumes after the last row',
+        'returns 400'
+      ]
+    },
+    {
+      mode: 'consensus',
+      plan: `- **agent-decided: Implementation plan.** Move contacts to the new store.
+  - The new table must ship before copy and cutover.
+  - Compare counts and IDs after copying. If verification fails, keep reads on the old store and retry the copy. Switch reads back before dropping either table.
+  - Verify that seeded IDs survive cutover and an interrupted copy leaves old reads available. OQ-2 still decides the treatment of conflicting rows.`,
+      markers: [
+        'before copy and cutover',
+        'seeded IDs survive',
+        'interrupted copy',
+        'OQ-2 still decides'
+      ]
+    }
+  ] as const;
+  const authorText = '\nKeep existing contacts.\n';
+  const original = `${authorText}\n${questions('2001-01-01')}\n\nDecided (interview, 2001-01-02):\n\n- **OQ-1 → a.** Skip the bad row.\n`;
+
+  for (const { mode, plan, markers } of cases) {
+    const proposal = (day: string) => {
+      const header =
+        mode === 'attended' ? 'grilling pass' : `${mode} refine-issue pass`;
+      const source = mode === 'attended' ? '' : ', agent-decided';
+      const open =
+        mode === 'consensus'
+          ? `\n\nOpen questions (consensus refine-issue pass, ${day}):\n\n${disputedRows}`
+          : '';
+      return `Decided (${header}, ${day}${source}):\n\n${plan}${open}\n`;
+    };
+
+    it(`${mode}: the issue retains the plan, prior answer and applicable open choice`, () => {
+      const s = claimedStore({ body: original });
+      const before = readFileSync(s.file, 'utf8');
+      const read = git(s.dir, 'hash-object', '--no-filters', s.file);
+      const append = () =>
+        run(s.dir, ['append', s.file, read, s.claim], proposal(s.day));
+      const written = append();
+      assert.equal(written.status, 0, written.stderr);
+      const stored = readFileSync(s.file, 'utf8');
+      assert.equal(stored, `${before}\n${proposal(s.day)}`);
+      for (const marker of markers) assert.ok(stored.includes(marker), marker);
+      assert.equal(
+        append().status,
+        1,
+        'a stale original read cannot append the plan again'
+      );
+      assert.equal(readFileSync(s.file, 'utf8'), stored);
+      assert.equal(
+        stored.match(/^- \*\*(?:agent-decided: )?Implementation plan\.\*\*/gm)
+          ?.length,
+        1
+      );
+      if (mode === 'attended') {
+        assert.match(stored, /^- \*\*Implementation plan\.\*\*/m);
+      } else {
+        assert.match(stored, /^Decided \(.+, agent-decided\):$/m);
+        assert.match(
+          stored,
+          /^- \*\*agent-decided: Implementation plan\.\*\*/m
+        );
+      }
+      assert.equal(stored.split('**OQ-1**').length, 2);
+      assert.equal(stored.includes('**OQ-2**'), mode === 'consensus');
+      const recovered = run(s.dir, ['stale-brief', s.dir, s.file]);
+      assert.equal(recovered.status, 0, recovered.stderr);
+      assert.equal(recovered.stdout, `stored ${written.stdout.trim()}\n`);
+    });
+
+    it(`${mode}: a stale plan proposal leaves later amendments in place`, () => {
+      const s = claimedStore({ body: original });
+      const read = git(s.dir, 'hash-object', '--no-filters', s.file);
+      appendFileSync(
+        s.file,
+        '\nDecided (maintainer, 2001-01-03):\n\n- Keep an audit record.\n'
+      );
+      const revised = readFileSync(s.file, 'utf8');
+      const result = run(
+        s.dir,
+        ['append', s.file, read, s.claim],
+        proposal(s.day)
+      );
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(readFileSync(s.file, 'utf8'), revised);
+    });
+
+    it(`${mode}: absent write authority leaves the exact proposal available`, () => {
+      const r = repo({
+        issue: { tracker: 'local' },
+        work: { refine: { append: false } }
+      });
+      assert.equal(r.granted(r.main), 'granted=false');
+      const file = join(r.main, '.agents/issues/0001-a.md');
+      const before = readFileSync(file, 'utf8');
+      const fingerprint = git(r.main, 'hash-object', file);
+      const payload = `\n${proposal('2001-01-03')}`;
+      const save = () => {
+        const pending = run(
+          r.main,
+          ['pending-write', 'local:0001', fingerprint],
+          payload
+        );
+        assert.equal(pending.status, 0, pending.stderr);
+        return JSON.parse(pending.stdout) as { path: string; hash: string };
+      };
+      const pending = save();
+      assert.equal(readFileSync(pending.path, 'utf8'), payload);
+      assert.deepEqual(save(), pending);
+      assert.equal(readFileSync(file, 'utf8'), before);
+    });
+  }
+
+  it('a fresh migration pass keeps OQ-2 and its dissent after a plan amendment', () => {
+    const body = `${original}\nDecided (consensus refine-issue pass, 2001-01-03, agent-decided):\n\n${cases[2].plan}\n\nOpen questions (consensus refine-issue pass, 2001-01-03):\n\n${disputedRows}\n`;
+    const s = claimedStore({ body });
+    const amendment = `Decided (consensus refine-issue pass, ${s.day}, agent-decided):
+
+- **agent-decided: Implementation plan amendment.** Supersedes only verification in the 2001-01-03 plan. Verify seeded IDs and inject a copy interruption to confirm old reads stay available. OQ-2 still decides the treatment of conflicting rows.
+`;
+    const append = (store: typeof s, block: string) =>
+      run(
+        store.dir,
+        [
+          'append',
+          store.file,
+          git(store.dir, 'hash-object', '--no-filters', store.file),
+          store.claim
+        ],
+        block
+      );
+    const written = append(s, amendment);
+    assert.equal(written.status, 0, written.stderr);
+    const frontmatter = "---\nnumber: 1\nstate: 'refining'\n---\n";
+    const expected = `${frontmatter}${body}\n${amendment}`;
+    const stored = readFileSync(s.file, 'utf8');
+    assert.equal(stored, expected);
+    const fresh = claimedStore({ body: stored.slice(frontmatter.length) });
+    const closure =
+      /Only a later authorized answer in\s+`Decided` that settles the\s+choice closes the entry\. A plan or amendment may cite an open id\./;
+    for (const carrier of [skill, join(ROOT, 'skills/work/decide')]) {
+      const reference = readFileSync(join(carrier, 'REFERENCE.md'), 'utf8');
+      assert.match(reference, closure);
+      assert.match(
+        reference,
+        /\[issue closure rule\]\(#where-the-records-live\)/
+      );
+    }
+    const instructions = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+    assert.match(
+      instructions,
+      /requires a complete plan and closed decisions in the body/
+    );
+
+    // Replay the fixture's committed issue reads, including its human interview entries.
+    const exportFrom = (store: typeof s) => {
+      const revision = git(store.dir, 'rev-parse', `HEAD:${store.rel}`);
+      const text = git(store.dir, 'show', `HEAD:${store.rel}`);
+      const open = new Map<
+        string,
+        {
+          version: number;
+          id: string;
+          question: string;
+          options: { id: string; text: string }[];
+          recommended: string | null;
+          dependsOn: string[];
+          status: string;
+          target: { type: string; ref: string; revision: string };
+          answer: null;
+        }
+      >();
+      for (const block of text.split(/(?=^(?:Decided|Open questions) \()/m)) {
+        if (block.startsWith('Open questions (')) {
+          for (const [entry, id, question] of block.matchAll(
+            /^- \*\*(OQ-\d+)\*\* — (.+)\n(?:  - .+\n?)*/gm
+          )) {
+            assert.ok(id && question);
+            const options = [
+              ...entry.matchAll(
+                /^  - \*\*([a-z])\*\*( \(recommended\))? — (.+)$/gm
+              )
+            ];
+            open.set(id, {
+              version: 1,
+              id,
+              question,
+              options: options.map(([, id, , text]) => {
+                assert.ok(id && text);
+                return { id, text };
+              }),
+              recommended:
+                options.find(([, , recommended]) => recommended)?.[1] ?? null,
+              dependsOn: [],
+              status: 'answerable',
+              target: { type: 'issue', ref: 'local:0001', revision },
+              answer: null
+            });
+          }
+        }
+        if (block.startsWith('Decided (interview, ')) {
+          for (const [, id, selected] of block.matchAll(
+            /^- \*\*(OQ-\d+) → ([a-z])\.\*\* \S/gm
+          )) {
+            if (id && open.get(id)?.options.some(({ id }) => id === selected))
+              open.delete(id);
+          }
+        }
+      }
+      const records = [...open.values()];
+      return {
+        outcome: records.length ? 'awaitingAnswers' : 'recommendReady',
+        records
+      };
+    };
+
+    const reread = readFileSync(fresh.file, 'utf8');
+    assert.equal(reread, expected);
+    assert.equal(reread.split(disputedRows).length, 2);
+    assert.equal(reread.split('**OQ-2**').length, 2);
+    assert.equal(reread.split('Implementation plan.**').length, 2);
+    assert.equal(reread.split('Implementation plan amendment.**').length, 2);
+    assert.doesNotMatch(reread, /^- \*\*OQ-2\s*→/m);
+    assert.match(reread, /inject a copy interruption/);
+    const amended = exportFrom(fresh);
+    assert.deepEqual(amended, {
+      outcome: 'awaitingAnswers',
+      records: [
+        {
+          version: 1,
+          id: 'OQ-2',
+          question: 'Which row survives a conflicting ID? (disputed)',
+          options: [
+            {
+              id: 'a',
+              text: 'keep the old row (worker 1: the source remains authoritative)'
+            },
+            {
+              id: 'b',
+              text: 'keep the new row (worker 2: the import may carry corrections)'
+            }
+          ],
+          recommended: null,
+          dependsOn: [],
+          status: 'answerable',
+          answer: null,
+          target: {
+            type: 'issue',
+            ref: 'local:0001',
+            revision: written.stdout.trim()
+          }
+        }
+      ]
+    });
+    const unchanged = run(fresh.dir, ['stale-brief', fresh.dir, fresh.file]);
+    assert.equal(unchanged.status, 0, unchanged.stderr);
+    assert.equal(unchanged.stdout, 'none\n');
+    assert.equal(readFileSync(fresh.file, 'utf8'), reread);
+    assert.deepEqual(exportFrom(fresh), amended);
+
+    const answer = `Decided (interview, ${fresh.day}):\n\n- **OQ-2 → a.** Keep the old row. Supersedes OQ-2.\n`;
+    const answered = append(fresh, answer);
+    assert.equal(answered.status, 0, answered.stderr);
+    assert.equal(readFileSync(fresh.file, 'utf8'), `${expected}\n${answer}`);
+    git(
+      fresh.dir,
+      'commit',
+      '-qm',
+      'docs: maintainer settles conflicting rows',
+      '--',
+      fresh.rel
+    );
+    assert.deepEqual(exportFrom(fresh), {
+      outcome: 'recommendReady',
+      records: []
+    });
+  });
+});
+
 describe('local: taking the claim back after the append commits the state alone', () => {
   const unclaim = (
     dir: string,
@@ -1203,7 +1512,7 @@ describe('local: taking the claim back after the append commits the state alone'
     for (const [tool, call] of [
       ['mktemp', ''],
       ['cp', ''],
-      ['awk', ''],
+      ['awk', 'fm = 1'],
       ['tail', ''],
       ['wc', ''],
       ['git', 'ls-files'],
@@ -1479,7 +1788,12 @@ describe('local: a stale claim is read against the revision the claim committed'
         s.dir,
         ['stale-brief', s.dir, s.file],
         '',
-        broken(s.dir, tool, '', `echo x >> '${s.file}'`)
+        broken(
+          s.dir,
+          tool,
+          tool === 'awk' ? 'exit substr' : '',
+          `echo x >> '${s.file}'`
+        )
       );
       assert.equal(done.stdout, `stored ${judged}\n`, tool);
       writeFileSync(s.file, before);
@@ -2237,7 +2551,11 @@ describe('the attended write is printed behind a re-read that has to succeed', (
    */
   const write = (
     tracker: keyof typeof trackers,
-    { read = '', preview = `${read}\nDecided:\n\n\n` as string | null } = {},
+    {
+      read = '',
+      preview = `${read}\nDecided:\n\n\n` as string | null,
+      number = 7
+    } = {},
     answer = '',
     env: Record<string, string> = {}
   ) => {
@@ -2259,12 +2577,12 @@ describe('the attended write is printed behind a re-read that has to succeed', (
     writeFileSync(
       join(dir, 'bin', tool),
       `#!/bin/sh
-case "$*" in '${view} --repo ${target} 7 '*) ${answer}
+case "$*" in '${view} --repo ${target} ${number} '*) ${answer}
 exit ;; esac
 for last; do :; done
 case "$*" in
-'issue edit --repo ${qualified} 7 --body-file '*) cp "$last" '${dir}/sent' ;;
-'api --hostname code.example.test:8443 --method PUT projects/group%2Fkit/issues/7 --field description=@'*) cp "\${last#description=@}" '${dir}/sent' ;;
+'issue edit --repo ${qualified} ${number} --body-file '*) cp "$last" '${dir}/sent' ;;
+'api --hostname code.example.test:8443 --method PUT projects/group%2Fkit/issues/${number} --field description=@'*) cp "\${last#description=@}" '${dir}/sent' ;;
 *) echo "unexpected call: $*" >&2; touch '${dir}/sent'; exit 1 ;;
 esac
 `,
@@ -2272,7 +2590,7 @@ esac
     );
     const done = spawnSync(
       'sh',
-      ['-c', `n=7 read='${dir}/read' new='${dir}/new'\n${block[0]}`],
+      ['-c', `n=${number} read='${dir}/read' new='${dir}/new'\n${block[0]}`],
       {
         cwd: dir,
         encoding: 'utf8',
@@ -2344,6 +2662,32 @@ esac
       assert.equal(done.sent, null);
     });
   }
+
+  it('a stale shared-answer target leaves the confirmed sibling intact', () => {
+    const first =
+      'Report downloads.\n\nOpen questions\n\n- OQ-1. Export format?';
+    const second =
+      'Report archives.\n\nOpen questions\n\n- OQ-3. Export format?';
+    const firstPreview = `${first}\n\nDecided\n\n- OQ-1. CSV.\n`;
+    const secondPreview = `${second}\n\nDecided\n\n- OQ-3. CSV.\n`;
+    const recorded = write(
+      'github',
+      { read: first, preview: firstPreview },
+      json({ body: first })
+    );
+    assert.equal(recorded.status, 0, recorded.stderr);
+    assert.equal(recorded.sent, firstPreview);
+
+    const edited = `${second}\n\nThe archive now needs nested records.`;
+    const pending = write(
+      'github',
+      { read: second, preview: secondPreview, number: 8 },
+      json({ body: edited })
+    );
+    assert.notEqual(pending.status, 0);
+    assert.equal(pending.sent, null);
+    assert.match(pending.stderr, /nothing written/);
+  });
 });
 
 describe('local: a printed block stops where its read fails', () => {
@@ -2371,7 +2715,11 @@ describe('local: a printed block stops where its read fails', () => {
         '-c',
         `skill='${skill}' main='${s.dir}' f='${s.file}' snapshot='${s.file}' block='Decided:\n\n'\n${code}\n${then}`
       ],
-      { cwd: s.dir, encoding: 'utf8', env: { ...process.env, ...env } }
+      {
+        cwd: s.dir,
+        encoding: 'utf8',
+        env: { ...process.env, ...checkoutRuntime(skill), ...env }
+      }
     );
   };
 
@@ -2402,6 +2750,189 @@ describe('local: a printed block stops where its read fails', () => {
     assert.equal(
       done.stdout.trim(),
       git(s.dir, 'hash-object', '--no-filters', s.file)
+    );
+  });
+});
+
+describe('related refinement plans', () => {
+  const guide = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
+  const queue = readFileSync(
+    join(ROOT, 'skills/work/refine-issue-queue/SKILL.md'),
+    'utf8'
+  );
+  const implement = readFileSync(
+    join(ROOT, 'skills/work/implement-issue/REFERENCE.md'),
+    'utf8'
+  );
+  const decide = readFileSync(
+    join(ROOT, 'skills/work/decide/REFERENCE.md'),
+    'utf8'
+  );
+
+  // Exercise the recipe against successive offline tracker reads. The parent
+  // revision changes for any edit, but only two plans consume its format choice.
+  const children = [
+    { id: 101, choice: 'format', question: 'OQ-3', prerequisites: [] },
+    { id: 102, choice: null, question: null, prerequisites: [] },
+    { id: 103, choice: 'format', question: 'OQ-1', prerequisites: [101] },
+    { id: 104, choice: null, question: null, prerequisites: [] }
+  ];
+  const parent = Object.freeze({ id: 100, choice: 'UTF-8', revision: 'r1' });
+  function readPlans(
+    choice: string | null,
+    {
+      approved = [101, 102, 103, 104],
+      landed = [],
+      unreadable = [],
+      conflict = []
+    }: {
+      approved?: number[];
+      landed?: number[];
+      unreadable?: number[];
+      conflict?: number[];
+    } = {}
+  ) {
+    return children.map((child) => {
+      const withheld = child.id === 104 || unreadable.includes(child.id);
+      const stale = child.choice !== null && choice !== parent.choice;
+      const ready = !withheld && !stale && !conflict.includes(child.id);
+      return {
+        id: child.id,
+        refinable: !withheld,
+        ready,
+        implementable:
+          ready &&
+          approved.includes(child.id) &&
+          child.prerequisites.every((id) => landed.includes(id))
+      };
+    });
+  }
+
+  it('keeps refinement open before prerequisites land and respects individual approval and holds', () => {
+    assert.match(guide, /withhold it from refinement while children are open/);
+    assert.match(
+      guide,
+      /known unlanded prerequisite may coexist with a complete plan/
+    );
+    assert.match(queue, /For related plans, give one approval view/);
+    assert.match(
+      implement,
+      /Withhold a tracking\s+parent whose child plans own the implementation outcomes/
+    );
+
+    const states = readPlans(parent.choice, { approved: [101, 103, 104] });
+    assert.deepEqual(
+      states.filter((s) => s.refinable).map((s) => s.id),
+      [101, 102, 103]
+    );
+    assert.deepEqual(
+      states.filter((s) => s.ready).map((s) => s.id),
+      [101, 102, 103]
+    );
+    assert.deepEqual(
+      states.filter((s) => s.implementable).map((s) => s.id),
+      [101]
+    );
+    assert.deepEqual(
+      readPlans(parent.choice, { landed: [101] })
+        .filter((s) => s.implementable)
+        .map((s) => s.id),
+      [101, 102, 103]
+    );
+    assert.deepEqual(parent, { id: 100, choice: 'UTF-8', revision: 'r1' });
+  });
+
+  it('invalidates only affected plans on decision changes, conflicts and incomplete reads', () => {
+    assert.match(
+      guide,
+      /Compare the cited clauses, their authority and relevant native edges against fresh evidence/
+    );
+    assert.match(
+      guide,
+      /A missing sibling page\s+leaves the aggregate incomplete while children with verified inputs can continue/
+    );
+    assert.match(
+      implement,
+      /An unrelated edit\s+leaves applicable evidence standing/
+    );
+
+    const outcomes = (
+      choice: string | null,
+      options?: Parameters<typeof readPlans>[1]
+    ) =>
+      readPlans(choice, options)
+        .filter((state) => state.ready)
+        .map((state) => state.id);
+    assert.deepEqual(
+      outcomes({ ...parent, revision: 'r2' }.choice),
+      [101, 102, 103]
+    );
+    assert.deepEqual(outcomes('UTF-16'), [102]);
+    assert.deepEqual(outcomes(null), [102]);
+    assert.deepEqual(
+      outcomes(parent.choice, { conflict: [101], unreadable: [103] }),
+      [102]
+    );
+  });
+
+  it('reconciles an unacknowledged split link without duplicating questions or launches', () => {
+    assert.match(
+      guide,
+      /Preserve confirmed draft mappings\s+and links, read back uncertain links before retrying/
+    );
+    assert.match(
+      queue,
+      /Show one entry per shared choice with all affected records/
+    );
+    assert.match(decide, /Ask once per group/);
+
+    const records = new Map([
+      ['A', 101],
+      ['B', 102],
+      ['C', 103],
+      ['D', 104]
+    ]);
+    const linked = new Set([101, 102, 104]);
+    const launched = new Set<number>();
+    const resumes: number[][] = [];
+    let linkWrites = 0;
+    const resume = (visibleLinks: Set<number> | null) => {
+      if (visibleLinks && !visibleLinks.has(103)) {
+        ++linkWrites;
+        linked.add(103);
+      }
+      const newStarts = [];
+      for (const id of records.values()) {
+        // The handoff can use each independently confirmed link.
+        if (id === 104 || !visibleLinks?.has(id) || launched.has(id)) continue;
+        launched.add(id);
+        newStarts.push(id);
+      }
+      resumes.push(newStarts);
+    };
+
+    // A confirmed split attempt loses its response after the link lands.
+    resume(new Set(linked));
+    resume(null);
+    resume(linked);
+    resume(linked);
+    assert.equal(linkWrites, 1);
+    assert.equal(records.size, 4);
+    assert.deepEqual(resumes, [[101, 102], [], [103], []]);
+    const groups = Map.groupBy(
+      children.filter((child) => child.choice && launched.has(child.id)),
+      (child) => child.choice
+    );
+    assert.deepEqual(
+      [...groups.values()].map((group) =>
+        group.map((child) => [child.id, child.question])
+      ),
+      [
+        [
+          [101, 'OQ-3'],
+          [103, 'OQ-1']
+        ]
+      ]
     );
   });
 });

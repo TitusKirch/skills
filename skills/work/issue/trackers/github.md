@@ -3,7 +3,7 @@
 The **GitHub** branch of `issue` — reached when `issue.tracker` resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
 
 - **Availability** — `gh repo view "$qualified" --json nameWithOwner` (fails → not a GitHub repo or `gh` not authenticated).
-- **Create** — `gh issue create --repo "$qualified" --title <t> --body-file <f> [--label <l>] [--assignee <a>] [--milestone <m>] [--project <p>]`.
+- **Create** — `gh issue create --repo "$qualified" --title <t> --body-file <f> [--label <l>] [--assignee <a>] [--milestone <m>] [--project <p>]`. Omit deferred hand-off labels per [Relations](../REFERENCE.md#relations).
 - **Read one issue** — `gh issue view --repo "$qualified" <n> --json title,body,labels,assignees,state` (add `--comments` for the discussion). Every **update** starts here: re-read the live body before editing it, never edit from a remembered one.
 - **Update** — `gh issue edit --repo "$qualified" <n> [--title …] [--body-file …] [--add-label …] [--milestone …]`; close with `gh issue close --repo "$qualified" <n>`.
 - **Search/list** — `gh issue list --repo "$qualified" --search <q> --state <s>`.

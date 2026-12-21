@@ -167,6 +167,11 @@ test('a resumed bounded drain retains slot and mutex reservations for an uncerta
       mutex: ['group:docs']
     });
     assert.equal(admit(11, 'replacement').state, 'outstanding');
+    assert.notEqual(
+      task(dir, 'admit', 't', 'p11', 'implement', 'local:11', 'rev', 'other')
+        .status,
+      0
+    );
     assert.equal(admit(12).state, 'capacity');
     readTask(dir, 'finish', 't', 'p10', 'complete');
     assert.equal(admit(12, 'p12', ['group:docs']).state, 'mutex');
@@ -510,7 +515,6 @@ test('parallel worktrees cannot both spend the final task admission', async () =
       stdio: 'ignore'
     });
     readTask(dir, 'begin', 't', '1');
-    readTask(dir, 'drain', 't', 'review', 'd', '["local:0","local:1"]', '2');
     const run = promisify(execFile);
     const results = await Promise.all(
       [dir, linked].map(async (cwd, index) => {
@@ -522,11 +526,10 @@ test('parallel worktrees cannot both spend the final task admission', async () =
             'admit',
             't',
             `p${index}`,
-            'review',
+            index === 0 ? 'implement' : 'review',
             `local:${index}`,
             'rev',
-            'd',
-            '[]'
+            `d${index}`
           ],
           { cwd }
         );
@@ -534,9 +537,91 @@ test('parallel worktrees cannot both spend the final task admission', async () =
       })
     );
     assert.deepEqual(results.sort(), ['admitted', 'exhausted']);
-    assert.equal(readTask(linked, 'continue', 't').used, 1);
+    const saved = readTask(linked, 'continue', 't');
+    assert.equal(saved.used, 1);
+    const [owner] = saved.outstanding;
+    assert.equal(readTask(dir, 'finish', 't', owner.id).used, 1);
+    assert.deepEqual(readTask(linked, 'continue', 't').outstanding, []);
+    const next = readTask(
+      dir,
+      'admit',
+      't',
+      'extra',
+      'refine',
+      'local:3',
+      'rev',
+      'd3'
+    );
+    assert.equal(next.limit, 'request');
   });
 });
+
+for (const bounded of [false, true]) {
+  test(`parallel stages share the final task admission (bounded: ${bounded})`, async () => {
+    await inClone(async (dir) => {
+      writeFileSync(
+        join(dir, '.tituskirch-skills.json'),
+        '{"taskAllowance":1}'
+      );
+      commitConfig(dir);
+      const linked = join(dir, 'linked');
+      execFileSync('git', ['worktree', 'add', '--detach', linked], {
+        cwd: dir,
+        stdio: 'ignore'
+      });
+
+      readTask(dir, 'begin', 't');
+      const stages = ['implement', 'review'];
+      if (bounded) {
+        for (const [i, stage] of stages.entries()) {
+          readTask(dir, 'drain', 't', stage, `d${i}`, `["local:${i}"]`, '2');
+        }
+      }
+
+      const run = promisify(execFile);
+      const results = await Promise.all(
+        stages.map(async (stage, i) => {
+          const result = await run(
+            'sh',
+            [
+              script,
+              'task',
+              'admit',
+              't',
+              `p${i}`,
+              stage,
+              `local:${i}`,
+              'rev',
+              `d${i}`,
+              ...(bounded ? ['[]'] : [])
+            ],
+            { cwd: i === 0 ? dir : linked }
+          );
+          return JSON.parse(result.stdout).state;
+        })
+      );
+      assert.deepEqual(results.sort(), ['admitted', 'exhausted']);
+
+      const saved = readTask(linked, 'continue', 't');
+      assert.equal(saved.used, 1);
+      const [owner] = saved.outstanding;
+      const outcome = bounded ? ['complete'] : [];
+      assert.equal(readTask(dir, 'finish', 't', owner.id, ...outcome).used, 1);
+      assert.deepEqual(readTask(linked, 'continue', 't').outstanding, []);
+      const next = readTask(
+        dir,
+        'admit',
+        't',
+        'extra',
+        'refine',
+        'local:3',
+        'rev',
+        'd3'
+      );
+      assert.equal(next.limit, 'taskAllowance');
+    });
+  });
+}
 
 test('uncertain and queued submissions reserve a merge slot without blocking assessments', async () => {
   await inClone((dir) => {
