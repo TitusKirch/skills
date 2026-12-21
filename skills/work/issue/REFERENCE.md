@@ -290,7 +290,7 @@ Give the parent the shared goal, constraints and an example that demonstrates co
 
 ## Relations
 
-Preview membership, prerequisites and preferred order separately. Membership groups outcomes under a shared goal. A prerequisite requires another result to land first. Preferred order creates no edge. See **Dependency ordering** in `implement-issue`'s REFERENCE for queue effects.
+Preview membership, prerequisites and preferred order separately. Show the chosen parent in every preview with a parent relation. Membership groups outcomes. Prerequisites require another result to land first. Preferred order creates no edge. See **Dependency ordering** in `implement-issue`'s REFERENCE for queue effects.
 
 - Show which drafts can run in parallel, which must wait and why each prerequisite is required. Create independent issues in preferred order for the queue's oldest-first tiebreak. Early admission requires an explicitly authorized and verified GitHub worktree stack edge. A split grants neither stack permission nor child approval.
 - Resolve competing or conflicting edges in the [sharpening pass](#sharpening-the-request-grilling). Name unresolved readings in the preview and report. Leave those writes out.
@@ -307,13 +307,19 @@ relations
   preferred creation order: P, A, C, B
 ```
 
-## Reconciling a bulk write
+After confirmation, read both ends and the live relation. Count an identical edge as applied. Preserve conflicting relations and re-preview any replacement. After an interrupted link, read it back before retrying. Keep created issues and continue independent writes.
+
+When creation includes decided relations, defer requested [hand-off labels](#labels-that-start-something). Show the delay in the preview. Create without the hand-off label and add it only after confirming all decided edges for that issue.
+
+Report each relation with its tracker IDs as applied, not applied (with the missing write where supported), or unverified (with both ends and the read needed). Name each withheld label and the failed or unverified relation that prevented adding it.
+
+## Reconciling partial writes
 
 Before confirmation, search the target tracker for duplicate outcomes. Show matching records and their proposed reuse in the full preview. Plan-only stops there with zero writes. Confirm any changed scope, reuse or relation through the same preview before applying it.
 
 Apply the confirmed plan against live state. Map each draft ID to one confirmed tracker record before linking it. Read back newly created records. After a partial or unclear create, retain successful records and re-read by known ID or reconcile the title and outcome in the target tracker. A timeout, ambiguous match or incomplete lookup leaves the draft unverified until resolved. Create only when absence is confirmed and the write is still authorized.
 
-Read both ends and the live relation before adding it. Count an identical edge as applied. Preserve conflicting relations and re-preview any replacement. After an interrupted link, read it back before retrying. Continue independent writes, keeping confirmed records and edges. Report the draft-to-record map and each relation as applied, not applied (with the missing write where supported), or unverified (with both ends and the read needed). Apply requested [hand-off labels](#labels-that-start-something) only after that issue's decided edges are confirmed.
+For bulk, report the draft-to-record map alongside the relation results.
 
 ## Issue templates
 
@@ -380,6 +386,7 @@ For bulk, list each drafted issue under one plan, its relations as [Relations](#
 ## Worked examples
 
 - **Create (GitHub)** — "open an issue for the expired-session bug we just found." Tracker `github`; action create; draft title+body from the session; pick `bug` + `area:auth` from the cached labels; preview; on confirm `gh issue create --repo "$qualified" …`; report the URL.
+- **Single child (GitHub)** — Ask which uploads epic. On answer #61, preview parent #61 and defer `ai: approved`. If the link fails and read-back confirms it is missing, report "#62 created. Parent #61 not applied. Held ai: approved because the parent link failed."
 - **Bulk sub-issues (Linear)** — "split this epic into 3 sub-issues." Resolve team `ENG` and choose a repo template or default for each of the four drafts. Resolve template values against the team's catalog and show the choices in one preview. After confirmation, create or reconcile the parent and children, then read all four IDs back. Read and reconcile each child's `parentId` using the [Linear recipe](trackers/linear.md). Report the IDs and link outcomes.
 - **Search before create** — "is there already a ticket about flaky CI?" Action search; `gh issue list --repo "$qualified" --search "flaky CI"` (or Linear `list_issues`); report matches; offer to create only if none fit.
 - **Sharpen a thin request (grilling)** — "open an issue to add caching." Scope and decisions wide open, so a [`grilling`](#sharpening-the-request-grilling) pass asks what to cache, invalidation and where it lives, one recommended answer each; the answers feed the draft, then the usual preview and confirm.

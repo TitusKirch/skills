@@ -60,9 +60,9 @@ At intake or when refinement suggests a split, [choose the issue boundaries](REF
 
 When drafting, read [the full rules](REFERENCE.md#drafting--the-full-rules) for template selection, translation and tracker fields.
 
-### 5. Bulk & relations
+### 5. Relations
 
-Resolve [membership, prerequisites and work order](REFERENCE.md#relations) from the request and session. Ask only about an open relation, during sharpening, and leave it out of writes if unresolved. For a split or bulk request, carry all drafts and relations into one preview. On resume, [reconcile partial writes](REFERENCE.md#reconciling-a-bulk-write) before sending any missing writes.
+Resolve [membership, prerequisites and work order](REFERENCE.md#relations) from the request and session. Ask about open relations during sharpening. Preview all drafts and relations together. On resume, [reconcile partial writes](REFERENCE.md#reconciling-partial-writes) first.
 
 ### 6. Present the plan (always, before any write)
 
@@ -71,7 +71,7 @@ One preview: tracker · action · template · title · body · labels/priority/s
 ### 7. Execute — or stop
 
 - **Plan-only triggers** ("nur den Plan", "don't create", "dry run", "just show me", "nicht erstellen") → print the exact `gh` command / MCP call and **stop**.
-- **Otherwise** → confirm, then execute (create/update/search). Report the result (issue URL / id). For bulk, execute in order and report each, and every planned relation as applied, not applied or unverified.
+- **Otherwise** → confirm, execute in order and report each issue URL or ID. For single and bulk creates, follow [Relations](REFERENCE.md#relations) for link writes, hand-off labels and reporting.
 
 <skills-plan>
 

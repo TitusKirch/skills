@@ -250,6 +250,52 @@ describe('issue split proposals', () => {
   const reference = read('skills/work/issue/REFERENCE.md');
   const github = read('skills/work/issue/trackers/github.md');
 
+  it('uses the single-create relation and hand-off contract from issue eval 5', () => {
+    const { evals } = JSON.parse(
+      read('skills/work/issue/evals/evals.json')
+    ) as {
+      evals: { id: number; prompt: string; setup: string }[];
+    };
+    const oracle = evals.find(({ id }) => id === 5);
+    assert.ok(oracle);
+    const label = oracle.prompt.match(/`([^`]+)`/)?.[1];
+    const parent = oracle.setup.match(/user answers (#\d+)/)?.[1];
+    assert.ok(label && parent && oracle.setup.includes('HTTP 502'));
+
+    const execute = skill.split('### 7. Execute')[1]?.split('<skills-plan>')[0];
+    assert.match(
+      execute ?? '',
+      /For single and bulk creates, follow \[Relations\]\(REFERENCE\.md#relations\)/
+    );
+    const relations = reference.split('## Relations\n')[1]?.split('\n## ')[0];
+    assert.ok(relations);
+    assert.match(relations, /Show the chosen parent in every preview/);
+    assert.match(
+      relations,
+      /Create without the hand-off label and add it only after confirming all decided edges for that issue/
+    );
+    assert.match(
+      relations,
+      /Keep created issues and continue independent writes/
+    );
+    assert.match(
+      relations,
+      /Name each withheld label and the failed or unverified relation that prevented adding it/
+    );
+    assert.match(github, /\*\*Create\*\*[^\n]+Omit deferred hand-off labels/);
+    assert.match(github, /Read a child's parent back[\s\S]+only by node `id`/);
+
+    const example = reference
+      .split('**Single child (GitHub)**')[1]
+      ?.split('\n- **')[0];
+    assert.ok(example?.includes(`preview parent ${parent}`));
+    assert.ok(
+      example?.includes(
+        `Parent ${parent} not applied. Held ${label} because the parent link failed.`
+      )
+    );
+  });
+
   it('chooses a single fix, a checklist for one result, or a staged migration', () => {
     assert.match(skill, /At intake or when refinement suggests a split/);
     assert.match(reference, /Fix a typo in help output\s*\| One issue/);
