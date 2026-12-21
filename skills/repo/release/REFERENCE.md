@@ -250,8 +250,9 @@ Bind the open, ready, same-repo PR as `assessed` with `repo, number, headRef, ba
 Build `promotion_snapshot` from complete, paginated reads. Record evidence links or IDs. Use `gh api --hostname "$host"` for repository endpoints and `gh pr view --repo "$qualified"` for mergeability, reviews and rollup.
 
 - Read `rules/branches/<base>` and classic `branches/<base>/protection`. Prove claimed absences. Check mergeability, reviews and threads, strict freshness, merge method, queue and other applicable requirements. List proven blockers in `blockers` and evidence gaps in `missing`, even when empty.
-- Trace applicable workflow triggers and job conditions, including separate mandatory analysis. For each required result record `name, kind, app` in `required`. Resolve the App from `integration_id` or `app_id`. Use null only for an unrestricted provider. Require both kinds when a required context has a check run and a commit status.
-- Read `commits/<sha>/check-runs`, `commits/<sha>/statuses` and Actions runs and jobs by run and attempt. Select the latest applicable attempt by repo, PR, trigger, provider and candidate. For applicable test-merge results, verify the merge commit parents against the bound base and head. Exclude stale attempts, other heads and unrelated pushes. Report ambiguous sources.
+- Record each protected result's `name, kind, app` in `required`. Resolve the App from `integration_id` or `app_id`. Use null only for an unrestricted provider. Require both kinds when a required context has a check run and a commit status.
+- Trace workflow triggers and job conditions to list every other applicable PR result, including separate analysis, in `additional` with its independently verified `name, kind, app`. Include expected jobs that have yet to register. Account for each result once. Use empty arrays for proven absences and list unresolved applicability or provider evidence in `missing`.
+- Read `commits/<sha>/check-runs`, `commits/<sha>/statuses` and Actions runs and jobs by run and attempt. Select the latest applicable attempt by repo, PR, trigger, provider and candidate. For test-merge results, verify the parents against the bound base and head. Exclude superseded attempts, other heads, unrelated pushes and jobs whose conditions do not apply. Report ambiguous sources.
 - Record those results in `current` with the same keys plus `sha` and `state`. Retain the source SHA for verified test-merge results and set `sha` to their proven candidate head. Use the conclusion or commit status as `state`, with `pending` only for live queued or running work. A job that has yet to register can inherit pending from its proven, active workflow attempt.
 - Set `summary` from `mergeStateStatus`. For `UNSTABLE`, set `summaryCause` only when the rollup accounts for the whole discrepancy, such as a failure from an inapplicable job or superseded attempt. Record each excluded row and reason.
 
@@ -276,9 +277,9 @@ while :; do
     else first as $s
     | if $s.before != $assessed or $s.after != $assessed then
         result("insufficient"; "promotion identity changed")
-      elif any($s.blockers, $s.missing, $s.required, $s.current; type != "array") then
+      elif any($s.blockers, $s.missing, $s.required, $s.additional, $s.current; type != "array") then
         result("insufficient"; "incomplete promotion evidence")
-      else [$s.required[] | check($s)] as $checks
+      else [($s.required[], $s.additional[]) | check($s)] as $checks
       | def reasons($state): [$checks[] | select(.[0] == $state) | .[1]];
         ($s.blockers + reasons("blocked")) as $blocked
       | ($s.missing + reasons("insufficient")) as $missing
