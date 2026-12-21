@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { relative, sep } from 'node:path';
 
 const LEDGER = 'scripts/skill-sizes.json';
 const GITHUB_REPO = 'TitusKirch/skills';
@@ -72,34 +73,17 @@ function contains(root: string, ancestor: string, descendant: string) {
   );
 }
 
-function verifyTarget(root: string, revision: string, branch: string) {
-  const ref = `refs/heads/${branch}`;
+function verifyBranch(root: string, branch: string, revision: string) {
+  const ref = `refs/remotes/origin/${branch}`;
   git(root, 'check-ref-format', ref);
-  const tip = git(root, 'ls-remote', '--exit-code', 'origin', ref).split(
-    '\t'
-  )[0];
-  if (!isSha(tip)) throw new Error('invalid pull request target tip');
-  // The target may have advanced since checkout.
-  if (
-    spawnSync('git', ['cat-file', '-e', `${tip}^{commit}`], { cwd: root })
-      .status !== 0
-  )
-    git(
-      root,
-      'fetch',
-      '--no-tags',
-      '--no-write-fetch-head',
-      '--refmap=',
-      'origin',
-      ref
+  if (!contains(root, revision, ref))
+    throw new Error(
+      `target ${revision} is not in the fetched history of ${ref}`
     );
-  if (!contains(root, revision, tip))
-    throw new Error(`target parent is not in the history of origin/${branch}`);
 }
 
 interface Baseline {
   ledger: Sizes;
-  total: number;
   revision: string;
 }
 
@@ -107,40 +91,74 @@ export function sizeBaseline(root: string, env: Env): Baseline {
   const target = env.SKILL_SIZE_TARGET ?? 'dev';
   let expected = `refs/remotes/origin/${target}`;
   try {
-    let candidate = 'HEAD';
-    let pullRequest:
-      | { head: string; branch: string; trunk?: { ref: string; sha: string } }
-      | undefined;
+    const candidate = git(root, 'rev-parse', 'HEAD');
+    if (!['dev', 'main'].includes(target))
+      throw new Error('SKILL_SIZE_TARGET must be dev or main');
+
     if (env.GITHUB_ACTIONS === 'true') {
       expected = `GitHub ${env.GITHUB_EVENT_NAME ?? 'event'} baseline`;
       if (!env.GITHUB_EVENT_PATH) throw new Error('missing event payload');
+      if (!isSha(env.GITHUB_SHA) || candidate !== env.GITHUB_SHA)
+        throw new Error('checkout does not match the GitHub candidate SHA');
+      if (git(root, 'status', '--porcelain'))
+        throw new Error('GitHub candidate checkout has local changes');
+
       const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
       if (env.GITHUB_EVENT_NAME === 'pull_request') {
         const pr = event.pull_request;
-        const base = pr?.base?.sha;
+        const base = pr?.base;
+        const head = pr?.head;
         const trunk = pr?.stack?.base;
-        const targetBranch = pr?.stack == null ? pr?.base?.ref : trunk?.ref;
         if (
-          !isSha(base) ||
-          !isSha(pr?.head?.sha) ||
-          typeof pr.base.ref !== 'string' ||
-          !['dev', 'main'].includes(targetBranch) ||
+          !isSha(base?.sha) ||
+          !isSha(head?.sha) ||
+          typeof base.ref !== 'string' ||
+          !['dev', 'main'].includes(pr.stack == null ? base.ref : trunk?.ref) ||
           (pr.stack != null && !isSha(trunk?.sha))
         )
           throw new Error('invalid pull request base or head');
-        expected = `pull request target origin/${pr.base.ref}`;
-        pullRequest = {
-          head: pr.head.sha,
-          branch: pr.base.ref,
-          trunk: trunk && trunk.ref !== pr.base.ref ? trunk : undefined
-        };
+        const [targetParent, headParent, ...otherParents] = git(
+          root,
+          'show',
+          '-s',
+          '--format=%P',
+          candidate
+        ).split(' ');
+        if (
+          !isSha(targetParent) ||
+          headParent !== head.sha ||
+          otherParents.length
+        )
+          throw new Error('pull request merge candidate has different parents');
+        expected = targetParent;
+        verifyBranch(root, base.ref, targetParent);
+        if (!contains(root, base.sha, targetParent))
+          throw new Error(
+            'pull request event base is not in the target parent history'
+          );
+        if (trunk) {
+          verifyBranch(root, trunk.ref, trunk.sha);
+          if (trunk.ref !== base.ref) {
+            // The lower layer can carry growth, so use the trusted trunk fork point.
+            const shared = git(
+              root,
+              'merge-base',
+              '--all',
+              trunk.sha,
+              targetParent
+            );
+            if (!isSha(shared))
+              throw new Error('ambiguous stack trunk baseline');
+            expected = shared;
+          }
+        }
       } else if (
         env.GITHUB_EVENT_NAME === 'push' &&
         event.ref === 'refs/heads/dev'
       ) {
-        expected = typeof event.before === 'string' ? event.before : expected;
-        if (!isSha(event.before) || event.after !== env.GITHUB_SHA)
+        if (!isSha(event.before) || event.after !== candidate)
           throw new Error('invalid dev push endpoints');
+        expected = event.before;
       } else if (env.GITHUB_EVENT_NAME === 'merge_group') {
         const group = event.merge_group;
         if (
@@ -148,64 +166,26 @@ export function sizeBaseline(root: string, env: Env): Baseline {
           group?.base_ref !== 'refs/heads/dev' ||
           !isSha(group.base_sha) ||
           !isSha(group.head_sha) ||
-          group.base_sha === group.head_sha ||
-          group.head_sha !== env.GITHUB_SHA ||
+          group.head_sha !== candidate ||
+          group.base_sha === candidate ||
           typeof group.head_ref !== 'string' ||
           !group.head_ref.startsWith('refs/heads/gh-readonly-queue/dev/') ||
           group.head_ref !== env.GITHUB_REF
         )
           throw new Error('invalid dev merge group endpoints');
+        git(root, 'check-ref-format', group.head_ref);
         expected = group.base_sha;
+        verifyBranch(root, 'dev', expected);
       } else {
         throw new Error('unsupported GitHub event');
-      }
-      if (
-        !isSha(env.GITHUB_SHA) ||
-        git(root, 'rev-parse', 'HEAD') !== env.GITHUB_SHA
-      )
-        throw new Error('checkout does not match the GitHub candidate SHA');
-      candidate = env.GITHUB_SHA;
-      if (git(root, 'status', '--porcelain'))
-        throw new Error('GitHub candidate checkout has local changes');
-    } else if (target !== 'dev' && target !== 'main') {
-      throw new Error('SKILL_SIZE_TARGET must be dev or main');
-    }
-
-    if (pullRequest) {
-      const [targetParent, headParent, ...otherParents] = git(
-        root,
-        'show',
-        '-s',
-        '--format=%P',
-        candidate
-      ).split(' ');
-      if (
-        !isSha(targetParent) ||
-        headParent !== pullRequest.head ||
-        otherParents.length
-      )
-        throw new Error('pull request merge candidate has different parents');
-      expected = targetParent;
-      verifyTarget(root, targetParent, pullRequest.branch);
-      if (pullRequest.trunk) {
-        verifyTarget(root, pullRequest.trunk.sha, pullRequest.trunk.ref);
-        // A lower layer can edit the ledger. Only the trunk can authorize a budget.
-        const shared = git(
-          root,
-          'merge-base',
-          '--all',
-          pullRequest.trunk.sha,
-          targetParent
-        );
-        if (!isSha(shared)) throw new Error('ambiguous stack trunk baseline');
-        expected = shared;
       }
     }
 
     const revision = git(root, 'rev-parse', '--verify', `${expected}^{commit}`);
-    if (!pullRequest && !contains(root, revision, candidate)) {
-      throw new Error('candidate does not contain the integration base');
-    }
+    if (!contains(root, revision, candidate))
+      throw new Error(
+        'candidate does not contain the integration target or pre-push commit'
+      );
 
     const ledger = parseSizes(git(root, 'show', `${revision}:${LEDGER}`));
     const total = sumSizes(ledger);
@@ -223,7 +203,7 @@ export function sizeBaseline(root: string, env: Env): Baseline {
       )
     )
       throw new Error('inconsistent aboveLimit entries');
-    return { ledger, total, revision };
+    return { ledger, revision };
   } catch (error) {
     throw new Error(
       `Cannot verify skill size baseline at ${expected}: ${(error as Error).message}\n` +
@@ -276,55 +256,110 @@ function isOwnerApproval(
   );
 }
 
-// The trusted target binds the grant to one baseline and tree. The issue
-// comment independently supplies the owner's approval for that grant.
-export function sizeApprovals(
-  root: string,
-  revision: string,
-  readComment: ReadApprovalComment = readGitHubComment
-): Map<string, number> {
+const scopes = ['standalone', 'shared'] as const;
+type Scope = (typeof scopes)[number];
+type Grant = {
+  text: string;
+  scope: Scope;
+  bytes: number;
+  issue: string;
+  comment: string;
+};
+type Evidence = { version: 1; target: string; tree: string; grants: Grant[] };
+
+function requestedApprovals(root: string, target: string): Evidence {
+  const tree = git(root, 'rev-parse', 'HEAD^{tree}');
+  const evidence: Evidence = { version: 1, target, tree, grants: [] };
+  if (git(root, 'status', '--porcelain')) return evidence;
+
   const format = '%P%n%T%n%(trailers:key=Skill-Size-Approval,valueonly)';
   const [parent, baselineTree, ...trailers] = git(
     root,
     'show',
     '-s',
     `--format=${format}`,
-    revision
+    target
   ).split('\n');
-  const grants = new Map<string, number>();
   if (
     !trailers.length ||
     !isSha(parent) ||
     baselineTree !== git(root, 'rev-parse', `${parent}^{tree}`)
   )
-    return grants;
-  if (git(root, 'status', '--porcelain')) return grants;
+    return evidence;
 
-  const tree = git(root, 'rev-parse', 'HEAD^{tree}');
   for (const trailer of trailers) {
     const match =
-      /^(#(?<issue>[1-9]\d*) (?<base>[a-f0-9]{40}) (?<tree>[a-f0-9]{40}) (?<scope>total|aboveLimit\/[a-z0-9-]+\/[a-z0-9-]+) \+(?<bytes>[1-9]\d*)) (?<comment>[1-9]\d*)$/.exec(
+      /^(#(?<issue>[1-9]\d*) (?<base>[a-f0-9]{40}) (?<tree>[a-f0-9]{40}) (?<scope>standalone|shared) \+(?<bytes>[1-9]\d*)) (?<comment>[1-9]\d*)$/.exec(
         trailer
       );
-    if (!match || !match.groups) return new Map();
-    const {
-      issue,
-      base,
-      tree: approvedTree,
-      scope,
-      bytes,
-      comment
-    } = match.groups;
-    const increase = Number(bytes);
+    const fields = match?.groups;
     if (
-      base !== parent ||
-      approvedTree !== tree ||
-      !size(increase) ||
-      grants.has(scope!) ||
-      !isOwnerApproval(readComment, issue!, comment!, match[1]!)
-    )
-      return new Map();
-    grants.set(scope!, increase);
+      !fields ||
+      fields.base !== parent ||
+      fields.tree !== tree ||
+      !size(Number(fields.bytes)) ||
+      evidence.grants.some(({ scope }) => scope === fields.scope)
+    ) {
+      throw new Error(
+        `Invalid skill size grant on target ${target} for tree ${tree}`
+      );
+    }
+    evidence.grants.push({
+      text: match[1]!,
+      scope: fields.scope as Scope,
+      bytes: Number(fields.bytes),
+      issue: fields.issue!,
+      comment: fields.comment!
+    });
   }
+  return evidence;
+}
+
+/** Run from trusted tooling, before the candidate's offline check. */
+export function authenticateSizeApprovals(
+  root: string,
+  target: string,
+  readComment: ReadApprovalComment = readGitHubComment
+): Evidence {
+  const evidence = requestedApprovals(root, target);
+  for (const { issue, comment, text } of evidence.grants)
+    if (!isOwnerApproval(readComment, issue, comment, text))
+      throw new Error(
+        `Could not authenticate skill size approval #${issue} comment ${comment}`
+      );
+  return evidence;
+}
+
+export function sizeApprovals(root: string, target: string, path?: string) {
+  const grants = new Map<Scope, number>();
+  if (!path) return grants;
+  const evidencePath = realpathSync(path);
+  const local = relative(realpathSync(root), evidencePath);
+  if (!local.startsWith('..' + sep) && local !== '..')
+    throw new Error(
+      'Skill size approval evidence must come from outside the candidate checkout'
+    );
+  const expected = requestedApprovals(root, target);
+  const actual: unknown = JSON.parse(readFileSync(evidencePath, 'utf8'));
+  const receivedGrants = object(actual) ? actual.grants : undefined;
+  if (
+    !object(actual) ||
+    actual.version !== expected.version ||
+    actual.target !== expected.target ||
+    actual.tree !== expected.tree ||
+    !Array.isArray(receivedGrants) ||
+    receivedGrants.length !== expected.grants.length ||
+    !expected.grants.every((grant, index) => {
+      const received: unknown = receivedGrants[index];
+      return (
+        object(received) &&
+        Object.entries(grant).every(([key, value]) => received[key] === value)
+      );
+    })
+  )
+    throw new Error(
+      `Skill size approval evidence does not bind target ${target} and tree ${expected.tree}`
+    );
+  for (const { scope, bytes } of expected.grants) grants.set(scope, bytes);
   return grants;
 }
