@@ -4,12 +4,12 @@ Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 ## Config
 
-Read [resolved config](#reading-the-config) for the supervisor and its queues.
+Resolve [config](#reading-the-config) and follow [participation](SKILL.md#1-settle-what-takes-part). Parts default on. The refinement label defaults to `ai: awaiting approval`. Empty or false schedules skip upkeep.
 
-- `superviseRepo: false` disables supervision. Its `review`, `implement`, `refine` and `maintain` switches default to true. Committed `superviseRepo.closeAccepted: true` enables [closing](#closing-accepted-issues).
-- `work: false` skips the queues and permits upkeep. Refinement requires `work.labels.awaitingApproval` on the tracker (default `ai: awaiting approval`). Upkeep requires `maintainRepo.schedule` and `maintainRepo` enabled. Upkeep pushes require `work.branch` set to `branch:<pr.base>`.
-- `work.lock.staleAfter` sets the heartbeat age limit. `work.loop.maxWait` bounds each wait (600 seconds by default).
-- Closing uses `work.tracker` (fallback `issue.tracker`) and `work.linear.states.done` for Linear. Root `attended: false` applies unattended upkeep rules. Root `language` sets report language. Replies follow the conversation.
+- Push upkeep with `work.branch: branch:<pr.base>`. Attendance defaults to true.
+- Committed `superviseRepo.closeAccepted: true` enables [closing](#closing-accepted-issues). Use `work.tracker` (fallback `issue.tracker`) and Linear's `work.linear.states.done`.
+- `work.lock.staleAfter` bounds heartbeat age. `work.loop.maxWait` sets each wait, default 600 seconds.
+- Root `language` sets report language. Replies follow the conversation.
 
 <skills-config>
 
@@ -61,6 +61,10 @@ Wherever a skill acts "only after confirmation", unattended that means:
 **Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
 
 </skills-config>
+
+## Installation freshness
+
+Resolve and recheck **Optional** `tituskirch-skills-setup` through the registry. Run its freshness check with the loaded supervisor and known worker `SKILL.md` paths as `--loaded` arguments. Reuse each notice across rounds and workers on the same copy and revision. Missing evidence or tooling is unknown. Continue valid runs.
 
 ## Rounds
 
