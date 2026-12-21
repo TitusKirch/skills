@@ -370,6 +370,22 @@ exit 0
     `${different} install --frozen-lockfile`,
     `${different} test`
   ]);
+  const wrongSecondParent = git(
+    'commit-tree',
+    git('rev-parse', `${different}^{tree}`),
+    '-p',
+    movedBase,
+    '-p',
+    targetTip,
+    '-m',
+    'Integration candidate for a different head'
+  );
+  const mismatched = run(wrongSecondParent, base, '2/19', {
+    target: targetTip
+  });
+  assert.equal(mismatched.status, 1, mismatched.stderr);
+  assert.equal(mismatched.stdout, '');
+  assert.equal(gate(mismatched), 1);
   assert.equal(run(different, movedBase, '1/19', { fail: 'check' }).status, 1);
   assert.equal(
     run(different, movedBase, '2/19', { fail: 'test', failHead: different })
