@@ -1,0 +1,75 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: CI (merge group)
+
+on:
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-merge-group-${{ github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    if: github.event.merge_group.base_ref == 'refs/heads/dev'
+    name: Group checks
+    uses: kirchDev/workflows/.github/workflows/_ci-check.yml@b163f8880766baad486dffdc3dd79f7f2f5b29e7 # v0.26.0
+    with:
+      node-version: '26'
+      fetch-depth: 0
+      gate-script: verify
+      test-shards: '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]'
+
+  codeql:
+    if: github.event.merge_group.base_ref == 'refs/heads/dev'
+    name: CodeQL
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      # Required by the reusable workflow's ordinary analysis job. Its group
+      # jobs declare read-only permissions and compare local SARIF artifacts.
+      security-events: write
+    uses: kirchDev/workflows/.github/workflows/_codeql.yml@b163f8880766baad486dffdc3dd79f7f2f5b29e7 # v0.26.0
+
+  release-owned:
+    if: github.event.merge_group.base_ref == 'refs/heads/dev'
+    name: Release-owned files
+    uses: kirchDev/workflows/.github/workflows/_release-owned-files.yml@b163f8880766baad486dffdc3dd79f7f2f5b29e7 # v0.26.0
+
+  conformance:
+    if: github.event.merge_group.base_ref == 'refs/heads/dev'
+    uses: ./.github/workflows/skills-conformance.yml
+
+  opencode:
+    if: github.event.merge_group.base_ref == 'refs/heads/dev'
+    uses: ./.github/workflows/opencode-compatibility.yml
+
+  site:
+    if: github.event.merge_group.base_ref == 'refs/heads/dev'
+    uses: ./.github/workflows/site.yml
+
+  gate:
+    name: CI / Gate
+    needs: [checks, codeql, release-owned, conformance, opencode, site]
+    if: ${{ !cancelled() && github.event.merge_group.base_ref == 'refs/heads/dev' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require successful group checks
+        env:
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$GROUP_HEAD" =~ ^[0-9a-f]{40}$ || "$GROUP_HEAD" != "$GITHUB_SHA" ]]; then
+            echo '::error::The group head does not match the workflow revision.'
+            exit 1
+          fi
+          jq -e 'all(
+            [.checks, .codeql, ."release-owned", .conformance, .opencode, .site][];
+            .result == "success"
+          )' <<< "$RESULTS"

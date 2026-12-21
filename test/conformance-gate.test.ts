@@ -126,6 +126,9 @@ describe('the workflow is scoped the way CodeQL is scoped', () => {
   });
 
   test('a draft PR does not run it, matching the CI workflow', () => {
-    assert.match(workflow, /if: github\.event\.pull_request\.draft == false/);
+    assert.match(
+      workflow,
+      /github\.event_name == 'pull_request' && github\.event\.pull_request\.draft == false/
+    );
   });
 });
