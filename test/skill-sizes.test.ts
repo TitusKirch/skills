@@ -335,7 +335,8 @@ describe('the integration candidate is measured against its trusted predecessor'
     box: ReturnType<typeof settled>,
     name: string,
     event: object,
-    head = box.git('rev-parse', 'HEAD')
+    head = box.git('rev-parse', 'HEAD'),
+    ref?: string
   ) => {
     const path = join(dirname(box.root), 'event.json');
     writeFileSync(path, JSON.stringify(event));
@@ -343,9 +344,36 @@ describe('the integration candidate is measured against its trusted predecessor'
       GITHUB_ACTIONS: 'true',
       GITHUB_EVENT_NAME: name,
       GITHUB_EVENT_PATH: path,
+      GITHUB_REF: ref,
       GITHUB_SHA: head
     });
   };
+
+  test('two individually green edits can overrun the budget on the merge group', () => {
+    const { box, predecessor, topics } = competingCuts();
+    setTarget(box, 'dev', predecessor);
+    box.git('switch', '--detach', '-q', predecessor);
+    for (const topic of topics) box.git('merge', '--no-ff', '--no-edit', topic);
+    const head = box.git('rev-parse', 'HEAD');
+    const ref = 'refs/heads/gh-readonly-queue/dev/pr-2-example';
+    const result = eventCheck(
+      box,
+      'merge_group',
+      {
+        action: 'checks_requested',
+        merge_group: {
+          base_ref: 'refs/heads/dev',
+          base_sha: predecessor,
+          head_ref: ref,
+          head_sha: head
+        }
+      },
+      head,
+      ref
+    );
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /1 over the total of/);
+  });
 
   const competingCuts = () => {
     const box = settled();
@@ -459,6 +487,43 @@ describe('the integration candidate is measured against its trusted predecessor'
     );
   });
 
+  test('a dev stack layer verifies its immediate parent and uses the trusted trunk ledger', () => {
+    const box = settled();
+    const trunk = box.git('rev-parse', 'HEAD');
+    setTarget(box, 'dev', trunk);
+    box.git('switch', '-qc', 'lower-layer', trunk);
+    box.put('skills/work/gamma/REFERENCE.md', 'x');
+    box.edit((ledger) => {
+      ledger.skills['work/gamma']!.markdown += 1;
+    });
+    box.git('add', '.');
+    box.git('commit', '-qm', 'Unapproved growth from the lower layer');
+    const parent = box.git('rev-parse', 'HEAD');
+    box.git('switch', '--detach', '-q', parent);
+    box.put('notes', 'An independent change in the upper layer');
+    box.git('add', '.');
+    box.git('commit', '-qm', 'Upper layer');
+    const head = box.git('rev-parse', 'HEAD');
+    box.git('switch', '--detach', '-q', parent);
+    box.git('merge', '--no-ff', '--no-edit', head);
+    const event = {
+      pull_request: {
+        base: { ref: 'lower-layer', sha: parent },
+        head: { sha: head },
+        stack: { base: { ref: 'dev', sha: trunk } }
+      }
+    };
+    assert.match(
+      eventCheck(box, 'pull_request', event).stderr,
+      /1 over the total of/
+    );
+    box.git('update-ref', 'refs/heads/lower-layer', trunk);
+    assert.match(
+      eventCheck(box, 'pull_request', event).stderr,
+      /target parent is not in the history of origin\/lower-layer/
+    );
+  });
+
   test('an unverifiable target branch fails closed', () => {
     const {
       box,
@@ -512,6 +577,63 @@ describe('the integration candidate is measured against its trusted predecessor'
       };
       assert.equal(eventCheck(box, 'pull_request', event).stderr, '');
     }
+  });
+
+  test('compatible group candidates pass and superseded evidence cannot verify their replacements', () => {
+    const box = settled();
+    for (const skill of ['alpha', 'beta']) {
+      box.put(`skills/repo/${skill}/REFERENCE.md`, 'xx');
+      box.edit((ledger) => {
+        ledger.skills[`repo/${skill}`]!.markdown += 2;
+      });
+    }
+    box.land();
+    const base = box.git('rev-parse', 'HEAD');
+    const eventFor = (sha: string, n: number) => ({
+      action: 'checks_requested',
+      merge_group: {
+        base_ref: 'refs/heads/dev',
+        base_sha: base,
+        head_ref: `refs/heads/gh-readonly-queue/dev/pr-${n}-example`,
+        head_sha: sha
+      }
+    });
+    const verify = (
+      event: ReturnType<typeof eventFor>,
+      head = event.merge_group.head_sha
+    ) =>
+      eventCheck(box, 'merge_group', event, head, event.merge_group.head_ref);
+
+    box.put('skills/repo/alpha/REFERENCE.md', 'x');
+    assert.equal(box.sync().stderr, '');
+    box.git('add', '.');
+    box.git('commit', '-qm', 'Cut alpha');
+    const first = eventFor(box.git('rev-parse', 'HEAD'), 1);
+    assert.equal(verify(first).code, 0);
+
+    box.put('skills/repo/beta/REFERENCE.md', 'x');
+    assert.equal(box.sync().stderr, '');
+    box.git('add', '.');
+    box.git('commit', '-qm', 'Cut beta');
+    const combined = eventFor(box.git('rev-parse', 'HEAD'), 2);
+    assert.equal(verify(combined).code, 0);
+    assert.match(verify(first).stderr, /does not match the GitHub candidate/);
+    assert.match(
+      verify(first, combined.merge_group.head_sha).stderr,
+      /invalid dev merge group endpoints/
+    );
+    assert.match(
+      verify({ ...combined, action: 'destroyed' }).stderr,
+      /invalid dev merge group endpoints/
+    );
+
+    box.put('README.md', '<!-- skills:start -->\n<!-- skills:end -->\n');
+    box.git('add', 'README.md');
+    box.git('commit', '-qm', 'Stale generated artifact');
+    assert.match(
+      verify(eventFor(box.git('rev-parse', 'HEAD'), 3)).stderr,
+      /README\.md/
+    );
   });
 
   test('dev push verifies the whole push against before, even after tracking HEAD', () => {
