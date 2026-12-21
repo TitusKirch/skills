@@ -1152,6 +1152,130 @@ const consensusDecided = (day: string) =>
 const consensusQuestions = (day: string) =>
   `Open questions (consensus refine-issue pass, ${day}):\n\n- **OQ-1** — Skip a bad row or reject the file? (disputed)\n  - **a** — skip the row (worker 1: partial data is useful)\n  - **b** — reject the file (worker 2: a partial import half-updates the book)\n- **OQ-2** — Which encodings does the import accept? (open on both sides)\n  - **a** — UTF-8 only\n  - **b** — UTF-8 and Latin-1\n  - Found: the existing export writes UTF-8.`;
 
+describe('implementation plans in the existing refinement write paths', () => {
+  const cases = [
+    {
+      mode: 'attended',
+      plan: '- **Implementation plan.** Keep zero-count categories visible. Remove the positive-count filter. The list shows a zero-count category with the label “0”.',
+      markers: [
+        'zero-count categories visible',
+        'positive-count filter',
+        'label “0”'
+      ]
+    },
+    {
+      mode: 'autonomous',
+      plan: `- **Implementation plan.** Add pagination to GET /contacts.
+  - Keep the current response when no cursor is supplied. Change only the contacts endpoint.
+  - Reuse the cursor codec and add response contract tests. An invalid cursor returns 400.
+  - Verify the old request returns the same schema, a next cursor resumes after the last row and an invalid cursor returns 400.`,
+      markers: [
+        'no cursor is supplied',
+        'same schema',
+        'resumes after the last row',
+        'returns 400'
+      ]
+    },
+    {
+      mode: 'consensus',
+      plan: `- **Implementation plan.** Move contacts to the new store.
+  - The new table must ship before copy and cutover.
+  - Compare counts and IDs after copying. If verification fails, keep reads on the old store and retry the copy. Switch reads back before dropping either table.
+  - Verify that seeded IDs survive cutover and an interrupted copy leaves old reads available. OQ-2 still decides the treatment of conflicting rows.`,
+      markers: [
+        'before copy and cutover',
+        'seeded IDs survive',
+        'interrupted copy',
+        'OQ-2 still decides'
+      ]
+    }
+  ] as const;
+  const authorText = '\nKeep existing contacts.\n';
+  const original = `${authorText}\n${questions('2001-01-01')}\n\nDecided (interview, 2001-01-02):\n\n- **OQ-1 → a.** Skip the bad row.\n`;
+
+  for (const { mode, plan, markers } of cases) {
+    const proposal = (day: string) => {
+      const header =
+        mode === 'attended' ? 'grilling pass' : `${mode} refine-issue pass`;
+      const source = mode === 'attended' ? '' : ', agent-decided';
+      const open =
+        mode === 'consensus'
+          ? `\n\nOpen questions (consensus refine-issue pass, ${day}):\n\n- **OQ-2** — Which row survives a conflicting ID? (disputed)
+  - **a** — keep the old row (worker 1: the source remains authoritative)
+  - **b** — keep the new row (worker 2: the import may carry corrections)`
+          : '';
+      return `Decided (${header}, ${day}${source}):\n\n${plan}${open}\n`;
+    };
+
+    it(`${mode}: the issue retains the plan, prior answer and applicable open choice`, () => {
+      const s = claimedStore({ body: original });
+      const before = readFileSync(s.file, 'utf8');
+      const read = git(s.dir, 'hash-object', '--no-filters', s.file);
+      const append = () =>
+        run(s.dir, ['append', s.file, read, s.claim], proposal(s.day));
+      const written = append();
+      assert.equal(written.status, 0, written.stderr);
+      const stored = readFileSync(s.file, 'utf8');
+      assert.equal(stored, `${before}\n${proposal(s.day)}`);
+      for (const marker of markers) assert.ok(stored.includes(marker), marker);
+      assert.equal(
+        append().status,
+        1,
+        'a stale original read cannot append the plan again'
+      );
+      assert.equal(readFileSync(s.file, 'utf8'), stored);
+      assert.equal(stored.split('**Implementation plan.**').length, 2);
+      assert.equal(stored.split('**OQ-1**').length, 2);
+      assert.equal(stored.includes('**OQ-2**'), mode === 'consensus');
+      const recovered = run(s.dir, ['stale-brief', s.dir, s.file]);
+      assert.equal(recovered.status, 0, recovered.stderr);
+      assert.equal(recovered.stdout, `stored ${written.stdout.trim()}\n`);
+    });
+
+    it(`${mode}: a stale plan proposal leaves later amendments in place`, () => {
+      const s = claimedStore({ body: original });
+      const read = git(s.dir, 'hash-object', '--no-filters', s.file);
+      appendFileSync(
+        s.file,
+        '\nDecided (maintainer, 2001-01-03):\n\n- Keep an audit record.\n'
+      );
+      const revised = readFileSync(s.file, 'utf8');
+      const result = run(
+        s.dir,
+        ['append', s.file, read, s.claim],
+        proposal(s.day)
+      );
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(readFileSync(s.file, 'utf8'), revised);
+    });
+
+    it(`${mode}: absent write authority leaves the exact proposal available`, () => {
+      const r = repo({
+        issue: { tracker: 'local' },
+        work: { refine: { append: false } }
+      });
+      assert.equal(r.granted(r.main), 'granted=false');
+      const file = join(r.main, '.agents/issues/0001-a.md');
+      const before = readFileSync(file, 'utf8');
+      const fingerprint = git(r.main, 'hash-object', file);
+      const payload = `\n${proposal('2001-01-03')}`;
+      const save = () => {
+        const pending = run(
+          r.main,
+          ['pending-write', 'local:0001', fingerprint],
+          payload
+        );
+        assert.equal(pending.status, 0, pending.stderr);
+        return JSON.parse(pending.stdout) as { path: string; hash: string };
+      };
+      const pending = save();
+      assert.equal(readFileSync(pending.path, 'utf8'), payload);
+      assert.deepEqual(save(), pending);
+      assert.equal(readFileSync(file, 'utf8'), before);
+    });
+  }
+});
+
 describe('local: taking the claim back after the append commits the state alone', () => {
   const unclaim = (
     dir: string,
