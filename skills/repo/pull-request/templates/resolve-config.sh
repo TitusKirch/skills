@@ -720,8 +720,10 @@ for pair in "global:$global" "repo:$config" "local:$localfile"; do
       def positive: type == "number" and . > 0 and . == floor;
       if has("fullGate") | not then true
       else .fullGate | . == false or
-        (type == "object" and keys == ["slots", "wait"] and all(.[]; positive)) end')
-    [ "$valid" = true ] || stop 12 "fullGate requires false or positive integer slots and wait."
+        (type == "object" and (del(.pressure) | keys == ["slots", "wait"]) and
+          (.slots | positive) and (.wait | positive) and
+          ((has("pressure") | not) or (.pressure | type == "boolean"))) end')
+    [ "$valid" = true ] || stop 12 "fullGate requires false or positive integer slots and wait with optional boolean pressure."
   fi
   renamed=$(layer_jq -r --argjson m "$RENAMED_LABEL_KEYS" '
     [ {at: "work.labels", v: (objects | .work | objects | .labels | objects)},

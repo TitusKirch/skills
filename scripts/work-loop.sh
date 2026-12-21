@@ -63,6 +63,8 @@
 #       "<blocking ceiling or -> <entry ceiling>". Exit 3: incompatible explicit ceilings.
 #   work-loop.sh full-gate <implement | review> <run> <ref> [--branch NAME | --tree-run RUN] -- <runner…>
 #       Run a full local gate under the operator capacity and optional review branch lock.
+#   work-loop.sh full-gate status
+#       Read the shared full-gate occupancy and admission status.
 #   work-loop.sh tier <base rev> <head sha> [--ci]
 #       First covering verifyTiers entry, or nothing: the full local gate. --ci requires
 #       committed verifyCi and adds its workflow and jobs as .ci to the selected tier.
@@ -3340,16 +3342,21 @@ limits)
   ;;
 
 full-gate)
-  [ "$#" -ge 5 ] || usage
-  station=$1 run=$2 ref=$3; shift 3
-  case $station in implement | review) ;; *) usage ;; esac
-  branch= tree_run=$run
-  case $station:$1 in
-    review:--branch) [ "$#" -ge 4 ] || usage; branch=$2; shift 2 ;;
-    implement:--tree-run) [ "$#" -ge 4 ] || usage; tree_run=$2; shift 2 ;;
-  esac
-  [ "$1" = -- ] && [ "$#" -ge 2 ] || usage
-  shift
+  if [ "$#" -eq 1 ] && [ "$1" = status ]; then
+    station=status run= ref= branch= tree_run=
+    shift
+  else
+    [ "$#" -ge 5 ] || usage
+    station=$1 run=$2 ref=$3; shift 3
+    case $station in implement | review) ;; *) usage ;; esac
+    branch= tree_run=$run
+    case $station:$1 in
+      review:--branch) [ "$#" -ge 4 ] || usage; branch=$2; shift 2 ;;
+      implement:--tree-run) [ "$#" -ge 4 ] || usage; tree_run=$2; shift 2 ;;
+    esac
+    [ "$1" = -- ] && [ "$#" -ge 2 ] || usage
+    shift
+  fi
   config --get fullGate
   if [ -n "$branch" ] && { [ "$resolved" = '{}' ] || [ "$resolved" = false ]; }; then
     echo "full-gate: --branch requires configured capacity" >&2
@@ -3456,16 +3463,108 @@ def live(root, kind):
     return paths
 
 
-@contextmanager
-def capacity():
+def capacity_root():
     root = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / f"tituskirch-full-gate-{os.getuid()}"
     root.mkdir(mode=0o700, exist_ok=True)
     metadata = root.lstat()
     if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
         raise RuntimeError("capacity directory must be private and owned by the operator")
+    return root
 
+
+def host_pressure():
+    high = False
+    try:
+        for resource, threshold in (("cpu", 20), ("memory", 5)):
+            lines = (Path("/proc/pressure") / resource).read_text().splitlines()
+            some = next(line.split() for line in lines if line.startswith("some "))
+            avg10 = next(float(field[6:]) for field in some if field.startswith("avg10="))
+            if not 0 <= avg10 <= 100:
+                return "telemetry-unavailable"
+            high |= avg10 >= threshold
+    except (OSError, StopIteration, ValueError):
+        return "telemetry-unavailable"
+    return "pressured" if high else "normal"
+
+
+def admission(root):
+    if not policy:
+        return None, "disabled"
+    slots = policy["slots"]
+    if not policy.get("pressure"):
+        return slots, "fixed"
+
+    reading = host_pressure()
+    state = root / "pressure"
+    try:
+        ceiling, healthy_since = json.loads(state.read_text())
+        if type(ceiling) is not int or ceiling < 1:
+            raise ValueError("invalid ceiling")
+        if healthy_since is not None and type(healthy_since) not in (int, float):
+            raise ValueError("invalid recovery timestamp")
+    except FileNotFoundError:
+        ceiling, healthy_since = slots, None
+    except (ValueError, TypeError):
+        ceiling, healthy_since = 1, None
+    previous = (ceiling, healthy_since)
+    ceiling = min(ceiling, slots)
+    if reading != "normal":
+        ceiling, healthy_since = 1, None
+    elif ceiling < slots:
+        now = time.monotonic()
+        if healthy_since is None or now < healthy_since:
+            healthy_since = now
+        elif now - healthy_since >= 5:
+            ceiling += 1
+            healthy_since = now
+        if ceiling < slots:
+            reading = "recovering"
+    if ceiling == slots and reading == "normal":
+        healthy_since = None
+    current = (ceiling, healthy_since)
+    if previous != current:
+        pending = state.with_suffix(".tmp")
+        pending.write_text(json.dumps(current))
+        pending.replace(state)
+    return ceiling, reading
+
+
+def occupancy(queued, active, ceiling, pressure):
+    counts = dict(queued=len(queued), reserved=0, executing=0, unknown=0,
+                  ceiling=ceiling, pressure=pressure)
+    for path in active:
+        try:
+            record = json.loads(path.read_bytes().split(b"\n", 1)[0])
+            if record == "reserved":
+                counts["reserved"] += 1
+                continue
+            pid, started = record
+            process = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+            if started is not None and process[19] == started and process[0] != "Z":
+                counts["executing"] += 1
+                continue
+        except (OSError, ValueError, TypeError, IndexError):
+            pass
+        counts["unknown"] += 1
+    counts["reason"] = (
+        "disabled" if ceiling is None else "capacity" if len(active) >= ceiling
+        else "fifo" if queued else "available"
+    )
+    return counts
+
+
+def status():
+    root = capacity_root()
+    with (root / "queue").open("a") as guard, exclusive(guard):
+        counts = occupancy(live(root, "wait"), live(root, "active"), *admission(root))
+    print(json.dumps(counts))
+
+
+@contextmanager
+def capacity():
+    root = capacity_root()
     with (root / "queue").open("a") as guard:
-        ticket = None
+        owner = None
         try:
             with exclusive(guard):
                 ticket = root / f"wait-{time.monotonic_ns():024d}-{os.getpid()}"
@@ -3480,33 +3579,69 @@ def capacity():
                             raise Deferred("admission deadline expired")
                         queue = live(root, "wait")
                         used = live(root, "active")
-                        if queue[0] == ticket and len(used) < policy["slots"]:
+                        ceiling, pressure = admission(root)
+                        if queue[0] == ticket and len(used) < ceiling:
                             active = ticket.with_name(ticket.name.replace("wait-", "active-", 1))
+                            os.pwrite(owner.fileno(), b'"reserved"\n', 0)
                             ticket.rename(active)
-                            ticket = active
                             break
                         now = time.monotonic()
                         if now - last_notice >= 5:
+                            counts = occupancy(queue, used, ceiling, pressure)
                             say(f"full-gate: waiting {now - began:.1f}s"
-                                f" (position {queue.index(ticket) + 1}; {len(used)}/{policy['slots']} active)")
+                                f" (position {queue.index(ticket) + 1}; {json.dumps(counts)})")
                             last_notice = now
                     wait()
                 else:
                     raise Deferred("admission deadline expired")
             yield owner.fileno()
         finally:
-            if ticket is not None:
+            if owner is not None:
                 with exclusive(guard):
-                    ticket.unlink(missing_ok=True)
-                if "owner" in locals():
                     owner.close()
+                    live(root, "wait")
+                    live(root, "active")
+
+
+# The supervisor holds the reservation if the coordinator disappears or the
+# runner closes inherited descriptors. The runner also inherits it as a backstop.
+supervisor = """
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+fd, run, station, *command = sys.argv[1:]
+fd = int(fd)
+os.pwrite(fd, b'null\\n', 0)
+try:
+    child = subprocess.Popen(command, pass_fds=(fd,))
+except OSError as exc:
+    print(f"full-gate: unavailable: {exc}", file=sys.stderr)
+    sys.exit(69)
+try:
+    started = Path(f"/proc/{child.pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+except (OSError, IndexError):
+    started = None
+os.pwrite(fd, (json.dumps([child.pid, started]) + "\\n").encode(), 0)
+stamp = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+print(f"Full local gate {run} {station} started {stamp}", file=sys.stderr, flush=True)
+code = child.wait()
+sys.exit(code if code >= 0 else 128 - code)
+"""
 
 
 def execute(fd):
+    runner = command if fd is None else [
+        sys.executable, "-c", supervisor, str(fd), run, station, *command
+    ]
     with phase("checking"), subprocess.Popen(
-        command, stdin=3, pass_fds=(fd,) if fd is not None else (), start_new_session=True
+        runner, stdin=3, pass_fds=(fd,) if fd is not None else (), start_new_session=True
     ) as child:
-        say(f"Full local gate {run} {station} started {utc()}")
+        if fd is None:
+            say(f"Full local gate {run} {station} started {utc()}")
         try:
             while True:
                 try:
@@ -3525,6 +3660,9 @@ def execute(fd):
 
 
 try:
+    if station == "status":
+        status()
+        sys.exit(0)
     heartbeat(force=True)
     while True:
         with capacity() if policy else nullcontext() as fd:
