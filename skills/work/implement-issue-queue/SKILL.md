@@ -29,7 +29,7 @@ Drain approved and changes-requested issues through fresh `implement-issue` work
 
 ### 1. Load config & lock
 
-- **Required** `implement-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
+- **Required** `implement-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - Resolve config with [`templates/resolve-config.sh`](templates/resolve-config.sh) as `implement-issue`'s REFERENCE states under **Reading the config**. Use `work.tracker`, then `issue.tracker`. For native trackers verify the repository — **The forge and its host** there. Carry the identity and any explicit target into reads and worker prompts.
 - **Under `tracker: local`, check the shared branch next, in a preview too**: `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → stop and report the settings it names, nothing locked or written (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
 - Once per drain, point out applicable unset `work.parallel` and `verifyCi` with one line each naming `tituskirch-skills-setup`. See **CI opt-in notice** in implement's REFERENCE. Workers stay quiet; take defaults and write no config.
@@ -52,6 +52,7 @@ Run the **selection query** (`implement-issue`'s REFERENCE) for every eligible i
 - **Withhold contradictions.** Partition candidates with `needsTriage`, `refining` or `awaitingApproval` under implement's **Contradictory labels** rule. Report both labels without tracker writes.
 
 - **The hold.** Name held issues apart before the cap. See **The hold** in `implement-issue`'s REFERENCE.
+- **Check related plans** at selection, refill and claim. Follow **Related plans** in `implement-issue`'s REFERENCE to withhold aggregate tracking work and stale or unreadable child approvals.
 - **Defer unsatisfied prerequisites** under both strategies. Read tracker relations at selection and refill. GitHub worktrees may admit an explicitly authorized edge verified under **Native stack layers** in implement's REFERENCE. Pass the predecessor evidence to the worker. Report deferrals without leasing or labelling them.
 - **`branch:<name>` → dependency order**, priority as tiebreak. Under `worktree` keep priority order. In parallel keep the ordered selection whole and apply the cap at dispatch.
 - **Read the mutex relation from those same responses** — the `mutex: <group>` labels the selection query already returns on GitHub, `related` from the per-candidate `get_issue(id, includeRelations: true)` fan-out the prerequisite gate already makes on Linear. Never a second pass; skipped with the mutex itself under `parallel: false`. **Parallel-batch mutex** in `implement-issue`'s REFERENCE.

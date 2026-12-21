@@ -63,21 +63,19 @@ Read the body **and the comments** live from the tracker: a decision in a commen
 - **`implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `accepted`** → in the loop: report and stop, moving no label. A human settles something there with a `Decided` block of their own, or stops the work through the label ([how](REFERENCE.md#a-decided-block-on-an-issue-in-the-loop)).
 - **`escalated`, `blocked`** → an open decision already has a human's name on it. Say which, and leave it.
 
-**Claim the issue before reading it against the repo** ([how](REFERENCE.md#the-claim-the-record-and-the-way-back)):
+Read [parent and child plans](REFERENCE.md#parent-and-child-plans) before claiming. Recheck under lock and before any brief or state write and approval handoff, including recovery. [Check effort](REFERENCE.md#task-effort) before the [claim](REFERENCE.md#the-claim-the-record-and-the-way-back). Plan-only skips both lock and claim.
 
-1. Take its refine lock: `acquire refine:<ref>` of [`templates/worklock.sh`](templates/worklock.sh). Held → another pass is live here: stop and report it.
-2. Re-read the labels under the lock, the hold included.
-3. **Started by `refine-issue-queue`, repeat the intake checks the hand-off names**: the issue still open, the untriaged marker still on it where the drain required it, no open sub-issue, and the **revision fingerprint** still the one the drain judged — `git hash-object --stdin` over the title, one newline and the body exactly as the tracker returns them (on `local`, the frontmatter `title` and the text after its closing `---`). One that no longer holds → write nothing, release the lock, and return `skipped` naming the check.
-4. With `refining` on, [claim it](REFERENCE.md#a-worker-seen-to-end), replacing `awaitingApproval` on an explicit second pass. With it off, the lock guards this checkout.
+1. Use [`worklock.sh`](templates/worklock.sh) `acquire refine:<ref>`. If held, report and stop.
+2. Re-read labels and hold under the lock. For a queue hand-off, repeat intake checks: open, untriaged where required, no open sub-issue, and unchanged fingerprint. Use `git hash-object --stdin` over the exact tracker title, newline and body (locally, frontmatter `title` and the text after its closing `---`). If any check fails, name it, unlock and return `skipped` before writing.
+3. If enabled, [set `refining`](REFERENCE.md#a-worker-seen-to-end), replacing `awaitingApproval` on an explicit second pass. The lock also guards runs with that label off.
 
-Before the step 3 claim, apply [Task effort](REFERENCE.md#task-effort). A plan-only run takes no lock or claim. On every exit record step 8 or return the claim, then release the lock.
+On exit, record step 8 or return the claim, then unlock.
 
 ### 4. Read it against the repo as it stands
 
-- **Already solved** — the defect is fixed, or the capability exists. Check the code, and the commits and merged pull requests since the issue was filed ([recipes](REFERENCE.md#already-solved--duplicate)).
-- **Duplicate** — another open issue covers the same ground.
+Check for [solved and duplicate issues](REFERENCE.md#already-solved--duplicate) against code, later commits and merged PRs, and open issues. Cite the covering commit, PR or ticket, recommend which issue to close and stop for the human. Continue to step 5 only if asked.
 
-Both are **reports, never actions**: name the commit, PR or issue that covers it, recommend closing it (or which of a pair should survive), and stop for the human. If the human says carry on, go to step 5.
+For independently useful outcomes, check **Optional** `issue` with `--optional issue` in active registry scopes and recheck the binding before use. Follow the bound skill's **Splitting into verifiable increments** to preview the split and any issue reuse. If validation or recheck fails, report the proposed boundaries and defer filing. Return the claim, report `skipped` and omit the approval command. The bound workflow handles confirmation and authorized writes.
 
 ### 5. Find the open decisions
 

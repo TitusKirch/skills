@@ -27,7 +27,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { after, describe, it } from './farm.ts';
-import { belowFirstLine, forgeIdentity, ROOT } from './helpers.ts';
+import {
+  belowFirstLine,
+  checkoutRuntime,
+  forgeIdentity,
+  ROOT
+} from './helpers.ts';
 
 const skill = join(ROOT, 'skills/work/refine-issue');
 const dirs: string[] = [];
@@ -51,6 +56,7 @@ const run = (
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       TITUSKIRCH_SKILLS_PROFILE: '',
+      ...checkoutRuntime(skill),
       CI: '',
       PATH: `${join(dirname(cwd), 'forge-bin')}:${process.env.PATH}`,
       ...env
@@ -1506,7 +1512,7 @@ describe('local: taking the claim back after the append commits the state alone'
     for (const [tool, call] of [
       ['mktemp', ''],
       ['cp', ''],
-      ['awk', ''],
+      ['awk', 'fm = 1'],
       ['tail', ''],
       ['wc', ''],
       ['git', 'ls-files'],
@@ -1782,7 +1788,12 @@ describe('local: a stale claim is read against the revision the claim committed'
         s.dir,
         ['stale-brief', s.dir, s.file],
         '',
-        broken(s.dir, tool, '', `echo x >> '${s.file}'`)
+        broken(
+          s.dir,
+          tool,
+          tool === 'awk' ? 'exit substr' : '',
+          `echo x >> '${s.file}'`
+        )
       );
       assert.equal(done.stdout, `stored ${judged}\n`, tool);
       writeFileSync(s.file, before);
@@ -2704,7 +2715,11 @@ describe('local: a printed block stops where its read fails', () => {
         '-c',
         `skill='${skill}' main='${s.dir}' f='${s.file}' snapshot='${s.file}' block='Decided:\n\n'\n${code}\n${then}`
       ],
-      { cwd: s.dir, encoding: 'utf8', env: { ...process.env, ...env } }
+      {
+        cwd: s.dir,
+        encoding: 'utf8',
+        env: { ...process.env, ...checkoutRuntime(skill), ...env }
+      }
     );
   };
 
@@ -2735,6 +2750,189 @@ describe('local: a printed block stops where its read fails', () => {
     assert.equal(
       done.stdout.trim(),
       git(s.dir, 'hash-object', '--no-filters', s.file)
+    );
+  });
+});
+
+describe('related refinement plans', () => {
+  const guide = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
+  const queue = readFileSync(
+    join(ROOT, 'skills/work/refine-issue-queue/SKILL.md'),
+    'utf8'
+  );
+  const implement = readFileSync(
+    join(ROOT, 'skills/work/implement-issue/REFERENCE.md'),
+    'utf8'
+  );
+  const decide = readFileSync(
+    join(ROOT, 'skills/work/decide/REFERENCE.md'),
+    'utf8'
+  );
+
+  // Exercise the recipe against successive offline tracker reads. The parent
+  // revision changes for any edit, but only two plans consume its format choice.
+  const children = [
+    { id: 101, choice: 'format', question: 'OQ-3', prerequisites: [] },
+    { id: 102, choice: null, question: null, prerequisites: [] },
+    { id: 103, choice: 'format', question: 'OQ-1', prerequisites: [101] },
+    { id: 104, choice: null, question: null, prerequisites: [] }
+  ];
+  const parent = Object.freeze({ id: 100, choice: 'UTF-8', revision: 'r1' });
+  function readPlans(
+    choice: string | null,
+    {
+      approved = [101, 102, 103, 104],
+      landed = [],
+      unreadable = [],
+      conflict = []
+    }: {
+      approved?: number[];
+      landed?: number[];
+      unreadable?: number[];
+      conflict?: number[];
+    } = {}
+  ) {
+    return children.map((child) => {
+      const withheld = child.id === 104 || unreadable.includes(child.id);
+      const stale = child.choice !== null && choice !== parent.choice;
+      const ready = !withheld && !stale && !conflict.includes(child.id);
+      return {
+        id: child.id,
+        refinable: !withheld,
+        ready,
+        implementable:
+          ready &&
+          approved.includes(child.id) &&
+          child.prerequisites.every((id) => landed.includes(id))
+      };
+    });
+  }
+
+  it('keeps refinement open before prerequisites land and respects individual approval and holds', () => {
+    assert.match(guide, /withhold it from refinement while children are open/);
+    assert.match(
+      guide,
+      /known unlanded prerequisite may coexist with a complete plan/
+    );
+    assert.match(queue, /For related plans, give one approval view/);
+    assert.match(
+      implement,
+      /Withhold a tracking\s+parent whose child plans own the implementation outcomes/
+    );
+
+    const states = readPlans(parent.choice, { approved: [101, 103, 104] });
+    assert.deepEqual(
+      states.filter((s) => s.refinable).map((s) => s.id),
+      [101, 102, 103]
+    );
+    assert.deepEqual(
+      states.filter((s) => s.ready).map((s) => s.id),
+      [101, 102, 103]
+    );
+    assert.deepEqual(
+      states.filter((s) => s.implementable).map((s) => s.id),
+      [101]
+    );
+    assert.deepEqual(
+      readPlans(parent.choice, { landed: [101] })
+        .filter((s) => s.implementable)
+        .map((s) => s.id),
+      [101, 102, 103]
+    );
+    assert.deepEqual(parent, { id: 100, choice: 'UTF-8', revision: 'r1' });
+  });
+
+  it('invalidates only affected plans on decision changes, conflicts and incomplete reads', () => {
+    assert.match(
+      guide,
+      /Compare the cited clauses, their authority and relevant native edges against fresh evidence/
+    );
+    assert.match(
+      guide,
+      /A missing sibling page\s+leaves the aggregate incomplete while children with verified inputs can continue/
+    );
+    assert.match(
+      implement,
+      /An unrelated edit\s+leaves applicable evidence standing/
+    );
+
+    const outcomes = (
+      choice: string | null,
+      options?: Parameters<typeof readPlans>[1]
+    ) =>
+      readPlans(choice, options)
+        .filter((state) => state.ready)
+        .map((state) => state.id);
+    assert.deepEqual(
+      outcomes({ ...parent, revision: 'r2' }.choice),
+      [101, 102, 103]
+    );
+    assert.deepEqual(outcomes('UTF-16'), [102]);
+    assert.deepEqual(outcomes(null), [102]);
+    assert.deepEqual(
+      outcomes(parent.choice, { conflict: [101], unreadable: [103] }),
+      [102]
+    );
+  });
+
+  it('reconciles an unacknowledged split link without duplicating questions or launches', () => {
+    assert.match(
+      guide,
+      /Preserve confirmed draft mappings\s+and links, read back uncertain links before retrying/
+    );
+    assert.match(
+      queue,
+      /Show one entry per shared choice with all affected records/
+    );
+    assert.match(decide, /Ask once per group/);
+
+    const records = new Map([
+      ['A', 101],
+      ['B', 102],
+      ['C', 103],
+      ['D', 104]
+    ]);
+    const linked = new Set([101, 102, 104]);
+    const launched = new Set<number>();
+    const resumes: number[][] = [];
+    let linkWrites = 0;
+    const resume = (visibleLinks: Set<number> | null) => {
+      if (visibleLinks && !visibleLinks.has(103)) {
+        ++linkWrites;
+        linked.add(103);
+      }
+      const newStarts = [];
+      for (const id of records.values()) {
+        // The handoff can use each independently confirmed link.
+        if (id === 104 || !visibleLinks?.has(id) || launched.has(id)) continue;
+        launched.add(id);
+        newStarts.push(id);
+      }
+      resumes.push(newStarts);
+    };
+
+    // A confirmed split attempt loses its response after the link lands.
+    resume(new Set(linked));
+    resume(null);
+    resume(linked);
+    resume(linked);
+    assert.equal(linkWrites, 1);
+    assert.equal(records.size, 4);
+    assert.deepEqual(resumes, [[101, 102], [], [103], []]);
+    const groups = Map.groupBy(
+      children.filter((child) => child.choice && launched.has(child.id)),
+      (child) => child.choice
+    );
+    assert.deepEqual(
+      [...groups.values()].map((group) =>
+        group.map((child) => [child.id, child.question])
+      ),
+      [
+        [
+          [101, 'OQ-3'],
+          [103, 'OQ-1']
+        ]
+      ]
     );
   });
 });

@@ -46,11 +46,17 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 
 ### 1. Load config & resolve tracker
 
-1. **Required** `implement-issue`. The reading map names its shared sections. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config, locks or tracker writes. Stop on failure.
+1. **Required** `implement-issue`. Export registry roots per its config recipe. Bind this worker before checking its profile:
+
+   ```sh
+   TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit
+   export TITUSKIRCH_RUNTIME_BINDINGS
+   ```
+
 2. **Keep review independent.** If this session implemented or pushed its commits, apply **Task effort** before passing only the issue reference to a fresh reviewer. If unavailable, stop before locks or writes.
 3. **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or an unresolved config → stop as `error`, nothing locked or claimed (**Launching a worker** in `implement-issue`'s REFERENCE).
-4. **Resolve the config** via [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([how](REFERENCE.md#reading-the-config)); the `work.*` keys and defaults are in [Config](REFERENCE.md#config). The tracker is `work.tracker`, falling back to `issue.tracker`. Reuse the `issue` catalog cache.
-5. **Use the [reading map](REFERENCE.md#reading-this-file)** from config onward. Retrieve sections by workflow step and open the selected tracker recipe for [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md). The fixed procedures use [`templates/work-loop.sh`](templates/work-loop.sh).
+4. **Resolve config** with the [resolver](templates/resolve-config.sh) under that binding. Use `work.tracker`, then `issue.tracker`. Reuse the `issue` catalog cache.
+5. **Use the [reading map](REFERENCE.md#reading-this-file)** and the [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md) recipe. Use [`templates/work-loop.sh`](templates/work-loop.sh) for fixed procedures.
 
 Direct runs follow implement's **CI opt-in notice**. Record phases from claim through every exit, including late CI and ordinary full gates.
 

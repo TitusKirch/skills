@@ -67,13 +67,11 @@ Unattended runs skip interviews. Otherwise `sh "$skill/templates/work-loop.sh" s
 
 ### Reading the config
 
-The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
-The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
+Root config `.tituskirch-skills.{json,yaml,yml}` is optional. [The resolver](templates/resolve-config.sh) applies one file per layer using the [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Validate before reading or writing:
 
-Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
-For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
+- **Shared work helpers** in `dependencies.tsv`: export `TITUSKIRCH_RUNTIME_SCOPES` with any additional registry roots, one absolute path per line. Set `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit` and export it with the scopes across commands. Report state left by a failed recheck.
+- **Standalone**: save bindings from `sh "$skill/templates/check-dependencies.sh" "$skill"` (add `--scope <root>` as needed). Stop on failure. Run `--recheck "$bindings"` before using paths.
+- **Enabled optional calls**: use `--optional <name-or-config-key>` and, for selectable providers, `--candidate "$value"`. Keep the required and extended plans. Use the same options on recheck and the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -88,11 +86,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
-- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
-- **`--revision REV`** pins the repo layer. `--committed-only` reads that layer under the selected profile. Without repo config, layered reads can still use private settings. `--repo DIR` supplies clone context.
-- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
+- **Non-zero exit** stops dependent work. Report the diagnostic.
+- **`--get`** preserves `false`, defaults only on absent or null, and prints array entries line by line.
+- **`--explain`** gives layers, profiles and `selectedBy`. Report global keys used and standing approval sources. Omit private values.
+- **`--revision REV`** pins the repo layer. `--committed-only` reads just that layer under the selected profile. Layered reads can use private settings alone. `--repo DIR` sets clone context.
+- **`--document`** decodes one file by extension or `--format json|yaml|yml`. Capture its output.
 
 ### Attended or not
 
@@ -181,6 +179,37 @@ sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target
 - **`local`** — the frontmatter `state` of every file in the store (`trackers/local.md`).
 
 **Present the list and ask**: newest first, each with its priority label. The run works exactly the one the human picks. An empty list is reported as "nothing is waiting on refinement", never as an error.
+
+## Parent and child plans
+
+Before claim, brief or state write, approval handoff and recovery, read current membership and
+prerequisites. On GitHub verify node IDs, read `parent` and page `subIssues` and `blockedBy`.
+On Linear read `get_issue` with relations and page `list_issues` by `parentId`. On `local` read
+`parent:` and `blockedBy:` in the committed store. Report unsupported membership on GitLab.
+An incomplete read withholds the affected write or recommendation. A missing sibling page
+leaves the aggregate incomplete while children with verified inputs can continue.
+
+Keep the parent read-only; withhold it from refinement while children are open. Verify shared choices against authorized parent
+body revisions and comments under **Author authority**. Cite each applicable choice, its
+source, revision and affected criterion in the child's plan and handoff. Preserve child
+constraints and surface conflicts with both sources for a human.
+
+Reuse confirmed choices and existing per-target question IDs. A queue worker returns the
+affected records without an interview. For an attended direct pass bind **Optional** `decide`
+with `--optional decide` and recheck before using **Shared choices in related plans**. If binding
+fails, report the choice and its affected records. Apply revision and grant checks per target.
+
+Compare the cited clauses, their authority and relevant native edges against fresh evidence.
+Reassess only dependent criteria when a choice or relation changes, is unreadable or conflicts.
+Keep supported work and flag stale approvals for human review, withholding affected readiness
+or dispatch. A known unlanded prerequisite may coexist with a complete plan. Assess admission
+using the child's own approval and **Dependency ordering** in `implement-issue`'s REFERENCE.
+Membership and preferred split order confer neither approval nor prerequisites.
+
+Resume splits via `issue`'s **Reconciling partial writes**. Preserve confirmed draft mappings
+and links, read back uncertain links before retrying and defer only affected handoffs.
+Reconcile existing records, claims and admissions before dispatch. Revalidate related evidence
+before reusing a pending proposal even if the child revision is unchanged.
 
 ## What counts as an open decision
 
