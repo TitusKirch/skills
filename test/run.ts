@@ -8,6 +8,7 @@ import { spec } from 'node:test/reporters';
 import { readShard } from './shard.ts';
 
 const pattern = 'test/*.test.ts';
+const setupInventory = 'test/setup-inventory.test.ts';
 const flags = process.argv.slice(2);
 const shard = process.env.CI_TEST_SHARD;
 // Start the suites with the longest cases before ordinary test files.
@@ -36,7 +37,17 @@ function runCli(files: string[], defaults: string[] = []): number {
 if (shard === undefined) {
   delete process.env.CI_TEST_CASE_SHARD;
   delete process.env.CI_TEST_CASE_FILES;
-  process.exitCode = runCli([pattern]);
+  if (flags.length) {
+    process.exitCode = runCli([pattern]);
+  } else {
+    process.exitCode = runCli([setupInventory]);
+    if (process.exitCode === 0) {
+      const remaining = globSync(pattern).filter(
+        (file) => file !== setupInventory
+      );
+      if (remaining.length) process.exitCode = runCli(remaining);
+    }
+  }
 } else {
   const { index, total } = readShard(shard);
   const files = globSync(pattern).sort();
