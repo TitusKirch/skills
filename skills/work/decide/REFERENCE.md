@@ -71,7 +71,7 @@ Keep the caller's wording for named choices from a refinement, plan, finding or 
 
 - **Find one target.** Use the established plan artifact or parent issue, with or without sub-issues. Limit discovery to the requested effort. If ambiguous, ask which before resuming, or report the ambiguity if unattended. Use the verified tracker route for a named issue and its links. Report an unavailable route. Without an established target, show the proposed record in the terminal. Creation needs a separate explicit request. A separately requested tracker operation uses **Optional** `issue` with its preview and confirmation. If unavailable, report the operation as pending.
 - **Recover the record read-only.** Recover the intended outcome and success conditions, settled choices with their sources, unresolved and deferred choices, genuine dependencies and exclusions. Read the current artifact or issue body and comments, the tracker state of what it links, and applicable repo rules, ADRs, code and tests. Apply [author authority](#author-authority). Earlier summaries and transcripts supply context. Name gaps in the outcome, dependencies and exclusions. Keep executable work whose scope is established apart from unresolved planning in a separate part of the report.
-- **Reconcile each choice.** Follow [Reusing a confirmed decision](#reusing-a-confirmed-decision). Cite earlier and current evidence when a choice changed, then reassess dependents. An authorized comment can settle the choice for the round. The body's `OQ-<n>` stays open there until a `Decided` entry names it.
+- **Reconcile each choice.** Follow [Reusing a confirmed decision](#reusing-a-confirmed-decision). Cite earlier and current evidence when a choice changed, then reassess dependents. An authorized comment can settle the choice for the round. For a question in the body, use the [issue closure rule](#where-the-records-live).
 - **Report what remains.** List newly discovered material questions for planning or interviewing. Ask only choices named for this run. Identify unsaved questions, answers and previews as unrecorded.
 
 ### Shared choices in related plans
@@ -108,7 +108,7 @@ An option is a **decision stated as taken**, not a label for a debate:
 Rules for a dialog:
 
 - **Two to four options.** One is not a question; five is a list the human has to re-read before answering, which costs more than typing.
-- **The recommendation is first and is named as the recommendation**, with the one clause that makes it the recommendation. An unmarked "best" option is an opinion presented as an ordering.
+- **Put a recommendation first when present** and label it with its reason. Preserve an existing dispute without a recommendation.
 - **Options are mutually distinct.** Two spellings of the same choice is a dialog that decides nothing, and it is how a fabricated option usually enters.
 - **An escape is always available** — decline, defer, or answer off-menu. A decision answered off-menu takes the answer given; a declined one stays open.
 
@@ -248,8 +248,10 @@ contents.
 ### Where the records live
 
 - **Issue refinement** appends readable `Open questions` entries to the body and exports them in
-  the unit result using the same `OQ-<n>` and option letters. A later `Decided` entry closes its
-  named question. Export only open entries, against the body revision holding them.
+  the unit result using the same `OQ-<n>` and option letters. Only a later authorized answer in
+  `Decided` that settles the choice closes the entry. A plan or amendment may cite an open id.
+  Export open entries at their body revision with both positions of any dispute and `null` for
+  an absent recommendation.
 - **Pending writes** export against the body revision read and print the proposed blocks. Two
   proposals at that revision can assign `OQ-1` to different choices. Only questions found solely in
   a pending append carry `target.proposal`, the git blob hash of the exact append

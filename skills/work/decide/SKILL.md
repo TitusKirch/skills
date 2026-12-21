@@ -43,7 +43,7 @@ Ask only when every prerequisite is settled. Drop questions an answer makes moot
 
 ### 4. Form the options — or ask in prose
 
-Each decision becomes **two to four concrete options**, and the recommendation comes **first and is named as the recommendation**. An option states the decision it makes ("keep the answers in the issue body"), never a label for a discussion ("body vs comment"). Options must be **mutually distinct**: two spellings of the same choice is a dialog that decides nothing.
+Offer **two to four distinct options**. State each as a decision ("keep the answers in the issue body"). Put a recommendation first and label it when present. Preserve the options and reasons for an existing open question and keep any unresolved dissent without a recommendation.
 
 **A decision that does not fit a small set of distinct options is asked in prose.** This is a first-class outcome, not a degradation — an open-ended value (a name, a threshold, a budget), an answer on a continuum, or a question whose honest options are "whatever you had in mind" all belong here. **Inventing alternatives to fill a picker is worse than the plain question**, because a fabricated option is indistinguishable from a considered one once it is on screen. Leaving a decision open is likewise a real answer, and it is reported as one.
 
