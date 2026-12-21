@@ -21,7 +21,7 @@ allowed-tools:
 # tituskirch-skills-setup
 
 Use the bundled resolver with [one JSON or YAML file per layer](REFERENCE.md#layers--committed-global-repo-local).
-Run the [config preflight](REFERENCE.md#reading-the-config) before resolving or writing config. On failure, use [Recovery](#recovery).
+Check [installation freshness](REFERENCE.md#installation-freshness), then run the [config preflight](REFERENCE.md#reading-the-config). On failure use [Recovery](#recovery).
 
 <skills-outcome>
 
@@ -50,14 +50,14 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 
 ## Jobs
 
-| State or intent                                                                  | Job                                               |
-| -------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Empty project, or an incomplete section the user wants to add                    | **setup**                                         |
-| Validate, align, fix or migrate existing config                                  | **reconcile**                                     |
-| Check config drift or explain diagnostic findings                                | **check**, report-only                            |
-| What's new, an update, or another skill's feature hint                           | **features**, with reconcile findings for updates |
-| Explicit conversion naming one layer and target format                           | [Conversion](REFERENCE.md#conversion)             |
-| Missing, broken or incompatible prerequisites, including after a partial upgrade | [Recovery](#recovery), then the applicable job    |
+| Intent                                  | Job                                               |
+| --------------------------------------- | ------------------------------------------------- |
+| Empty project or new config section     | **setup**                                         |
+| Validate, align, fix or migrate config  | **reconcile**                                     |
+| Check drift or explain findings         | **check**, report-only                            |
+| What's new, an update or a feature hint | **features**, with reconcile findings for updates |
+| Convert a named layer to a named format | [Conversion](REFERENCE.md#conversion)             |
+| Broken or missing prerequisites         | [Recovery](#recovery), then the applicable job    |
 
 Use plain language or `/tituskirch-skills-setup` with the job above. Check after skill, scope, package, integration branch, template or lifecycle label changes. Offer to reconcile drift.
 
@@ -69,8 +69,6 @@ Use plain language or `/tituskirch-skills-setup` with the job above. Check after
 
 Use the local schema or fetch it with `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness for missing sections. Ask before bypassing cache. Offline, use only local evidence. Without a usable schema, report recovery and defer writes.
 
-Preference keys at the root include `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `taskAllowance`, `trustedBots`, `trust` and `defaultProfile`.
-
 Resolve **config → native → default**. Omit defaults, preserve opt-outs and offer an [unattended profile](REFERENCE.md#the-unattended-profile) where relevant.
 
 Show [destinations](REFERENCE.md#tracker-and-feedback-destinations) and review the [docs URL](REFERENCE.md#documentation-url-review) in setup, reconcile and check.
@@ -81,7 +79,7 @@ Show [destinations](REFERENCE.md#tracker-and-feedback-destinations) and review t
 
 ## Recovery
 
-Diagnose installation health before config preflight. Run the bundled [installation script](templates/installation.py) with `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>`. Add each other active registry root with `--additional-scope`. Report affected workflows, compatible core interfaces and scope. Use the client's fresh-session check for discovery.
+Before config preflight, run `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>`, with `--additional-scope` per active registry root. Report affected workflows, compatible core interfaces and scope. Check client discovery in a fresh session.
 
 For a partial install, preview the matching release and repair or standalone command. Installation requires separate consent. Restore the complete setup folder if its doctor or checker is missing. Report resolver failures. See migration for [release routes](REFERENCE.md#migrate-legacy-release-routes) or [integration controls](REFERENCE.md#migrate-optional-integration-controls). Other failures use read-only check.
 

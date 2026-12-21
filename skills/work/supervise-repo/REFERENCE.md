@@ -77,6 +77,10 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 </skills-config>
 
+## Installation freshness
+
+Use **Optional** `tituskirch-skills-setup`'s installation freshness procedure with this supervisor's loaded `SKILL.md` and any other known entry points as `--loaded` arguments. Show one notice per copy with status, revisions, evidence date, dirty state and next step. Reuse it across rounds and workers sharing that copy and revision. Assess a different copy or revision separately. Missing evidence or tooling is unknown. Continue valid runs.
+
 ## Rounds
 
 One **round** runs the loops that take part, in the order review, implement, refine. Each drain ends by naming its queue's state, and that state decides what follows:
@@ -133,13 +137,11 @@ printf '%s\n' "$said"
 
 **A failure stops only what it affects.**
 
-| What happened                                                                                                        | What stops                                                                                                                                                               |
-| :------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A worker ended without a clear result, waits for an approval, or has been silent for `work.lock.staleAfter`          | Nothing but its issue. The queue treats it as indeterminate and leaves the issue to its reconcile; the issue is not started again on the missing reply. The run goes on. |
-| A loop cannot start: its skill or its worker's is not installed, its launcher or worker is not available             | That loop. The others run.                                                                                                                                               |
-| A pass of the upkeep stopped on a red gate, a declined commit or an unfinished step                                  | The upkeep. What it committed before that is [pushed](#pushing-the-upkeep-commits) where the rules allow it.                                                             |
-| **The gate cannot run** — a loop or the upkeep ended `gate unavailable`                                              | **The whole run.** No further loop, no upkeep, no push, no closing; then the report.                                                                                     |
-| **The tracker or git is broken** — a drain stopped on a hard error, a config that does not resolve, a failing remote | **The whole run**, the same way. A push the remote **refuses** is not this: those commits stay local and the run ends as it would have.                                  |
+- A worker with an unclear exit, pending approval or silence past `work.lock.staleAfter` leaves its issue to queue reconciliation. Keep running and defer that issue.
+- A missing skill, launcher or worker stops its loop. Run the others.
+- A red gate, declined commit or unfinished upkeep step stops upkeep. [Push earlier commits](#pushing-the-upkeep-commits) where authorized.
+- When a loop or upkeep ends `gate unavailable`, or a hard tracker, config, Git or remote error stops a drain, end the run and report. This stops further loops, upkeep, pushes and closing.
+- A refused push leaves its commits local and follows the ordinary exit.
 
 ## Pushing the upkeep commits
 

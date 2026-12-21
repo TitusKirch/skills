@@ -1,5 +1,15 @@
 # tituskirch-skills-setup — reference
 
+## Installation freshness
+
+Run the bundled [inspector](templates/installation.py) with the actual entry point loaded by the client:
+
+```sh
+python3 "$skill/templates/installation.py" freshness --loaded "$skill/SKILL.md"
+```
+
+Batch known entry points with `--loaded`. Compare Git's local upstream and date it by its reflog. The managed receipt pins release content. Report each copy once with status, revisions, evidence date, dirty state and next step. Missing evidence is unknown. Continue config checks and recovery. Refresh only on request.
+
 ## Setup — config missing, or a section incomplete
 
 Walk the sections; per section, propose from detection, ask only the **essentials**, and leave everything else an editable key. `false` for a whole section disables its skill outright.

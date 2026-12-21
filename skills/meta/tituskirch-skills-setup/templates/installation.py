@@ -14,6 +14,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -247,17 +248,20 @@ def generation_prefix(scope):
     return f".tituskirch-{scope.name}-"
 
 
-def receipt(generation, scope):
+def receipt(generation, scope=None):
     file = generation / RECEIPT
-    if (generation.parent != scope.parent or not generation.name.startswith(generation_prefix(scope))
-            or generation.is_symlink() or not file.is_file() or file.is_symlink()):
+    if generation.is_symlink() or not file.is_file() or file.is_symlink():
         return None
     info = generation.stat()
     if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
         return None
     payload = json.loads(file.read_text())
-    if (isinstance(payload, dict) and payload.get("version") == 1
-            and payload.get("scope") == str(scope) and isinstance(payload.get("entries"), dict)):
+    if not isinstance(payload, dict) or not isinstance(payload.get("scope"), str):
+        return None
+    scope = scope if scope is not None else Path(payload["scope"])
+    if (generation.parent == scope.parent and generation.name.startswith(generation_prefix(scope))
+            and payload.get("version") == 1 and payload.get("scope") == str(scope)
+            and isinstance(payload.get("entries"), dict)):
         return payload
     return None
 
@@ -266,6 +270,139 @@ def link_destination(path):
     if path.is_symlink():
         return Path(os.path.abspath(path.parent.resolve() / os.readlink(path)))
     return None
+
+
+def git_read(root, *args):
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"):
+        env.pop(key, None)
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
+    try:
+        return subprocess.run(
+            ["git", "--no-optional-locks", "--no-replace-objects", "-C", str(root),
+             "-c", "core.fsmonitor=false", *args],
+            env=env, text=True, errors="replace", capture_output=True, timeout=5, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def git_value(root, *args):
+    result = git_read(root, *args)
+    return result.stdout.strip() if result is not None and result.returncode == 0 else None
+
+
+def checkout_for(loaded):
+    if len(loaded.parents) < 4 or loaded.parents[2].name != "skills":
+        return None
+    root = loaded.parents[3]
+    top = git_value(root, "rev-parse", "--show-toplevel")
+    if top and Path(top).resolve() == root:
+        if git_value(root, "cat-file", "-t", f"HEAD:{loaded.relative_to(root).as_posix()}") == "blob":
+            return root
+    return None
+
+
+def unknown_freshness(copy):
+    return dict(copy=str(copy), status="unknown", observed=None, intended=None, source=None,
+                evidenceAt=None, dirty=None, mismatch=False,
+                nextStep="Identify the source or release for this loaded copy.")
+
+
+def checkout_revisions(root):
+    head = git_value(root, "rev-parse", "--verify", "HEAD^{commit}")
+    branch = git_value(root, "symbolic-ref", "--quiet", "HEAD")
+    ref = (git_value(root, "for-each-ref", "--format=%(upstream)", branch) or None) if branch else None
+    upstream = git_value(root, "rev-parse", "--verify", f"{ref}^{{commit}}") if ref else None
+    return head, ref, upstream
+
+
+def checkout_freshness(root):
+    result = unknown_freshness(root)
+    observed, ref, intended = checkout_revisions(root)
+    filters = git_read(root, "config", "--name-only", "--get-regexp", r"^filter\..*\.(clean|process)$")
+    # Status can run clean filters. Leave dirty state unknown when one is configured.
+    dirty = None
+    if filters is not None and filters.returncode == 1:
+        status = git_value(root, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=all")
+        dirty = None if status is None else bool(status)
+    result.update(observed=observed, source=ref, intended=intended, dirty=dirty,
+                  nextStep="Check the configured upstream and refresh its tracking data explicitly.")
+    if observed and intended:
+        log = git_value(root, "reflog", "show", "-1", "--date=iso-strict", "--format=%H%x09%gD", ref)
+        if log:
+            sha, _, selector = log.partition("\t")
+            if sha == intended and (stamp := re.fullmatch(r".+@\{(.+)\}", selector)):
+                result["evidenceAt"] = stamp[1]
+        if observed == intended:
+            result.update(status="current", nextStep=None)
+        else:
+            counts = git_value(root, "rev-list", "--left-right", "--count", f"{observed}...{intended}")
+            if counts and re.fullmatch(r"\d+\s+\d+", counts):
+                ahead, behind = map(int, counts.split())
+                if ahead and behind:
+                    if git_value(root, "rev-parse", "--is-shallow-repository") == "false":
+                        result.update(status="diverged", mismatch=True,
+                                      nextStep="Inspect both histories and preserve local work before choosing a revision.")
+                elif behind:
+                    result.update(status="behind", mismatch=True,
+                                  nextStep="Review local changes and explicitly fast-forward if the upstream is intended.")
+                elif ahead:
+                    result.update(status="ahead", mismatch=True,
+                                  nextStep="Review the local commits before changing this checkout.")
+    if dirty and result["nextStep"] is None:
+        result["nextStep"] = "Review local changes before refreshing the checkout."
+    if checkout_revisions(root) != (observed, ref, intended):
+        return unknown_freshness(root)
+    return result
+
+
+def release_freshness(copy):
+    result = unknown_freshness(copy)
+    generation = copy.parent
+    if not generation.name.startswith(".tituskirch-"):
+        return result
+    try:
+        data = receipt(generation)
+        if not data or not (generation / ".complete").is_file():
+            return result
+        activation = Path(data["scope"]) / copy.name
+        expected = data["entries"].get(copy.name)
+        if link_destination(activation) != copy or not isinstance(expected, dict) or "SKILL.md" not in expected:
+            return result
+        receipt_path = generation / RECEIPT
+        evidence_at = datetime.fromtimestamp(receipt_path.stat().st_mtime, timezone.utc).isoformat()
+        observed = snapshot(copy)
+        if link_destination(activation) != copy or receipt(generation) != data:
+            return result
+    except (InspectionError, OSError, RuntimeError, ValueError):
+        return result
+
+    def fingerprint(manifest):
+        return hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+
+    same = observed == expected
+    result.update(status="pinned" if same else "mismatch", observed=fingerprint(observed),
+                  intended=fingerprint(expected), source=str(receipt_path), evidenceAt=evidence_at,
+                  mismatch=not same,
+                  nextStep=None if same else "Review doctor findings before restoring the selected release.")
+    return result
+
+
+def freshness(args):
+    assessments = {}
+    for entry in args.loaded:
+        try:
+            loaded = entry.resolve(strict=True)
+            root = checkout_for(loaded)
+        except (OSError, RuntimeError, ValueError):
+            loaded, root = entry, None
+        copy = root or loaded.parent
+        if copy not in assessments:
+            assessments[copy] = checkout_freshness(root) if root else release_freshness(copy)
+    print(json.dumps(list(assessments.values())))
+    return 0
 
 
 def entry_state(target, scope):
@@ -553,8 +690,9 @@ def install(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("doctor", "install"))
-    parser.add_argument("--scope", required=True, type=scoped_path)
+    parser.add_argument("operation", choices=("doctor", "install", "freshness"))
+    parser.add_argument("--scope", type=scoped_path)
+    parser.add_argument("--loaded", type=scoped_path, action="append", default=[])
     parser.add_argument("--additional-scope", action="append", default=[], type=scoped_path)
     select = parser.add_mutually_exclusive_group()
     select.add_argument("--skill", type=skill_name)
@@ -562,6 +700,13 @@ def main():
     parser.add_argument("--source", type=scoped_path, action="append", default=[])
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
+    if args.operation == "freshness":
+        if (not args.loaded or any(path.name != "SKILL.md" for path in args.loaded)
+                or args.scope or args.additional_scope or args.source or args.skill or args.all or args.apply):
+            parser.error("freshness only accepts one or more --loaded paths to SKILL.md")
+        return freshness(args)
+    if args.scope is None or args.loaded:
+        parser.error("doctor and install need --scope and do not accept --loaded")
     if args.operation == "install" and not (args.source and (args.skill or args.all)):
         parser.error("install needs --source and either --skill or --all")
     if args.operation == "doctor" and (args.source or args.apply or args.all):

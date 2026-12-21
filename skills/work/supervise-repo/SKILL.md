@@ -43,7 +43,7 @@ Report the requested endpoint, actual state and evidence, and the precise remain
 
 ### 1. Settle what takes part
 
-Resolve the config with [`templates/resolve-config.sh`](templates/resolve-config.sh) ([rules](REFERENCE.md#reading-the-config)). Resolution failure or `superviseRepo: false` stops the run before any action. Report why. An absent block takes defaults. Give each omitted part one line with its reason.
+Resolve [config](REFERENCE.md#reading-the-config). Stop and report resolution failure or `superviseRepo: false` before action. Use defaults for an absent block. Report the reason for each omitted part in one line.
 
 | Part        | Skill                                | Does not run where                                                                                                                           |
 | :---------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -58,7 +58,7 @@ Skip uninstalled skills without taking over their work. Report and stop if all p
 
 ### 2. Announce, then start
 
-Announce parts, upkeep push, opt-in closing, checks, review, remaining allowance, unknowns and stops. Defer work if shared limits cannot be enforced.
+Check [installation freshness](REFERENCE.md#installation-freshness). Announce parts, upkeep push, opt-in closing, checks, review, allowance, unknowns and stops. Defer work if shared limits cannot be enforced.
 
 **Plan only** ("just show me", "dry run", "nur den Plan", "nichts ausführen"): ask queues for previews and `maintain-repo` for status once. Report without locks, workers, completions or writes.
 
