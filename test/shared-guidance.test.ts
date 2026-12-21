@@ -75,6 +75,18 @@ test('the inactive shared export exposes each guidance family by name', (t) => {
     readFileSync(reference, 'utf8'),
     /Quoting is not vouching/
   );
+  const queue = join(output, 'refine-issue-queue');
+  const queueEntry = readFileSync(join(queue, 'SKILL.md'), 'utf8');
+  const queueRecipe = readFileSync(
+    join(queue, 'templates/shared-guidance.md'),
+    'utf8'
+  );
+  assert.match(queueEntry, /Unattended runs require `attended: false`/);
+  assert.match(queueEntry, /OpenCode also requires effective `question: deny`/);
+  assert.match(queueEntry, /templates\/shared-guidance\.md#unattended-runs/);
+  assert.match(queueRecipe, /## Unattended runs/);
+  assert.match(queueRecipe, /\]\(opencode-agent\.md\)/);
+  assert.match(queueRecipe, /TITUSKIRCH_SKILLS_PROFILE=unattended/);
 });
 
 function runRecipe(

@@ -241,7 +241,7 @@ function moveReference(document: string, name: string) {
     '[Read the workflow reference pointers](templates/shared-guidance.md#workflow-reference).\n';
   const unattended =
     name === 'refine-issue-queue'
-      ? /^\*\*Say "unattended" in config too, whatever the client\.\*\* .+$/m.exec(
+      ? /^\*\*OpenCode unattended\.\*\* [^\n]+(?:\n[^\n]+)*\n\nSet `attended: false` for unattended drains[^\n]*(?:\n[^\n]+)*/m.exec(
           document
         )?.[0]
       : undefined;
@@ -250,11 +250,11 @@ function moveReference(document: string, name: string) {
   if (unattended)
     document = document.replace(
       unattended,
-      'Before an unattended run, [set the unattended profile](templates/shared-guidance.md#unattended-runs).'
+      'Unattended runs require `attended: false`. OpenCode also requires effective `question: deny`. [Unattended setup](templates/shared-guidance.md#unattended-runs).'
     );
   return {
     document,
-    reference: `${unattended ? `\n## Unattended runs\n\n${unattended}\n` : ''}\n## Workflow reference\n\n${reference}\n`
+    reference: `${unattended ? `\n## Unattended runs\n\n${unattended.replaceAll('](templates/', '](')}\n` : ''}\n## Workflow reference\n\n${reference}\n`
   };
 }
 
