@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { ROOT } from './helpers.ts';
 
 test(
@@ -81,12 +88,7 @@ test(
       const ready = new Promise<void>((resolve, reject) => {
         child.stderr.on('data', (data) => {
           stderr += data;
-          if (
-            stderr.includes(
-              branch ? 'full-gate: waiting on a push' : 'full-gate: waiting'
-            )
-          )
-            resolve();
+          if (stderr.includes('full-gate: waiting')) resolve();
         });
         child.stdout.on('data', (data) => {
           for (const value of String(data).trim().split('\n')) {
@@ -125,6 +127,9 @@ test(
       await review.ready;
       const next = start('implement', 3, 'echo next');
       await next.ready;
+      const shared = start('review', 5, 'echo shared-review', 0, 'main');
+      await shared.ready;
+      assert.match(shared.log(), /waiting on a push to main/);
       assert.deepEqual(events, ['start']);
       implement.child.stdin.end('release\n');
       for (const job of [implement, review, next]) {
@@ -139,8 +144,6 @@ test(
       assert.ok(waitedMs > 0);
       t.diagnostic(`capacity fixture: second worker waited ${waitedMs} ms`);
 
-      const shared = start('review', 5, 'echo shared-review', 0, 'main');
-      await shared.ready;
       const unrelated = start('implement', 6, 'echo unrelated');
       assert.equal((await unrelated.done)[0], 0);
       assert.equal(events.at(-1), 'unrelated');
@@ -163,6 +166,153 @@ test(
       for (const child of children) child.kill();
       rmSync(dir, { recursive: true, force: true });
     }
+  }
+);
+
+test(
+  'a restarted coordinator runs independent setup before the sole gate slot frees',
+  {
+    timeout: 30000
+  },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'capacity-restart-'));
+    const config = join(dir, 'config', 'tituskirch-skills');
+    const a = join(dir, 'a');
+    const b = join(dir, 'b');
+    const trace = join(dir, 'checks');
+    const release = join(dir, 'release');
+    const env = {
+      ...process.env,
+      XDG_CONFIG_HOME: join(dir, 'config'),
+      XDG_RUNTIME_DIR: dir
+    };
+    const loop = join(ROOT, 'scripts/work-loop.sh');
+    const call = (cwd: string, command: string, ...args: string[]) =>
+      execFileSync(command, args, { cwd, env, encoding: 'utf8' }).trim();
+    const lock = (cwd: string, ...args: string[]) =>
+      call(cwd, 'sh', join(ROOT, 'scripts/worklock.sh'), ...args);
+    const check = (run: string, ref: string, command: string) => [
+      loop,
+      'full-gate',
+      'implement',
+      run,
+      ref,
+      '--',
+      'sh',
+      '-ec',
+      command,
+      'check',
+      trace,
+      release
+    ];
+    const observed = () => readFileSync(trace, 'utf8').trim().split('\n');
+
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    mkdirSync(config, { recursive: true });
+    writeFileSync(
+      join(config, 'config.yaml'),
+      'fullGate:\n  slots: 1\n  wait: 12\n'
+    );
+    writeFileSync(trace, '');
+    call(dir, 'git', 'init', '-q', a);
+    writeFileSync(join(a, 'setup'), 'shared read-only setup\n');
+    call(a, 'git', 'add', 'setup');
+    call(
+      a,
+      'git',
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@example.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'init'
+    );
+    call(a, 'git', 'worktree', 'add', '-q', '--detach', b);
+    const sharedSetup = call(a, 'git', 'show', 'HEAD:setup');
+    lock(a, 'acquire', 'tree', 'worker-a', '1');
+    lock(a, 'acquire', 'implement:1', 'worker-a', '1');
+
+    const coordinator = spawn(
+      'sh',
+      [
+        '-c',
+        'sh "$@" & wait',
+        'coordinator',
+        ...check(
+          'worker-a',
+          '1',
+          'echo a:start >> "$1"; timeout 20 sh -c \'until [ -e "$1" ]; do sleep 0.1; done\' wait "$2"; echo a:end >> "$1"'
+        )
+      ],
+      { cwd: a, env, stdio: 'ignore' }
+    );
+    const coordinatorExit = once(coordinator, 'exit');
+    const startDeadline = performance.now() + 10000;
+    while (!observed().includes('a:start')) {
+      assert.ok(performance.now() < startDeadline, 'A did not start its check');
+      // oxlint-disable-next-line no-await-in-loop -- wait for the real command's start marker
+      await delay(50);
+    }
+    coordinator.kill('SIGKILL');
+    assert.deepEqual(await coordinatorExit, [null, 'SIGKILL']);
+
+    const restartedAt = performance.now();
+    const owner = spawnSync(
+      'sh',
+      [join(ROOT, 'scripts/worklock.sh'), 'judge', 'implement:1'],
+      { cwd: b, env, encoding: 'utf8' }
+    );
+    assert.equal(owner.status, 10, owner.stderr);
+    assert.match(owner.stdout, /\nrun=worker-a\n/);
+    const decision = execFileSync('sh', [loop, 'admit'], {
+      cwd: b,
+      env,
+      encoding: 'utf8',
+      input: JSON.stringify({
+        cap: 1,
+        concurrency: 2,
+        scope: ['1', '2'],
+        candidates: [{ ref: '1' }, { ref: '2' }],
+        attempts: [{ ref: '1', state: 'live', priorDrain: true }]
+      })
+    });
+    assert.equal(JSON.parse(decision).start, '2');
+    lock(b, 'acquire', 'tree', 'worker-b', '2');
+    lock(b, 'acquire', 'implement:2', 'worker-b', '2');
+    assert.equal(call(b, 'git', 'show', 'HEAD:setup'), sharedSetup);
+    const setupDone = performance.now();
+    const next = spawn('sh', check('worker-b', '2', 'echo b:start >> "$1"'), {
+      cwd: b,
+      env,
+      stdio: ['ignore', 'ignore', 'pipe']
+    });
+    const nextExit = once(next, 'close');
+    t.after(() => {
+      next.kill();
+    });
+    let log = '';
+    await new Promise<void>((resolve, reject) => {
+      next.stderr.on('data', (data) => {
+        log += data;
+        if (log.includes('1/1 active')) resolve();
+      });
+      next.once('close', (code) =>
+        reject(new Error(`B exited ${code}: ${log}`))
+      );
+    });
+    assert.deepEqual(observed(), ['a:start']);
+    const releasedAt = performance.now();
+    writeFileSync(release, '');
+    assert.equal((await nextExit)[0], 0, log);
+    assert.deepEqual(observed(), ['a:start', 'a:end', 'b:start']);
+    t.diagnostic(
+      `B completed setup ${Math.round(setupDone - restartedAt)} ms after restart, ` +
+        `${Math.round(releasedAt - setupDone)} ms before A was released. ` +
+        'One worker slot was available while A checked. Actual check starts: A=1, B=1.'
+    );
   }
 );
 

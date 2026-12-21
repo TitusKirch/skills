@@ -17,7 +17,7 @@
     "result-block.md": 14247,
     "tldr-block.md": 2199,
     "verify-block.md": 8912,
-    "worklock-block.md": 17261
+    "worklock-block.md": 16762
   },
   "skills": {
     "repo/address-review": {
@@ -118,11 +118,11 @@
     },
     "work/implement-issue": {
       "skillMd": 18072,
-      "markdown": 210661
+      "markdown": 210636
     },
     "work/implement-issue-queue": {
-      "skillMd": 19084,
-      "markdown": 19661
+      "skillMd": 19020,
+      "markdown": 19597
     },
     "work/issue": {
       "skillMd": 10468,
@@ -153,8 +153,8 @@
       "markdown": 3979
     },
     "work/supervise-repo": {
-      "skillMd": 6424,
-      "markdown": 25603
+      "skillMd": 6407,
+      "markdown": 25586
     },
     "work/tldr": {
       "skillMd": 6603,
