@@ -83,12 +83,18 @@ function checkout(root: string) {
 }
 
 function freshness(...loaded: string[]) {
-  const result = run(
-    'freshness',
-    ...loaded.flatMap((path) => ['--loaded', path])
+  return inspectFreshness(loaded, process.env);
+}
+
+function inspectFreshness(loaded: string[], env: NodeJS.ProcessEnv) {
+  const result = spawnSync(
+    'python3',
+    [tool, 'freshness', ...loaded.flatMap((path) => ['--loaded', path])],
+    { encoding: 'utf8', env }
   );
-  assert.equal(result.status, 0, result.report);
-  const assessments = JSON.parse(result.report) as Array<{
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const assessments = JSON.parse(result.stdout) as Array<{
     copy: string;
     status: string;
     observed: string | null;
@@ -192,7 +198,7 @@ test('freshness distinguishes dirty, ahead, behind, diverged and missing trackin
   assert.equal(commands.filter((cmd) => cmd.includes(' status ')).length, 1);
   assert.ok(
     commands.every((cmd) =>
-      /core\.fsmonitor=false (rev-parse|cat-file|config|status|reflog|rev-list|symbolic-ref|for-each-ref) /.test(
+      /core\.fsmonitor=false (?:--config-env=filter\.[^ ]+ )*(rev-parse|cat-file|config|ls-files|check-attr|status|reflog|rev-list|symbolic-ref|for-each-ref) /.test(
         cmd
       )
     )
@@ -212,6 +218,51 @@ test('freshness distinguishes dirty, ahead, behind, diverged and missing trackin
   assert.equal(unknown.source, tracking);
   assert.equal(unknown.dirty, true);
   assert.equal(unknown.mismatch, false);
+});
+
+test('freshness ignores unused global filters and never invokes an applicable driver', (t) => {
+  const root = fixture(t);
+  const repository = join(root, 'checkout');
+  const source = checkout(repository);
+  const loaded = join(source, 'SKILL.md');
+  const home = join(root, 'home');
+  const marker = join(root, 'filter-ran');
+  const driver = join(root, 'lfs');
+  write(driver, '#!/bin/sh\n: > "$FILTER_MARKER"\nexit 1\n');
+  chmodSync(driver, 0o755);
+  write(
+    join(home, '.gitconfig'),
+    `[filter "lfs"]\n  clean = "${driver} clean -- %f"\n  process = "${driver} filter-process"\n  required = true\n`
+  );
+  const env = {
+    ...process.env,
+    HOME: home,
+    XDG_CONFIG_HOME: join(home, '.config'),
+    FILTER_MARKER: marker
+  };
+  const inspect = () => inspectFreshness([loaded], env);
+  const index = readFileSync(join(repository, '.git', 'index'));
+
+  assert.equal(inspect().dirty, false);
+  write(loaded, 'edited skill');
+  assert.equal(inspect().dirty, true);
+
+  const attrs = join(repository, '.git', 'info', 'attributes');
+  write(attrs, 'skills/work/workflow/SKILL.md filter=lfs\n');
+  const filtered = inspect();
+  assert.equal(filtered.dirty, null);
+  assert.equal(filtered.status, 'current');
+  assert.equal(filtered.mismatch, false);
+
+  write(join(source, 'dependencies.tsv'), 'ordinary edit');
+  assert.equal(inspect().dirty, true);
+  assert.equal(existsSync(marker), false);
+  assert.deepEqual(readFileSync(join(repository, '.git', 'index')), index);
+  assert.equal(readFileSync(loaded, 'utf8'), 'edited skill');
+  assert.equal(
+    readFileSync(attrs, 'utf8'),
+    'skills/work/workflow/SKILL.md filter=lfs\n'
+  );
 });
 
 test('freshness compares a managed copy with its selected release receipt', (t) => {

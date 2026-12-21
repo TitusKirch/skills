@@ -288,16 +288,16 @@ def link_destination(path):
     return None
 
 
-def local_git(root, *args, missing=False):
+def local_git(root, *args, missing=False, raw=False, data=None):
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", LC_ALL="C")
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", LC_ALL="C", TITUSKIRCH_NO_FILTER="")
     try:
         run = subprocess.run(
             ["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false", *args],
-            cwd=root, env=env, text=True, errors="replace", capture_output=True, timeout=5,
+            cwd=root, env=env, input=data, capture_output=True, timeout=5,
         )
         if run.returncode == 0 or (missing and run.returncode == 1):
-            return run.stdout.strip()
+            return run.stdout if raw else run.stdout.decode(errors="replace").strip()
     except (OSError, subprocess.TimeoutExpired):
         pass
     return None
@@ -324,16 +324,40 @@ def checkout_revisions(root):
     return head, ref or None, target, tracking
 
 
+def checkout_dirty(root):
+    keys = local_git(root, "config", "-z", "--name-only", "--get-regexp",
+                     r"^filter\..*\.(clean|process)$", missing=True, raw=True)
+    if keys is None:
+        return None
+    drivers = {key[7:].rsplit(b".", 1)[0] for key in keys.split(b"\0") if key}
+    filtered, overrides = set(), []
+    if drivers:
+        paths = local_git(root, "ls-files", "-z", raw=True)
+        if paths is None:
+            return None
+        attrs = local_git(root, "check-attr", "-z", "--stdin", "filter", data=paths, raw=True)
+        if attrs is None:
+            return None
+        fields = attrs.split(b"\0")
+        filtered = {path for path, driver in zip(fields[::3], fields[2::3]) if driver in drivers}
+        # Disable drivers for status. Filtered paths need separate evidence.
+        for driver in sorted(drivers):
+            for setting in (b"clean", b"process", b"required"):
+                overrides.append(b"--config-env=filter." + driver + b"." + setting + b"=TITUSKIRCH_NO_FILTER")
+    changes = local_git(root, *overrides, "status", "--porcelain", "-z", "-unormal",
+                        "--no-renames", "--ignore-submodules=all", raw=True)
+    if changes is None:
+        return None
+    for row in changes.split(b"\0"):
+        if row and (not row.startswith(b" ") or row[1:2] == b"D" or row[3:] not in filtered):
+            return True
+    return None if filtered else False
+
+
 def checkout_freshness(root):
     evidence = checkout_revisions(root)
     head, ref, target, tracking = evidence
-    dirty, date, status = None, None, "unknown"
-    filters = local_git(root, "config", "--get-regexp", r"^filter\..*\.(clean|process)$", missing=True)
-    # Status can invoke clean filters.
-    if filters == "":
-        changes = local_git(root, "status", "--porcelain", "-unormal", "--ignore-submodules=all")
-        if changes is not None:
-            dirty = bool(changes)
+    dirty, date, status = checkout_dirty(root), None, "unknown"
     if head and target:
         if head == target:
             status = "current"
