@@ -27,7 +27,7 @@ Drain the repo's queue of issues **awaiting review** — every issue in `awaitin
 
 ### 1. Load config & lock
 
-- **Required** `review-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
+- **Required** `review-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - **Required** `implement-issue` for reconcile, feedback and artifact binding. The same check validates both.
 - Resolve config with this skill's [`templates/resolve-config.sh`](templates/resolve-config.sh). Follow **Config**, **Round limits** and **The forge and its host** in `review-issue`'s REFERENCE and pass the verified identity and any explicit target to workers.
 - Once per drain, report each applicable unset opt-in (`work.parallel`, `verifyCi`) on its own line naming `tituskirch-skills-setup`. See **CI opt-in notice** in implement's REFERENCE. Include notices in unattended reports. Proceed on defaults without questions or config writes. Tell workers to stay quiet.

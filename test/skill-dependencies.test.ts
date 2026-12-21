@@ -12,9 +12,9 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { copyStandalone } from './helpers.ts';
 
 function installation(t: TestContext) {
   const install = mkdtempSync(join(tmpdir(), 'skill-dependencies-'));
@@ -24,7 +24,7 @@ function installation(t: TestContext) {
 
 function copy(install: string, category: string, name: string) {
   const path = join(install, name);
-  cpSync(join(ROOT, 'skills', category, name), path, { recursive: true });
+  copyStandalone(`${category}/${name}`, path);
   return path;
 }
 
@@ -390,17 +390,23 @@ test('conflicting shared bindings identify both chains and the capability', (t) 
   const install = installation(t);
   const queue = copy(install, 'work', 'implement-issue-queue');
   const worker = copy(install, 'work', 'implement-issue');
-  for (const [skill, name] of [
-    [queue, 'core-a'],
-    [worker, 'core-b']
+  for (const [skill, name, version, required] of [
+    [queue, 'core-a', 1, 'required\timplement-issue\n'],
+    [worker, 'core-b', 2, '']
   ] as const) {
+    // Both resolver-only installs invoke their provider directly.
+    for (const helper of [
+      'resolve-config',
+      'work-loop',
+      'worklock',
+      'verify-run'
+    ]) {
+      rmSync(join(skill, `templates/${helper}.sh`), { force: true });
+    }
     const manifest = join(skill, 'dependencies.tsv');
     writeFileSync(
       manifest,
-      readFileSync(manifest, 'utf8').replace(
-        'standalone\ttemplates/resolve-config.sh',
-        `shared\t${name}`
-      )
+      `skill\t${basename(skill)}\ncore\tresolve-config\t${version}\tshared\t${name}\n${required}`
     );
     const provider = join(install, name);
     mkdirSync(provider);

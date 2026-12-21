@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import type { Paths, Skill } from './gen-skills.ts';
 import { configConsumers, exportSharedConfig } from './shared-config-pilot.ts';
+import { exportStandalone } from './shared-work-helpers.ts';
 
 export const suites = ['standalone', 'shared'] as const;
 export type Suite = (typeof suites)[number];
@@ -71,27 +72,67 @@ function unit(folder: string, name: string) {
   return { files, required };
 }
 
-function suite(paths: Paths, skills: Skill[], pilot?: string) {
+function suite(
+  paths: Paths,
+  skills: Skill[],
+  options: { standalone?: string; pilot?: string; cores?: string } = {}
+) {
+  const { standalone, pilot, cores } = options;
   const exported = new Set(pilot ? readdirSync(pilot) : []);
   const units = new Map(
     skills.map(({ name, path }) => [
       name,
       unit(
-        pilot && exported.delete(name)
-          ? join(pilot, name)
-          : join(paths.skills, path),
+        standalone
+          ? join(standalone, name)
+          : pilot && exported.delete(name)
+            ? join(pilot, name)
+            : join(paths.skills, path),
         name
       )
     ])
   );
+  const providers = new Map(
+    cores
+      ? readdirSync(cores)
+          .sort()
+          .map((name) => [name, join(cores, name)])
+      : []
+  );
   if (pilot) {
-    const [core] = exported;
-    if (exported.size !== 1 || !core)
+    const [name] = exported;
+    if (exported.size !== 1 || !name)
       throw new Error('shared export must contain one core');
-    const files = installedFiles(join(pilot, core), true);
-    if (!files.has('capabilities.tsv') || !files.has('resolve-config.sh'))
-      throw new Error('incomplete or conflicting shared core');
-    units.set(core, { files, required: [] });
+    const folder = join(pilot, name);
+    const core = providers.get(name);
+    if (core) {
+      const files = installedFiles(folder, true);
+      const shipped = installedFiles(core, true);
+      if (
+        files.size !== shipped.size ||
+        [...files].some(
+          ([file, bytes]) =>
+            shipped.get(file) !== bytes ||
+            !readFileSync(join(folder, file)).equals(
+              readFileSync(join(core, file))
+            )
+        )
+      )
+        throw new Error(
+          'the pilot and default distribution have conflicting cores'
+        );
+    }
+    providers.set(name, folder);
+  }
+  for (const [name, folder] of providers) {
+    const files = installedFiles(folder, true);
+    if (
+      units.has(name) ||
+      !files.has('capabilities.tsv') ||
+      !files.has('resolve-config.sh')
+    )
+      throw new Error(`${name}: incomplete or conflicting shared core`);
+    units.set(name, { files, required: [] });
   }
 
   const files: Files = new Map();
@@ -122,57 +163,81 @@ function suite(paths: Paths, skills: Skill[], pilot?: string) {
   return { total: totalBytes(files), files, single };
 }
 
-// The previous revision's exporter determines what its shared installs shipped.
-export function exportTrustedSharedConfig(
-  paths: Paths,
-  skills: Skill[],
-  output: string
-) {
-  execFileSync(
-    process.execPath,
-    [
-      '--input-type=module',
-      '--eval',
-      `import { readFileSync } from 'node:fs';
-       import { pathToFileURL } from 'node:url';
-       const { paths, skills, output } = JSON.parse(readFileSync(0, 'utf8'));
-       const entry = pathToFileURL(paths.root + '/scripts/shared-config-pilot.ts');
-       const { configConsumers, exportSharedConfig } = await import(entry);
-       if (!configConsumers || skills.some(({ name }) => configConsumers.includes(name))) {
-         exportSharedConfig(paths, skills, output);
-       }`
-    ],
-    {
-      input: JSON.stringify({ paths, skills, output }),
-      stdio: ['pipe', 'pipe', 'pipe']
-    }
-  );
+interface Layout {
+  standalone: string;
+  pilot: string;
 }
 
-function exportLocalSharedConfig(
-  paths: Paths,
-  skills: Skill[],
-  output: string
-) {
-  if (!skills.some(({ name }) => configConsumers.includes(name))) return;
-  exportSharedConfig(paths, skills, output);
+function exportLocal(paths: Paths, skills: Skill[], layout: Layout) {
+  exportStandalone(paths, skills, layout.standalone);
+  if (skills.some(({ name }) => configConsumers.includes(name)))
+    exportSharedConfig(paths, skills, layout.pilot);
+}
+
+// Validate the archived declarations and use the exporters from that revision.
+export function exportTrusted(paths: Paths, skills: Skill[], layout: Layout) {
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '--eval',
+        `import { existsSync, readFileSync } from 'node:fs';
+       import { pathToFileURL } from 'node:url';
+       const { paths, skills, layout } = JSON.parse(readFileSync(0, 'utf8'));
+       const scripts = paths.root + '/scripts/';
+       const load = (name) => import(pathToFileURL(scripts + name));
+       const { syncDependencies } = await load('skill-dependencies.ts');
+       const stale = syncDependencies(paths, skills, true, (file) =>
+         existsSync(file) ? readFileSync(file, 'utf8') : undefined
+       );
+       if (stale.length) {
+         console.error('trusted dependencies out of sync: ' + stale.join(', '));
+         process.exit(1);
+       }
+       if (existsSync(scripts + 'shared-work-helpers.ts')) {
+         const { exportStandalone } = await load('shared-work-helpers.ts');
+         exportStandalone(paths, skills, layout.standalone);
+       }
+       const { configConsumers, exportSharedConfig } = await load('shared-config-pilot.ts');
+       if (!configConsumers || skills.some(({ name }) => configConsumers.includes(name))) {
+         exportSharedConfig(paths, skills, layout.pilot);
+       }`
+      ],
+      {
+        input: JSON.stringify({ paths, skills, layout }),
+        stdio: ['pipe', 'pipe', 'pipe']
+      }
+    );
+  } catch (error) {
+    const stderr = (error as { stderr?: Buffer }).stderr?.toString().trim();
+    if (stderr) throw new Error(stderr);
+    throw error;
+  }
 }
 
 export function installedSuites(
   paths: Paths,
   skills: Skill[],
-  exportShared = exportLocalSharedConfig
+  exportLayout = exportLocal
 ) {
-  const standalone = suite(paths, skills);
-  const scratch = mkdtempSync(join(tmpdir(), 'skill-shared-'));
+  const scratch = mkdtempSync(join(tmpdir(), 'skill-install-'));
   try {
-    const directory = join(scratch, 'pilot');
-    exportShared(paths, skills, directory);
+    const layout = {
+      standalone: join(scratch, 'standalone'),
+      pilot: join(scratch, 'pilot')
+    };
+    exportLayout(paths, skills, layout);
+    const optional = (path: string) => (existsSync(path) ? path : undefined);
+    const standalone = suite(paths, skills, {
+      standalone: optional(layout.standalone)
+    });
+    const pilot = optional(layout.pilot);
+    const cores = optional(join(paths.root, 'cores'));
     return {
       standalone,
-      shared: existsSync(directory)
-        ? suite(paths, skills, directory)
-        : standalone
+      shared:
+        cores || pilot ? suite(paths, skills, { cores, pilot }) : standalone
     };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -186,9 +251,24 @@ export function fromRevision<T>(
 ): T {
   const scratch = mkdtempSync(join(tmpdir(), 'skill-target-'));
   try {
+    const cores = execFileSync(
+      'git',
+      ['ls-tree', '--name-only', revision, 'cores'],
+      {
+        cwd: root,
+        encoding: 'utf8'
+      }
+    ).trim();
     const archive = execFileSync(
       'git',
-      ['archive', revision, 'skills', 'scripts', '.claude-plugin/plugin.json'],
+      [
+        'archive',
+        revision,
+        'skills',
+        'scripts',
+        '.claude-plugin/plugin.json',
+        ...(cores ? ['cores'] : [])
+      ],
       {
         cwd: root,
         maxBuffer: 64 * 1024 * 1024
