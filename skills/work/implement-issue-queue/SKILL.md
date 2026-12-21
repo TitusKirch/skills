@@ -41,7 +41,7 @@ Drain approved and changes-requested issues through fresh `implement-issue` work
 
 ### 2. Reconcile — reclaim crashed implementations
 
-Under the drain lock, follow implement's **Reconcile** and **Cleaning up worktrees** before selection. Match outstanding admissions to launch records and live claims for **Rolling admission**. Advance claims with newer bound artifacts or apply the assignee/age guard. Apply **Lease assignee** and check before restoring `approved`. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with removal commands and each worktree kept or removed with its reason. Preview computes the sweep without cleanup.
+Under the drain lock, follow implement's **Reconcile** and **Cleaning up worktrees** before selection. Match outstanding admissions to launch records and live claims for implement's **Rolling admission**. Advance claims with newer bound artifacts or apply the assignee/age guard. Apply implement's **Lease assignee** and check before restoring `approved`. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with removal commands and each worktree kept or removed with its reason. Preview computes the sweep without cleanup.
 
 ### 3. Build the queue
 
@@ -72,7 +72,7 @@ Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 For each admitted issue, start a **fresh worker** that runs `implement-issue` on exactly that issue — through the configured `launcher`, running the worker `agents.implement-issue` names for that issue, in the checkout this drain assigns it:
 
 - **sequential** (`parallel: false`) — one worker at a time; **re-fetch** the next eligible issue each iteration.
-- **parallel** — use this queue's `templates/work-loop.sh` for implement's **Rolling admission**. Start in isolated worktrees, including workers using the same read-only setup. Check live mutexes under both strategies. Keep shared-branch push and review gates. After confirmed return, apply **Cleaning up worktrees** to trees this drain added.
+- **parallel** — use this queue's `templates/work-loop.sh` for implement's **Rolling admission**. Start in isolated worktrees, including workers using the same read-only setup. Check live mutexes under both strategies. Keep shared-branch push and review gates. After confirmed return, apply implement's **Cleaning up worktrees** to trees this drain added.
 
 **Pick the configured worker just before dispatch.** Pass verified approved text on stdin to `sh "$skill/templates/work-loop.sh" worker`. It selects `run` or `hard` for one agent-decided `Implement: hard`. Duplicate markers or missing `hard` hold the issue without a write. See **Which worker an issue gets** in `implement-issue`'s REFERENCE.
 
