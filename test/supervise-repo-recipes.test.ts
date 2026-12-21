@@ -105,7 +105,13 @@ type Stage = 'review' | 'implement' | 'refine';
 type Candidate = {
   ref: string;
   stage: Stage;
+  slots?: 2;
   wait?: { reason: string; until: string };
+};
+type Attempt = {
+  ref: string;
+  state: 'starting' | 'live' | 'ended';
+  slots?: 2;
 };
 
 describe('concurrent queue dispatch', () => {
@@ -122,9 +128,10 @@ describe('concurrent queue dispatch', () => {
   function choose(
     world: ReturnType<typeof checkout>,
     candidates: Candidate[],
-    attempts: { ref: string; state: 'starting' | 'live' }[],
+    attempts: Attempt[],
     concurrency: number,
-    stopped?: string
+    stopped?: string,
+    cap = 9
   ) {
     const result = world.run(recipe('coordinate-next'), {
       admission: JSON.stringify({
@@ -133,11 +140,12 @@ describe('concurrent queue dispatch', () => {
         concurrency,
         stopped,
         scope: null,
-        cap: 9
+        cap
       })
     });
     assert.equal(result.status, 0, result.err);
     return JSON.parse(result.out) as {
+      action: 'start' | 'wait' | 'finish';
       start: string | null;
       waiting: { ref: string; reason: string; until: string }[];
     };
@@ -279,6 +287,39 @@ describe('concurrent queue dispatch', () => {
       choose(world, [review, refine], [...starting], 3, 'user stop').start,
       null
     );
+  });
+
+  it('reserves both consensus slots under one admission through restart', () => {
+    const world = checkout();
+    const pair = {
+      ref: 'github:octo/app#1',
+      stage: 'refine',
+      slots: 2
+    } as const;
+    const review = { ref: 'github:octo/app#2', stage: 'review' } as const;
+    const busy = [{ ref: slow.ref, state: 'live' }] as const;
+
+    assert.equal(choose(world, [pair], [...busy], 2).action, 'wait');
+    assert.equal(choose(world, [pair], [...busy], 3).start, pair.ref);
+    assert.equal(choose(world, [pair], [], 1).start, null);
+    for (const state of ['starting', 'live'] as const) {
+      const attempts = [{ ref: pair.ref, state, slots: pair.slots }];
+      const decision = choose(world, [pair, review], attempts, 2);
+      assert.equal(decision.action, 'wait');
+      assert.equal(decision.start, null);
+      assert.match(
+        decision.waiting.find(({ ref }) => ref === pair.ref)?.reason ?? '',
+        /already owns/
+      );
+      assert.equal(
+        choose(world, [pair, review], attempts, 3, undefined, 2).start,
+        review.ref
+      );
+    }
+    const ended = [
+      { ref: pair.ref, state: 'ended', slots: pair.slots }
+    ] as const;
+    assert.equal(choose(world, [review], [...ended], 2).start, review.ref);
   });
 });
 

@@ -66,25 +66,29 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## Rounds
 
-**Reconcile before dispatch.** On startup, restart, a worker event or bounded wait, `task continue` with the original ID. Read live queue and issue locks, starts, tracker states, decisions and exact PR heads. An outstanding admission owns its pass until the queue reconciles the lease, revision and outcome. Match signals to the issue, run and revision. Repeated, stale or lost messages trigger a fresh read without a new charge. Keep uncertain starts reserved. If the inventory is incomplete, defer the affected work and preserve its reservation.
+**Reconcile before dispatch.** On startup, restart, worker events or bounded waits, `task continue` the original ID. Read queue and issue locks, starts, tracker states, decisions and exact PR heads. Match signals to the issue, run and revision. Refresh stale, repeated or lost signals without a new charge. Keep uncertain starts reserved. Defer affected work if evidence is incomplete.
 
 **Apply live eligibility.** Recheck holds, filters, decisions and actual dependencies with the queue recipes. A tracking-only parent gets no implementation. Approved children can start independently of the parent. Outstanding prerequisites require confirmed landing or verified native stack eligibility. Skip refinement awaiting a write or answer until the title or body changes. A confirmed PR handoff can feed review immediately. A changes-requested verdict feeds ordinary rework and fresh independent review within the same limits. Acceptance ends review. With explicit merge-through-dev authority, forward the accepted revision to the authorized protected landing workflow as it becomes eligible. Keep review and merge waits distinct and stop at earlier endpoints when requested.
 
-**Grant starts in priority order.** With resolved `work.parallel: true`, call the existing queues in coordinated mode, with one owner per queue. Use Herdr when configured, with a client that can observe individual completions and grant starts before launch. The queue sends its eligible candidate and waits for a grant. Count starting and live workers across queues against effective `work.concurrency`, including survivors and workers waiting on checks. Each queue keeps its caps, claims, worktrees, resource gates and worker selection. Reserve the shared slot before granting a start. The queue uses `task admit` with the same task and a unique admission ID before launch, and `task finish` after confirmed disposition and cleanup. Reconcile outstanding admissions. Relay handoffs immediately and keep the worker's slot until its confirmed completion.
+**Grant starts in priority order.** With `work.parallel: true`, use coordinated queues with one owner each. Use Herdr when configured and the client supports grants and individual completions. Queues retain eligibility, caps, claims, trees, gates and worker selection. Reserve capacity before granting a start, counting survivors and check waits. Keep one task admission per pass (`task admit` before launch, `task finish` after confirmed disposition and cleanup). Relay handoffs immediately.
 
-Use the existing admission snapshot with qualified issue refs, unique live owners and `stage` on candidates. Preserve queue order within each stage. Supply the shared worker ceiling and mark unmet eligibility or stage limits with `wait`. Use `scope: null` after filtering to authorized work. Set `cap` to the counted attempts plus one when another start is permitted, or the counted attempts at shared exhaustion. Pass a user or global stop as `stopped`. The task ledger and queue limits still govern the start.
+Use the admission snapshot with qualified refs, one row per active issue and `stage` on candidates. Set `slots: 2` for consensus; other rows use one. Keep the granted weight in the queue's admission evidence through confirmed cleanup of both workers. On restart recover it from the grant or bound pair reservations even if only one worker is visible. Suspend grants when active weight is uncertain. Use `scope: null` after filtering authorized work. Set `cap` to counted attempts plus one if another start is allowed, else the counted attempts. Supply `work.concurrency`, queue `wait` reasons and any `stopped` reason.
 
 ```sh
 # coordinate-next:begin
 # $admission is the reconciled snapshot for this dispatch only.
 ordered=$(printf '%s\n' "$admission" | jq -ce '
-  .candidates |= [. as $ready | ("review", "implement", "refine") as $stage
-    | $ready[] | select(.stage == $stage)]') || exit
+  def slots: if .slots == null then 1 elif .slots == 1 or .slots == 2 then .slots else error("invalid slots") end;
+  (reduce (.attempts[] | select(.state == "starting" or .state == "live") | slots) as $n (0; . + $n)) as $used
+  | (.concurrency - $used) as $free
+  | .candidates |= [. as $ready | ("review", "implement", "refine") as $stage
+    | $ready[] | select(.stage == $stage)
+    | if slots > $free then .wait //= {reason: "insufficient worker slots", until: "capacity changes"} else . end]') || exit
 printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit
 # coordinate-next:end
 ```
 
-**Serial mode.** With parallel off, one worker slot or a client without safe overlap, run one drain at a time in review, implement, refine order. Preserve existing per-queue behavior. Another round needs reachable work and progress (a changed issue state or first worker visit at its station). Refine in the first round and while it reports `work remaining`.
+**Serial mode.** With parallel off, one slot or no safe overlap, run drains in review, implement, refine order. Defer a consensus pass if two slots cannot fit. Another round needs reachable work and progress (a changed state or first visit at its station). Refine in the first round and while it reports `work remaining`.
 
 **Refill or stop.** A completion or handoff prompts fresh selection. Wait for any live worker or owner only when no grant is possible. `work remaining` permits another drain with the same task. Follow `backpressure` to its counterpart, or treat it as quiet when nobody feeds it. `quiescent`, preview and refusal yield no starts. `exhausted` ends that stage, or all stages for a shared ceiling. End when no eligible dispatch or active work remains. Record what still waits and why. On a user stop or whole-run failure, stop grants, propagate the stop to active queues and reconcile in-flight actions before reporting. Preserve uncertain ownership and evidence for restart. Keep closing and upkeep behind the queue phase and skip them on a whole-run stop.
 
