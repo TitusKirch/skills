@@ -15,9 +15,9 @@ disallowed-tools:
 
 # review-issue-queue
 
-Drain the repo's queue of issues **awaiting review** — every issue in `awaitingReview` — and give each a verdict by delegating to `review-issue`. The **review half** of the two-loop workflow: it consumes what `implement-issue-queue` pushed, and each issue leaves as `accepted`, `changes-requested` (back to the implement loop), `escalated`, or `blocked`. Each issue is reviewed by a **fresh worker** — a different agent than the one that built it. Run it through a repeating driver for continuous operation, alongside the implement loop.
+Delegate `awaitingReview` issues to fresh `review-issue` workers for `accepted`, `changes-requested`, `escalated` or `blocked` verdicts. The implementation loop takes rework. A repeating driver can run both loops.
 
-**Opted out?** If the repo config sets `work` to `false`, all work-loop skills are **disabled** — stop and say they are turned off. Check `.work == false` on the resolved config before acquiring the lock or building the queue — step 1 resolves it, right after the required-worker check that has to come first.
+With resolved `work: false`, report the opt-out and stop before locking or building the queue. Check required workers first.
 
 **OpenCode unattended run.** OpenCode ignores this skill's Claude Code-only `disallowed-tools` field, so **do not run it unattended** unless the effective OpenCode agent permission is `question: deny`. Copy this skill's [`templates/opencode-agent.md`](templates/opencode-agent.md) to `.opencode/agents/review-issue-queue.md` in the consuming repo, restart OpenCode, then use `opencode run --auto --agent review-issue-queue "Run the review queue once."`. The template denies questions and permits only the `general` subagent through OpenCode's `task` tool, so each issue still reaches a fresh worker. OpenCode has no native `/loop`; a scheduler or a human starts each later drain.
 
@@ -73,6 +73,8 @@ Follow **Requested outcome** in the reviewer's SKILL.md. Pass endpoint, limits, 
 
 Use `task limits` in preview. Announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's REFERENCE at stage `review`, including for bounded sequential drains. Request a grant per coordinated start and relay confirmed verdicts. The drain owns charge, reconciliation and settlement.
 
+On continuation, dispatch only authorized handoffs and heads. Recheck handoff, published head, verdict, hold and ownership under the drain lock. Use normal admission. The worker rechecks under its issue lock.
+
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
 Start a fresh `review-issue` worker per issue, using the configured launcher, model and checkout. Hand on sweep (c)'s late CI first and tell each such worker. **Sequential** re-fetches after each worker. **Parallel** follows **Rolling admission** in `implement-issue`'s REFERENCE with this queue's `templates/work-loop.sh`. Report dispatch constraints and what clears them.
@@ -116,7 +118,7 @@ Give each verdict, reconciliation and each freed lock or lease with the observed
 
 ## Config
 
-Everything this loop reads besides the root `launcher` and `agents` keys (**Launching a worker** in `implement-issue`'s REFERENCE) is the `work.*` section of `.tituskirch-skills.json`, laid out in `review-issue`'s REFERENCE under **Config**; **how** to read it — through the resolver, which applies `profiles` and tells a deliberate `false` apart from an absent key — is stated there once, under **Reading the config**. This skill ships the same [`templates/resolve-config.sh`](templates/resolve-config.sh) and follows those rules without restating them.
+The root `launcher` and `agents` keys (**Launching a worker** in `implement-issue`'s REFERENCE) accompany `work.*`, laid out in `review-issue`'s REFERENCE under **Config**; follow **Reading the config** using [`templates/resolve-config.sh`](templates/resolve-config.sh).
 
 <skills-authority-reduced>
 
@@ -169,8 +171,8 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Guardrails
 
-- **`review-issue` is required** — verified **first**, before the config and the lock; absent, the run stops having touched no issue and holding nothing.
-- **Single-flight, separate locks** — one review-drain per checkout and one reviewer per issue, independent of the implement locks; the drain lock never blocks a direct review of another issue (exclusive within one clone and all its worktrees, not across clones — the `reviewing` lease narrows the cross-clone race where it is on, never guarantees against it); the two loops run concurrently.
+- **Check required `review-issue` before config or locks.**
+- **Single-flight locks cover linked worktrees in one clone.** The drain and each issue have separate review locks. Implementation can run concurrently. A `reviewing` lease narrows cross-clone races.
 - **Reconcile first, select second.**
 - **Fresh worker per issue, never the implementer.** Review value comes from independence; the drain spawns a new reviewer each time.
 - **This loop never implements.** It produces verdicts only; the fix is the implement loop's job.
@@ -178,4 +180,4 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Reference
 
-Shared contracts are in `review-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **The forge and its host**, the review unit, the selection query, the round count, the escalation policy and the feedback recipes. **Named, never linked**: a skill folder may not point out of itself, and this loop never runs without that skill installed. The implement half: `implement-issue-queue`. Lifecycle and design: `implement-issue`'s DESIGN.
+Shared contracts are in `review-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **The forge and its host**, the review unit, the selection query, the round count, the escalation policy and the feedback recipes. See `implement-issue-queue` and `implement-issue`'s DESIGN for implementation and lifecycle.

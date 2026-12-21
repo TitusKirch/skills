@@ -98,8 +98,213 @@ function checkout() {
     return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
   };
   const remote = () => at(join(root, 'origin.git'), 'rev-parse', 'dev');
-  return { dir, git, commit, landElsewhere, lock, stub, run, remote };
+  const task = (...args: string[]) => {
+    const r = spawnSync(
+      'sh',
+      [join(SKILL, 'templates/work-loop.sh'), 'task', ...args],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...env, ...checkoutRuntime(SKILL) }
+      }
+    );
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  return { dir, git, commit, landElsewhere, lock, stub, run, remote, task };
 }
+
+describe('reviewing a handoff after quiet', () => {
+  const issue = 'github:octo/skills#42';
+  const head = 'a'.repeat(40);
+  const next = 'b'.repeat(40);
+  const probe = (
+    c: ReturnType<typeof checkout>,
+    revision = head,
+    evidence: Record<string, string> = {}
+  ) =>
+    c.run(recipe('review-handoff'), {
+      task: 't',
+      implementationAdmission: 'i',
+      handoffTask: 't',
+      issue,
+      head: revision,
+      ref: '42',
+      taskActive: 'yes',
+      reviewInScope: 'yes',
+      lifecycle: 'awaitingReview',
+      held: 'no',
+      publishedHead: revision,
+      verdictCoversHandoff: 'no',
+      ...evidence
+    });
+  const state = (c: ReturnType<typeof checkout>, revision = head) => {
+    const r = probe(c, revision);
+    assert.equal(r.status, 0, r.err);
+    return JSON.parse(r.out);
+  };
+  const dispatch = (
+    c: ReturnType<typeof checkout>,
+    id: string,
+    revision = head
+  ) => c.task('admit', 't', id, 'review', issue, revision, 'review-drain');
+  const implement = (c: ReturnType<typeof checkout>) => {
+    c.task(
+      'drain',
+      't',
+      'implement',
+      'implement-drain',
+      JSON.stringify([issue]),
+      '1'
+    );
+    c.task(
+      'admit',
+      't',
+      'i',
+      'implement',
+      issue,
+      'brief',
+      'implement-drain',
+      '[]'
+    );
+    c.task('finish', 't', 'i', 'awaitingReview');
+  };
+
+  for (const point of [
+    'before quiet',
+    'after quiet',
+    'resume without a notification'
+  ]) {
+    it(`starts one review ${point}`, (t) => {
+      const c = checkout();
+      c.stub('hc', 'exit 127');
+      c.task('begin', 't', '2');
+      if (point !== 'before quiet')
+        assert.equal(probe(c, head, { lifecycle: 'implementing' }).status, 3);
+      implement(c);
+      const handedOff = Date.now();
+      if (point.startsWith('resume')) c.task('continue', 't');
+      const firstCheck = Date.now();
+      assert.equal(state(c).state, 'eligible');
+      assert.equal(dispatch(c, 'r').state, 'admitted');
+      const start = c.run('exec date +%s%3N');
+      assert.equal(start.status, 0, start.err);
+      const started = Number(start.out);
+      assert.ok(started >= firstCheck);
+      t.diagnostic(JSON.stringify({ handedOff, firstCheck, started }));
+      assert.equal(dispatch(c, 'duplicate').state, 'outstanding');
+      c.task('finish', 't', 'r');
+      assert.equal(probe(c, head, { verdictCoversHandoff: 'yes' }).status, 3);
+      assert.equal(state(c).used, 2);
+      assert.equal(state(c, next).state, 'exhausted');
+    });
+  }
+
+  it('defers to an existing owner and allows a newly published head after settlement', () => {
+    const c = checkout();
+    c.task('begin', 't');
+    implement(c);
+    for (const name of ['review', 'review:42']) {
+      assert.equal(c.lock('acquire', name, 'other').status, 0);
+      assert.equal(probe(c).status, 10);
+      assert.equal(c.lock('release', name, 'other').status, 0);
+    }
+    assert.equal(dispatch(c, 'r').state, 'admitted');
+    assert.equal(state(c, next).state, 'outstanding');
+    c.task('finish', 't', 'r');
+    assert.equal(state(c, next).state, 'eligible');
+    assert.equal(dispatch(c, 'new-head', next).state, 'admitted');
+    assert.equal(probe(c, head, { publishedHead: next }).status, 3);
+  });
+
+  it('requires active scope, a current handoff and a proven absence of a verdict', () => {
+    const c = checkout();
+    c.task('begin', 't');
+    assert.equal(probe(c, head, { implementationAdmission: '' }).status, 3);
+    implement(c);
+    const exclusions: Record<string, string>[] = [
+      { taskActive: 'no' },
+      { reviewInScope: 'no' },
+      { lifecycle: 'reviewing' },
+      { held: 'yes' },
+      { verdictCoversHandoff: 'unknown' }
+    ];
+    for (const evidence of exclusions) {
+      assert.equal(probe(c, head, evidence).status, 3);
+    }
+    assert.equal(probe(c, head, { handoffTask: 'other' }).status, 3);
+    assert.equal(state(c).used, 1);
+  });
+
+  it('charges only a weighted review admission and keeps its capacity through proven exit', () => {
+    const c = checkout();
+    c.task('begin', 't');
+    implement(c);
+    c.task(
+      'admit',
+      't',
+      'active',
+      'implement',
+      'github:octo/skills#43',
+      'brief',
+      'other-drain',
+      '1',
+      '["other"]'
+    );
+    const drain = 'weighted-review';
+    c.task('drain', 't', 'review', drain, JSON.stringify([issue]), '1');
+    const admit = (id: string) =>
+      c.task(
+        'admit',
+        't',
+        id,
+        'review',
+        issue,
+        head,
+        drain,
+        '[]',
+        '1',
+        '["reviewer"]'
+      );
+
+    assert.equal(state(c).used, 2);
+    assert.equal(admit('weighted').state, 'capacity');
+    c.task(
+      'finish',
+      't',
+      'active',
+      '[{"id":"other","state":"ended","proof":"process exit"}]'
+    );
+    assert.equal(admit('weighted').state, 'admitted');
+    assert.equal(state(c).state, 'outstanding');
+    assert.equal(admit('duplicate').state, 'outstanding');
+    c.task(
+      'finish',
+      't',
+      'weighted',
+      'accepted',
+      '[{"id":"reviewer","state":"ended","proof":"process exit"}]'
+    );
+    assert.equal(state(c).used, 3);
+    assert.equal(probe(c, head, { verdictCoversHandoff: 'yes' }).status, 3);
+  });
+
+  it('recovers a failed start and a later same-head handoff', () => {
+    const c = checkout();
+    c.task('begin', 't');
+    implement(c);
+    assert.equal(dispatch(c, 'failed').state, 'admitted');
+    c.task('finish', 't', 'failed');
+    assert.equal(probe(c, head, { held: 'yes' }).status, 3);
+    c.task('continue', 't');
+    assert.equal(state(c).state, 'eligible');
+    assert.equal(dispatch(c, 'review').state, 'admitted');
+    c.task('finish', 't', 'review');
+    assert.equal(probe(c, head, { verdictCoversHandoff: 'yes' }).status, 3);
+    assert.equal(state(c).state, 'eligible');
+    assert.equal(dispatch(c, 'confirmation').state, 'admitted');
+  });
+});
 
 type Stage = 'review' | 'implement' | 'refine';
 type Candidate = {

@@ -893,11 +893,13 @@ The last three are [`issue-range`](#binding-the-pushed-artifact)'s. It points `a
 - **`branch:<name>` — at step 5.** Put the **work commits** of `origin/<name>..ai/kept/<ref>` (no store commits) back on the current tip, in order, by `git cherry-pick`; a stop follows the [rebase-conflict](#rebase-conflicts) rules. Delete the kept ref after their push lands.
 - **Either mode** — after branch preparation, use the template’s `restore-pending <ref>` in the clean tree. It restores the index, tracked edits and untracked files. On conflict, report the affected path and retained snapshot; resolve or stop before verification.
 
-<a id="the-brief-record"></a>**The hand-off records the brief it was checked against.** The hand-off note of step 8 (the PR body under `worktree`, the issue comment under `branch:<name>`) names what the re-read before the push saw:
+<a id="the-brief-record"></a>**Record the brief in the handoff.** Use the PR body for `worktree` and an issue comment for `branch:<name>`:
 
 - **Full head SHA**. For `branch:<name>`, the last line from `issue-range`.
 - **Body revision**. Use the latest edit time where available, or blob id for local.
 - **Every `Decided` entry** by date and first line.
+
+For delegated work include the task and implementation admission IDs.
 
 An entry the body carries and the record does not list is one the implementer never saw for this head. Neither the push time nor the label event shows that.
 

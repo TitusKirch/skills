@@ -5409,6 +5409,14 @@ esac
 trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EXIT
 `
             : '';
+          const handoff = filled.includes('# review-handoff:begin')
+            ? `task=t handoffTask=t implementationAdmission=i ref=7 taskActive=yes reviewInScope=yes
+lifecycle=awaitingReview held=no head=$read_commit publishedHead=$read_commit verdictCoversHandoff=no
+sh "$skill/templates/work-loop.sh" task begin "$task" >/dev/null
+sh "$skill/templates/work-loop.sh" task drain "$task" implement impl '["local:0007-a"]' 1 >/dev/null
+sh "$skill/templates/work-loop.sh" task admit "$task" i implement "$issue" brief impl '[]' >/dev/null
+`
+            : '';
           const done = spawnSync(
             'sh',
             [
@@ -5421,7 +5429,7 @@ governing=$read_commit
 read=$(git hash-object --no-filters "$snapshot")
 issue=local:0007-a fingerprint=$read append=hint.txt
 after=$read
-set -e -- ready\n${drain}${filled}`
+set -e -- ready\n${drain}${handoff}${filled}`
             ],
             {
               cwd: dir,
