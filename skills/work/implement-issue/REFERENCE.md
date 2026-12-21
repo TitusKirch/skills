@@ -1260,14 +1260,14 @@ Keep dirty, uncheckable, unpublished or Git-refused trees. `git worktree remove`
 
 ### Rebase conflicts
 
-`push → rebase → retry` answers the **race**: give back the push's turn ([the shared-branch gate lock](#the-shared-branch-gate-lock)), rebase onto the new tip, **re-run the gate** (step 4 below), take the turn again, retry. It cannot answer a **conflict**. This is the rule for a rebase that stops with conflicted files, on any shared branch and at either `parallel` setting. Under `worktree`, conflicts surface at PR merge, outside this run.
+On an authorized shared-branch refresh, release the [push turn](#the-shared-branch-gate-lock) before rebasing. A conflict stops the retry at either `parallel` setting. Worktree PR integration is outside this run. An assessment grants no repair authority. Repair grants no additional authority to push, rewrite published history or merge.
 
-Use [integration discovery](#integration-discovery) for `resolving-merge-conflicts`. If disabled or unavailable, **block at the conflict without making resolution edits**. Report the reason, conflicted files and recovery path. Keep the work unpushed.
+Use [integration discovery](#integration-discovery) for `resolving-merge-conflicts`. If disabled or unavailable, **block before resolution edits**.
 
-1. **Recover both intents from the issues, not from the diff**, and **hand the sources in**: this side is the issue being worked, the other a **sibling issue of the same drain**, whose number and body the run holds. Where it is not a sibling (a human's commit, a dependency PR), hand in the commit and its PR and say that is all there was.
-2. **Resolve preserving both intents.** Where they are incompatible, keep the side matching the goal of the branch; never invent behaviour that was in neither.
-3. **Where the intents do not carry, stop: `blocked`**, with the conflicted files and both sides in the comment and the work unpushed. This overrides the called skill's "always resolve".
-4. **Re-run the [checks](#running-the-repos-checks) after every rebase that changed the tree, before the push**, a clean one included: two green changes can break each other. Note `git rev-parse 'HEAD^{tree}'` when the gate passes and compare it after the rebase. Red after a resolution is `blocked`, not another retry.
+1. **Pin both revisions and recover both intents.** Give the resolver the current issue and the sibling issue number and body, or the other commit and its PR when that is all there is. Block if the intents conflict or cannot be established. This overrides the resolver's instruction to always resolve.
+2. **Resolve compatible inputs first** in an isolated candidate. Confirm the repository's declared inputs, output sections and generator in its trusted execution context. For mixed files, reconcile manual fields from both sides before regenerating their derived sections. Preserve existing allowances and unrelated edits. Unknown ownership, conflicting inputs or an unavailable trusted generator block the repair. Rebuild only declared outputs. In this repository use `pnpm skills:sync` and apply both installed size checks and the shrink-only ceilings. A required budget increase blocks.
+3. **Compare the candidate with both pinned revisions.** Check that both intended changes survive. Snapshot the diff, repeat generation and require the same diff. Block on unexpected paths or sections, a second-run change, or a lost intent. Keep the candidate unpushed and report the revisions, inputs, paths, blocker and recovery path.
+4. **Re-run the [checks](#running-the-repos-checks) on every changed tree**, even after a clean rebase. Include applicable drift, budget and integration checks. Record the checked tree with `git rev-parse 'HEAD^{tree}'` and compare it before publication. A changed head goes through fresh verification and independent review. Failed checks block. Resume the authorized push sequence only after its existing gates pass.
 
 ## Dependency ordering
 
