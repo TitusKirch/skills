@@ -56,6 +56,65 @@ function readTask(dir: string, ...args: string[]) {
   return JSON.parse(result.stdout);
 }
 
+test('reserves an entire worker group with the task charge and restores its occupancy', async () => {
+  await inClone(async (dir) => {
+    readTask(dir, 'begin', 'capacity', '2');
+    const reserve = (id: string, concurrency: number, workers: string[]) => [
+      script,
+      'task',
+      'admit',
+      'capacity',
+      id,
+      'refine',
+      `local:${id}`,
+      'rev',
+      'drain',
+      String(concurrency),
+      JSON.stringify(workers)
+    ];
+    const run = (args: string[]) => readTask(dir, ...args.slice(2));
+    const pair = reserve('pair', 2, ['first', 'second']);
+    assert.equal(
+      run(reserve('pair', 1, ['first', 'second'])).state,
+      'capacity'
+    );
+    assert.equal(run(pair).state, 'admitted');
+    const restored = readTask(dir, 'continue', 'capacity');
+    assert.equal(restored.used, 1);
+    assert.deepEqual(restored.outstanding[0].workers, ['first', 'second']);
+    assert.equal(run(pair).state, 'outstanding');
+    assert.equal(run(reserve('next', 2, ['third'])).state, 'capacity');
+
+    const first = { id: 'first', state: 'ended', proof: 'launcher exit 0' };
+    const second = {
+      id: 'second',
+      state: 'noStart',
+      proof: 'launcher rejected before invocation'
+    };
+    assert.notEqual(
+      task(dir, 'finish', 'capacity', 'pair', JSON.stringify([first])).status,
+      0
+    );
+    assert.equal(run(reserve('next', 2, ['third'])).state, 'capacity');
+    readTask(
+      dir,
+      'finish',
+      'capacity',
+      'pair',
+      JSON.stringify([first, second])
+    );
+    const exec = promisify(execFile);
+    const settlements = await Promise.all(
+      ['left', 'right'].map(async (id) => {
+        const { stdout } = await exec('sh', reserve(id, 2, [id]), { cwd: dir });
+        return JSON.parse(stdout).state;
+      })
+    );
+    assert.deepEqual(settlements.sort(), ['admitted', 'exhausted']);
+    assert.equal(readTask(dir, 'continue', 'capacity').used, 2);
+  });
+});
+
 function commitConfig(dir: string) {
   const git = (...args: string[]) =>
     execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();

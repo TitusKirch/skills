@@ -616,13 +616,13 @@ Use `launcher` and the checks from **Optional** `implement-issue`. If unavailabl
 
 Before reading or claiming, resolve absolute `hc`, `env` and client paths. `builtin` needs matching client, model and effort support for both workers. Cross-client work needs an external launcher.
 
-Start each phase afresh. Pass issue, revision, role, phase, checkout, profile, verified repository, any explicit forge target, prior results and the sorted set from draft onward. Recheck executables, launcher and trust each time. Under `hc` wait, read and close valid results. On launch failure, input wait or missing or invalid results, give back any claim and report `error` with the phase, worker or executable and reason.
+Start fresh each phase with issue, revision, role, phase, checkout, profile, verified repository, explicit forge target, prior results and, from draft onward, the sorted set. Recheck launcher, executable and trust. Under `hc` wait, read and close valid results. Failed launch, input wait or invalid result returns the claim with `error`, phase, worker and reason.
 
 ### Under the queue
 
 Use only the queue's checked absolute paths for `hc`, `env` and both clients. Recheck executability for each launch.
 
-The coordinator counts as worker 1. It checks profile, takes the refine lock and claim, and owns writes and unit result. It refines before reading worker 2, then answers its points and drafts. Worker 2 gets the same profile. A `builtin` queue stops before locking because its coordinator cannot spawn.
+The coordinator checks the shared profile, takes the refine lock and claim, and owns writes and result. For adaptive admission check both run IDs and start worker 2 before refining. Reuse both places in later phases. Refine independently before reading worker 2 and drafting. A `builtin` queue stops before locking because its coordinator cannot spawn.
 
 ### The rounds
 

@@ -74,7 +74,7 @@ Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 For each admitted issue, start a **fresh worker** that runs `implement-issue` on exactly that issue — through the configured `launcher`, running the worker `agents.implement-issue` names for that issue, in the checkout this drain assigns it:
 
 - **sequential** (`parallel: false`) — one worker at a time; **re-fetch** the next eligible issue each iteration.
-- **parallel** — follow **Rolling admission** in `implement-issue`'s REFERENCE with this queue's `templates/work-loop.sh`. Start in isolated issue worktrees and apply **Cleaning up worktrees** to trees this drain added after confirmed return. Check live mutexes in both branch strategies. On a shared branch, keep the push and review gates.
+- **parallel** — follow **Rolling admission** in `implement-issue`'s REFERENCE. Use worktrees. On confirmed return, apply **Cleaning up worktrees** to trees this drain added. Keep mutexes and gates.
 
 **Pick the configured worker just before dispatch.** Pass verified approved text on stdin to `sh "$skill/templates/work-loop.sh" worker`. It selects `run` or `hard` for one agent-decided `Implement: hard`. Duplicate markers or missing `hard` hold the issue without a write. See **Which worker an issue gets** in `implement-issue`'s REFERENCE.
 

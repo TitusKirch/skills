@@ -24,7 +24,7 @@
 #   work-loop.sh landing <preview | submit | reconcile>
 #       Protected GitHub landing, invoked separately by the operator. Reads JSON on stdin.
 #   work-loop.sh admit
-#       One parallel dispatch decision from a scoped queue and worker snapshot on stdin.
+#       One parallel dispatch decision from a scoped queue, worker and optional pressure snapshot on stdin.
 #   work-loop.sh task help
 #       Batch task ledger, limits, admissions and dependency merge reservations.
 #   work-loop.sh worker
@@ -2466,8 +2466,8 @@ task)
 work-loop.sh task limits
 work-loop.sh task begin <task> [<request limit>]
 work-loop.sh task continue <task> [<request limit>]
-work-loop.sh task admit <task> <admission> <stage> <qualified item> <revision> <drain>
-work-loop.sh task finish <task> <admission>
+work-loop.sh task admit <task> <admission> <stage> <qualified item> <revision> <drain> [<concurrency> <worker IDs JSON>]
+work-loop.sh task finish <task> <admission> [<worker settlements JSON>]
 work-loop.sh task reserve-merge <task> <admission> <submission> <governing commit>
 work-loop.sh task resolve-merge <task> <submission> <refused|queued|merged>
 
@@ -2488,6 +2488,12 @@ revision blocks reassessing that item until its previous pass is reconciled.
 Finish after a terminal outcome, including a failed start or a hold found
 after admission, and its mandatory read-back and cleanup. An indeterminate
 outcome stays outstanding. A later pass uses a fresh admission ID.
+
+For parallel dispatch, supply the effective worker ceiling and the one or two
+worker run IDs as one array. Occupancy and the task charge are checked together.
+To finish such an admission pass one {id,state,proof} per worker, with state
+ended or noStart and a reference to witnessed evidence. Partial proof keeps
+the whole reservation. Recheck unresolved work even at a mode change.
 
 Reserve a merge after approval, verification and live-head checks. Pass the
 verified pushed target's full commit ID. Its committed cap tightens the task
@@ -2570,14 +2576,26 @@ def report(record):
 
 
 def admit(record, status, args, disabled):
-    ident, stage, item, revision, drain = args
+    ident, stage, item, revision, drain = args[:5]
     if stage not in STAGES:
         raise ValueError("unknown admission stage")
+    workers = None
+    if len(args) == 7:
+        ceiling, worker_json = args[5:]
+        workers = json.loads(worker_json)
+        if (stage not in ("implement", "review", "refine") or not re.fullmatch(r"[1-9][0-9]*", ceiling)
+            or not isinstance(workers, list) or not 1 <= len(workers) <= (2 if stage == "refine" else 1)
+            or not all(isinstance(worker, str) and worker.strip() for worker in workers)
+            or len(set(workers)) != len(workers)):
+            raise ValueError("invalid dispatch ceiling or worker IDs")
+        ceiling = int(ceiling)
     admissions = record["admissions"]
     prior = admissions.get(ident)
     if prior:
         if (prior["stage"], prior["item"], prior["revision"]) != (stage, item, revision):
             raise ValueError("admission ID has a different binding")
+        if workers is not None and prior.get("workers") != workers:
+            raise ValueError("admission ID has different dispatch workers")
         return {"state": "finished" if prior["finished"] else "outstanding", "admission": prior}
     if STAGES[stage] in disabled:
         return {"state": "disabled", "stage": stage}
@@ -2593,9 +2611,35 @@ def admit(record, status, args, disabled):
     in_drain = sum((row["stage"], row["drain"]) == (stage, drain) for row in admissions.values())
     if scope["drainLimit"] is not None and in_drain >= scope["drainLimit"]:
         return {"state": "drainLimit", "limit": scope["drainLimit"]}
-    admissions[ident] = {"id": ident, "stage": stage, "item": item, "revision": revision,
-                         "drain": drain, "finished": False}
+    entry = {"id": ident, "stage": stage, "item": item, "revision": revision,
+             "drain": drain, "finished": False}
+    if workers is not None:
+        if any(set(workers).intersection(row.get("workers", ())) for row in admissions.values()):
+            raise ValueError("worker ID already belongs to a dispatch")
+        occupied = sum(len(row.get("workers", (None,))) for row in status["outstanding"]
+                       if row["stage"] == stage)
+        if occupied + len(workers) > ceiling:
+            return {"state": "capacity", "occupied": occupied, "limit": ceiling}
+        entry["workers"] = workers
+    admissions[ident] = entry
     return {"state": "admitted", "admission": admissions[ident]}
+
+
+def finish_admission(record, args):
+    row = record["admissions"][args[0]]
+    if "workers" in row:
+        proof = json.loads(args[1]) if len(args) == 2 else None
+        if (not isinstance(proof, list) or len(proof) != len(row["workers"])
+            or not all(isinstance(entry, dict) and isinstance(entry.get("id"), str)
+                       and entry.get("state") in ("ended", "noStart")
+                       and isinstance(entry.get("proof"), str) and entry["proof"].strip() for entry in proof)
+            or {entry["id"] for entry in proof} != set(row["workers"])):
+            raise ValueError("dispatch settlement requires proof for every reserved worker")
+        if not row["finished"]:
+            row["settlements"] = proof
+    elif len(args) != 1:
+        raise ValueError("worker settlement requires a dispatch reservation")
+    row["finished"] = True
 
 
 def reserve_merge(record, status, args, disabled):
@@ -2638,7 +2682,7 @@ def resolve_merge(record, args):
 
 
 def run(directory, config, target, action, task, args):
-    sizes = {"begin": (0, 1), "continue": (0, 1), "admit": (5,), "finish": (1,),
+    sizes = {"begin": (0, 1), "continue": (0, 1), "admit": (5, 7), "finish": (1, 2),
              "reserve-merge": (3,), "resolve-merge": (2,)}
     if action not in sizes or len(args) not in sizes[action] or not task or not all(args):
         raise ValueError("invalid task command (see task help)")
@@ -2675,7 +2719,7 @@ def run(directory, config, target, action, task, args):
         if action == "admit":
             result = admit(record, report(record), args, disabled)
         elif action == "finish":
-            record["admissions"][args[0]]["finished"] = True
+            finish_admission(record, args)
         elif action == "reserve-merge":
             if "mergeDeps" in target["disabled"]:
                 raise ValueError("merge submissions are disabled on the governing target")
@@ -3114,35 +3158,109 @@ landing)
   ;;
 
 admit)
+  if [ "$#" -eq 1 ] && [ "$1" = help ]; then
+    cat <<'ADMIT_HELP'
+Pass one JSON snapshot on stdin with cap, concurrency, scope (initial refs or
+null for continuous intake), ordered candidates and attempts. Rows carry a
+string ref, optional mutex keys and workers (one by default, two for a required
+refinement pair). Candidates can supply wait: {reason, until}. Attempts use
+state: starting, live, unresolved, ended or noStart. A starting, live or
+unresolved row occupies all its slots. Keep any launch failure in stopped.
+
+Adaptive snapshots add mode: "adaptive", now (epoch seconds) and reconciled:
+true once occupancy is matched against reservations, launcher and claim
+evidence. Each candidate's needs and the snapshot's telemetry use the keys cpu,
+memory, disk and provider. Use runnable core headroom, available bytes under
+the memory limit, free bytes on the checkout/install filesystem, and available
+starts in the relevant provider window, respectively. Sample the execution
+host and use launcher or provider evidence for the effective quota. A signal
+is {available, observedAt, expiresAt}, with optional retryAt (epoch seconds).
+When a resource has separate pools, provide its signals keyed by pool ID
+and name the applicable pool in each row's pools object under that resource.
+Supply known needs in like units, summed for a pair. Omit unsupported, stale
+or mismatched evidence. Zero needs mean a known exemption. Include unobserved
+commitments' needs on starting and unresolved rows; mark them live for pressure
+accounting once the measured headroom reflects their use.
+
+The output selects the first fitting ref as start and gives waiting reasons and
+clearing events. Adaptive also returns the selected worker count and wakeAt
+(epoch seconds) when pressure or uncertainty requires a timed recheck.
+ADMIT_HELP
+    exit
+  fi
   [ "$#" -eq 0 ] || usage
   jq -sec '
     def word: type == "string" and length > 0;
     def count: type == "number" and . >= 0 and floor == .;
     def words: type == "array" and all(.[]; word);
-    def row: type == "object" and (.ref | word) and (.mutex == null or (.mutex | words));
-    def occupied: .state == "starting" or .state == "live";
+    def workers: if has("workers") then .workers else 1 end;
+    def row: type == "object" and (.ref | word) and (.mutex == null or (.mutex | words))
+      and (workers | IN(1, 2));
+    def occupied: .state | IN("starting", "live", "unresolved");
     def unique_refs: (map(.ref) | unique | length) == length;
     def valid:
       type == "object" and has("scope") and (.scope == null or (.scope | words))
       and (.cap | count) and (.concurrency | count and . > 0)
+      and ((.mode // "fixed") | IN("fixed", "adaptive"))
+      and (.mode != "adaptive" or (.now | count))
       and (.stopped == null or (.stopped | word))
       and (.candidates | type == "array" and unique_refs and all(.[];
         row and (.wait == null or (.wait | (.reason | word) and (.until | word)))))
       and (.attempts | type == "array" and all(.[];
-        row and (.state == "starting" or .state == "live" or .state == "ended" or .state == "noStart"))
+        row and (.state | IN("starting", "live", "unresolved", "ended", "noStart")))
         and (map(select(occupied)) | unique_refs));
     def waiting($reason; $until): {reason: $reason, until: $until};
     def mutex_with($candidate):
       any(.mutex[]?; . as $group | ($candidate.mutex // []) | index($group) != null);
+    def amount: type == "number" and . >= 0;
+    def need($key): (.needs | objects | .[$key] | select(amount)) // null;
+    def pool($key): (.pools | objects | .[$key] | select(word)) // null;
+    def pressure($run; $pending; $occupied):
+      . as $candidate
+      | if $run.reconciled != true then
+          waiting("occupancy unconfirmed"; "reservation and launcher reconciliation") + {wakeAt: ($run.now + 15)}
+        else
+          ["cpu", "memory", "disk", "provider"] | map(. as $key
+            | ($candidate | need($key)) as $need
+            | ($candidate | pool($key)) as $pool
+            | [$pending[] | (pool($key)) as $peer
+                | select($pool == $peer or $peer == null or $pool == null) | need($key)] as $committed
+            | ((($run.telemetry | objects | .[$key] | objects) // {})
+                | if $pool == null then . else .[$pool] | objects end
+                | select(
+                (.available | amount) and (.observedAt | count) and (.expiresAt | count)
+                and .observedAt <= $run.now and $run.now < .expiresAt) // null) as $signal
+            | if $need == 0 then empty
+              elif $signal and ($signal.available == 0 or
+                ($need != null and $need + ($committed | add // 0) > $signal.available)) then
+                {blocked: $key, retryAt: ($signal.retryAt | select(count and . > $run.now) // null)}
+              elif $need == null or ($signal | not) or any($committed[]; . == null)
+              then {unknown: $key}
+              else empty end
+          ) as $limits
+          | [$limits[] | .blocked // empty] as $blocked
+          | [$limits[] | .unknown // empty] as $unknown
+          | if ($blocked | length) > 0 then
+              waiting("insufficient " + ($blocked | join(", "));
+                "releases, fresh capacity or provider reset")
+              + {wakeAt: ([$run.now + 15, ($limits[] | .retryAt // empty)] | min)}
+            elif ($unknown | length) > 0 and ($occupied > 0 or ($candidate | workers) > 1) then
+              waiting(($unknown | join(", ")) + " capacity unknown";
+                "fresh evidence or an idle drain for a single worker")
+              + {wakeAt: ($run.now + 15)}
+            else null end
+        end;
     if length != 1 or (.[0] | valid | not) then error("invalid admission snapshot") else .[0] end
     | . as $run
     | [.attempts[] | select(occupied)] as $active
+    | ([$active[] | workers] | add // 0) as $occupied
+    | [$active[] | select(.state != "live")] as $pending
     | ([.attempts[] | select(.state != "noStart")] | length) as $reserved
     | (.stopped // (first(.attempts[] | select(.state == "noStart") | "launch failed for \(.ref)") // null)) as $stop
     | [.candidates[] | . as $candidate
       | (first($active[] | select(.ref == $candidate.ref)) // null) as $owner
       | (first($active[] | select(mutex_with($candidate))) // null) as $mutex
-      | {ref, wait: (
+      | {ref, workers: workers, wait: (
         if $run.scope != null and ($run.scope | index($candidate.ref)) == null
         then waiting("outside this drain"; "a new authorized drain")
         elif $owner then waiting("worker already owns \($owner.ref)"; "worker completion and retry checks")
@@ -3152,11 +3270,18 @@ admit)
         elif $stop then waiting($stop; "reconciliation and a new drain")
         elif $reserved >= $run.cap then waiting("launch cap"; "a new drain")
         elif $mutex then waiting("mutex with \($mutex.ref)"; "that worker releases the slot")
-        elif ($active | length) >= $run.concurrency then waiting("all worker slots occupied"; "any worker releases a slot")
+        elif workers > $run.concurrency then waiting("worker group exceeds concurrency"; "a drain with a sufficient ceiling")
+        elif $occupied + workers > $run.concurrency then
+          if workers == 1 then waiting("all worker slots occupied"; "any worker releases a slot")
+          else waiting("worker group needs \(workers) slots"; "enough workers release their slots") end
+        elif $run.mode == "adaptive" then pressure($run; $pending; $occupied)
         else null end)}] as $queue
-    | (first($queue[] | select(.wait == null) | .ref) // null) as $start
-    | {start: $start, waiting: [$queue[] | select(.wait != null) | {ref} + .wait],
-       action: (if $start then "start" elif ($active | length) > 0 then "wait" else "finish" end)}
+    | (first($queue[] | select(.wait == null)) // null) as $start
+    | ([$queue[] | .wait.wakeAt // empty] | min) as $wake
+    | {start: $start.ref, waiting: [$queue[] | select(.wait != null) | {ref} + (.wait | del(.wakeAt))],
+       action: (if $start then "start" elif $occupied > 0 or $wake != null then "wait" else "finish" end)}
+      + (if $run.mode == "adaptive" then {workers: $start.workers, wakeAt: $wake}
+         else {} end)
   '
   ;;
 

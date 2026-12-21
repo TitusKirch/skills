@@ -9,12 +9,26 @@ type Candidate = {
   ref: string;
   mutex?: string[];
   wait?: { reason: string; until: string };
+  workers?: number;
+  needs?: Partial<Record<Resource, number>>;
+  pools?: Partial<Record<Resource, string>>;
+};
+
+const resources = ['cpu', 'memory', 'disk', 'provider'] as const;
+type Resource = (typeof resources)[number];
+type Signal = {
+  available: number;
+  observedAt: number;
+  expiresAt: number;
+  retryAt?: number;
 };
 
 type Attempt = {
   ref: string;
   mutex?: string[];
-  state: 'starting' | 'live' | 'ended' | 'noStart';
+  state: 'starting' | 'live' | 'unresolved' | 'ended' | 'noStart';
+  workers?: number;
+  needs?: Candidate['needs'];
 };
 
 type Snapshot = {
@@ -24,6 +38,10 @@ type Snapshot = {
   candidates: Candidate[];
   attempts: Attempt[];
   stopped?: string;
+  mode?: 'fixed' | 'adaptive';
+  reconciled?: boolean;
+  now?: number;
+  telemetry?: Partial<Record<Resource, Signal | Record<string, Signal>>>;
 };
 
 function admission(snapshot: Snapshot, queue: string) {
@@ -38,6 +56,189 @@ function admission(snapshot: Snapshot, queue: string) {
 
 const implement = 'implement-issue-queue';
 const review = 'review-issue-queue';
+const refine = 'refine-issue-queue';
+
+const needs = { cpu: 1, memory: 1, disk: 1, provider: 1 };
+const signal = { available: 2, observedAt: 0, expiresAt: 20 };
+
+function adaptive(candidates: Candidate[]): Snapshot {
+  return {
+    cap: 6,
+    concurrency: 2,
+    scope: null,
+    candidates,
+    attempts: [],
+    mode: 'adaptive',
+    reconciled: true,
+    now: 0,
+    telemetry: { cpu: signal, memory: signal, disk: signal, provider: signal }
+  };
+}
+
+for (const resource of resources) {
+  it(`defers only candidates conflicting with ${resource} pressure`, () => {
+    const snapshot = adaptive([
+      { ref: 'heavy', needs: { ...needs, [resource]: 3 } },
+      { ref: 'first-fit', needs },
+      { ref: 'second-fit', needs }
+    ]);
+    const result = admission(snapshot, implement);
+    assert.equal(result.start, 'first-fit');
+    assert.match(result.waiting[0].reason, new RegExp(resource));
+    assert.ok(result.waiting[0].until);
+  });
+}
+
+it('retains a refinement pair as one indivisible dispatch across a restart', () => {
+  const snapshot = adaptive([{ ref: 'pair', workers: 2, needs }]);
+  snapshot.attempts = [{ ref: 'existing', state: 'unresolved' }];
+  assert.equal(admission(snapshot, refine).start, null);
+  snapshot.attempts[0].state = 'ended';
+  const first = admission(snapshot, refine);
+  assert.equal(first.start, 'pair');
+  assert.equal(first.workers, 2);
+  snapshot.attempts.push({ ref: 'pair', workers: 2, state: 'starting' });
+  snapshot.mode = 'fixed';
+  snapshot.candidates.push({ ref: 'next' });
+  assert.equal(admission(snapshot, refine).start, null);
+  snapshot.attempts[1].state = 'noStart';
+  // The slot is free. The existing failed-launch stop still controls dispatch.
+  assert.equal(admission(snapshot, refine).action, 'finish');
+});
+
+it('allows a single uncertain start only with reconciled idle occupancy', () => {
+  const snapshot = adaptive([
+    { ref: 'bad', needs: { ...needs, disk: 3 } },
+    { ref: 'ok', needs }
+  ]);
+  delete snapshot.telemetry!.cpu;
+  snapshot.reconciled = false;
+  assert.equal(admission(snapshot, review).start, null);
+  snapshot.reconciled = true;
+  assert.equal(admission(snapshot, review).start, 'ok');
+  snapshot.attempts.push({ ref: 'ok', state: 'unresolved' });
+  snapshot.candidates = [{ ref: 'next', needs }];
+  const deferred = admission(snapshot, review);
+  assert.equal(deferred.start, null);
+  assert.match(deferred.waiting[0].reason, /cpu.*unknown/);
+  assert.equal(deferred.wakeAt, 15);
+});
+
+it('accounts for resource reservations until their use is included in telemetry', () => {
+  const snapshot = adaptive([{ ref: 'next', needs }]);
+  snapshot.attempts = [
+    { ref: 'first', state: 'starting', needs: { ...needs, memory: 2 } }
+  ];
+  assert.equal(
+    admission(snapshot, review).waiting[0].reason,
+    'insufficient memory'
+  );
+  snapshot.attempts[0].state = 'ended';
+  assert.equal(admission(snapshot, review).start, 'next');
+});
+
+it('treats expired telemetry as unknown even when the last sample fit', () => {
+  const snapshot = adaptive([{ ref: 'next', needs }]);
+  snapshot.now = signal.expiresAt;
+  snapshot.attempts = [{ ref: 'peer', state: 'live' }];
+  const result = admission(snapshot, review);
+  assert.equal(result.start, null);
+  assert.equal(
+    result.waiting[0].reason,
+    'cpu, memory, disk, provider capacity unknown'
+  );
+  assert.equal(result.wakeAt, signal.expiresAt + 15);
+});
+
+it('keeps provider quotas independent and honors exhaustion with unknown worker needs', () => {
+  const snapshot = adaptive([
+    { ref: 'limited', pools: { provider: 'one' } },
+    { ref: 'available', needs, pools: { provider: 'two' } }
+  ]);
+  snapshot.telemetry!.provider = {
+    one: { ...signal, available: 0 },
+    two: signal
+  };
+  const result = admission(snapshot, review);
+  assert.equal(result.start, 'available');
+  assert.equal(result.waiting[0].reason, 'insufficient provider');
+});
+
+it('replays a burst, telemetry outage and provider reset with fixed and adaptive dispatch', () => {
+  const trace = (mode: 'fixed' | 'adaptive') => {
+    const snapshot = adaptive(
+      ['a', 'b', 'c', 'd'].map((ref) => ({ ref, needs }))
+    );
+    snapshot.mode = mode;
+    let peak = 0;
+    let conflicting = 0;
+    let resumed: number | undefined;
+    const idleReasons: string[] = [];
+    for (const now of [0, 5, 10, 15, 20]) {
+      snapshot.now = now;
+      const { attempts, telemetry } = snapshot;
+      if (now === 5 || now === 15) {
+        for (const attempt of attempts)
+          if (attempt.state === 'live') attempt.state = 'ended';
+      }
+      if (now >= 10) {
+        telemetry!.provider = {
+          available: now < 20 ? 0 : 2,
+          observedAt: now,
+          expiresAt: 40,
+          retryAt: 20
+        };
+        if (now === 10) delete telemetry!.memory;
+        if (now === 20) {
+          const fresh = { available: 2, observedAt: 20, expiresAt: 40 };
+          Object.assign(telemetry!, { cpu: fresh, memory: fresh, disk: fresh });
+        }
+      }
+      // c and d arrive together during the outage. Subsequent wakes add no work.
+      if (now < 10)
+        snapshot.candidates = snapshot.candidates.filter(
+          ({ ref }) => ref < 'c'
+        );
+      if (now === 10)
+        snapshot.candidates.push({ ref: 'c', needs }, { ref: 'd', needs });
+      while (true) {
+        const result = admission(snapshot, implement);
+        if (!result.start) {
+          idleReasons.push(
+            ...result.waiting.map(({ reason }: { reason: string }) => reason)
+          );
+          if (now === 15 && mode === 'adaptive')
+            assert.equal(result.wakeAt, 20);
+          break;
+        }
+        snapshot.candidates = snapshot.candidates.filter(
+          ({ ref }) => ref !== result.start
+        );
+        attempts.push({ ref: result.start, state: 'live' });
+        peak = Math.max(
+          peak,
+          attempts.filter(({ state }) => state === 'live').length
+        );
+        if (now >= 10) {
+          if (now < 20) conflicting++;
+          resumed ??= now;
+        }
+      }
+    }
+    return { peak, conflicting, delay: resumed! - 10, idleReasons };
+  };
+
+  const fixed = trace('fixed');
+  const adaptiveResult = trace('adaptive');
+  assert.deepEqual([fixed.peak, fixed.conflicting, fixed.delay], [2, 2, 0]);
+  assert.deepEqual(
+    [adaptiveResult.peak, adaptiveResult.conflicting, adaptiveResult.delay],
+    [2, 0, 10]
+  );
+  assert.ok(
+    adaptiveResult.idleReasons.some((reason) => reason.includes('provider'))
+  );
+});
 
 for (const queue of [implement, review]) {
   it(`${queue} fills a released slot at the first qualifying event`, () => {

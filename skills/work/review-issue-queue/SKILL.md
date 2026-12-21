@@ -75,7 +75,7 @@ Use `sh "$skill/templates/work-loop.sh" task help` for the batch ledger. Preview
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
-Start a fresh `review-issue` worker per issue, using the configured launcher, model and checkout. Hand on sweep (c)'s late CI first and tell each such worker. **Sequential** re-fetches after each worker. **Parallel** follows **Rolling admission** in `implement-issue`'s REFERENCE with this queue's `templates/work-loop.sh`. Report dispatch constraints and what clears them.
+Start a fresh `review-issue` worker per issue with the configured launcher, model and checkout. Pass sweep (c)'s late CI first. **Sequential** re-fetches after each worker. **Parallel** follows **Rolling admission** in `implement-issue`'s REFERENCE.
 
 **Per-issue lock, always.** Every worker takes its issue's review lock before anything else, lease or not. A worker that finds it held — a direct review got there first — returns without a verdict, and the drain takes the next issue.
 
