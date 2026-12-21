@@ -1199,7 +1199,7 @@ describe('docs.locales — the additional locale trees', () => {
       'a default locale plus two more'
     );
     accepts(
-      { docs: { render: 'duxt', locales: ['de-DE'] } },
+      { docs: { url: 'https://docs.example.com/', locales: ['de-DE'] } },
       'alongside the other docs keys'
     );
   });
