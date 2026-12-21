@@ -75,7 +75,7 @@ On exit, record step 8 or return the claim, then unlock.
 
 Check for [solved and duplicate issues](REFERENCE.md#already-solved--duplicate) against code, later commits and merged PRs, and open issues. Cite the covering commit, PR or ticket, recommend which issue to close and stop for the human. Continue to step 5 only if asked.
 
-If the brief calls for separate issues with independently useful outcomes, use the `issue` skill's **Splitting into verifiable increments** procedure to preview the full split, including any proposed reuse of this issue. Return the refinement claim and report `skipped`. The `issue` workflow handles confirmation and reconciles authorized writes. If that skill is unavailable, report the proposed boundaries and defer filing. Omit the approval command while a split is pending.
+For independently useful outcomes, check **Optional** `issue` with `--optional issue` in active registry scopes and recheck the binding before use. Follow the bound skill's **Splitting into verifiable increments** to preview the split and any issue reuse. If validation or recheck fails, report the proposed boundaries and defer filing. Return the claim, report `skipped` and omit the approval command. The bound workflow handles confirmation and authorized writes.
 
 ### 5. Find the open decisions
 

@@ -227,6 +227,38 @@ test('an optional call extends required bindings and rechecks its own provider',
   assert.match(changed.stderr, /validated provider changed/);
 });
 
+test('refinement validates the split preview provider and can fall back without it', (t) => {
+  const install = installation(t);
+  const refine = copy(install, 'work', 'refine-issue');
+  const optional = ['--optional', 'issue'];
+  const required = preflight(refine);
+  assert.equal(required.status, 0, required.stderr);
+  const extend = [...optional, '--recheck', required.stdout.trimEnd()];
+  const missing = preflight(refine, ...extend);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(missing.stderr, /refine-issue -> issue.*missing/);
+  assert.match(
+    readFileSync(join(refine, 'SKILL.md'), 'utf8'),
+    /--optional issue[^\n]*recheck the binding before use[^\n]*If validation or recheck fails, report the proposed boundaries and defer filing/
+  );
+
+  const issue = copy(install, 'work', 'issue');
+  const bound = preflight(refine, ...extend);
+  assert.equal(bound.status, 0, bound.stderr);
+  assert.ok(
+    bound.stdout.includes(`skill\tissue\t${join(issue, 'SKILL.md')}\t`)
+  );
+  const recheck = [...optional, '--recheck', bound.stdout.trimEnd()];
+  assert.equal(preflight(refine, ...recheck).status, 0);
+  rmSync(join(issue, 'REFERENCE.md'));
+  const incomplete = preflight(refine, ...recheck);
+  assert.equal(incomplete.status, 1, incomplete.stderr);
+  assert.match(
+    incomplete.stderr,
+    /refine-issue -> issue.*incomplete installation/
+  );
+});
+
 test('one linked provider can appear in two scopes; a competing copy cannot replace it', (t) => {
   const project = installation(t);
   const user = installation(t);

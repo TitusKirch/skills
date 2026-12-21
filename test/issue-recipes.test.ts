@@ -267,8 +267,19 @@ describe('issue split proposals', () => {
       /stable draft ID, an observable result, exclusions and a check/
     );
     assert.match(
-      read('skills/work/refine-issue/SKILL.md'),
-      /use the `issue` skill's \*\*Splitting into verifiable increments\*\*/
+      reference,
+      /If an explicit split request stays one ticket, explain why/
+    );
+  });
+
+  it('confirms all Linear split IDs before reconciling membership', () => {
+    assert.match(
+      reference,
+      /Bulk sub-issues \(Linear\)[^\n]*read all four IDs back\. Read and reconcile each child's `parentId`/
+    );
+    assert.match(
+      read('skills/work/issue/trackers/linear.md'),
+      /a single child create can set `parentId`\. In a split, confirm both records first/
     );
   });
 
