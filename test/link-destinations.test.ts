@@ -246,7 +246,10 @@ describe('skills:link ownership', () => {
     const again = run('link-skills.sh', at);
     assert.equal(again.code, 0, again.stderr);
     for (const dest of destsUnder(at)) {
-      assert.deepEqual(readdirSync(dest).sort(), [...linkNames()].sort());
+      assert.deepEqual(
+        readdirSync(dest).sort(),
+        [...linkNames(), 'tituskirch-core'].sort()
+      );
     }
   });
 

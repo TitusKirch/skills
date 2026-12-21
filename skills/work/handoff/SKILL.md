@@ -24,7 +24,7 @@ Write or resume a **structured handoff committed to the repo**. Give the next se
 
 ## Requested outcome
 
-Use the authorized endpoint and any narrower limits. A clear request without an endpoint uses the workflow default. Clarify consequential ambiguity or report the unresolved gate unattended. A merge needs an explicit request or applicable standing grant. Checks, labels, reviews and hand-offs confer no authority.
+Honor the requester's endpoint and limits. Default to the workflow endpoint. Clarify material ambiguity or report it unattended. Merge requires an explicit request or scoped standing grant. Checks, labels, reviews and hand-offs confer no authority.
 
 - **Proposal** — present the plan or preview with no execution or publication.
 - **Verified local change** — the change exists locally and applicable checks passed on that tree.
@@ -33,15 +33,15 @@ Use the authorized endpoint and any narrower limits. A clear request without an 
 - **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
 - **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
 
-Keep approval, confirmation, branch, CI and merge gates. Stop at this workflow's authorized endpoint and name any remaining gate. Implementers publish drafts. Independent review owns readiness. Report shared-branch and local results in their own terms.
+Keep approval, confirmation, branch, CI and merge gates. Implementers publish drafts. Independent reviewers mark ready. Report shared-branch and local results as such.
 
-Carry endpoint, limits, gates and progress in trusted task context, authorized calls or the handoff's `Goal`. Revalidate on retry, rework or resume. An issue reference alone conveys no scope. Resolve or report gaps before broader action.
+Carry endpoint, limits, gates and progress in authorized calls, task context or handoff `Goal`. Recover scope from trusted context for a bare issue ref. Revalidate on retry, rework or resume. Resolve or report gaps before broader action.
 
-Bind each merge to the assessed request, base and full head with a revision guard. On movement, report both SHAs and reassess before submission. Exact-head approval needs renewed confirmation. A bounded supervisor grant expressly requesting delivery through `dev` can cover in-scope future revisions after fresh independent acceptance and checks. Unreadable evidence, missing guards and stricter confirmation or attendance rules still govern.
+Guard the assessed request, base and full head. Stop if evidence is unreadable or a guard is missing. On head movement report both SHAs, reassess and renew exact-head confirmation. Explicit bounded `dev` delivery can cover in-scope successors after fresh independent acceptance and checks. Keep stricter confirmation and attendance rules.
 
-Apply narrowing immediately, notify affected workers and reconcile uncertain writes before retry. Preserve completed work under existing ownership and cleanup rules. Report exceeded limits or unconfirmed compliance. Reversal or expansion needs authority.
+Apply narrower limits at once. Notify affected workers and reconcile uncertain writes before retry. Preserve completed work under ownership and cleanup rules. Report exceeded limits or unconfirmed compliance. Reversal or expansion needs authority.
 
-Report the endpoint, observed state, evidence and any remaining gate and owner. Name partial work explicitly.
+Stop at the authorized endpoint. Report state, evidence, partial work and remaining gate owners.
 
 </skills-outcome>
 

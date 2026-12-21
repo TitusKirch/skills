@@ -27,6 +27,8 @@ That's it. Every skill in this bundle is now discoverable inside your agent — 
 
 The `skills.sh` CLI is the path for users — the four package-manager forms are the hook above. Set `DISABLE_TELEMETRY=1` to opt out of its anonymous install-count telemetry.
 
+Workflows with shared helpers require `tituskirch-core`. Use the dependency-aware setup installer for a selected workflow or the suite, or link the checkout for development. [Shared work helpers and standalone rollback](skills/README.md#shared-work-helpers)
+
 Then describe the job in prose, optionally naming the skill:
 
 ```text

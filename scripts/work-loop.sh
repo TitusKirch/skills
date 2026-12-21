@@ -1,4 +1,5 @@
 #!/bin/sh
+# skill-capability: work-loop 1
 # The work loops' fixed procedures, one command each. It reads the config through the
 # resolve-config.sh beside it; run it inside the repository being worked on.
 #
@@ -21,7 +22,7 @@
 #       GitLab: {withheld, queue}, from the issue lists (JSON arrays) on stdin.
 #   work-loop.sh stack-check <start | bind | landing>
 #       Verify a GitHub worktree snapshot from stdin. Prints a native binding or a reason to stop.
-#   work-loop.sh landing <preview | submit | reconcile | task>
+#   work-loop.sh landing <preview | submit | reconcile | proof>
 #       Protected GitHub landing, invoked separately by the operator. Reads JSON on stdin.
 #   work-loop.sh admit
 #       One parallel dispatch decision from a scoped queue and worker snapshot on stdin.
@@ -2903,7 +2904,7 @@ stack-check)
 
 landing)
   [ "$#" -eq 1 ] || usage
-  case $1 in preview | submit | reconcile | task) ;; *) usage ;; esac
+  case $1 in preview | submit | reconcile | proof) ;; *) usage ;; esac
   plan=$(jq -sec --arg mode "$1" '
     def word: type == "string" and length > 0;
     def number_id: type == "number" and . > 0 and floor == .;
@@ -2965,84 +2966,13 @@ landing)
         and (.base | word) and (.sha | sha)
         and (.verdict.id | word) and (.verdict.at | number_id) and .verdict.sha == .sha
         and has("stack");
-      def task:
-        $s.grant as $grant
-        | def checks_pass($member):
-            ($s.protection.required | type) == "array"
-            and ($s.protection.required | length) > 0
-            and all($s.protection.required[]; word)
-            and ($member.checks | type) == "array"
-            and all($s.protection.required[];
-              . as $name | [$member.checks[] | select(.name == $name)]
-              | length == 1 and (first | .sha == $member.sha and .result == "success"));
-          if $grant == null then {action: "acceptance-only", records: []}
-          elif ($grant.request | word | not) or $grant.endpoint != "merged"
-            or $grant.target != $s.target or $s.target.trunk != "dev"
-            or ($s.target.repoId | number_id | not)
-            or $s.destination != $grant.destination
-            or ($s.destination | .provider != "github" or .host != $s.target.host
-              or .repository != $s.target.repo or .id != $s.target.repoId or (.remote | word | not))
-            or ($grant.issues | type) != "array" or ($grant.issues | length) == 0
-            or any($grant.issues[]; number_id | not) or ($grant.issues | distinct | not)
-            or ($s.members | type) != "array"
-            or any([$s.members | map(.issue), map(.pr), map(.node), map(.branch)][]; distinct | not)
-          then {action: "manual", reason: "unverified bounded dev scope", records: []}
-          elif ($s.journal | type) != "array"
-            or any($s.journal[];
-              (.issue | number_id | not) or (.pr | number_id | not)
-              or (.sha | sha | not) or (.startedAt | number_id | not)
-              or (.outcome | IN("queued", "merged", "ejected", "refused", "unknown") | not)
-              or (.outcome == "merged" and (.merge | sha | not)))
-            or ([$s.journal[] | [.pr, .startedAt]] | distinct | not)
-          then {action: "manual", reason: "landing journal needs reconciliation", records: []}
-          else
-            {action: "task", records: [
-              $grant.issues[] as $issue
-              | ([$s.members[] | select(.issue == $issue)] | first) as $member
-              | [$s.journal[] | select(.issue == $issue or .pr == $member.pr)] as $attempts
-              | [$attempts[] | select(.outcome | IN("merged", "queued", "unknown"))] as $pending
-              | {issue: $issue, pr: $member.pr, sha: $member.sha}
-              | if ($pending | length) == 1 and $pending[0].issue == $issue
-                  and ($pending[0].outcome | IN("merged", "queued"))
-                then $pending[0] | {issue, pr, sha, outcome} + (if .outcome == "merged" then {merge} else {} end)
-                elif ($pending | length) > 0
-                then .outcome = "blocked" | .reason = "reconcile prior submission"
-                elif $s.authority != {request: $grant.request, active: true}
-                then .outcome = "blocked" | .reason = "authority withdrawn or unreadable"
-                elif ($s.protection | type) != "object" or $grant.protection != $s.protection
-                then .outcome = "blocked" | .reason = "protection changed"
-                elif ($s.tip | sha | not) or ($grant.tip | sha | not)
-                  or ($s.tip != $grant.tip and $s.advancedFrom != $grant.tip)
-                then .outcome = "blocked" | .reason = "base movement lacks ancestry evidence"
-                elif ($member | valid_member | not) or $member.base != $s.target.trunk
-                  or $member.eligible != true or $member.held != false or $member.covered != true
-                then .outcome = "blocked" | .reason = "missing eligible in-scope binding"
-                elif $member.stack != null
-                then .outcome = "blocked" | .reason = "atomic native stack guards unavailable"
-                elif $member.verdict.independent != true or ($member.revision | sha | not)
-                  or $member.verdict.revision != $member.revision
-                then .outcome = "blocked" | .reason = "missing independent acceptance for the approved revision"
-                elif checks_pass($member) | not
-                then .outcome = "blocked" | .reason = "missing, stale or failed required checks"
-                elif $member.clear != true or (any($attempts[]; .issue != $issue or .pr != $member.pr))
-                  or (($attempts | length) > 0 and $member.retry != true)
-                then .outcome = "blocked" | .reason = "reconcile prior submission and verify retry"
-                elif $s.limitAvailable != true
-                then .outcome = "blocked" | .reason = "task merge allowance unavailable"
-                elif ($member.integration | .tip != $s.tip or .head != $member.sha or .protected != true)
-                then .outcome = "blocked" | .reason = "missing current integration evidence"
-                elif ($s.protection.queue | word)
-                then .outcome = "enqueue"
-                elif ($s.protection | has("queue") and .queue == null and .queueRequired == false
-                  and .queueConfigured == false and .serialAllowed == true)
-                then if ($member.integration | .guarded == true and (.commit | sha))
-                  then .outcome = "serial"
-                  else .outcome = "blocked" | .reason = "missing guarded serial candidate" end
-                else .outcome = "blocked" | .reason = "required or configured queue is unverified"
-                end
-            ]}
-          end;
-      if $mode == "task" then task
+      def eligible: .eligible == true and .requirementsMet == true;
+      def valid_target:
+        (.host | matches("\\A[a-z0-9][a-z0-9.-]*(:[0-9]+)?\\z"))
+        and (.repo | matches("\\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z"))
+        and (.repoId | number_id) and (.trunk | word);
+      if $mode == "proof" then . + {action: "proof", proof: {target: (.target | valid_target),
+        eligible: [.members[]? | select(try (valid_member and eligible) catch false) | .issue]}}
       elif $mode == "reconcile" then {action: "reconciled", scope: $s.confirmed, records: reconcile}
       else {target, protection, tip, members: (.members | map(identity))} as $scope
     | def manual($reason): {action: "manual", scope: $scope, reason: $reason};
@@ -3059,9 +2989,7 @@ landing)
           and all(range(0; $binding.layers | length);
             . as $i | $binding.layers[$i].base ==
               (if $i == 0 then $s.target.trunk else $binding.layers[$i - 1].branch end));
-      if ($s.target.host | matches("\\A[a-z0-9][a-z0-9.-]*(:[0-9]+)?\\z") | not)
-        or ($s.target.repo | matches("\\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\z") | not)
-        or ($s.target.repoId | number_id | not) or ($s.target.trunk | word | not)
+      if ($s.target | valid_target | not)
         or ($s.tip | sha | not) or ($scope.members | length) == 0
         or any($s.members[]; valid_member | not)
         or ($scope.members | map(.pr)) != $s.requests
@@ -3076,7 +3004,7 @@ landing)
         or $s.candidate != {tip: $s.tip, protected: true}
       then manual("queue or combined candidate protections are unverified")
       elif $mode == "preview" then
-        if any($s.members[]; .eligible != true or .requirementsMet != true)
+        if any($s.members[]; eligible | not)
         then manual("a pull request is ineligible or has an unmet requirement")
         else {action: "confirm", scope: $scope} end
       elif ($scope | del(.tip)) != ($s.confirmed | del(.tip, .destination, .selection))
@@ -3085,7 +3013,7 @@ landing)
       then manual("landing scope changed; confirm again")
       else
         ([$s.members[] | select(.pr == $s.pr)] | first) as $member
-        | if $member == null or $member.eligible != true or $member.requirementsMet != true
+        | if $member | eligible | not
           then manual("pull request is ineligible or has an unmet requirement")
           elif $member.stack != null then manual("native stack guards are unavailable")
           elif $s.clear != true or ($s.attempts | type) != "array" or ($s.now | number_id | not)
@@ -3484,8 +3412,26 @@ def phase(name):
         say(f"Verification phase {run} {station} {name} {start} {utc()}")
 
 
+# region dispatch
+checker = os.environ.get("TITUSKIRCH_RUNTIME_CHECKER")
+
+
+def validated_checker():
+    with open(checker, "rb") as source:
+        checksum = subprocess.check_output(["cksum"], stdin=source, text=True).strip()
+    if checksum != os.environ["TITUSKIRCH_RUNTIME_CHECKER_SUM"]:
+        raise RuntimeError("the validated dependency checker changed")
+    return ["sh", checker, str(Path(checker).parent.parent)]
+
+
+# endregion dispatch
 def worklock(verb, name, owner=run):
-    return subprocess.run(["sh", lock, verb, name, owner, ref],
+    entry = ["sh", lock]
+    # region dispatch
+    if checker:
+        entry = validated_checker() + ["--shared-helper", "worklock"]
+    # endregion dispatch
+    return subprocess.run(entry + [verb, name, owner, ref],
                           stdout=subprocess.DEVNULL, check=False).returncode
 
 
@@ -3581,6 +3527,13 @@ def capacity():
 
 
 def execute(fd):
+    # region dispatch
+    if checker and subprocess.run(
+        validated_checker() + ["--recheck", os.environ["TITUSKIRCH_RUNTIME_BINDINGS"]],
+        stdout=subprocess.DEVNULL, check=False
+    ).returncode != 0:
+        raise RuntimeError("the validated runtime failed recheck before the gate")
+    # endregion dispatch
     with phase("checking"), subprocess.Popen(
         command, stdin=3, pass_fds=(fd,) if fd is not None else (), start_new_session=True
     ) as child:
@@ -3624,10 +3577,7 @@ try:
             say(f"full-gate: waiting on a push to {branch}")
             while True:
                 wait()
-                status = subprocess.run(
-                    ["sh", lock, "judge", "push:" + branch],
-                    stdout=subprocess.DEVNULL, check=False
-                ).returncode
+                status = worklock("judge", "push:" + branch)
                 if status in (0, 11):
                     break
                 if status != 10:

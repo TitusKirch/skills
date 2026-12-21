@@ -820,6 +820,7 @@ export function bundle(to: string, omit: string[] = []): void {
     recursive: true,
     filter: (source) => basename(source) !== 'evals' && !left(source)
   });
+  cpSync(join(ROOT, 'cores'), join(to, 'cores'), { recursive: true });
 }
 
 const lines = (text: string) =>
@@ -3126,6 +3127,10 @@ const codex: Client = {
     ) as { skills: string[] };
     for (const path of skills)
       renameSync(join(whole, path), join(work, 'plugin', basename(path)));
+    renameSync(
+      join(whole, 'cores/tituskirch-core'),
+      join(work, 'plugin/tituskirch-core')
+    );
     rmSync(whole, { recursive: true });
   },
   skill: (work, skill) => join(work, 'plugin', basename(skill)),
@@ -3682,6 +3687,15 @@ async function run(
   const own = distribution
     ? distributionSkill(work, skill)
     : client.skill(work, skill);
+  if (!distribution && arm === 'with' && client.name === 'claude') {
+    const plugin = join(work, 'plugin');
+    world.env.TITUSKIRCH_RUNTIME_SCOPES = [
+      join(plugin, 'cores'),
+      ...['docs', 'meta', 'repo', 'work'].map((category) =>
+        join(plugin, 'skills', category)
+      )
+    ].join('\n');
+  }
   const skillFile = join(own, 'SKILL.md');
   const skillText = arm === 'with' ? readInstalledSkill(skillFile) : undefined;
   const target =
@@ -3729,7 +3743,14 @@ async function run(
     secrets.reduce((left, secret) => left.replaceAll(secret, '<login>'), text);
   let probe = 'none';
   if (!distribution && arm === 'with' && existsSync(script)) {
-    const started = inside(['sh', script]);
+    const started = inside([
+      'sh',
+      '-c',
+      'if grep -q "^core[[:space:]]resolve-config[[:space:]][0-9][[:space:]]shared[[:space:]]" "${1%/templates/*}/dependencies.tsv"; then ' +
+        'TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$1" --bind) || exit; export TITUSKIRCH_RUNTIME_BINDINGS; fi; exec sh "$1"',
+      'resolver probe',
+      script
+    ]);
     let ok = false;
     try {
       ok = typeof JSON.parse(started.stdout || 'null') === 'object';
@@ -3796,7 +3817,9 @@ async function run(
   const { said, invoked, denials } = told;
   const uses = said.filter((c) => c.type === 'tool_use');
   const tokens =
-    distribution && uses.some((c) => /^(Agent|Task)$/i.test(String(c.name)))
+    distribution &&
+    (heard.filter(({ event }) => event.type === 'result').length !== 1 ||
+      uses.some((c) => /^(Agent|Task)$/i.test(String(c.name))))
       ? { input: null, output: null, cache_read: null, cache_write: null }
       : told.tokens;
   const distributionUsage = distribution
@@ -4638,7 +4661,7 @@ async function compare(
           digest: sha256(
             readFileSync(join(distributionSkill(world.work, skill), 'SKILL.md'))
           ),
-          bytes: payloadBytes(payload) + catalog.length,
+          bytes: payloadBytes(payload),
           companions: sha256(fingerprint(payload) + sha256(catalog)),
           bundle: ''
         };

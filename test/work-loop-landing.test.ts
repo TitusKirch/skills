@@ -44,18 +44,31 @@ function fixture() {
 }
 
 function run(mode: string, input: object, cwd = ROOT) {
-  const result = spawnSync(
-    'sh',
-    [join(ROOT, 'scripts/work-loop.sh'), 'landing', mode],
-    {
-      cwd,
-      input: JSON.stringify(input),
-      encoding: 'utf8',
-      env: { ...process.env, PATH: `${cwd}:${process.env.PATH}` }
-    }
-  );
+  const loop = join(ROOT, 'scripts/work-loop.sh');
+  const args =
+    mode === 'task' ? ['-c', boundedLandingRecipe()] : [loop, 'landing', mode];
+  const result = spawnSync('sh', args, {
+    cwd,
+    input: JSON.stringify(input),
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${cwd}:${process.env.PATH}`, loop }
+  });
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
+}
+
+function boundedLandingRecipe() {
+  const reference = readFileSync(
+    join(ROOT, 'skills/work/supervise-repo/REFERENCE.md'),
+    'utf8'
+  );
+  const start = reference.indexOf('# bounded-landing:begin');
+  const end = reference.indexOf('# bounded-landing:end');
+  assert.ok(
+    start !== -1 && end > start,
+    'the bounded landing recipe lost its markers'
+  );
+  return reference.slice(start, end);
 }
 
 function withForge<T>(
@@ -157,6 +170,7 @@ function taskFixture() {
       held: false,
       revision: sha(7),
       verdict: { ...member.verdict, revision: sha(7), independent: true },
+      applicableChecks: [],
       checks: protection.required.map((name) => ({
         name,
         sha: member.sha,
@@ -191,6 +205,95 @@ test('only an explicit bounded dev request permits landing the same accepted hea
   assert.equal(authorized.records[0].sha, sha(1));
 });
 
+test('the common landing proof replaces caller flags without dispatching a forge action', () => {
+  const snapshot = fixture();
+  const [first, second] = snapshot.members;
+  withForge((cwd, mutations) => {
+    const result = run(
+      'proof',
+      {
+        ...snapshot,
+        action: 'confirm',
+        members: [{ ...first, eligible: false }, second],
+        proof: { target: true, eligible: [31, 32] }
+      },
+      cwd
+    );
+    assert.equal(result.action, 'proof');
+    assert.deepEqual(result.proof, { target: true, eligible: [32] });
+    assert.deepEqual(mutations(), []);
+  });
+});
+
+test('requires an eligible issue and proven admission for queue and guarded serial landing', () => {
+  const queued = taskFixture();
+  const protection = {
+    ...queued.protection,
+    queue: null,
+    queueRequired: false,
+    queueConfigured: false,
+    serialAllowed: true
+  };
+  const serial = {
+    ...queued,
+    protection,
+    grant: { ...queued.grant, protection },
+    members: queued.members.map((member) => ({
+      ...member,
+      integration: { ...member.integration, guarded: true, commit: sha(6) }
+    }))
+  };
+  for (const [snapshot, action] of [
+    [queued, 'enqueue'],
+    [serial, 'serial']
+  ] as const) {
+    const [first, second] = snapshot.members;
+    assert.ok(first);
+    assert.equal(run('task', snapshot).records[0].outcome, action);
+    for (const evidence of [
+      { eligible: false },
+      { requirementsMet: false },
+      { requirementsMet: undefined }
+    ]) {
+      const { records } = run('task', {
+        ...snapshot,
+        members: [{ ...first, ...evidence }, second]
+      });
+      assert.equal(records[0].outcome, 'blocked');
+      assert.equal(records[1].outcome, action);
+    }
+  }
+});
+
+test('requires complete matching destination identity before using a grant or its journal', () => {
+  const snapshot = taskFixture();
+  for (const [identity, destination] of [
+    [
+      { ...target, host: undefined },
+      { ...snapshot.destination, host: undefined }
+    ],
+    [
+      { ...target, repo: undefined },
+      { ...snapshot.destination, repository: undefined }
+    ]
+  ] as const) {
+    const journal = [
+      { issue: 31, pr: 51, sha: sha(1), startedAt: 110, outcome: 'queued' }
+    ];
+    for (const attempts of [[], journal]) {
+      const result = run('task', {
+        ...snapshot,
+        target: identity,
+        destination,
+        grant: { ...snapshot.grant, target: identity, destination },
+        journal: attempts
+      });
+      assert.equal(result.action, 'manual');
+      assert.deepEqual(result.records, []);
+    }
+  }
+});
+
 test('only fresh exact-head results qualify a covered correction', () => {
   const snapshot = taskFixture();
   const member = snapshot.members[0];
@@ -213,6 +316,55 @@ test('only fresh exact-head results qualify a covered correction', () => {
   assert.equal(run('task', snapshot).records[0].outcome, 'blocked');
 });
 
+test('requires separate applicable checks even when the branch rules only name CI', () => {
+  const snapshot = taskFixture();
+  const protection = { ...snapshot.protection, required: ['CI / Gate'] };
+  const [first, second] = snapshot.members;
+  assert.ok(first);
+  const checks = first.checks;
+  const input = {
+    ...snapshot,
+    protection,
+    grant: { ...snapshot.grant, protection },
+    members: [
+      { ...first, applicableChecks: ['CodeQL'] },
+      { ...second!, applicableChecks: ['CodeQL'] }
+    ]
+  };
+  const [member] = input.members;
+  assert.ok(member);
+  assert.equal(run('task', input).records[0].outcome, 'enqueue');
+  assert.equal(
+    run('task', {
+      ...input,
+      members: [
+        { ...member, applicableChecks: ['CI / Gate', 'CodeQL'] },
+        input.members[1]
+      ]
+    }).records[0].outcome,
+    'enqueue'
+  );
+  for (const evidence of [
+    { ...member, applicableChecks: undefined },
+    { ...member, checks: checks.filter(({ name }) => name !== 'CodeQL') },
+    { ...member, checks: [...checks, checks[0]] },
+    {
+      ...member,
+      checks: checks.map((check) =>
+        check.name === 'CodeQL' ? { ...check, result: 'failure' } : check
+      )
+    }
+  ]) {
+    const records = run('task', {
+      ...input,
+      members: [evidence, input.members[1]]
+    }).records;
+    assert.equal(records[0].outcome, 'blocked');
+    assert.match(records[0].reason, /checks/);
+    assert.equal(records[1].outcome, 'enqueue');
+  }
+});
+
 test('withdrawal and protection drift stop landing while a held issue stops only its entry', () => {
   const snapshot = taskFixture();
   const held = { ...snapshot.members[0]!, held: true };
@@ -224,15 +376,19 @@ test('withdrawal and protection drift stop landing while a held issue stops only
     records.map(({ outcome }: { outcome: string }) => outcome),
     ['blocked', 'enqueue']
   );
-  const withdrawn = run('task', {
-    ...snapshot,
-    authority: { ...snapshot.authority, active: false }
-  });
-  assert.ok(
-    withdrawn.records.every(({ reason }: { reason: string }) =>
-      reason.includes('authority')
-    )
-  );
+  for (const authority of [
+    { ...snapshot.authority, active: false },
+    { ...snapshot.authority, request: 'different-operator-request' },
+    null
+  ]) {
+    const records = run('task', { ...snapshot, authority }).records;
+    assert.ok(
+      records.every(
+        ({ outcome, reason }: { outcome: string; reason: string }) =>
+          outcome === 'blocked' && reason.includes('authority')
+      )
+    );
+  }
   const changed = run('task', {
     ...snapshot,
     protection: { ...snapshot.protection, queue: 'replacement-queue' }

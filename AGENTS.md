@@ -2,7 +2,9 @@
 
 This repo publishes reusable [agent skills](https://agentskills.io/specification) for Claude Code, Codex, Cursor, OpenCode and friends. Each skill is self-contained at `skills/<category>/<skill>/` (`repo/`, `work/`, `docs/`, `meta/`): a `SKILL.md` plus optional assets. Layout and frontmatter contract: [`skills/README.md`](skills/README.md).
 
-**No runtime code ships** except `scripts/resolve-config.sh` (mirrored into every skill that reads the config), `scripts/check-dependencies.sh` (mirrored into skills with dependencies), `scripts/worklock.sh` (mirrored into the four work-loop skills, `refine-issue`, `refine-issue-queue` and `supervise-repo`), `scripts/verify-run.sh` (mirrored into every skill that runs a repo's checks), `scripts/work-loop.sh` (mirrored into the four work-loop skills, `refine-issue`, `refine-issue-queue` and `report-loop`), `scripts/brand.py` (mirrored into `build-brand` and `design-brand`), `prune-adrs`' `templates/rewrite-adr-refs.sh`, `maintain-repo`'s `templates/schedule.sh`, `tituskirch-skills-setup`'s `templates/convert-config.sh`, `templates/config-schema.jq` and `templates/installation.py`, and `write-docs`' `templates/lint-prose.py`. Skill quality is measured by each skill's `evals/` ([Evaluating a skill](skills/README.md#evaluating-a-skill)).
+Runtime sources for the shared core are `scripts/resolve-config.sh`, `scripts/work-loop.sh`, `scripts/worklock.sh` and `scripts/verify-run.sh`. The default carriers use `scripts/shared-helper-entry.sh` and `scripts/check-dependencies.sh` through generated copies. The resolver is still mirrored into other config consumers. `pnpm skills:sync --standalone <new-directory>` generates bundled copies for rollback. Edit sources and run `pnpm skills:sync` to regenerate the core and its consumers.
+
+Other shipped runtime files are `scripts/brand.py` (mirrored into `build-brand` and `design-brand`), `prune-adrs`' `templates/rewrite-adr-refs.sh`, `maintain-repo`'s `templates/schedule.sh`, `tituskirch-skills-setup`'s `templates/convert-config.sh`, `templates/config-schema.jq` and `templates/installation.py`, and `write-docs`' `templates/lint-prose.py`. Skill quality is measured by each skill's `evals/` ([Evaluating a skill](skills/README.md#evaluating-a-skill)).
 
 Files named here are the source of truth — read them, don't trust a summary.
 
@@ -37,7 +39,7 @@ run, missing result or skipped required job cannot count as a pass.
 
 ## Skill size
 
-`scripts/skill-sizes.json` records each skill's size. `pnpm skills:check` compares the measured aggregate with the trusted integration revision's ledger. Fetch and incorporate the intended target before verifying. `pnpm skills:sync` records cuts, and a paid-for increase of an individual record is entered by hand. **Raising the aggregate budget, the 20,000-byte `SKILL.md` limit or an `aboveLimit` ceiling requires a maintainer-approved issue naming the increase in bytes.** A raise without approval is a blocking `requirement` finding in review. See [Size](skills/README.md#size) for target selection and approval evidence.
+`scripts/skill-sizes.json` records generated source measurements. `pnpm skills:check` compares standalone and shared installed bytes against the corresponding payloads reconstructed from the trusted integration revision. Fetch and incorporate the intended target before verifying. Run `pnpm skills:sync` to refresh measurements. **Increasing either suite's budget requires a maintainer-approved issue naming the increase in bytes.** The 20,000-byte counted `SKILL.md` limit and shrink-only ceilings still apply. See [Size](skills/README.md#size) for target selection and approval evidence.
 
 ## Tooling traps
 

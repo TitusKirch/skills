@@ -1,4 +1,5 @@
 #!/bin/sh
+# skill-capability: verify-run 1
 # Runs a check command against a source snapshot inside an OS-enforced boundary, and says
 # what it ran on.
 #

@@ -6,35 +6,20 @@ Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 Read [resolved config](#reading-the-config) for the supervisor and its queues.
 
-| Key                                       | Effect here                                                        |
-| :---------------------------------------- | :----------------------------------------------------------------- |
-| `superviseRepo`                           | false disables supervision                                         |
-| `superviseRepo.review`                    | false skips review; default true                                   |
-| `superviseRepo.implement`                 | false skips implementation; default true                           |
-| `superviseRepo.refine`                    | false skips refinement; default true                               |
-| `superviseRepo.maintain`                  | false skips upkeep; default true                                   |
-| `superviseRepo.closeAccepted`             | committed true enables [closing](#closing-accepted-issues)         |
-| `work`                                    | false stops all loops and permits upkeep                           |
-| `work.labels.awaitingApproval`            | default ai: awaiting approval; missing or off skips refinement     |
-| `maintainRepo.schedule`                   | unset, empty or false skips upkeep, as does maintainRepo: false    |
-| `work.branch`, `pr.base`                  | upkeep pushes require branch:<pr.base>                             |
-| `work.lock.staleAfter`                    | heartbeat age limit                                                |
-| `work.loop.maxWait`                       | single wait limit in seconds; default 600                          |
-| `work.tracker`, `work.linear.states.done` | closing tracker and Linear done state; falls back to issue.tracker |
-| `attended` (root)                         | false applies unattended upkeep rules                              |
-| `language` (root)                         | report language; replies follow the conversation                   |
+- `superviseRepo: false` disables supervision. Its `review`, `implement`, `refine` and `maintain` switches default to true. Committed `superviseRepo.closeAccepted: true` enables [closing](#closing-accepted-issues).
+- `work: false` skips the queues and permits upkeep. Refinement requires `work.labels.awaitingApproval` on the tracker (default `ai: awaiting approval`). Upkeep requires `maintainRepo.schedule` and `maintainRepo` enabled. Upkeep pushes require `work.branch` set to `branch:<pr.base>`.
+- `work.lock.staleAfter` sets the heartbeat age limit. `work.loop.maxWait` bounds each wait (600 seconds by default).
+- Closing uses `work.tracker` (fallback `issue.tracker`) and `work.linear.states.done` for Linear. Root `attended: false` applies unattended upkeep rules. Root `language` sets report language. Replies follow the conversation.
 
 <skills-config>
 
 ### Reading the config
 
-The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
-The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
+Root config `.tituskirch-skills.{json,yaml,yml}` is optional. [The resolver](templates/resolve-config.sh) applies one file per layer using the [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Validate before reading or writing:
 
-Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
-For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
+- **Shared work helpers** in `dependencies.tsv`: export `TITUSKIRCH_RUNTIME_SCOPES` with any additional registry roots, one absolute path per line. Set `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit` and export it with the scopes across commands. Report state left by a failed recheck.
+- **Standalone**: save bindings from `sh "$skill/templates/check-dependencies.sh" "$skill"` (add `--scope <root>` as needed). Stop on failure. Run `--recheck "$bindings"` before using paths.
+- **Enabled optional calls**: use `--optional <name-or-config-key>` and, for selectable providers, `--candidate "$value"`. Keep the required and extended plans. Use the same options on recheck and the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -49,11 +34,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
-- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
-- **`--revision REV`** pins the repo layer. `--committed-only` reads that layer under the selected profile. Without repo config, layered reads can still use private settings. `--repo DIR` supplies clone context.
-- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
+- **Non-zero exit** stops dependent work. Report the diagnostic.
+- **`--get`** preserves `false`, defaults only on absent or null, and prints array entries line by line.
+- **`--explain`** gives layers, profiles and `selectedBy`. Report global keys used and standing approval sources. Omit private values.
+- **`--revision REV`** pins the repo layer. `--committed-only` reads just that layer under the selected profile. Layered reads can use private settings alone. `--repo DIR` sets clone context.
+- **`--document`** decodes one file by extension or `--format json|yaml|yml`. Capture its output.
 
 ### Attended or not
 
@@ -79,20 +64,31 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## Rounds
 
-Each round runs enabled loops in review, implement, refine order. Use the drain's queue state:
+**Reconcile before dispatch.** On startup, restart, worker events or bounded waits, `task continue` the original ID. Read queue and issue locks, starts, tracker states, decisions and exact PR heads. Match signals to the issue, run and revision. Refresh stale, repeated or lost signals without a new charge. Keep uncertain starts reserved. Defer affected work if evidence is incomplete.
 
-| State                        | Next action                                                                                                                                             |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work remaining`             | Run it again next round.                                                                                                                                |
-| `backpressure`               | If this run drives the counterpart, run it next round. If another session holds it, [wait](#a-loop-another-session-holds). Otherwise the loop is quiet. |
-| `quiescent`                  | Quiet.                                                                                                                                                  |
-| No state, preview or refusal | Skip the loop and report why.                                                                                                                           |
+**Apply live eligibility.** Recheck holds, filters, decisions and actual dependencies with the queue recipes. A tracking-only parent gets no implementation. Approved children can start independently of the parent. Outstanding prerequisites require confirmed landing or verified native stack eligibility. Skip refinement awaiting a write or answer until the title or body changes. A confirmed PR handoff can feed review immediately. A changes-requested verdict feeds ordinary rework and fresh independent review within the same limits. Acceptance ends review. With explicit merge-through-dev authority, forward the accepted revision to the authorized protected landing workflow as it becomes eligible. Keep review and merge waits distinct and stop at earlier endpoints when requested.
 
-`exhausted` ends the affected loop. Shared exhaustion ends all loops. Keep the task ID, cumulative use and eligible work left.
+**Grant starts in priority order.** With `work.parallel: true`, use coordinated queues with one owner each. Use Herdr when configured and the client supports grants and individual completions. Queues retain eligibility, caps, claims, trees, gates and worker selection. Reserve capacity before granting a start, counting survivors and check waits. Keep one task admission per pass (`task admit` before launch, `task finish` after confirmed disposition and cleanup). Relay handoffs immediately.
 
-Run another round when the table calls for it or an issue feeds another loop, provided an issue changed state this round or first reached a worker of that loop this run. Stop after a round without progress.
+Use the admission snapshot with qualified refs, one row per active issue and `stage` on candidates. Set `slots: 2` for consensus; other rows use one. Keep the granted weight in the queue's admission evidence through confirmed cleanup of both workers. On restart recover it from the grant or bound pair reservations even if only one worker is visible. Suspend grants when active weight is uncertain. Use `scope: null` after filtering authorized work. Set `cap` to counted attempts plus one if another start is allowed, else the counted attempts. Supply `work.concurrency`, queue `wait` reasons and any `stopped` reason.
 
-Refine in the first round and again only while refinement reports `work remaining`. Track worker visits, issue observations and upkeep commits in memory. Schedule from progress.
+```sh
+# coordinate-next:begin
+# $admission is the reconciled snapshot for this dispatch only.
+ordered=$(printf '%s\n' "$admission" | jq -ce '
+  def slots: if .slots == null then 1 elif .slots == 1 or .slots == 2 then .slots else error("invalid slots") end;
+  (reduce (.attempts[] | select(.state == "starting" or .state == "live") | slots) as $n (0; . + $n)) as $used
+  | (.concurrency - $used) as $free
+  | .candidates |= [. as $ready | ("review", "implement", "refine") as $stage
+    | $ready[] | select(.stage == $stage)
+    | if slots > $free then .wait //= {reason: "insufficient worker slots", until: "capacity changes"} else . end]') || exit
+printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit
+# coordinate-next:end
+```
+
+**Serial mode.** With parallel off, one slot or no safe overlap, run drains in review, implement, refine order. Defer a consensus pass if two slots cannot fit. Another round needs reachable work and progress (a changed state or first visit at its station). Refine in the first round and while it reports `work remaining`.
+
+**Refill or stop.** A completion or handoff prompts fresh selection. Wait for any live worker or owner only when no grant is possible. `work remaining` permits another drain with the same task. Follow `backpressure` to its counterpart, or treat it as quiet when nobody feeds it. `quiescent`, preview and refusal yield no starts. `exhausted` ends that stage, or all stages for a shared ceiling. End when no eligible dispatch or active work remains. Record what still waits and why. On a user stop or whole-run failure, stop grants, propagate the stop to active queues and reconcile in-flight actions before reporting. Preserve uncertain ownership and evidence for restart. Keep closing and upkeep behind the queue phase and skip them on a whole-run stop.
 
 ### A loop another session holds
 
@@ -129,15 +125,9 @@ printf '%s\n' "$said"
 
 ## What a failure stops
 
-**A failure stops only what it affects.**
-
-| What happened                                                                                                        | What stops                                                                                                                                                               |
-| :------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A worker ended without a clear result, waits for an approval, or has been silent for `work.lock.staleAfter`          | Nothing but its issue. The queue treats it as indeterminate and leaves the issue to its reconcile; the issue is not started again on the missing reply. The run goes on. |
-| A loop cannot start: its skill or its worker's is not installed, its launcher or worker is not available             | That loop. The others run.                                                                                                                                               |
-| A pass of the upkeep stopped on a red gate, a declined commit or an unfinished step                                  | The upkeep. What it committed before that is [pushed](#pushing-the-upkeep-commits) where the rules allow it.                                                             |
-| **The gate cannot run** — a loop or the upkeep ended `gate unavailable`                                              | **The whole run.** No further loop, no upkeep, no push, no closing; then the report.                                                                                     |
-| **The tracker or git is broken** — a drain stopped on a hard error, a config that does not resolve, a failing remote | **The whole run**, the same way. A push the remote **refuses** is not this: those commits stay local and the run ends as it would have.                                  |
+- An unclear result, approval wait or silence past `work.lock.staleAfter` stops the issue. The queue reconciles the indeterminate attempt before any restart.
+- A missing skill, launcher or worker stops its loop. A red upkeep gate, declined commit or unfinished step stops upkeep. Publish earlier upkeep commits only under [the push rules](#pushing-the-upkeep-commits).
+- `gate unavailable`, broken config or a hard tracker, Git or remote failure stops the whole run, including further launches, closing, upkeep and pushes. An ordinary push refusal leaves its commits local and follows the normal exit.
 
 ## Pushing the upkeep commits
 
@@ -195,6 +185,98 @@ echo "pushed $head"
 ## Protected delivery
 
 Use the [bounded dev procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#bounded-delivery-through-dev) with the verified destination and task grant. Revalidate it before each submission and on resume. Reconcile outstanding attempts even after a stop. Report merge commits, queued entries and blockers separately. The grant conveys no tracker closure authority.
+
+### Bounded task decision
+
+Run this recipe with the fresh [snapshot](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#offline-decision-snapshot) on stdin and `loop=$skill/templates/work-loop.sh`. It evaluates evidence without contacting the forge. Use the existing protected submission and reconciliation procedures for any action.
+
+```sh
+# bounded-landing:begin
+proof=$(sh "$loop" landing proof) || exit $?
+printf '%s\n' "$proof" | jq -c '
+  def word: type == "string" and length > 0;
+  def number_id: type == "number" and . > 0 and floor == .;
+  def sha: type == "string" and test("\\A[0-9a-f]{40}\\z");
+  def distinct: length == (unique | length);
+  def words: type == "array" and all(.[]; word);
+  . as $s | .grant as $grant
+  | def block($reason): . + {outcome: "blocked", reason: $reason};
+  def checks_pass($member):
+    ($s.protection.required | words and length > 0)
+    and ($member.applicableChecks | words)
+    and ($member.checks | type) == "array"
+    and (($member.checks | map(.name) | sort)
+      == ($s.protection.required + $member.applicableChecks | unique))
+    and all($member.checks[]; .sha == $member.sha and .result == "success");
+  if $grant == null then {action: "acceptance-only", records: []}
+  elif ($grant.request | word | not) or $grant.endpoint != "merged"
+    or $s.proof.target != true or $s.target.trunk != "dev"
+    or $grant.target != $s.target
+    or $s.destination != $grant.destination
+    or ($s.destination | .provider != "github" or .host != $s.target.host
+      or .repository != $s.target.repo or .id != $s.target.repoId or (.remote | word | not))
+    or ($grant.issues | type) != "array" or ($grant.issues | length) == 0
+    or any($grant.issues[]; number_id | not) or ($grant.issues | distinct | not)
+    or ($s.members | type) != "array"
+    or any([$s.members | map(.issue), map(.pr), map(.node), map(.branch)][]; distinct | not)
+  then {action: "manual", reason: "unverified bounded dev scope", records: []}
+  elif ($s.journal | type) != "array"
+    or any($s.journal[];
+      (.issue | number_id | not) or (.pr | number_id | not)
+      or (.sha | sha | not) or (.startedAt | number_id | not)
+      or (.outcome | IN("queued", "merged", "ejected", "refused", "unknown") | not)
+      or (.outcome == "merged" and (.merge | sha | not)))
+    or ([$s.journal[] | [.pr, .startedAt]] | distinct | not)
+  then {action: "manual", reason: "landing journal needs reconciliation", records: []}
+  else
+    {action: "task", records: [
+      $grant.issues[] as $issue
+      | ([$s.members[] | select(.issue == $issue)] | first) as $member
+      | [$s.journal[] | select(.issue == $issue or .pr == $member.pr)] as $attempts
+      | [$attempts[] | select(.outcome | IN("merged", "queued", "unknown"))] as $pending
+      | {issue: $issue, pr: $member.pr, sha: $member.sha}
+      | if ($pending | length) == 1 and $pending[0].issue == $issue
+          and ($pending[0].outcome | IN("merged", "queued"))
+        then $pending[0] | {issue, pr, sha, outcome} + (if .outcome == "merged" then {merge} else {} end)
+        elif ($pending | length) > 0
+        then block("reconcile prior submission")
+        elif $s.authority != {request: $grant.request, active: true}
+        then block("authority withdrawn or unreadable")
+        elif ($s.protection | type) != "object" or $grant.protection != $s.protection
+        then block("protection changed")
+        elif ($s.tip | sha | not) or ($grant.tip | sha | not)
+          or ($s.tip != $grant.tip and $s.advancedFrom != $grant.tip)
+        then block("base movement lacks ancestry evidence")
+        elif ($s.proof.eligible | index($issue)) == null or $member.base != $s.target.trunk
+          or $member.held != false or $member.covered != true
+        then block("missing eligible in-scope binding")
+        elif $member.stack != null
+        then block("atomic native stack guards unavailable")
+        elif $member.verdict.independent != true or ($member.revision | sha | not)
+          or $member.verdict.revision != $member.revision
+        then block("missing independent acceptance for the approved revision")
+        elif checks_pass($member) | not
+        then block("missing, stale or failed required checks")
+        elif $member.clear != true or (any($attempts[]; .issue != $issue or .pr != $member.pr))
+          or (($attempts | length) > 0 and $member.retry != true)
+        then block("reconcile prior submission and verify retry")
+        elif $s.limitAvailable != true
+        then block("task merge allowance unavailable")
+        elif ($member.integration | .tip != $s.tip or .head != $member.sha or .protected != true)
+        then block("missing current integration evidence")
+        elif ($s.protection.queue | word)
+        then .outcome = "enqueue"
+        elif ($s.protection | has("queue") and .queue == null and .queueRequired == false
+          and .queueConfigured == false and .serialAllowed == true)
+        then if ($member.integration | .guarded == true and (.commit | sha))
+          then .outcome = "serial"
+          else block("missing guarded serial candidate") end
+        else block("required or configured queue is unverified")
+        end
+    ]}
+  end'
+# bounded-landing:end
+```
 
 ## Closing accepted issues
 
@@ -285,3 +367,5 @@ Lead with **TL;DR** totals by outcome. Keep one entry per tracker-qualified issu
 - **Unresolved** — stale, failed or indeterminate results, with the gap, mismatch or worker terminal where known.
 - **Needs you** — blocker and escalation reasons, decisions, briefs to approve and full pending proposals. Include held merges and majors, local upkeep commits and orphaned lock removal commands. For unchanged older proposals give the date and direct `refine-issue` route to print them again. Count each issue in one outcome.
 - **Not run** — one line per omitted part with its reason. Previews and unavailable optional queues contribute zero completions.
+
+Report elapsed time from approval to the confirmed requested endpoint where timestamps exist, with review and merge waits, outstanding waits and operator interventions. Use tracker transitions and exact revision evidence for completion.
