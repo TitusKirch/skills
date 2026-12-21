@@ -131,16 +131,22 @@ test('reserves an entire worker group with the task charge and restores its occu
 for (const issueLocal of [false, true]) {
   test(`settles a bound pair atomically (issue-local: ${issueLocal})`, async () => {
     await inClone((dir) => {
+      const pair = issueLocal ? 'github:TitusKirch/skills#764' : 'local:pair';
+      const next = issueLocal ? 'github:org/repos#765' : 'local:next';
+      const drain = ['drain', 'weighted', 'refine', 'old'];
       readTask(dir, 'begin', 'weighted', '2');
-      readTask(
-        dir,
-        'drain',
-        'weighted',
-        'refine',
-        'old',
-        '["local:pair","local:next"]',
-        '2'
-      );
+      if (issueLocal) {
+        const invalid = task(
+          dir,
+          ...drain,
+          JSON.stringify(['github:acme/work tree#764']),
+          '2'
+        );
+        assert.equal(invalid.status, 1, invalid.stdout);
+        assert.match(invalid.stderr, /requires unique qualified items/);
+        assert.equal(readTask(dir, 'continue', 'weighted').used, 0);
+      }
+      readTask(dir, ...drain, JSON.stringify([pair, next]), '2');
       readTask(
         dir,
         'drain',
@@ -156,7 +162,7 @@ for (const issueLocal of [false, true]) {
         'weighted',
         'pair',
         'refine',
-        'local:pair',
+        pair,
         'rev',
         'old',
         '["group:docs"]',
@@ -164,6 +170,10 @@ for (const issueLocal of [false, true]) {
         '["one","two"]'
       );
       assert.equal(start.state, 'admitted');
+      const outstanding = readTask(dir, ...drain);
+      assert.equal(outstanding.used, 1);
+      assert.equal(outstanding.outstanding[0].item, pair);
+      assert.deepEqual(outstanding.outstanding[0].workers, ['one', 'two']);
       const peer = () =>
         readTask(
           dir,
@@ -207,6 +217,8 @@ for (const issueLocal of [false, true]) {
         JSON.stringify([first, second])
       );
       const resumed = readTask(dir, 'drain', 'weighted', 'refine', 'old');
+      assert.equal(resumed.drain.attempts[0].item, pair);
+      assert.deepEqual(resumed.drain.remainingItems, [next]);
       assert.equal(
         resumed.drain.stopped?.outcome ?? null,
         issueLocal ? null : 'error'
@@ -218,7 +230,7 @@ for (const issueLocal of [false, true]) {
           'weighted',
           'next',
           'refine',
-          'local:next',
+          next,
           'rev',
           'old',
           '[]'

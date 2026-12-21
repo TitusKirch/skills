@@ -2464,7 +2464,7 @@ def bounded_drain(record, args):
     binding = drains.get(drain)
     if len(args) == 4:
         scope = words(args[2])
-        if len(scope) != len(set(scope)) or not all(re.fullmatch(r"[^:\\s]+:[^\\s]+", item) for item in scope):
+        if len(scope) != len(set(scope)) or not all(re.fullmatch(r"[^:\s]+:[^\s]+", item) for item in scope):
             raise ValueError("bounded drain requires unique qualified items")
         requested = {"scope": scope, "concurrency": positive(args[3])}
         if binding is None and not rows:
