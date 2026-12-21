@@ -4,10 +4,18 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { landRegistry, registry, type Registry } from './helpers.ts';
+import { authenticateSizeApprovals } from '../scripts/skill-size-baseline.ts';
 import { main } from '../scripts/gen-skills.ts';
+import { configConsumers } from '../scripts/shared-config-pilot.ts';
 
 interface Sizes {
   aboveLimit: Record<string, number>;
@@ -66,269 +74,291 @@ const settled = () => {
   };
 };
 
-describe('a skill may not grow past its recorded size', () => {
-  test('added Markdown fails the check, naming the skill and the bytes', () => {
+describe('installed suite bytes drive aggregate enforcement', () => {
+  test('the suite budget charges text moved into a shipped runtime file', () => {
     const box = settled();
-    assert.equal(box.check().code, 0);
+    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(100));
+    box.sync();
+    box.land();
 
-    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
-    const run = box.check();
+    box.drop('skills/repo/alpha/REFERENCE.md');
+    box.put('skills/repo/alpha/templates/payload.txt', 'x'.repeat(110));
+    box.sync();
 
-    assert.equal(run.code, 1);
-    assert.match(run.stderr, /skills\/repo\/alpha: .*\+50\b/);
+    assert.match(box.check().stderr, /standalone.*10 bytes over/);
   });
 
-  test('text a config or any other mirrored block adds is counted at its source, not in the host', () => {
+  test('a 1,000-byte installation can shrink to 980 while source Markdown grows', () => {
     const box = settled();
-    const alpha = box.sizes().skills['repo/alpha'];
-
-    const source = box.read('scripts/config-block.md');
+    for (const path of ['repo/alpha', 'repo/beta', 'work/gamma'])
+      box.drop(`skills/${path}`);
+    const tiny = 'skills/repo/tiny';
     box.put(
-      'scripts/config-block.md',
-      `${source.trimEnd()}${'x'.repeat(20)}\n`
+      `${tiny}/SKILL.md`,
+      '---\nname: tiny\ndescription: Fixture skill.\n---\n'
     );
-    const run = box.sync();
+    assert.equal(box.sync().code, 0);
+    box.land();
+    const report = () =>
+      JSON.parse(main(['--size-report'], box.root).stdout).suites;
+    const overhead = report().standalone.before;
+    box.put(`${tiny}/templates/data.txt`, 'x'.repeat(1000 - overhead));
+    box.land();
+    const before = totalOf(box.sizes());
 
-    assert.equal(run.code, 1);
-    assert.match(run.stderr, /scripts\/config-block\.md .*\+20\b/);
-    assert.deepEqual(box.sizes().skills['repo/alpha'], alpha);
+    box.put(`${tiny}/templates/data.txt`, 'x'.repeat(975 - overhead));
+    box.put(`${tiny}/DESIGN.md`, 'ü—');
+    box.put(`${tiny}/evals/case.md`, 'x'.repeat(500));
+    assert.match(box.check().stderr, /out of sync: scripts\/skill-sizes\.json/);
+    assert.equal(box.sync().code, 0);
+    assert.equal(totalOf(box.sizes()), before + 5);
+    assert.equal(box.check().code, 0);
+    const { standalone } = report();
+    assert.equal(standalone.before, 1000);
+    assert.equal(standalone.after, 980);
+    assert.deepEqual(
+      standalone.files.map(
+        ({ file, delta }: { file: string; delta: number }) => [file, delta]
+      ),
+      [
+        ['tiny/DESIGN.md', 5],
+        ['tiny/templates/data.txt', -25]
+      ]
+    );
   });
 
-  test('bytes count, in every folder of the skill but evals/', () => {
+  test('links count a second installed copy and broken links stop the gate', () => {
     const box = settled();
-    const { markdown } = box.sizes().skills['repo/alpha']!;
-
-    box.put('skills/repo/alpha/evals/case.md', 'x'.repeat(500));
-    box.put('skills/repo/alpha/templates/data.txt', 'x'.repeat(500));
+    const prefix = 'skills/repo/alpha/templates';
+    box.put(`${prefix}/data.txt`, 'abc');
+    box.put(`${prefix}/copy.txt`, 'abc');
+    box.land();
+    box.drop(`${prefix}/copy.txt`);
+    symlinkSync('data.txt', join(box.root, prefix, 'copy.txt'));
     assert.equal(box.check().code, 0);
 
-    box.put('skills/repo/alpha/DESIGN.md', 'ü');
-    box.put('skills/repo/alpha/trackers/github.md', '—');
-    const run = box.check();
-    assert.equal(run.code, 1);
-    assert.match(
-      run.stderr,
-      new RegExp(`is ${markdown + 5} bytes.*\\(\\+5\\)`)
-    );
+    box.drop(`${prefix}/data.txt`);
+    assert.match(box.check().stderr, /copy\.txt/);
   });
 
-  test('a .markdown file counts toward the skill and the total', () => {
+  test('shipped .markdown growth is recorded automatically and still needs bytes', () => {
     const box = settled();
     const total = totalOf(box.sizes());
-
     box.put('skills/repo/alpha/templates/how-to.markdown', 'x'.repeat(50));
-    const run = box.check();
-
-    assert.equal(run.code, 1);
-    assert.match(run.stderr, /skills\/repo\/alpha: .*\(\+50\)/);
-    assert.match(run.stderr, new RegExp(`50 over the total of ${total}`));
-  });
-});
-
-describe('a recorded size only ever goes down by itself', () => {
-  test('a shorter skill fails the check until a sync records it, and the total follows', () => {
-    const box = settled();
-    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
-    box.edit((sizes) => {
-      sizes.skills['repo/alpha']!.markdown += 50;
-    });
-    box.land();
-    assert.equal(box.check().code, 0);
-    const before = box.sizes();
-
-    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(20));
-    const run = box.check();
-    assert.equal(run.code, 1);
-    assert.match(run.stderr, /out of sync: scripts\/skill-sizes\.json/);
-
     assert.equal(box.sync().code, 0);
-    const after = box.sizes();
-    assert.equal(
-      after.skills['repo/alpha']!.markdown,
-      before.skills['repo/alpha']!.markdown - 30
+    assert.equal(totalOf(box.sizes()), total + 50);
+    assert.match(box.check().stderr, /standalone.*50 bytes over/);
+  });
+
+  test('suite budgets cannot offset each other and a shared dependency installs one core', () => {
+    const box = settled();
+    const previousExporter = readFileSync(
+      new URL('../scripts/shared-config-pilot.ts', import.meta.url),
+      'utf8'
+    )
+      .replace('export const configConsumers', 'const configConsumers')
+      .replace('export const configCore', 'const configCore')
+      .replace("'tituskirch-core'", "'historical-core'")
+      .replace(
+        'mkdirSync(provider);',
+        "mkdirSync(provider); writeFileSync(join(provider, 'old-release.txt'), 'abc');"
+      );
+    box.put('scripts/shared-config-pilot.ts', previousExporter);
+    const block = 'scripts/config-block.md';
+    box.put(
+      block,
+      box.read(block) +
+        '\n# Resolve all keys as JSON.\nsh "$skill/templates/resolve-config.sh"\n\n### Attended or not\n'
     );
-    assert.equal(totalOf(after), totalOf(before) - 30);
+    for (const path of [
+      'repo/atomic-commit',
+      'work/issue',
+      'docs/write-docs'
+    ]) {
+      const name = path.split('/')[1];
+      box.put(
+        `skills/${path}/SKILL.md`,
+        `---\nname: ${name}\ndescription: Fixture skill.\n---\n`
+      );
+      const required =
+        name === 'issue' ? '**Required** `atomic-commit`\n\n' : '';
+      box.put(
+        `skills/${path}/REFERENCE.md`,
+        `${required}## Config\n\n<skills-config>\n\nold\n\n</skills-config>\n`
+      );
+    }
+    const asset = 'skills/repo/alpha/templates/offset.txt';
+    const resolver = 'scripts/resolve-config.sh';
+    const original = box.read(resolver) + 'x'.repeat(2048);
+    box.put(resolver, original + 'x'.repeat(12));
+    box.put(asset, 'x'.repeat(100));
+    assert.equal(box.sync().code, 0);
+    box.land();
+
+    box.put(resolver, original);
+    box.put(asset, 'x'.repeat(160));
+    assert.equal(box.sync().code, 0);
+    const report = main(['--size-report'], box.root);
+    const { standalone, shared } = JSON.parse(report.stdout).suites;
+    assert.equal(standalone.delta, 0);
+    assert.equal(shared.delta, 21);
+    assert.match(report.stderr, /shared.*21 bytes over/);
+    assert.doesNotMatch(report.stderr, /standalone.*over/);
+    assert.deepEqual(
+      shared.files
+        .filter(({ file }: { file: string }) =>
+          file.endsWith('resolve-config.sh')
+        )
+        .map(({ file }: { file: string }) => file),
+      [
+        'alpha/templates/resolve-config.sh',
+        'gamma/templates/resolve-config.sh',
+        'historical-core/resolve-config.sh',
+        'tituskirch-core/resolve-config.sh'
+      ]
+    );
+    assert.equal(shared.single.after.issue - shared.single.before.issue, -15);
+
+    const index = configConsumers.indexOf('write-docs');
+    configConsumers.splice(index, 1);
+    try {
+      const withStandaloneConsumer = main(['--size-report'], box.root);
+      const changed = JSON.parse(withStandaloneConsumer.stdout).suites.shared;
+      assert.equal(changed.before, shared.before);
+      assert.ok(changed.after > shared.after);
+      assert.match(withStandaloneConsumer.stderr, /shared.*bytes over/);
+    } finally {
+      configConsumers.splice(index, 0, 'write-docs');
+    }
+  });
+
+  test('a trusted target missing a required dependency row cannot set the budget', () => {
+    const box = settled();
+    const path = 'skills/work/gamma/dependencies.tsv';
+    box.put('skills/work/gamma/REFERENCE.md', '**Required** `alpha`\n');
+    assert.equal(box.sync().code, 0);
+    box.land();
+    assert.equal(box.check().code, 0);
+
+    const original = box.read(path);
+    const incomplete = original.replace('required\talpha\n', '');
+    assert.notEqual(incomplete, original);
+    box.put(path, incomplete);
+    box.land();
+    const target = box.git('rev-parse', 'HEAD');
+    box.put(path, original);
+
+    const check = box.check();
+    assert.equal(check.code, 1);
+    assert.match(
+      check.stderr,
+      new RegExp(
+        `Cannot reconstruct installed skill payload at ${target}.*${path}`
+      )
+    );
+  });
+
+  test('an integrated cut lowers the next installed budget', () => {
+    const box = settled();
+    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
+    box.sync();
+    box.land();
+    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(20));
+    assert.equal(box.sync().code, 0);
     assert.equal(box.check().code, 0);
     box.land();
+
     box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(21));
-    box.edit((sizes) => {
-      sizes.skills['repo/alpha']!.markdown += 1;
-    });
-    assert.match(box.check().stderr, /1 over the total of/);
+    box.sync();
+    assert.match(box.check().stderr, /1 bytes over/);
   });
 
-  test('a sync records no growth, reports it and fails', () => {
-    const box = settled();
-    const before = box.sizes();
-    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
-
-    const run = box.sync();
-
-    assert.equal(run.code, 1);
-    assert.match(run.stderr, /skills\/repo\/alpha: .*\(\+50\)/);
-    assert.deepEqual(box.sizes(), before);
-  });
-});
-
-describe('the total pays for every growth', () => {
-  test('a matching candidate ledger cannot authorize one byte of growth', () => {
-    const box = settled();
-    box.put('skills/repo/alpha/REFERENCE.md', 'x');
-    box.edit((sizes) => {
-      sizes.skills['repo/alpha']!.markdown += 1;
-    });
-
-    const run = box.check();
-    assert.equal(run.code, 1);
-    assert.match(run.stderr, /1 over the total of/);
-  });
-
-  test('growth requires an owner comment on the approving issue for the exact grant', () => {
+  test('growth requires authenticated evidence for each suite and exact candidate tree', () => {
     const box = settled();
     const baseline = box.git('rev-parse', 'HEAD');
     box.put('skills/repo/alpha/REFERENCE.md', 'x');
-    box.edit((sizes) => {
-      sizes.skills['repo/alpha']!.markdown += 1;
-    });
+    box.sync();
     box.git('add', '.');
     const tree = box.git('write-tree');
-    const grant = `Skill-Size-Approval: #42 ${baseline} ${tree} total +1`;
-    const trailer = `${grant} 123`;
-    box.git('commit', '-qm', 'Grow alpha', '-m', trailer);
+    const grant = (scope: string) =>
+      `Skill-Size-Approval: #42 ${baseline} ${tree} ${scope} +1`;
+    const trailer = (scope: string, id: number) => `${grant(scope)} ${id}`;
+    box.git('commit', '-qm', 'Grow alpha', '-m', trailer('standalone', 123));
     const proposal = box.git('rev-parse', 'HEAD');
-    assert.match(box.check().stderr, /1 over the total of/);
+    assert.match(box.check().stderr, /standalone.*1 bytes over/);
 
-    const applyApproval = (text: string) => {
-      box.git('switch', '--detach', '-q', baseline);
-      box.git('commit', '--allow-empty', '-qm', 'Approve one byte', '-m', text);
-      box.git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
-      box.git('cherry-pick', proposal);
-    };
-    applyApproval(grant.replace('#42', '#702'));
-    assert.match(box.check().stderr, /1 over the total of/);
-    applyApproval(trailer);
+    box.git('switch', '--detach', '-q', baseline);
+    box.git(
+      'commit',
+      '--allow-empty',
+      '-qm',
+      'Approve one byte',
+      '-m',
+      trailer('standalone', 123) + '\n' + trailer('shared', 124)
+    );
+    const target = box.git('rev-parse', 'HEAD');
+    box.git('update-ref', 'refs/remotes/origin/dev', target);
+    box.git('cherry-pick', proposal);
 
     const url = 'https://api.github.com/repos/TitusKirch/skills/issues';
-    const comment = {
-      id: 123,
-      body: grant,
+    const comment = (id: number, scope: string) => ({
+      id,
+      body: grant(scope),
       issue_url: `${url}/42`,
-      html_url:
-        'https://github.com/TitusKirch/skills/issues/42#issuecomment-123',
+      html_url: `https://github.com/TitusKirch/skills/issues/42#issuecomment-${id}`,
       user: { type: 'User' },
       author_association: 'OWNER',
       performed_via_github_app: null,
       created_at: '2026-12-20T01:00:00Z',
       updated_at: '2026-12-20T01:00:00Z'
-    };
-    const check = (evidence: unknown) =>
-      main(['--check'], box.root, {}, (requestedUrl: string) => {
-        assert.equal(requestedUrl, `${url}/comments/123`);
-        return evidence;
-      });
+    });
+    const good = comment(123, 'standalone');
     for (const invalid of [
       null,
-      { ...comment, issue_url: `${url}/702` },
-      { ...comment, author_association: 'CONTRIBUTOR' },
-      { ...comment, body: grant.replace('+1', '+2') },
-      { ...comment, updated_at: '2026-12-20T02:00:00Z' }
+      { ...good, issue_url: `${url}/702` },
+      { ...good, author_association: 'CONTRIBUTOR' },
+      { ...good, body: good.body.replace('+1', '+2') },
+      { ...good, updated_at: '2026-12-20T02:00:00Z' }
     ]) {
-      assert.match(check(invalid).stderr, /1 over the total of/);
+      assert.throws(
+        () => authenticateSizeApprovals(box.root, target, () => invalid),
+        /Could not authenticate/
+      );
     }
-    assert.equal(check(comment).stderr, '');
+    const evidence = authenticateSizeApprovals(
+      box.root,
+      target,
+      (requestedUrl) =>
+        requestedUrl === `${url}/comments/123` ? good : comment(124, 'shared')
+    );
+    const path = join(dirname(box.root), 'evidence.json');
+    const check = () =>
+      main(['--check'], box.root, { SKILL_SIZE_EVIDENCE: path });
+    writeFileSync(path, JSON.stringify(evidence));
+    assert.match(box.check().stderr, /standalone.*1 bytes over/);
+    assert.equal(check().stderr, '');
 
+    writeFileSync(
+      path,
+      JSON.stringify({ ...evidence, grants: evidence.grants.slice(0, 1) })
+    );
+    assert.match(check().stderr, /does not bind target/);
+    writeFileSync(path, JSON.stringify(evidence));
     box.put('skills/repo/alpha/REFERENCE.md', 'y');
-    assert.match(check(comment).stderr, /1 over the total of/);
+    assert.match(check().stderr, /does not bind target/);
     box.git('add', '.');
     box.git('commit', '-qm', 'Change the approved tree');
-    assert.match(check(comment).stderr, /1 over the total of/);
-
-    box.git('switch', '--detach', '-q', 'refs/remotes/origin/dev');
-    box.git(
-      'commit',
-      '--allow-empty',
-      '-qm',
-      'Advance integration',
-      '-m',
-      trailer
-    );
-    box.git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
-    box.git('cherry-pick', proposal);
-    assert.match(check(comment).stderr, /1 over the total of/);
-  });
-
-  const grown = () => {
-    const box = settled();
-    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
-    box.edit((sizes) => {
-      sizes.skills['repo/alpha']!.markdown += 50;
-    });
-    box.land();
-    return box;
-  };
-
-  test('a raise offset by a cut in the same change passes and keeps the total', () => {
-    const box = grown();
-    const total = totalOf(box.sizes());
-    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(10));
-    box.put('skills/repo/beta/REFERENCE.md', 'x'.repeat(40));
-
-    assert.equal(box.sync().code, 1);
-    assert.equal(totalOf(box.sizes()), total - 40);
-    box.edit((sizes) => {
-      sizes.skills['repo/beta']!.markdown += 40;
-    });
-
-    assert.equal(box.check().code, 0);
-    assert.equal(totalOf(box.sizes()), total);
-  });
-
-  test('a raise without a cut fails, naming the shortfall', () => {
-    const box = settled();
-    const total = totalOf(box.sizes());
-    box.put('skills/repo/alpha/REFERENCE.md', 'x'.repeat(50));
-    box.edit((sizes) => {
-      sizes.skills['repo/alpha']!.markdown += 50;
-    });
-
-    const run = box.check();
-
-    assert.equal(run.code, 1);
-    assert.match(
-      run.stderr,
-      new RegExp(`add up to ${total + 50} bytes, 50 over the total of ${total}`)
-    );
-  });
-
-  test('a new skill is recorded by the sync, and pays in full', () => {
-    const box = grown();
-    const text =
-      '---\nname: delta\ndescription: A fourth skill.\n---\n\n# delta\n';
-    box.put('skills/repo/delta/SKILL.md', text);
-
-    const unpaid = box.sync();
-    assert.equal(unpaid.code, 1);
-    assert.match(unpaid.stderr, /, 58 over the total of/);
-    assert.deepEqual(box.sizes().skills['repo/delta'], {
-      skillMd: 58,
-      markdown: 58
-    });
-
-    box.drop('skills/work/gamma');
-    assert.equal(box.sync().code, 0);
-    assert.equal(box.sizes().skills['work/gamma'], undefined);
-    assert.equal(box.check().code, 0);
+    assert.match(check().stderr, /Invalid skill size grant/);
   });
 });
 
 describe('the integration candidate is measured against its trusted predecessor', () => {
   const setTarget = (
     box: ReturnType<typeof settled>,
-    branch: 'dev' | 'main',
+    branch: string,
     sha: string
   ) => {
-    box.git('config', 'remote.origin.url', '.');
-    box.git('update-ref', `refs/heads/${branch}`, sha);
+    box.git('update-ref', `refs/remotes/origin/${branch}`, sha);
   };
 
   const eventCheck = (
@@ -372,7 +402,7 @@ describe('the integration candidate is measured against its trusted predecessor'
       ref
     );
     assert.equal(result.code, 1);
-    assert.match(result.stderr, /1 over the total of/);
+    assert.match(result.stderr, /standalone.*1 bytes over/);
   });
 
   const competingCuts = () => {
@@ -417,13 +447,55 @@ describe('the integration candidate is measured against its trusted predecessor'
       };
       assert.match(
         eventCheck(box, 'pull_request', event).stderr,
-        /1 over the total of/
+        /1 bytes over/
       );
       assert.match(
         eventCheck(box, 'pull_request', event, head).stderr,
         /does not match the GitHub candidate/
       );
     }
+  });
+
+  test('merge groups use the event base and reject double-spending an earlier cut', () => {
+    const {
+      box,
+      topics: [base, head]
+    } = competingCuts();
+    setTarget(box, 'dev', base);
+    box.git('switch', '--detach', '-q', base);
+    box.git('merge', '--no-ff', '--no-edit', head);
+    const candidate = box.git('rev-parse', 'HEAD');
+    const ref = 'refs/heads/gh-readonly-queue/dev/pr-2-example';
+    const group = {
+      base_ref: 'refs/heads/dev',
+      base_sha: base,
+      head_ref: ref,
+      head_sha: candidate
+    };
+    const check = (merge_group: typeof group, workflowRef = ref) =>
+      eventCheck(
+        box,
+        'merge_group',
+        { action: 'checks_requested', merge_group },
+        candidate,
+        workflowRef
+      );
+    assert.match(check(group).stderr, /standalone.*1 bytes over/);
+    assert.match(
+      check({ ...group, base_sha: head }).stderr,
+      /not in the fetched history/
+    );
+    for (const invalid of [
+      { ...group, head_sha: head },
+      { ...group, base_sha: candidate },
+      { ...group, base_ref: 'refs/heads/main' },
+      { ...group, head_ref: 'refs/heads/dev' }
+    ])
+      assert.match(check(invalid).stderr, /invalid dev merge group endpoints/);
+    assert.match(
+      check(group, 'refs/heads/dev').stderr,
+      /invalid dev merge group endpoints/
+    );
   });
 
   test('moving main during a run keeps the checked-out promotion baseline', () => {
@@ -443,12 +515,7 @@ describe('the integration candidate is measured against its trusted predecessor'
     };
     assert.equal(eventCheck(box, 'pull_request', event).code, 0);
 
-    const remote = join(dirname(box.root), 'origin.git');
-    box.git('clone', '--quiet', '--bare', '.', remote);
-    box.git('remote', 'set-url', 'origin', remote);
     const tip = box.git(
-      '-C',
-      remote,
       'commit-tree',
       `${base}^{tree}`,
       '-p',
@@ -456,15 +523,12 @@ describe('the integration candidate is measured against its trusted predecessor'
       '-m',
       'Advance main'
     );
-    box.git('-C', remote, 'update-ref', 'refs/heads/main', tip);
+    setTarget(box, 'main', tip);
     assert.equal(eventCheck(box, 'pull_request', event).stderr, '');
 
     box.git('switch', '--detach', '-q', base);
     box.git('merge', '--no-ff', '--no-edit', head);
-    assert.match(
-      eventCheck(box, 'pull_request', event).stderr,
-      /1 over the total of/
-    );
+    assert.match(eventCheck(box, 'pull_request', event).stderr, /1 bytes over/);
   });
 
   test('a foreign target parent is rejected even when it matches the event base', () => {
@@ -483,7 +547,7 @@ describe('the integration candidate is measured against its trusted predecessor'
           head: { sha: head }
         }
       }).stderr,
-      /target parent is not in the history of origin\/dev/
+      /target .* is not in the fetched history of refs\/remotes\/origin\/dev/
     );
   });
 
@@ -493,12 +557,11 @@ describe('the integration candidate is measured against its trusted predecessor'
     setTarget(box, 'dev', trunk);
     box.git('switch', '-qc', 'lower-layer', trunk);
     box.put('skills/work/gamma/REFERENCE.md', 'x');
-    box.edit((ledger) => {
-      ledger.skills['work/gamma']!.markdown += 1;
-    });
+    assert.equal(box.sync().code, 0);
     box.git('add', '.');
     box.git('commit', '-qm', 'Unapproved growth from the lower layer');
     const parent = box.git('rev-parse', 'HEAD');
+    setTarget(box, 'lower-layer', parent);
     box.git('switch', '--detach', '-q', parent);
     box.put('notes', 'An independent change in the upper layer');
     box.git('add', '.');
@@ -515,12 +578,12 @@ describe('the integration candidate is measured against its trusted predecessor'
     };
     assert.match(
       eventCheck(box, 'pull_request', event).stderr,
-      /1 over the total of/
+      /standalone.*1 bytes over/
     );
-    box.git('update-ref', 'refs/heads/lower-layer', trunk);
+    setTarget(box, 'lower-layer', trunk);
     assert.match(
       eventCheck(box, 'pull_request', event).stderr,
-      /target parent is not in the history of origin\/lower-layer/
+      /is not in the fetched history of refs\/remotes\/origin\/lower-layer/
     );
   });
 
@@ -539,10 +602,10 @@ describe('the integration candidate is measured against its trusted predecessor'
         head: { sha: head }
       }
     };
-    box.git('update-ref', '-d', 'refs/heads/main');
+    box.git('update-ref', '-d', 'refs/remotes/origin/main');
     assert.match(
       eventCheck(box, 'pull_request', event).stderr,
-      /Cannot verify skill size baseline.*refs\/heads\/main/s
+      /Cannot verify skill size baseline.*refs\/remotes\/origin\/main/s
     );
   });
 
@@ -651,7 +714,7 @@ describe('the integration candidate is measured against its trusted predecessor'
     box.land();
     const after = box.git('rev-parse', 'HEAD');
     const event = { ref: 'refs/heads/dev', before, after };
-    assert.match(eventCheck(box, 'push', event).stderr, /2 over the total of/);
+    assert.match(eventCheck(box, 'push', event).stderr, /2 bytes over/);
     assert.match(
       eventCheck(box, 'push', {
         ...event,
@@ -702,6 +765,36 @@ describe('a SKILL.md stays under 20,000 counted bytes', () => {
     return { ...box, to };
   };
 
+  for (const [path, ceiling] of [
+    ['repo/merge-deps', 21_142],
+    ['repo/update-deps', 24_641],
+    ['work/refine-issue-queue', 26_969]
+  ] as const) {
+    test(`${path} retains its independent shrink-only ceiling of ${ceiling}`, () => {
+      const box = settled();
+      const name = path.split('/')[1];
+      const prefix = `---\nname: ${name}\ndescription: Fixture skill.\n---\n`;
+      const file = `skills/${path}/SKILL.md`;
+      box.put(file, prefix);
+      box.put('skills/repo/alpha/templates/offset.txt', 'xx');
+      assert.equal(box.sync().code, 0);
+      box.put(file, prefix + 'x'.repeat(ceiling - prefix.length));
+      box.edit((ledger) => {
+        ledger.aboveLimit[path] = ceiling;
+        ledger.skills[path] = { skillMd: ceiling, markdown: ceiling };
+      });
+      box.land();
+      assert.equal(box.check().code, 0);
+
+      box.drop('skills/repo/alpha/templates/offset.txt');
+      box.put(file, box.read(file) + 'x');
+      assert.match(
+        box.check().stderr,
+        new RegExp(`only shrink, from ${ceiling}`)
+      );
+    });
+  }
+
   test('19,999 passes and 20,000 does not, paid for or not', () => {
     const box = alphaAt(19_999);
     box.land();
@@ -740,7 +833,7 @@ describe('a SKILL.md stays under 20,000 counted bytes', () => {
     assert.equal(box.check().code, 0);
   });
 
-  test('lowering a recorded ceiling without cutting Markdown fails', () => {
+  test('sync restores a ceiling record to the measured value', () => {
     const box = alphaAt(21_000);
     box.edit((sizes) => {
       sizes.aboveLimit['repo/alpha'] = 21_000;
@@ -750,10 +843,9 @@ describe('a SKILL.md stays under 20,000 counted bytes', () => {
       sizes.aboveLimit['repo/alpha'] = 20_999;
     });
 
-    const before = box.sizes();
-    assert.match(box.check().stderr, /aboveLimit.*21000 bytes, recorded 20999/);
-    assert.equal(box.sync().code, 1);
-    assert.deepEqual(box.sizes(), before);
+    assert.match(box.check().stderr, /out of sync: scripts\/skill-sizes\.json/);
+    assert.equal(box.sync().code, 0);
+    assert.equal(box.sizes().aboveLimit['repo/alpha'], 21_000);
   });
 
   test('one that came under the limit stays under it', () => {

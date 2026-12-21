@@ -9,8 +9,8 @@ import {
 import { join } from 'node:path';
 import type { Paths, Skill } from './gen-skills.ts';
 
-const consumers = ['atomic-commit', 'issue', 'write-docs'];
-const core = 'tituskirch-core';
+export const configConsumers = ['atomic-commit', 'issue', 'write-docs'];
+export const configCore = 'tituskirch-core';
 const entry = 'resolve-config.sh';
 const bundledEntry = `templates/${entry}`;
 
@@ -69,7 +69,7 @@ export function exportSharedConfig(
   skills: Skill[],
   output: string
 ) {
-  const variants = consumers.map((name) => {
+  const variants = configConsumers.map((name) => {
     const skill = skills.find((item) => item.name === name);
     if (!skill) throw new Error(`Missing config pilot consumer ${name}`);
     const source = join(paths.skills, skill.path);
@@ -86,13 +86,13 @@ export function exportSharedConfig(
     if (standalone?.[3] !== 'standalone' || standalone[4] !== bundledEntry)
       throw new Error(`${name}: missing standalone resolve-config binding`);
     const version = standalone[2];
-    rows[binding] = `core\tresolve-config\t${version}\tshared\t${core}`;
+    rows[binding] = `core\tresolve-config\t${version}\tshared\t${configCore}`;
     return { name, source, reference, dependencies: rows.join('\n') };
   });
 
   mkdirSync(output);
   try {
-    const provider = join(output, core);
+    const provider = join(output, configCore);
     mkdirSync(provider);
     // The top-level entry uses the resolver outside its standalone templates layout.
     copyFileSync(paths.resolver, join(provider, entry));
@@ -102,7 +102,7 @@ export function exportSharedConfig(
     );
     for (const { name, source, reference, dependencies } of variants) {
       const target = join(output, name);
-      cpSync(source, target, { recursive: true });
+      cpSync(source, target, { recursive: true, verbatimSymlinks: true });
       rmSync(join(target, bundledEntry));
       writeFileSync(join(target, 'REFERENCE.md'), reference);
       writeFileSync(join(target, 'dependencies.tsv'), dependencies);
