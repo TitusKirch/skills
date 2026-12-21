@@ -52,6 +52,7 @@ Run the **selection query** (`implement-issue`'s REFERENCE) for every eligible i
 - **Withhold contradictions.** Partition candidates with `needsTriage`, `refining` or `awaitingApproval` under implement's **Contradictory labels** rule. Report both labels without tracker writes.
 
 - **The hold.** Name held issues apart before the cap. See **The hold** in `implement-issue`'s REFERENCE.
+- **Check related plans** at selection, refill and claim. Follow **Related plans** in `implement-issue`'s REFERENCE to withhold aggregate tracking work and stale or unreadable child approvals.
 - **Defer unsatisfied prerequisites** under both strategies. Read tracker relations at selection and refill. GitHub worktrees may admit an explicitly authorized edge verified under **Native stack layers** in implement's REFERENCE. Pass the predecessor evidence to the worker. Report deferrals without leasing or labelling them.
 - **`branch:<name>` → dependency order**, priority as tiebreak. Under `worktree` keep priority order. In parallel keep the ordered selection whole and apply the cap at dispatch.
 - **Read the mutex relation from those same responses** — the `mutex: <group>` labels the selection query already returns on GitHub, `related` from the per-candidate `get_issue(id, includeRelations: true)` fan-out the prerequisite gate already makes on Linear. Never a second pass; skipped with the mutex itself under `parallel: false`. **Parallel-batch mutex** in `implement-issue`'s REFERENCE.

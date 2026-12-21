@@ -92,7 +92,7 @@ In this order:
    - **Tree lock held** → stop before any tracker write and name the holder's issue. If attended and the issue branch is elsewhere, offer a separate worktree.
    - **Orphaned** → treated as held, and reported with its owner, age, path and removal command. Never remove it unattended.
 3. **Assert a clean tree, before the lease.** Dirty → release the locks, write nothing to the tracker, and report what is uncommitted. Under `branch:<name>` an unpushed commit that is not this issue's counts as dirty too, except a `local` tracker's **store commit** ([only this issue's commits](REFERENCE.md#kept-work-on-a-shared-branch)).
-4. **Recheck eligibility under lock**, including holds and any [stack admission](REFERENCE.md#native-stack-layers). `implementing` with committed work is a **resume** where step 3 allows it.
+4. **Recheck eligibility under lock** including holds, [related plans](REFERENCE.md#related-plans) and [stack admission](REFERENCE.md#native-stack-layers). Resume committed work where step 3 allows.
 5. **Lease** where enabled: set `implementing`, [record assignment](REFERENCE.md#lease-assignee) and [bind the claim](REFERENCE.md#a-worker-seen-to-end).
 
 **On a stop after claiming**, return to the opening label or set `blocked` or `escalated`. Apply [lease cleanup](REFERENCE.md#lease-assignee) before releasing the locks. **Setting `approved` back takes [a check](REFERENCE.md#setting-approved-back) first**. Uncovered edits or unreadable approval take step 3's authority stop.

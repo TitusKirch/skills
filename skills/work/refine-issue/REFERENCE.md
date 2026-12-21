@@ -180,6 +180,37 @@ sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target
 
 **Present the list and ask**: newest first, each with its priority label. The run works exactly the one the human picks. An empty list is reported as "nothing is waiting on refinement", never as an error.
 
+## Parent and child plans
+
+Before claim, brief or state write, approval handoff and recovery, read current membership and
+prerequisites. On GitHub verify node IDs, read `parent` and page `subIssues` and `blockedBy`.
+On Linear read `get_issue` with relations and page `list_issues` by `parentId`. On `local` read
+`parent:` and `blockedBy:` in the committed store. Report unsupported membership on GitLab.
+An incomplete read withholds the affected write or recommendation. A missing sibling page
+leaves the aggregate incomplete while children with verified inputs can continue.
+
+Keep the parent read-only; withhold it from refinement while children are open. Verify shared choices against authorized parent
+body revisions and comments under **Author authority**. Cite each applicable choice, its
+source, revision and affected criterion in the child's plan and handoff. Preserve child
+constraints and surface conflicts with both sources for a human.
+
+Reuse confirmed choices and existing per-target question IDs. A queue worker returns the
+affected records without an interview. For an attended direct pass bind **Optional** `decide`
+with `--optional decide` and recheck before using **Shared choices in related plans**. If binding
+fails, report the choice and its affected records. Apply revision and grant checks per target.
+
+Compare the cited clauses, their authority and relevant native edges against fresh evidence.
+Reassess only dependent criteria when a choice or relation changes, is unreadable or conflicts.
+Keep supported work and flag stale approvals for human review, withholding affected readiness
+or dispatch. A known unlanded prerequisite may coexist with a complete plan. Assess admission
+using the child's own approval and **Dependency ordering** in `implement-issue`'s REFERENCE.
+Membership and preferred split order confer neither approval nor prerequisites.
+
+Resume splits via `issue`'s **Reconciling partial writes**. Preserve confirmed draft mappings
+and links, read back uncertain links before retrying and defer only affected handoffs.
+Reconcile existing records, claims and admissions before dispatch. Revalidate related evidence
+before reusing a pending proposal even if the child revision is unchanged.
+
 ## What counts as an open decision
 
 Check conventions, precedents, ADRs and prior issues for answers. Humans own durable architecture, scope, cost and risk trade-offs, unresolved dependency choices and unverifiable success criteria. Implementers own naming, layout, helpers and test shape.

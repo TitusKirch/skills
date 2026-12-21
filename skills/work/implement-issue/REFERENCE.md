@@ -1309,6 +1309,21 @@ gh api --hostname "$host" graphql -f query='
 
 **Only the prerequisite edge gates selection.** `parent` is an **ordering** input under `branch:<name>` and nothing more: an epic routinely closes after its children.
 
+### Related plans
+
+For queued work, read the approved scope and current native membership. Withhold a tracking
+parent whose child plans own the implementation outcomes, including after the children
+close. Report the aggregate work for separate handling. A parent link alone never withholds
+a child's implementation. A candidate with its own separate, approved deliverable follows
+the normal admission rules.
+
+For a child plan that cites shared decisions, reread the cited authorized choices and the
+relevant membership and prerequisite evidence at selection, refill and the worker's
+under-lock recheck. Defer if a cited clause or its authority changed, the child's relevant
+relations changed, or required evidence is incomplete. Name the affected plan clause and
+approval for human reassessment. Keep the labels and unrelated plans. An unrelated edit
+leaves applicable evidence standing. Check actual prerequisite landing separately.
+
 ### When an edge is satisfied
 
 An edge **A → B** is satisfied when A's work is on B's base or passes the verified GitHub worktree exception. Tracker state alone cannot establish either:
