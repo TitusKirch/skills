@@ -1344,8 +1344,9 @@ export function main(
     try {
       const target = fromRevision(root, baseline.revision, (snapshot) => {
         const source = paths(snapshot);
-        const catalog = discoverSkills(source);
-        const measured = measure(source, catalog, new Documents());
+        const documents = new Documents();
+        const catalog = discoverSkills(source, documents);
+        const measured = measure(source, catalog, documents);
         const entries = (ledger: Pick<Sizes, 'blocks' | 'skills'>) =>
           JSON.stringify([
             Object.entries(ledger.blocks).sort(),
@@ -1362,6 +1363,13 @@ export function main(
         )
           throw new Error(
             'trusted plugin skill catalog disagrees with the source'
+          );
+        const stale = syncDependencies(source, catalog, true, (file) =>
+          documents.read(file)
+        );
+        if (stale.length)
+          throw new Error(
+            `trusted dependencies out of sync: ${stale.join(', ')}`
           );
         return installedSuites(source, catalog, exportTrustedSharedConfig);
       });

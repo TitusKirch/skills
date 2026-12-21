@@ -20,6 +20,7 @@ export const suites = ['standalone', 'shared'] as const;
 export type Suite = (typeof suites)[number];
 
 type Files = Map<string, number>;
+type SharedConfig = { consumers: string[]; core: string };
 
 export function installedFiles(root: string, omitEvals = false): Files {
   const scope = realpathSync(root);
@@ -74,27 +75,31 @@ function unit(folder: string, name: string) {
   return { files, required };
 }
 
-function suite(paths: Paths, skills: Skill[], pilot?: string) {
+function suite(
+  paths: Paths,
+  skills: Skill[],
+  pilot?: SharedConfig & { directory: string }
+) {
   const units = new Map(
     skills.map(({ name, path }) => [
       name,
       unit(
-        pilot && configConsumers.includes(name)
-          ? join(pilot, name)
+        pilot?.consumers.includes(name)
+          ? join(pilot.directory, name)
           : join(paths.skills, path),
         name
       )
     ])
   );
   if (pilot) {
-    const files = installedFiles(join(pilot, configCore), true);
+    const files = installedFiles(join(pilot.directory, pilot.core), true);
     if (
       !files.has('capabilities.tsv') ||
       !files.has('resolve-config.sh') ||
-      units.has(configCore)
+      units.has(pilot.core)
     )
       throw new Error('incomplete or conflicting shared core');
-    units.set(configCore, { files, required: [] });
+    units.set(pilot.core, { files, required: [] });
   }
 
   const files: Files = new Map();
@@ -130,8 +135,8 @@ export function exportTrustedSharedConfig(
   paths: Paths,
   skills: Skill[],
   output: string
-) {
-  execFileSync(
+): SharedConfig | undefined {
+  const metadata = execFileSync(
     process.execPath,
     [
       '--input-type=module',
@@ -140,30 +145,45 @@ export function exportTrustedSharedConfig(
        import { pathToFileURL } from 'node:url';
        const { paths, skills, output } = JSON.parse(readFileSync(0, 'utf8'));
        const entry = pathToFileURL(paths.root + '/scripts/shared-config-pilot.ts');
-       const { exportSharedConfig } = await import(entry);
-       exportSharedConfig(paths, skills, output);`
+       const { configConsumers, configCore, exportSharedConfig } = await import(entry);
+       if (skills.some(({ name }) => configConsumers.includes(name))) {
+         exportSharedConfig(paths, skills, output);
+         process.stdout.write(JSON.stringify({ consumers: configConsumers, core: configCore }));
+       }`
     ],
     {
       input: JSON.stringify({ paths, skills, output }),
-      stdio: ['pipe', 'pipe', 'pipe']
+      stdio: ['pipe', 'pipe', 'pipe'],
+      encoding: 'utf8'
     }
   );
+  return metadata ? JSON.parse(metadata) : undefined;
+}
+
+function exportLocalSharedConfig(
+  paths: Paths,
+  skills: Skill[],
+  output: string
+) {
+  if (!skills.some(({ name }) => configConsumers.includes(name))) return;
+  exportSharedConfig(paths, skills, output);
+  return { consumers: configConsumers, core: configCore };
 }
 
 export function installedSuites(
   paths: Paths,
   skills: Skill[],
-  exportShared = exportSharedConfig
+  exportShared = exportLocalSharedConfig
 ) {
   const standalone = suite(paths, skills);
-  const usesPilot = skills.some(({ name }) => configConsumers.includes(name));
-  if (!usesPilot) return { standalone, shared: standalone };
-
   const scratch = mkdtempSync(join(tmpdir(), 'skill-shared-'));
   try {
-    const pilot = join(scratch, 'pilot');
-    exportShared(paths, skills, pilot);
-    return { standalone, shared: suite(paths, skills, pilot) };
+    const directory = join(scratch, 'pilot');
+    const pilot = exportShared(paths, skills, directory);
+    return {
+      standalone,
+      shared: pilot ? suite(paths, skills, { ...pilot, directory }) : standalone
+    };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

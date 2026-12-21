@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { landRegistry, registry, type Registry } from './helpers.ts';
 import { authenticateSizeApprovals } from '../scripts/skill-size-baseline.ts';
 import { main } from '../scripts/gen-skills.ts';
+import { configConsumers } from '../scripts/shared-config-pilot.ts';
 
 interface Sizes {
   aboveLimit: Record<string, number>;
@@ -154,10 +155,12 @@ describe('installed suite bytes drive aggregate enforcement', () => {
     const previousExporter = readFileSync(
       new URL('../scripts/shared-config-pilot.ts', import.meta.url),
       'utf8'
-    ).replace(
-      'mkdirSync(provider);',
-      "mkdirSync(provider); writeFileSync(join(provider, 'old-release.txt'), 'abc');"
-    );
+    )
+      .replace("'tituskirch-core'", "'historical-core'")
+      .replace(
+        'mkdirSync(provider);',
+        "mkdirSync(provider); writeFileSync(join(provider, 'old-release.txt'), 'abc');"
+      );
     box.put('scripts/shared-config-pilot.ts', previousExporter);
     const block = 'scripts/config-block.md';
     box.put(
@@ -184,7 +187,7 @@ describe('installed suite bytes drive aggregate enforcement', () => {
     }
     const asset = 'skills/repo/alpha/templates/offset.txt';
     const resolver = 'scripts/resolve-config.sh';
-    const original = box.read(resolver);
+    const original = box.read(resolver) + 'x'.repeat(2048);
     box.put(resolver, original + 'x'.repeat(12));
     box.put(asset, 'x'.repeat(100));
     assert.equal(box.sync().code, 0);
@@ -208,10 +211,49 @@ describe('installed suite bytes drive aggregate enforcement', () => {
       [
         'alpha/templates/resolve-config.sh',
         'gamma/templates/resolve-config.sh',
+        'historical-core/resolve-config.sh',
         'tituskirch-core/resolve-config.sh'
       ]
     );
     assert.equal(shared.single.after.issue - shared.single.before.issue, -15);
+
+    const index = configConsumers.indexOf('write-docs');
+    configConsumers.splice(index, 1);
+    try {
+      const withStandaloneConsumer = main(['--size-report'], box.root);
+      const changed = JSON.parse(withStandaloneConsumer.stdout).suites.shared;
+      assert.equal(changed.before, shared.before);
+      assert.ok(changed.after > shared.after);
+      assert.match(withStandaloneConsumer.stderr, /shared.*bytes over/);
+    } finally {
+      configConsumers.splice(index, 0, 'write-docs');
+    }
+  });
+
+  test('a trusted target missing a required dependency row cannot set the budget', () => {
+    const box = settled();
+    const path = 'skills/work/gamma/dependencies.tsv';
+    box.put('skills/work/gamma/REFERENCE.md', '**Required** `alpha`\n');
+    assert.equal(box.sync().code, 0);
+    box.land();
+    assert.equal(box.check().code, 0);
+
+    const original = box.read(path);
+    const incomplete = original.replace('required\talpha\n', '');
+    assert.notEqual(incomplete, original);
+    box.put(path, incomplete);
+    box.land();
+    const target = box.git('rev-parse', 'HEAD');
+    box.put(path, original);
+
+    const check = box.check();
+    assert.equal(check.code, 1);
+    assert.match(
+      check.stderr,
+      new RegExp(
+        `Cannot reconstruct installed skill payload at ${target}.*${path}`
+      )
+    );
   });
 
   test('an integrated cut lowers the next installed budget', () => {

@@ -4640,7 +4640,7 @@ async function compare(
           digest: sha256(
             readFileSync(join(distributionSkill(world.work, skill), 'SKILL.md'))
           ),
-          bytes: payloadBytes(payload) + catalog.length,
+          bytes: payloadBytes(payload),
           companions: sha256(fingerprint(payload) + sha256(catalog)),
           bundle: ''
         };
