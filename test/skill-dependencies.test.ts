@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -245,9 +246,8 @@ test('refinement validates the split preview provider and can fall back without 
   const issue = copy(install, 'work', 'issue');
   const bound = preflight(refine, ...extend);
   assert.equal(bound.status, 0, bound.stderr);
-  assert.ok(
-    bound.stdout.includes(`skill\tissue\t${join(issue, 'SKILL.md')}\t`)
-  );
+  const provider = realpathSync(join(issue, 'SKILL.md'));
+  assert.ok(bound.stdout.includes(`skill\tissue\t${provider}\t`));
   const recheck = [...optional, '--recheck', bound.stdout.trimEnd()];
   assert.equal(preflight(refine, ...recheck).status, 0);
   rmSync(join(issue, 'REFERENCE.md'));
