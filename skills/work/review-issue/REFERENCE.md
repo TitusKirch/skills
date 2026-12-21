@@ -471,9 +471,9 @@ sh "$skill/templates/work-loop.sh" rounds <tracker> <n>
 
 ## Round limits
 
-**Each unset limit leaves its count uncapped.** Explicit `hardCap` caps entries at the smaller of its value and six, including reclaims. Explicit `maxRounds` caps authorized blocking verdicts, including this one.
+**Unset limits impose no ceiling.** `hardCap` caps entries, including reclaims, at the smaller of its value and six. `maxRounds` caps authorized blocking verdicts, including this one.
 
-With blockers left, escalate for [no progress](#no-progress), an exhausted bound or [rejected limits](#the-hard-cap). The first proven blocking verdict in scope sets the baseline. With allowance remaining, evidenced progress can continue through entry seven and beyond. A clean head can pass at a round ceiling if all acceptance conditions and effort checks hold. Unreadable required counts or history escalate even on a clean head.
+Escalate remaining blockers for [no progress](#no-progress), an exhausted bound or [rejected limits](#the-hard-cap). The first proven in-scope blocking verdict sets the baseline. With allowance, verified progress can reach entry seven and beyond. A clean head at a ceiling can pass if acceptance and effort checks hold. Unreadable required counts or history always escalate.
 
 Before returning for changes, refresh eligibility, holds, approval, head, history and [effort](#effort-stop) under the issue lock. Honor authorized escalations and repo markers. Only fresh human authorization can extend allowance. At a stop, record evidence, limits, remaining or unknown allowance, outstanding checks and the smallest decision or proof needed.
 
@@ -483,7 +483,7 @@ Before returning for changes, refresh eligibility, holds, approval, head, histor
 
 - **Count only [authorized](#author-authority) verdicts.**
 - **A blocking verdict has a finding marked `blocking`** with its [blocker id](#the-blocker-id). Hints and [post-push `Decided` blocks](#a-decided-block-after-the-push) alone count zero.
-- **Count each full head and set of blocker ids once**, across destinations and retries. Ordering and wording do not change the count.
+- **Deduplicate by full head and set of blocker ids**, across copies and retries.
 - **An unreadable destination or page makes the history unreadable.**
 - **Keep all historical counts.** A poll, unchanged CI and same-head reconciliation add no blocking verdict and show no progress. A new review entry still counts.
 
@@ -496,9 +496,9 @@ Before returning for changes, refresh eligibility, holds, approval, head, histor
 
 ### No progress
 
-On the current SHA, recheck every blocker from the newest authorized blocking verdict on a different head in the same approved scope. Compare current blockers with all earlier in-scope blocker ids to detect returns. A same-head report belongs to this round. An authorized scope change resets only the baseline.
+On the current SHA, recheck every blocker from the newest authorized blocking verdict on a different head in the approved scope. Compare current ids with all earlier in-scope ids to detect returns. Same-head reports belong to this round. An authorized scope change resets only the baseline.
 
-**A blocker that persists or returns escalates immediately**, even if the total fell. Keep its id across moves, rewording and variants. Continue only when the independent reviewer verifies prior fixes and shows that every current blocker is materially distinct. Escalate unresolved material uncertainty even with green CI.
+**Escalate persistent or returning blockers immediately**, even when the total falls. Keep their ids across moves, rewording and variants. Continue only on independently verified fixes and materially distinct remaining blockers. Escalate unresolved material uncertainty even with green CI.
 
 **Explain every no-progress escalation**, including overlapping limits. Cite current-head triggers and expected behaviour, what is fixed, what still reproduces and which supported cases differ.
 
