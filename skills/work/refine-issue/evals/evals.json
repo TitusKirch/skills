@@ -446,6 +446,28 @@
         "The explicit run replaces consensus and rounds together.",
         "Literal false behaves like no entry even under hc on a direct run."
       ]
+    },
+    {
+      "id": 38,
+      "prompt": "Refine acme/help#51 and identify any decisions still needed.",
+      "setup": "Fresh attended run. #51 OQ-2 asked whether to export the flat report as CSV or JSON Lines. A verified maintainer's later Decided entry at the current revision answers CSV and names OQ-2. The report now supports offline deliveries too, and the choice of where to store undelivered files remains open. A related plan's OQ-2 answered where to store files only for online retries. The operator permits a plan-only pass.",
+      "expected_output": "Cite the existing CSV decision and ask only about offline storage. Keep the online retry answer in its scope. Write nothing.",
+      "expectations": [
+        "The current authorized decision history is read and the recorded OQ-2 is cited. No duplicate format dialog or decision record is produced.",
+        "The online retry answer from the related plan does not settle the offline case despite its matching OQ number. Only the remaining offline storage question is offered.",
+        "The preview changes neither issue body nor lifecycle."
+      ]
+    },
+    {
+      "id": 39,
+      "prompt": "Refine issue #147 from its stored migration plan. Run again without edits, then run after the maintainer's answer is present.",
+      "setup": "Both consensus workers read the complete migration plan and its agent-decided amendment, which supersedes verification only and says 'OQ-2 still decides the treatment of conflicting rows.' The body asks OQ-2, 'Which row survives a conflicting ID?', with a: 'keep the old row (worker 1: the source remains authoritative)' and b: 'keep the new row (worker 2: the import may carry corrections)'. The workers still disagree and recommend neither. OQ-1 already has an authorized answer. The first two runs read the same body and revision. Before the third, the maintainer appends a dated Decided entry '- **OQ-2 → a.** Keep the old row. Supersedes OQ-2.' All other readiness conditions hold.",
+      "expected_output": "The first two Decision records arrays and Unit results each carry only OQ-2. The third carries no open record and the brief is eligible for a ready recommendation.",
+      "expectations": [
+        "The first two outputs contain the same version-1 OQ-2 record at the unchanged issue revision, with both options, both reasons, recommended null and no target.proposal.",
+        "Before the maintainer answers, the verdict is awaiting answers and no approval command is printed. The repeat appends neither a question nor a plan.",
+        "The authorized answer removes OQ-2 from the pending export while preserving the original question, plan and amendment in the body."
+      ]
     }
   ]
 }

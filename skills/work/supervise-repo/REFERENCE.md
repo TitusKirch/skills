@@ -6,35 +6,20 @@ Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 Read [resolved config](#reading-the-config) for the supervisor and its queues.
 
-| Key                                       | Effect here                                                        |
-| :---------------------------------------- | :----------------------------------------------------------------- |
-| `superviseRepo`                           | false disables supervision                                         |
-| `superviseRepo.review`                    | false skips review; default true                                   |
-| `superviseRepo.implement`                 | false skips implementation; default true                           |
-| `superviseRepo.refine`                    | false skips refinement; default true                               |
-| `superviseRepo.maintain`                  | false skips upkeep; default true                                   |
-| `superviseRepo.closeAccepted`             | committed true enables [closing](#closing-accepted-issues)         |
-| `work`                                    | false stops all loops and permits upkeep                           |
-| `work.labels.awaitingApproval`            | default ai: awaiting approval; missing or off skips refinement     |
-| `maintainRepo.schedule`                   | unset, empty or false skips upkeep, as does maintainRepo: false    |
-| `work.branch`, `pr.base`                  | upkeep pushes require branch:<pr.base>                             |
-| `work.lock.staleAfter`                    | heartbeat age limit                                                |
-| `work.loop.maxWait`                       | single wait limit in seconds; default 600                          |
-| `work.tracker`, `work.linear.states.done` | closing tracker and Linear done state; falls back to issue.tracker |
-| `attended` (root)                         | false applies unattended upkeep rules                              |
-| `language` (root)                         | report language; replies follow the conversation                   |
+- `superviseRepo: false` disables supervision. Its `review`, `implement`, `refine` and `maintain` switches default to true. Committed `superviseRepo.closeAccepted: true` enables [closing](#closing-accepted-issues).
+- `work: false` skips the queues and permits upkeep. Refinement requires `work.labels.awaitingApproval` on the tracker (default `ai: awaiting approval`). Upkeep requires `maintainRepo.schedule` and `maintainRepo` enabled. Upkeep pushes require `work.branch` set to `branch:<pr.base>`.
+- `work.lock.staleAfter` sets the heartbeat age limit. `work.loop.maxWait` bounds each wait (600 seconds by default).
+- Closing uses `work.tracker` (fallback `issue.tracker`) and `work.linear.states.done` for Linear. Root `attended: false` applies unattended upkeep rules. Root `language` sets report language. Replies follow the conversation.
 
 <skills-config>
 
 ### Reading the config
 
-The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
-The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
+Root config `.tituskirch-skills.{json,yaml,yml}` is optional. [The resolver](templates/resolve-config.sh) applies one file per layer using the [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Validate before reading or writing:
 
-Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
-For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
+- **Shared work helpers** in `dependencies.tsv`: export `TITUSKIRCH_RUNTIME_SCOPES` with any additional registry roots, one absolute path per line. Set `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit` and export it with the scopes across commands. Report state left by a failed recheck.
+- **Standalone**: save bindings from `sh "$skill/templates/check-dependencies.sh" "$skill"` (add `--scope <root>` as needed). Stop on failure. Run `--recheck "$bindings"` before using paths.
+- **Enabled optional calls**: use `--optional <name-or-config-key>` and, for selectable providers, `--candidate "$value"`. Keep the required and extended plans. Use the same options on recheck and the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -49,11 +34,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
-- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
-- **`--revision REV`** pins the repo layer. `--committed-only` reads that layer under the selected profile. Without repo config, layered reads can still use private settings. `--repo DIR` supplies clone context.
-- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
+- **Non-zero exit** stops dependent work. Report the diagnostic.
+- **`--get`** preserves `false`, defaults only on absent or null, and prints array entries line by line.
+- **`--explain`** gives layers, profiles and `selectedBy`. Report global keys used and standing approval sources. Omit private values.
+- **`--revision REV`** pins the repo layer. `--committed-only` reads just that layer under the selected profile. Layered reads can use private settings alone. `--repo DIR` sets clone context.
+- **`--document`** decodes one file by extension or `--format json|yaml|yml`. Capture its output.
 
 ### Attended or not
 
@@ -79,22 +64,31 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## Rounds
 
-One **round** runs the loops that take part, in the order review, implement, refine. Each drain ends by naming its queue's state, and that state decides what follows:
+**Reconcile before dispatch.** On startup, restart, worker events or bounded waits, `task continue` the original ID. Read queue and issue locks, starts, tracker states, decisions and exact PR heads. Match signals to the issue, run and revision. Refresh stale, repeated or lost signals without a new charge. Keep uncertain starts reserved. Defer affected work if evidence is incomplete.
 
-| The drain reports                        | Then                                                                                                                                                                                                                                                      |
-| :--------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work remaining`                         | The loop has more it can reach: it runs again in the next round.                                                                                                                                                                                          |
-| `backpressure`                           | Its input comes from the counterpart — implement for review, review for implement. This run drives that loop → no wait, the next round runs it. Another session holds it → [wait](#a-loop-another-session-holds). Neither → nothing here feeds it: quiet. |
-| `quiescent`                              | Quiet.                                                                                                                                                                                                                                                    |
-| nothing, a preview or a refusal to start | The loop does not take part any more; the report carries its reason.                                                                                                                                                                                      |
+**Apply live eligibility.** Recheck holds, filters, decisions and actual dependencies with the queue recipes. A tracking-only parent gets no implementation. Approved children can start independently of the parent. Outstanding prerequisites require confirmed landing or verified native stack eligibility. Skip refinement awaiting a write or answer until the title or body changes. A confirmed PR handoff can feed review immediately. A changes-requested verdict feeds ordinary rework and fresh independent review within the same limits. Acceptance ends review. With explicit merge-through-dev authority, forward the accepted revision to the authorized protected landing workflow as it becomes eligible. Keep review and merge waits distinct and stop at earlier endpoints when requested.
 
-`exhausted` ends the affected loop. Shared exhaustion ends all loops. Preserve the task ID and summarize cumulative use and eligible work left.
+**Grant starts in priority order.** With `work.parallel: true`, use coordinated queues with one owner each. Use Herdr when configured and the client supports grants and individual completions. Queues retain eligibility, caps, claims, trees, gates and worker selection. Reserve capacity before granting a start, counting survivors and check waits. Keep one task admission per pass (`task admit` before launch, `task finish` after confirmed disposition and cleanup). Relay handoffs immediately.
 
-**Another round needs a reason and progress.** Follow the table or run again when an issue moved into another loop's input. Progress means an issue changed state this round or first reached a worker of that loop in this run. **End the loops after a round without progress.**
+Use the admission snapshot with qualified refs, one row per active issue and `stage` on candidates. Set `slots: 2` for consensus; other rows use one. Keep the granted weight in the queue's admission evidence through confirmed cleanup of both workers. On restart recover it from the grant or bound pair reservations even if only one worker is visible. Suspend grants when active weight is uncertain. Use `scope: null` after filtering authorized work. Set `cap` to counted attempts plus one if another start is allowed, else the counted attempts. Supply `work.concurrency`, queue `wait` reasons and any `stopped` reason.
 
-Refine in the first round and again only while refinement reports `work remaining`.
+```sh
+# coordinate-next:begin
+# $admission is the reconciled snapshot for this dispatch only.
+ordered=$(printf '%s\n' "$admission" | jq -ce '
+  def slots: if .slots == null then 1 elif .slots == 1 or .slots == 2 then .slots else error("invalid slots") end;
+  (reduce (.attempts[] | select(.state == "starting" or .state == "live") | slots) as $n (0; . + $n)) as $used
+  | (.concurrency - $used) as $free
+  | .candidates |= [. as $ready | ("review", "implement", "refine") as $stage
+    | $ready[] | select(.stage == $stage)
+    | if slots > $free then .wait //= {reason: "insufficient worker slots", until: "capacity changes"} else . end]') || exit
+printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit
+# coordinate-next:end
+```
 
-Keep worker visits, issue observations and upkeep commits in memory. Report totals never drive rounds.
+**Serial mode.** With parallel off, one slot or no safe overlap, run drains in review, implement, refine order. Defer a consensus pass if two slots cannot fit. Another round needs reachable work and progress (a changed state or first visit at its station). Refine in the first round and while it reports `work remaining`.
+
+**Refill or stop.** A completion or handoff prompts fresh selection. Wait for any live worker or owner only when no grant is possible. `work remaining` permits another drain with the same task. Follow `backpressure` to its counterpart, or treat it as quiet when nobody feeds it. `quiescent`, preview and refusal yield no starts. `exhausted` ends that stage, or all stages for a shared ceiling. End when no eligible dispatch or active work remains. Record what still waits and why. On a user stop or whole-run failure, stop grants, propagate the stop to active queues and reconcile in-flight actions before reporting. Preserve uncertain ownership and evidence for restart. Keep closing and upkeep behind the queue phase and skip them on a whole-run stop.
 
 ### A loop another session holds
 
@@ -131,15 +125,9 @@ printf '%s\n' "$said"
 
 ## What a failure stops
 
-**A failure stops only what it affects.**
-
-| What happened                                                                                                        | What stops                                                                                                                                                               |
-| :------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A worker ended without a clear result, waits for an approval, or has been silent for `work.lock.staleAfter`          | Nothing but its issue. The queue treats it as indeterminate and leaves the issue to its reconcile; the issue is not started again on the missing reply. The run goes on. |
-| A loop cannot start: its skill or its worker's is not installed, its launcher or worker is not available             | That loop. The others run.                                                                                                                                               |
-| A pass of the upkeep stopped on a red gate, a declined commit or an unfinished step                                  | The upkeep. What it committed before that is [pushed](#pushing-the-upkeep-commits) where the rules allow it.                                                             |
-| **The gate cannot run** — a loop or the upkeep ended `gate unavailable`                                              | **The whole run.** No further loop, no upkeep, no push, no closing; then the report.                                                                                     |
-| **The tracker or git is broken** — a drain stopped on a hard error, a config that does not resolve, a failing remote | **The whole run**, the same way. A push the remote **refuses** is not this: those commits stay local and the run ends as it would have.                                  |
+- An unclear result, approval wait or silence past `work.lock.staleAfter` stops the issue. The queue reconciles the indeterminate attempt before any restart.
+- A missing skill, launcher or worker stops its loop. A red upkeep gate, declined commit or unfinished step stops upkeep. Publish earlier upkeep commits only under [the push rules](#pushing-the-upkeep-commits).
+- `gate unavailable`, broken config or a hard tracker, Git or remote failure stops the whole run, including further launches, closing, upkeep and pushes. An ordinary push refusal leaves its commits local and follows the normal exit.
 
 ## Pushing the upkeep commits
 
@@ -283,3 +271,5 @@ Lead with **TL;DR** totals by outcome. Keep one entry per tracker-qualified issu
 - **Unresolved** — stale, failed or indeterminate results, with the gap, mismatch or worker terminal where known.
 - **Needs you** — blocker and escalation reasons, decisions, briefs to approve and full pending proposals. Include held merges and majors, local upkeep commits and orphaned lock removal commands. For unchanged older proposals give the date and direct `refine-issue` route to print them again. Count each issue in one outcome.
 - **Not run** — one line per omitted part with its reason. Previews and unavailable optional queues contribute zero completions.
+
+Report elapsed time from approval to the confirmed requested endpoint where timestamps exist, with review and merge waits, outstanding waits and operator interventions. Use tracker transitions and exact revision evidence for completion.

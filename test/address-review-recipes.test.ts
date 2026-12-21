@@ -10,10 +10,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { ROOT, checkoutRuntime } from './helpers.ts';
 
-const read = (file: string) =>
-  readFileSync(join(ROOT, 'skills/repo/address-review', file), 'utf8');
+const skill = join(ROOT, 'skills/repo/address-review');
+
+const read = (file: string) => readFileSync(join(skill, file), 'utf8');
 
 describe('the gate before the commit checks the edited working tree', () => {
   it('the step that applies a change names --tree and the versions the tree pins', () => {
@@ -95,7 +96,8 @@ ${publish}`
           env: {
             ...process.env,
             PATH: `${cwd}:${process.env.PATH}`,
-            skill: join(ROOT, 'skills/repo/address-review'),
+            ...checkoutRuntime(skill),
+            skill,
             provider: 'github',
             head_qualified: 'github.com/Octo/App',
             endpoints: advertised,

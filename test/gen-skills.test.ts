@@ -57,7 +57,7 @@ const skill = (over: Partial<Skill> = {}): Skill => ({
 describe('a run reports, writes, and then has nothing left to do', () => {
   test('--check reports the stale artifacts and exits 1', () => {
     const { root } = open();
-    const run = main(['--check'], root);
+    const run = main(['--check-tree'], root);
 
     assert.equal(run.code, 1);
     assert.equal(run.stdout, '');
@@ -90,7 +90,7 @@ describe('a run reports, writes, and then has nothing left to do', () => {
   test('--check writes nothing', () => {
     const { root } = open();
     const before = readFileSync(join(root, 'README.md'), 'utf8');
-    main(['--check'], root);
+    main(['--check-tree'], root);
     assert.equal(readFileSync(join(root, 'README.md'), 'utf8'), before);
   });
 
@@ -105,7 +105,7 @@ describe('a run reports, writes, and then has nothing left to do', () => {
       readFileSync(entry, 'utf8') +
         '\n**Optional** `alpha`. If unavailable, continue.\n'
     );
-    const check = main(['--check'], root);
+    const check = main(['--check-tree'], root);
     assert.equal(check.code, 1);
     assert.match(check.stderr, /skills\/repo\/beta\/dependencies.tsv/);
     assert.equal(readFileSync(declaration, 'utf8'), before);
@@ -128,7 +128,7 @@ describe('a run reports, writes, and then has nothing left to do', () => {
   test('a second --check after a write is clean', () => {
     const { root } = open();
     main(['--write'], root);
-    const run = main(['--check'], root);
+    const run = main(['--check-tree'], root);
 
     assert.equal(run.code, 0);
     assert.equal(run.stderr, '');
@@ -181,11 +181,11 @@ describe('what a write actually puts on disk', () => {
       )
     );
     assert.match(
-      main(['--check'], root).stderr,
+      main(['--check-tree'], root).stderr,
       /schema worker entries, resolver worker roles/
     );
     assert.equal(main(['--write'], root).code, 0);
-    assert.equal(main(['--check'], root).code, 0);
+    assert.equal(main(['--check-tree'], root).code, 0);
     const config = join(root, '.tituskirch-skills.json');
     writeFileSync(
       config,
@@ -341,14 +341,14 @@ describe('what a write actually puts on disk', () => {
       round: 2,
       questions: []
     });
-    assert.equal(main(['--check'], root).code, 0);
+    assert.equal(main(['--check-tree'], root).code, 0);
 
     writeFileSync(
       doc,
       rendered.replace(example, example.replace('"review"', '"implement"'))
     );
     assert.match(
-      main(['--check'], root).stderr,
+      main(['--check-tree'], root).stderr,
       /gamma\/SKILL\.md result block/
     );
   });
@@ -413,11 +413,11 @@ describe('what a write actually puts on disk', () => {
 
     writeFileSync(copies[1]!, '# drifted\n');
     assert.match(
-      main(['--check'], root).stderr,
+      main(['--check-tree'], root).stderr,
       /skills\/repo\/beta\/templates\/brand\.py/
     );
     assert.equal(main(['--write'], root).code, 0);
-    assert.equal(main(['--check'], root).code, 0);
+    assert.equal(main(['--check-tree'], root).code, 0);
   });
 
   test('a resolver left behind by a skill that stopped naming it is removed', () => {
@@ -437,13 +437,13 @@ describe('what a write actually puts on disk', () => {
     });
     writeFileSync(orphan, '# stranded\n');
 
-    const check = main(['--check'], root);
+    const check = main(['--check-tree'], root);
     assert.equal(check.code, 1);
     assert.match(check.stderr, /repo\/beta\/templates\/resolve-config\.sh/);
 
     main(['--write'], root);
     assert.ok(!existsSync(orphan), 'the orphaned resolver is still shipped');
-    assert.equal(main(['--check'], root).code, 0);
+    assert.equal(main(['--check-tree'], root).code, 0);
   });
 });
 
@@ -511,7 +511,7 @@ describe('optional files do not hide read failures', () => {
       const file = join(root, relative);
       rmSync(file, { force: true });
       mkdirSync(file);
-      assert.throws(() => main(['--check'], root), {
+      assert.throws(() => main(['--check-tree'], root), {
         code: 'EISDIR',
         path: file
       });
@@ -529,9 +529,9 @@ describe('optional files do not hide read failures', () => {
         'summary: changed summary'
       )
     );
-    assert.equal(main(['--check'], root).code, 1);
+    assert.equal(main(['--check-tree'], root).code, 1);
     main(['--write'], root);
-    assert.equal(main(['--check'], root).code, 0);
+    assert.equal(main(['--check-tree'], root).code, 0);
     assert.match(
       readFileSync(join(root, 'README.md'), 'utf8'),
       /changed summary/
@@ -570,7 +570,10 @@ describe('the config block has to sit under its own heading', () => {
       readFileSync(file, 'utf8').replace('## Config', '## Workflow')
     );
 
-    assert.throws(() => main(['--check'], root), /move it under a "## Config"/);
+    assert.throws(
+      () => main(['--check-tree'], root),
+      /move it under a "## Config"/
+    );
   });
 });
 
@@ -791,7 +794,7 @@ describe('a mirrored block is compared and found the way it is written', () => {
   const synced = () => {
     const box = open();
     assert.equal(main([], box.root).code, 0);
-    assert.equal(main(['--check'], box.root).code, 0);
+    assert.equal(main(['--check-tree'], box.root).code, 0);
     return box.root;
   };
 
@@ -814,7 +817,7 @@ describe('a mirrored block is compared and found the way it is written', () => {
     );
     writeFileSync(file, merged);
 
-    const run = main(['--check'], box.root);
+    const run = main(['--check-tree'], box.root);
     assert.equal(run.code, 1, run.stdout + run.stderr);
     assert.match(run.stderr, /alpha\/SKILL\.md config block/);
     assert.equal(readFileSync(file, 'utf8'), merged, '--check wrote');
@@ -826,7 +829,7 @@ describe('a mirrored block is compared and found the way it is written', () => {
         'Fixture config body,\nnaming'
       )
     );
-    assert.equal(main(['--check'], box.root).code, 0);
+    assert.equal(main(['--check-tree'], box.root).code, 0);
   });
 
   test('a sentence that mentions an opening tag does not become the start of the block', () => {

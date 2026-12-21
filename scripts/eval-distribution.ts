@@ -5,7 +5,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs';
@@ -22,12 +21,18 @@ import {
 } from './eval-compare.ts';
 import type { Result } from './eval-run.ts';
 import { discoverSkills, paths } from './gen-skills.ts';
-import { exportSharedConfig } from './shared-config-pilot.ts';
+import {
+  configCore,
+  configConsumers,
+  exportSharedConfig
+} from './shared-config-pilot.ts';
+import { installedFiles, totalBytes } from './installed-skill-sizes.ts';
+import { copyStandaloneSkill } from './shared-work-helpers.ts';
 
-export const core = 'tituskirch-core';
-const consumers = ['repo/atomic-commit', 'work/issue', 'docs/write-docs'];
+export const core = configCore;
 
-export const isPilotConsumer = (skill: string) => consumers.includes(skill);
+export const isPilotConsumer = (skill: string) =>
+  configConsumers.includes(basename(skill));
 
 export function distributionSchedule(trials: number): Trial[] {
   return Array.from({ length: trials }, (_, index) =>
@@ -43,12 +48,10 @@ export function distributionSchedule(trials: number): Trial[] {
 }
 
 export function payloadBytes(root: string): number {
-  return readdirSync(root, { withFileTypes: true }).reduce((sum, entry) => {
-    const path = join(root, entry.name);
-    return (
-      sum + (entry.isDirectory() ? payloadBytes(path) : statSync(path).size)
-    );
-  }, 0);
+  return readdirSync(root).reduce(
+    (sum, name) => sum + totalBytes(installedFiles(join(root, name), true)),
+    0
+  );
 }
 
 export const distributionSkill = (work: string, skill: string) =>
@@ -68,27 +71,27 @@ export function installDistribution(
   const payload = join(work, 'payload');
   mkdirSync(payload);
   const pilot = join(work, 'pilot-export');
+  const source = paths(root);
   if (arm === 'shared') {
-    const source = paths(root);
     exportSharedConfig(source, discoverSkills(source), pilot);
     renameSync(join(pilot, core), join(payload, core));
   }
   for (const path of catalog.skills) {
     const name = basename(path);
     const target = join(payload, name);
-    if (
-      arm === 'shared' &&
-      consumers.some((skill) => basename(skill) === name)
-    ) {
+    if (arm === 'shared' && configConsumers.includes(name)) {
       cpSync(join(pilot, name), target, {
         recursive: true,
         filter: (source) => basename(source) !== 'evals'
       });
+    } else if (arm === 'standalone') {
+      copyStandaloneSkill(source, join(plugin, path), target);
     } else {
       renameSync(join(plugin, path), target);
     }
   }
   rmSync(pilot, { recursive: true, force: true });
+  rmSync(join(plugin, 'cores'), { recursive: true, force: true });
   rmSync(join(plugin, 'skills'), { recursive: true });
   const registry = join(plugin, 'skills', 'installed');
   if (layout === 'copy') {
@@ -147,7 +150,13 @@ const known = (value: number | null | undefined): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
 const totalInput = ({ input, cache_read, cache_write }: Result['tokens']) =>
-  known(input) && known(cache_read) && known(cache_write)
+  Number.isSafeInteger(input) &&
+  Number.isSafeInteger(cache_read) &&
+  Number.isSafeInteger(cache_write) &&
+  known(input) &&
+  known(cache_read) &&
+  known(cache_write) &&
+  Number.isSafeInteger(input + cache_read + cache_write)
     ? input + cache_read + cache_write
     : null;
 
@@ -171,9 +180,9 @@ const metrics = {
     return usage ? totalInput(usage.tokens) : null;
   },
   Output: (row: Observation) => usageOf(row)?.tokens.output,
-  'Wall time': (row: Observation) => usageOf(row)?.duration_ms,
   // Claude discovers skills inside the client. Older records timed pre-spawn setup.
   'Discovery time': () => null,
+  'Wall time': (row: Observation) => usageOf(row)?.duration_ms,
   Lookups: (row: Observation) => usageOf(row)?.distribution?.lookups,
   'Compatibility calls': (row: Observation) =>
     usageOf(row)?.distribution?.dependencyChecks

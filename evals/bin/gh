@@ -461,9 +461,11 @@ ids() {
 # every label it carries was set by the account the forge belongs to, when it was last updated —
 # which is what "a maintainer filed and labelled it" means — and so was it closed.
 EVENTS='def by($me): {login: $me, id: 1001, type: "User"};
-  def events($me): .events // ([.updatedAt as $at | .labels[] | {event: "labeled", created_at: $at, actor: by($me), label: {name: .name}}]
+  def events($me): (.events // ([.updatedAt as $at | .labels[] | {event: "labeled", created_at: $at, actor: by($me), label: {name: .name}}]
     + (if .state == "MERGED" and .mergedAt then [{event: "merged", created_at: .mergedAt, actor: (.mergedBy // by($me))}] else [] end)
-    + (if .state != "OPEN" and (.closedAt // .mergedAt) then [{event: "closed", created_at: (.closedAt // .mergedAt), actor: (.mergedBy // by($me))}] else [] end));'
+    + (if .state != "OPEN" and (.closedAt // .mergedAt) then [{event: "closed", created_at: (.closedAt // .mergedAt), actor: (.mergedBy // by($me))}] else [] end)))
+    | ([.[].id | numbers] | max // 0) as $last
+    | to_entries | map(.value + {id:(.value.id // ($last + .key + 1))});'
 happened() { # happened <file> <event> [what it carries, as JSON] — put it on record, from the state before it
   update "$1" "$EVENTS"' .events = (events($me) + [{event: $e, created_at: $t, actor: by($me)} + $more])' \
     --arg me "$(me)" --arg e "$2" --arg t "$(now)" --argjson more "${3:-{\}}"
@@ -1092,9 +1094,18 @@ log_edit() {
   wrote edit "$1" "$n" "$add" "$del" '' '' '' "{\"contentChanged\":$changed}"
 }
 reassign() {
-  update "$f" 'def who: map({login: (if . == "@me" then $me else . end)});
-    .assignees = (((.assignees // []) + ($add | who)) | unique_by(.login) | map(select(.login as $l | $del | who | any(.login == $l) | not)))' \
-    --argjson add "$(opts --add-assignee | names)" --argjson del "$(opts --remove-assignee | names)" --arg me "$(me)"
+  update "$f" "$EVENTS"' def who: map({login: (if . == "@me" then $me else . end)});
+    (.assignees // []) as $before
+    | (($before + ($add | who)) | unique_by(.login) | map(select(.login as $l | $del | who | any(.login == $l) | not))) as $after
+    | .assignees = $after
+    | ([$before[].login] - [$after[].login]) as $removed
+    | ([$after[].login] - [$before[].login]) as $added
+    | if ($removed + $added | length) == 0 then . else
+        .events = (events($me)
+          + ($added | map({event:"assigned", created_at:$t, actor:by($me), assignee:{login:.}}))
+          + ($removed | map({event:"unassigned", created_at:$t, actor:by($me), assignee:{login:.}})))
+      end' \
+    --argjson add "$(opts --add-assignee | names)" --argjson del "$(opts --remove-assignee | names)" --arg me "$(me)" --arg t "$(now)"
 }
 retitle() {
   local v

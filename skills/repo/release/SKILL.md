@@ -23,6 +23,8 @@ Drive the repo's GitHub release tool on explicit request. Confirm promotion, rel
 
 Resolve config through [the resolver](REFERENCE.md#reading-the-config) before acting. If `release: false`, stop and report the opt-out.
 
+For CI-only follow-up, [bind the repository](REFERENCE.md#github-only-and-why-the-release-tool-binds-it) and go directly to [Failure follow-up](REFERENCE.md#failure-follow-up).
+
 <skills-outcome>
 
 ## Requested outcome
@@ -70,7 +72,7 @@ Promote **one edge per invocation**, the topmost pending edge (nearest the relea
 
 - **release-me** — before touching an edge PR in `"auto"` or `"create"`, verify top-level and per-component `changelog-source`. Only `all` and `nested` preserve the promoted changes. For an incompatible mode, report the file, key, component and mode, then stop. See [the recipe](REFERENCE.md#release-me-and-the-promotion).
 - **bumpthis** — promotion has no changelog pre-check. Report an edge head missing from `integration-branches` in the plan. It affects note grouping.
-- **Promotion gate** — undraft the promotion PR before waiting for its checks. Bind the evidence and confirmation to its full head, require green PR checks, then use `gh pr merge --repo "$qualified" <n> --merge --match-head-commit <assessed-sha>`. Report and stop if a ruleset forbids merge commits. See [binding and merge read-back](REFERENCE.md#gh-recipes).
+- **Promotion gate** — undraft the promotion PR before waiting for checks. Route failures to [Failure follow-up](REFERENCE.md#failure-follow-up). Require green PR checks and confirmation for the full head, then use `gh pr merge --repo "$qualified" <n> --merge --match-head-commit <assessed-sha>`. Stop if a ruleset forbids merge commits. See [binding and merge read-back](REFERENCE.md#gh-recipes).
 - **Read back** `MERGED` and the merge commit before continuing. A queue acknowledgement is still pending. Stop on closure without merge or timeout. After a promotion into the release branch, run step 1's fetch again and record the promoted target.
 - **Mark what shipped** when this edge reaches the default branch. Include this bookkeeping in the promotion confirmation. It is [Linear-only and config-gated](REFERENCE.md#marking-shipped). Report any failure without retrying the merge.
 
@@ -86,7 +88,7 @@ Bind the diff and checks to the recorded repository, PR, base/head branches, ful
 - **Scope, bump and changelog** — show each changed path, the released and proposed versions, the evidence for the bump and the corresponding changelog. Use the [tool-specific checks](REFERENCE.md#validation-checklist), including the [offline bumpthis prediction](REFERENCE.md#bumpthis).
 - **Checks** — each workflow expected for a pull request into this base must report green for this head. Push runs, checks that have yet to report and skipped workflows cannot satisfy the gate.
 
-Report every unexplained result and stop. A successful assessment still requires confirmation.
+For failed checks, use [Failure follow-up](REFERENCE.md#failure-follow-up). Unexplained results stop validation. A successful assessment still requires confirmation.
 
 ### 5. Merge
 
@@ -104,7 +106,7 @@ Lead with the released version(s) and shipping state. Include tags, release URLs
 
 ### 7. Report instead of hanging
 
-On timeout, report the observations. For a missing PR, explain the tool’s release window using the [Bumpthis evidence](REFERENCE.md#bumpthis) where applicable. Name unresolved evidence and stop.
+On timeout, report the observations. For a missing PR, explain the release window using [Bumpthis evidence](REFERENCE.md#bumpthis) where applicable. Use [Failure follow-up](REFERENCE.md#failure-follow-up) for failed release automation or an explicitly requested CI follow-up. Name unresolved evidence and stop.
 
 <skills-plan>
 
