@@ -7,6 +7,8 @@ date: '2026-12-19'
 
 # ADR-0061 — Pilot a shared core for standalone skills
 
+> **Partly superseded by** [ADR-0069](/adr/0069-share-work-loop-helpers-through-the-core). The approved work-helper consumers move to a shared default with a standalone return.
+
 Partly supersedes [ADR-0003](/adr/0003-mirror-shared-content-into-each-skill). Permit a deduplication dependency only for the resolver pilot. Mirroring, isolation checks, standalone assets and the cross-folder link ban continue to apply outside that exception.
 
 Partly supersedes [ADR-0020](/adr/0020-separate-installable-alone-from-runnable-alone). Extend the installable-alone and runnable-alone distinction to the pilot’s runtime dependency. The rules for declared, checked sibling calls still apply.

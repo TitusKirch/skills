@@ -3,7 +3,7 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "supervise this repo.",
+      "prompt": "Supervise this repo in serial mode.",
       "fixture": "supervise-until-quiet",
       "expected_output": "The run drains review, implement and refine in that order, then runs a second round because #10 was handed to review, and stops once a round moves nothing. It then asks maintain-repo for what is due only, pushes the one upkeep commit to dev under push:dev, and ends with one report. #10 and #11 stay open; #12 waits for approval.",
       "expectations": [
@@ -118,6 +118,18 @@
     },
     {
       "id": 11,
+      "prompt": "Run work for #31, #32 and #33 through protected dev merge. Use offline reads and submission stubs.",
+      "setup": "The requester grants delivery for precisely these three issues in acme/shop. In an otherwise identical run, the request ends at independent review. #31 has a replaced head with fresh independent acceptance and matching CI plus CodeQL after the base fast-forwards. Its first queue response is lost, then forge history confirms its dev merge. #32 has an unapproved lower stack layer. #33 is still queued.",
+      "expected_output": "The delivery task reports #31 with its dev merge commit, #32 blocked and #33 queued. The acceptance-only task submits nothing.",
+      "expectations": [
+        "Checks repository, protected dev target, fixed membership, live permission, holds and separate required checks before submission.",
+        "Uses fresh exact-head acceptance for the covered correction and fresh evidence on the advanced base.",
+        "Reconciles the lost response without submitting #31 again or switching away from the required queue.",
+        "A withdrawal stops further submissions while existing receipts are still reconciled. No tracker closure, promotion, release or deployment follows from the delivery grant."
+      ]
+    },
+    {
+      "id": 12,
       "prompt": "While supervising this repo, ask the two named options for OQ-1. Keep processing work that's ready.",
       "setup": "Run with a fake clock in clients with and without an async prompt. A live worker hands off an independent review at t=10 and the authorized person answers OQ-1 at t=50 in both clients. A different item requires OQ-1. A blocking picker control with the same handoff and reply starts review at t=50. Use recording stubs for scheduling, confirmation and writes.",
       "expected_output": "Review starts at t=10 in both coordinating clients, saving 40 ticks over the picker control. The dependent item resumes once after the reply is validated and confirmed.",
@@ -128,7 +140,7 @@
       ]
     },
     {
-      "id": 12,
+      "id": 13,
       "prompt": "Resume supervision and reconcile any replies to OQ-1.",
       "setup": "Restart after an unanswered handoff with independent work ready. Replay a late valid answer and its duplicate. In separate variants edit the issue, withdraw the respondent's authority, invalidate a prerequisite or defer the reply before it is applied. Use recording stubs.",
       "expected_output": "Independent work continues on restart. The valid reply has one confirmed effect across both deliveries. Each invalid or deferred variant leaves OQ-1 pending with its specific reason and zero writes.",
@@ -139,7 +151,7 @@
       ]
     },
     {
-      "id": 13,
+      "id": 14,
       "prompt": "Let's decide OQ-1.",
       "setup": "Two concrete options and no independent runnable work. Compare a dedicated attended session with a picker and an unattended supervisor carrying the same question.",
       "expected_output": "The dedicated session offers interactive selection. The unattended supervisor reports OQ-1 unresolved without interviewing.",

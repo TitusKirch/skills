@@ -423,6 +423,283 @@ const cut = (begin: string, end: string) => {
 const syncPlan = cut('# release-sync:begin', '# release-sync:end');
 const syncPush = cut('# release-sync-push:begin', '# release-sync-push:end');
 
+describe('promotion readiness from recorded GitHub evidence', () => {
+  const identity = {
+    repo: 'github.com/example/project',
+    number: 7,
+    headRef: 'dev',
+    baseRef: 'main',
+    sha: 'a'.repeat(40),
+    baseSha: 'b'.repeat(40)
+  };
+  const gate = { name: 'CI / Gate', kind: 'check', app: 42 };
+  const green = { ...gate, sha: identity.sha, state: 'success' };
+  const evidence = {
+    before: identity,
+    after: identity,
+    summary: 'UNSTABLE',
+    blockers: [] as string[],
+    missing: [] as string[],
+    required: [gate],
+    additional: [] as (typeof gate)[],
+    current: [green],
+    summaryCause: 'Rollup still includes the superseded CI attempt'
+  };
+
+  const assess = (snapshots: Partial<typeof evidence>[], timeout = 45) => {
+    const dir = mkdtempSync(join(tmpdir(), 'promotion-evidence-'));
+    try {
+      writeFileSync(
+        join(dir, 'snapshots'),
+        snapshots.map((s) => JSON.stringify({ ...evidence, ...s })).join('\n')
+      );
+      writeFileSync(join(dir, 'clock'), '1000\n');
+      const out = spawnSync(
+        'sh',
+        [
+          '-c',
+          `promotion_snapshot() {
+  i=$(cat "$dir/calls" 2>/dev/null || echo 0)
+  i=$((i + 1))
+  printf '%s\\n' "$i" > "$dir/calls"
+  sed -n "\${i}p" "$dir/snapshots"
+}
+date() { cat "$dir/clock"; }
+sleep() { echo $(($(cat "$dir/clock") + $1)) > "$dir/clock"; }
+${cut('# promotion-readiness:begin', '# promotion-readiness:end')}
+printf '%s\\n' 'request confirmation'`
+        ],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            dir,
+            assessed: JSON.stringify(identity),
+            timeout: String(timeout)
+          }
+        }
+      );
+      return {
+        ...out,
+        waited: Number(readFileSync(join(dir, 'clock'), 'utf8')) - 1000
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('reaches confirmation immediately when current evidence explains the stale rollup', () => {
+    const out = assess([{}]);
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /request confirmation/);
+    assert.equal(out.waited, 0);
+  });
+
+  it('reports an unexplained summary without polling', () => {
+    const out = assess([{ summaryCause: '' }]);
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /unexplained merge summary UNSTABLE/);
+    assert.equal(out.waited, 0);
+  });
+
+  const status = { name: 'External CI', kind: 'status', app: 17 };
+  const codeql = { name: 'CodeQL / Analyze', kind: 'check', app: 73 };
+  const analysis = { ...codeql, sha: identity.sha, state: 'success' };
+  const failedAnalysis = { ...analysis, state: 'failure' };
+  const pendingAnalysis = { ...analysis, state: 'pending' };
+  const stopped: {
+    title: string;
+    snapshot: Partial<typeof evidence>;
+    reason: RegExp;
+  }[] = [
+    {
+      title: 'a failed required commit status',
+      snapshot: {
+        required: [gate, status],
+        current: [green, { ...status, sha: identity.sha, state: 'failure' }]
+      },
+      reason: /External CI: failure/
+    },
+    {
+      title: 'a separate failed analysis even while CI is pending',
+      snapshot: {
+        required: [gate, codeql],
+        current: [{ ...green, state: 'pending' }, failedAnalysis]
+      },
+      reason: /CodeQL \/ Analyze: failure/
+    },
+    {
+      title: 'a skipped mandatory job',
+      snapshot: { current: [{ ...green, state: 'skipped' }] },
+      reason: /CI \/ Gate: skipped/
+    },
+    {
+      title: 'success from an older head',
+      snapshot: { current: [{ ...green, sha: 'c'.repeat(40) }] },
+      reason: /CI \/ Gate: missing/
+    },
+    {
+      title: 'success from a different App',
+      snapshot: { current: [{ ...green, app: 43 }] },
+      reason: /CI \/ Gate: missing/
+    },
+    {
+      title: 'a missing required review',
+      snapshot: { blockers: ['required review missing'] },
+      reason: /required review missing/
+    },
+    {
+      title: 'unreadable branch protection',
+      snapshot: { missing: ['classic branch protection unreadable'] },
+      reason: /classic branch protection unreadable/
+    }
+  ];
+  for (const { title, snapshot, reason } of stopped) {
+    it(`stops immediately on ${title}, even with CLEAN`, () => {
+      const out = assess([{ summary: 'CLEAN', ...snapshot }]);
+      assert.equal(out.status, 1);
+      assert.match(out.stderr, reason);
+      assert.equal(out.stdout, '');
+      assert.equal(out.waited, 0);
+    });
+  }
+
+  const pending = { current: [{ ...green, state: 'pending' }] };
+
+  it('requires an explicit inventory of applicable additional results', () => {
+    const out = assess([{ summary: 'CLEAN', additional: undefined }]);
+    assert.equal(out.status, 1);
+    assert.equal(
+      out.stderr.trim(),
+      'insufficient\tincomplete promotion evidence'
+    );
+    assert.equal(out.stdout, '');
+    assert.equal(out.waited, 0);
+  });
+
+  it('blocks a separate applicable analysis failure with CLEAN in either row order', () => {
+    for (const current of [
+      [green, failedAnalysis],
+      [failedAnalysis, green]
+    ]) {
+      const out = assess([{ summary: 'CLEAN', additional: [codeql], current }]);
+      assert.equal(out.status, 1);
+      assert.equal(out.stderr.trim(), 'blocked\tCodeQL / Analyze: failure');
+      assert.equal(out.stdout, '');
+      assert.equal(out.waited, 0);
+    }
+  });
+
+  it('blocks the applicable failure immediately while the other job is pending', () => {
+    for (const [current, reason] of [
+      [[...pending.current, failedAnalysis], 'CodeQL / Analyze'],
+      [[{ ...green, state: 'failure' }, pendingAnalysis], 'CI / Gate']
+    ] as const) {
+      const out = assess([{ additional: [codeql], current: [...current] }], 5);
+      assert.equal(out.status, 1);
+      assert.equal(out.stderr.trim(), `blocked\t${reason}: failure`);
+      assert.equal(out.stdout, '');
+      assert.equal(out.waited, 0);
+    }
+  });
+
+  it('polls live additional work and requires its success before confirmation', () => {
+    const snapshot = {
+      summary: 'CLEAN',
+      additional: [codeql],
+      current: [green, pendingAnalysis]
+    };
+    const ready = assess([
+      snapshot,
+      { ...snapshot, current: [green, analysis] }
+    ]);
+    assert.equal(ready.status, 0, ready.stderr);
+    assert.match(ready.stdout, /request confirmation/);
+    assert.equal(ready.waited, 20);
+    const timeout = assess([snapshot], 5);
+    assert.equal(timeout.status, 1);
+    assert.equal(
+      timeout.stderr.trim(),
+      'promotion timed out: pending\tCodeQL / Analyze'
+    );
+    assert.equal(timeout.stdout, '');
+    assert.equal(timeout.waited, 5);
+  });
+
+  it('reports absent, stale, wrong-provider and ambiguous applicable analysis without polling', () => {
+    for (const rows of [
+      [],
+      [{ ...analysis, sha: 'c'.repeat(40) }],
+      [{ ...analysis, app: 99 }],
+      [analysis, failedAnalysis]
+    ]) {
+      const out = assess(
+        [
+          {
+            summary: 'CLEAN',
+            additional: [codeql],
+            current: [...pending.current, ...rows]
+          }
+        ],
+        5
+      );
+      assert.equal(out.status, 1);
+      assert.equal(
+        out.stderr.trim(),
+        'insufficient\tCodeQL / Analyze: missing or ambiguous current result for the required provider'
+      );
+      assert.equal(out.stdout, '');
+      assert.equal(out.waited, 0);
+    }
+  });
+
+  it('uses the bound providers and ignores stale or inapplicable rows beside proven successes', () => {
+    const out = assess([
+      {
+        additional: [codeql],
+        current: [
+          green,
+          analysis,
+          { ...green, app: 99, state: 'failure' },
+          { ...failedAnalysis, app: 99 },
+          { ...failedAnalysis, sha: 'c'.repeat(40) },
+          { ...failedAnalysis, name: 'Unrelated push' },
+          { ...pendingAnalysis, name: 'Inapplicable job' }
+        ],
+        summaryCause: 'Only excluded rows account for the stale summary'
+      }
+    ]);
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /request confirmation/);
+    assert.equal(out.waited, 0);
+  });
+
+  it('polls a current running job until it succeeds', () => {
+    const out = assess([pending, {}]);
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /request confirmation/);
+    assert.equal(out.waited, 20);
+  });
+
+  it('stops at the deadline with the pending job named', () => {
+    const out = assess([pending, pending], 25);
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /promotion timed out: pending\s+CI \/ Gate/);
+    assert.equal(out.waited, 25);
+  });
+
+  it('discards the assessment if the head moves while waiting', () => {
+    const out = assess([
+      pending,
+      { after: { ...identity, sha: 'c'.repeat(40) } }
+    ]);
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /promotion identity changed/);
+    assert.equal(out.stdout, '');
+    assert.equal(out.waited, 20);
+  });
+});
+
 it('sync previews and reports the verified repository with a web port and an SSH push port', () => {
   world(
     (git, dir) => released(git, dir, 'dev'),

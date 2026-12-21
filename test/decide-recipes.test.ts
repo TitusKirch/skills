@@ -80,7 +80,7 @@ it('routes delayed replies through the existing guarded write in order', () => {
   assert.ok(apply);
   assert.match(
     apply,
-    /Verifies who answered[\s\S]*Verifies the answer was given for this export[\s\S]*Checks whether the answer is already applied[\s\S]*Verifies the target still stands at the trusted revision[\s\S]*confirmed once per target/
+    /Verify the respondent[\s\S]*Compare the export identity[\s\S]*Look for the exact applied answer[\s\S]*Check the current revision[\s\S]*confirm once per target/
   );
   assert.match(
     decide,
@@ -92,10 +92,10 @@ it('routes delayed replies through the existing guarded write in order', () => {
 it('replays a parked decision against fresh evidence and writes at most once', () => {
   const record = { id: 'OQ-1', revision: 'r1', option: 'A' };
   const guards = [
-    'Verifies who answered',
-    'Verifies the answer was given for this export',
-    'Checks whether the answer is already applied',
-    'Verifies the target still stands at the trusted revision'
+    'Verify the respondent',
+    'Compare the export identity',
+    'Look for the exact applied answer',
+    'Check the current revision'
   ].sort((a, b) => reference.indexOf(a) - reference.indexOf(b));
 
   function replay() {
@@ -109,17 +109,17 @@ it('replays a parked decision against fresh evidence and writes at most once', (
       apply(reply: typeof record | null, authorized = true) {
         if (!reply) return 'pending';
         const checks: Record<string, () => string | undefined> = {
-          'Verifies who answered': () =>
+          'Verify the respondent': () =>
             authorized ? undefined : 'unauthorized',
-          'Verifies the answer was given for this export': () =>
+          'Compare the export identity': () =>
             reply.id === record.id && reply.revision === record.revision
               ? undefined
               : 'stale',
-          'Checks whether the answer is already applied': () =>
+          'Look for the exact applied answer': () =>
             saved && reply.option === record.option
               ? 'already applied'
               : undefined,
-          'Verifies the target still stands at the trusted revision': () =>
+          'Check the current revision': () =>
             revision === record.revision ? undefined : 'stale'
         };
         for (const guard of guards) {

@@ -7,14 +7,15 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { bindRuntime, copyStandalone, ROOT } from './helpers.ts';
 
 function installation(t: TestContext) {
   const install = mkdtempSync(join(tmpdir(), 'skill-dependencies-'));
@@ -24,7 +25,7 @@ function installation(t: TestContext) {
 
 function copy(install: string, category: string, name: string) {
   const path = join(install, name);
-  cpSync(join(ROOT, 'skills', category, name), path, { recursive: true });
+  copyStandalone(`${category}/${name}`, path);
   return path;
 }
 
@@ -46,6 +47,99 @@ function preflight(skill: string, ...args: string[]) {
       encoding: 'utf8'
     }
   );
+}
+
+for (const variant of ['standalone', 'shared'] as const) {
+  test(`bounded builtin refinement has a recipe with only required providers (${variant})`, (t) => {
+    const install = installation(t);
+    for (const name of ['refine-issue-queue', 'refine-issue']) {
+      if (variant === 'standalone') copy(install, 'work', name);
+      else
+        cpSync(join(ROOT, 'skills/work', name), join(install, name), {
+          recursive: true
+        });
+    }
+    const queue = join(install, 'refine-issue-queue');
+    let runtime = {};
+    if (variant === 'shared') {
+      cpSync(
+        join(ROOT, 'cores/tituskirch-core'),
+        join(install, 'tituskirch-core'),
+        { recursive: true }
+      );
+      runtime = bindRuntime(queue, [install]);
+    } else {
+      const result = preflight(queue);
+      assert.equal(result.status, 0, result.stderr);
+    }
+    assert.equal(existsSync(join(install, 'implement-issue')), false);
+    const recipe = readFileSync(join(queue, 'SKILL.md'), 'utf8');
+    assert.match(recipe, /task drain .*scope JSON.*concurrency/);
+    assert.match(recipe, /task admit.*admitted/);
+    assert.match(recipe, /builtin.*wait-for-any/);
+    assert.match(recipe, /task finish .*error issue-local/);
+
+    const clone = join(install, 'clone');
+    assert.equal(spawnSync('git', ['init', '-q', clone]).status, 0);
+    const task = (...args: string[]) => {
+      const result = spawnSync(
+        'sh',
+        [join(queue, 'templates/work-loop.sh'), 'task', ...args],
+        { cwd: clone, encoding: 'utf8', env: { ...process.env, ...runtime } }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    task('begin', 't');
+    task('drain', 't', 'refine', 'd', '["local:1","local:2"]', '1');
+    assert.equal(
+      task('admit', 't', 'a', 'refine', 'local:1', 'rev', 'd', '[]').state,
+      'admitted'
+    );
+    task('finish', 't', 'a', 'error', 'issue-local');
+    task('continue', 't');
+    assert.equal(task('drain', 't', 'refine', 'd').drain.stopped, null);
+    assert.equal(
+      task('admit', 't', 'b', 'refine', 'local:2', 'rev', 'd', '[]').state,
+      'admitted'
+    );
+
+    task('begin', 'weighted');
+    task('drain', 'weighted', 'refine', 'd', '["local:1","local:2"]', '2');
+    assert.equal(
+      task(
+        'admit',
+        'weighted',
+        'pair',
+        'refine',
+        'local:1',
+        'rev',
+        'd',
+        '[]',
+        '2',
+        '["one","two"]'
+      ).state,
+      'admitted'
+    );
+    const settled = [
+      { id: 'one', state: 'ended', proof: 'observed exit' },
+      { id: 'two', state: 'noStart', proof: 'not invoked' }
+    ];
+    task(
+      'finish',
+      'weighted',
+      'pair',
+      'error',
+      'issue-local',
+      JSON.stringify(settled)
+    );
+    assert.equal(task('drain', 'weighted', 'refine', 'd').drain.stopped, null);
+    assert.equal(
+      task('admit', 'weighted', 'next', 'refine', 'local:2', 'rev', 'd', '[]')
+        .state,
+      'admitted'
+    );
+  });
 }
 
 test('a copied queue stops before changing the installation when its worker is missing', (t) => {
@@ -227,6 +321,37 @@ test('an optional call extends required bindings and rechecks its own provider',
   assert.match(changed.stderr, /validated provider changed/);
 });
 
+test('refinement validates the split preview provider and can fall back without it', (t) => {
+  const install = installation(t);
+  const refine = copy(install, 'work', 'refine-issue');
+  const optional = ['--optional', 'issue'];
+  const required = preflight(refine);
+  assert.equal(required.status, 0, required.stderr);
+  const extend = [...optional, '--recheck', required.stdout.trimEnd()];
+  const missing = preflight(refine, ...extend);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(missing.stderr, /refine-issue -> issue.*missing/);
+  assert.match(
+    readFileSync(join(refine, 'SKILL.md'), 'utf8'),
+    /--optional issue[^\n]*recheck the binding before use[^\n]*If validation or recheck fails, report the proposed boundaries and defer filing/
+  );
+
+  const issue = copy(install, 'work', 'issue');
+  const bound = preflight(refine, ...extend);
+  assert.equal(bound.status, 0, bound.stderr);
+  const provider = realpathSync(join(issue, 'SKILL.md'));
+  assert.ok(bound.stdout.includes(`skill\tissue\t${provider}\t`));
+  const recheck = [...optional, '--recheck', bound.stdout.trimEnd()];
+  assert.equal(preflight(refine, ...recheck).status, 0);
+  rmSync(join(issue, 'REFERENCE.md'));
+  const incomplete = preflight(refine, ...recheck);
+  assert.equal(incomplete.status, 1, incomplete.stderr);
+  assert.match(
+    incomplete.stderr,
+    /refine-issue -> issue.*incomplete installation/
+  );
+});
+
 test('one linked provider can appear in two scopes; a competing copy cannot replace it', (t) => {
   const project = installation(t);
   const user = installation(t);
@@ -390,17 +515,23 @@ test('conflicting shared bindings identify both chains and the capability', (t) 
   const install = installation(t);
   const queue = copy(install, 'work', 'implement-issue-queue');
   const worker = copy(install, 'work', 'implement-issue');
-  for (const [skill, name] of [
-    [queue, 'core-a'],
-    [worker, 'core-b']
+  for (const [skill, name, version, required] of [
+    [queue, 'core-a', 1, 'required\timplement-issue\n'],
+    [worker, 'core-b', 2, '']
   ] as const) {
+    // Both resolver-only installs invoke their provider directly.
+    for (const helper of [
+      'resolve-config',
+      'work-loop',
+      'worklock',
+      'verify-run'
+    ]) {
+      rmSync(join(skill, `templates/${helper}.sh`), { force: true });
+    }
     const manifest = join(skill, 'dependencies.tsv');
     writeFileSync(
       manifest,
-      readFileSync(manifest, 'utf8').replace(
-        'standalone\ttemplates/resolve-config.sh',
-        `shared\t${name}`
-      )
+      `skill\t${basename(skill)}\ncore\tresolve-config\t${version}\tshared\t${name}\n${required}`
     );
     const provider = join(install, name);
     mkdirSync(provider);

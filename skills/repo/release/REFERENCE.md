@@ -21,16 +21,7 @@ release_push() {
 
 Bind `host`, `repository`, `qualified` and `repo` (the web URL) from that proof. Preview the destination and recheck before writes.
 
-The workflow depends on a managed release PR. Promote, wait for that PR, validate and merge it, then let the tool tag.
-
-| Tool                 | Applicability                                                                                                                                                                           |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| release-please       | Its integration is GitHub-only. GitLab request `gitlab-org/gitlab#387240` remains a request.                                                                                            |
-| semantic-release     | On GitLab it tags from the pipeline without a release MR to validate and merge.                                                                                                         |
-| GitLab `release-cli` | Creates releases without versioning or changelogs.                                                                                                                                      |
-| release-me           | Opens release MRs on GitLab. Supporting them would need `glab` discovery, binding and merge recipes for a forge no repo here releases from. This skill detects and drives it on GitHub. |
-| bumpthis             | This skill uses its managed GitHub release PR. Direct release and other forges fall outside this workflow.                                                                              |
-| `releaser-pleaser`   | Opens release PRs on both forges. Adding it would add a detection target with a small user base and no repo here needing its GitLab driver.                                             |
+The workflow requires a managed PR to validate before tagging. On GitHub it supports release-please, release-me and Bumpthis in managed PR mode. Release-please has an open GitLab request (`gitlab-org/gitlab#387240`). GitLab support for release-me or releaser-pleaser would need separate discovery, binding and merge recipes. GitLab semantic-release tags from the pipeline, and GitLab `release-cli` creates releases without version or changelog management.
 
 ## Config
 
@@ -56,21 +47,17 @@ Also reads `pr.base` (the integration target) and the shared root `language` (re
 
 **Minimal config wins — except for promotion.** Branches and timeout have working defaults, so a repo that integrates onto `pr.base` and releases from its default branch writes neither. `promote` is the deliberate exception: it defaults to `false`, so **a repo that wants `head` → `base` promoted must say so**. Merging onto the release branch is opt-in, never inherited from a default.
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — `git rev-parse` and `git describe` for the refs and the tags, `gh pr list` / `view` / `checks` and `gh repo view "$qualified"` for the release PR and its gate. **`gh pr merge`, `gh pr create`, `git fetch`, `gh api`, `git log` and `git rev-list` are deliberately absent.** The last two only read here, and each takes `--output=<file>` and writes there; this skill writes no file, so it pre-approves nothing that can, and the range and the commit window cost a prompt each. The two merges this skill performs are the whole reason it [never merges without confirmation](SKILL.md), so the prompt lands on them rather than on the reads that lead up to them; `git fetch` stays off because `--upload-pack=<cmd>` takes a command, which no clear can narrow. **`gh api` asks for the same reason the merge does**: `gh api --hostname "$host" "repos/$repository/pulls/<n>/merge" --method PUT` _is_ that merge, spelled as an API call, and a prefix rule cannot see the `--method` behind it. The API reads here — the release PR's author, the merged release history and the [branch's merge methods](#gh-recipes) — each name a pull request or branch that differs per repo, so no exact rule covers them and each costs a prompt. `git hash-object`, which digests the release PR's title and body, is left off too: its `-w` writes into the repository.
-
-**What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction — an unlisted command still runs once a person says yes, the merge included.
+The tool grant covers scoped ref, tag, repository and PR reads, including `git describe` for tag discovery. Ask for approval to run unlisted commands. PR creation and merges leave the machine. Git fetch accepts `--upload-pack`, commit-history reads accept `--output`, and the metadata digest command accepts `-w`. GitHub API calls vary by target and the same prefix also permits writes.
 
 <skills-config>
 
 ### Reading the config
 
-The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
-The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
+Root config `.tituskirch-skills.{json,yaml,yml}` is optional. [The resolver](templates/resolve-config.sh) applies one file per layer using the [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Validate before reading or writing:
 
-Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
-For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
+- **Shared work helpers** in `dependencies.tsv`: export `TITUSKIRCH_RUNTIME_SCOPES` with any additional registry roots, one absolute path per line. Set `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit` and export it with the scopes across commands. Report state left by a failed recheck.
+- **Standalone**: save bindings from `sh "$skill/templates/check-dependencies.sh" "$skill"` (add `--scope <root>` as needed). Stop on failure. Run `--recheck "$bindings"` before using paths.
+- **Enabled optional calls**: use `--optional <name-or-config-key>` and, for selectable providers, `--candidate "$value"`. Keep the required and extended plans. Use the same options on recheck and the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -85,11 +72,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
-- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
-- **`--revision REV`** pins the repo layer. `--committed-only` reads that layer under the selected profile. Without repo config, layered reads can still use private settings. `--repo DIR` supplies clone context.
-- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
+- **Non-zero exit** stops dependent work. Report the diagnostic.
+- **`--get`** preserves `false`, defaults only on absent or null, and prints array entries line by line.
+- **`--explain`** gives layers, profiles and `selectedBy`. Report global keys used and standing approval sources. Omit private values.
+- **`--revision REV`** pins the repo layer. `--committed-only` reads just that layer under the selected profile. Layered reads can use private settings alone. `--repo DIR` sets clone context.
+- **`--document`** decodes one file by extension or `--format json|yaml|yml`. Capture its output.
 
 ### Attended or not
 
@@ -210,7 +197,7 @@ A promotion lands on `base` as **one merge commit** — that is what [the fixed 
 | `all`                    | every commit the promotion brought, merge commits excluded, each its own entry | yes     |
 | `nested`                 | the merge's entry with its commits under it; the bump counts those commits too | yes     |
 
-So once step 2 has selected a pending edge — its `head` ahead of its `base` — and `release.promote` resolves to `"auto"` or `"create"`, read `release-me.yaml` **before** creating, undrafting or merging that edge's PR: the top-level `changelog-source` (absent → `first-parent`), and each entry under `components` (absent → the top level's). **Every** component has to read the promoted commits, since a promotion carries all of them. One that does not → stop, naming `release-me.yaml`, the component (or the top level), the key and the mode found, and that `all` or `nested` is what reads a promotion. **The run promotes nothing and does not continue release-only**: the release PR it would wait for was cut from a history that hid the promoted work, so validating it would only find the bump missing, and merging it would ship a release that names none of what it carries. With no pending edge, or under `false` — the default, an absent key included — nothing is promoted, the mode decides nothing, and the run goes on release-only without reading it.
+With a pending edge in `"auto"` or `"create"`, read the top-level and per-component `changelog-source` in `release-me.yaml` before creating, undrafting or merging the PR. Components inherit the top-level mode. Stop on any mode other than `all` or `nested`, naming the file, component or top level, key and mode. Release-only would miss the promoted commits too. Without a pending promotion, skip this check.
 
 **The release window for release-me** — why no release PR, step 7 — runs from the component's newest **stable** tag under its prefix, parsed the way release-me parses it: after the prefix a full `X.Y.Z`, an optional `-pre-release` and an optional `+build`; a pre-release never moves the start, build metadata never decides the order, and anything else (`v99`, `vfoo`) is not a release tag at all. Of two tags with the same `X.Y.Z` the first git lists wins, as in release-me. `$prefix` is the component's `tag-prefix` as `release-me.yaml` resolves it:
 
@@ -230,72 +217,108 @@ if [ -n "$last" ]; then git log "$last..refs/remotes/$remote/$base" --pretty='%s
 
 Read the window in the component's own mode: under `first-parent` a merge commit's subject is not what release-me reads, the merged pull request's title is.
 
-## Promotion modes
+## Failure follow-up
 
-`release.promote` answers one question — **who opens the promotion PR** for the edge being promoted? — and nothing else. All three modes share the [skip rule](SKILL.md#2-promote-along-the-chain-config-gated): the edge's `head` not ahead of its `base` → nothing to promote. On a [multi-stage chain](#promotion-chains) the mode governs **each** edge identically; the skill still opens at most one promotion PR at a time.
+For a failed check or release job, bind the repository, workflow, run ID, head SHA, attempt and failed job. Read the relevant error from that attempt. Summarize the cause with secrets redacted. Look for newer attempts or runs, changed inputs and existing outputs, including tags, releases, packages and deployments.
+
+- **Deterministic failure** such as a broken link or test assertion. Name the actionable fix and stop unchanged retries.
+- **Unresolved evidence** such as unreadable logs, unclear failure type, permissions or publication state. Name the gap and defer.
+- **Confirmed transient failure** such as a runner lost before the job started. A retry requires explicit authority for the target and operation, remaining attempt and time allowance, a current attempt and a supported scope that cannot repeat side effects. An ordinary release, review or timing diagnosis does not grant retry authority.
+
+Immediately before a permitted retry, re-read the head, attempt, successor runs, remaining allowance and affected outputs. Stop on changed or superseded input, or if rerunning could repeat any published or deployed output. Select the smallest safe supported unit, including its dependent jobs. Stop if the available scope is wider than authorized or safe. After one submission, verify the successor and account for the attempt. If the response is lost, reconcile the run history and outputs before any further action. Reapply these checks before any further retry within the original limits.
+
+Report the run, attempt, failed job, decision, successor attempt if observed, elapsed delay and redundant runs avoided when evidenced. Require the usual verification before advancing.
+
+## Promotion modes
 
 ### `"auto"`
 
-Automation opens the rollup PR; the skill **finds** it. It undrafts and merges it, and **never creates one** — that is the whole point of the mode. No PR found → report it (with the mode, the branches, and `"create"` as the fix) and stop.
-
-The reference shape is a workflow on push to `head` that opens a **draft** `base ← head` PR. Because such a repo's CI typically skips drafts, the draft has **no checks at all** — undrafting is what starts them:
-
-```bash
-# `--head` matches a FORK's branch of the same name too, so the repository is checked, and
-# the answer has to be exactly one pull request: none is "report and stop", two is ambiguous.
-found=$(gh pr list --repo "$qualified" --base "$base" --head "$head" --state open --limit 100 \
-  --json number,isDraft,isCrossRepository,author,title \
-  --jq '[.[] | select(.isCrossRepository | not)]') || exit 1
-test "$(printf '%s' "$found" | jq 'length')" = 1 || exit 1
-n=$(printf '%s' "$found" | jq -r '.[0].number')
-gh pr ready --repo "$qualified" "$n"                 # starts CI where checks skip drafts
-# Capture the full head before collecting this promotion's evidence; record it in the plan.
-assessed_head=$(gh pr view --repo "$qualified" "$n" --json headRefOid --jq '.headRefOid') || exit 1
-test -n "$assessed_head" || exit 1
-gh pr checks --repo "$qualified" "$n" --watch || exit 1   # bounded by release.timeout
-# --watch follows the checks registered when it starts. A workflow that had not registered
-# its run yet is simply not in that list — so name the workflows this base runs for a pull
-# request first ($expected, one per line), and require a passing pull-request row from each.
-rows=$(gh pr checks --repo "$qualified" "$n" --json workflow,event,bucket) || exit 1
-printf '%s' "$rows" | jq -e --arg expected "$expected" '
-  ($expected | split("\n") | map(select(length > 0))) as $want
-  | map(select((.event // "") | startswith("pull_request"))) as $own
-  | all($want[]; . as $w | any($own[]; .workflow == $w and .bucket == "pass"))
-    and all($own[]; .bucket == "pass" or .bucket == "skipping")' >/dev/null || exit 1
-test "$(gh pr view --repo "$qualified" "$n" --json headRefOid --jq '.headRefOid')" = "$assessed_head" || exit 1
-# After validating this head and obtaining confirmation for its recorded SHA:
-test -n "$assessed_head" || exit 1
-gh pr merge --repo "$qualified" "$n" --merge --match-head-commit "$assessed_head"   # never squash
-# Then read the merge back — "Merge it", under gh recipes.
-```
+Select exactly one open same-repository PR for the chosen `base ← head` edge. `gh pr list --repo "$qualified" --base "$base" --head "$head" --state open --json number,isCrossRepository` can include forks. Exclude them and stop on ambiguity. If absent, report the edge and suggest `"create"`. Undraft the selected PR where checks need it.
 
 ### `"create"`
 
-No such automation, so the skill may open the PR itself — delegating to `pull-request` with an explicit `base ← head` override (the inverse of that skill's usual `pr.base` default). This is the **only** PR the release skill ever opens, in any mode.
-
-Use **Optional** `pull-request` with the verified base repository and any explicit target. If unavailable, open the same PR with `gh pr create --repo "$qualified" --base "$base" --head "$head"` — the CLI this skill already drives everywhere else, so this is not the raw-plumbing fallback the guardrails refuse. What degrading costs is the **inherited** behaviour: delegating brought `pull-request`'s refusal to touch a PR opened by automation along with it, so opening the PR by hand means re-asserting that guard, plus the at-most-one-open-promotion-PR rule, in this skill. Lose the helper, never the guard.
-
-Produce the same PR the automation would: a `chore: merge <head> into <base>` rollup title and a body that states the merge-commit requirement. Ready, not draft — there is no automation to hand off to, so there is nothing to wait for.
+Use **Optional** `pull-request` with the verified repository and explicit `base ← head`. If unavailable, use `gh pr create --repo "$qualified" --base "$base" --head "$head"`. Preserve the automation-owned PR guard and the one-PR limit. Open a ready PR titled `chore: merge <head> into <base>` and state the merge-commit requirement.
 
 ### `false` (default)
 
-Release-only. Never touch `head` → `base`; go straight to waiting for the release PR. The [flow-back](#promotion-chains) after the release still runs: it moves the earlier stages up to `base` and leaves `base` alone. For repos where promotion is a human's call, where `base` is the only branch — and for every repo that has not opted in, because this is the default.
+Continue release-only, including stage sync.
+
+### Promotion readiness
+
+Bind the open, ready, same-repo PR as `assessed` with `repo, number, headRef, baseRef, sha, baseSha`. Record full head and target SHAs. Capture the same fields as `before` and `after` around every snapshot. Movement requires fresh assessment and confirmation.
+
+Build `promotion_snapshot` from complete, paginated reads. Record evidence links or IDs. Use `gh api --hostname "$host"` for repository endpoints and `gh pr view --repo "$qualified"` for mergeability, reviews and rollup.
+
+- Read `rules/branches/<base>` and classic `branches/<base>/protection`. Prove claimed absences. Check mergeability, reviews and threads, strict freshness, merge method, queue and other applicable requirements. List proven blockers in `blockers` and evidence gaps in `missing`, even when empty.
+- Record each protected result's `name, kind, app` in `required`. Resolve the App from `integration_id` or `app_id`. Use null only for an unrestricted provider. Require both kinds when a required context has a check run and a commit status.
+- Trace workflow triggers and job conditions to list every other applicable PR result, including separate analysis, in `additional` with its independently verified `name, kind, app`. Include expected jobs that have yet to register. Account for each result once. Use empty arrays for proven absences and list unresolved applicability or provider evidence in `missing`.
+- Read `commits/<sha>/check-runs`, `commits/<sha>/statuses` and Actions runs and jobs by run and attempt. Select the latest applicable attempt by repo, PR, trigger, provider and candidate. For test-merge results, verify the parents against the bound base and head. Exclude superseded attempts, other heads, unrelated pushes and jobs whose conditions do not apply. Report ambiguous sources.
+- Record those results in `current` with the same keys plus `sha` and `state`. Retain the source SHA for verified test-merge results and set `sha` to their proven candidate head. Use the conclusion or commit status as `state`, with `pending` only for live queued or running work. A job that has yet to register can inherit pending from its proven, active workflow attempt.
+- Set `summary` from `mergeStateStatus`. For `UNSTABLE`, set `summaryCause` only when the rollup accounts for the whole discrepancy, such as a failure from an inapplicable job or superseded attempt. Record each excluded row and reason.
+
+Bound the decision and its reads by the existing `release.timeout`. A blocker or evidence gap ends the assessment even while other work is pending.
+
+```bash
+# promotion-readiness:begin
+end=$(($(date +%s) + timeout))
+while :; do
+  snapshot=$(promotion_snapshot) || exit 1
+  decision=$(printf '%s\n' "$snapshot" | jq -ser --argjson assessed "$assessed" '
+    def result($state; $why): [$state, $why] | @tsv;
+    def check($s):
+      . as $want
+      | [$s.current[] | select(.name == $want.name and .kind == $want.kind
+          and .sha == $assessed.sha and ($want.app == null or .app == $want.app))]
+      | if length != 1 then ["insufficient", "\($want.name): missing or ambiguous current result for the required provider"]
+        elif .[0].state == "success" then ["eligible", $want.name]
+        elif .[0].state == "pending" then ["pending", $want.name]
+        else ["blocked", "\($want.name): \(.[0].state)"] end;
+    if length != 1 then result("insufficient"; "missing promotion snapshot")
+    else first as $s
+    | if $s.before != $assessed or $s.after != $assessed then
+        result("insufficient"; "promotion identity changed")
+      elif any($s.blockers, $s.missing, $s.required, $s.additional, $s.current; type != "array") then
+        result("insufficient"; "incomplete promotion evidence")
+      else [($s.required[], $s.additional[]) | check($s)] as $checks
+      | def reasons($state): [$checks[] | select(.[0] == $state) | .[1]];
+        ($s.blockers + reasons("blocked")) as $blocked
+      | ($s.missing + reasons("insufficient")) as $missing
+      | reasons("pending") as $pending
+      | if $blocked != [] then result("blocked"; $blocked | join(", "))
+        elif $missing != [] then result("insufficient"; $missing | join(", "))
+        elif $pending != [] then result("pending"; $pending | join(", "))
+        elif $s.summary == "CLEAN" then result("eligible"; "current evidence complete")
+        elif $s.summary == "UNSTABLE" and ($s.summaryCause | type == "string" and length > 0) then
+          result("eligible"; $s.summaryCause)
+        else result("insufficient"; "unexplained merge summary \($s.summary)") end
+      end
+    end') || exit 1
+  case $decision in
+    eligible*) printf '%s\n' "$decision"; break ;;
+    pending*) ;;
+    *) printf '%s\n' "$decision" >&2; exit 1 ;;
+  esac
+  left=$((end - $(date +%s)))
+  [ "$left" -gt 0 ] || { printf 'promotion timed out: %s\n' "$decision" >&2; exit 1; }
+  sleep "$((left < 20 ? left : 20))"
+  [ "$(date +%s)" -lt "$end" ] || { printf 'promotion timed out: %s\n' "$decision" >&2; exit 1; }
+done
+# promotion-readiness:end
+```
+
+Show the evidence and exact head in the promotion plan. After explicit confirmation, re-read identity, protection, reviews and readiness immediately before the existing protected merge path. Changed proof invalidates eligibility. Use the confirmed SHA in `gh pr merge --repo "$qualified" "$n" --merge --match-head-commit "$assessed_head"` and preserve [merge read-back](#gh-recipes).
 
 ## Promotion chains
 
-A repo with a pre-production stage promotes along a **chain** — `dev → staging → main` — not a single edge. `release.stages` is that chain as an **ordered array**: lowest integration branch first, **release branch last** (the only branch the release tool runs on). Consecutive pairs are the promotion **edges**.
+A pre-production repo can promote along `dev → staging → main`. Consecutive branches in `release.stages` form edges from the lowest integration branch to the release branch. The release tool runs only on the last branch.
 
 ```json
 { "release": { "promote": "auto", "stages": ["dev", "staging", "main"] } }
 ```
 
-With no `stages`, read the forge default branch and resolved `pr.base` on every run. Use `[pr.base, default branch]` when they differ and `pr.base` is set, otherwise use `[default branch]`. An explicit chain is independent of `pr.base`. One stage means a direct release with no promotion edge.
+Without `stages`, resolve `pr.base` and the forge default branch each run. Use them in that order if they differ. Otherwise release directly. Explicit stages override the inferred chain. Require distinct, literal branch names on the verified remote and at least one branch. [Fetch](#gh-recipes) to verify them. Stop on invalid config or unresolved refs. Removed endpoint keys require `tituskirch-skills-setup reconcile`.
 
-Validate an explicit chain before use: require at least one literal name, distinct entries and existing branches on the verified remote. [Fetch](#gh-recipes) to verify the refs. Stop on invalid config or unresolved branch facts. Removed endpoint keys require `tituskirch-skills-setup reconcile` before release can proceed.
-
-**Promotion model — one edge per invocation.** The skill promotes a **single** edge and stops, defaulting to the **topmost pending edge** (the one nearest `base` whose `head` is ahead of its `base`) so an invocation drives a release forward; an explicit edge overrides. A full `dev → main` release is therefore N−1 human-confirmed invocations — which is the skill's whole ethos: every merge waits for a human, and a chain simply has more of them. The `release.promote` mode and the fixed **merge-commit** strategy apply to **every** edge identically. The release tool still fires only on the **last** stage.
-
-**`staging` is a gate, not a release point.** By default no earlier stage cuts its own release — the release tool owns versioning on `base` alone. Cutting `-rc`/`-beta` prereleases on `staging` would mean a **second** release-please instance with its own manifest, and two branches editing `CHANGELOG.md`/manifest is a conflict this design deliberately avoids — it is the one thing that would break the merge-commit flow-back invariant below.
+Promote the named edge or the topmost pending edge, nearest the release branch. Each invocation handles one edge and uses a merge commit with separate confirmation. The last stage owns release versions and manifests. Staging prereleases are outside this model.
 
 **Flow back after a release: fast-forward each earlier stage.** The release artifacts — `CHANGELOG.md`, `.release-please-manifest.json`, the manifest's version and every `extra-files` path, or release-me's changelogs and `files` entries — are written on `base` only, so right after a release every earlier stage still reports the previous version and a shorter changelog, and nothing brings them back unless someone does it by hand. It is worse wherever an earlier stage carries a release artifact with a value of its own — a plugin manifest whose version a test pins to `package.json` is enough: the next promotion merges one half from each side, and the pin fails on the merge ref while passing on both branches. So once the release PR is merged, this skill brings each earlier stage up to `base` ([step 6](SKILL.md#6-sync-the-earlier-stages-then-report)):
 
@@ -437,7 +460,7 @@ The AI work loop stops at `pr.base`. Its terminal label means **AI-accepted**, n
 | `work.linear.states.done` is mapped                                                 | the repo declined a shipped column — skip, and see the gap below             |
 | `work.linear.states.accepted` is mapped, **and** `work.labels.accepted` is a string | the candidate query has no discriminating filter left — skip, never widen it |
 
-**Candidates come from the tracker, not from the merge.** List the team's issues carrying `work.labels.accepted` (and `work.labels.repo`, unless `false`) whose state is `work.linear.states.accepted`. Deriving them from the promoted commit range would be wrong: the range is `refs/remotes/$remote/$base..refs/remotes/$remote/$head`, which the merge itself empties, so it is lost if the run dies between the two. Asking the tracker which issues are waiting to ship is **resumable** — a later invocation sees the same set — and it also catches an issue whose code landed in an earlier promotion but whose review only accepted it since.
+List the team's issues in `work.linear.states.accepted` carrying `work.labels.accepted` and `work.labels.repo` (unless disabled). The tracker query survives a retry after the promoted commit range empties and catches work accepted after landing.
 
 **A filter that does not resolve makes this step inert — it never widens the query.** Dropping a filter from a query **grows** its result, and the very next thing this step does is a **write**. Both filters can legitimately be absent: `work.labels.accepted` is a `labelOrOff` the schema lets a repo set to `false`, and `work.linear.states.accepted` is unmapped in the `done`-only config the `implement-issue` reference blesses as the migration path off the pre-split mapping. Run it anyway and the candidate set becomes **every issue on the team**, each one written to `Done` once its work is on the default branch: issues still `In Progress`, escalated, blocked, or reopened by a human after the AI accepted them. So unresolvable means the step does not run. The same holds for a filter this skill cannot read at all (an unreadable config): report it and skip.
 

@@ -29,7 +29,7 @@ Drain approved and changes-requested issues through fresh `implement-issue` work
 
 ### 1. Load config & lock
 
-- **Required** `implement-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
+- **Required** `implement-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - Resolve config with [`templates/resolve-config.sh`](templates/resolve-config.sh) as `implement-issue`'s REFERENCE states under **Reading the config**. Use `work.tracker`, then `issue.tracker`. For native trackers verify the repository — **The forge and its host** there. Carry the identity and any explicit target into reads and worker prompts.
 - **Under `tracker: local`, check the shared branch next, in a preview too**: `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → stop and report the settings it names, nothing locked or written (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
 - Once per drain, point out applicable unset `work.parallel` and `verifyCi` with one line each naming `tituskirch-skills-setup`. See **CI opt-in notice** in implement's REFERENCE. Workers stay quiet; take defaults and write no config.
@@ -41,9 +41,7 @@ Drain approved and changes-requested issues through fresh `implement-issue` work
 
 ### 2. Reconcile — reclaim crashed implementations
 
-After taking the drain lock, sweep leftover implement worktrees by **Cleaning up worktrees** in `implement-issue`'s REFERENCE. Record the paths removed and kept, with reasons.
-
-Follow **Reconcile** in `implement-issue`'s REFERENCE for open `implementing` leases before selection. Advance a claim with a newer bound artifact, otherwise apply the assignee/age guard. Both exits apply **Lease assignee** there. **`approved` takes a check first**. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with the removal command. Preview computes the sweep and skips cleanup.
+Under the drain lock, follow implement's **Reconcile** and **Cleaning up worktrees** before selection. Match outstanding admissions to launch records and live claims for implement's **Rolling admission**. Advance claims with newer bound artifacts or apply the assignee/age guard. Apply implement's **Lease assignee**. **`approved` takes a check first**. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with removal commands and each worktree kept or removed with its reason. Preview computes the sweep without cleanup.
 
 ### 3. Build the queue
 
@@ -52,6 +50,7 @@ Run the **selection query** (`implement-issue`'s REFERENCE) for every eligible i
 - **Withhold contradictions.** Partition candidates with `needsTriage`, `refining` or `awaitingApproval` under implement's **Contradictory labels** rule. Report both labels without tracker writes.
 
 - **The hold.** Name held issues apart before the cap. See **The hold** in `implement-issue`'s REFERENCE.
+- **Check related plans** at selection, refill and claim. Follow **Related plans** in `implement-issue`'s REFERENCE to withhold aggregate tracking work and stale or unreadable child approvals.
 - **Defer unsatisfied prerequisites** under both strategies. Read tracker relations at selection and refill. GitHub worktrees may admit an explicitly authorized edge verified under **Native stack layers** in implement's REFERENCE. Pass the predecessor evidence to the worker. Report deferrals without leasing or labelling them.
 - **`branch:<name>` → dependency order**, priority as tiebreak. Under `worktree` keep priority order. In parallel keep the ordered selection whole and apply the cap at dispatch.
 - **Read the mutex relation from those same responses** — the `mutex: <group>` labels the selection query already returns on GitHub, `related` from the per-candidate `get_issue(id, includeRelations: true)` fan-out the prerequisite gate already makes on Linear. Never a second pass; skipped with the mutex itself under `parallel: false`. **Parallel-batch mutex** in `implement-issue`'s REFERENCE.
@@ -67,18 +66,18 @@ With approval in place, announce queue and dependency order, cap, branch strateg
 
 Follow **Requested outcome** in the implementer's SKILL.md. Pass its endpoint, limits, gates and progress to workers and relay any narrowing.
 
-Use `sh "$skill/templates/work-loop.sh" task help` for the batch ledger. Preview uses `task limits`. Before processing announce the limits for the inherited task ID or begin a newly authorized task. Admit at stage `implement` after fresh eligibility and dispatch checks, before starting each worker. Carry the admission ID through retries and reconcile outstanding admissions from live evidence. Finish after confirmed disposition and cleanup. Workers never charge again.
+Use `task limits` in preview. Announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's REFERENCE at stage `implement`, including for bounded sequential drains. Request a grant per coordinated start and relay confirmed handoffs. The drain owns charge, reconciliation and settlement.
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
 For each admitted issue, start a **fresh worker** that runs `implement-issue` on exactly that issue — through the configured `launcher`, running the worker `agents.implement-issue` names for that issue, in the checkout this drain assigns it:
 
 - **sequential** (`parallel: false`) — one worker at a time; **re-fetch** the next eligible issue each iteration.
-- **parallel** — follow **Rolling admission** in `implement-issue`'s REFERENCE with this queue's `templates/work-loop.sh`. Start in isolated issue worktrees and apply **Cleaning up worktrees** to trees this drain added after confirmed return. Check live mutexes in both branch strategies. On a shared branch, keep the push and review gates.
+- **parallel** — use this queue's `templates/work-loop.sh` for implement's **Rolling admission**. Start in isolated worktrees, including workers using the same read-only setup. Check live mutexes under both strategies. Keep shared-branch push and review gates. After confirmed return, apply implement's **Cleaning up worktrees** to trees this drain added.
 
 **Pick the configured worker just before dispatch.** Pass verified approved text on stdin to `sh "$skill/templates/work-loop.sh" worker`. It selects `run` or `hard` for one agent-decided `Implement: hard`. Duplicate markers or missing `hard` hold the issue without a write. See **Which worker an issue gets** in `implement-issue`'s REFERENCE.
 
-Use the configured worker or `builtin` defaults. Apply **Task effort**, **Launching a worker** and **Worker usage records** in `implement-issue`'s REFERENCE before each dispatch, including retries. Treat a refusal as an issue deferral, out of this drain's actionable queue.
+At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort**, **Launching a worker** and **Worker usage records**. Reconcile admissions and reservations before retry. A refusal defers the issue.
 
 On a capacity deferral, record the returned claim and intervals, exclude the issue this drain and continue. If only capacity deferrals remain, report backpressure and wait at least `work.loop.wait` before a new drain.
 

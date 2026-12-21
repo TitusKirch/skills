@@ -1,5 +1,15 @@
 # tituskirch-skills-setup — reference
 
+## Installation freshness
+
+Inspect the loaded entry point.
+
+```sh
+python3 "$skill/templates/installation.py" freshness --loaded "$skill/SKILL.md"
+```
+
+Batch `--loaded` paths. Report each copy once using its local upstream or receipt evidence. Show status, revisions, date, dirty state and next step. Continue valid runs. Refresh only on request.
+
 ## Setup — config missing, or a section incomplete
 
 Walk the sections; per section, propose from detection, ask only the **essentials**, and leave everything else an editable key. `false` for a whole section disables its skill outright.
@@ -337,25 +347,21 @@ Validate the full records file and replacement with the schema or the reader's o
 
 ## Product skills
 
-Read the [roster](templates/product-skills.json). Match only its signals in this project or an explicit request naming the product. A generic stack, plain ignore file or mention elsewhere is insufficient. With no match, skip the offer.
+Match [roster signals](templates/product-skills.json) in the project or explicit requests. Ignore generic stacks, plain ignore files and incidental mentions. In active scopes, reuse compatible installs and preserve other copies.
 
-Check active client scopes for the named skill. Reuse a compatible installation regardless of owner. Report incompatible, ambiguous, incomplete or unknown installations and leave them alone. Upgrade only on explicit request with the same verification and consent as an install.
+Report signal, source, tag, path, installed version and requirements, including incompatibility, ambiguity, gaps and unknowns. Bind the skill to the official stable tag's commit. Use `gitignore-sync info --json`: skill v0.13.0 needs CLI ≥0.8.0 and stops on newer regions. Verify other tags and report recovery for a missing CLI. Hold Duxt until #663 verifies the public skill in a stable release newer than `duxt@v0.26.0`.
 
-Show the match, official source, exact release and skill path, observed product version and that skill's requirements. Distinguish compatible, incompatible, missing release and unverifiable. Use `gitignore-sync info --json` for the CLI version and managed region status. The v0.13.0 skill requires CLI 0.8.0 or later and stops on a newer region. Check other tags individually. If the CLI is absent, show the prerequisite and its documented recovery without provisioning it.
+Offline, use verified local releases and installed tools. Defer missing artifacts or proof, including unreachable sources.
 
-Verify that the stable tag contains the skill and bind it to its commit. Use offline evidence where available, including a locally verified release and installed CLI. Offline, make no network calls. An unreachable source leaves unresolved facts unchecked. Defer if the artifact or evidence is missing. A verified absence of a published skill is a missing release. Keep Duxt gated until #663 verifies a stable release newer than `duxt@v0.26.0` that ships the public skill. Branch heads, merged PRs and unrelated package releases are insufficient.
+Check reports matches and unattended reports questions. In attended setup, reconcile or on request, ask yes, no or not now. [Read](#repository-records) `declinedProductSkills` before offers or writes. Defer on errors and suppress refusals. Confirm repo-wide refusal or reopening. Preview and add or remove its ID under the records lock. Silence, deferral and lists leave records alone.
 
-Discovery, check and unattended runs are read-only for installations, upgrades and refusal or reopening records. These actions always require attended confirmation. Check reports matches. Unattended, report what an attended run would ask.
+Confirm release, exact command, client, scope and effects separately. Upgrade on request with the same checks. Use the [documented installer](https://github.com/kirchDev/gitignore-sync/blob/v0.13.0/docs/3.manage/4.use-a-coding-agent.md). With pin support use `skills add kirchDev/gitignore-sync@<verified-commit> --skill gitignore-sync --agent <client>` and `--global` only for user scope. Offline, use a local installer. Require exact artifact and destination selection and no unrelated writes.
 
-In attended setup or reconcile, or on explicit request, ask yes, no or not now per eligible product. Read `declinedProductSkills` with the [records reader](#repository-records). Suppress recorded refusals until explicitly reopened. A confirmed **no for this repository** adds its ID to that array; confirmed reopening removes it. Preview the shared-file diff and apply under the records lock. An unreadable record defers the affected offer or write. Silence, deferral and a displayed list record nothing.
-
-**Yes** selects a verified compatible artifact. Separately confirm release, exact command and destination, client, project or user scope and installer side effects. For gitignore-sync use its [documented skills CLI](https://github.com/kirchDev/gitignore-sync/blob/v0.13.0/docs/3.manage/4.use-a-coding-agent.md). With a CLI that supports pinning, use `skills add kirchDev/gitignore-sync@<verified-commit> --skill gitignore-sync --agent <client>`, adding `--global` only for user scope. A verified local release path can supply the source offline with a local installer. Defer if the CLI cannot select the artifact and destination or avoid unrelated writes. Config approval grants no installation, upgrade or ignore edit.
-
-Recheck artifact, target, scope, installed state and refusals immediately before applying. Reuse an equivalent install that appeared meanwhile; reconfirm conflicts. Verify client discovery and report the outcome per product. Preserve successful work and usable installs when another product fails. Give the product installer's recovery route for an incomplete install. Setup does no automatic retry, repair or cleanup.
+Before applying, recheck artifact, target, scope, installs and refusals. Reuse equivalents that appeared and reconfirm conflicts. Verify discovery and report per product. Preserve usable installs and successes. Give the installer recovery for partial installs. Retry, repair and cleanup need separate action.
 
 ### Ignore-rule hand-off
 
-When a suite run is already active and the user explicitly asks to create or maintain ignore rules (for example “Schreib eine Gitignore”), use **Optional** `gitignore-sync` if installed and usable. Its confirmation and custom-rule protections apply. If unavailable, explain the missing prerequisite and offer a separately confirmed recovery or installation via the checks above. Explanation requests are read-only. General ignore requests route directly to the product skill. The separately confirmed repo-local config rule above still applies.
+Delegate explicit suite ignore edits to **Optional** `gitignore-sync` under its confirmation and custom-rule protections. If unavailable, explain and offer separately confirmed recovery or installation. Route general ignore requests there. Explain read-only and confirm repo-local ignores separately.
 
 ## Features — offer what the repo has not decided
 
@@ -509,104 +515,72 @@ contents.
 
 ### Where the records live
 
-**The source decides, never the channel the answers come back through.**
+- **Issue refinement** appends readable `Open questions` entries to the body and exports them in
+  the unit result using the same `OQ-<n>` and option letters. Only a later authorized answer in
+  `Decided` that settles the choice closes the entry. A plan or amendment may cite an open id.
+  Export open entries at their body revision with both positions of any dispute and `null` for
+  an absent recommendation.
+- **Pending writes** export against the body revision read and print the proposed blocks. Two
+  proposals at that revision can assign `OQ-1` to different choices. Only questions found solely in
+  a pending append carry `target.proposal`, the git blob hash of the exact append
+  (`git hash-object --stdin` over the printed blocks). Report the hash beside the pending write.
+  Their answers name the proposal as well as the id, answer and revision. Apply the printed
+  blocks and answer in one edit at that revision. Questions already in the body carry no
+  proposal, even in a mixed export, and their answers append only a `Decided` entry.
+- **Plan or terminal export** prints one JSON array in a fenced `json` block under
+  `Decision records`, with no write. Keep each established artifact or issue target, using
+  `terminal` where there is none.
 
-- **Issue refinement** keeps the current set in the issue body as the `Open questions` block that
-  `refine-issue` defines — readable entries, appended and never edited — and carries the same
-  decisions as records in its unit result. A record for such an entry takes the entry's ids: the
-  question's `OQ-<n>` and each option's letter, so the entry in the body and the record outside it
-  name one decision the same way. Which entries are still open — none named by a later `Decided`
-  entry — is `refine-issue`'s rule, and an answered entry is not exported again; one still open is,
-  by its existing id, against the revision that holds it. A pass that wrote nothing, for want of a
-  standing approval, exports against the revision it read and prints its new blocks as a pending
-  write. That pending write is part of the export **for the questions only it holds**: an answer to
-  one of them is applied as **one edit** that appends the printed blocks and then the answer, and
-  only while the body still stands at that revision. An answer to a question the body already
-  holds is applied as any answer is — its `Decided` entry alone, without the pending blocks.
+### Reusing a confirmed decision
 
-- **A proposal is named per question, because a revision cannot tell two of them apart.** Two
-  passes that both write nothing can read the same body revision and number different new
-  questions `OQ-1` — a repo change between them can settle the first pass's question, and both
-  still number from that body. So the record of a question that exists **only in a pending
-  append** carries `target.proposal`: the git blob hash of the exact text that append adds after
-  the body (`git hash-object --stdin` over the printed blocks), and the report names it beside the
-  pending write. A question the body **already holds** carries no `proposal`, even in a report
-  that also proposes others, and neither does any record of a pass with nothing to append: no
-  pass reading that revision can number another question with an id the body already holds, so
-  the revision alone names it, and there are no proposed bytes to identify. A record of a written
-  export has none either, since the body itself now holds its blocks. An answer to a proposed
-  question names the proposal along with the decision id, the answer and the revision; an answer
-  to a question already in the body names the revision alone.
+Before asking, exporting or renewing a question, read the current decision history of the
+established target and relevant linked sources. Recover the answer's source, author and
+revision from the original evidence. Apply author authority and the workflow's approved scope.
+Prior prompts, summaries and returned records are pointers to verify.
 
-- **A plan, or a terminal-only export**, returns the records **directly**, as one JSON array in a
-  fenced `json` block under a `Decision records` heading in the run's output. Nothing is written,
-  and each record's `target` keeps the write-back target already established for those decisions —
-  the artifact or issue they came from, `terminal` where none was.
+Match the subject, affected scope, alternatives, consequences and prerequisites. Wording and
+local ids can coincide across different choices. Check that the supporting evidence still holds
+and that no authorized entry supersedes the answer. Follow a verified replacement where it
+covers the choice. Cite the applicable source and revision, omit the settled question and
+proceed within its scope.
+
+When evidence is missing, sources conflict without a clear authorized replacement, a relevant
+revision or prerequisite changed, or permission is needed, preserve the part still supported.
+Report the gap and ask only for the missing evidence, decision or grant through the station's
+existing path. Continue independent work within its own scope. Reuse grants no permission to
+record an answer, change lifecycle, implement, add rounds or merge.
 
 ### Applying a returned answer
 
-**A returned record grants no write permission, whatever channel it arrives through.** A record is
-text someone handed back; the `answer` in it is a claim until checked. Whoever applies it, before
-anything is written:
+**A returned record grants no write permission.** Check each answer in this order before writing.
 
-1. **Re-establishes the original target and the export** from the source the records were exported
-   from — the issue or artifact itself, never the `target` field alone. The **trusted revision** is
-   the one the export recorded: the records the exporting run produced where this session holds
-   them, otherwise the source's own history (the issue's edit history, the file's git history). A
-   **proposal** is in no history — its blocks were never written — so it is trusted only from the
-   exporting run's own records. Whether the decision is **proposed** is read from the trusted
-   export too: a question the body at the trusted revision already holds is not, whatever a
-   returned record claims. A returned record's own `revision` and `proposal` are claims to
-   compare against the trusted ones, never substitutes for them. A target that cannot be reached
-   any more, or an export whose revision neither shows, is **unresolvable**.
-2. **Verifies who answered**, by the channel and never by a field of the record. An **attributable
-   tracker entry** — a comment whose author is authorized by the author-authority rule, naming the
-   decision id, the answer, the target revision and, for a proposed question, the proposal — is
-   one supported path. For an **artifact**, an **operator-confirmed session** is: the person at the
-   terminal says the answers are theirs.
-3. **Verifies the decision id** — it exists in the exported set, it was `answerable`, and its answer
-   names one of its own option ids, or is `text` or `deferred`.
-4. **Verifies the answer was given for this export** — the returned revision equals the trusted
-   revision, and for a proposed question the returned proposal equals the trusted one. A different
-   revision or proposal is **stale**: the answer was given against another export, and the same id
-   there may have asked another question. An answer to a proposed question that names **no**
-   proposal is **unresolvable**, whatever the applier holds — a second pass may have proposed
-   another `OQ-1` at the same revision — and the report asks the respondent to name the proposal.
-   A question the body already holds is checked by its **revision alone**: it has no proposal to
-   name, and a proposal named beside it changes nothing. This check comes **before** the
-   already-applied one, so an answer to another export never passes as done because the same id
-   and option happen to be recorded.
-5. **Checks whether the answer is already applied** — the target records **this** answer to **this**
-   decision id **of this export** (for a proposed question: the proposal's blocks, byte for byte,
-   followed by the answer), from an earlier apply or a dialog. Then it counts as done and nothing is
-   written again, even though that very write moved the target's revision. This check comes
-   **before** the current-revision check: otherwise a retry of an answer that already landed reads
-   as stale.
-6. **Verifies the target still stands at the trusted revision** — an issue's current body
-   revision, an artifact's current contents hashed the same way. A target that moved since the
-   export — while not already recording this answer — is **stale**. A **different** answer at a
-   moved revision is held as stale too, never written over the one that moved it.
+1. **Recover the target and export.** Consult the original issue or artifact. Take the trusted
+   revision from the exporting run or source history. Only the exporting run can prove a pending
+   proposal. Use its export or the trusted revision's body to tell whether a question is proposed.
+   The returned target, revision and proposal are claims. An unreachable target or unrecoverable
+   export is **unresolvable**.
+2. **Verify the respondent.** A tracker entry names the decision id, answer, revision and any
+   required proposal. Check its author through author authority. For an artifact the operator
+   confirms that the answers are theirs. Identity comes from the channel.
+3. **Verify the decision.** The id belongs to the export, was `answerable`, and names one of its own
+   options or uses `text` or `deferred`. Deferral leaves the choice open and writes nothing.
+4. **Compare the export identity.** A different revision or required proposal is **stale**, even
+   if the id and option agree. A missing required proposal is **unresolvable**. Ask the respondent
+   to name it. An entry already in the body uses the revision alone.
+5. **Look for the exact applied answer.** Match this answer, decision id and export. For a proposed
+   question, the exact proposal bytes must precede the answer. Count that as done without writing
+   again even when its application moved the revision.
+6. **Check the current revision.** Any remaining answer is **stale** if the issue body revision or
+   artifact content hash differs from the trusted revision.
 
-Then the **complete edit is previewed and confirmed once per target**, and **the target is read
-again after the confirmation, immediately before the write** — for an issue, **its revision and
-its body together**: the revision compared with the one the preview was built on and the body
-compared byte for byte with that text; for an artifact, its contents hashed the same way. **Either one
-moved → the preview is discarded, nothing is written, and the target is reported stale**: the
-confirmation covered an edit to a text that no longer stands, and writing it would replace
-whatever moved it. Equal bytes do not save a moved revision — an edit that was made and then
-undone during the confirmation leaves the body as it was and the revision newer, and the answer
-still names the old one. A retry whose exact answer is already recorded is still done at step 5.
-Only a target that still stands is written, through the **same path as an answer given in a
-dialog** — a `Decided` entry in the issue body, or the artifact's own conventions. A remote body
-write still replaces the whole body and no forge offers a compare-and-swap, so the re-read narrows
-the window rather than closing it: the issue write is read back afterwards, the way `refine-issue`
-writes its `Decided` block, and a concurrent edit it replaced is reported.
+Preview the complete edit and confirm once per target. Immediately before writing, re-read both
+the issue's revision and body bytes, or hash the artifact again. Discard a moved preview even if
+an issue edit was undone and the bytes match. Report a stale or unresolvable target and write
+nothing there. Use a fresh export for a new answer.
 
-- **Already applied** — the target already records this answer to this decision → it counts as
-  done, and nothing is written twice.
-- **Stale or unresolvable** — at any check, or at the re-read after the confirmation → report it
-  and write nothing. The decision is answered again against a fresh export.
-- **Deferred** → the decision stays open; nothing is written for it.
+Write through the dialog's path, appending a `Decided` entry or using the artifact's conventions.
+Read back each issue write and report concurrent edits it replaced. The pre-write re-read narrows
+the race because the forge replaces the whole body without a conditional write.
 
 </skills-decision>
 
@@ -616,13 +590,11 @@ writes its `Decided` block, and a concurrent edit it replaced is reported.
 
 ### Reading the config
 
-The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
-The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
+Root config `.tituskirch-skills.{json,yaml,yml}` is optional. [The resolver](templates/resolve-config.sh) applies one file per layer using the [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Validate before reading or writing:
 
-Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
-For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
+- **Shared work helpers** in `dependencies.tsv`: export `TITUSKIRCH_RUNTIME_SCOPES` with any additional registry roots, one absolute path per line. Set `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit` and export it with the scopes across commands. Report state left by a failed recheck.
+- **Standalone**: save bindings from `sh "$skill/templates/check-dependencies.sh" "$skill"` (add `--scope <root>` as needed). Stop on failure. Run `--recheck "$bindings"` before using paths.
+- **Enabled optional calls**: use `--optional <name-or-config-key>` and, for selectable providers, `--candidate "$value"`. Keep the required and extended plans. Use the same options on recheck and the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -637,11 +609,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
-- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
-- **`--revision REV`** pins the repo layer. `--committed-only` reads that layer under the selected profile. Without repo config, layered reads can still use private settings. `--repo DIR` supplies clone context.
-- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
+- **Non-zero exit** stops dependent work. Report the diagnostic.
+- **`--get`** preserves `false`, defaults only on absent or null, and prints array entries line by line.
+- **`--explain`** gives layers, profiles and `selectedBy`. Report global keys used and standing approval sources. Omit private values.
+- **`--revision REV`** pins the repo layer. `--committed-only` reads just that layer under the selected profile. Layered reads can use private settings alone. `--repo DIR` sets clone context.
+- **`--document`** decodes one file by extension or `--format json|yaml|yml`. Capture its output.
 
 ### Attended or not
 
