@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { ROOT, sandbox } from './helpers.ts';
+
+function exportGuidance(output: string) {
+  const generated = spawnSync(
+    process.execPath,
+    [join(ROOT, 'scripts/gen-skills.ts'), '--shared-guidance', output],
+    { encoding: 'utf8' }
+  );
+  assert.equal(generated.status, 0, generated.stderr);
+}
+
+test('the inactive shared export exposes each guidance family by name', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const output = join(dirname(box.xdg), 'guidance');
+  exportGuidance(output);
+  const core = join(output, 'tituskirch-core');
+  const baseline = join(ROOT, 'cores/tituskirch-core');
+  for (const helper of [
+    'resolve-config.sh',
+    'work-loop.sh',
+    'worklock.sh',
+    'verify-run.sh'
+  ])
+    assert.deepEqual(
+      readFileSync(join(core, helper)),
+      readFileSync(join(baseline, helper))
+    );
+  assert.ok(
+    readFileSync(join(core, 'capabilities.tsv'), 'utf8').startsWith(
+      readFileSync(join(baseline, 'capabilities.tsv'), 'utf8')
+    )
+  );
+  for (const [section, rule] of [
+    ['config', 'Stop on non-zero exit'],
+    ['authority', 'Quoting is not vouching.'],
+    ['verify', 'Separate verification from operator authority'],
+    ['worklock', 'Every lock step is one call'],
+    ['plan', 'Never fold it behind a control.'],
+    ['tldr', 'The lead opens the detail'],
+    ['forge', 'Read uncertain writes back at the original destination.'],
+    ['decision', 'Decision records'],
+    ['result', 'Unit result']
+  ] as const) {
+    const read = spawnSync('sh', [join(core, 'read-guidance.sh'), section], {
+      encoding: 'utf8'
+    });
+    assert.equal(read.status, 0, read.stderr);
+    assert.ok(read.stdout.includes(rule), section);
+    assert.ok(!read.stdout.includes('<skills-'), section);
+  }
+  const standalone = readFileSync(
+    join(ROOT, 'skills/work/implement-issue/REFERENCE.md'),
+    'utf8'
+  );
+  const reference = join(output, 'implement-issue', 'REFERENCE.md');
+  assert.match(standalone, /Quoting is not vouching/);
+  assert.ok(existsSync(reference));
+  assert.doesNotMatch(
+    readFileSync(reference, 'utf8'),
+    /Quoting is not vouching/
+  );
+});
+
+function runRecipe(
+  box: ReturnType<typeof sandbox>,
+  skill: string,
+  coreScope: string,
+  command: string
+) {
+  const recipe = readFileSync(
+    join(skill, 'templates/shared-guidance.md'),
+    'utf8'
+  );
+  const code = /^\x60{3}sh\n([\s\S]*?)^\x60{3}/m.exec(recipe)?.[1];
+  assert.ok(code);
+  return spawnSync(
+    'sh',
+    [
+      '-c',
+      code
+        .replace('skill=/absolute/path/to/this/skill', 'skill=$1\nscope=$2')
+        .replace('"$skill" "$@"', '"$skill" --scope "$scope" "$@"') +
+        '\n' +
+        command,
+      'guidance recipe',
+      skill,
+      coreScope
+    ],
+    {
+      cwd: box.repo,
+      encoding: 'utf8',
+      env: { ...process.env, HOME: dirname(box.xdg), XDG_CONFIG_HOME: box.xdg }
+    }
+  );
+}
+
+for (const layout of ['copy', 'folder link', 'entry links'] as const) {
+  test(`shared guidance checks version, isolation and rollback with ${layout} installs`, (t) => {
+    const box = sandbox(null, 'work/issue');
+    t.after(box.cleanup);
+    const output = join(dirname(box.xdg), 'guidance');
+    exportGuidance(output);
+    const projectScope = join(box.repo, '.agents/skills');
+    const userScope = join(dirname(box.xdg), 'user/.agents/skills');
+    mkdirSync(projectScope, { recursive: true });
+    mkdirSync(userScope, { recursive: true });
+    const installed = join(projectScope, 'issue');
+    const source = join(output, 'issue');
+    if (layout === 'copy') cpSync(source, installed, { recursive: true });
+    else if (layout === 'folder link') symlinkSync(source, installed, 'dir');
+    else {
+      mkdirSync(installed);
+      for (const name of readdirSync(source).filter((name) => name !== 'evals'))
+        symlinkSync(join(source, name), join(installed, name));
+    }
+    const core = join(output, 'tituskirch-core');
+    const activeCore = join(userScope, 'tituskirch-core');
+    const plan = 'read_guidance forge && printf "%s\\n" reached';
+    const missing = runRecipe(box, installed, userScope, plan);
+    assert.equal(missing.status, 1, missing.stderr);
+    assert.match(missing.stderr, /provider is missing.*standalone/);
+    assert.equal(missing.stdout, '');
+
+    if (layout === 'copy') cpSync(core, activeCore, { recursive: true });
+    else if (layout === 'folder link') symlinkSync(core, activeCore, 'dir');
+    else {
+      mkdirSync(activeCore);
+      for (const name of readdirSync(core))
+        symlinkSync(join(core, name), join(activeCore, name));
+    }
+
+    const config = join(box.repo, '.tituskirch-skills.json');
+    writeFileSync(config, '{"issue":false}\n');
+    const standalone = spawnSync('sh', [box.resolver, '--get', 'issue'], {
+      cwd: box.repo,
+      encoding: 'utf8',
+      env: { ...process.env, XDG_CONFIG_HOME: box.xdg }
+    });
+    const optOut = runRecipe(
+      box,
+      installed,
+      userScope,
+      'read_config --get issue'
+    );
+    assert.equal(standalone.status, 0, standalone.stderr);
+    assert.equal(optOut.status, 0, optOut.stderr);
+    assert.equal(optOut.stdout, standalone.stdout);
+    assert.equal(optOut.stdout, 'false\n');
+
+    const expected = runRecipe(box, installed, userScope, plan);
+    assert.equal(expected.status, 0, expected.stderr);
+    assert.match(
+      expected.stdout,
+      /Read uncertain writes back at the original destination/
+    );
+    assert.match(expected.stdout, /\nreached\n$/);
+
+    if (layout === 'copy') {
+      const declaration = readFileSync(
+        join(installed, 'dependencies.tsv'),
+        'utf8'
+      );
+      const key = /^core\t(guidance-authority(?:-reduced)?)\t/m.exec(
+        declaration
+      )?.[1];
+      assert.ok(key);
+      const section = join(
+        activeCore,
+        'guidance',
+        key.slice('guidance-'.length) + '.md'
+      );
+      const body = readFileSync(section, 'utf8');
+      renameSync(section, section + '.old');
+      const incomplete = runRecipe(box, installed, userScope, plan);
+      assert.equal(incomplete.status, 1, incomplete.stderr);
+      assert.match(
+        incomplete.stderr,
+        /guidance-authority.*capability entry is missing/
+      );
+      assert.equal(incomplete.stdout, '');
+      renameSync(section + '.old', section);
+      const badVersion = body.replace(
+        /^# skill-capability: (.*) 1$/m,
+        '# skill-capability: $1 2'
+      );
+      writeFileSync(section, badVersion);
+      const rejected = runRecipe(box, installed, userScope, plan);
+      assert.equal(rejected.status, 1, rejected.stderr);
+      assert.match(rejected.stderr, /requires guidance-authority.*observed 2/);
+      assert.equal(rejected.stdout, '');
+      writeFileSync(section, body);
+      const changed = runRecipe(
+        box,
+        installed,
+        userScope,
+        `printf '\\nchanged\\n' >> "${section}"\n${plan}`
+      );
+      assert.equal(changed.status, 1, changed.stderr);
+      assert.match(
+        changed.stderr,
+        /a validated provider changed during the run/
+      );
+      assert.equal(changed.stdout, '');
+      writeFileSync(section, body);
+      const reference = join(installed, 'REFERENCE.md');
+      cpSync(join(ROOT, 'skills/work/issue/REFERENCE.md'), reference);
+      const mixed = runRecipe(box, installed, userScope, plan);
+      assert.equal(mixed.status, 1, mixed.stderr);
+      assert.match(mixed.stderr, /mixed guidance installation/);
+      assert.equal(mixed.stdout, '');
+    }
+
+    rmSync(installed, { recursive: true });
+    rmSync(activeCore, { recursive: true });
+    cpSync(join(ROOT, 'skills/work/issue'), installed, { recursive: true });
+    const rolledBack = spawnSync(
+      'sh',
+      [join(installed, 'templates/resolve-config.sh'), '--get', 'issue'],
+      {
+        cwd: box.repo,
+        encoding: 'utf8',
+        env: { ...process.env, XDG_CONFIG_HOME: box.xdg }
+      }
+    );
+    assert.equal(rolledBack.status, 0, rolledBack.stderr);
+    assert.equal(rolledBack.stdout, 'false\n');
+    assert.equal(readFileSync(config, 'utf8'), '{"issue":false}\n');
+  });
+}
+
+test('a queue validates the required worker’s exceptional sections before claiming', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const scope = join(dirname(box.xdg), 'guidance');
+  exportGuidance(scope);
+  const queue = join(scope, 'refine-issue-queue');
+  const result = join(scope, 'tituskirch-core/guidance/result.md');
+  const body = readFileSync(result, 'utf8');
+  const claim = 'touch claim-marker';
+
+  writeFileSync(result, body + '\nChanged result rule.\n');
+  const incomplete = runRecipe(box, queue, scope, claim);
+  assert.equal(incomplete.status, 1, incomplete.stderr);
+  assert.match(incomplete.stderr, /missing or mixed payload: result\.md/);
+  assert.ok(!existsSync(join(box.repo, 'claim-marker')));
+
+  writeFileSync(result, body);
+  const valid = runRecipe(
+    box,
+    queue,
+    scope,
+    `
+    TITUSKIRCH_RUNTIME_SCOPES=$scope
+    export TITUSKIRCH_RUNTIME_SCOPES
+    TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit
+    export TITUSKIRCH_RUNTIME_BINDINGS
+    sh "$skill/templates/resolve-config.sh" --get work.branch --default worktree &&
+    ${claim}
+  `
+  );
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(valid.stdout, 'worktree\n');
+  assert.ok(existsSync(join(box.repo, 'claim-marker')));
+});

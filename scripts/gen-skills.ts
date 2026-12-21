@@ -20,6 +20,7 @@
 //   node scripts/gen-skills.ts --check-tree # check artifacts and sizes without the integration budget
 //   node scripts/gen-skills.ts --paths   # list SKILL.md paths (for scripts)
 //   node scripts/gen-skills.ts --shared-config <new-directory>   # export the pilot
+//   node scripts/gen-skills.ts --shared-guidance <new-directory> # export the inactive preview
 
 import {
   readFileSync,
@@ -34,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { syncDependencies } from './skill-dependencies.ts';
 import { exportSharedConfig } from './shared-config-pilot.ts';
+import { exportSharedGuidance } from './shared-guidance.ts';
 import {
   coreName,
   exportStandalone,
@@ -49,6 +51,7 @@ import {
 } from './skill-size-baseline.ts';
 
 import {
+  exportCandidate,
   exportTrusted,
   fromRevision,
   installedSuites,
@@ -1302,7 +1305,11 @@ export function main(
   env: Readonly<Record<string, string | undefined>> = {}
 ): RunResult {
   const mode = argv[0] ?? '--write';
-  if (mode === '--shared-config' || mode === '--standalone') {
+  if (
+    mode === '--shared-config' ||
+    mode === '--standalone' ||
+    mode === '--shared-guidance'
+  ) {
     const output = argv[1];
     if (!output || argv.length !== 2)
       return {
@@ -1314,9 +1321,17 @@ export function main(
     const checked = main(['--check-tree'], root, env);
     if (checked.code !== 0) return checked;
     const p = paths(root);
-    const skills = discoverSkills(p);
-    if (mode === '--shared-config') exportSharedConfig(p, skills, output);
-    else exportStandalone(p, skills, output);
+    const exportDistribution =
+      mode === '--shared-guidance'
+        ? exportSharedGuidance
+        : mode === '--standalone'
+          ? exportStandalone
+          : exportSharedConfig;
+    try {
+      exportDistribution(p, discoverSkills(p), output);
+    } catch (error) {
+      return { code: 1, stdout: '', stderr: `${(error as Error).message}\n` };
+    }
     return {
       code: 0,
       stdout: `Distribution exported to ${output}\n`,
@@ -1400,7 +1415,7 @@ export function main(
           );
         return installedSuites(source, catalog, exportTrusted);
       });
-      const candidate = installedSuites(p, skills);
+      const candidate = installedSuites(p, skills, exportCandidate);
       const grants = sizeApprovals(
         root,
         baseline.revision,
