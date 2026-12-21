@@ -106,3 +106,131 @@ for (const {
     );
   });
 }
+
+const reviewPolling = readFileSync(
+  join(ROOT, 'skills/work/review-issue/REFERENCE.md'),
+  'utf8'
+)
+  .split('### GitHub evidence\n')[1]
+  ?.split('### GitLab evidence\n')[0]
+  ?.match(/```jq\n([\s\S]+?)\n```/)?.[1];
+
+type ProgressRow = {
+  file: string;
+  state: string;
+  run?: number;
+  attempt?: number;
+  marks?: string[];
+  progress?: string;
+};
+
+const binding = {
+  repository: 73,
+  pr: 95,
+  base: 'dev',
+  baseSha: 'b',
+  head: 'a'
+};
+
+function reviewSnapshot(
+  workflows: ProgressRow[],
+  overrides: {
+    now?: number;
+    deadline?: number;
+    anchor?: number;
+    binding?: typeof binding;
+    previous?: ReturnType<typeof reviewSnapshot>;
+  } = {}
+): {
+  ci: string;
+  left: number;
+  deadline: number;
+  workflows: ProgressRow[];
+  next?: string;
+} {
+  assert.ok(reviewPolling);
+  const input = {
+    binding,
+    anchor: 1000,
+    now: 1450,
+    timeout: 600,
+    workflows,
+    ...overrides
+  };
+  return JSON.parse(
+    execFileSync('jq', ['-ce', reviewPolling], {
+      encoding: 'utf8',
+      input: JSON.stringify(input)
+    })
+  );
+}
+
+const gate = { file: 'ci.yml', state: 'green', run: 21, attempt: 1 };
+const analysis = { file: 'codeql.yml', state: 'queued', run: 22, attempt: 1 };
+
+test('review reports current CodeQL red immediately and separates missing checks', () => {
+  const failed = { ...analysis, state: 'red' };
+  for (const state of ['running', 'green', 'missing', 'unreadable'])
+    assert.equal(reviewSnapshot([{ ...gate, state }, failed]).ci, 'red');
+
+  for (const state of ['missing', 'unreadable', 'incomplete']) {
+    assert.equal(reviewSnapshot([gate, { ...analysis, state }]).ci, state);
+  }
+  assert.equal(
+    reviewSnapshot([gate, { ...analysis, state: 'green' }]).ci,
+    'green'
+  );
+});
+
+test('review advances on new milestones without extending a fixed deadline', () => {
+  const initial = reviewSnapshot([gate, analysis], { deadline: 1540 });
+  assert.equal(initial.ci, 'pending');
+  assert.equal(initial.left, 90);
+
+  const active = { ...analysis, state: 'running', marks: ['1:start'] };
+  const started = reviewSnapshot([gate, active], {
+    previous: initial,
+    now: 1490
+  });
+  assert.equal(started.workflows[1]?.progress, 'advancing');
+
+  const done = { ...active, marks: ['1:start', '1:step:1', '1:step:2'] };
+  const progressed = reviewSnapshot([done, gate], {
+    previous: started,
+    now: 1510
+  });
+  assert.equal(progressed.workflows[0]?.progress, 'advancing');
+
+  const reordered = { ...done, marks: [...done.marks].reverse() };
+  const same = reviewSnapshot([gate, reordered], {
+    previous: progressed,
+    now: 1540
+  });
+  assert.equal(same.workflows[1]?.progress, 'unchanged');
+  assert.equal(same.deadline, initial.deadline);
+  assert.equal(same.left, 0);
+  assert.equal(same.ci, 'pending');
+});
+
+test('review detects stale attempts and invalidates a moved binding', () => {
+  const newer = { ...analysis, attempt: 2 };
+  const previous = reviewSnapshot([gate, newer], { now: 1530 });
+  const stale = reviewSnapshot([gate, { ...analysis, state: 'red' }], {
+    previous
+  });
+  assert.equal(stale.ci, 'unreadable');
+  assert.equal(
+    reviewSnapshot([gate], { previous, binding: { ...binding, head: 'c' } })
+      .next,
+    'revalidate'
+  );
+  for (const state of ['queued', 'running']) {
+    const next = reviewSnapshot([gate, { ...newer, state, attempt: 3 }], {
+      previous,
+      now: 1601
+    });
+    assert.equal(next.deadline, 1600);
+    assert.equal(next.left, 0);
+    assert.equal(next.ci, 'pending');
+  }
+});
