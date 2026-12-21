@@ -64,16 +64,18 @@ verb=${1-}
 [ -n "$verb" ] || usage
 
 retry_acquire() {
+  # region dispatch
   checker=${TITUSKIRCH_RUNTIME_CHECKER-}
-  if [ -z "$checker" ]; then
-    sh "$0" acquire "$@"
-    return
+  if [ -n "$checker" ]; then
+    if [ ! -r "$checker" ] || [ "$(cksum < "$checker")" != "$TITUSKIRCH_RUNTIME_CHECKER_SUM" ]; then
+      echo 'worklock: unavailable — the validated dependency checker changed' >&2
+      return 1
+    fi
+    sh "$checker" "${checker%/templates/check-dependencies.sh}" --shared-helper worklock acquire "$@"
+    return "$?"
   fi
-  if [ ! -r "$checker" ] || [ "$(cksum < "$checker")" != "$TITUSKIRCH_RUNTIME_CHECKER_SUM" ]; then
-    echo 'worklock: unavailable — the validated dependency checker changed' >&2
-    return 1
-  fi
-  sh "$checker" "${checker%/templates/check-dependencies.sh}" --shared-helper worklock acquire "$@"
+  # endregion dispatch
+  sh "$0" acquire "$@"
 }
 
 if [ "$verb" = id ]; then
@@ -195,9 +197,11 @@ if [ -z "$window" ]; then
   resolver="$(dirname "$0")/resolve-config.sh"
   if [ -f "$resolver" ]; then
     window=$(sh "$resolver" --get work.lock.staleAfter 2>/dev/null)
+  # region dispatch
   elif [ -n "${TITUSKIRCH_RUNTIME_CHECKER-}" ]; then
     echo 'worklock: unavailable — the validated resolver is missing' >&2
     exit 1
+  # endregion dispatch
   fi
 fi
 case $window in '' | *[!0-9]*) window=14400 ;; esac

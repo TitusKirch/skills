@@ -36,12 +36,11 @@ Also reads the shared root `language` (report wording).
 
 ### Reading the config
 
-Optional root config `.tituskirch-skills.{json,yaml,yml}` uses the [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json).
-[The resolver](templates/resolve-config.sh) applies one file per layer. Validate before config or writes:
+Root config `.tituskirch-skills.{json,yaml,yml}` is optional. [The resolver](templates/resolve-config.sh) applies one file per layer using the [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Validate before reading or writing:
 
-- **Shared work helpers** in `dependencies.tsv`: export `TITUSKIRCH_RUNTIME_SCOPES` for other active registry roots (one absolute path per line). Set `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit` and export it. Keep both across commands. Report state a failed recheck leaves for recovery.
-- **Standalone**: save bindings from `sh "$skill/templates/check-dependencies.sh" "$skill"` (add `--scope <root>` as needed). Stop on failure. Recheck with `--recheck "$bindings"` before using paths.
-- **Enabled optional calls**: extend the original required check with `--optional <name-or-config-key>` and `--candidate "$value"` for selectable providers. Keep both plans. Recheck with the same options and use the stated fallback if unavailable.
+- **Shared work helpers** in `dependencies.tsv`: export `TITUSKIRCH_RUNTIME_SCOPES` with any additional registry roots, one absolute path per line. Set `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit` and export it with the scopes across commands. Report state left by a failed recheck.
+- **Standalone**: save bindings from `sh "$skill/templates/check-dependencies.sh" "$skill"` (add `--scope <root>` as needed). Stop on failure. Run `--recheck "$bindings"` before using paths.
+- **Enabled optional calls**: use `--optional <name-or-config-key>` and, for selectable providers, `--candidate "$value"`. Keep the required and extended plans. Use the same options on recheck and the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.

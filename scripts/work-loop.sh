@@ -3407,6 +3407,7 @@ def phase(name):
         say(f"Verification phase {run} {station} {name} {start} {utc()}")
 
 
+# region dispatch
 checker = os.environ.get("TITUSKIRCH_RUNTIME_CHECKER")
 
 
@@ -3418,9 +3419,13 @@ def validated_checker():
     return ["sh", checker, str(Path(checker).parent.parent)]
 
 
+# endregion dispatch
 def worklock(verb, name, owner=run):
-    entry = (validated_checker() + ["--shared-helper", "worklock"]
-             if checker else ["sh", lock])
+    entry = ["sh", lock]
+    # region dispatch
+    if checker:
+        entry = validated_checker() + ["--shared-helper", "worklock"]
+    # endregion dispatch
     return subprocess.run(entry + [verb, name, owner, ref],
                           stdout=subprocess.DEVNULL, check=False).returncode
 
@@ -3517,11 +3522,13 @@ def capacity():
 
 
 def execute(fd):
+    # region dispatch
     if checker and subprocess.run(
         validated_checker() + ["--recheck", os.environ["TITUSKIRCH_RUNTIME_BINDINGS"]],
         stdout=subprocess.DEVNULL, check=False
     ).returncode != 0:
         raise RuntimeError("the validated runtime failed recheck before the gate")
+    # endregion dispatch
     with phase("checking"), subprocess.Popen(
         command, stdin=3, pass_fds=(fd,) if fd is not None else (), start_new_session=True
     ) as child:

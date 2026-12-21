@@ -23,6 +23,7 @@ import {
 import type { Result } from './eval-run.ts';
 import { discoverSkills, paths } from './gen-skills.ts';
 import { exportSharedConfig } from './shared-config-pilot.ts';
+import { copyStandaloneSkill } from './shared-work-helpers.ts';
 
 export const core = 'tituskirch-core';
 const consumers = ['repo/atomic-commit', 'work/issue', 'docs/write-docs'];
@@ -68,8 +69,8 @@ export function installDistribution(
   const payload = join(work, 'payload');
   mkdirSync(payload);
   const pilot = join(work, 'pilot-export');
+  const source = paths(root);
   if (arm === 'shared') {
-    const source = paths(root);
     exportSharedConfig(source, discoverSkills(source), pilot);
     renameSync(join(pilot, core), join(payload, core));
   }
@@ -84,11 +85,14 @@ export function installDistribution(
         recursive: true,
         filter: (source) => basename(source) !== 'evals'
       });
+    } else if (arm === 'standalone') {
+      copyStandaloneSkill(source, join(plugin, path), target);
     } else {
       renameSync(join(plugin, path), target);
     }
   }
   rmSync(pilot, { recursive: true, force: true });
+  rmSync(join(plugin, 'cores'), { recursive: true, force: true });
   rmSync(join(plugin, 'skills'), { recursive: true });
   const registry = join(plugin, 'skills', 'installed');
   if (layout === 'copy') {

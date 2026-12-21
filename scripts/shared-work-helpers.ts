@@ -1,5 +1,6 @@
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -18,6 +19,20 @@ export const helperSources = {
 } as const;
 export type Helper = keyof typeof helperSources;
 
+export function selectRuntime(
+  source: string,
+  sections: { dispatch: boolean; installer?: boolean; optional?: boolean }
+) {
+  const runtime = source.replace(
+    /^[ \t]*# region (dispatch|installer|optional)\n([\s\S]*?)^[ \t]*# endregion \1\n/gm,
+    (_, section: keyof typeof sections, body: string) =>
+      sections[section] ? body : ''
+  );
+  if (/^[ \t]*# (?:end)?region /m.test(runtime))
+    throw new Error('Unmatched installed runtime section');
+  return runtime;
+}
+
 export function sharedHelpers(files: ReadonlySet<string>): Helper[] {
   const helpers = (Object.keys(helperSources) as Helper[]).filter((helper) =>
     files.has(`${helper}.sh`)
@@ -33,20 +48,50 @@ export function copyStandaloneSkill(
   const declaration = readFileSync(join(source, 'dependencies.tsv'), 'utf8');
   cpSync(source, target, {
     recursive: true,
+    verbatimSymlinks: true,
     filter: (entry) => entry !== join(source, 'evals')
   });
-  const rows = declaration.replace(
+  const bundled = new Set<string>();
+  const rebound = declaration.replace(
     /^core\t([a-z-]+)\t(\d+)\tshared\ttituskirch-core$/gm,
     (_, name: Helper, version: string) => {
+      const entry = `templates/${name}.sh`;
       writeFileSync(
-        join(target, `templates/${name}.sh`),
-        readFileSync(paths[helperSources[name]])
+        join(target, entry),
+        selectRuntime(readFileSync(paths[helperSources[name]], 'utf8'), {
+          dispatch: false
+        })
       );
-      return `core\t${name}\t${version}\tstandalone\ttemplates/${name}.sh`;
+      bundled.add(`file\t${entry}`);
+      return `core\t${name}\t${version}\tstandalone\t${entry}`;
     }
   );
-  if (rows !== declaration)
+  if (bundled.size) {
+    const rows = rebound
+      .split('\n')
+      .filter((row) => !bundled.has(row))
+      .join('\n');
     writeFileSync(join(target, 'dependencies.tsv'), rows);
+    writeFileSync(
+      join(target, 'templates/check-dependencies.sh'),
+      selectRuntime(
+        readFileSync(join(paths.root, 'scripts/check-dependencies.sh'), 'utf8'),
+        {
+          dispatch: false,
+          optional: /^optional\t/m.test(rows)
+        }
+      )
+    );
+  }
+  const reference = join(target, 'REFERENCE.md');
+  if (existsSync(reference)) {
+    const content = readFileSync(reference, 'utf8');
+    const rollback = content.replace(
+      /^- \*\*Shared work helpers\*\*[^\n]*\n/m,
+      ''
+    );
+    if (rollback !== content) writeFileSync(reference, rollback);
+  }
 }
 
 export function exportStandalone(

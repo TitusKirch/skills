@@ -6,6 +6,7 @@ set -eu
 consumer=$1
 shift
 consumer=${consumer%/}
+# region dispatch
 if [ "${1-}" = --shared-helper ]; then
   helper=$2
   shift 2
@@ -61,6 +62,7 @@ EOF
   esac
   exec sh "$entry" "$@"
 fi
+# endregion dispatch
 case $consumer in
   */*) scopes=${consumer%/*} ;;
   *) scopes=. ;;
@@ -80,6 +82,7 @@ while [ "$#" -gt 0 ]; do
       scopes="$scopes
 $2"
       shift 2 ;;
+    # region installer
     # Check a proposed registry without copying it.
     --scope-only) scopes=; shift ;;
     --substitute)
@@ -89,11 +92,12 @@ $2"
       substitutes="${substitutes}${2}${tab}${3}
 "
       shift 3 ;;
+    --provider-index) inventory=1; shift ;;
+    # endregion installer
     --optional) [ "$#" -ge 2 ] || usage; optional=$2; shift 2 ;;
     --candidate) [ "$#" -ge 2 ] || usage; candidate=$2; explicit=1; shift 2 ;;
     --recheck) [ "$#" -ge 2 ] || usage; previous=$2; shift 2 ;;
     --core-only) core_only=1; shift ;;
-    --provider-index) inventory=1; shift ;;
     *) usage ;;
   esac
 done
@@ -194,7 +198,18 @@ capability() (
       END { if (count != 1) exit 1 }
     ' "$index") ||
       fail "$chain" "$wanted, capability index is missing, malformed or ambiguous"
-    [ "$binding" = inventory ] || record file "$capability" "$index" "$chain" || exit "$?"
+    case $binding/$capability in
+      shared/work-loop | shared/worklock | shared/verify-run)
+        [ "$entry" = "$capability.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$index" ||
+          fail "$chain" 'shared helpers must adjoin the resolver' ;;
+    esac
+    # region installer
+    if [ "$binding" != inventory ]; then
+    # endregion installer
+      record file "$capability" "$index" "$chain" || exit "$?"
+    # region installer
+    fi
+    # endregion installer
   fi
   file=$(provider_file "$directory" "$entry" "${index:+capabilities.tsv}") ||
     fail "$chain" "$wanted, capability entry is missing"
@@ -210,10 +225,12 @@ capability() (
     END { if (count != 1) exit 1 }
   ' "$file" 2>/dev/null) ||
     fail "$chain" "$wanted, version evidence is missing or malformed"
+  # region installer
   if [ "$binding" = inventory ]; then
     printf '%s\t%s\t%s\n' "$capability" "$versions" "$file"
     exit 0
   fi
+  # endregion installer
   case " $versions " in
     *" $version "*) ;;
     *) fail "$chain" "$wanted, observed $versions" ;;
@@ -240,6 +257,7 @@ provider() (
   while IFS= read -r root; do
     [ -n "$root" ] || continue
     candidate=$root/$wanted
+    # region installer
     while IFS="$tab" read -r visible replacement; do
       if [ "$visible" = "$candidate" ]; then
         candidate=$replacement
@@ -248,6 +266,7 @@ provider() (
     done << EOF
 $substitutes
 EOF
+    # endregion installer
     [ -e "$candidate" ] || [ -L "$candidate" ] || continue
     directory=$(cd -P "$candidate" 2>/dev/null && pwd -P) ||
       fail "$chain" 'incomplete installation'
@@ -279,56 +298,38 @@ visit() (
   rows=$(manifest "$directory" "$expected") ||
     fail "$chain" 'dependency declaration is missing or malformed'
   if [ -z "$core_only" ]; then
-    # A shared distribution needs a binding and an entry for each helper it carries.
-    # Resolver-only bindings without a declared local entry invoke their provider directly.
-    helper_entries=$(printf '%s\n' "$rows" | awk -F '\t' '
-      $1 == "core" { binding[$2] = $4 }
+    # Validate only the helper entries this installed skill carries. A resolver-only
+    # pilot has no local entry and calls its selected provider directly.
+    entries=$(printf '%s\n' "$rows" | awk -F '\t' '
+      $1 == "core" && $4 == "shared" { core[$2] = $5 }
       $1 == "file" { files[$2] = 1 }
       END {
-        count = split("resolve-config work-loop worklock verify-run", keys, " ")
-        shared = binding["work-loop"] == "shared" || binding["worklock"] == "shared" ||
-          binding["verify-run"] == "shared" ||
-          (binding["resolve-config"] == "shared" && files["templates/resolve-config.sh"])
-        for (i=1; i<=count; i++) {
-          key = keys[i]
-          printf "%s\t%s\t%s\t%s\n", key, (binding[key] == "" ? "-" : binding[key]),
-            (files["templates/" key ".sh"] ? "declared" : "-"), (shared ? "shared" : "-")
+        split("resolve-config work-loop worklock verify-run", names, " ")
+        shared = core[names[2]] || core[names[3]] || core[names[4]] ||
+          (core[names[1]] && files["templates/resolve-config.sh"])
+        for (i = 1; i <= 4; i++) {
+          name = names[i]
+          if (i > 1 && core[name] && core[name] != core[names[1]]) exit 1
+          path = "templates/" name ".sh"
+          print name, path, (files[path] ? 1 : 0), (core[name] && shared ? 1 : 0), (shared ? 1 : 0)
         }
-      }
-    ')
-    while IFS="$tab" read -r helper_key binding declared distribution; do
-      installed="$directory/templates/$helper_key.sh"
-      if [ "$declared" = - ] && [ ! -e "$installed" ] && [ ! -L "$installed" ]; then
-        [ "$distribution/$binding" != shared/shared ] ||
-          fail "$chain -> $helper_key" 'shared helper entry is missing'
-        continue
-      fi
-      if [ "$distribution" = shared ] && [ "$binding" != shared ]; then
-        fail "$chain -> $helper_key" 'shared helper binding is missing or incompatible'
-      fi
-      if [ -f "$installed" ] && command -p grep -Fxq 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$installed"; then
-        [ "$binding/$declared" = shared/declared ] ||
-          fail "$chain -> $helper_key" 'shared helper binding or entry declaration is missing'
-      elif [ "$distribution" = shared ]; then
-        fail "$chain -> $helper_key" 'shared helper entry is missing or incompatible'
+      }') || fail "$chain -> resolve-config" 'shared helpers must use the same provider as the resolver'
+    while IFS=' ' read -r key path declared bound shared; do
+      installed=$directory/$path
+      dispatch='exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"'
+      if [ "$bound" = 1 ]; then
+        [ "$declared" = 1 ] && command -p grep -Fxq "$dispatch" "$installed" 2>/dev/null ||
+          fail "$chain -> $key" 'shared helper entry is missing or incompatible'
+        [ "$key" != resolve-config ] || grep -Fxq 'if [ "${1-}" = --shared-helper ]; then' "$directory/templates/check-dependencies.sh" 2>/dev/null ||
+          fail "$chain" 'incompatible shared dependency checker'
+      elif [ -e "$installed" ] || [ -L "$installed" ] || [ "$declared" = 1 ]; then
+        if [ "$shared" = 1 ] || command -p grep -Fxq "$dispatch" "$installed" 2>/dev/null; then
+          fail "$chain -> $key" 'shared helper binding is missing or incompatible'
+        fi
       fi
     done << EOF
-$helper_entries
+$entries
 EOF
-  fi
-  # Helpers call the resolver and lock by filename in their provider directory.
-  # Validate those same paths before allowing any helper from that directory.
-  shared_helpers=$(printf '%s\n' "$rows" | awk -F '\t' '
-    $1 == "core" && $4 == "shared" && $2 ~ /^(work-loop|worklock|verify-run)$/ { print $5 }
-  ')
-  if [ -n "$shared_helpers" ]; then
-    resolver_provider=$(printf '%s\n' "$rows" | awk -F '\t' '
-      $1 == "core" && $2 == "resolve-config" && $4 == "shared" { print $5 }
-    ')
-    for helper_provider in $shared_helpers; do
-      [ "$helper_provider" = "$resolver_provider" ] ||
-        fail "$chain -> resolve-config" 'shared helpers must use the same provider as the resolver'
-    done
   fi
   record skill "$expected" "$skill_file" "$chain" || exit "$?"
   record file "$expected" "$declaration" "$chain" || exit "$?"
@@ -339,7 +340,7 @@ EOF
           [ "$key" = resolve-config ] || continue
           [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
             fail "$chain -> $key" 'bundled capability binding is missing or incompatible'
-          [ "$key" != resolve-config ] || resolved=1
+          resolved=1
         fi
         capability "$directory" "$key" "$version" "$binding" "$entry" "$chain" || exit "$?"
         ;;
@@ -364,6 +365,7 @@ EOF
 )
 
 optional_branch() (
+  # region optional
   chain="$name -> $optional"
   declaration=$(manifest "$consumer" "$name") || fail "$name" 'optional dependency declaration changed'
   row=$(printf '%s\n' "$declaration" | awk -F '\t' -v key="$optional" '
@@ -398,9 +400,13 @@ optional_branch() (
   else
     record skill "$candidate" "$skill_file" "$chain"
   fi
+  exit "$?"
+  # endregion optional
+  fail "$name" 'optional binding is undeclared or malformed'
 )
 
 consumer=$(cd -P "$consumer" 2>/dev/null && pwd -P) || fail 'consumer' 'incomplete installation'
+# region installer
 if [ -n "$inventory" ]; then
   index=$(provider_file "$consumer" capabilities.tsv capabilities.tsv) ||
     fail "${consumer##*/}" 'capability index is missing'
@@ -414,6 +420,7 @@ if [ -n "$inventory" ]; then
   done
   exit 0
 fi
+# endregion installer
 name=$(entry_name "$consumer") || fail 'consumer' 'SKILL.md is missing or malformed'
 required_plan=$(visit "$consumer" "$name" "$name" '|') || exit "$?"
 [ -z "$core_only" ] || exit 0
@@ -433,30 +440,16 @@ normalize_plan() {
     provider[$2]=$3
     chain[$2]=$5
     version[$2]=$6
-    if ($2 ~ /^(resolve-config|work-loop|worklock|verify-run)$/) {
-      dir=$3
-      sub(/\/[^\/]+$/, "", dir)
-      folder[$2]=dir
-    }
   }
   NF && !seen[$1 FS $2 FS $3 FS $4 FS $6]++ { print }
-  END {
-    for (name in folder) {
-      if (name == "resolve-config") continue
-      if (folder[name] != folder["resolve-config"] ||
-          provider[name] != folder[name] "/" name ".sh" ||
-          provider["resolve-config"] != folder[name] "/resolve-config.sh") {
-        printf "%s and resolve-config must be adjoining entries of one provider\n", chain[name]
-        exit 1
-      }
-    }
-  }
   '
 }
 plan=$(printf '%s\n%s\n' "$required_plan" "$optional_plan" | normalize_plan) ||
   fail "$(printf '%s\n' "$plan" | tail -n 1)" 'more than one shared provider was selected'
 if [ -n "$previous" ] && [ "$previous" != "$plan" ]; then
+  # region optional
   [ -n "$optional" ] && [ "$previous" = "$(printf '%s\n' "$required_plan" | normalize_plan)" ] ||
+  # endregion optional
     fail "$name" 'a validated provider changed during the run'
 fi
 printf '%s\n' "$plan"

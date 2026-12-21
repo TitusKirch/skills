@@ -1,7 +1,11 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Paths, Skill } from './gen-skills.ts';
-import { coreName, sharedHelpers } from './shared-work-helpers.ts';
+import {
+  coreName,
+  selectRuntime,
+  sharedHelpers
+} from './shared-work-helpers.ts';
 
 const resolver = 'templates/resolve-config.sh';
 const checker = 'templates/check-dependencies.sh';
@@ -175,6 +179,11 @@ export function syncDependencies(
       );
       if (checkerSource === undefined)
         throw new Error('Missing scripts/check-dependencies.sh');
+      checkerSource = selectRuntime(checkerSource, {
+        dispatch: shared.length > 0,
+        installer: skill.name === 'tituskirch-skills-setup',
+        optional: optional.length > 0
+      });
     }
     sync(`${base}/${checker}`, checkerSource);
   }

@@ -13,7 +13,13 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { ROOT, copyStandalone, pathWithoutJq, sandbox } from './helpers.ts';
+import {
+  ROOT,
+  bindRuntime,
+  copyStandalone,
+  pathWithoutJq,
+  sandbox
+} from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
 
 const providerName = 'tituskirch-core';
@@ -502,12 +508,68 @@ test('local holds bind both helpers only when implement-issue is installed', (t)
     for (const name of ['worklock.sh', 'work-loop.sh']) {
       assert.ok(
         available.stdout.includes(
-          `file\timplement-issue\t${join(worker, 'templates', name)}\t`
+          `standalone\t${name.replace(/\.sh$/, '')}\t${join(worker, 'templates', name)}\t`
         ),
         `the installed provider bound ${name}`
       );
     }
   }
+});
+
+test('the exported config pilot and a shared worker can use the same installed core', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const output = join(dirname(box.xdg), 'pilot');
+  exportPilot(output);
+  const registry = join(dirname(box.xdg), 'other');
+  mkdirSync(registry);
+  const worker = join(registry, 'implement-issue');
+  const standalone = join(dirname(box.xdg), 'standalone-worker');
+  copyStandalone('work/implement-issue', standalone);
+  const shared = join(ROOT, 'skills/work/implement-issue');
+  install(shared, worker, false);
+  const preflight = () =>
+    readConfig(
+      box,
+      join(output, 'issue'),
+      'check_config_dependencies --optional implement-issue',
+      { scopes: [registry] }
+    );
+  const before = preflight();
+  assert.equal(before.status, 0, before.stderr);
+  assert.match(
+    before.stdout,
+    /shared\twork-loop\t.*tituskirch-core\/work-loop\.sh/
+  );
+  const { TITUSKIRCH_RUNTIME_BINDINGS: bindings } = bindRuntime(worker, [
+    output
+  ]);
+  assert.deepEqual(
+    bindings
+      .split('\n')
+      .filter((row) => row.startsWith('shared\tresolve-config\t'))
+      .map((row) => row.split('\t')[2]),
+    [join(output, providerName, 'resolve-config.sh')]
+  );
+
+  const checker = 'templates/check-dependencies.sh';
+  cpSync(join(standalone, checker), join(worker, checker));
+  const incompatible = preflight();
+  assert.equal(incompatible.status, 1, incompatible.stderr);
+  assert.match(
+    incompatible.stderr,
+    /implement-issue: incompatible shared dependency checker/
+  );
+
+  cpSync(join(shared, checker), join(worker, checker));
+  const resolver = 'templates/resolve-config.sh';
+  cpSync(join(standalone, resolver), join(worker, resolver));
+  const mixed = preflight();
+  assert.equal(mixed.status, 1, mixed.stderr);
+  assert.match(
+    mixed.stderr,
+    /implement-issue -> resolve-config.*shared helper entry is missing or incompatible/
+  );
 });
 
 test('a shared consumer detects a changed binding and competing providers', (t) => {
