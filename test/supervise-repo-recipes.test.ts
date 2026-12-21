@@ -1,5 +1,6 @@
-// Run the printed supervisor recipes with local fixtures for coordinator actions,
-// upkeep publication and issue closing.
+// The recipes `supervise-repo` prints, run as printed: the push of the upkeep commits behind a
+// shared branch's gate lock, and what decides whether an accepted issue is closed. Both act
+// outside the machine, so what is pinned here is mostly when they do not.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -14,7 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { forgeIdentity, ROOT } from './helpers.ts';
+import { checkoutRuntime, forgeIdentity, ROOT } from './helpers.ts';
 
 const SKILL = join(ROOT, 'skills/work/supervise-repo');
 const LOCK = join(ROOT, 'scripts/worklock.sh');
@@ -92,13 +93,235 @@ function checkout() {
     const r = spawnSync('sh', ['-c', script], {
       cwd: dir,
       encoding: 'utf8',
-      env: { ...env, skill: SKILL, ...vars }
+      env: { ...env, ...checkoutRuntime(SKILL), skill: SKILL, ...vars }
     });
     return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
   };
   const remote = () => at(join(root, 'origin.git'), 'rev-parse', 'dev');
   return { dir, git, commit, landElsewhere, lock, stub, run, remote };
 }
+
+type Stage = 'review' | 'implement' | 'refine';
+type Candidate = {
+  ref: string;
+  stage: Stage;
+  slots?: 2;
+  wait?: { reason: string; until: string };
+};
+type Attempt = {
+  ref: string;
+  state: 'starting' | 'live' | 'unresolved' | 'ended';
+  slots?: 2;
+};
+
+describe('concurrent queue dispatch', () => {
+  const slow = { ref: 'slow', stage: 'implement' } as const;
+  const fast = { ref: 'fast', stage: 'implement' } as const;
+  const sibling = { ref: 'sibling', stage: 'implement' } as const;
+  const refine = { ref: 'brief', stage: 'refine' } as const;
+  const dependency = {
+    ref: 'dependent',
+    stage: 'implement',
+    wait: { reason: 'prerequisite still open', until: 'confirmed dev merge' }
+  } as const;
+
+  function choose(
+    world: ReturnType<typeof checkout>,
+    candidates: Candidate[],
+    attempts: Attempt[],
+    concurrency: number,
+    stopped?: string,
+    cap = 9
+  ) {
+    const result = world.run(recipe('coordinate-next'), {
+      admission: JSON.stringify({
+        candidates,
+        attempts,
+        concurrency,
+        stopped,
+        scope: null,
+        cap
+      })
+    });
+    assert.equal(result.status, 0, result.err);
+    return JSON.parse(result.out) as {
+      action: 'start' | 'wait' | 'finish';
+      start: string | null;
+      waiting: { ref: string; reason: string; until: string }[];
+    };
+  }
+
+  it('starts review from an early handoff and measures delivery against serial drains', (t) => {
+    const world = checkout();
+    const duration = { slow: 30, fast: 5, sibling: 7, brief: 8 };
+
+    function replay(concurrency: number) {
+      let now = 0;
+      let drain: Stage | undefined;
+      let handoff = -1;
+      let firstReview = -1;
+      let fastReview = -1;
+      let overlap = false;
+      let refinementOverlap = false;
+      const ready: Candidate[] = [slow, fast, dependency, sibling, refine];
+      const live: { candidate: Candidate; end: number }[] = [];
+      const finished: string[] = [];
+      const starts: string[] = [];
+
+      for (;;) {
+        const serialReady =
+          drain && ready.filter(({ stage }) => stage === drain);
+        const candidates =
+          concurrency === 1 && serialReady?.length ? serialReady : ready;
+        const { start } = choose(
+          world,
+          candidates,
+          live.map(({ candidate }) => ({ ref: candidate.ref, state: 'live' })),
+          concurrency
+        );
+        if (start) {
+          const index = ready.findIndex(({ ref }) => ref === start);
+          const [candidate] = ready.splice(index, 1);
+          assert.ok(candidate);
+          drain = candidate.stage;
+          starts.push(`${drain}:${start}`);
+          const slowIsLive = live.some(
+            ({ candidate }) => candidate.ref === slow.ref
+          );
+          if (drain === 'review') {
+            if (firstReview === -1) firstReview = now;
+            if (start === fast.ref) {
+              fastReview = now;
+              overlap = slowIsLive;
+            }
+          }
+          if (drain === 'refine') refinementOverlap = slowIsLive;
+          live.push({
+            candidate,
+            end:
+              now +
+              (drain === 'review'
+                ? 6
+                : duration[start as keyof typeof duration])
+          });
+          continue;
+        }
+        if (live.length === 0) {
+          if (candidates !== ready) {
+            drain = undefined;
+            continue;
+          }
+          break;
+        }
+        now = Math.min(...live.map(({ end }) => end));
+        for (const { candidate, end } of live.filter(
+          ({ end }) => end === now
+        )) {
+          live.splice(
+            live.findIndex(
+              (entry) => entry.candidate === candidate && entry.end === end
+            ),
+            1
+          );
+          if (candidate.stage === 'implement') {
+            if (candidate.ref === fast.ref) handoff = now;
+            ready.push({ ref: candidate.ref, stage: 'review' });
+          } else {
+            finished.push(candidate.ref);
+          }
+        }
+      }
+      assert.equal(new Set(starts).size, starts.length);
+      assert.deepEqual(finished.sort(), ['brief', 'fast', 'sibling', 'slow']);
+      return {
+        firstReview,
+        handoffDelay: fastReview - handoff,
+        total: now,
+        overlap,
+        refinementOverlap,
+        waiting: ready.map(({ ref }) => ref),
+        interventions: 0
+      };
+    }
+
+    const parallel = replay(3);
+    const serial = replay(1);
+    t.diagnostic(JSON.stringify({ simulatedTicks: { parallel, serial } }));
+    assert.deepEqual(parallel, {
+      firstReview: 5,
+      handoffDelay: 0,
+      total: 36,
+      overlap: true,
+      refinementOverlap: true,
+      waiting: ['dependent'],
+      interventions: 0
+    });
+    assert.deepEqual(serial, {
+      firstReview: 42,
+      handoffDelay: 13,
+      total: 68,
+      overlap: false,
+      refinementOverlap: false,
+      waiting: ['dependent'],
+      interventions: 0
+    });
+  });
+
+  it('keeps an uncertain start occupied and freezes dispatch on cancellation', () => {
+    const world = checkout();
+    const review = { ref: 'fast', stage: 'review' } as const;
+    const starting = [{ ref: 'fast', state: 'starting' }] as const;
+    const recovered = choose(
+      world,
+      [review, dependency, refine],
+      [...starting],
+      2
+    );
+    assert.equal(recovered.start, 'brief');
+    assert.deepEqual(
+      recovered.waiting.map(({ ref }) => ref),
+      ['fast', 'dependent']
+    );
+    assert.equal(choose(world, [review, refine], [...starting], 1).start, null);
+    assert.equal(
+      choose(world, [review, refine], [...starting], 3, 'user stop').start,
+      null
+    );
+  });
+
+  it('reserves both consensus slots under one admission through restart', () => {
+    const world = checkout();
+    const pair = {
+      ref: 'github:octo/app#1',
+      stage: 'refine',
+      slots: 2
+    } as const;
+    const review = { ref: 'github:octo/app#2', stage: 'review' } as const;
+    const busy = [{ ref: slow.ref, state: 'live' }] as const;
+
+    assert.equal(choose(world, [pair], [...busy], 2).action, 'wait');
+    assert.equal(choose(world, [pair], [...busy], 3).start, pair.ref);
+    assert.equal(choose(world, [pair], [], 1).start, null);
+    for (const state of ['starting', 'live', 'unresolved'] as const) {
+      const attempts = [{ ref: pair.ref, state, slots: pair.slots }];
+      const decision = choose(world, [pair, review], attempts, 2);
+      assert.equal(decision.action, 'wait');
+      assert.equal(decision.start, null);
+      assert.match(
+        decision.waiting.find(({ ref }) => ref === pair.ref)?.reason ?? '',
+        /already owns/
+      );
+      assert.equal(
+        choose(world, [pair, review], attempts, 3, undefined, 2).start,
+        review.ref
+      );
+    }
+    const ended = [
+      { ref: pair.ref, state: 'ended', slots: pair.slots }
+    ] as const;
+    assert.equal(choose(world, [review], [...ended], 2).start, review.ref);
+  });
+});
 
 describe('coordinator refusals', () => {
   const decline = (

@@ -17,6 +17,11 @@ import {
 } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
 
+const sharedEntry = readFileSync(
+  join(ROOT, 'scripts/shared-helper-entry.sh'),
+  'utf8'
+);
+
 const boxes: Sandbox[] = [];
 after(() => boxes.forEach((b) => b.cleanup()));
 
@@ -472,7 +477,7 @@ describe('the generated config block is self-contained', () => {
     assert.deepEqual(orphans, [], 'shipped resolver that nothing points at');
   });
 
-  test('the verification runner ships to exactly the skills that carry the verify block, byte for byte', () => {
+  test('exactly the verification carriers ship an entry for the shared runner', () => {
     // The block tells its reader to run the script, so the two travel together: a carrier
     // without the script has an instruction with nothing behind it.
     const named = skillsWithTag('templates/verify-run.sh').toSorted();
@@ -481,16 +486,20 @@ describe('the generated config block is self-contained', () => {
       [...VERIFY_CARRIERS.base, ...VERIFY_CARRIERS.isolated].toSorted()
     );
     const canonical = readFileSync(
-      join(ROOT, 'scripts', 'verify-run.sh'),
+      join(ROOT, 'cores/tituskirch-core/verify-run.sh'),
       'utf8'
+    );
+    assert.equal(
+      canonical,
+      readFileSync(join(ROOT, 'scripts/verify-run.sh'), 'utf8')
     );
     for (const path of allSkills()) {
       const copy = join(ROOT, 'skills', path, 'templates', 'verify-run.sh');
       if (named.includes(path))
         assert.equal(
           readFileSync(copy, 'utf8'),
-          canonical,
-          `${path} drifted from scripts/verify-run.sh`
+          sharedEntry,
+          `${path} lacks the shared verify-run entry`
         );
       else
         assert.ok(
@@ -500,7 +509,7 @@ describe('the generated config block is self-contained', () => {
     }
   });
 
-  test('the work-loop script ships to the work loops and batch coordinators, byte for byte', () => {
+  test('exactly the work-loop carriers ship an entry for the shared procedures', () => {
     const named = skillsWithTag('templates/work-loop.sh').toSorted();
     assert.deepEqual(named, [
       'repo/maintain-repo',
@@ -516,8 +525,12 @@ describe('the generated config block is self-contained', () => {
       'work/triage-inbox'
     ]);
     const canonical = readFileSync(
-      join(ROOT, 'scripts', 'work-loop.sh'),
+      join(ROOT, 'cores/tituskirch-core/work-loop.sh'),
       'utf8'
+    );
+    assert.equal(
+      canonical,
+      readFileSync(join(ROOT, 'scripts/work-loop.sh'), 'utf8')
     );
     for (const path of allSkills()) {
       const templates = join(ROOT, 'skills', path, 'templates');
@@ -531,15 +544,15 @@ describe('the generated config block is self-contained', () => {
       }
       assert.equal(
         readFileSync(copy, 'utf8'),
-        canonical,
-        `${path} drifted from scripts/work-loop.sh`
+        sharedEntry,
+        `${path} lacks the shared work-loop entry`
       );
       // It reads the config through the resolver beside it.
       assert.ok(existsSync(join(templates, 'resolve-config.sh')), path);
     }
   });
 
-  test('the lock script ships to exactly the skills that take a lock, byte for byte', () => {
+  test('exactly the lock carriers ship an entry for the shared lock', () => {
     // The lock is a file a skill executes, so it follows the mention like the resolver does —
     // and the skills that take a lock are a closed set: the two units, their two queues,
     // refine-issue, which locks the issue it refines, the queue that drains refinement, and
@@ -556,16 +569,20 @@ describe('the generated config block is self-contained', () => {
       'work/supervise-repo'
     ]);
     const canonical = readFileSync(
-      join(ROOT, 'scripts', 'worklock.sh'),
+      join(ROOT, 'cores/tituskirch-core/worklock.sh'),
       'utf8'
+    );
+    assert.equal(
+      canonical,
+      readFileSync(join(ROOT, 'scripts/worklock.sh'), 'utf8')
     );
     for (const path of allSkills()) {
       const copy = join(ROOT, 'skills', path, 'templates', 'worklock.sh');
       if (named.includes(path))
         assert.equal(
           readFileSync(copy, 'utf8'),
-          canonical,
-          `${path} drifted from scripts/worklock.sh`
+          sharedEntry,
+          `${path} lacks the shared worklock entry`
         );
       else
         assert.ok(
@@ -583,11 +600,24 @@ describe('the generated config block is self-contained', () => {
       );
   });
 
-  test('all shipped resolvers are byte-identical to the canonical one', () => {
+  test('the work helpers use the same validated resolver and other skills bundle it', () => {
     const canonical = readFileSync(
       join(ROOT, 'scripts', 'resolve-config.sh'),
       'utf8'
     );
+    assert.equal(
+      canonical,
+      readFileSync(
+        join(ROOT, 'cores/tituskirch-core/resolve-config.sh'),
+        'utf8'
+      )
+    );
+    const helpers = ['work-loop', 'worklock', 'verify-run'];
+    const carriers = helpers.map((name) =>
+      skillsWithTag(`templates/${name}.sh`)
+    );
+    const roster = new Set(carriers.flat());
+    assert.equal(roster.size, 26);
     for (const path of withResolver) {
       const copy = readFileSync(
         join(ROOT, 'skills', path, 'templates', 'resolve-config.sh'),
@@ -595,8 +625,27 @@ describe('the generated config block is self-contained', () => {
       );
       assert.equal(
         copy,
-        canonical,
-        `${path} drifted from scripts/resolve-config.sh`
+        roster.has(path) ? sharedEntry : canonical,
+        `${path} has the wrong resolver entry`
+      );
+      const declaration = readFileSync(
+        join(ROOT, 'skills', path, 'dependencies.tsv'),
+        'utf8'
+      );
+      const selected = [
+        ...declaration.matchAll(
+          /^core\t([a-z-]+)\t\d+\tshared\ttituskirch-core$/gm
+        )
+      ].map((row) => row[1]);
+      assert.deepEqual(
+        selected,
+        roster.has(path)
+          ? [
+              'resolve-config',
+              ...helpers.filter((_, index) => carriers[index]?.includes(path))
+            ]
+          : [],
+        path
       );
     }
   });
