@@ -1082,25 +1082,55 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
       merge?: { oid: string; at: number };
     };
     const attempts: Attempt[] = [];
-    const decide = (tick: number, journal: object[] = []) => {
+    const confirmedScopes = new Map<number, ReturnType<typeof run>>();
+    const reconcile = (attempt: Attempt, tick: number) =>
+      run(
+        'reconcile',
+        {
+          confirmed: confirmedScopes.get(attempt.issue),
+          attempts: [attempt],
+          now: epoch + tick
+        },
+        cwd
+      ).records[0];
+    const decide = (tick: number) => {
       const liveTip = git(cwd, 'rev-parse', 'dev');
       git(cwd, 'merge-base', '--is-ancestor', tip, liveTip);
-      return run(
+      const journal = attempts.map((attempt) => ({
+        ...reconcile(attempt, tick),
+        issue: attempt.issue
+      }));
+      const eligible = mergeAuthorized ? members(tick, liveTip) : [];
+      const decision = run(
         'task',
         {
           ...snapshot,
           tip: liveTip,
           advancedFrom: liveTip === tip ? null : tip,
-          members: mergeAuthorized ? members(tick, liveTip) : [],
+          members: eligible,
           journal,
           grant: mergeAuthorized ? grant : null
         },
         cwd
       );
+      for (const { issue, pr, sha, active, merge } of attempts) {
+        const expected = merge
+          ? { outcome: 'merged', merge: merge.oid }
+          : active
+            ? { outcome: 'queued' }
+            : { outcome: 'blocked', reason: 'reconcile prior submission' };
+        assert.deepEqual(
+          decision.records.find(
+            (row: { issue: number }) => row.issue === issue
+          ),
+          { issue, pr, sha, ...expected },
+          `bounded decision for prior attempt #${issue} at tick ${tick}`
+        );
+      }
+      return { decision, journal, eligible };
     };
-    const confirmedScopes = new Map<number, ReturnType<typeof run>>();
     const submit = (issue: number, tick: number) => {
-      const decision = decide(tick);
+      const { decision, eligible } = decide(tick);
       if (!mergeAuthorized) {
         assert.deepEqual(decision, { action: 'acceptance-only', records: [] });
         return;
@@ -1110,7 +1140,7 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
           .outcome,
         'enqueue'
       );
-      const member = members(tick, tip).find((row) => row.issue === issue)!;
+      const member = eligible.find((row) => row.issue === issue)!;
       const input = {
         ...snapshot,
         tip,
@@ -1147,25 +1177,13 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
         observedAt: now
       });
     };
-    const reconcile = (attempt: Attempt, tick: number) =>
-      run(
-        'reconcile',
-        {
-          confirmed: confirmedScopes.get(attempt.issue),
-          attempts: [attempt],
-          now: epoch + tick
-        },
-        cwd
-      ).records[0];
     const recoverAdmission = (issue: number, tick: number) => {
       const attempt = attempts.find((row) => row.issue === issue)!;
       attempt.observedAt = epoch + tick;
-      assert.equal(reconcile(attempt, tick).outcome, 'unknown');
-      const pending = decide(tick, [{ ...attempt, outcome: 'unknown' }]);
-      assert.match(
-        pending.records.find((row: { issue: number }) => row.issue === issue)
-          .reason,
-        /reconcile/
+      const { journal } = decide(tick);
+      assert.equal(
+        journal.find((row) => row.issue === issue)?.outcome,
+        'unknown'
       );
       const observed = JSON.parse(
         readFileSync(join(cwd, `entry-${attempt.pr}`), 'utf8')
@@ -1289,11 +1307,7 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
       }
     }
     const end = mixed ? 36 : 30;
-    const delivery = attempts.map((attempt) => ({
-      ...reconcile(attempt, end),
-      issue: attempt.issue
-    }));
-    const outcome = decide(end, delivery);
+    const { decision: outcome, journal: delivery } = decide(end);
     if (mergeAuthorized) {
       assert.deepEqual(
         outcome.records
