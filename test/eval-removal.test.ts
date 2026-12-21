@@ -302,7 +302,7 @@ work/implement-issue-queue/SKILL.md
   - **parallel** — follow **Rolling admission** : before : implement : Rolling admission
   worktrees and apply **Cleaning up worktrees** : anaphora : implement : Cleaning up worktrees
   without a write. See **Which worker an issue gets** : before : implement : Which worker an issue gets
-  defaults. Apply **Task effort**, : before : implement : Task effort | Launching a worker | Worker usage records
+  Use implement's **Task effort**, : implied-after : implement : Task effort | Launching a worker | Worker usage records
   use \`worker-result\` (**Launching a worker** : before : implement : Launching a worker
   waits. See **The shared-branch gate lock** : before-short : implement : The shared-branch gate lock
   on the **review** lock: **Queue state** : before : implement : Queue state
@@ -311,7 +311,7 @@ work/implement-issue-queue/SKILL.md
   \`implement-issue\`'s REFERENCE — **Reading the config**, : catalogue : implement : Reading the config | The single-flight lock | The forge and its host | Lifecycle state machine | Selection query | Lease & race rules | Branch strategy
 work/implement-issue/REFERENCE.md
   on blocking verdicts. See **Round limits** : before : review : Round limits
-  the six-entry bound. See **Round limits** : before : review : Round limits
+  clamped to six. See **Round limits** : before : review : Round limits
   floor; default \`[]\` — **What blocks** : before : review : What blocks
   per-kind \`followUp\`. See **Where hints go** : before : review : Where hints go
   (Starting the pair in \`refine-issue\`'s REFERENCE). : before : refine : Starting the pair
@@ -365,16 +365,16 @@ work/review-issue-queue/SKILL.md
   Each tracker sweep respects **The hold** : before : implement : The hold
   exactly one (**Binding the pushed artifact** : before : implement : Binding the pushed artifact
   comments: **A request no longer open** : before : review : A request no longer open
-  **Lease assignee** rule as implement reconcile : before : implement : Reconcile
-  same assignee/age guard and **Lease assignee** : anaphora : implement : Lease assignee
+  apply implement's **Reconcile** and **Lease assignee** : implied-after : implement : Reconcile | Lease assignee
+  use review's **Feedback recipes** for posted verdicts : implied-after : review : Feedback recipes
   — apply **A late CI result** : before : review : A late CI result
   The **Selection query** in review's REFERENCE : before : review : Selection query
   Follow **Progress updates** in \`implement-issue\`'s REFERENCE : before : implement : Progress updates
   each worker. **Parallel** follows **Rolling admission** : before : implement : Rolling admission
   that lock. **The shared-branch gate lock** : before : review : The shared-branch gate lock
   lease on exit by **Lease assignee** : before : implement : Lease assignee
-  Before dispatch apply **Task effort**, : before : implement : Task effort | Launching a worker | Worker usage records
-  For hard limits apply **Effort stop** : before : review : Effort stop
+  Use implement's **Task effort**, : implied-after : implement : Task effort | Launching a worker | Worker usage records
+  Apply review's **Effort stop** : implied-after : review : Effort stop
   \`templates/work-loop.sh worker-result\` (**Launching a worker** : before : implement : Launching a worker
   release it explicitly at step 6 (**The single-flight lock** : before : review : The single-flight lock
   one more follow-up (**Where hints go** : before : review : Where hints go

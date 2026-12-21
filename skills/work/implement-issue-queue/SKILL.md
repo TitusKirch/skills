@@ -79,7 +79,7 @@ For each admitted issue, start a **fresh worker** that runs `implement-issue` on
 
 **Pick the configured worker just before dispatch.** Pass verified approved text on stdin to `sh "$skill/templates/work-loop.sh" worker`. It selects `run` or `hard` for one agent-decided `Implement: hard`. Duplicate markers or missing `hard` hold the issue without a write. See **Which worker an issue gets** in `implement-issue`'s REFERENCE.
 
-Use the configured worker or `builtin` defaults. Apply **Task effort**, **Launching a worker** and **Worker usage records** in `implement-issue`'s REFERENCE before each dispatch, including retries. Treat a refusal as an issue deferral, out of this drain's actionable queue.
+At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort**, **Launching a worker** and **Worker usage records**. Reconcile admissions and reservations before retry. A refusal defers the issue.
 
 On a capacity deferral, record the returned claim and intervals, exclude the issue this drain and continue. If only capacity deferrals remain, report backpressure and wait at least `work.loop.wait` before a new drain.
 

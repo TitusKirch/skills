@@ -1511,13 +1511,13 @@
               "type": "integer",
               "minimum": 1,
               "deprecated": true,
-              "description": "Deprecated. An explicit ceiling on historical blocking verdicts, including the current one. The review counts authorized verdicts across destinations and retries, deduplicated by head and blocker ids. No default. A recurring or unverified blocker escalates sooner. This ceiling cannot extend the six-entry emergency bound."
+              "description": "Deprecated. An explicit ceiling on authorized blocking verdicts, including the current one, deduplicated by head and blocker ids across destinations and retries. No default."
             },
             "hardCap": {
               "type": "integer",
               "minimum": 1,
               "deprecated": true,
-              "description": "Deprecated. Lowers the six-entry emergency bound; higher values do not extend it. Every review entry counts, including reclaims. A clean head meeting every acceptance condition can still pass at the bound. If both keys are explicitly set, hardCap below maxRounds is rejected after profile resolution.",
+              "description": "Deprecated. An explicit ceiling on review entries, including reclaims, clamped to six. No default. A clean head can still pass at the ceiling if every acceptance condition holds. After profile resolution, hardCap below maxRounds is rejected when both are explicit.",
               "$comment": "The runtime checks the relationship after resolving all layers and the selected profile."
             },
             "timeout": {
