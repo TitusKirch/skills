@@ -274,16 +274,15 @@ observable result, including relevant failure cases. Keep an unresolved choice o
 uncertainty open with its implementation effect. Name a known unmet prerequisite and the work it
 delays in the plan and report. Use a question only where the choice itself remains open.
 
-Date the `Decided` block and name how it was decided. Use one bullet per closed decision and
-introduce the plan with `- **Implementation plan.**`. Use indented bullets to fit the existing block
-format. In consensus, cross-check material plan points, write agreed points and route dissent
-through the question path. Use the same write and read-back in `issue.language`, then `language`.
+Use one bullet per decision in the dated `Decided` block. Introduce a human-confirmed plan with
+`- **Implementation plan.**` and an autonomous or agreed consensus plan with
+`- **agent-decided: Implementation plan.**`. Use the same forms for amendments.
+Indent details. In consensus, cross-check material points, write agreements and keep dissent open.
+Use the existing write and read-back in `issue.language`, then `language`.
 
-Reuse a complete current plan, including one in author text. On rerun, read the whole brief and
-apply later authorized amendments first. Keep unchanged clauses and IDs. Append only the changed
-clauses, naming the earlier entry and exact clauses they supersede. Preserve original bytes.
-If authority or revision checks prevent writing, return the exact proposal through this mode's
-existing preview or pending-write path. Readiness requires the resulting plan in the body.
+Reread the brief with authorized amendments applied. Reuse an unchanged plan, including author
+text. Append only changed clauses and identify what they supersede. Preserve original bytes and IDs.
+If a write is refused, return the exact proposal via preview or pending write.
 
 ### Bound to the revision it was built from
 
@@ -517,7 +516,7 @@ Open questions (autonomous refine-issue pass, 2026-12-03):
 - **`Implement: hard` is a fixed entry.** For the strongest tier, write exactly `- **agent-decided: Implement: hard.** <one-line reason>`, once per issue. It counts only in the approved revision. Do not write examples in the brief. Without it the configured worker uses `run`. Report a configured implementation worker's missing `hard` slot because the queue would hold the issue. Absence or own `false` leaves worker selection to the queue's no-entry rules.
 - **In the configured language**, except the fixed markers (`Decided`, `Open questions`, `agent-decided`, `autonomous refine-issue pass`, `Implement: hard`, `OQ-<n>`, `(recommended)`).
 
-**Answering a question supersedes its entry; nothing is edited.** A human, or an interview run later (`decide`, an attended `refine-issue`), appends a dated `Decided` entry that names the id and the option: `- **OQ-1 → a.** Skip the bad rows. Supersedes OQ-1.` An entry is **pending** while no later `Decided` entry names its id, and **answered** once one does.
+Keep a question pending until a later authorized answer settles it. A human or an interview appends an explicit choice in dated `Decided`: `- **OQ-1 → a.** Skip the bad rows. Supersedes OQ-1.` A plan or amendment may cite an open ID without answering it.
 
 ### The write and its approval
 

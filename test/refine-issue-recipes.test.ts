@@ -1153,6 +1153,9 @@ const consensusQuestions = (day: string) =>
   `Open questions (consensus refine-issue pass, ${day}):\n\n- **OQ-1** — Skip a bad row or reject the file? (disputed)\n  - **a** — skip the row (worker 1: partial data is useful)\n  - **b** — reject the file (worker 2: a partial import half-updates the book)\n- **OQ-2** — Which encodings does the import accept? (open on both sides)\n  - **a** — UTF-8 only\n  - **b** — UTF-8 and Latin-1\n  - Found: the existing export writes UTF-8.`;
 
 describe('implementation plans in the existing refinement write paths', () => {
+  const disputedRows = `- **OQ-2** — Which row survives a conflicting ID? (disputed)
+  - **a** — keep the old row (worker 1: the source remains authoritative)
+  - **b** — keep the new row (worker 2: the import may carry corrections)`;
   const cases = [
     {
       mode: 'attended',
@@ -1165,7 +1168,7 @@ describe('implementation plans in the existing refinement write paths', () => {
     },
     {
       mode: 'autonomous',
-      plan: `- **Implementation plan.** Add pagination to GET /contacts.
+      plan: `- **agent-decided: Implementation plan.** Add pagination to GET /contacts.
   - Keep the current response when no cursor is supplied. Change only the contacts endpoint.
   - Reuse the cursor codec and add response contract tests. An invalid cursor returns 400.
   - Verify the old request returns the same schema, a next cursor resumes after the last row and an invalid cursor returns 400.`,
@@ -1178,7 +1181,7 @@ describe('implementation plans in the existing refinement write paths', () => {
     },
     {
       mode: 'consensus',
-      plan: `- **Implementation plan.** Move contacts to the new store.
+      plan: `- **agent-decided: Implementation plan.** Move contacts to the new store.
   - The new table must ship before copy and cutover.
   - Compare counts and IDs after copying. If verification fails, keep reads on the old store and retry the copy. Switch reads back before dropping either table.
   - Verify that seeded IDs survive cutover and an interrupted copy leaves old reads available. OQ-2 still decides the treatment of conflicting rows.`,
@@ -1200,9 +1203,7 @@ describe('implementation plans in the existing refinement write paths', () => {
       const source = mode === 'attended' ? '' : ', agent-decided';
       const open =
         mode === 'consensus'
-          ? `\n\nOpen questions (consensus refine-issue pass, ${day}):\n\n- **OQ-2** — Which row survives a conflicting ID? (disputed)
-  - **a** — keep the old row (worker 1: the source remains authoritative)
-  - **b** — keep the new row (worker 2: the import may carry corrections)`
+          ? `\n\nOpen questions (consensus refine-issue pass, ${day}):\n\n${disputedRows}`
           : '';
       return `Decided (${header}, ${day}${source}):\n\n${plan}${open}\n`;
     };
@@ -1224,7 +1225,20 @@ describe('implementation plans in the existing refinement write paths', () => {
         'a stale original read cannot append the plan again'
       );
       assert.equal(readFileSync(s.file, 'utf8'), stored);
-      assert.equal(stored.split('**Implementation plan.**').length, 2);
+      assert.equal(
+        stored.match(/^- \*\*(?:agent-decided: )?Implementation plan\.\*\*/gm)
+          ?.length,
+        1
+      );
+      if (mode === 'attended') {
+        assert.match(stored, /^- \*\*Implementation plan\.\*\*/m);
+      } else {
+        assert.match(stored, /^Decided \(.+, agent-decided\):$/m);
+        assert.match(
+          stored,
+          /^- \*\*agent-decided: Implementation plan\.\*\*/m
+        );
+      }
       assert.equal(stored.split('**OQ-1**').length, 2);
       assert.equal(stored.includes('**OQ-2**'), mode === 'consensus');
       const recovered = run(s.dir, ['stale-brief', s.dir, s.file]);
@@ -1274,6 +1288,66 @@ describe('implementation plans in the existing refinement write paths', () => {
       assert.equal(readFileSync(file, 'utf8'), before);
     });
   }
+
+  it('a fresh migration pass keeps OQ-2 and its dissent after a plan amendment', () => {
+    const body = `${original}\nDecided (consensus refine-issue pass, 2001-01-03, agent-decided):\n\n${cases[2].plan}\n\nOpen questions (consensus refine-issue pass, 2001-01-03):\n\n${disputedRows}\n`;
+    const s = claimedStore({ body });
+    const amendment = `Decided (consensus refine-issue pass, ${s.day}, agent-decided):
+
+- **agent-decided: Implementation plan amendment.** Supersedes only verification in the 2001-01-03 plan. Verify seeded IDs and inject a copy interruption to confirm old reads stay available. OQ-2 still decides the treatment of conflicting rows.
+`;
+    const append = (store: typeof s, block: string) =>
+      run(
+        store.dir,
+        [
+          'append',
+          store.file,
+          git(store.dir, 'hash-object', '--no-filters', store.file),
+          store.claim
+        ],
+        block
+      );
+    const written = append(s, amendment);
+    assert.equal(written.status, 0, written.stderr);
+    const frontmatter = "---\nnumber: 1\nstate: 'refining'\n---\n";
+    const expected = `${frontmatter}${body}\n${amendment}`;
+    const stored = readFileSync(s.file, 'utf8');
+    assert.equal(stored, expected);
+    const fresh = claimedStore({ body: stored.slice(frontmatter.length) });
+    const reference = readFileSync(join(skill, 'REFERENCE.md'), 'utf8');
+    assert.match(
+      reference,
+      /pending until a later authorized answer settles it/
+    );
+    assert.match(
+      reference,
+      /A plan or amendment may cite an open ID without answering it/
+    );
+    const instructions = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+    assert.match(
+      instructions,
+      /requires a complete plan and closed decisions in the body/
+    );
+
+    // Trace the unchanged pass from the committed issue, including its current plan.
+    const reread = readFileSync(fresh.file, 'utf8');
+    assert.equal(reread, expected);
+    assert.equal(reread.split(disputedRows).length, 2);
+    assert.equal(reread.split('**OQ-2**').length, 2);
+    assert.equal(reread.split('Implementation plan.**').length, 2);
+    assert.equal(reread.split('Implementation plan amendment.**').length, 2);
+    assert.doesNotMatch(reread, /^- \*\*OQ-2\s*→/m);
+    assert.match(reread, /inject a copy interruption/);
+    const unchanged = run(fresh.dir, ['stale-brief', fresh.dir, fresh.file]);
+    assert.equal(unchanged.status, 0, unchanged.stderr);
+    assert.equal(unchanged.stdout, 'none\n');
+    assert.equal(readFileSync(fresh.file, 'utf8'), reread);
+
+    const answer = `Decided (interview, ${fresh.day}):\n\n- **OQ-2 → a.** Keep the old row. Supersedes OQ-2.\n`;
+    const answered = append(fresh, answer);
+    assert.equal(answered.status, 0, answered.stderr);
+    assert.equal(readFileSync(fresh.file, 'utf8'), `${expected}\n${answer}`);
+  });
 });
 
 describe('local: taking the claim back after the append commits the state alone', () => {
