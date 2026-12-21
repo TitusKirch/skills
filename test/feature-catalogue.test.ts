@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Ajv2020, type AnySchema } from 'ajv/dist/2020.js';
-import { ROOT, registry, type Registry } from './helpers.ts';
+import { ROOT, landRegistry, registry, type Registry } from './helpers.ts';
 import { main, featureCatalogue } from '../scripts/gen-skills.ts';
 
 const boxes: Registry[] = [];
@@ -172,7 +172,8 @@ describe('the catalogue ships with the config skill', () => {
 
   test('a stale catalogue is drift, and a write makes --check clean', () => {
     const { root } = open(true);
-    main(['--write'], root);
+    assert.equal(main(['--write'], root).code, 0);
+    landRegistry(root);
     writeFileSync(join(root, CATALOGUE), '{"version":"0.0.0","features":[]}\n');
     const stale = main(['--check'], root);
     assert.equal(stale.code, 1);

@@ -607,6 +607,18 @@ describe('a lock is named, and the name decides where it lives', () => {
           'acquired'
         );
         assert.equal(lock(dir, ['acquire', 'store', 'run-a']).verdict, 'held');
+        assert.equal(
+          lock(second, ['release', 'store', 'run-b']).verdict,
+          'released'
+        );
+        assert.equal(
+          lock(dir, ['acquire', 'store', 'run-a']).verdict,
+          'acquired'
+        );
+        assert.equal(
+          lock(second, ['acquire', 'implement:42', 'run-b']).verdict,
+          'held'
+        );
       } finally {
         rmSync(second, { recursive: true, force: true });
       }

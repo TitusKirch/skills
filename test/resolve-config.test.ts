@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   ROOT,
+  checkoutRuntime,
   forgeIdentity,
   sandbox,
   resolve,
@@ -116,7 +117,7 @@ esac
     const result = spawnSync('sh', ['-c', script(skill)], {
       cwd: box.repo,
       encoding: 'utf8',
-      env: { ...env, skill }
+      env: { ...env, ...checkoutRuntime(skill), skill }
     });
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
@@ -1809,6 +1810,7 @@ describe('private layers', () => {
             PATH: process.env.PATH ?? '',
             XDG_CONFIG_HOME: box.xdg,
             TITUSKIRCH_SKILLS_PROFILE: 'audit',
+            ...checkoutRuntime(skill),
             skill,
             governing,
             author_type: 'Bot',

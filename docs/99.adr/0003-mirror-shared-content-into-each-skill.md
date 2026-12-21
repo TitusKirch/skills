@@ -11,6 +11,8 @@ date: '2026-07-23'
 
 > **Partly superseded by** [ADR-0061](/adr/0061-pilot-a-shared-core-for-standalone-skills). Permit a deduplication dependency only for the resolver pilot. Mirroring, isolation checks, standalone assets and the cross-folder link ban continue to apply outside that exception.
 
+> **Partly superseded by** [ADR-0069](/adr/0069-share-work-loop-helpers-through-the-core). The approved work-helper consumers bind the shared runtime by default.
+
 ## Context
 
 Several skills need the same text: how to resolve `.tituskirch-skills.json`, and the author-authority rule. The instinct is to write it once and link to it.
