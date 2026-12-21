@@ -8,7 +8,7 @@ Inspect the loaded entry point.
 python3 "$skill/templates/installation.py" freshness --loaded "$skill/SKILL.md"
 ```
 
-Batch `--loaded` entry points. Report each copy once with status, revisions, date, dirty state and next step from local upstream or release receipt evidence. Unknowns leave config and recovery checks in force. Refresh only on request.
+Batch `--loaded` paths. Report each copy once using its local upstream or receipt evidence. Show status, revisions, date, dirty state and next step. Continue valid runs. Refresh only on request.
 
 ## Setup — config missing, or a section incomplete
 
@@ -347,21 +347,21 @@ Validate the full records file and replacement with the schema or the reader's o
 
 ## Product skills
 
-Match [roster signals](templates/product-skills.json) in the project or explicit requests. Generic stacks, plain ignore files and incidental mentions are insufficient. Check active scopes, reuse compatible installs and preserve other copies.
+Match [roster signals](templates/product-skills.json) in the project or explicit requests. Ignore generic stacks, plain ignore files and incidental mentions. In active scopes, reuse compatible installs and preserve other copies.
 
-Report signal, source, tag, path, installed version and requirements. Name compatible, incompatible, ambiguous, incomplete, missing and unknown findings. Bind the skill to the official stable tag's commit. Check CLI and region with `gitignore-sync info --json`. Skill v0.13.0 needs CLI ≥0.8.0 and stops on newer regions. Verify other tags. Report recovery if the CLI is absent. Hold Duxt until #663 verifies the public skill in a stable release newer than `duxt@v0.26.0`.
+Report signal, source, tag, path, installed version and requirements, including incompatibility, ambiguity, gaps and unknowns. Bind the skill to the official stable tag's commit. Use `gitignore-sync info --json`: skill v0.13.0 needs CLI ≥0.8.0 and stops on newer regions. Verify other tags and report recovery for a missing CLI. Hold Duxt until #663 verifies the public skill in a stable release newer than `duxt@v0.26.0`.
 
 Offline, use verified local releases and installed tools. Defer missing artifacts or proof, including unreachable sources.
 
-Check reports matches. Unattended reports questions. In attended setup, reconcile or on request, ask yes, no or not now per match. [Read](#repository-records) `declinedProductSkills` before offers and writes and defer on errors. Suppress recorded refusals. Confirm a repo-wide no or reopening, then preview and write under the records lock, adding or removing its ID. Silence, deferral and lists leave records alone.
+Check reports matches and unattended reports questions. In attended setup, reconcile or on request, ask yes, no or not now. [Read](#repository-records) `declinedProductSkills` before offers or writes. Defer on errors and suppress refusals. Confirm repo-wide refusal or reopening. Preview and add or remove its ID under the records lock. Silence, deferral and lists leave records alone.
 
 Confirm release, exact command, client, scope and effects separately. Upgrade on request with the same checks. Use the [documented installer](https://github.com/kirchDev/gitignore-sync/blob/v0.13.0/docs/3.manage/4.use-a-coding-agent.md). With pin support use `skills add kirchDev/gitignore-sync@<verified-commit> --skill gitignore-sync --agent <client>` and `--global` only for user scope. Offline, use a local installer. Require exact artifact and destination selection and no unrelated writes.
 
-Recheck artifact, target, scope, installs and refusals before applying. Reuse intervening equivalents. Reconfirm conflicts. Verify client discovery and report per product. Preserve usable installs and successes. Give partial installs the installer's recovery route. Retry, repair and cleanup need separate action.
+Before applying, recheck artifact, target, scope, installs and refusals. Reuse equivalents that appeared and reconfirm conflicts. Verify discovery and report per product. Preserve usable installs and successes. Give the installer recovery for partial installs. Retry, repair and cleanup need separate action.
 
 ### Ignore-rule hand-off
 
-In a suite run, delegate an explicit ignore edit to usable **Optional** `gitignore-sync` under its confirmation and custom-rule protections. If absent, explain and offer separately confirmed recovery or installation. General ignore requests go to that skill. Explanations stay read-only. Confirm repo-local config ignores separately.
+Delegate explicit suite ignore edits to **Optional** `gitignore-sync` under its confirmation and custom-rule protections. If unavailable, explain and offer separately confirmed recovery or installation. Route general ignore requests there. Explain read-only and confirm repo-local ignores separately.
 
 ## Features — offer what the repo has not decided
 

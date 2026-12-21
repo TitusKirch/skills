@@ -61,7 +61,9 @@ Use plain language or `/tituskirch-skills-setup`. Check after skill, scope, pack
 
 ## Onboard or update
 
-Use the local schema or `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check schema freshness for missing sections. Ask before bypassing cache. Use local evidence offline. Defer writes and report recovery if schema is unusable.
+Use the local schema or `curl -fsSL https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json`. Check freshness for missing sections. Confirm cache bypass. Use local evidence offline. Report recovery and defer writes without a usable schema.
+
+Preference keys at the root include `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `attended`, `launcher`, `agents`, `preview`, `links`, `taskAllowance`, `trustedBots`, `trust` and `defaultProfile`.
 
 Resolve **config → native → default**. Omit defaults, preserve opt-outs and offer an [unattended profile](REFERENCE.md#the-unattended-profile) where relevant.
 
@@ -71,15 +73,15 @@ End setup and reconcile with [product offers](REFERENCE.md#product-skills). Rout
 
 ## Recovery
 
-Before config, run `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>` with `--additional-scope` per other active root. Report affected workflows, scope, compatible core interfaces, proven incompatibilities, unknowns and next step. Check client discovery in a fresh session.
+Before config, run `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>` with `--additional-scope` per other root. Report affected workflows, scope, core compatibility, unknowns and recovery. Verify discovery in a fresh session.
 
-Preview the matching release and repair or standalone command. Confirm installs separately. Restore setup if its doctor or checker is missing. Report resolver errors and see [release](REFERENCE.md#migrate-legacy-release-routes) or [integration](REFERENCE.md#migrate-optional-integration-controls) migrations. Otherwise run read-only check.
+Preview matching release and repair or standalone command. Confirm installs separately. Restore setup if doctor or checker is missing. Report resolver errors. Check [release](REFERENCE.md#migrate-legacy-release-routes) and [integration](REFERENCE.md#migrate-optional-integration-controls) migrations. Use read-only check otherwise.
 
 ## Upgrade from a former name
 
 Replace `/tituskirch-skills-config` and `/configure-tituskirch-skills` with `/tituskirch-skills-setup` in prompts, commands and integrations. Keep suffixes. Exit 14 identifies old names. Report replacements in `agents` and `maintainRepo.schedule`, including profiles. Leave the keys for the user.
 
-Keep the original scope. Select the new skill or refresh the bundle. Manual installs copy all of `skills/meta/tituskirch-skills-setup/`. Linked installs update the checkout and rerun `pnpm skills:link` to renew and prune its links. Inspect obsolete copies, remove only owned copies and reload discovery. Use [Recovery](#recovery) for unknowns.
+Keep the original scope. Select the new skill or refresh the bundle. Copy all of `skills/meta/tituskirch-skills-setup/` for manual installs. For links, update the checkout and run `pnpm skills:link` to renew and prune them. Inspect obsolete copies, remove only owned copies and reload discovery. Use [Recovery](#recovery) for unknowns.
 
 ## Confirm and apply
 
