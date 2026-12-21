@@ -4,6 +4,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -93,7 +94,8 @@ function runRecipe(
   box: ReturnType<typeof sandbox>,
   skill: string,
   coreScope: string | null,
-  command: string
+  command: string,
+  ...args: string[]
 ) {
   const recipe = readFileSync(
     join(skill, 'templates/shared-guidance.md'),
@@ -105,26 +107,20 @@ function runRecipe(
     'skill=/absolute/path/to/this/skill',
     'skill=$1\nscope=$2'
   );
-  return spawnSync(
-    'sh',
-    [
-      '-c',
-      (coreScope === null
-        ? 'unset TITUSKIRCH_RUNTIME_SCOPES TITUSKIRCH_RUNTIME_BINDINGS\n' +
-          setup
-        : setup.replace('"$skill" "$@"', '"$skill" --scope "$scope" "$@"')) +
-        '\n' +
-        command,
-      'guidance recipe',
-      skill,
-      coreScope ?? ''
-    ],
-    {
-      cwd: box.repo,
-      encoding: 'utf8',
-      env: { ...process.env, HOME: dirname(box.xdg), XDG_CONFIG_HOME: box.xdg }
-    }
-  );
+  const script = join(mkdtempSync(join(dirname(box.xdg), 'recipe-')), 'run.sh');
+  const scopedSetup =
+    coreScope === null
+      ? 'unset TITUSKIRCH_RUNTIME_SCOPES TITUSKIRCH_RUNTIME_BINDINGS\n' + setup
+      : setup.replace('"$skill" "$@"', '"$skill" --scope "$scope" "$@"');
+  writeFileSync(script, `${scopedSetup}\n${command}\n`, {
+    flag: 'wx',
+    mode: 0o600
+  });
+  return spawnSync('sh', [script, skill, coreScope ?? '', ...args], {
+    cwd: box.repo,
+    encoding: 'utf8',
+    env: { ...process.env, HOME: dirname(box.xdg), XDG_CONFIG_HOME: box.xdg }
+  });
 }
 
 for (const layout of ['copy', 'folder link', 'entry links'] as const) {
@@ -134,7 +130,7 @@ for (const layout of ['copy', 'folder link', 'entry links'] as const) {
     const output = join(dirname(box.xdg), 'guidance');
     exportGuidance(output);
     const projectScope = join(box.repo, '.agents/skills');
-    const userScope = join(dirname(box.xdg), 'user/.agents/skills');
+    const userScope = join(dirname(box.xdg), 'user "profile"/.agents/skills');
     mkdirSync(projectScope, { recursive: true });
     mkdirSync(userScope, { recursive: true });
     const installed = join(projectScope, 'issue');
@@ -226,7 +222,8 @@ for (const layout of ['copy', 'folder link', 'entry links'] as const) {
         box,
         installed,
         userScope,
-        `printf '\\nchanged\\n' >> "${section}"\n${plan}`
+        'printf \'\\nchanged\\n\' >> "$3"\n' + plan,
+        section
       );
       assert.equal(changed.status, 1, changed.stderr);
       assert.match(

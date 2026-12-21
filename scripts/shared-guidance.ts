@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
@@ -342,15 +343,19 @@ export function exportSharedGuidance(
         cpSync(source, target, { recursive: true, verbatimSymlinks: true });
       mkdirSync(join(target, 'templates'), { recursive: true });
       const checker = join(target, 'templates/check-dependencies.sh');
-      const runtime = existsSync(checker)
-        ? text(checker)
-        : selectRuntime(
-            text(join(paths.root, 'scripts/check-dependencies.sh')),
-            {
-              dispatch: false
-            }
-          );
-      writeFileSync(checker, sharedChecker(runtime));
+      let runtime: string;
+      try {
+        runtime = text(checker);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        runtime = selectRuntime(
+          text(join(paths.root, 'scripts/check-dependencies.sh')),
+          { dispatch: false }
+        );
+      }
+      const replacement = `${checker}.new`;
+      writeFileSync(replacement, sharedChecker(runtime), { flag: 'wx' });
+      renameSync(replacement, checker);
       const declarations = join(target, 'dependencies.tsv');
       const rows = new Set(text(declarations).trimEnd().split('\n'));
       for (const file of [
