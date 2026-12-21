@@ -446,15 +446,15 @@ Direct workers and drains announce `verifyCi` and `tituskirch-skills-setup` once
 
 ### Full local gate capacity
 
-Global `"fullGate": {"slots": 2, "wait": 300}` caps concurrent full gates and bounds admission in seconds. Share config and `XDG_RUNTIME_DIR` across repos on the host. Change capacity between runs. Unset or `false` keeps the usual runner. Wrap each full gate, fallback and retry:
+Start with global base `"fullGate": {"slots": 2, "wait": 300}`. Share config and `XDG_RUNTIME_DIR` across repos. Unset or `false` keeps the usual runner. Wrap full gates, fallbacks and retries (Unix, Python 3):
 
 ```sh
 sh "$skill/templates/work-loop.sh" full-gate implement <run> <ref> -- "$runner" "$@"
 ```
 
-FIFO host slots run through runner exit. The wrapper reports waits and heartbeats locks. Review waits for pending pushes before requesting capacity, then acquires the branch gate before launch. Setup, targeted checks, pushes and CI waits bypass capacity. Pass `--tree-run <drain run>` before `--` for a drain-owned tree.
+FIFO admission heartbeats the locks and holds capacity through runner exit. `full-gate status` reports occupancy, ceiling and admission reasons. Optional `fullGate.pressure: true` adapts to host pressure. Pass `--tree-run <drain run>` before `--` for drain-owned trees only. Review waits for pending pushes before FIFO admission, then takes the branch gate. Setup, focused checks, pushes and equivalent CI bypass capacity.
 
-On `full-gate: deferred`, use the template’s `keep-pending <ref> <run>` to save this issue’s uncommitted edits, then keep commits as for a changed brief. For a local tracker, hold the store lock through claim return and check for a clean store before saving. Return the claim with lease cleanup and the approval check, release locks and report `skipped`, phases and saved location. Exclude the issue for this drain. On preservation failure report the reason and stop the drain in that tree. Other exits follow normal gate rules.
+On `full-gate: deferred`, save edits with `keep-pending <ref> <run>` and keep commits as for a changed brief. For local, check the store is clean before saving and hold its lock through claim return. Return the claim with lease cleanup and the approval check, then unlock. Report `skipped`, phases and saved location. Exclude the issue for this drain. If preservation fails, report why and stop that tree's drain. Other exits follow normal gate rules.
 
 ## Diagnosis discipline
 

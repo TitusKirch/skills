@@ -906,7 +906,7 @@ Without `verifyCi`, keep the existing tier then full-local sequence before accep
 
 ### Full-gate capacity
 
-Use implement's **Full local gate capacity** with station `review`, including fallback and retry. With capacity enabled, pass `--branch <name>` for shared branches. After admission, fetch and bind the tip in the trusted launcher before starting the isolated check. Keep branch protection until the verdict or exit. With capacity off, use the usual branch lock recipe and time its waits. A capacity deferral returns the claim to `awaitingReview` and reports `skipped` without a verdict. Every attempt records phases per implement's **Outcome evidence**.
+Use implement's **Full local gate capacity** for each full review check. With capacity on, use `--branch <name> --launcher` for a shared branch. Wait for a pending push before joining FIFO. Once admitted, take the branch gate, then fetch and bind the exact tip in the trusted launcher. Exec the same helper with `full-gate run -- "$runner" "$@"` through the validated binding. Keep the branch gate through verdict or exit. With capacity off, time the usual branch lock waits. Deferral returns the claim to `awaitingReview` as `skipped`. Record phases per implement's **Outcome evidence**.
 
 ### Substituting CI for the full local gate
 

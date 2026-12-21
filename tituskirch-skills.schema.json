@@ -38,7 +38,11 @@
           "additionalProperties": false,
           "properties": {
             "slots": { "type": "integer", "minimum": 1 },
-            "wait": { "type": "integer", "minimum": 1 }
+            "wait": { "type": "integer", "minimum": 1 },
+            "pressure": {
+              "type": "boolean",
+              "description": "Use host CPU and memory pressure to lower the admission ceiling. Off by default."
+            }
           }
         }
       ]

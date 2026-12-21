@@ -1,125 +1,94 @@
 #!/bin/sh
 # skill-capability: work-loop 1
-# The work loops' fixed procedures, one command each. It reads the config through the
-# resolve-config.sh beside it; run it inside the repository being worked on.
+# Work loop commands. Run from the repository being worked on.
 #
-#   work-loop.sh skill <resolving-merge-conflicts | diagnosing-bugs | grilling>
-#       The fixed integration name when enabled; nothing when disabled.
-#   work-loop.sh feedback
-#       pr | issue: where the loops write their round-by-round output.
-#   work-loop.sh approved <github | gitlab> <issue> <approved | changesRequested | rerun | review>
+# Usage: sh work-loop.sh <command> [arguments]
+#   skill <resolving-merge-conflicts | diagnosing-bugs | grilling>
+#   feedback
+#   approved <github | gitlab> <issue> <approved | changesRequested | rerun | review>
 #       The approval and the revision it covers, as JSON. The last argument is the label the
 #       issue is claimed from, `rerun` for an explicit re-run of a blocked issue and before the
 #       loop sets the approved label back, or `review`.
-#   work-loop.sh select
-#       GitHub: {truncated, withheld, held, queue}, each list in working order. Exit 3: the config
-#       leaves the loop no input label.
-#   work-loop.sh scratch-preview
-#       Read-only local inventory; JSON on stdout. Exit 3 if unavailable.
-#   work-loop.sh select review <github | gitlab>
-#       {truncated, queue}, plus held on GitHub. Exit 3: the label is off.
-#   work-loop.sh partition
-#       GitLab: {withheld, queue}, from the issue lists (JSON arrays) on stdin.
-#   work-loop.sh stack-check <start | bind | landing>
+#   select
+#   scratch-preview
+#   select review <github | gitlab>
+#   partition
+#   stack-check <start | bind | landing>
 #       Verify a GitHub worktree snapshot from stdin. Prints a native binding or a reason to stop.
-#   work-loop.sh landing <preview | submit | reconcile | proof>
+#   landing <preview | submit | reconcile | proof>
 #       Protected GitHub landing, invoked separately by the operator. Reads JSON on stdin.
-#   work-loop.sh admit
-#       One parallel dispatch decision from a scoped queue and worker snapshot on stdin.
-#   work-loop.sh task help
-#       Batch task ledger, limits, admissions and dependency merge reservations.
-#   work-loop.sh worker
-#       The worker an issue gets, from its approved revision on stdin: {"start":"today"},
-#       {"start":"run"|"hard","worker":…} or {"hold":…}.
-#   work-loop.sh worker-result [--drain <run> | --solo <run> | --observe <run>] <hc address> <station> <issue> <lock ref> [<observation JSON>]
+#   admit
+#   task help
+#   worker
+#   worker-result [--drain <run> | --solo <run> | --observe <run>] <hc address> <station> <issue> <lock ref> [<observation JSON>]
 #       Bounded wait and observation: {state, wait, result?, reason?, observation?}.
 #       state is working | result | indeterminate; wait preserves the full witnessed exit.
-#   work-loop.sh usage-start <run> <implement|review> <issue>
-#   work-loop.sh usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
+#   usage-start <run> <implement|review> <issue>
+#   usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
 #       The coordinator records dispatch, then updates it from a bound native worker log.
-#   work-loop.sh usage-records
-#       Read the clone's aggregate usage records. Never reads a client log.
-#   work-loop.sh usage-report [--drill-down]
-#       Join clone usage to resolved period, issue and event evidence from JSON on stdin.
-#   work-loop.sh effort help | <reserve | finish | check | status> <issue>
-#       Reserve issue work, record an outcome, or read existing reservations.
-#   work-loop.sh issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
-#       The issue's own commits on origin/<branch>, oldest first. <since> may be empty.
-#   work-loop.sh keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
+#   usage-records
+#   usage-report [--drill-down]
+#   effort help | <reserve | finish | check | status> <issue>
+#   issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
+#   keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
 #       Moves this run's unpushed work commits onto ai/kept/<ref> and off <branch>. Exit 1 with
 #       `stop:` where the range holds a commit that is not the issue's; nothing has moved then.
-#   work-loop.sh keep-pending <path-safe ref> <run>
-#   work-loop.sh restore-pending <path-safe ref>
-#       Save or restore this issue's tracked and untracked edits, including the index.
-#   work-loop.sh worktree-remove <implement | review> <path-safe ref> <run> <head> <remote ref>
+#   keep-pending <path-safe ref> <run>
+#   restore-pending <path-safe ref>
+#   worktree-remove <implement | review> <path-safe ref> <run> <head> <remote ref>
 #       After the caller confirms eligibility under the loop's locks, remove its derived tree.
 #       Exit 0: removed; exit 1: kept, with the path and reason. Fetches the exact ref from origin.
-#   work-loop.sh rounds <github | gitlab> <issue>
-#       How often the issue entered review. Exit 3: the label is off.
-#   work-loop.sh notes <issue>
-#       GitLab: every note of the issue as one JSON array, system notes included.
-#   work-loop.sh open-issues
-#       GitLab: every open issue of the project as one JSON array.
-#   work-loop.sh limits
-#       "<blocking ceiling or -> <entry ceiling>". Exit 3: incompatible explicit ceilings.
-#   work-loop.sh full-gate <implement | review> <run> <ref> [--branch NAME | --tree-run RUN] -- <runner…>
-#       Run a full local gate under the operator capacity and optional review branch lock.
-#   work-loop.sh tier <base rev> <head sha> [--ci]
+#   rounds <github | gitlab> <issue>
+#   notes <issue>
+#   open-issues
+#   limits
+#       "<blocking ceiling or -> <entry ceiling>". Exit 3 for incompatible ceilings.
+#   full-gate <implement | review> <run> <ref> [--branch NAME | --tree-run RUN] [--launcher] -- <runner…>
+#   full-gate status
+#   full-gate run -- <runner…>   Start the runner from a reserved trusted launcher.
+#   tier <base rev> <head sha> [--ci]
 #       First covering verifyTiers entry, or nothing: the full local gate. --ci requires
 #       committed verifyCi and adds its workflow and jobs as .ci to the selected tier.
-#   work-loop.sh ci-proof <pr> <host/owner/repo> <base branch> <head sha>
+#   ci-proof <pr> <host/owner/repo> <base branch> <head sha>
 #       Exact-head full-suite evidence for a bound GitHub request, as JSON.
-#   work-loop.sh ready <pr> <host/owner/repo> <reviewed sha>
+#   ready <pr> <host/owner/repo> <reviewed sha>
 #       Marks a draft ready. `ready`, or exit 1 with `closed` where the request was closed unmerged,
 #       `moved [<head>]` or `unreadable`. On GitLab, here and in `ci`, <pr> is the merge request's iid.
-#   work-loop.sh ci <pr> <host/owner/repo> [<expected workflow>…]
+#   ci <pr> <host/owner/repo> [<expected workflow>…]
 #       One poll: {ci, left, ready, head, evidence?, failures?}. ci is green | red | pending | missing | none | unreadable,
 #       left the seconds until the deadline, null where none could be derived. On GitLab any
 #       expected name asks for the merge request's pipeline, and `created` says when it was created.
-#   work-loop.sh hint-route <hardening | style>
-#       The route committed for that kind, as JSON; "list" where HEAD does not carry it.
-#   work-loop.sh hint-issue <hint id> <source issue> <reviewed sha> <title>
-#       GitHub: one follow-up issue, the hint's line on stdin. created | linked | duplicate.
-#   work-loop.sh hint-collect <collection> <hint id> <source issue> <reviewed sha>
+#   hint-route <hardening | style>
+#   hint-issue <hint id> <source issue> <reviewed sha> <title>
+#   hint-collect <collection> <hint id> <source issue> <reviewed sha>
 #       GitHub: one entry in the collection, its text on stdin. added | linked | duplicate.
 #       Exit 3: the collection is no open issue.
-#   work-loop.sh label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing | hold>
-#       That label, or `false` where it is off: switched off, or unset while the tracker does not
-#       have the default label, which stderr then names. `local` has no labels to look up, so an
-#       unset one is off there.
-#   work-loop.sh candidates <github | gitlab>
-#       The open issues without a lifecycle label: [{number, title, labels, createdAt}].
-#   work-loop.sh grant [replace] [--proof]
-#       true | false for native append or replacement. --proof returns source and binding
-#       for a grant. Refusals and ineffective append settings go to stderr.
-#   work-loop.sh pending-write <issue> <revision fingerprint>
+#   label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing | hold>
+#   candidates <github | gitlab>
+#   grant [replace] [--proof]
+#   pending-write <issue> <revision fingerprint>
 #       Publishes the exact append bytes from stdin in the common Git directory. Returns
 #       {path, hash} after read-back. On failure, stderr says why and stdout is empty.
-#   work-loop.sh store-branch
-#       Exit 1: the tracker is local and work.branch shares another branch than pr.base, which an
-#       implement run does not support; stderr names the settings that work.
-#   work-loop.sh local-hold <main tree> <snapshot>
-#       local: exit 0 clear, 3 held, 1 unreadable. Reads only opening frontmatter.
-#   work-loop.sh local-revision <main tree> <issue file> <commit as read> <hash as read>
+#   store-branch
+#   local-hold <main tree> <snapshot>
+#   local-revision <main tree> <issue file> <commit as read> <hash as read>
 #       local: the current committed file's checkout hash if only holds changed. Exit 1 otherwise.
-#   work-loop.sh append <issue file> <its hash as read> [<commit as read>]
+#   append <issue file> <its hash as read> [<commit as read>]
 #       local: appends the block on stdin and prints the file's new hash. Exit 1: the file moved
 #       or a step before the write failed, nothing written. Exit 3: the write failed, or the file
 #       is not confirmed to be the revision read and the block.
-#   work-loop.sh unedited <main tree> <issue file> [<its hash after the append> [<before it>]]
+#   unedited <main tree> <issue file> [<its hash after the append> [<before it>]]
 #       local: exit 0 where the file is as HEAD holds it, or differs by this run's own append alone.
 #       Exit 1: somebody's uncommitted edit, which a commit of the file would take along.
-#   work-loop.sh unclaim <main tree> <issue file> <its hash after the append> <commit message>
+#   unclaim <main tree> <issue file> <its hash after the append> <commit message>
 #       local: commits the `refining` line's removal alone, keeps the append uncommitted and
 #       prints the file's new hash. Exit 1: stderr says whether the claim is off.
-#   work-loop.sh stale-brief <main tree> <issue file>
-#       local: held | none | stored <the file's hash> | human.
+#   stale-brief <main tree> <issue file>
 #
-# A failed read exits non-zero and prints no verdict: it is never a default, an empty queue or
-# "no artifact". Exit 2 is a call it cannot serve.
+# Failed reads return no verdict. Exit 2 means invalid usage.
 
 usage() {
-  sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,/^$/p' "$0" | sed 's/^#   \([^ ]\)/  work-loop.sh \1/; s/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -3347,22 +3316,31 @@ limits)
   ;;
 
 full-gate)
-  [ "$#" -ge 5 ] || usage
-  station=$1 run=$2 ref=$3; shift 3
-  case $station in implement | review) ;; *) usage ;; esac
-  branch= tree_run=$run
-  case $station:$1 in
-    review:--branch) [ "$#" -ge 4 ] || usage; branch=$2; shift 2 ;;
-    implement:--tree-run) [ "$#" -ge 4 ] || usage; tree_run=$2; shift 2 ;;
+  station=${1-} run= ref= branch= tree_run= launcher= resolved=false
+  case $station in
+    status) [ "$#" -eq 1 ] || usage; shift; config --get fullGate ;;
+    run)
+      [ "$#" -ge 3 ] && [ "$2" = -- ] && [ -n "${TITUSKIRCH_FULL_GATE_RUN-}" ] || usage
+      shift 2 ;;
+    implement | review)
+      [ "$#" -ge 5 ] || usage
+      run=$2 ref=$3; shift 3
+      tree_run=$run
+      case $station:$1 in
+        review:--branch) [ "$#" -ge 4 ] || usage; branch=$2; shift 2 ;;
+        implement:--tree-run) [ "$#" -ge 4 ] || usage; tree_run=$2; shift 2 ;;
+      esac
+      if [ "$1" = --launcher ]; then launcher=yes; shift; fi
+      [ "${1-}" = -- ] && [ "$#" -ge 2 ] || usage
+      shift
+      config --get fullGate
+      if [ -n "$branch$launcher" ] && { [ "$resolved" = '{}' ] || [ "$resolved" = false ]; }; then
+        echo "full-gate: --branch and --launcher require configured capacity" >&2
+        exit 2
+      fi ;;
+    *) usage ;;
   esac
-  [ "$1" = -- ] && [ "$#" -ge 2 ] || usage
-  shift
-  config --get fullGate
-  if [ -n "$branch" ] && { [ "$resolved" = '{}' ] || [ "$resolved" = false ]; }; then
-    echo "full-gate: --branch requires configured capacity" >&2
-    exit 2
-  fi
-  exec python3 - "$(dirname "$0")/worklock.sh" "$station" "$run" "$ref" "$branch" "$tree_run" "$resolved" "$@" 3<&0 <<'PY_GATE'
+  exec python3 - "$0" "$station" "$run" "$ref" "$branch" "$tree_run" "$launcher" "$resolved" "$@" 3<&0 <<'PY_GATE'
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import fcntl
@@ -3375,8 +3353,11 @@ import subprocess
 import sys
 import time
 
-lock, station, run, ref, branch, tree_run, raw, *command = sys.argv[1:]
+entry, station, run, ref, branch, tree_run, launcher, raw, *command = sys.argv[1:]
+lock = Path(entry).with_name("worklock.sh")
 policy = json.loads(raw)
+reserved = b'"reserved"\n'
+run_context = "TITUSKIRCH_FULL_GATE_RUN"
 began = time.monotonic()
 deadline = began + policy["wait"] if policy else float("inf")
 last_beat = float("-inf")
@@ -3425,7 +3406,17 @@ def validated_checker():
     return ["sh", checker, str(Path(checker).parent.parent)]
 
 
+def recheck_runtime():
+    if checker and subprocess.run(
+        validated_checker() + ["--recheck", os.environ["TITUSKIRCH_RUNTIME_BINDINGS"]],
+        stdout=subprocess.DEVNULL, check=False
+    ).returncode != 0:
+        raise RuntimeError("the validated runtime failed recheck before the gate")
+
+
 # endregion dispatch
+
+
 def worklock(verb, name, owner=run):
     entry = ["sh", lock]
     # region dispatch
@@ -3481,20 +3472,112 @@ def live(root, kind):
     return paths
 
 
-@contextmanager
-def capacity():
+def capacity_root():
     root = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / f"tituskirch-full-gate-{os.getuid()}"
     root.mkdir(mode=0o700, exist_ok=True)
     metadata = root.lstat()
     if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
         raise RuntimeError("capacity directory must be private and owned by the operator")
+    return root
 
+
+def host_pressure():
+    high = False
+    try:
+        for resource, threshold in (("cpu", 20), ("memory", 5)):
+            lines = (Path("/proc/pressure") / resource).read_text().splitlines()
+            some = next(line.split() for line in lines if line.startswith("some "))
+            avg10 = next(float(field[6:]) for field in some if field.startswith("avg10="))
+            if not 0 <= avg10 <= 100:
+                return "telemetry-unavailable"
+            high |= avg10 >= threshold
+    except (OSError, StopIteration, ValueError):
+        return "telemetry-unavailable"
+    return "pressured" if high else "normal"
+
+
+def admission(root):
+    if not policy:
+        return None, "disabled"
+    slots = policy["slots"]
+    if not policy.get("pressure"):
+        return slots, "fixed"
+
+    reading = host_pressure()
+    state = root / "pressure"
+    try:
+        ceiling, healthy_since = json.loads(state.read_text())
+        if type(ceiling) is not int or ceiling < 1:
+            raise ValueError("invalid ceiling")
+        if healthy_since is not None and type(healthy_since) not in (int, float):
+            raise ValueError("invalid recovery timestamp")
+    except FileNotFoundError:
+        ceiling, healthy_since = slots, None
+    except (ValueError, TypeError):
+        ceiling, healthy_since = 1, None
+    previous = (ceiling, healthy_since)
+    ceiling = min(ceiling, slots)
+    if reading != "normal":
+        ceiling, healthy_since = 1, None
+    elif ceiling < slots:
+        now = time.monotonic()
+        if healthy_since is None or now < healthy_since:
+            healthy_since = now
+        elif now - healthy_since >= 5:
+            ceiling += 1
+            healthy_since = now
+        if ceiling < slots:
+            reading = "recovering"
+    if ceiling == slots and reading == "normal":
+        healthy_since = None
+    current = (ceiling, healthy_since)
+    if previous != current:
+        pending = state.with_suffix(".tmp")
+        pending.write_text(json.dumps(current))
+        pending.replace(state)
+    return ceiling, reading
+
+
+def occupancy(queued, active, ceiling, pressure):
+    counts = dict(queued=len(queued), reserved=0, executing=0, unknown=0,
+                  ceiling=ceiling, pressure=pressure)
+    for path in active:
+        try:
+            record = json.loads(path.read_bytes().split(b"\n", 1)[0])
+            if record == "reserved":
+                counts["reserved"] += 1
+                continue
+            pid, started = record
+            process = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+            if started is not None and process[19] == started and process[0] != "Z":
+                counts["executing"] += 1
+                continue
+        except (OSError, ValueError, TypeError, IndexError):
+            pass
+        counts["unknown"] += 1
+    counts["reason"] = (
+        "disabled" if ceiling is None else "capacity" if len(active) >= ceiling
+        else "fifo" if queued else "available"
+    )
+    return counts
+
+
+def status():
+    root = capacity_root()
+    with (root / "queue").open("a") as guard, exclusive(guard):
+        counts = occupancy(live(root, "wait"), live(root, "active"), *admission(root))
+    print(json.dumps(counts))
+
+
+@contextmanager
+def capacity():
+    root = capacity_root()
     with (root / "queue").open("a") as guard:
-        ticket = None
+        owner = None
         try:
             with exclusive(guard):
                 ticket = root / f"wait-{time.monotonic_ns():024d}-{os.getpid()}"
-                owner = ticket.open("x")
+                owner = ticket.open("x+")
                 fcntl.flock(owner, fcntl.LOCK_EX)
 
             last_notice = float("-inf")
@@ -3505,46 +3588,88 @@ def capacity():
                             raise Deferred("admission deadline expired")
                         queue = live(root, "wait")
                         used = live(root, "active")
-                        if queue[0] == ticket and len(used) < policy["slots"]:
+                        ceiling, pressure = admission(root)
+                        if queue[0] == ticket and len(used) < ceiling:
                             active = ticket.with_name(ticket.name.replace("wait-", "active-", 1))
+                            os.pwrite(owner.fileno(), reserved, 0)
                             ticket.rename(active)
-                            ticket = active
                             break
                         now = time.monotonic()
                         if now - last_notice >= 5:
+                            counts = occupancy(queue, used, ceiling, pressure)
                             say(f"full-gate: waiting {now - began:.1f}s"
-                                f" (position {queue.index(ticket) + 1}; {len(used)}/{policy['slots']} active)")
+                                f" (position {queue.index(ticket) + 1}; {json.dumps(counts)})")
                             last_notice = now
                     wait()
                 else:
                     raise Deferred("admission deadline expired")
             yield owner.fileno()
         finally:
-            if ticket is not None:
+            if owner is not None:
                 with exclusive(guard):
-                    ticket.unlink(missing_ok=True)
-                if "owner" in locals():
                     owner.close()
+                    live(root, "wait")
+                    live(root, "active")
+
+
+def exit_code(code):
+    return code if code >= 0 else 128 - code
+
+
+def run_reserved():
+    global run, station
+    fd, run, station = os.environ.pop(run_context).split()
+    fd = int(fd)
+    if os.pread(fd, len(reserved), 0) != reserved:
+        raise RuntimeError("no unstarted reservation")
+    # region dispatch
+    recheck_runtime()
+    # endregion dispatch
+    # Keep a supervisor alive even if the runner closes its inherited descriptor.
+    with subprocess.Popen(command, stdin=3, pass_fds=(fd,)) as child:
+        with phase("checking"):
+            started = utc()
+            try:
+                identity = Path(f"/proc/{child.pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+            except (OSError, IndexError):
+                identity = None
+            os.pwrite(fd, f"{json.dumps([child.pid, identity])}\n{started}\n".encode(), 0)
+            say(f"Full local gate {run} {station} started {started}")
+            code = child.wait()
+            say(f"Full local gate {run} {station} exit {code}")
+            return exit_code(code)
 
 
 def execute(fd):
     # region dispatch
-    if checker and subprocess.run(
-        validated_checker() + ["--recheck", os.environ["TITUSKIRCH_RUNTIME_BINDINGS"]],
-        stdout=subprocess.DEVNULL, check=False
-    ).returncode != 0:
-        raise RuntimeError("the validated runtime failed recheck before the gate")
+    recheck_runtime()
     # endregion dispatch
-    with phase("checking"), subprocess.Popen(
-        command, stdin=3, pass_fds=(fd,) if fd is not None else (), start_new_session=True
+    env = os.environ.copy()
+    runner = command
+    if fd is not None:
+        env[run_context] = f"{fd} {run} {station}"
+        if not launcher:
+            entry_command = ["sh", entry]
+            # region dispatch
+            if checker:
+                entry_command = validated_checker() + ["--shared-helper", "work-loop"]
+            # endregion dispatch
+            runner = entry_command + ["full-gate", "run", "--", *command]
+    with (phase("checking") if fd is None else nullcontext()), subprocess.Popen(
+        runner, env=env, stdin=3, pass_fds=(fd,) if fd is not None else (), start_new_session=True
     ) as child:
-        say(f"Full local gate {run} {station} started {utc()}")
+        if fd is None:
+            say(f"Full local gate {run} {station} started {utc()}")
         try:
             while True:
                 try:
                     code = child.wait(timeout=5)
-                    say(f"Full local gate {run} {station} exit {code}")
-                    return code if code >= 0 else 128 - code
+                    if fd is None:
+                        say(f"Full local gate {run} {station} exit {code}")
+                    elif os.pread(fd, len(reserved), 0) == reserved:
+                        say(f"full-gate: launcher exit {code} before runner start")
+                        return exit_code(code) or 69
+                    return exit_code(code)
                 except subprocess.TimeoutExpired:
                     heartbeat(force=True)
         except BaseException:
@@ -3552,11 +3677,24 @@ def execute(fd):
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-            say(f"Full local gate {run} {station} exit {child.wait()}")
+            code = child.wait()
+            if fd is None:
+                say(f"Full local gate {run} {station} exit {code}")
+            elif code == -signal.SIGKILL:
+                # The killed supervisor cannot close the interval itself.
+                _, _, started = os.pread(fd, 128, 0).partition(b"\n")
+                if started:
+                    say(f"Full local gate {run} {station} exit {code}")
+                    say(f"Verification phase {run} {station} checking {started.decode().strip()} {utc()}")
             raise
 
 
 try:
+    if station == "run":
+        sys.exit(run_reserved())
+    if station == "status":
+        status()
+        sys.exit(0)
     heartbeat(force=True)
     while True:
         push = "push:" + branch
