@@ -1,6 +1,5 @@
 import {
   cpSync,
-  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -46,10 +45,20 @@ export function copyStandaloneSkill(
   target: string
 ) {
   const declaration = readFileSync(join(source, 'dependencies.tsv'), 'utf8');
+  const reference = join(source, 'REFERENCE.md');
+  const evals = join(source, 'evals');
   cpSync(source, target, {
     recursive: true,
     verbatimSymlinks: true,
-    filter: (entry) => entry !== join(source, 'evals')
+    filter: (entry, destination) => {
+      if (entry !== reference) return entry !== evals;
+      const content = readFileSync(entry, 'utf8').replace(
+        /^- \*\*Shared work helpers\*\*[^\n]*\n/m,
+        ''
+      );
+      writeFileSync(destination, content, { flag: 'wx' });
+      return false;
+    }
   });
   const bundled = new Set<string>();
   const rebound = declaration.replace(
@@ -82,15 +91,6 @@ export function copyStandaloneSkill(
         }
       )
     );
-  }
-  const reference = join(target, 'REFERENCE.md');
-  if (existsSync(reference)) {
-    const content = readFileSync(reference, 'utf8');
-    const rollback = content.replace(
-      /^- \*\*Shared work helpers\*\*[^\n]*\n/m,
-      ''
-    );
-    if (rollback !== content) writeFileSync(reference, rollback);
   }
 }
 

@@ -12,7 +12,49 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { paths } from '../scripts/gen-skills.ts';
+import { copyStandaloneSkill } from '../scripts/shared-work-helpers.ts';
 import { ROOT, bindRuntime, copyStandalone, sandbox } from './helpers.ts';
+
+test('standalone export rewrites the reference without changing its source', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const source = join(box.repo, 'source');
+  const reference = join(box.repo, 'REFERENCE.md');
+  const target = join(box.repo, 'export');
+  const content =
+    '# Reference\n\n- **Shared work helpers** Use the core.\n- Bundled helpers.\n';
+  mkdirSync(source);
+  writeFileSync(join(source, 'dependencies.tsv'), 'skill\tfixture\n');
+  writeFileSync(reference, content);
+  symlinkSync(reference, join(source, 'REFERENCE.md'));
+
+  copyStandaloneSkill(paths(ROOT), source, target);
+
+  assert.equal(
+    readFileSync(join(target, 'REFERENCE.md'), 'utf8'),
+    '# Reference\n\n- Bundled helpers.\n'
+  );
+  assert.equal(readFileSync(reference, 'utf8'), content);
+});
+
+test('standalone export leaves an absent reference absent', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const source = join(box.repo, 'source');
+  const target = join(box.repo, 'export');
+  mkdirSync(source);
+  const declaration = 'skill\tfixture\n';
+  writeFileSync(join(source, 'dependencies.tsv'), declaration);
+
+  copyStandaloneSkill(paths(ROOT), source, target);
+
+  assert.equal(
+    readFileSync(join(target, 'dependencies.tsv'), 'utf8'),
+    declaration
+  );
+  assert.equal(existsSync(join(target, 'REFERENCE.md')), false);
+});
 
 test('a queue handoff binds the review worker before its profile check', (t) => {
   const box = sandbox(null);
