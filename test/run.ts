@@ -37,15 +37,34 @@ function runCli(files: string[], defaults: string[] = []): number {
 if (shard === undefined) {
   delete process.env.CI_TEST_CASE_SHARD;
   delete process.env.CI_TEST_CASE_FILES;
-  if (flags.length) {
-    process.exitCode = runCli([pattern]);
-  } else {
-    process.exitCode = runCli([setupInventory]);
-    if (process.exitCode === 0) {
-      const remaining = globSync(pattern).filter(
-        (file) => file !== setupInventory
-      );
-      if (remaining.length) process.exitCode = runCli(remaining);
+  // Give local test descendants a cache owned by this invocation.
+  delete process.env.NODE_COMPILE_CACHE;
+  let cache: ReturnType<typeof mkdtempDisposableSync> | undefined;
+  if (process.env.NODE_DISABLE_COMPILE_CACHE === undefined) {
+    try {
+      cache = mkdtempDisposableSync(join(tmpdir(), 'skills-test-cache-'));
+      process.env.NODE_COMPILE_CACHE = cache.path;
+    } catch {
+      // If the cache cannot be created, the tests can still run uncached.
+    }
+  }
+  try {
+    if (flags.length) {
+      process.exitCode = runCli([pattern]);
+    } else {
+      process.exitCode = runCli([setupInventory]);
+      if (process.exitCode === 0) {
+        const remaining = globSync(pattern).filter(
+          (file) => file !== setupInventory
+        );
+        if (remaining.length) process.exitCode = runCli(remaining);
+      }
+    }
+  } finally {
+    try {
+      cache?.remove();
+    } catch {
+      // Cache cleanup must not mask the test result.
     }
   }
 } else {
