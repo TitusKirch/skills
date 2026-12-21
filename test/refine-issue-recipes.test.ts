@@ -1314,13 +1314,84 @@ describe('implementation plans in the existing refinement write paths', () => {
     const stored = readFileSync(s.file, 'utf8');
     assert.equal(stored, expected);
     const fresh = claimedStore({ body: stored.slice(frontmatter.length) });
+    const closure =
+      /Only a later authorized answer in\s+`Decided` that settles the\s+choice closes the entry\. A plan or amendment may cite an open id\./;
+    for (const carrier of [skill, join(ROOT, 'skills/work/decide')]) {
+      const reference = readFileSync(join(carrier, 'REFERENCE.md'), 'utf8');
+      assert.match(reference, closure);
+      assert.match(
+        reference,
+        /\[issue closure rule\]\(#where-the-records-live\)/
+      );
+    }
     const instructions = readFileSync(join(skill, 'SKILL.md'), 'utf8');
     assert.match(
       instructions,
       /requires a complete plan and closed decisions in the body/
     );
 
-    // Trace the unchanged pass from the committed issue, including its current plan.
+    // Replay the fixture's committed issue reads, including its human interview entries.
+    const exportFrom = (store: typeof s) => {
+      const revision = git(store.dir, 'rev-parse', `HEAD:${store.rel}`);
+      const text = git(store.dir, 'show', `HEAD:${store.rel}`);
+      const open = new Map<
+        string,
+        {
+          version: number;
+          id: string;
+          question: string;
+          options: { id: string; text: string }[];
+          recommended: string | null;
+          dependsOn: string[];
+          status: string;
+          target: { type: string; ref: string; revision: string };
+          answer: null;
+        }
+      >();
+      for (const block of text.split(/(?=^(?:Decided|Open questions) \()/m)) {
+        if (block.startsWith('Open questions (')) {
+          for (const [entry, id, question] of block.matchAll(
+            /^- \*\*(OQ-\d+)\*\* — (.+)\n(?:  - .+\n?)*/gm
+          )) {
+            assert.ok(id && question);
+            const options = [
+              ...entry.matchAll(
+                /^  - \*\*([a-z])\*\*( \(recommended\))? — (.+)$/gm
+              )
+            ];
+            open.set(id, {
+              version: 1,
+              id,
+              question,
+              options: options.map(([, id, , text]) => {
+                assert.ok(id && text);
+                return { id, text };
+              }),
+              recommended:
+                options.find(([, , recommended]) => recommended)?.[1] ?? null,
+              dependsOn: [],
+              status: 'answerable',
+              target: { type: 'issue', ref: 'local:0001', revision },
+              answer: null
+            });
+          }
+        }
+        if (block.startsWith('Decided (interview, ')) {
+          for (const [, id, selected] of block.matchAll(
+            /^- \*\*(OQ-\d+) → ([a-z])\.\*\* \S/gm
+          )) {
+            if (id && open.get(id)?.options.some(({ id }) => id === selected))
+              open.delete(id);
+          }
+        }
+      }
+      const records = [...open.values()];
+      return {
+        outcome: records.length ? 'awaitingAnswers' : 'recommendReady',
+        records
+      };
+    };
+
     const reread = readFileSync(fresh.file, 'utf8');
     assert.equal(reread, expected);
     assert.equal(reread.split(disputedRows).length, 2);
@@ -1329,15 +1400,58 @@ describe('implementation plans in the existing refinement write paths', () => {
     assert.equal(reread.split('Implementation plan amendment.**').length, 2);
     assert.doesNotMatch(reread, /^- \*\*OQ-2\s*→/m);
     assert.match(reread, /inject a copy interruption/);
+    const amended = exportFrom(fresh);
+    assert.deepEqual(amended, {
+      outcome: 'awaitingAnswers',
+      records: [
+        {
+          version: 1,
+          id: 'OQ-2',
+          question: 'Which row survives a conflicting ID? (disputed)',
+          options: [
+            {
+              id: 'a',
+              text: 'keep the old row (worker 1: the source remains authoritative)'
+            },
+            {
+              id: 'b',
+              text: 'keep the new row (worker 2: the import may carry corrections)'
+            }
+          ],
+          recommended: null,
+          dependsOn: [],
+          status: 'answerable',
+          answer: null,
+          target: {
+            type: 'issue',
+            ref: 'local:0001',
+            revision: written.stdout.trim()
+          }
+        }
+      ]
+    });
     const unchanged = run(fresh.dir, ['stale-brief', fresh.dir, fresh.file]);
     assert.equal(unchanged.status, 0, unchanged.stderr);
     assert.equal(unchanged.stdout, 'none\n');
     assert.equal(readFileSync(fresh.file, 'utf8'), reread);
+    assert.deepEqual(exportFrom(fresh), amended);
 
     const answer = `Decided (interview, ${fresh.day}):\n\n- **OQ-2 → a.** Keep the old row. Supersedes OQ-2.\n`;
     const answered = append(fresh, answer);
     assert.equal(answered.status, 0, answered.stderr);
     assert.equal(readFileSync(fresh.file, 'utf8'), `${expected}\n${answer}`);
+    git(
+      fresh.dir,
+      'commit',
+      '-qm',
+      'docs: maintainer settles conflicting rows',
+      '--',
+      fresh.rel
+    );
+    assert.deepEqual(exportFrom(fresh), {
+      outcome: 'recommendReady',
+      records: []
+    });
   });
 });
 
