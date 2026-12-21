@@ -21,16 +21,7 @@ release_push() {
 
 Bind `host`, `repository`, `qualified` and `repo` (the web URL) from that proof. Preview the destination and recheck before writes.
 
-The workflow depends on a managed release PR. Promote, wait for that PR, validate and merge it, then let the tool tag.
-
-| Tool                 | Applicability                                                                                                                                                                           |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| release-please       | Its integration is GitHub-only. GitLab request `gitlab-org/gitlab#387240` remains a request.                                                                                            |
-| semantic-release     | On GitLab it tags from the pipeline without a release MR to validate and merge.                                                                                                         |
-| GitLab `release-cli` | Creates releases without versioning or changelogs.                                                                                                                                      |
-| release-me           | Opens release MRs on GitLab. Supporting them would need `glab` discovery, binding and merge recipes for a forge no repo here releases from. This skill detects and drives it on GitHub. |
-| bumpthis             | This skill uses its managed GitHub release PR. Direct release and other forges fall outside this workflow.                                                                              |
-| `releaser-pleaser`   | Opens release PRs on both forges. Adding it would add a detection target with a small user base and no repo here needing its GitLab driver.                                             |
+The workflow requires a managed PR to validate before tagging. On GitHub it supports release-please, release-me and Bumpthis in managed PR mode. Release-please has an open GitLab request (`gitlab-org/gitlab#387240`). GitLab support for release-me or releaser-pleaser would need separate discovery, binding and merge recipes. GitLab semantic-release tags from the pipeline, and GitLab `release-cli` creates releases without version or changelog management.
 
 ## Config
 
@@ -56,9 +47,7 @@ Also reads `pr.base` (the integration target) and the shared root `language` (re
 
 **Minimal config wins — except for promotion.** Branches and timeout have working defaults, so a repo that integrates onto `pr.base` and releases from its default branch writes neither. `promote` is the deliberate exception: it defaults to `false`, so **a repo that wants `head` → `base` promoted must say so**. Merging onto the release branch is opt-in, never inherited from a default.
 
-**What the grant leaves out, and why that is the point.** This skill's `allowed-tools` names the commands it drives rather than granting `Bash` outright — `git rev-parse` and `git describe` for the refs and the tags, `gh pr list` / `view` / `checks` and `gh repo view "$qualified"` for the release PR and its gate. **`gh pr merge`, `gh pr create`, `git fetch`, `gh api`, `git log` and `git rev-list` are deliberately absent.** The last two only read here, and each takes `--output=<file>` and writes there; this skill writes no file, so it pre-approves nothing that can, and the range and the commit window cost a prompt each. The two merges this skill performs are the whole reason it [never merges without confirmation](SKILL.md), so the prompt lands on them rather than on the reads that lead up to them; `git fetch` stays off because `--upload-pack=<cmd>` takes a command, which no clear can narrow. **`gh api` asks for the same reason the merge does**: `gh api --hostname "$host" "repos/$repository/pulls/<n>/merge" --method PUT` _is_ that merge, spelled as an API call, and a prefix rule cannot see the `--method` behind it. The API reads here — the release PR's author, the merged release history and the [branch's merge methods](#gh-recipes) — each name a pull request or branch that differs per repo, so no exact rule covers them and each costs a prompt. `git hash-object`, which digests the release PR's title and body, is left off too: its `-w` writes into the repository.
-
-**What the list is, and is not.** It documents what this skill drives and keeps the unattended surface small; it is **not** a restriction — an unlisted command still runs once a person says yes, the merge included.
+The tool grant covers scoped ref, tag, repository and PR reads, including `git describe` for tag discovery. Ask for approval to run unlisted commands. PR creation and merges leave the machine. Git fetch accepts `--upload-pack`, commit-history reads accept `--output`, and the metadata digest command accepts `-w`. GitHub API calls vary by target and the same prefix also permits writes.
 
 <skills-config>
 
@@ -227,6 +216,18 @@ if [ -n "$last" ]; then git log "$last..refs/remotes/$remote/$base" --pretty='%s
 ```
 
 Read the window in the component's own mode: under `first-parent` a merge commit's subject is not what release-me reads, the merged pull request's title is.
+
+## Failure follow-up
+
+For a failed check or release job, bind the repository, workflow, run ID, head SHA, attempt and failed job. Read the relevant error from that attempt. Summarize the cause with secrets redacted. Look for newer attempts or runs, changed inputs and existing outputs, including tags, releases, packages and deployments.
+
+- **Deterministic failure** such as a broken link or test assertion. Name the actionable fix and stop unchanged retries.
+- **Unresolved evidence** such as unreadable logs, unclear failure type, permissions or publication state. Name the gap and defer.
+- **Confirmed transient failure** such as a runner lost before the job started. A retry requires explicit authority for the target and operation, remaining attempt and time allowance, a current attempt and a supported scope that cannot repeat side effects. An ordinary release, review or timing diagnosis does not grant retry authority.
+
+Immediately before a permitted retry, re-read the head, attempt, successor runs, remaining allowance and affected outputs. Stop on changed or superseded input, or if rerunning could repeat any published or deployed output. Select the smallest safe supported unit, including its dependent jobs. Stop if the available scope is wider than authorized or safe. After one submission, verify the successor and account for the attempt. If the response is lost, reconcile the run history and outputs before any further action. Reapply these checks before any further retry within the original limits.
+
+Report the run, attempt, failed job, decision, successor attempt if observed, elapsed delay and redundant runs avoided when evidenced. Require the usual verification before advancing.
 
 ## Promotion modes
 

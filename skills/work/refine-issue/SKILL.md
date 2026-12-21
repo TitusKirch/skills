@@ -27,11 +27,11 @@ allowed-tools:
 
 # refine-issue
 
-Take **one** filed issue and settle the decisions that stand between it and human approval. Use the repo's configured tracker.
+Prepare **one** filed issue for human approval with a plan a fresh implementer can follow.
 
-**Only the human applies `approved`.** Report readiness. This skill writes `refining` during the pass and `awaitingApproval` once the brief waits for approval, where those [states](REFERENCE.md#the-refinement-states) are on.
+**Only the human applies `approved`.** Use the configured [refinement states](REFERENCE.md#the-refinement-states).
 
-Check `work: false` before any action or `.work.*` lookup. If set, report that work skills are off and stop. An absent `work` takes the defaults.
+Check `work: false` before any action or `.work.*` lookup. If set, report that work skills are off and stop. Absent `work` uses defaults.
 
 ## Workflow
 
@@ -87,7 +87,7 @@ An open decision is a question an agent **may not** answer for itself ([taxonomy
 
 - an **architectural choice** with several defensible answers, which the rest of the repo inherits
 - a **trade-off** — scope boundary, cost ceiling, accepted risk — that outlives this issue
-- a **dependency** on another issue, filed and unlanded or not filed at all
+- an **unsettled dependency** choice, such as which contract another issue must supply
 - a **requirement too loose to verify against** ("faster", "cleaner", "better")
 
 Check [all four standard questions](REFERENCE.md#the-four-standard-questions): **errors and rollback**, **concurrency safety**, **unpublished or intermediate state** and [**central domain terms**](REFERENCE.md#central-domain-terms). Report one outcome for each. Only open questions join the decisions.
@@ -96,7 +96,7 @@ Leave naming, layout, helpers and test shape to the implementer. Before asking o
 
 For a material choice of approach, [compare alternatives](REFERENCE.md#comparing-approaches) before recommending one. Routine work needs no extra options.
 
-**None open.** Report it. Use step 7 for settled domain distinctions. Otherwise go to step 8 when attended, or record the autonomous pass's settled gaps and cited rules under its existing grant.
+**None open.** Report it and go to step 7. Reuse an adequate plan already in the brief.
 
 ### 6. Close them — drive the interview engine
 
@@ -109,7 +109,7 @@ Attended, use **Optional** `grilling` via `grilling` for step 5's decisions. Ask
 With the root `attended: false`, or on an explicit request for autonomous refinement, skip interviews. Setting only `grilling: false` leaves the run in attended mode. The run ends ready for **one** human approval ([REFERENCE.md](REFERENCE.md#autonomous-mode)):
 
 - **Settle what the implementer may decide anyway**, where a reviewer would otherwise dispute it, as an **agent-decided** entry in a `Decided` block. A choice a named repo rule settles is recorded the same way, **citing the rule**.
-- **Collect what an agent may not decide, even when one option looks better**, as a question with a stable id, its options and a recommended one, in an `Open questions` block. That covers architecture, trade-offs, product semantics, a requirement too loose to verify, an open standard question and an **unlanded prerequisite**.
+- **Collect what an agent may not decide, even when one option looks better**, as a question with a stable id, its options and a recommended one, in an `Open questions` block. That covers architecture, trade-offs, product semantics, a requirement too loose to verify and an open standard question.
 - **Reconcile before numbering**: a choice the body already asks keeps its `OQ-<n>` and is not appended again; an answered one is a decision.
 - **Write under the operation's [grant](REFERENCE.md#the-write-and-its-approval).** Verify the operation, source, destination and revision again before writing. Confirm the result by reading back.
 - **Save a complete unwritten proposal** and report its path and hash ([pending writes](REFERENCE.md#pending-writes)). This mode never pauses for preview.
@@ -124,9 +124,9 @@ Selected by `agents.refine-issue.consensus` in the resolved config, never by a r
 - **This run decides no point beyond what it states as a worker.** An agreed entry that still differs after the last check round, and carries no pending id, goes to the human as disputed. A draft otherwise not accepted, or a worker that fails, ends the run with nothing written and the claim given back.
 - **Attended, the agreed block is written without a preview**, bound to the revision step 3 read: starting the run is the authority. The report lists every block written with its link. **Autonomous**, the autonomous mode's write rules hold unchanged.
 
-### 7. Write the answers into the issue body
+### 7. Write the plan and answers into the issue body
 
-**The body, never a comment**: the body is the brief the loop reads. Append a dated `Decided` block, one bullet per closed decision, in the configured language, and **never rewrite what the human wrote**: an answer that supersedes a line says so in the block ([shape](REFERENCE.md#writing-the-answers-into-the-body)).
+Build the [implementation plan](REFERENCE.md#implementation-plan) from the current repo and settled choices. Use the existing [dated blocks](REFERENCE.md#writing-the-answers-into-the-body) and preserve author text, answered IDs and later amendments.
 
 - **Preview the whole edited body, then write only after confirmation.** The two exceptions are the [autonomous mode](#autonomous-mode), whose standing approval is the confirmation, and an attended [consensus](#consensus-mode) run's agreed block.
 - **Every write is bound to the revision it was built from** ([how](REFERENCE.md#bound-to-the-revision-it-was-built-from)): re-read the body right before writing. Where it changed, write nothing: attended, rebuild the preview on the new text; autonomous, report the pending write.
@@ -134,9 +134,9 @@ Selected by `agents.refine-issue.consensus` in the resolved config, never by a r
 
 ### 8. Report readiness — the human applies the label
 
-- **Ready for the label** (autonomous **ready for approval**) requires every decision closed and the refined text in the body. Report the four standard answers and the exact label command. In autonomous mode, name the exact revision too.
-- **Still open** (autonomous **awaiting answers**) covers deferred or collected decisions and an unavailable engine. Name the blocking question and its effect. `decide` can present it as a select dialog.
-- **Awaiting the write** means autonomous refinement closed every question and the body still lacks the proposed text. Report the proposal and pending write.
+- **Ready for the label** (autonomous **ready for approval**) requires a complete plan and closed decisions in the body. Report the four standard answers and the exact label command. In autonomous mode, name the exact revision too.
+- **Still open** (autonomous **awaiting answers**) covers deferred or collected decisions, material uncertainty and an unavailable engine. Name the blocking question and its effect. `decide` can present it as a select dialog.
+- **Awaiting the write** means the complete proposal still needs an authorized write. Report it and any pending write.
 - **Not worth working** names what already covers the issue and recommends closure.
 
 Only readiness prints the label command. Follow [Progress updates](REFERENCE.md#progress-updates) and the [attended](REFERENCE.md#report-output) or [autonomous](REFERENCE.md#the-autonomous-report) report rules.

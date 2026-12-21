@@ -1142,8 +1142,10 @@ contents.
 ### Where the records live
 
 - **Issue refinement** appends readable `Open questions` entries to the body and exports them in
-  the unit result using the same `OQ-<n>` and option letters. A later `Decided` entry closes its
-  named question. Export only open entries, against the body revision holding them.
+  the unit result using the same `OQ-<n>` and option letters. Only a later authorized answer in
+  `Decided` that settles the choice closes the entry. A plan or amendment may cite an open id.
+  Export open entries at their body revision with both positions of any dispute and `null` for
+  an absent recommendation.
 - **Pending writes** export against the body revision read and print the proposed blocks. Two
   proposals at that revision can assign `OQ-1` to different choices. Only questions found solely in
   a pending append carry `target.proposal`, the git blob hash of the exact append
