@@ -290,17 +290,17 @@ work/implement-issue-queue/SKILL.md
   naming \`tituskirch-skills-setup\`. See **CI opt-in notice** : before-short : implement : CI opt-in notice
   Preflight before locking.** Use **Launching a worker** : before : implement : Launching a worker
   See **The single-flight lock** in implement's REFERENCE for heartbeats : before : implement : The single-flight lock
-  implement worktrees by **Cleaning up worktrees** : before : implement : Cleaning up worktrees
-  Follow **Reconcile** in \`implement-issue\`'s REFERENCE for : before : implement : Reconcile
-  guard. Both exits apply **Lease assignee** : anaphora : implement : Lease assignee
+  follow implement's **Reconcile** and **Cleaning up worktrees** : implied-after : implement : Reconcile | Cleaning up worktrees
+  launch records and live claims for implement's **Rolling admission** : implied-after : implement : Rolling admission
+  Apply implement's **Lease assignee**. : implied-after : implement : Lease assignee
   Run the **selection query** (\`implement-issue\`'s REFERENCE) : parenthetical-owner : implement : Selection query
   under implement's **Contradictory labels** rule : before : implement : Contradictory labels
   - **The hold.** Name held issues : before : implement : The hold
   verified under **Native stack layers** in implement's REFERENCE : before : implement : Native stack layers
   itself under \`parallel: false\`. **Parallel-batch mutex** : before : implement : Parallel-batch mutex
   Follow **Progress updates** in \`implement-issue\`'s REFERENCE : before : implement : Progress updates
-  - **parallel** — follow **Rolling admission** : before : implement : Rolling admission
-  worktrees and apply **Cleaning up worktrees** : anaphora : implement : Cleaning up worktrees
+  this queue's \`templates/work-loop.sh\` for implement's **Rolling admission** : implied-after : implement : Rolling admission
+  After confirmed return, apply implement's **Cleaning up worktrees** : implied-after : implement : Cleaning up worktrees
   without a write. See **Which worker an issue gets** : before : implement : Which worker an issue gets
   Use implement's **Task effort**, : implied-after : implement : Task effort | Launching a worker | Worker usage records
   use \`worker-result\` (**Launching a worker** : before : implement : Launching a worker

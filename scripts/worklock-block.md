@@ -19,13 +19,13 @@ answer means.
 
 Separate locks serialize drains of one loop, workers on one issue and edits in one tree.
 
-| Lock                   | Name for the script                                 | Taken by                                                                                                                          | Excludes                                                                        |
-| :--------------------- | :-------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------ |
-| **drain**              | `implement`, `review`, `refine`                     | `implement-issue-queue`, `review-issue-queue`, `refine-issue-queue`, each for its whole batch                                     | a second drain of that loop                                                     |
-| **issue**              | `implement:<ref>`, `review:<ref>`, `refine:<ref>`   | every worker of that loop, direct or under a drain, from before its lease to its hand-off, verdict or record                      | a second worker of that loop on the issue                                       |
-| **tree**               | `tree` — of the working tree the call is made in    | every `implement-issue` worker, in the tree it edits; a **sequential** implement drain for its batch; `supervise-repo`'s upkeep   | a second run editing that tree                                                  |
-| **store**              | `store`                                             | under `tracker: local` only: any run writing a transition, for that one write                                                     | a second write to the store's index and branch tip                              |
-| shared-branch **gate** | `gate:<name>` (review), `push:<name>` (implementer) | under `branch:<name>` only: every review gate and every implement push on `<name>`, and `supervise-repo`'s push of upkeep commits | a push landing while a review gate runs ([below](#the-shared-branch-gate-lock)) |
+| Script name                                       | Resource protected                             | Owner and interval                                                                                                     |
+| :------------------------------------------------ | :--------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
+| `implement`, `review`, `refine`                   | One drain of the loop                          | Queue from reconciliation through the batch report                                                                     |
+| `implement:<ref>`, `review:<ref>`, `refine:<ref>` | One claim per issue in that loop               | Direct or queued worker before its lease through hand-off, verdict or record                                           |
+| `tree`                                            | Writes to one checkout                         | Implementer before edits through hand-off, sequential drain for its batch, or supervisor during upkeep                 |
+| `store`                                           | Local tracker index and branch tip             | Transition writer from the state re-read through the issue-file commit                                                 |
+| `gate:<name>`, `push:<name>`                      | Review results and pushes on the shared branch | Review worker during its gate, or implementer or supervisor during integration ([below](#the-shared-branch-gate-lock)) |
 
 `<ref>` is the issue as its tracker spells it: the number, the Linear key, the `local` file's id. The locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/` (a drain's is `<loop>.lock`, an issue's `<loop>/<ref>.lock`), where every worktree of the clone sees them. The tree lock is in that tree's own git dir.
 

@@ -3135,7 +3135,8 @@ admit)
       and (.candidates | type == "array" and unique_refs and all(.[];
         row and (.wait == null or (.wait | (.reason | word) and (.until | word)))))
       and (.attempts | type == "array" and all(.[];
-        row and (.state == "starting" or .state == "live" or .state == "ended" or .state == "noStart"))
+        row and (.state | IN("starting", "live", "ended", "noStart"))
+        and (.priorDrain == null or (.priorDrain == true and occupied)))
         and (map(select(occupied)) | unique_refs));
     def waiting($reason; $until): {reason: $reason, until: $until};
     def mutex_with($candidate):
@@ -3143,7 +3144,7 @@ admit)
     if length != 1 or (.[0] | valid | not) then error("invalid admission snapshot") else .[0] end
     | . as $run
     | [.attempts[] | select(occupied)] as $active
-    | ([.attempts[] | select(.state != "noStart")] | length) as $reserved
+    | ([.attempts[] | select(.state != "noStart" and .priorDrain != true)] | length) as $reserved
     | (.stopped // (first(.attempts[] | select(.state == "noStart") | "launch failed for \(.ref)") // null)) as $stop
     | [.candidates[] | . as $candidate
       | (first($active[] | select(.ref == $candidate.ref)) // null) as $owner
@@ -3558,6 +3559,16 @@ def execute(fd):
 try:
     heartbeat(force=True)
     while True:
+        push = "push:" + branch
+        status = worklock("judge", push) if gate else 0
+        if status == 10:
+            with phase("branch-wait"):
+                say(f"full-gate: waiting on a push to {branch}")
+                while status == 10:
+                    wait()
+                    status = worklock("judge", push)
+        if status not in (0, 11):
+            raise RuntimeError("branch wait failed")
         with capacity() if policy else nullcontext() as fd:
             if not gate:
                 sys.exit(execute(fd))
@@ -3573,15 +3584,6 @@ try:
                     raise
             if status != 10:
                 raise RuntimeError("branch admission failed")
-        with phase("branch-wait"):
-            say(f"full-gate: waiting on a push to {branch}")
-            while True:
-                wait()
-                status = worklock("judge", "push:" + branch)
-                if status in (0, 11):
-                    break
-                if status != 10:
-                    raise RuntimeError("branch wait failed")
 except Deferred as exc:
     say(f"full-gate: deferred: {exc}")
     sys.exit(75)
