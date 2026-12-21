@@ -11,8 +11,8 @@
   },
   "duxt": {
     "source": "https://github.com/kirchDev/duxt",
-    "firstSkillRelease": null,
-    "releaseGate": "https://github.com/TitusKirch/skills/issues/663",
+    "skillPath": "skills/duxt/SKILL.md",
+    "firstSkillRelease": "duxt@v0.27.0",
     "evidence": [
       "A direct @kirchdev/duxt dependency",
       "A Nuxt configuration extending @kirchdev/duxt"
