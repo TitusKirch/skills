@@ -170,6 +170,10 @@ export function registry(): Registry {
   const base = mkdtempSync(join(tmpdir(), 'tituskirch-skills-registry-'));
   const root = join(base, 'repo');
   cpSync(join(ROOT, 'test', 'fixtures', 'registry'), root, { recursive: true });
+  cpSync(
+    join(ROOT, 'scripts', 'shared-config-pilot.ts'),
+    join(root, 'scripts', 'shared-config-pilot.ts')
+  );
   execFileSync('git', ['init', '-q'], { cwd: root });
   landRegistry(root);
   return {

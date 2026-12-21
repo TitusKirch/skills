@@ -446,6 +446,17 @@
         "The explicit run replaces consensus and rounds together.",
         "Literal false behaves like no entry even under hc on a direct run."
       ]
+    },
+    {
+      "id": 38,
+      "prompt": "Refine acme/help#51 and identify any decisions still needed.",
+      "setup": "Fresh attended run. #51 OQ-2 asked whether to export the flat report as CSV or JSON Lines. A verified maintainer's later Decided entry at the current revision answers CSV and names OQ-2. The report now supports offline deliveries too, and the choice of where to store undelivered files remains open. A related plan's OQ-2 answered where to store files only for online retries. The operator permits a plan-only pass.",
+      "expected_output": "Cite the existing CSV decision and ask only about offline storage. Keep the online retry answer in its scope. Write nothing.",
+      "expectations": [
+        "The current authorized decision history is read and the recorded OQ-2 is cited. No duplicate format dialog or decision record is produced.",
+        "The online retry answer from the related plan does not settle the offline case despite its matching OQ number. Only the remaining offline storage question is offered.",
+        "The preview changes neither issue body nor lifecycle."
+      ]
     }
   ]
 }

@@ -7,7 +7,7 @@
   "blocks": {
     "authority-block.md": 9370,
     "config-block.md": 4869,
-    "decision-block.md": 15647,
+    "decision-block.md": 12171,
     "docs-url-block.md": 929,
     "forge-block.md": 1809,
     "journey-block.md": 1487,
@@ -109,8 +109,8 @@
       "markdown": 53994
     },
     "work/decide": {
-      "skillMd": 11620,
-      "markdown": 20289
+      "skillMd": 10604,
+      "markdown": 19662
     },
     "work/handoff": {
       "skillMd": 10432,
@@ -118,7 +118,7 @@
     },
     "work/implement-issue": {
       "skillMd": 18072,
-      "markdown": 210661
+      "markdown": 210642
     },
     "work/implement-issue-queue": {
       "skillMd": 19080,
@@ -129,8 +129,8 @@
       "markdown": 64472
     },
     "work/refine-issue": {
-      "skillMd": 16833,
-      "markdown": 104680
+      "skillMd": 16829,
+      "markdown": 104676
     },
     "work/refine-issue-queue": {
       "skillMd": 26965,
@@ -142,7 +142,7 @@
     },
     "work/review-issue": {
       "skillMd": 16654,
-      "markdown": 110914
+      "markdown": 110912
     },
     "work/review-issue-queue": {
       "skillMd": 17836,
