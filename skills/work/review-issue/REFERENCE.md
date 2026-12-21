@@ -937,14 +937,14 @@ sh "$skill/templates/work-loop.sh" ready <pr> <host/owner/repo> <head sha>
 
 ### GitHub evidence
 
-Read trusted workflow rules and required job names for the PR's base, paths and trigger. Include required `CI / Gate` and separate checks such as CodeQL. Escalate promptly on a proven trigger gap. Unreadable rules or unbound required checks prevent acceptance.
+Read trusted workflow rules and job requirements for the PR's base, paths and trigger. Include required `CI / Gate` and separate checks such as CodeQL. Escalate on a proven trigger gap. Unreadable rules or unbound required checks prevent acceptance.
 
-- Bind repo, PR, base ref and SHA, and reviewed SHA. Anchor once to the timeline's ready event or a newer push on an already-ready PR. Use head-repo `activity` with the exact ref and `after` SHA. An unreadable anchor escalates. Carry the anchor and deadline across restarts.
-- Page through `actions/workflows/<file>/runs?event=pull_request&head_sha=<sha>`. Match path, trigger, repo IDs, PR number, refs and SHAs. Exclude pre-ready runs for draft-gated jobs. Pick the latest bound run number, check its current attempt and page through `actions/runs/<id>/attempts/<attempt>/jobs`. Verify job identity, then reread PR, run and attempt to catch a move.
-- Use `red` for current failures, `queued` before jobs start, `running` in execution, `missing` for required evidence absent from a complete read, `incomplete` for required skips or cancellations, and `unreadable` for failed proof reads. `green` requires a successful terminal run and every required job successful. Bind external checks too. Attribute current red with its job, run, attempt, SHA and link even while siblings run.
-- Compare queue and execution age with distinct comparable attempts of the same workflow and trigger. Overruns warrant runner or job diagnosis. Identical replies prove no stall.
+- Bind repo, PR, base ref and SHA, and reviewed SHA. Anchor once to the ready event or a newer push on an already-ready PR. Use head-repo `activity` with the exact ref and `after` SHA. Escalate if unreadable. Carry the anchor and deadline across restarts.
+- Page `actions/workflows/<file>/runs?event=pull_request&head_sha=<sha>`. Match path, trigger, repo IDs, PR, refs and SHAs. Draft-gated jobs need post-ready runs. Pick the latest bound run number and page its current attempt's `actions/runs/<id>/attempts/<attempt>/jobs`. Verify jobs and reread the PR, run and attempt.
+- Bind standalone checks even with no expected workflow. Attribute current failures, including optional jobs, with job, run, attempt, SHA and link while siblings run. Use `queued` before jobs start, `running` in execution, `missing` for absent required evidence from a complete read, `incomplete` for required skips or cancellations, and `unreadable` for failed reads. `green` requires a successful terminal run and all required jobs successful.
+- Diagnose queue or execution overruns against distinct comparable attempts of the same workflow and trigger. Identical replies prove no stall.
 
-Reduce one validated JSON snapshot. Set `binding` to repo, PR, base ref and SHA, and head SHA. Rows carry `file`, `state`, `run` (number), `attempt`, and `marks` (stable job-start, job-completion and completed-step identities). Pass the last snapshot on this binding as `previous`. Use epoch seconds for `anchor`, `now` and any earlier operator `deadline`, and the resolved `timeout` in seconds.
+Reduce a validated snapshot with one row per expected workflow or standalone check, including absent evidence. Set `binding` to repo, PR, base ref and SHA, and head SHA. Rows carry `file`, `state`, `run` (number), `attempt`, and `marks` (stable job starts and job or step completions). Pass the previous result. Use epoch seconds for `anchor`, `now` and any earlier `deadline`, and seconds for `timeout`.
 
 ```jq
 def recorded($file): first(.[]? | select(.file == $file)) // null;
@@ -954,8 +954,10 @@ def recorded($file): first(.[]? | select(.file == $file)) // null;
   else
     ([$p.anchor + ($p.timeout // 600), ($p.deadline, $p.previous.deadline | numbers)] | min) as $deadline
     | [.workflows[] | . as $row | ($p.previous.workflows | recorded($row.file)) as $old
-      | if $old.run and [$old.run, $old.attempt] > [.run, .attempt] and .run
-        then .state = "unreadable"
+      | if $old.run and .run and [$old.run, $old.attempt] > [.run, .attempt]
+        then $old + {state: "unreadable", progress: null}
+        elif $old.run and (.run | not)
+        then $old + {state: .state, progress: null}
         elif $old and .run and .attempt then
           (if [.run, .attempt] == [$old.run, $old.attempt] then ($old.marks // []) else [] end) as $seen
           | .progress = (if (((.marks // []) | unique) - $seen | length) > 0 then "advancing"
@@ -972,7 +974,7 @@ def recorded($file): first(.[]? | select(.file == $file)) // null;
   end
 ```
 
-Wait only for pending or missing within `left`, except a proven trigger gap. Heartbeat while waiting and keep independent eligible reviews moving. Revalidate binding, brief and required proof before any verdict or hint write. At the deadline the timeout marker applies only when pending or missing CI alone prevented acceptance. Green arriving after the bound uses the existing late-CI route. Full-suite substitution additionally needs [exact-head proof](#substituting-ci-for-the-full-local-gate) on the same attempt.
+Wait for pending or missing within `left` unless a trigger gap is proven. Heartbeat and keep independent eligible reviews moving. After waits, recheck binding, brief and proof before verdict or hint writes. Mark a timeout only when pending or missing CI alone barred acceptance at the deadline. Late green follows [reconciliation](#a-late-ci-result). Substitution requires [exact-head proof](#substituting-ci-for-the-full-local-gate) on the same attempt.
 
 ### GitLab evidence
 
@@ -980,7 +982,7 @@ Wait only for pending or missing within `left`, except a proven trigger gap. Hea
 sh "$skill/templates/work-loop.sh" ci <pr> <host/owner/repo> [<expected workflow>…]
 ```
 
-Pass `pipeline` when the trusted CI file runs a merge-request pipeline or cannot be read. The pipeline must have source `merge_request_event` and this head's SHA. Where draft state affects its rules, `created` before `ready` proves nothing. Poll pending or missing within `left` and any earlier operator deadline, and use the same red, timeout and unreadable outcomes.
+Pass `pipeline` when the trusted CI file creates an MR pipeline or cannot be read. Require source `merge_request_event` and the reviewed SHA. If rules depend on draft state, escalate on `created` before `ready`. Poll pending or missing within `left` and any earlier operator deadline. Escalate if `left` is null or evidence unreadable. Attribute red. With no expected or reported CI, require the full local gate.
 
 CI is inert under `branch:<name>` and on `local` without a forge. On Linear use the [bound attachment](trackers/linear.md#binding-an-attached-github-pr).
 

@@ -234,3 +234,32 @@ test('review detects stale attempts and invalidates a moved binding', () => {
     assert.equal(next.ci, 'pending');
   }
 });
+
+test('review remembers the latest attempt and marks across incomplete reads', () => {
+  const active = {
+    ...analysis,
+    state: 'running',
+    attempt: 2,
+    marks: ['1:start']
+  };
+  const previous = reviewSnapshot([gate, active]);
+  const missing = reviewSnapshot(
+    [gate, { file: active.file, state: 'missing' }],
+    {
+      previous
+    }
+  );
+  assert.equal(missing.ci, 'missing');
+
+  const obsolete = { ...analysis, state: 'green', marks: ['1:done'] };
+  const stale = reviewSnapshot([gate, obsolete], { previous: missing });
+  assert.equal(stale.ci, 'unreadable');
+  assert.equal(
+    reviewSnapshot([gate, obsolete], { previous: stale }).ci,
+    'unreadable'
+  );
+  assert.equal(
+    reviewSnapshot([gate, active], { previous: stale }).workflows[1]?.progress,
+    'unchanged'
+  );
+});
