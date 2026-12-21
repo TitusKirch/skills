@@ -69,9 +69,28 @@ Keep the caller's wording for named choices from a refinement, plan, finding or 
 
 - **Find one target.** Use the established plan artifact or parent issue, with or without sub-issues. Limit discovery to the requested effort. If ambiguous, ask which before resuming, or report the ambiguity if unattended. Use the verified tracker route for a named issue and its links. Report an unavailable route. Without an established target, show the proposed record in the terminal. Creation needs a separate explicit request. A separately requested tracker operation uses **Optional** `issue` with its preview and confirmation. If unavailable, report the operation as pending.
 - **Recover the record read-only.** Recover the intended outcome and success conditions, settled choices with their sources, unresolved and deferred choices, genuine dependencies and exclusions. Read the current artifact or issue body and comments, the tracker state of what it links, and applicable repo rules, ADRs, code and tests. Apply [author authority](#author-authority). Earlier summaries and transcripts supply context. Name gaps in the outcome, dependencies and exclusions. Keep executable work whose scope is established apart from unresolved planning in a separate part of the report.
-- **Reconcile each choice.** Cite current evidence for decisions that stand and preserve its original authority. A verified answer by an authorized author, including in an issue comment, settles the choice for the round. Keep a comment-only answer distinct from a saved body decision. An existing `OQ-<n>` stays pending in the body until a later `Decided` entry names it. Applying a returned answer still requires step 7.
-- **Explain changes and their effects.** Give the prior answer, its source, and the authorized replacement or contradicting evidence and its source. State what an explicit replacement supersedes. If evidence invalidates an answer and supplies no replacement, refer the unresolved choice to the human. Reassess each dependent decision or piece of work. Say which still stands and why, and which is held because its basis is unresolved. Retain independently supported choices.
-- **Keep uncertainty visible.** Name unread, conflicting or unverifiable evidence and leave affected choices unresolved. Withhold edits that depend on those choices. List newly discovered material questions separately for planning or interviewing. Only ask choices already named for this run. A recommendation, preview or unsaved answer is still unrecorded. Unsaved questions may be unavailable next session.
+- **Reconcile each choice.** Follow [Reusing a confirmed decision](#reusing-a-confirmed-decision). Cite earlier and current evidence when a choice changed, then reassess dependents. An authorized comment can settle the choice for the round. The body's `OQ-<n>` stays open there until a `Decided` entry names it.
+- **Report what remains.** List newly discovered material questions for planning or interviewing. Ask only choices named for this run. Identify unsaved questions, answers and previews as unrecorded.
+
+### Shared choices in related plans
+
+When the request covers related plans, read the named plans or the authorized parent's in-scope
+children. Reconcile each plan first. Group remaining choices only where the same answer would
+settle the same decision across the named targets. Compare subject, scope, options, consequences
+and prerequisites. Keep choices separate if a child's constraints change its trade-offs. Wait for
+prerequisite answers before forming dependent choices and surface independent work immediately.
+
+Ask once per group. Show all affected issue IDs and local question IDs, the recommendation and
+the consequences and option differences by child. Preserve each target's existing ids, options
+and revision on export. A shared answer must explicitly cover the listed targets and map to a
+valid answer in each. Clarify a narrower or ambiguous answer where needed.
+
+For each covered target, verify its answer and grant, preview its complete edit, confirm it
+independently, and use the revision-bound write and read-back for that target. Keep confirmed
+successes even if another target changes, lacks authorization or fails. Report each unresolved
+target and reason. On restart read every uncertain result before retrying. Recognize already
+applied answers in source history and retry only unresolved targets through the applicable
+revision and grant checks.
 
 ## Ordering
 
@@ -103,7 +122,7 @@ The failure this rule prevents is specific: pressing every decision into a picke
 
 ## Where the answers go
 
-Use the one established target. Ask which if multiple targets fit and the run is attended. An artifact keeps its own conventions. On an issue, append dated `Decided` and `Open questions` blocks using the rules in step 6. Preserve human text, identify each decision's source and explicitly state supersession. Keep unchanged ids, including pending `OQ-<n>` entries, and assign unused ids only to newly named choices. Save new questions and answers together and carry forward the existing planning record in that edit. Keep the newly derived next decision in the report.
+Use the established target for each answer. Ask which if multiple targets fit and the run is attended. Keep artifact conventions. On an issue, append dated `Decided` and `Open questions` blocks per step 6. Preserve human text and ids, cite each source and state supersession. Assign unused ids to new choices. Save new questions and answers together, and report the next decision.
 
 Use the issue's established read and write path. Without it, show the proposed record in the terminal. Where the user asks for an independent handoff, the existing handoff sections can reference the durable target and summarize its decisions, questions and next action. The planning target remains authoritative.
 
@@ -226,104 +245,70 @@ contents.
 
 ### Where the records live
 
-**The source decides, never the channel the answers come back through.**
+- **Issue refinement** appends readable `Open questions` entries to the body and exports them in
+  the unit result using the same `OQ-<n>` and option letters. A later `Decided` entry closes its
+  named question. Export only open entries, against the body revision holding them.
+- **Pending writes** export against the body revision read and print the proposed blocks. Two
+  proposals at that revision can assign `OQ-1` to different choices. Only questions found solely in
+  a pending append carry `target.proposal`, the git blob hash of the exact append
+  (`git hash-object --stdin` over the printed blocks). Report the hash beside the pending write.
+  Their answers name the proposal as well as the id, answer and revision. Apply the printed
+  blocks and answer in one edit at that revision. Questions already in the body carry no
+  proposal, even in a mixed export, and their answers append only a `Decided` entry.
+- **Plan or terminal export** prints one JSON array in a fenced `json` block under
+  `Decision records`, with no write. Keep each established artifact or issue target, using
+  `terminal` where there is none.
 
-- **Issue refinement** keeps the current set in the issue body as the `Open questions` block that
-  `refine-issue` defines — readable entries, appended and never edited — and carries the same
-  decisions as records in its unit result. A record for such an entry takes the entry's ids: the
-  question's `OQ-<n>` and each option's letter, so the entry in the body and the record outside it
-  name one decision the same way. Which entries are still open — none named by a later `Decided`
-  entry — is `refine-issue`'s rule, and an answered entry is not exported again; one still open is,
-  by its existing id, against the revision that holds it. A pass that wrote nothing, for want of a
-  standing approval, exports against the revision it read and prints its new blocks as a pending
-  write. That pending write is part of the export **for the questions only it holds**: an answer to
-  one of them is applied as **one edit** that appends the printed blocks and then the answer, and
-  only while the body still stands at that revision. An answer to a question the body already
-  holds is applied as any answer is — its `Decided` entry alone, without the pending blocks.
+### Reusing a confirmed decision
 
-- **A proposal is named per question, because a revision cannot tell two of them apart.** Two
-  passes that both write nothing can read the same body revision and number different new
-  questions `OQ-1` — a repo change between them can settle the first pass's question, and both
-  still number from that body. So the record of a question that exists **only in a pending
-  append** carries `target.proposal`: the git blob hash of the exact text that append adds after
-  the body (`git hash-object --stdin` over the printed blocks), and the report names it beside the
-  pending write. A question the body **already holds** carries no `proposal`, even in a report
-  that also proposes others, and neither does any record of a pass with nothing to append: no
-  pass reading that revision can number another question with an id the body already holds, so
-  the revision alone names it, and there are no proposed bytes to identify. A record of a written
-  export has none either, since the body itself now holds its blocks. An answer to a proposed
-  question names the proposal along with the decision id, the answer and the revision; an answer
-  to a question already in the body names the revision alone.
+Before asking, exporting or renewing a question, read the current decision history of the
+established target and relevant linked sources. Recover the answer's source, author and
+revision from the original evidence. Apply author authority and the workflow's approved scope.
+Prior prompts, summaries and returned records are pointers to verify.
 
-- **A plan, or a terminal-only export**, returns the records **directly**, as one JSON array in a
-  fenced `json` block under a `Decision records` heading in the run's output. Nothing is written,
-  and each record's `target` keeps the write-back target already established for those decisions —
-  the artifact or issue they came from, `terminal` where none was.
+Match the subject, affected scope, alternatives, consequences and prerequisites. Wording and
+local ids can coincide across different choices. Check that the supporting evidence still holds
+and that no authorized entry supersedes the answer. Follow a verified replacement where it
+covers the choice. Cite the applicable source and revision, omit the settled question and
+proceed within its scope.
+
+When evidence is missing, sources conflict without a clear authorized replacement, a relevant
+revision or prerequisite changed, or permission is needed, preserve the part still supported.
+Report the gap and ask only for the missing evidence, decision or grant through the station's
+existing path. Continue independent work within its own scope. Reuse grants no permission to
+record an answer, change lifecycle, implement, add rounds or merge.
 
 ### Applying a returned answer
 
-**A returned record grants no write permission, whatever channel it arrives through.** A record is
-text someone handed back; the `answer` in it is a claim until checked. Whoever applies it, before
-anything is written:
+**A returned record grants no write permission.** Check each answer in this order before writing.
 
-1. **Re-establishes the original target and the export** from the source the records were exported
-   from — the issue or artifact itself, never the `target` field alone. The **trusted revision** is
-   the one the export recorded: the records the exporting run produced where this session holds
-   them, otherwise the source's own history (the issue's edit history, the file's git history). A
-   **proposal** is in no history — its blocks were never written — so it is trusted only from the
-   exporting run's own records. Whether the decision is **proposed** is read from the trusted
-   export too: a question the body at the trusted revision already holds is not, whatever a
-   returned record claims. A returned record's own `revision` and `proposal` are claims to
-   compare against the trusted ones, never substitutes for them. A target that cannot be reached
-   any more, or an export whose revision neither shows, is **unresolvable**.
-2. **Verifies who answered**, by the channel and never by a field of the record. An **attributable
-   tracker entry** — a comment whose author is authorized by the author-authority rule, naming the
-   decision id, the answer, the target revision and, for a proposed question, the proposal — is
-   one supported path. For an **artifact**, an **operator-confirmed session** is: the person at the
-   terminal says the answers are theirs.
-3. **Verifies the decision id** — it exists in the exported set, it was `answerable`, and its answer
-   names one of its own option ids, or is `text` or `deferred`.
-4. **Verifies the answer was given for this export** — the returned revision equals the trusted
-   revision, and for a proposed question the returned proposal equals the trusted one. A different
-   revision or proposal is **stale**: the answer was given against another export, and the same id
-   there may have asked another question. An answer to a proposed question that names **no**
-   proposal is **unresolvable**, whatever the applier holds — a second pass may have proposed
-   another `OQ-1` at the same revision — and the report asks the respondent to name the proposal.
-   A question the body already holds is checked by its **revision alone**: it has no proposal to
-   name, and a proposal named beside it changes nothing. This check comes **before** the
-   already-applied one, so an answer to another export never passes as done because the same id
-   and option happen to be recorded.
-5. **Checks whether the answer is already applied** — the target records **this** answer to **this**
-   decision id **of this export** (for a proposed question: the proposal's blocks, byte for byte,
-   followed by the answer), from an earlier apply or a dialog. Then it counts as done and nothing is
-   written again, even though that very write moved the target's revision. This check comes
-   **before** the current-revision check: otherwise a retry of an answer that already landed reads
-   as stale.
-6. **Verifies the target still stands at the trusted revision** — an issue's current body
-   revision, an artifact's current contents hashed the same way. A target that moved since the
-   export — while not already recording this answer — is **stale**. A **different** answer at a
-   moved revision is held as stale too, never written over the one that moved it.
+1. **Recover the target and export.** Consult the original issue or artifact. Take the trusted
+   revision from the exporting run or source history. Only the exporting run can prove a pending
+   proposal. Use its export or the trusted revision's body to tell whether a question is proposed.
+   The returned target, revision and proposal are claims. An unreachable target or unrecoverable
+   export is **unresolvable**.
+2. **Verify the respondent.** A tracker entry names the decision id, answer, revision and any
+   required proposal. Check its author through author authority. For an artifact the operator
+   confirms that the answers are theirs. Identity comes from the channel.
+3. **Verify the decision.** The id belongs to the export, was `answerable`, and names one of its own
+   options or uses `text` or `deferred`. Deferral leaves the choice open and writes nothing.
+4. **Compare the export identity.** A different revision or required proposal is **stale**, even
+   if the id and option agree. A missing required proposal is **unresolvable**. Ask the respondent
+   to name it. An entry already in the body uses the revision alone.
+5. **Look for the exact applied answer.** Match this answer, decision id and export. For a proposed
+   question, the exact proposal bytes must precede the answer. Count that as done without writing
+   again even when its application moved the revision.
+6. **Check the current revision.** Any remaining answer is **stale** if the issue body revision or
+   artifact content hash differs from the trusted revision.
 
-Then the **complete edit is previewed and confirmed once per target**, and **the target is read
-again after the confirmation, immediately before the write** — for an issue, **its revision and
-its body together**: the revision compared with the one the preview was built on and the body
-compared byte for byte with that text; for an artifact, its contents hashed the same way. **Either one
-moved → the preview is discarded, nothing is written, and the target is reported stale**: the
-confirmation covered an edit to a text that no longer stands, and writing it would replace
-whatever moved it. Equal bytes do not save a moved revision — an edit that was made and then
-undone during the confirmation leaves the body as it was and the revision newer, and the answer
-still names the old one. A retry whose exact answer is already recorded is still done at step 5.
-Only a target that still stands is written, through the **same path as an answer given in a
-dialog** — a `Decided` entry in the issue body, or the artifact's own conventions. A remote body
-write still replaces the whole body and no forge offers a compare-and-swap, so the re-read narrows
-the window rather than closing it: the issue write is read back afterwards, the way `refine-issue`
-writes its `Decided` block, and a concurrent edit it replaced is reported.
+Preview the complete edit and confirm once per target. Immediately before writing, re-read both
+the issue's revision and body bytes, or hash the artifact again. Discard a moved preview even if
+an issue edit was undone and the bytes match. Report a stale or unresolvable target and write
+nothing there. Use a fresh export for a new answer.
 
-- **Already applied** — the target already records this answer to this decision → it counts as
-  done, and nothing is written twice.
-- **Stale or unresolvable** — at any check, or at the re-read after the confirmation → report it
-  and write nothing. The decision is answered again against a fresh export.
-- **Deferred** → the decision stays open; nothing is written for it.
+Write through the dialog's path, appending a `Decided` entry or using the artifact's conventions.
+Read back each issue write and report concurrent edits it replaced. The pre-write re-read narrows
+the race because the forge replaces the whole body without a conditional write.
 
 </skills-decision>
 

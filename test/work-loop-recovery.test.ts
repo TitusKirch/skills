@@ -918,6 +918,70 @@ JSON
         usingWorld('review-input', (world) => sharedTipRenewal(world, shared))
     );
   }
+  it('resumes an interrupted handoff with one charge and binds rework to a fresh review head', () => {
+    usingWorld('handoff-written', (world) => {
+      const config = join(world.repo, '.tituskirch-skills.json');
+      const resolved = JSON.parse(readFileSync(config, 'utf8'));
+      resolved.work.cap = 2;
+      writeFileSync(config, JSON.stringify(resolved));
+      const task = (...args: string[]) =>
+        JSON.parse(command(world, [loop, 'task', ...args].join(' ')));
+      const issue = 'github:acme/slugger#77';
+      const admit = (
+        id: string,
+        stage: string,
+        revision: string,
+        drain: string
+      ) => task('admit', 'original', id, stage, issue, revision, drain);
+
+      task('begin', 'original', '4');
+      assert.equal(
+        admit('publication', 'implement', 'approved', 'impl').state,
+        'admitted'
+      );
+      command(world, `${lock} acquire implement:77 ${worker} 77`);
+
+      const resumed = task('continue', 'original');
+      assert.equal(resumed.outstanding[0].id, 'publication');
+      command(world, `${lock} judge implement:77`, 10);
+      const duplicate = admit('duplicate', 'implement', 'approved', 'impl');
+      assert.equal(duplicate.state, 'outstanding');
+      assert.equal(duplicate.used, 1);
+      command(world, `${lock} release implement:77 ${worker}`);
+
+      command(world, reconcile());
+      checkResults(world, []);
+      assert.equal(task('finish', 'original', 'publication').used, 1);
+      const oldHead = command(world, readHead);
+      assert.equal(
+        admit('first-review', 'review', oldHead, 'review').state,
+        'admitted'
+      );
+      const newHead = oldHead.replace(
+        /^./,
+        oldHead.startsWith('a') ? 'b' : 'a'
+      );
+      const moved = admit('late-notification', 'review', newHead, 'review');
+      assert.equal(moved.state, 'outstanding');
+      assert.equal(moved.admission.revision, oldHead);
+      assert.equal(moved.used, 2);
+
+      task('finish', 'original', 'first-review');
+      assert.equal(
+        admit('correction', 'implement', 'changes-requested', 'impl').state,
+        'admitted'
+      );
+      task('finish', 'original', 'correction');
+      const review = admit('fresh-review', 'review', newHead, 'review');
+      assert.equal(review.state, 'admitted');
+      assert.equal(review.admission.revision, newHead);
+      const finished = task('finish', 'original', 'fresh-review');
+      assert.equal(finished.used, 4);
+      assert.equal(finished.remaining, 0);
+      assert.deepEqual(finished.outstanding, []);
+    });
+  });
+
   it('accepts a second full PR lookup as the current-head recheck', () => {
     usingWorld('verdict-written', (world) => {
       const actions = replays['verdict-written']!.actions.map((action) =>

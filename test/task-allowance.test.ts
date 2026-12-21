@@ -373,7 +373,7 @@ test('parallel worktrees cannot both spend the final task admission', async () =
             'admit',
             't',
             `p${index}`,
-            'review',
+            index === 0 ? 'implement' : 'review',
             `local:${index}`,
             'rev',
             `d${index}`
@@ -384,7 +384,22 @@ test('parallel worktrees cannot both spend the final task admission', async () =
       })
     );
     assert.deepEqual(results.sort(), ['admitted', 'exhausted']);
-    assert.equal(readTask(linked, 'continue', 't').used, 1);
+    const saved = readTask(linked, 'continue', 't');
+    assert.equal(saved.used, 1);
+    const [owner] = saved.outstanding;
+    assert.equal(readTask(dir, 'finish', 't', owner.id).used, 1);
+    assert.deepEqual(readTask(linked, 'continue', 't').outstanding, []);
+    const next = readTask(
+      dir,
+      'admit',
+      't',
+      'extra',
+      'refine',
+      'local:3',
+      'rev',
+      'd3'
+    );
+    assert.equal(next.limit, 'request');
   });
 });
 

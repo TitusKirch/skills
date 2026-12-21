@@ -39,7 +39,7 @@ run, missing result or skipped required job cannot count as a pass.
 
 ## Skill size
 
-`scripts/skill-sizes.json` records each skill's size. `pnpm skills:check` compares the measured aggregate with the trusted integration revision's ledger. Fetch and incorporate the intended target before verifying. `pnpm skills:sync` records cuts, and a paid-for increase of an individual record is entered by hand. **Raising the aggregate budget, the 20,000-byte `SKILL.md` limit or an `aboveLimit` ceiling requires a maintainer-approved issue naming the increase in bytes.** A raise without approval is a blocking `requirement` finding in review. See [Size](skills/README.md#size) for target selection and approval evidence.
+`scripts/skill-sizes.json` records generated source measurements. `pnpm skills:check` compares standalone and shared installed bytes against the corresponding payloads reconstructed from the trusted integration revision. Fetch and incorporate the intended target before verifying. Run `pnpm skills:sync` to refresh measurements. **Increasing either suite's budget requires a maintainer-approved issue naming the increase in bytes.** The 20,000-byte counted `SKILL.md` limit and shrink-only ceilings still apply. See [Size](skills/README.md#size) for target selection and approval evidence.
 
 ## Tooling traps
 

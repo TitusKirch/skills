@@ -3817,7 +3817,9 @@ async function run(
   const { said, invoked, denials } = told;
   const uses = said.filter((c) => c.type === 'tool_use');
   const tokens =
-    distribution && uses.some((c) => /^(Agent|Task)$/i.test(String(c.name)))
+    distribution &&
+    (heard.filter(({ event }) => event.type === 'result').length !== 1 ||
+      uses.some((c) => /^(Agent|Task)$/i.test(String(c.name))))
       ? { input: null, output: null, cache_read: null, cache_write: null }
       : told.tokens;
   const distributionUsage = distribution
@@ -4659,7 +4661,7 @@ async function compare(
           digest: sha256(
             readFileSync(join(distributionSkill(world.work, skill), 'SKILL.md'))
           ),
-          bytes: payloadBytes(payload) + catalog.length,
+          bytes: payloadBytes(payload),
           companions: sha256(fingerprint(payload) + sha256(catalog)),
           bundle: ''
         };

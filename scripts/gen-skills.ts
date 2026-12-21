@@ -45,10 +45,16 @@ import {
   parseSizes,
   sizeApprovals,
   sizeBaseline,
-  sumSizes,
-  type ReadApprovalComment,
   type Sizes
 } from './skill-size-baseline.ts';
+
+import {
+  exportTrusted,
+  fromRevision,
+  installedSuites,
+  sizeReport,
+  suites
+} from './installed-skill-sizes.ts';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1212,65 +1218,27 @@ function syncSizes(
   skills: Skill[],
   check: boolean,
   baseline: ReturnType<typeof sizeBaseline> | undefined,
-  recorded: Sizes,
-  readApprovalComment: ReadApprovalComment | undefined
+  recorded: Sizes
 ): { stale: string[]; problems: string[] } {
   const actual = measure(p, skills, new Documents());
   const problems: string[] = [];
-  const grants =
-    baseline && sizeApprovals(p.root, baseline.revision, readApprovalComment);
-  const settle = (what: string, now: number, was: number = now): number => {
-    if (now > was)
-      problems.push(`${what} is ${now} bytes, recorded ${was} (+${now - was})`);
-    return Math.min(now, was);
-  };
-  const next: Sizes = {
-    aboveLimit: {},
-    blocks: {},
-    skills: {}
-  };
-  for (const [name, now] of Object.entries(actual.blocks))
-    next.blocks[name] = settle(`scripts/${name}`, now, recorded.blocks[name]);
-  for (const [path, now] of Object.entries(actual.skills)) {
-    const was = recorded.skills[path];
-    next.skills[path] = {
-      skillMd: settle(`skills/${path}/SKILL.md`, now.skillMd, was?.skillMd),
-      markdown: settle(
-        `skills/${path}: all Markdown`,
-        now.markdown,
-        was?.markdown
-      )
-    };
-    if (now.skillMd < SKILL_MD_LIMIT) continue;
-    const trusted = baseline?.ledger.aboveLimit[path];
-    const increase = now.skillMd - (trusted ?? SKILL_MD_LIMIT - 1);
-    const approved =
-      increase > 0 && increase === grants?.get(`aboveLimit/${path}`);
-    const ceiling = !baseline || approved ? now.skillMd : trusted;
-    if (ceiling !== undefined)
-      next.aboveLimit[path] = settle(
-        `aboveLimit/${path}`,
-        Math.min(now.skillMd, ceiling),
-        recorded.aboveLimit[path]
-      );
-    if (ceiling === undefined || now.skillMd > ceiling)
+  const aboveLimit: Sizes['aboveLimit'] = {};
+  for (const [path, { skillMd }] of Object.entries(actual.skills)) {
+    if (skillMd < SKILL_MD_LIMIT) continue;
+    aboveLimit[path] = skillMd;
+    const ceiling = baseline?.ledger.aboveLimit[path];
+    if (baseline && (ceiling === undefined || skillMd > ceiling))
       problems.push(
-        `skills/${path}/SKILL.md is ${now.skillMd} counted bytes — ${
+        `skills/${path}/SKILL.md is ${skillMd} counted bytes — ${
           ceiling === undefined
             ? `a SKILL.md stays under ${SKILL_MD_LIMIT}`
             : `over ${SKILL_MD_LIMIT} it may only shrink, from ${ceiling}`
         }`
       );
   }
-  if (baseline) {
-    const sum = sumSizes(actual);
-    if (sum > baseline.total && sum - baseline.total !== grants?.get('total'))
-      problems.push(
-        `the sizes add up to ${sum} bytes, ${sum - baseline.total} over the total of ${baseline.total} at ${baseline.revision}`
-      );
-  }
+  const next = { aboveLimit, ...actual };
   const drift = JSON.stringify(next) !== JSON.stringify(recorded);
-  if (drift && !check)
+  if (drift && !check && !problems.length)
     writeFileSync(p.sizes, `${JSON.stringify(next, null, 2)}\n`);
   return { stale: drift ? ['scripts/skill-sizes.json'] : [], problems };
 }
@@ -1331,8 +1299,7 @@ export interface RunResult {
 export function main(
   argv: string[],
   root: string = ROOT,
-  env: Readonly<Record<string, string | undefined>> = {},
-  readApprovalComment?: ReadApprovalComment
+  env: Readonly<Record<string, string | undefined>> = {}
 ): RunResult {
   const mode = argv[0] ?? '--write';
   if (mode === '--shared-config' || mode === '--standalone') {
@@ -1357,7 +1324,8 @@ export function main(
     };
   }
   const checkTreeOnly = mode === '--check-tree';
-  const check = checkTreeOnly || mode === '--check';
+  const report = mode === '--size-report';
+  const check = checkTreeOnly || mode === '--check' || report;
   if (mode !== '--paths' && !check && mode !== '--write') {
     return { code: 2, stdout: '', stderr: `unknown mode: ${mode}\n` };
   }
@@ -1403,15 +1371,63 @@ export function main(
   );
   stale.push(...syncFeatures(p, check, documents));
 
-  const sizes = syncSizes(
-    p,
-    skills,
-    check,
-    baseline,
-    recorded,
-    readApprovalComment
-  );
+  const sizes = syncSizes(p, skills, check, baseline, recorded);
   stale.push(...sizes.stale);
+  let reportOutput: string | undefined;
+  if (check && baseline && !stale.length && !sizes.problems.length) {
+    try {
+      const target = fromRevision(root, baseline.revision, (snapshot) => {
+        const source = paths(snapshot);
+        const documents = new Documents();
+        const catalog = discoverSkills(source, documents);
+        const measured = measure(source, catalog, documents);
+        const entries = (ledger: Pick<Sizes, 'blocks' | 'skills'>) =>
+          JSON.stringify([
+            Object.entries(ledger.blocks).sort(),
+            Object.entries(ledger.skills).sort()
+          ]);
+        if (entries(measured) !== entries(baseline.ledger))
+          throw new Error(
+            'trusted source measurements disagree with the ledger'
+          );
+        const declared = JSON.parse(readText(source.plugin)).skills;
+        if (
+          JSON.stringify(declared) !==
+          JSON.stringify(catalog.map(({ path }) => `./skills/${path}`))
+        )
+          throw new Error(
+            'trusted plugin skill catalog disagrees with the source'
+          );
+        return installedSuites(source, catalog, exportTrusted);
+      });
+      const candidate = installedSuites(p, skills);
+      const grants = sizeApprovals(
+        root,
+        baseline.revision,
+        env.SKILL_SIZE_EVIDENCE
+      );
+      for (const variant of suites) {
+        const was = target[variant].total;
+        const now = candidate[variant].total;
+        if (now > was && now - was !== grants.get(variant))
+          sizes.problems.push(
+            `${variant} suite installs ${now} bytes, ${now - was} bytes over ${was} at ${baseline.revision}`
+          );
+      }
+      if (report)
+        reportOutput =
+          JSON.stringify(
+            {
+              target: baseline.revision,
+              suites: sizeReport(target, candidate)
+            },
+            null,
+            2
+          ) + '\n';
+    } catch (error) {
+      return { code: 1, stdout: '', stderr: `${(error as Error).message}\n` };
+    }
+  }
   const overSize = sizes.problems.length
     ? `skill sizes over budget:\n${sizes.problems.map((x) => `  - ${x}`).join('\n')}\ncut as much in the same change — skills/README.md, "Size", says how\n`
     : '';
@@ -1429,7 +1445,8 @@ export function main(
   else if (stale.length) state = `updated ${stale.join(', ')}`;
   return {
     code: overSize ? 1 : 0,
-    stdout: `skills registry ${state} (${skills.length} skills)\n`,
+    stdout:
+      reportOutput ?? `skills registry ${state} (${skills.length} skills)\n`,
     stderr: overSize
   };
 }
