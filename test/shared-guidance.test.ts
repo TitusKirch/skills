@@ -80,7 +80,7 @@ test('the inactive shared export exposes each guidance family by name', (t) => {
 function runRecipe(
   box: ReturnType<typeof sandbox>,
   skill: string,
-  coreScope: string,
+  coreScope: string | null,
   command: string
 ) {
   const recipe = readFileSync(
@@ -89,18 +89,23 @@ function runRecipe(
   );
   const code = /^\x60{3}sh\n([\s\S]*?)^\x60{3}/m.exec(recipe)?.[1];
   assert.ok(code);
+  const setup = code.replace(
+    'skill=/absolute/path/to/this/skill',
+    'skill=$1\nscope=$2'
+  );
   return spawnSync(
     'sh',
     [
       '-c',
-      code
-        .replace('skill=/absolute/path/to/this/skill', 'skill=$1\nscope=$2')
-        .replace('"$skill" "$@"', '"$skill" --scope "$scope" "$@"') +
+      (coreScope === null
+        ? 'unset TITUSKIRCH_RUNTIME_SCOPES TITUSKIRCH_RUNTIME_BINDINGS\n' +
+          setup
+        : setup.replace('"$skill" "$@"', '"$skill" --scope "$scope" "$@"')) +
         '\n' +
         command,
       'guidance recipe',
       skill,
-      coreScope
+      coreScope ?? ''
     ],
     {
       cwd: box.repo,
@@ -300,6 +305,7 @@ test('shared guidance preflight rejects incomplete required consumers', async (t
     const referenceBody = readFileSync(reference, 'utf8');
     const manifestBody = readFileSync(manifest, 'utf8');
     const marker = 'printf "reached\\n"';
+    const category = caller === 'prune-adrs' ? 'docs' : 'work';
     await t.test(
       `${caller} → ${required} accepts a complete installation`,
       () => {
@@ -350,5 +356,62 @@ test('shared guidance preflight rejects incomplete required consumers', async (t
         }
       }
     );
+    await t.test(
+      `${caller} → ${required} rejects a preview reference with regular files`,
+      () => {
+        const regular = join(ROOT, 'skills', category, required);
+        const intact = dependency + '.preview';
+        renameSync(dependency, intact);
+        try {
+          cpSync(regular, dependency, { recursive: true });
+          const check = 'recheck_guidance && ' + marker;
+          const coherent = runRecipe(box, skill, null, check);
+          assert.equal(coherent.status, 0, coherent.stderr);
+          assert.equal(coherent.stdout, 'reached\n');
+
+          writeFileSync(reference, referenceBody);
+          const mixed = runRecipe(box, skill, null, check);
+          assert.equal(mixed.status, 1, mixed.stderr);
+          assert.match(mixed.stderr, new RegExp(`${required}.*mixed guidance`));
+          assert.equal(mixed.stdout, '');
+        } finally {
+          rmSync(dependency, { recursive: true, force: true });
+          renameSync(intact, dependency);
+        }
+      }
+    );
+  }
+});
+
+test('bundled resolvers in the shared guidance preview use the implicit scope', async (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  writeFileSync(
+    join(box.repo, '.tituskirch-skills.json'),
+    JSON.stringify({ work: { branch: 'branch:preview' } })
+  );
+  const scope = join(dirname(box.xdg), 'guidance');
+  exportGuidance(scope);
+  const bundled = readdirSync(scope).filter((name) => {
+    const manifest = join(scope, name, 'dependencies.tsv');
+    return (
+      existsSync(manifest) &&
+      /^core\tresolve-config\t\d+\tstandalone\ttemplates\/resolve-config\.sh$/m.test(
+        readFileSync(manifest, 'utf8')
+      )
+    );
+  });
+  assert.equal(bundled.length, 17);
+  for (const name of bundled) {
+    await t.test(name, () => {
+      const config = runRecipe(
+        box,
+        join(scope, name),
+        null,
+        'recheck_guidance && sh "$skill/templates/resolve-config.sh" --get work.branch'
+      );
+      assert.equal(config.status, 0, config.stderr);
+      assert.equal(config.stdout, 'branch:preview\n');
+    });
   }
 });

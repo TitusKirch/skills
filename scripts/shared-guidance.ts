@@ -193,8 +193,11 @@ function sharedChecker(checker: string) {
     );
   return checker.replace('visit() (', `${guidanceFiles}\n\nvisit() (`).replace(
     firstRecord,
-    String.raw`  if command -p grep -Fxq '${entrypoint}' "$skill_file" ||
-    printf '%s\n' "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}"; then
+    String.raw`  if [ -z "$core_only" ] && {
+    command -p grep -Fxq '${entrypoint}' "$skill_file" ||
+    printf '%s\n' "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
+    command -p grep -Fxq '${referenceMarker}' "$directory/REFERENCE.md" 2>/dev/null
+  }; then
     # Validate the exported contract before the installed rows select dependencies.
     core=$(provider '${configCore}' "$chain -> read-guidance") || exit "$?"
     contract=$(provider_file "$core" '${reader}' capabilities.tsv) ||
