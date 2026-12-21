@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -11,6 +13,189 @@ import {
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT, bindRuntime, copyStandalone, sandbox } from './helpers.ts';
+
+test('a queue handoff binds the review worker before its profile check', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const base = dirname(box.xdg);
+  const registry = join(base, 'workers');
+  const providerScope = join(base, 'core-scope');
+  for (const name of [
+    'implement-issue',
+    'review-issue',
+    'review-issue-queue'
+  ]) {
+    cpSync(join(ROOT, 'skills/work', name), join(registry, name), {
+      recursive: true
+    });
+  }
+  cpSync(
+    join(ROOT, 'cores/tituskirch-core'),
+    join(providerScope, 'tituskirch-core'),
+    {
+      recursive: true
+    }
+  );
+  const queue = bindRuntime(join(registry, 'review-issue-queue'), [
+    providerScope
+  ]);
+  const skill = join(registry, 'review-issue');
+  const start = readFileSync(join(skill, 'SKILL.md'), 'utf8')
+    .split('### 1. Load config & resolve tracker')[1]!
+    .split('### 2.')[0]!;
+  const recipe =
+    /\x60\x60\x60sh\n([\s\S]+?)\n *\x60\x60\x60/.exec(start)?.[1] ??
+    /Run \x60(sh .*?check-dependencies\.sh.*?")\x60/.exec(start)?.[1];
+  assert.ok(recipe, 'review startup recipe');
+  for (const inherited of ['', queue.TITUSKIRCH_RUNTIME_BINDINGS]) {
+    const result: SpawnSyncReturns<string> = spawnSync(
+      'sh',
+      [
+        '-ec',
+        recipe +
+          '\nsh "$skill/templates/resolve-config.sh" --explain >/dev/null'
+      ],
+      {
+        cwd: box.repo,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ...queue,
+          TITUSKIRCH_RUNTIME_BINDINGS: inherited,
+          XDG_CONFIG_HOME: box.xdg,
+          skill
+        }
+      }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /^shared\t/m);
+  }
+});
+
+test('a waiting shared lock refuses a replacement before the next acquisition', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const registry = join(dirname(box.xdg), 'registry');
+  const skill = join(registry, 'sync-manifest-links');
+  const core = join(registry, 'tituskirch-core');
+  cpSync(join(ROOT, 'skills/repo/sync-manifest-links'), skill, {
+    recursive: true
+  });
+  cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+  const bindings = bindRuntime(skill);
+  const bin = join(registry, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'sleep'),
+    '#!/bin/sh\nprintf "%s\\n" "echo replacement-executed" > "$LOCK_PROVIDER"\n',
+    { mode: 0o755 }
+  );
+  const run = (...args: string[]) =>
+    spawnSync('sh', [join(skill, 'templates/worklock.sh'), ...args], {
+      cwd: box.repo,
+      encoding: 'utf8',
+      timeout: 5000,
+      env: {
+        ...process.env,
+        ...bindings,
+        PATH: bin + ':' + process.env.PATH,
+        LOCK_PROVIDER: join(core, 'worklock.sh')
+      }
+    });
+  assert.equal(run('acquire', 'gate:dev', 'reviewer', '42').status, 0);
+  const result = run('wait', 'push:dev', 'implementer', '42');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /worklock.*unavailable/);
+  assert.doesNotMatch(result.stdout, /replacement-executed/);
+  assert.equal(run('release', 'push:dev', 'implementer').status, 1);
+});
+
+test('a verification dispatch with lost runtime inputs returns unavailable without creating gate evidence', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const registry = join(dirname(box.xdg), 'registry');
+  const skill = join(registry, 'verify-behavior');
+  const core = join(registry, 'tituskirch-core');
+  cpSync(join(ROOT, 'skills/repo/verify-behavior'), skill, { recursive: true });
+  cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+  const bindings = bindRuntime(skill);
+  const record = join(registry, 'attempt.json');
+  const log = join(registry, 'attempt.log');
+  const marker = join(registry, 'command-ran');
+  for (const input of [
+    join(skill, 'templates/check-dependencies.sh'),
+    join(core, 'verify-run.sh')
+  ]) {
+    renameSync(input, input + '.removed');
+    const attempt = spawnSync(
+      'sh',
+      [
+        join(skill, 'templates/verify-run.sh'),
+        '--record',
+        record,
+        '--log',
+        log,
+        '--',
+        'touch',
+        marker
+      ],
+      { cwd: box.repo, encoding: 'utf8', env: { ...process.env, ...bindings } }
+    );
+    assert.equal(attempt.status, 3, attempt.stderr);
+    assert.match(attempt.stderr, /verify-run.*unavailable/);
+    assert.equal(existsSync(record), false);
+    assert.equal(existsSync(log), false);
+    assert.equal(existsSync(marker), false);
+    renameSync(input + '.removed', input);
+  }
+});
+
+test('a remaining runner entry requires its core row before binding or taking a lock', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const registry = join(dirname(box.xdg), 'registry');
+  const skill = join(registry, 'implement-issue');
+  const core = join(registry, 'tituskirch-core');
+  cpSync(join(ROOT, 'skills/work/implement-issue'), skill, { recursive: true });
+  cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+  const good = bindRuntime(skill);
+  const declaration = join(skill, 'dependencies.tsv');
+  writeFileSync(
+    declaration,
+    readFileSync(declaration, 'utf8').replace(/^core\tverify-run\t.*\n/m, '')
+  );
+  rmSync(join(core, 'verify-run.sh'));
+  const options = { cwd: box.repo, encoding: 'utf8' } as const;
+  const partial = spawnSync(
+    'sh',
+    [join(skill, 'templates/resolve-config.sh'), '--bind'],
+    options
+  );
+  const lock = spawnSync(
+    'sh',
+    [join(skill, 'templates/worklock.sh'), 'acquire', 'tree', 'worker'],
+    {
+      ...options,
+      env: {
+        ...process.env,
+        ...good,
+        TITUSKIRCH_RUNTIME_BINDINGS:
+          partial.stdout.trim() || good.TITUSKIRCH_RUNTIME_BINDINGS
+      }
+    }
+  );
+  assert.notEqual(partial.status, 0);
+  assert.match(partial.stderr, /verify-run.*binding/);
+  assert.notEqual(lock.status, 0);
+  const standalone = join(registry, 'standalone');
+  copyStandalone('work/implement-issue', standalone);
+  const judge = spawnSync(
+    'sh',
+    [join(standalone, 'templates/worklock.sh'), 'judge', 'tree'],
+    options
+  );
+  assert.equal(judge.stdout.trim(), 'free');
+});
 
 test('a copied lock consumer requires the complete shared runtime before acquiring', (t) => {
   const box = sandbox(null);

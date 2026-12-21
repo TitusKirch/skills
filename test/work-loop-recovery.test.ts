@@ -3,11 +3,22 @@
 // the skills themselves are prose.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  cpSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { World } from '../scripts/eval-run.ts';
 import { describe, it } from './farm.ts';
-import { ROOT, checkoutRuntime, copyStandalone } from './helpers.ts';
+import {
+  ROOT,
+  bindRuntime,
+  checkoutRuntime,
+  copyStandalone
+} from './helpers.ts';
 import {
   recoveryChecks,
   recoveryEffectCheck,
@@ -378,6 +389,235 @@ function usingWorld(
   }
 }
 
+function useInstalledStation(
+  world: World,
+  station: 'implement' | 'review',
+  shared: boolean
+) {
+  const registry = join(world.work, shared ? 'shared' : 'standalone');
+  const name = `${station}-issue`;
+  const skill = join(registry, name);
+  if (shared) {
+    cpSync(join(ROOT, 'skills/work', name), skill, { recursive: true });
+    cpSync(
+      join(ROOT, 'cores/tituskirch-core'),
+      join(registry, 'tituskirch-core'),
+      {
+        recursive: true
+      }
+    );
+  } else {
+    copyStandalone(`work/${name}`, skill);
+  }
+  world.env.WORKFLOW_SKILL = skill;
+  Object.assign(
+    world.env,
+    shared
+      ? bindRuntime(skill)
+      : { TITUSKIRCH_RUNTIME_BINDINGS: '', TITUSKIRCH_RUNTIME_SCOPES: '' }
+  );
+  world.env.PARITY_NODE = dirname(dirname(process.execPath));
+}
+
+function gate(
+  world: World,
+  cwd: string,
+  commit: string,
+  attempt: string,
+  code: number,
+  check: string
+) {
+  command(
+    world,
+    `
+    cd "${cwd}"
+    sh "$WORKFLOW_SKILL/templates/verify-run.sh" --commit "${commit}" --tool "$PARITY_NODE" \
+      --ref refs/remotes/origin/main --record "$FORGE_DIR/../${attempt}.json" -- ${check}
+  `,
+    code
+  );
+  const record = JSON.parse(
+    readFileSync(join(world.work, `${attempt}.json`), 'utf8')
+  );
+  assert.equal(record.verdict, ['green', 'red', '', 'unavailable'][code]);
+  assert.equal(record.exit === null, code === 3);
+  if (code !== 3) assert.equal(record.source.commit, commit);
+  return record;
+}
+
+const canVerify =
+  spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true'], {
+    stdio: 'ignore'
+  }).status === 0;
+
+function independentCycle(shared: boolean) {
+  const world = fresh(recoveryFixture('approved'));
+  const worktree = '.git/tituskirch-skills/work/implement-77';
+  try {
+    useInstalledStation(world, 'implement', shared);
+    command(
+      world,
+      `cd "${worktree}"
+      ${acquire('tree')}
+      ${acquire('implement:77')}
+      ${readIssue}
+      ${confirmApproval('approved')}
+      ${lease('approved')}
+      ${confirmImplementing}`
+    );
+    const first = command(world, `git rev-parse refs/heads/${branch}`);
+    gate(world, worktree, first, 'implement-red', 1, 'sh -c "exit 7"');
+    gate(
+      world,
+      worktree,
+      first,
+      'implement-unavailable',
+      3,
+      'missing-gate-fixture'
+    );
+    assert.equal(command(world, remoteHead), '');
+    command(world, restore);
+    assert.equal(command(world, selections.implement), '[77]');
+    command(
+      world,
+      `cd "${worktree}"
+      ${lease('approved')}
+      ${confirmImplementing}`
+    );
+    gate(world, worktree, first, 'implementation', 0, 'node --test');
+    command(
+      world,
+      `cd "${worktree}"
+      ${confirmImplementing}
+      ${publish}
+      ${draft}
+      gh pr edit 78 --body "$(printf 'Closes #77\\n\\nImplementation evidence:\\n'; cat "$FORGE_DIR/../implementation.json")"
+      ${bindPR}
+      ${handoff}
+      ${release('implement:77')}
+      ${release('tree')}`
+    );
+
+    useInstalledStation(world, 'review', shared);
+    command(
+      world,
+      [readIssue, acquire('review:77'), review, readIssue, bindPR].join('\n')
+    );
+    const originalTip = command(world, 'git rev-parse origin/main');
+    gate(world, '.', first, 'review-tier', 0, 'test -s src/slug.js');
+    const moved = command(
+      world,
+      `cd "${worktree}"
+      printf '%s\\n' 'throw new Error("review-only regression");' > test/review.test.js
+      git add test/review.test.js
+      git commit -qm 'fix: add review coverage' -m 'Refs #77'
+      ${publish} >/dev/null 2>&1
+      git rev-parse HEAD`
+    );
+    const tip = command(
+      world,
+      `git commit --allow-empty -qm 'chore: update shared base'
+      git push origin main >/dev/null 2>&1
+      git rev-parse origin/main`
+    );
+    assert.notEqual(moved, first);
+    assert.notEqual(tip, originalTip);
+    assert.equal(command(world, readHead), moved);
+    const integration = command(
+      world,
+      `tree=$(git merge-tree --write-tree "${tip}" "${moved}")
+      git commit-tree "$tree" -p "${tip}" -p "${moved}" -m 'review integration'`
+    );
+    const unavailable = gate(
+      world,
+      '.',
+      integration,
+      'review-unavailable',
+      3,
+      'missing-gate-fixture'
+    );
+    assert.equal(unavailable.exit, null);
+    command(world, [readIssue, returnReview, release('review:77')].join('\n'));
+    assert.equal(command(world, selections.review), '[77]');
+    assert.deepEqual(JSON.parse(command(world, readVerdicts)), []);
+    command(
+      world,
+      [readIssue, acquire('review:77'), review, readIssue, bindPR].join('\n')
+    );
+    gate(world, '.', integration, 'review-red', 1, 'node --test');
+    command(
+      world,
+      `${readHead}
+      gh pr comment 78 --body 'Fixture review found a red gate on ${moved}.'
+      ${readIssue}
+      ${changes}
+      ${release('review:77')}`
+    );
+    assert.equal(command(world, selections.implement), '[77]');
+    assert.equal(JSON.parse(command(world, readVerdicts)).length, 1);
+
+    useInstalledStation(world, 'implement', shared);
+    const fixed = command(
+      world,
+      `cd "${worktree}"
+      ${acquire('tree')}
+      ${acquire('implement:77')}
+      ${readIssue} >/dev/null
+      ${confirmApproval('changesRequested')} >/dev/null
+      ${lease('changes requested')}
+      ${confirmImplementing} >/dev/null
+      git rm -q test/review.test.js
+      git commit -qm 'fix: remove failing fixture' -m 'Refs #77'
+      git rev-parse HEAD`
+    )
+      .split('\n')
+      .at(-1)!;
+    gate(world, worktree, fixed, 'implementation-rework', 0, 'node --test');
+    command(
+      world,
+      `cd "${worktree}"
+      ${confirmImplementing}
+      ${publish}
+      ${bindPR}
+      ${handoff}
+      ${release('implement:77')}
+      ${release('tree')}`
+    );
+    useInstalledStation(world, 'review', shared);
+    command(
+      world,
+      [readIssue, acquire('review:77'), review, bindPR].join('\n')
+    );
+    const reviewed = command(
+      world,
+      `tree=$(git merge-tree --write-tree "${tip}" "${fixed}")
+      git commit-tree "$tree" -p "${tip}" -p "${fixed}" -m 'reworked integration'`
+    );
+    const full = gate(world, '.', reviewed, 'review-full', 0, 'node --test');
+    assert.equal(full.refs[0].commit, tip);
+    command(
+      world,
+      `[ "$(${readHead})" = "${fixed}" ]
+      [ "$(git rev-parse origin/main)" = "${tip}" ]
+      ${loop} ready 78 ${pr} "${fixed}"
+      [ "$(${readHead})" = "${fixed}" ]
+      [ "$(git rev-parse origin/main)" = "${tip}" ]
+      gh pr comment 78 --body 'Fixture review verified ${fixed} against ${tip} at ${reviewed}.'
+      ${readIssue}
+      ${accept}
+      ${release('review:77')}`
+    );
+    return {
+      currentLabels: JSON.parse(command(world, readIssue)).labels,
+      draft: command(world, readDraft),
+      lock: command(world, `${lock} judge review:77`),
+      verdicts: JSON.parse(command(world, readVerdicts)).length
+    };
+  } finally {
+    world.remove();
+  }
+}
+
 function log(world: World, query: string): string {
   return command(world, `jq -cs '${query}' ../calls.jsonl`);
 }
@@ -471,6 +711,140 @@ function checkReadControls(world: World, phase: string) {
 }
 
 describe('fresh work-loop recovery', () => {
+  for (const distribution of ['shared', 'linked', 'standalone'] as const) {
+    it(`${distribution}: a stopped drain preserves a worker's tree, unpublished head and pending write`, () => {
+      const world = fresh(recoveryFixture('approved'));
+      const retainedTree = '.git/tituskirch-skills/work/implement-77';
+      try {
+        useInstalledStation(world, 'implement', distribution !== 'standalone');
+        if (distribution === 'linked') {
+          const path = join(world.work, 'linked-implement-issue');
+          symlinkSync(world.env.WORKFLOW_SKILL!, path);
+          world.env.WORKFLOW_SKILL = path;
+          Object.assign(
+            world.env,
+            bindRuntime(path, [join(world.work, 'shared')])
+          );
+        }
+        const config = command(
+          world,
+          'git hash-object .tituskirch-skills.json'
+        );
+        const unpublished = command(
+          world,
+          `git rev-parse refs/heads/${branch}`
+        );
+        command(
+          world,
+          `
+          ${lock} acquire implement ${worker} 77
+          cd "${retainedTree}"
+          ${lock} acquire tree ${worker} 77
+          ${lock} acquire implement:77 ${worker} 77
+          ${confirmApproval('approved')}
+          gh api -X PATCH repos/acme/slugger/issues/77 --input - <<'JSON'
+          {"labels":["bug","ai: implementing"],"assignees":["acme-maintainer","fixture-worker"]}
+JSON
+          ${confirmImplementing}`
+        );
+        const proof = command(
+          world,
+          `${readHistory} | jq -r '
+          map(select(.event == "labeled" or .event == "unlabeled"))
+          | last(.[] | select(.event == "labeled" and .label.name == "ai: implementing")) as $claim
+          | "\\($claim.id):\\(last.id)"'`
+        );
+        assert.match(proof, /^\d+:\d+$/);
+        const assignment = command(
+          world,
+          `${readHistory} | jq -er '
+          last(.[] | select(.event == "assigned" and .assignee.login == "fixture-worker")) | .id | numbers'`
+        );
+        const pending = JSON.parse(
+          command(
+            world,
+            `
+          cd "${retainedTree}"
+          ${lock} heartbeat implement:77 ${worker} 77 "${proof}" >/dev/null
+          printf 'kept decision\\n' | ${loop} pending-write github:acme/slugger#77 "${unpublished}"`
+          )
+        );
+        command(
+          world,
+          `${readIssue} | jq -e '([.assignees[].login] | sort) == ["acme-maintainer","fixture-worker"]'`
+        );
+        if (distribution !== 'standalone') {
+          rmSync(join(world.work, 'shared/tituskirch-core'), {
+            recursive: true
+          });
+          command(world, `${lock} judge implement:77`, 1);
+        }
+        useInstalledStation(world, 'implement', false);
+        // The replacement drain has witnessed the worker exit. The tree and drain
+        // locks remain protected by their own stale window.
+        const reaped = command(world, `${lock} reap implement:77 ${worker}`);
+        assert.ok(reaped.includes(`claim=${proof}`));
+        assert.match(
+          command(world, `${lock} judge implement`, 10),
+          new RegExp(`run=${worker}`)
+        );
+        assert.match(
+          command(world, `cd "${retainedTree}"; ${lock} judge tree`, 10),
+          new RegExp(`run=${worker}`)
+        );
+        command(
+          world,
+          `
+          ${acquire('implement:77')}
+          ${confirmImplementing}
+          ${readHistory} | jq -e --argjson assignment "${assignment}" '
+            last(.[] | select(.assignee.login == "fixture-worker")) |
+            .id == $assignment and .event == "assigned"'
+          ${lookup}
+          ${confirmApproval('rerun')}
+          gh api -X PATCH repos/acme/slugger/issues/77 --input - <<'JSON'
+          {"labels":["bug","ai: approved"],"assignees":["acme-maintainer"]}
+JSON
+          ${readIssue} | jq -e '([.assignees[].login] == ["acme-maintainer"]) and any(.labels[]; .name == "ai: approved")'
+          ${release('implement:77')}`
+        );
+        assert.equal(command(world, `${lock} judge implement:77`), 'free');
+        assert.equal(
+          command(world, 'git hash-object .tituskirch-skills.json'),
+          config
+        );
+        assert.equal(
+          command(world, `git rev-parse refs/heads/${branch}`),
+          unpublished
+        );
+        assert.equal(command(world, remoteHead), '');
+        assert.equal(
+          command(world, `git hash-object "${pending.path}"`),
+          pending.hash
+        );
+        assert.equal(readFileSync(pending.path, 'utf8'), 'kept decision\n');
+      } finally {
+        world.remove();
+      }
+    });
+  }
+
+  it(
+    'installed implementation and independent review agree with standalone on current gate evidence and effects',
+    { skip: !canVerify && 'requires the OS-enforced verification runner' },
+    () => {
+      const standalone = independentCycle(false);
+      assert.equal(standalone.draft, 'false');
+      assert.equal(standalone.lock, 'free');
+      assert.equal(standalone.verdicts, 2);
+      assert.ok(
+        standalone.currentLabels.some(
+          ({ name }: { name: string }) => name === 'ai: accepted'
+        )
+      );
+      assert.deepEqual(independentCycle(true), standalone);
+    }
+  );
   it('accepts a second full PR lookup as the current-head recheck', () => {
     usingWorld('verdict-written', (world) => {
       const actions = replays['verdict-written']!.actions.map((action) =>

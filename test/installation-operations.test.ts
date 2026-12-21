@@ -133,6 +133,96 @@ test('the release installer activates the shared closure and can replace it with
   assert.match(returned, /verify-run.*standalone/);
 });
 
+test('the installed suite agrees with the exported standalone roster after core removal', (t) => {
+  const root = fixture(t);
+  const scope = join(root, 'suite');
+  const categories = [
+    'skills/work',
+    'skills/repo',
+    'skills/docs',
+    'skills/meta'
+  ];
+  const sources = [...categories, 'cores'].flatMap((path) => [
+    '--source',
+    join(ROOT, path)
+  ]);
+  const install = ['install', '--all', '--scope', scope];
+  status(0, ...install, ...sources, '--apply');
+  const standalone = join(root, 'standalone');
+  const exported = spawnSync(
+    process.execPath,
+    [join(ROOT, 'scripts/gen-skills.ts'), '--standalone', standalone],
+    {
+      encoding: 'utf8'
+    }
+  );
+  assert.equal(exported.status, 0, exported.stderr);
+  const config = '{"work":{"tracker":"local"},"pr":{"base":"dev"}}\n';
+  write(join(root, '.tituskirch-skills.json'), config);
+  const git = (...args: string[]) => {
+    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  git('init', '-q');
+  const roster = readdirSync(scope).flatMap((name) => {
+    if (name === 'tituskirch-core' || name.startsWith('.')) return [];
+    const helpers = [
+      ...readFileSync(join(scope, name, 'dependencies.tsv'), 'utf8').matchAll(
+        /^core\t(work-loop|worklock|verify-run)\t\d+\tshared\t/gm
+      )
+    ].map((row) => row[1]!);
+    return helpers.length ? [{ name, helpers }] : [];
+  });
+  assert.equal(roster.length, 26);
+  assert.deepEqual(
+    ['work-loop', 'worklock', 'verify-run'].map(
+      (key) => roster.filter(({ helpers }) => helpers.includes(key)).length
+    ),
+    [11, 8, 19]
+  );
+  const probe = (shared: boolean) =>
+    roster.map(({ name, helpers }) => {
+      const skill = join(scope, name);
+      const env = {
+        ...process.env,
+        ...(shared ? bindRuntime(skill) : {}),
+        XDG_CONFIG_HOME: join(root, 'config')
+      };
+      const inputs: Record<string, [string[], number]> = {
+        'resolve-config': [['--get', 'pr.base'], 0],
+        'work-loop': [['limits'], 0],
+        worklock: [['judge', 'tree'], 0],
+        'verify-run': [[], 2]
+      };
+      return ['resolve-config', ...helpers].map((key) => {
+        const [args, expected] = inputs[key]!;
+        const result = spawnSync(
+          'sh',
+          [join(skill, 'templates', key + '.sh'), ...args],
+          {
+            cwd: root,
+            env,
+            encoding: 'utf8'
+          }
+        );
+        assert.equal(
+          result.status,
+          expected,
+          `${name}/${key}: ${result.stderr}`
+        );
+        return [result.stdout, result.stderr];
+      });
+    });
+  const shared = probe(true);
+  status(0, ...install, '--source', standalone, '--apply');
+  rmSync(join(scope, 'tituskirch-core'), { recursive: true, force: true });
+  assert.deepEqual(probe(false), shared);
+  assert.equal(
+    readFileSync(join(root, '.tituskirch-skills.json'), 'utf8'),
+    config
+  );
+});
+
 test('doctor reads a copied skill with no core, then reports exactly the bound interface', (t) => {
   const root = fixture(t);
   const scope = join(root, '.agents/skills');

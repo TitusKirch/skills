@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { ROOT, bindRuntime } from './helpers.ts';
 
 test(
   'full implement and review gates share one FIFO slot across repositories',
@@ -31,7 +31,8 @@ test(
       issue: number,
       verify: string,
       expected = 0,
-      branch?: string
+      branch?: string,
+      sharedSkill?: string
     ) {
       const cwd = join(dir, String(issue));
       mkdirSync(cwd);
@@ -63,7 +64,9 @@ test(
       const child = spawn(
         'sh',
         [
-          join(ROOT, 'scripts/work-loop.sh'),
+          sharedSkill
+            ? join(sharedSkill, 'templates/work-loop.sh')
+            : join(ROOT, 'scripts/work-loop.sh'),
           'full-gate',
           station,
           run,
@@ -74,7 +77,10 @@ test(
           '-c',
           verify
         ],
-        { cwd, env }
+        {
+          cwd,
+          env: sharedSkill ? { ...env, ...bindRuntime(sharedSkill) } : env
+        }
       );
       children.push(child);
       let stderr = '';
@@ -159,6 +165,35 @@ test(
       assert.match(timed.log(), /deferred: admission deadline expired/);
       assert.ok(!events.includes('should-not-run'));
       timed.releasePush();
+
+      writeFileSync(
+        join(config, 'tituskirch-skills/config.yaml'),
+        'fullGate:\n  slots: 1\n  wait: 12\n'
+      );
+      const skill = join(dir, 'implement-issue');
+      const core = join(dir, 'tituskirch-core');
+      cpSync(join(ROOT, 'skills/work/implement-issue'), skill, {
+        recursive: true
+      });
+      cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+      const active = start('implement', 8, 'echo start; read -r line');
+      await active.ready;
+      const broken = start(
+        'implement',
+        9,
+        'echo should-not-run',
+        69,
+        undefined,
+        skill
+      );
+      await broken.ready;
+      rmSync(join(core, 'resolve-config.sh'));
+      active.child.stdin.end('release\n');
+      assert.equal((await active.done)[0], 0);
+      assert.equal((await broken.done)[0], 69);
+      assert.match(broken.log(), /resolve-config.*entry is missing/);
+      assert.match(broken.log(), /full-gate: unavailable/);
+      assert.ok(!events.includes('should-not-run'));
     } finally {
       for (const child of children) child.kill();
       rmSync(dir, { recursive: true, force: true });

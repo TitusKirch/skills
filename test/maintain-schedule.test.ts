@@ -18,7 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from './farm.ts';
-import { ROOT, checkoutRuntime } from './helpers.ts';
+import { ROOT } from './helpers.ts';
 
 const SKILL = join(ROOT, 'skills', 'repo', 'maintain-repo');
 const SCRIPT = join(SKILL, 'templates', 'schedule.sh');
@@ -95,7 +95,8 @@ function run(
     encoding: 'utf8',
     env: {
       ...process.env,
-      ...checkoutRuntime(SKILL),
+      TITUSKIRCH_RUNTIME_SCOPES: join(ROOT, 'cores'),
+      TITUSKIRCH_RUNTIME_BINDINGS: '',
       TITUSKIRCH_SKILLS_PROFILE: '',
       CI: '',
       ...env

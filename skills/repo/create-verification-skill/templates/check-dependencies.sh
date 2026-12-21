@@ -9,6 +9,10 @@ consumer=${consumer%/}
 if [ "${1-}" = --shared-helper ]; then
   helper=$2
   shift 2
+  unavailable() {
+    printf '%s: unavailable — %s. Restore this installation or use the standalone distribution.\n' "$helper" "$1" >&2
+    case $helper in verify-run) exit 3 ;; *) exit 1 ;; esac
+  }
   check_runtime() {
     sh "$0" "$consumer" "$@"
   }
@@ -17,17 +21,12 @@ if [ "${1-}" = --shared-helper ]; then
     exec sh "$0" "$consumer" "$@"
   fi
   bindings=${TITUSKIRCH_RUNTIME_BINDINGS-}
-  if [ -z "$bindings" ]; then
-    printf '%s: validate the shared runtime with templates/resolve-config.sh --bind before starting. Restore this installation or use the standalone distribution.\n' "$helper" >&2
-    exit 1
-  fi
+  [ -n "$bindings" ] ||
+    unavailable 'validate the shared runtime with templates/resolve-config.sh --bind before starting'
   entry=$(printf '%s\n' "$bindings" | command -p awk -F '\t' -v key="$helper" '
     $1 == "shared" && $2 == key && !seen[$3]++ { print $3; found++ }
     END { if (found != 1) exit 1 }
-  ') || {
-    printf '%s: missing shared runtime binding. Restore this installation or use the standalone distribution.\n' "$helper" >&2
-    exit 1
-  }
+  ') || unavailable 'missing shared runtime binding'
   if ! check_runtime --recheck "$bindings" >/dev/null; then
     case "$helper/${1-}" in
       worklock/heartbeat | worklock/release)
@@ -44,9 +43,22 @@ if [ "${1-}" = --shared-helper ]; then
 $original_lock
 EOF
         ;;
-      *) exit 1 ;;
+      *) unavailable 'the validated runtime failed recheck' ;;
     esac
   fi
+  case $helper in
+    work-loop | worklock)
+      checker=$(command -p readlink -f "$0") || unavailable 'dependency checker is missing'
+      checker_sum=$(printf '%s\n' "$bindings" | command -p awk -F '\t' -v path="$checker" '
+        $1 == "file" && $3 == path { print $4; found = 1; exit }
+        END { exit !found }
+      ') || unavailable 'dependency checker is absent from the binding'
+      case $consumer in /*) ;; *) consumer=$PWD/$consumer ;; esac
+      TITUSKIRCH_RUNTIME_CHECKER="$consumer/templates/check-dependencies.sh"
+      TITUSKIRCH_RUNTIME_CHECKER_SUM=$checker_sum
+      export TITUSKIRCH_RUNTIME_CHECKER TITUSKIRCH_RUNTIME_CHECKER_SUM
+      ;;
+  esac
   exec sh "$entry" "$@"
 fi
 case $consumer in
@@ -266,6 +278,17 @@ visit() (
     fail "$chain" 'dependency declaration is missing'
   rows=$(manifest "$directory" "$expected") ||
     fail "$chain" 'dependency declaration is missing or malformed'
+  if [ -z "$core_only" ]; then
+    for helper_key in resolve-config work-loop worklock verify-run; do
+      installed="$directory/templates/$helper_key.sh"
+      if [ -f "$installed" ] && command -p grep -Fq 'exec sh "$checker" "$skill" --shared-helper ' "$installed"; then
+        printf '%s\n' "$rows" | awk -F '\t' -v key="$helper_key" '
+          $1 == "core" && $2 == key && $4 == "shared" { found = 1 }
+          END { exit !found }
+        ' || fail "$chain -> $helper_key" 'shared helper binding is missing'
+      fi
+    done
+  fi
   # Helpers call the resolver and lock by filename in their provider directory.
   # Validate those same paths before allowing any helper from that directory.
   shared_helpers=$(printf '%s\n' "$rows" | awk -F '\t' '
