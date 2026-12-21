@@ -6,23 +6,10 @@ Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 Read [resolved config](#reading-the-config) for the supervisor and its queues.
 
-| Key                                       | Effect here                                                        |
-| :---------------------------------------- | :----------------------------------------------------------------- |
-| `superviseRepo`                           | false disables supervision                                         |
-| `superviseRepo.review`                    | false skips review; default true                                   |
-| `superviseRepo.implement`                 | false skips implementation; default true                           |
-| `superviseRepo.refine`                    | false skips refinement; default true                               |
-| `superviseRepo.maintain`                  | false skips upkeep; default true                                   |
-| `superviseRepo.closeAccepted`             | committed true enables [closing](#closing-accepted-issues)         |
-| `work`                                    | false stops all loops and permits upkeep                           |
-| `work.labels.awaitingApproval`            | default ai: awaiting approval; missing or off skips refinement     |
-| `maintainRepo.schedule`                   | unset, empty or false skips upkeep, as does maintainRepo: false    |
-| `work.branch`, `pr.base`                  | upkeep pushes require branch:<pr.base>                             |
-| `work.lock.staleAfter`                    | heartbeat age limit                                                |
-| `work.loop.maxWait`                       | single wait limit in seconds; default 600                          |
-| `work.tracker`, `work.linear.states.done` | closing tracker and Linear done state; falls back to issue.tracker |
-| `attended` (root)                         | false applies unattended upkeep rules                              |
-| `language` (root)                         | report language; replies follow the conversation                   |
+- `superviseRepo: false` disables supervision. Its `review`, `implement`, `refine` and `maintain` switches default to true. Committed `superviseRepo.closeAccepted: true` enables [closing](#closing-accepted-issues).
+- `work: false` skips the queues and permits upkeep. Refinement requires `work.labels.awaitingApproval` on the tracker (default `ai: awaiting approval`). Upkeep requires `maintainRepo.schedule` and `maintainRepo` enabled. Upkeep pushes require `work.branch` set to `branch:<pr.base>`.
+- `work.lock.staleAfter` sets the heartbeat age limit. `work.loop.maxWait` bounds each wait (600 seconds by default).
+- Closing uses `work.tracker` (fallback `issue.tracker`) and `work.linear.states.done` for Linear. Root `attended: false` applies unattended upkeep rules. Root `language` sets report language. Replies follow the conversation.
 
 <skills-config>
 
@@ -79,22 +66,27 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## Rounds
 
-One **round** runs the loops that take part, in the order review, implement, refine. Each drain ends by naming its queue's state, and that state decides what follows:
+**Reconcile before dispatch.** On startup, restart, a worker event or bounded wait, `task continue` with the original ID. Read live queue and issue locks, starts, tracker states, decisions and exact PR heads. An outstanding admission owns its pass until the queue reconciles the lease, revision and outcome. Match signals to the issue, run and revision. Repeated, stale or lost messages trigger a fresh read without a new charge. Keep uncertain starts reserved. If the inventory is incomplete, defer the affected work and preserve its reservation.
 
-| The drain reports                        | Then                                                                                                                                                                                                                                                      |
-| :--------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work remaining`                         | The loop has more it can reach: it runs again in the next round.                                                                                                                                                                                          |
-| `backpressure`                           | Its input comes from the counterpart — implement for review, review for implement. This run drives that loop → no wait, the next round runs it. Another session holds it → [wait](#a-loop-another-session-holds). Neither → nothing here feeds it: quiet. |
-| `quiescent`                              | Quiet.                                                                                                                                                                                                                                                    |
-| nothing, a preview or a refusal to start | The loop does not take part any more; the report carries its reason.                                                                                                                                                                                      |
+**Apply live eligibility.** Recheck holds, filters, decisions and actual dependencies with the queue recipes. A tracking-only parent gets no implementation. Approved children can start independently of the parent. Outstanding prerequisites require confirmed landing or verified native stack eligibility. Skip refinement awaiting a write or answer until the title or body changes. A confirmed PR handoff can feed review immediately. A changes-requested verdict feeds ordinary rework and fresh independent review within the same limits. Acceptance ends review. With explicit merge-through-dev authority, forward the accepted revision to the authorized protected landing workflow as it becomes eligible. Keep review and merge waits distinct and stop at earlier endpoints when requested.
 
-`exhausted` ends the affected loop. Shared exhaustion ends all loops. Preserve the task ID and summarize cumulative use and eligible work left.
+**Grant starts in priority order.** With resolved `work.parallel: true`, call the existing queues in coordinated mode, with one owner per queue. Use Herdr when configured, with a client that can observe individual completions and grant starts before launch. The queue sends its eligible candidate and waits for a grant. Count starting and live workers across queues against effective `work.concurrency`, including survivors and workers waiting on checks. Each queue keeps its caps, claims, worktrees, resource gates and worker selection. Reserve the shared slot before granting a start. The queue uses `task admit` with the same task and a unique admission ID before launch, and `task finish` after confirmed disposition and cleanup. Reconcile outstanding admissions. Relay handoffs immediately and keep the worker's slot until its confirmed completion.
 
-**Another round needs a reason and progress.** Follow the table or run again when an issue moved into another loop's input. Progress means an issue changed state this round or first reached a worker of that loop in this run. **End the loops after a round without progress.**
+Use the existing admission snapshot with qualified issue refs, unique live owners and `stage` on candidates. Preserve queue order within each stage. Supply the shared worker ceiling and mark unmet eligibility or stage limits with `wait`. Use `scope: null` after filtering to authorized work. Set `cap` to the counted attempts plus one when another start is permitted, or the counted attempts at shared exhaustion. Pass a user or global stop as `stopped`. The task ledger and queue limits still govern the start.
 
-Refine in the first round and again only while refinement reports `work remaining`.
+```sh
+# coordinate-next:begin
+# $admission is the reconciled snapshot for this dispatch only.
+ordered=$(printf '%s\n' "$admission" | jq -ce '
+  .candidates |= [. as $ready | ("review", "implement", "refine") as $stage
+    | $ready[] | select(.stage == $stage)]') || exit
+printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit
+# coordinate-next:end
+```
 
-Keep worker visits, issue observations and upkeep commits in memory. Report totals never drive rounds.
+**Serial mode.** With parallel off, one worker slot or a client without safe overlap, run one drain at a time in review, implement, refine order. Preserve existing per-queue behavior. Another round needs reachable work and progress (a changed issue state or first worker visit at its station). Refine in the first round and while it reports `work remaining`.
+
+**Refill or stop.** A completion or handoff prompts fresh selection. Wait for any live worker or owner only when no grant is possible. `work remaining` permits another drain with the same task. Follow `backpressure` to its counterpart, or treat it as quiet when nobody feeds it. `quiescent`, preview and refusal yield no starts. `exhausted` ends that stage, or all stages for a shared ceiling. End when no eligible dispatch or active work remains. Record what still waits and why. On a user stop or whole-run failure, stop grants, propagate the stop to active queues and reconcile in-flight actions before reporting. Preserve uncertain ownership and evidence for restart. Keep closing and upkeep behind the queue phase and skip them on a whole-run stop.
 
 ### A loop another session holds
 
@@ -131,15 +123,9 @@ printf '%s\n' "$said"
 
 ## What a failure stops
 
-**A failure stops only what it affects.**
-
-| What happened                                                                                                        | What stops                                                                                                                                                               |
-| :------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A worker ended without a clear result, waits for an approval, or has been silent for `work.lock.staleAfter`          | Nothing but its issue. The queue treats it as indeterminate and leaves the issue to its reconcile; the issue is not started again on the missing reply. The run goes on. |
-| A loop cannot start: its skill or its worker's is not installed, its launcher or worker is not available             | That loop. The others run.                                                                                                                                               |
-| A pass of the upkeep stopped on a red gate, a declined commit or an unfinished step                                  | The upkeep. What it committed before that is [pushed](#pushing-the-upkeep-commits) where the rules allow it.                                                             |
-| **The gate cannot run** — a loop or the upkeep ended `gate unavailable`                                              | **The whole run.** No further loop, no upkeep, no push, no closing; then the report.                                                                                     |
-| **The tracker or git is broken** — a drain stopped on a hard error, a config that does not resolve, a failing remote | **The whole run**, the same way. A push the remote **refuses** is not this: those commits stay local and the run ends as it would have.                                  |
+- An unclear result, approval wait or silence past `work.lock.staleAfter` stops the issue. The queue reconciles the indeterminate attempt before any restart.
+- A missing skill, launcher or worker stops its loop. A red upkeep gate, declined commit or unfinished step stops upkeep. Publish earlier upkeep commits only under [the push rules](#pushing-the-upkeep-commits).
+- `gate unavailable`, broken config or a hard tracker, Git or remote failure stops the whole run, including further launches, closing, upkeep and pushes. An ordinary push refusal leaves its commits local and follows the normal exit.
 
 ## Pushing the upkeep commits
 
@@ -283,3 +269,5 @@ Lead with **TL;DR** totals by outcome. Keep one entry per tracker-qualified issu
 - **Unresolved** — stale, failed or indeterminate results, with the gap, mismatch or worker terminal where known.
 - **Needs you** — blocker and escalation reasons, decisions, briefs to approve and full pending proposals. Include held merges and majors, local upkeep commits and orphaned lock removal commands. For unchanged older proposals give the date and direct `refine-issue` route to print them again. Count each issue in one outcome.
 - **Not run** — one line per omitted part with its reason. Previews and unavailable optional queues contribute zero completions.
+
+Report elapsed time from approval to the confirmed requested endpoint where timestamps exist, with review and merge waits, outstanding waits and operator interventions. Use tracker transitions and exact revision evidence for completion.
