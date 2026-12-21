@@ -1,4 +1,7 @@
+<!-- Portable section index. Use verified site navigation for Duxt. -->
+
 ---
+
 title: '{Section title}'
 description: '{One line — what this section covers.}'
 ---

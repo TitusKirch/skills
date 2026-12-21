@@ -7,10 +7,7 @@ description: '{One line — the task this page completes.}'
 
 {One or two lines: what this task does and when you need it.}
 
-<!-- If the feature isn't shipped yet, add a status callout right here:
-> [!NOTE]
-> **Status:** in development
--->
+<!-- For an unshipped feature, add the status note in the target format. -->
 
 ```{lang}
 {Minimal example}
