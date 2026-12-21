@@ -112,16 +112,16 @@ A tree that has turned dirty since step 4 → take the way back. Follow `work.br
 
 ### 6. Implement
 
-**Re-read the body and comments each run** within the approved revision's authority.
+**Recover and check the [approved plan](REFERENCE.md#approved-plan-and-base)** before editing.
 
 - The label decides [eligibility](REFERENCE.md#label-vs-body-precedence), the body sets scope. If readiness conflicts, work and report it to the user and the [feedback destination](REFERENCE.md#feedback-destination).
 - Apply [body and comment precedence](REFERENCE.md#body-vs-comment-precedence). Report both statements, times and which won to both destinations.
 
-**On re-work read PR and issue feedback first.** Use the smallest fix across demonstrated instances of each blocker, then work from the body. Hints never block. Follow the [optional default or legacy `required` / `ignore` modes](REFERENCE.md#review-fixes-and-open-decisions).
+**On rework read PR and issue feedback first.** Fix demonstrated blockers, then work from the body. Apply [review scope and hint rules](REFERENCE.md#review-fixes-and-open-decisions).
 
-Use minimal steps covering the approved outcome, authority, invariants and checks. Test each affected constraint, revise disproved assumptions and recheck the original gates. Reverse only isolated experiments. Preserve other work; stop affected edits if ownership or reversal is uncertain. New privileges, destructive actions, weaker security and changed requirements need human approval. Continue independent checks and block any unfinished scope.
+Test affected constraints and recheck the gates. Reverse only isolated experiments. Preserve other work and stop affected edits if ownership or reversal is uncertain. New privileges, destructive actions, weaker security and changed requirements need human approval.
 
-**Check for a [simpler option](REFERENCE.md#simpler-options)** before adding your own switch, helper, compatibility layer or lasting conditional code path, on fresh work and re-work. Use an in-scope removal, existing interface or simpler data model if it meets every requirement and preserves supported behavior.
+Check [simpler options](REFERENCE.md#simpler-options) before adding a switch, helper, compatibility layer or lasting conditional path.
 
 **Block on [design without express human approval or an open, externally visible or durable product decision](REFERENCE.md#review-fixes-and-open-decisions).** Decide private names, file layout, helpers and test shape yourself.
 
@@ -129,18 +129,18 @@ For code, drive **Optional** `tdd` in full using seams from the brief. **Code wi
 
 For a bug, use **Optional** `diagnosing-bugs` via `work.diagnosingBugs` and get red before hypothesising. If unavailable or off, follow [the fallback](REFERENCE.md#diagnosis-discipline).
 
-**Keep code comments short.** Explain why, an invariant or a workaround. **Check new or rewritten explanations of internal constraints and workarounds for a direct in-scope fix.** Apply the [comment self-check](REFERENCE.md#comments-in-the-change) before verification.
+Apply the [comment self-check](REFERENCE.md#comments-in-the-change) before verification, including direct fixes for newly explained constraints or workarounds.
 
 ### 7. Verify
 
 Run the [selected gate](REFERENCE.md#selecting-the-implementation-gate) through [`templates/verify-run.sh`](templates/verify-run.sh) or an equivalent isolated runner. Install from the lockfile. Apply [capacity](REFERENCE.md#full-local-gate-capacity) to every full run and [record phases](REFERENCE.md#outcome-evidence) on every exit.
 
-- **Green** → continue only with [outcome evidence](REFERENCE.md#outcome-evidence). Diagnose and fix contract failures in scope, then verify again. An unresolved failure or missing required evidence → `blocked` as unfinished work, even with a green gate.
-- **Unavailable** — runner, inputs or matching toolchain missing → no push or native fallback. Take the way back without a gate comment or `blocked`. Report **`gate unavailable`**, the missing capability and the branch holding the work.
-- **Red** → follow [diagnosis and its fallback](REFERENCE.md#diagnosis-discipline). Before calling failure unfixable, reproduce it. If blocked, comment what was tried and what failed.
-- **Spec ambiguous, or a human decision needed** → **`blocked`** at once.
+- **Green** → continue with [outcome evidence](REFERENCE.md#outcome-evidence). Fix in-scope contract failures and reverify. An unresolved failure or missing required evidence blocks.
+- **Unavailable** → take the way back without pushing, native fallback, gate comment or block. Report **`gate unavailable`**, the missing capability and the kept branch.
+- **Red** → [diagnose](REFERENCE.md#diagnosis-discipline) and reproduce before calling it unfixable. If blocked, record attempts and failures.
+- **Ambiguous spec or required human decision** → **`blocked`** at once.
 
-**For `blocked`**, stop and comment at the [feedback destination](REFERENCE.md#feedback-destination) with the reason, the concrete question and options or unfinished scope, and [the way back](REFERENCE.md#what-the-block-carries-and-the-way-back).
+For `blocked`, follow [the block and return rules](REFERENCE.md#what-the-block-carries-and-the-way-back).
 
 ### 8. Commit, PUSH, hand off to review
 
@@ -149,7 +149,7 @@ Until the **push** succeeds the issue stays `implementing`.
 1. **Commit** if step 7 has yet to commit the work. Use **Optional** `atomic-commit`, else the repo's Conventional Commits style. [Bind each commit](REFERENCE.md#binding-the-pushed-artifact) with a footer: `Refs #42`, `Refs ENG-42` or, for `local`, `Refs <issue file path>`.
 2. **Under `branch:<name>` rebase onto the fetched tip.** On conflict, stop retrying and use **Optional** `resolving-merge-conflicts` via `work.resolveConflicts` with both intents and the sibling issue, then rerun the gate. Incompatible intents, red gate, skill absent or off → `blocked` ([rebase conflicts](REFERENCE.md#rebase-conflicts)).
 
-   **Both branch modes**: if the gate's tree changed, run it again. Before any push or same-head confirmation, refresh affected or uncertain [outcome evidence](REFERENCE.md#outcome-evidence) on the final candidate, including on retries. Apply step 7's exits.
+   **Both branch modes**: after a base refresh [revalidate the plan](REFERENCE.md#approved-plan-and-base). Rerun the gate if its tree changed. Before push or same-head confirmation refresh affected or uncertain [outcome evidence](REFERENCE.md#outcome-evidence) on the final candidate, including on retries. Apply step 7's exits.
 
 3. **Under `branch:<name>` heartbeat both locks and run** `sh "$skill/templates/worklock.sh" wait push:<name> <run> <ref>`. Record the branch wait, bounded by the stale window. On `overtaking`, name the overtaken reviews in the report. Release the turn on push success, rejection or any stop ([the gate lock](REFERENCE.md#the-shared-branch-gate-lock)).
 4. **Re-read state and body immediately before pushing**, after any wait. Taken out → step 4's stop. Only an authorized human's [post-lease `Decided` block](REFERENCE.md#a-humans-decided-block-on-an-in-flight-issue) triggers this brief stop: keep work (`keep-work` to `ai/kept/<ref>` on a shared branch), take the way back without pushing, and report `brief changed` or the resulting stop, with the block and work location.
