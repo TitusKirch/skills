@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   cpSync,
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -16,7 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { ROOT, bindRuntime, copyStandalone } from './helpers.ts';
 
 const tool = join(
   ROOT,
@@ -57,11 +59,421 @@ function run(...args: string[]) {
   return { status: result.status, report: result.stdout + result.stderr };
 }
 
+function git(dir: string, ...args: string[]) {
+  const result = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+function checkout(root: string) {
+  mkdirSync(root, { recursive: true });
+  git(root, 'init', '-q', '-b', 'dev');
+  git(root, 'config', 'user.email', 'fixture@example.com');
+  git(root, 'config', 'user.name', 'Fixture');
+  git(root, 'config', 'commit.gpgsign', 'false');
+  git(root, 'config', 'core.hooksPath', '/dev/null');
+  const source = skill(join(root, 'skills', 'work'), 'workflow');
+  git(root, 'add', '.');
+  git(root, 'commit', '-qm', 'installation');
+  git(root, 'remote', 'add', 'origin', 'disabled://offline-fixture');
+  git(root, 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
+  git(root, 'branch', '-u', 'origin/dev');
+  return source;
+}
+
+function freshness(...loaded: string[]) {
+  return inspectFreshness(loaded, process.env);
+}
+
+function inspectFreshness(loaded: string[], env: NodeJS.ProcessEnv) {
+  const result = spawnSync(
+    'python3',
+    [tool, 'freshness', ...loaded.flatMap((path) => ['--loaded', path])],
+    { encoding: 'utf8', env }
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  const assessments = JSON.parse(result.stdout) as Array<{
+    copy: string;
+    status: string;
+    observed: string | null;
+    intended: string | null;
+    source: string | null;
+    evidenceAt: string | null;
+    dirty: boolean | null;
+    mismatch: boolean;
+    nextStep: string | null;
+  }>;
+  assert.equal(assessments.length, 1);
+  const [assessment] = assessments;
+  assert.ok(assessment);
+  return assessment;
+}
+
+test('freshness resolves the loaded alias to its checkout and compares its local upstream', (t) => {
+  const root = fixture(t);
+  const repository = join(root, 'checkout');
+  const source = checkout(repository);
+  const alias = join(root, 'workflow');
+  symlinkSync(source, alias);
+  const head = git(repository, 'rev-parse', 'HEAD');
+  const result = freshness(join(alias, 'SKILL.md'));
+  assert.equal(result.copy, realpathSync(repository));
+  assert.equal(result.status, 'current');
+  assert.equal(result.observed, head);
+  assert.equal(result.intended, head);
+  assert.equal(result.source, 'refs/remotes/origin/dev');
+  assert.equal(result.dirty, false);
+  assert.equal(result.mismatch, false);
+});
+
+test('freshness distinguishes dirty, ahead, behind, diverged and missing tracking data offline', (t) => {
+  const root = fixture(t);
+  const repository = join(root, 'checkout');
+  const source = checkout(repository);
+  const loaded = join(source, 'SKILL.md');
+  const head = git(repository, 'rev-parse', 'HEAD');
+  const tracking = 'refs/remotes/origin/dev';
+
+  write(join(repository, 'local.txt'), 'local commit');
+  git(repository, 'add', 'local.txt');
+  git(repository, 'commit', '-qm', 'local commit');
+  const local = git(repository, 'rev-parse', 'HEAD');
+  assert.equal(freshness(loaded).status, 'ahead');
+
+  git(repository, 'switch', '-qc', 'fixture-remote', head);
+  write(join(repository, 'remote.txt'), 'remote commit');
+  git(repository, 'add', 'remote.txt');
+  git(repository, 'commit', '-qm', 'remote commit');
+  const remote = git(repository, 'rev-parse', 'HEAD');
+  git(repository, 'update-ref', tracking, remote);
+  git(repository, 'switch', '-q', 'dev');
+  assert.equal(freshness(loaded).status, 'diverged');
+
+  git(repository, 'reset', '--hard', head);
+  write(loaded, 'dirty skill text');
+  const index = readFileSync(join(repository, '.git', 'index'));
+  const link = join(root, 'SKILL.md');
+  symlinkSync(loaded, link);
+  const realGit = spawnSync('which', ['git'], {
+    encoding: 'utf8'
+  }).stdout.trim();
+  const shim = join(root, 'bin', 'git');
+  const calls = join(root, 'git-calls');
+  write(
+    shim,
+    [
+      '#!/bin/sh',
+      'printf "%s\\n" "$*" >> "$FRESHNESS_GIT_CALLS"',
+      'exec "$FRESHNESS_REAL_GIT" "$@"',
+      ''
+    ].join('\n')
+  );
+  chmodSync(shim, 0o755);
+  const result = spawnSync(
+    'python3',
+    [tool, 'freshness', '--loaded', link, '--loaded', loaded],
+    {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${dirname(shim)}:${process.env.PATH}`,
+        FRESHNESS_GIT_CALLS: calls,
+        FRESHNESS_REAL_GIT: realGit,
+        GIT_DIR: join(root, 'wrong repository')
+      }
+    }
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const [behind, duplicate] = JSON.parse(result.stdout);
+  assert.equal(duplicate, undefined);
+  assert.equal(behind.status, 'behind');
+  assert.equal(behind.dirty, true);
+  assert.equal(behind.mismatch, true);
+  assert.equal(behind.observed, head);
+  assert.equal(behind.intended, remote);
+  assert.match(behind.evidenceAt, /^\d{4}-\d{2}-\d{2}T/);
+  const commands = readFileSync(calls, 'utf8').trim().split('\n');
+  assert.equal(commands.filter((cmd) => cmd.includes(' status ')).length, 1);
+  assert.ok(
+    commands.every((cmd) =>
+      /core\.fsmonitor=false (?:--config-env=filter\.[^ ]+ )*(rev-parse|cat-file|config|ls-files|check-attr|status|reflog|rev-list|symbolic-ref|for-each-ref) /.test(
+        cmd
+      )
+    )
+  );
+  assert.deepEqual(readFileSync(join(repository, '.git', 'index')), index);
+  assert.equal(readFileSync(loaded, 'utf8'), 'dirty skill text');
+  assert.equal(readlinkSync(link), loaded);
+  assert.equal(git(repository, 'branch', '--show-current'), 'dev');
+  assert.equal(git(repository, 'rev-parse', tracking), remote);
+  assert.notEqual(local, remote);
+
+  git(repository, 'update-ref', '-d', tracking);
+  const unknown = freshness(loaded);
+  assert.equal(unknown.status, 'unknown');
+  assert.equal(unknown.observed, head);
+  assert.equal(unknown.intended, null);
+  assert.equal(unknown.source, tracking);
+  assert.equal(unknown.dirty, true);
+  assert.equal(unknown.mismatch, false);
+});
+
+test('freshness ignores unused global filters and never invokes an applicable driver', (t) => {
+  const root = fixture(t);
+  const repository = join(root, 'checkout');
+  const source = checkout(repository);
+  const loaded = join(source, 'SKILL.md');
+  const home = join(root, 'home');
+  const marker = join(root, 'filter-ran');
+  const driver = join(root, 'lfs');
+  write(driver, '#!/bin/sh\n: > "$FILTER_MARKER"\nexit 1\n');
+  chmodSync(driver, 0o755);
+  write(
+    join(home, '.gitconfig'),
+    `[filter "lfs"]\n  clean = "${driver} clean -- %f"\n  process = "${driver} filter-process"\n  required = true\n`
+  );
+  const env = {
+    ...process.env,
+    HOME: home,
+    XDG_CONFIG_HOME: join(home, '.config'),
+    FILTER_MARKER: marker
+  };
+  const inspect = () => inspectFreshness([loaded], env);
+  const index = readFileSync(join(repository, '.git', 'index'));
+
+  assert.equal(inspect().dirty, false);
+  write(loaded, 'edited skill');
+  assert.equal(inspect().dirty, true);
+
+  const attrs = join(repository, '.git', 'info', 'attributes');
+  write(attrs, 'skills/work/workflow/SKILL.md filter=lfs\n');
+  const filtered = inspect();
+  assert.equal(filtered.dirty, null);
+  assert.equal(filtered.status, 'current');
+  assert.equal(filtered.mismatch, false);
+
+  write(join(source, 'dependencies.tsv'), 'ordinary edit');
+  assert.equal(inspect().dirty, true);
+  assert.equal(existsSync(marker), false);
+  assert.deepEqual(readFileSync(join(repository, '.git', 'index')), index);
+  assert.equal(readFileSync(loaded, 'utf8'), 'edited skill');
+  assert.equal(
+    readFileSync(attrs, 'utf8'),
+    'skills/work/workflow/SKILL.md filter=lfs\n'
+  );
+});
+
+test('freshness compares a managed copy with its selected release receipt', (t) => {
+  const root = fixture(t);
+  const release = join(root, 'release');
+  const scope = join(root, 'skills');
+  skill(release, 'workflow');
+  status(
+    0,
+    'install',
+    '--source',
+    release,
+    '--scope',
+    scope,
+    '--skill',
+    'workflow',
+    '--apply'
+  );
+  const entry = join(scope, 'workflow', 'SKILL.md');
+  const alias = join(root, 'alias');
+  mkdirSync(alias);
+  symlinkSync(entry, join(alias, 'SKILL.md'));
+  write(
+    join(release, 'workflow', 'SKILL.md'),
+    'A newer source is outside the selected release'
+  );
+
+  const pinned = freshness(join(alias, 'SKILL.md'), entry);
+  assert.equal(pinned.status, 'pinned');
+  assert.equal(pinned.observed, pinned.intended);
+  assert.match(pinned.source ?? '', /tituskirch-installation\.json$/);
+  assert.equal(pinned.mismatch, false);
+
+  write(entry, 'Local edit to the installed release');
+  const changed = freshness(entry);
+  assert.equal(changed.status, 'mismatch');
+  assert.equal(changed.intended, pinned.intended);
+  assert.notEqual(changed.observed, changed.intended);
+  assert.equal(changed.mismatch, true);
+  assert.equal(
+    readFileSync(entry, 'utf8'),
+    'Local edit to the installed release'
+  );
+  assert.equal(readlinkSync(join(alias, 'SKILL.md')), entry);
+});
+
 function status(expected: number, ...args: string[]) {
   const out = run(...args);
   assert.equal(out.status, expected, out.report);
   return out.report;
 }
+
+test('the release installer activates the shared closure and can replace it with a standalone export', (t) => {
+  const root = fixture(t);
+  const scope = join(root, 'skills');
+  const roots = [
+    'skills/work',
+    'skills/repo',
+    'skills/docs',
+    'skills/meta',
+    'cores'
+  ].flatMap((path) => ['--source', join(ROOT, path)]);
+  const selected = [
+    'install',
+    '--scope',
+    scope,
+    '--skill',
+    'review-issue-queue'
+  ];
+  status(0, ...selected, ...roots, '--apply');
+  assert.deepEqual(readdirSync(scope).sort(), [
+    'implement-issue',
+    'review-issue',
+    'review-issue-queue',
+    'tituskirch-core'
+  ]);
+  const active = ['doctor', '--scope', scope];
+  assert.match(status(0, ...active), /verify-run.*requires 1.*offers 1/);
+  const queue = join(scope, 'review-issue-queue');
+  const resolved = spawnSync(
+    'sh',
+    [join(queue, 'templates/resolve-config.sh'), '--attended'],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, ...bindRuntime(queue) }
+    }
+  );
+  assert.equal(resolved.status, 0, resolved.stderr);
+  assert.match(resolved.stdout, /^(true|false)\n$/);
+
+  const standalone = join(root, 'standalone');
+  const exported = spawnSync(
+    process.execPath,
+    [join(ROOT, 'scripts/gen-skills.ts'), '--standalone', standalone],
+    { encoding: 'utf8' }
+  );
+  assert.equal(exported.status, 0, exported.stderr);
+  status(0, ...selected, '--source', standalone, '--apply');
+  assert.match(status(0, ...active), /verify-run.*standalone/);
+  const clean = join(root, 'return');
+  status(
+    0,
+    'install',
+    '--scope',
+    clean,
+    '--skill',
+    'review-issue-queue',
+    '--source',
+    standalone,
+    '--apply'
+  );
+  assert.deepEqual(readdirSync(clean).sort(), [
+    'implement-issue',
+    'review-issue',
+    'review-issue-queue'
+  ]);
+  const returned = status(0, 'doctor', '--scope', clean);
+  assert.match(returned, /review-issue-queue.*runnable/);
+  assert.match(returned, /verify-run.*standalone/);
+});
+
+test('the installed suite agrees with the exported standalone roster after core removal', (t) => {
+  const root = fixture(t);
+  const scope = join(root, 'suite');
+  const categories = [
+    'skills/work',
+    'skills/repo',
+    'skills/docs',
+    'skills/meta'
+  ];
+  const sources = [...categories, 'cores'].flatMap((path) => [
+    '--source',
+    join(ROOT, path)
+  ]);
+  const install = ['install', '--all', '--scope', scope];
+  status(0, ...install, ...sources, '--apply');
+  const standalone = join(root, 'standalone');
+  const exported = spawnSync(
+    process.execPath,
+    [join(ROOT, 'scripts/gen-skills.ts'), '--standalone', standalone],
+    {
+      encoding: 'utf8'
+    }
+  );
+  assert.equal(exported.status, 0, exported.stderr);
+  const config = '{"work":{"tracker":"local"},"pr":{"base":"dev"}}\n';
+  write(join(root, '.tituskirch-skills.json'), config);
+  const git = (...args: string[]) => {
+    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  git('init', '-q');
+  const roster = readdirSync(scope).flatMap((name) => {
+    if (name === 'tituskirch-core' || name.startsWith('.')) return [];
+    const helpers = [
+      ...readFileSync(join(scope, name, 'dependencies.tsv'), 'utf8').matchAll(
+        /^core\t(work-loop|worklock|verify-run)\t\d+\tshared\t/gm
+      )
+    ].map((row) => row[1]!);
+    return helpers.length ? [{ name, helpers }] : [];
+  });
+  assert.equal(roster.length, 26);
+  assert.deepEqual(
+    ['work-loop', 'worklock', 'verify-run'].map(
+      (key) => roster.filter(({ helpers }) => helpers.includes(key)).length
+    ),
+    [11, 8, 19]
+  );
+  const probe = (shared: boolean) =>
+    roster.map(({ name, helpers }) => {
+      const skill = join(scope, name);
+      const env = {
+        ...process.env,
+        ...(shared ? bindRuntime(skill) : {}),
+        XDG_CONFIG_HOME: join(root, 'config')
+      };
+      const inputs: Record<string, [string[], number]> = {
+        'resolve-config': [['--get', 'pr.base'], 0],
+        'work-loop': [['limits'], 0],
+        worklock: [['judge', 'tree'], 0],
+        'verify-run': [[], 2]
+      };
+      return ['resolve-config', ...helpers].map((key) => {
+        const [args, expected] = inputs[key]!;
+        const result = spawnSync(
+          'sh',
+          [join(skill, 'templates', key + '.sh'), ...args],
+          {
+            cwd: root,
+            env,
+            encoding: 'utf8'
+          }
+        );
+        assert.equal(
+          result.status,
+          expected,
+          `${name}/${key}: ${result.stderr}`
+        );
+        return [result.stdout, result.stderr];
+      });
+    });
+  const shared = probe(true);
+  status(0, ...install, '--source', standalone, '--apply');
+  rmSync(join(scope, 'tituskirch-core'), { recursive: true, force: true });
+  assert.deepEqual(probe(false), shared);
+  assert.equal(
+    readFileSync(join(root, '.tituskirch-skills.json'), 'utf8'),
+    config
+  );
+});
 
 test('doctor reads a copied skill with no core, then reports exactly the bound interface', (t) => {
   const root = fixture(t);
@@ -181,8 +593,7 @@ test('a full install rejects an empty or dangling release entry before writing',
 
 test('doctor keeps external optional integrations informational', (t) => {
   const scope = join(fixture(t), 'skills');
-  const source = join(ROOT, 'skills/work/implement-issue');
-  cpSync(source, join(scope, 'implement-issue'), { recursive: true });
+  copyStandalone('work/implement-issue', join(scope, 'implement-issue'));
   write(
     join(scope, 'diagnosing-bugs/SKILL.md'),
     '---\nname: diagnosing-bugs\n---\n'

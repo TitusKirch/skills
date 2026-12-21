@@ -35,6 +35,12 @@ import process from 'node:process';
 import { syncDependencies } from './skill-dependencies.ts';
 import { exportSharedConfig } from './shared-config-pilot.ts';
 import {
+  coreName,
+  exportStandalone,
+  helperSources,
+  sharedHelpers
+} from './shared-work-helpers.ts';
+import {
   SKILL_MD_LIMIT,
   parseSizes,
   sizeApprovals,
@@ -43,7 +49,7 @@ import {
 } from './skill-size-baseline.ts';
 
 import {
-  exportTrustedSharedConfig,
+  exportTrusted,
   fromRevision,
   installedSuites,
   sizeReport,
@@ -802,6 +808,9 @@ function syncContracts(
     { mention: BRAND_PATH, name: 'brand.py', source: p.brand }
   ];
   const mirrored = contracts(p);
+  const core = join(p.root, 'cores', coreName);
+  const coreFiles = new Map<string, string>();
+  const entry = join(p.root, 'scripts', 'shared-helper-entry.sh');
 
   // Nothing is written until every document has been read and every boundary found: a
   // block whose boundaries are missing, doubled or out of order is refused, and a refusal
@@ -852,6 +861,8 @@ function syncContracts(
         if (current.includes(script.mention)) ships.add(script.name);
     }
 
+    const shared =
+      documents.read(entry) === undefined ? [] : sharedHelpers(ships);
     for (const script of shipped) {
       const target = join(dir, 'templates', script.name);
       if (!ships.has(script.name)) {
@@ -861,7 +872,10 @@ function syncContracts(
         }
         continue;
       }
-      const body = documents.read(script.source);
+      const helper = shared.find((helper) => `${helper}.sh` === script.name);
+      const body = helper
+        ? documents.read(entry)
+        : documents.read(script.source);
       if (body === undefined)
         throw new Error(`${script.source}: missing template source`);
       if (documents.read(target) !== body) {
@@ -871,6 +885,24 @@ function syncContracts(
           writeFileSync(target, body);
         });
       }
+      if (helper) coreFiles.set(script.name, readText(script.source));
+    }
+  }
+  if (coreFiles.size) {
+    coreFiles.set(
+      'capabilities.tsv',
+      Object.keys(helperSources)
+        .map((name) => `${name}\t${name}.sh\n`)
+        .join('')
+    );
+    for (const [name, body] of coreFiles) {
+      const target = join(core, name);
+      if (documents.read(target) === body) continue;
+      stale.push(`cores/${coreName}/${name}`);
+      writes.push(() => {
+        mkdirSync(core, { recursive: true });
+        writeFileSync(target, body);
+      });
     }
   }
   if (!check) for (const write of writes) write();
@@ -1270,22 +1302,24 @@ export function main(
   env: Readonly<Record<string, string | undefined>> = {}
 ): RunResult {
   const mode = argv[0] ?? '--write';
-  if (mode === '--shared-config') {
+  if (mode === '--shared-config' || mode === '--standalone') {
     const output = argv[1];
     if (!output || argv.length !== 2)
       return {
         code: 2,
         stdout: '',
-        stderr: 'usage: --shared-config <new-directory>\n'
+        stderr: `usage: ${mode} <new-directory>\n`
       };
     // Export needs a synced source tree. CI checks the integration budget on the candidate.
     const checked = main(['--check-tree'], root, env);
     if (checked.code !== 0) return checked;
     const p = paths(root);
-    exportSharedConfig(p, discoverSkills(p), output);
+    const skills = discoverSkills(p);
+    if (mode === '--shared-config') exportSharedConfig(p, skills, output);
+    else exportStandalone(p, skills, output);
     return {
       code: 0,
-      stdout: `Shared config pilot exported to ${output}\n`,
+      stdout: `Distribution exported to ${output}\n`,
       stderr: ''
     };
   }
@@ -1364,14 +1398,7 @@ export function main(
           throw new Error(
             'trusted plugin skill catalog disagrees with the source'
           );
-        const stale = syncDependencies(source, catalog, true, (file) =>
-          documents.read(file)
-        );
-        if (stale.length)
-          throw new Error(
-            `trusted dependencies out of sync: ${stale.join(', ')}`
-          );
-        return installedSuites(source, catalog, exportTrustedSharedConfig);
+        return installedSuites(source, catalog, exportTrusted);
       });
       const candidate = installedSuites(p, skills);
       const grants = sizeApprovals(

@@ -27,7 +27,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { ROOT, checkoutRuntime } from './helpers.ts';
 
 const reference = readFileSync(
   join(ROOT, 'skills/repo/merge-deps/REFERENCE.md'),
@@ -98,6 +98,7 @@ it('dependency merges require a ceiling from the pushed target under the selecte
           HOME: dir,
           XDG_CONFIG_HOME: dir,
           TITUSKIRCH_SKILLS_PROFILE: 'upkeep',
+          ...checkoutRuntime(skill),
           skill,
           governing
         }

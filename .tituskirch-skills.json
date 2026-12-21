@@ -95,7 +95,6 @@
       "repo": false
     },
     "review": {
-      "maxRounds": 6,
       "timeout": 2400
     },
     "priorityLabels": [

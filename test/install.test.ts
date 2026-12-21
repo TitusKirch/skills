@@ -19,6 +19,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync
 } from 'node:fs';
@@ -135,6 +136,39 @@ test('no skill carries a SKILL.md below its own root', () => {
 describe('one inventory for every installation', () => {
   test('the skill folders, copied whole, are a sound installation', () => {
     assert.deepEqual(problems(copied()), []);
+  });
+
+  test('the installed freshness inspector keeps independent copies without provenance unknown', () => {
+    const installed = copied();
+    const setup = join(installed, 'tituskirch-skills-setup');
+    const other = mkdtempSync(join(tmpdir(), 'skills-freshness-copy-'));
+    dirs.push(other);
+    cpSync(setup, other, { recursive: true });
+    const out = spawnSync(
+      'python3',
+      [
+        join(setup, 'templates', 'installation.py'),
+        'freshness',
+        '--loaded',
+        join(setup, 'SKILL.md'),
+        '--loaded',
+        join(other, 'SKILL.md')
+      ],
+      { encoding: 'utf8' }
+    );
+    assert.equal(out.status, 0, out.stderr);
+    const results = JSON.parse(out.stdout) as Array<{
+      copy: string;
+      status: string;
+      mismatch: boolean;
+    }>;
+    assert.deepEqual(
+      results.map(({ copy, status, mismatch }) => ({ copy, status, mismatch })),
+      [
+        { copy: realpathSync(setup), status: 'unknown', mismatch: false },
+        { copy: realpathSync(other), status: 'unknown', mismatch: false }
+      ]
+    );
   });
 
   test('an installation broken on purpose is not', () => {
