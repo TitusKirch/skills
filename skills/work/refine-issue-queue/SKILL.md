@@ -86,11 +86,9 @@ Announce the ordered queue — the deferred issues marked as such —, the withh
 
 ### 5. Drain
 
-Use `sh "$skill/templates/work-loop.sh" task help` for the batch ledger. Preview uses `task limits`. Before processing announce the limits for the inherited task ID or begin a newly authorized task. Admit at stage `refine` after fresh eligibility and dispatch checks, before starting each worker. Carry the admission ID through retries and reconcile outstanding admissions from live evidence. Finish after confirmed disposition and cleanup. Workers never charge again.
+Read `task help` from `templates/work-loop.sh` (`task limits` in preview). Announce limits and continue or begin the task. For coordinated starts request one grant with `slots: 2` for consensus. Bind its weight to the single `refine` admission before launch and retain it across restart until both workers are accounted for and cleaned up. Reuse the admission on retries. The queue admits and finishes the pass and relays decisions; the coordinator owns its issue lease.
 
-Follow **Progress updates** in `refine-issue`'s REFERENCE as results arrive.
-
-Start a fresh `refine-issue` worker per admitted issue, stale claims first. Re-read candidates each iteration. In parallel use `work.concurrency` (defaults to the configured `work.cap` or 10). Refinement edits no working tree.
+Follow **Progress updates** in `refine-issue`'s REFERENCE. Re-read candidates each iteration and start a fresh worker per admitted issue, stale claims first. Use `work.concurrency` in parallel (`work.cap` or 10 by default). Defer consensus when the shared ceiling cannot fit both workers.
 
 **Before dispatch**, apply **Task effort** in `refine-issue`'s REFERENCE, including the initial pair. Defer refusals unclaimed. Pass issue, worker id, profile or none, verified repository and any explicit forge target, intake checks and autonomous context suppressing undecided-feature lines. For consensus pass both reservation ids, coordinator role and absolute `hc`, `env` and client paths. The unit checks its write grant.
 
