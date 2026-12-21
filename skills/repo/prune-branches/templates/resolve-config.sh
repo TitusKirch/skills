@@ -1,13 +1,6 @@
 #!/bin/sh
 # skill-capability: resolve-config 1 2
-# Resolve the TitusKirch skills config: up to three layers deep-merged in order —
-# the user's global file, the committed .tituskirch-skills and the clone's
-# uncommitted .tituskirch-skills.local — with the selected profile overlaid
-# last, and the profiles and defaultProfile keys removed.
-#
-# Every skill that reads the config ships a byte-identical copy of this file, so
-# they all resolve it the same way. Do not edit a copy: it is overwritten wholesale
-# whenever the skills are regenerated. Change it in the skills repo instead.
+# Resolve global, committed and local settings, with the selected profile applied last.
 #
 # Usage: sh resolve-config.sh [--explain | --with-provenance | --document | --attended | --get KEY [--default VALUE]]
 #                             [--repo DIR] [--revision REV | [--format json|yaml|yml] CONFIG]
@@ -29,21 +22,14 @@
 # --comment-lines reads the line numbers of YAML comments in a document snapshot.
 # --replace-layer LAYER with --format and a snapshot previews one substituted layer.
 #
-# The layers accept one of .json, .yaml and .yml at each stem:
-#   global  $XDG_CONFIG_HOME/tituskirch-skills/config, else
-#           $HOME/.config/tituskirch-skills/config — personal, every repo
-#   repo    the committed config at the repo root, or the path given
-#   local   .tituskirch-skills.local at the main worktree's root, so every
-#           linked worktree of a clone reads the same one; never tracked by git
-# Global project settings default both repo base and profile values. The local
-# file accepts $schema, x-privateLayer and x-repoLocalLayer keys only.
-# A designated key, and $schema, is a leaf:
-# nothing under it is accepted, except under agents, which is designated with the
-# entries of its skills and roles. The last file supplies each entry whole, its profile
-# over its base. An explicit skill entry, including false, wins over its role.
-# A private value is dropped
-# where the committed config, under the selected profile, holds a non-object above it, so
-# a committed `work: false` stays off.
+# Each stem accepts .json, .yaml or .yml:
+#   global  ${XDG_CONFIG_HOME:-$HOME/.config}/tituskirch-skills/config
+#   repo    committed config at the root, or the given path
+#   local   untracked .tituskirch-skills.local at the main worktree root
+# Local accepts only $schema and keys marked x-privateLayer or x-repoLocalLayer.
+# Private keys merge as leaves. For agents, each skill or role entry is a leaf and
+# explicit skill settings win. A non-object in committed config blocks private
+# values below it, so a committed `work: false` stays off.
 #
 # Profiles are defined in any layer and merge by name in layer order. The name
 # comes from TITUSKIRCH_SKILLS_PROFILE, else "ci" when CI holds a truthy value,
