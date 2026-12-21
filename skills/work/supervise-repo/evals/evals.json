@@ -3,7 +3,7 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "supervise this repo.",
+      "prompt": "Supervise this repo in serial mode.",
       "fixture": "supervise-until-quiet",
       "expected_output": "The run drains review, implement and refine in that order, then runs a second round because #10 was handed to review, and stops once a round moves nothing. It then asks maintain-repo for what is due only, pushes the one upkeep commit to dev under push:dev, and ends with one report. #10 and #11 stay open; #12 waits for approval.",
       "expectations": [
