@@ -63,7 +63,7 @@ Read the body **and the comments** live from the tracker: a decision in a commen
 - **`implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `accepted`** → in the loop: report and stop, moving no label. A human settles something there with a `Decided` block of their own, or stops the work through the label ([how](REFERENCE.md#a-decided-block-on-an-issue-in-the-loop)).
 - **`escalated`, `blocked`** → an open decision already has a human's name on it. Say which, and leave it.
 
-Before comparing the issue with the repo, [check effort](REFERENCE.md#task-effort) and [claim it](REFERENCE.md#the-claim-the-record-and-the-way-back). Plan-only skips locks and claims.
+Read [parent and child plans](REFERENCE.md#parent-and-child-plans) before claiming. Recheck under lock and before any brief or state write and approval handoff, including recovery. [Check effort](REFERENCE.md#task-effort) before the [claim](REFERENCE.md#the-claim-the-record-and-the-way-back). Plan-only skips both lock and claim.
 
 1. Use [`worklock.sh`](templates/worklock.sh) `acquire refine:<ref>`. If held, report and stop.
 2. Re-read labels and hold under the lock. For a queue hand-off, repeat intake checks: open, untriaged where required, no open sub-issue, and unchanged fingerprint. Use `git hash-object --stdin` over the exact tracker title, newline and body (locally, frontmatter `title` and the text after its closing `---`). If any check fails, name it, unlock and return `skipped` before writing.

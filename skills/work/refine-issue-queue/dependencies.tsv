@@ -8,4 +8,5 @@ file	templates/resolve-config.sh
 file	templates/work-loop.sh
 file	templates/worklock.sh
 required	refine-issue
+optional	decide	decide	sibling
 optional	implement-issue	implement-issue	sibling

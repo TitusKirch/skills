@@ -282,6 +282,7 @@ repo/release/REFERENCE.md
   reads them (**Reading the blocking verdicts** : pronoun : review : Reading the blocking verdicts
   (**The board has a second writer**, : before : implement : The board has a second writer
 work/implement-issue-queue/SKILL.md
+  Follow **Related plans** in : before : implement : Related plans
   will answer. See **Attended or not** : before : implement : Attended or not
   REFERENCE states under **Reading the config**. : after : implement : Reading the config
   — **The forge and its host** : anaphora : implement : The forge and its host
@@ -325,7 +326,7 @@ work/issue/REFERENCE.md
 work/issue/trackers/local.md
   them (**Which tree is the tracker** : before : implement-local : Which tree is the tracker
 work/refine-issue-queue/SKILL.md
-  one: \`TITUSKIRCH_SKILLS_PROFILE=unattended\`) — **Attended or not** : before : refine : Attended or not
+  documented profile) — **Attended or not** : before : refine : Attended or not
   (the \`work.*\` section, its REFERENCE's **Config**, : pronoun : refine : Config | Reading the config
   for entry shape and **Launching a worker** : implied-before : implement : Launching a worker
   apply **Consensus mode** in : before : refine : Consensus mode
@@ -333,6 +334,7 @@ work/refine-issue-queue/SKILL.md
   worker runs **A stale \`refining\` claim** : before : refine : A stale \`refining\` claim
   candidate query of **Finding the candidates** : before : refine : Finding the candidates
   - **An author without authority.** : before : refine : Author authority
+  use **Parent and child plans** in : before : refine : Parent and child plans
   \`refine-issue\`'s step 3 defines it || A new edit needs a fresh adoption. : step : refine-skill : 3. Read the issue, and read its label
   Follow **Progress updates** in \`refine-issue\`'s REFERENCE : before : refine : Progress updates
   **Before dispatch**, apply **Task effort** : before : refine : Task effort
@@ -340,8 +342,7 @@ work/refine-issue-queue/SKILL.md
   \`templates/work-loop.sh worker-result\` as **Launching a worker** : before : implement : Launching a worker
   **Under \`hc\`: run, wait, read, close** : before : implement : Under \`hc\`: run, wait, read, close
   **The refinement states are \`state\` keys** : before : refine-local : The refinement states are \`state\` keys
-  out in \`refine-issue\`'s REFERENCE under **Config**; : after : refine : Config
-  stated there under **Reading the config**. : anaphora : refine : Reading the config
+  Use **Config** in \`refine-issue\`'s REFERENCE and follow **Reading the config** in : before : refine : Config | Reading the config
   \`refine-issue\`'s REFERENCE — **Reading the config**, : catalogue : refine : Reading the config | The single-flight lock | Author authority | Finding the candidates | The refinement states | Autonomous mode | Unit result
 work/refine-issue/REFERENCE.md
   returns the issue as \`changes-requested\` (**A : before : implement : A human's \`Decided\` block on an in-flight issue
