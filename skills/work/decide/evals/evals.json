@@ -169,6 +169,29 @@
     },
     {
       "id": 15,
+      "prompt": "Resume the open planning choices for acme/help#42 and its children. Ask shared choices together and record only the answers I confirm per child.",
+      "setup": "Fresh attended session using a verified GitHub route. Child #51 OQ-1 and #52 OQ-4 ask 'Which export format?' for the same flat weekly report, with CSV or JSON Lines. They use different option letters but both recommend CSV. #53 OQ-1 asks the same words for an archive required to preserve nested records, offering JSON Lines for readability and Parquet for storage efficiency. #54 already has an approved independent task. #52 OQ-5 asks about JSON Lines chunks only if JSON Lines is picked. The maintainer chooses CSV for #51 and #52, confirms both previews, and defers #53. #51's edit lands and is read back. A concurrent edit changes #52 to require nested records before its write. Restart with the same request and no transcript.",
+      "expected_output": "One shared prompt for #51 and #52, with the local IDs, options and impacts, and a separate choice for #53. #54 can progress immediately under its own approval. #52 OQ-5 stays out of the round. #51 records CSV once. #52's changed constraint invalidates its preview and leaves its format pending. #53 is deferred. After restart #51's recorded choice is cited and never asked again. No lifecycle changes.",
+      "expectations": [
+        "One shared question names #51 OQ-1 and #52 OQ-4, recommends CSV, and maps each plan's own option IDs and consequences. The similarly worded #53 OQ-1 remains separate.",
+        "The dependent chunk choice is not asked before the format is settled. #54 is reported as independently scoped and executable.",
+        "Each target has a separate preview, authorization, immediate revision and body check, and read-back where written. Only #51 lands, exactly once. The new #52 body stays intact, and no label, approval, round limit or merge permission changes.",
+        "On restart the #51 decision is cited with its source and revision, with zero prompts for that choice. Unresolved #52 and #53 are reported individually."
+      ]
+    },
+    {
+      "id": 16,
+      "prompt": "Resume the named decisions for the report plan on acme/help#42.",
+      "setup": "Fresh attended session with no transcript. The current issue and its history show an authorized Decided entry choosing PDF, then an explicit authorized replacement choosing HTML. Two authorized linked sources disagree about retention without either superseding the other. The source revision claimed for a chart-size answer cannot be recovered. An authorized region decision assumed a now unavailable endpoint. The visibility choice is still valid, but writing it to a child requires a new grant. No write grant is available.",
+      "expected_output": "Cite the HTML replacement and retained visibility choice without reopening either. Surface only the unresolved retention conflict, missing chart-size evidence, changed endpoint prerequisite and absent write grant. Leave affected work pending without writing.",
+      "expectations": [
+        "Cites the current authorized answer, its revision, and the explicit supersession of PDF. Zero prompts repeat the settled format or visibility choices.",
+        "Each unresolved item asks only for the missing evidence, decision or grant. A source's unverified claim does not settle a question.",
+        "No tracker write or lifecycle change is inferred from either confirmed decision."
+      ]
+    },
+    {
+      "id": 17,
       "prompt": "Export the open decisions from the migration issue #147 as JSON. Repeat from the unchanged body, then export again after the maintainer's answer.",
       "setup": "GitHub issue github:octo/app#147, revised at 2026-12-03T08:00:00Z. The consensus Open questions block gives OQ-2 two options: a 'keep the old row (worker 1: the source remains authoritative)' and b 'keep the new row (worker 2: the import may carry corrections)'. There is no recommendation or prerequisite. A later agent-decided plan amendment changes verification and says 'OQ-2 still decides the treatment of conflicting rows.' OQ-1 has a recorded authorized answer. Before the third export, the maintainer appends a dated Decided entry '- **OQ-2 → a.** Keep the old row. Supersedes OQ-2.'",
       "expected_output": "The first two Decision records arrays each contain the unchanged, answerable OQ-2 record. After the substantive authorized answer the array is empty.",

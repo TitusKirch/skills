@@ -92,15 +92,15 @@ An open decision is a question an agent **may not** answer for itself ([taxonomy
 
 Check [all four standard questions](REFERENCE.md#the-four-standard-questions): **errors and rollback**, **concurrency safety**, **unpublished or intermediate state** and [**central domain terms**](REFERENCE.md#central-domain-terms). Report one outcome for each. Only open questions join the decisions.
 
-Leave naming, layout, helpers and test shape to the implementer. Cite answers the repo already gives.
+Leave naming, layout, helpers and test shape to the implementer. Before asking or exporting, [reuse confirmed decisions](REFERENCE.md#reusing-a-confirmed-decision) from authorized history and repo rules.
 
 For a material choice of approach, [compare alternatives](REFERENCE.md#comparing-approaches) before recommending one. Routine work needs no extra options.
 
-**None open.** Go to step 7 even without an interview. Reuse an adequate plan already in the brief.
+**None open.** Report it and go to step 7. Reuse an adequate plan already in the brief.
 
 ### 6. Close them — drive the interview engine
 
-Attended, drive **Optional** `grilling` via `grilling`, seeded with step 5's decisions. Ask one question at a time in dependency order, with a recommended answer. [Check enablement and the provider](REFERENCE.md#grilling). On disablement or an unavailable provider, report why, list the open decisions and stop.
+Attended, use **Optional** `grilling` via `grilling` for step 5's decisions. Ask one at a time in dependency order, recommendation first. [Check enablement and provider](REFERENCE.md#grilling). If disabled or unavailable, report why, list open decisions and stop.
 
 - **A question the human defers stays open**, and the report names it as what holds the issue.
 

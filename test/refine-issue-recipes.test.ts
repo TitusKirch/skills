@@ -2540,7 +2540,11 @@ describe('the attended write is printed behind a re-read that has to succeed', (
    */
   const write = (
     tracker: keyof typeof trackers,
-    { read = '', preview = `${read}\nDecided:\n\n\n` as string | null } = {},
+    {
+      read = '',
+      preview = `${read}\nDecided:\n\n\n` as string | null,
+      number = 7
+    } = {},
     answer = '',
     env: Record<string, string> = {}
   ) => {
@@ -2562,12 +2566,12 @@ describe('the attended write is printed behind a re-read that has to succeed', (
     writeFileSync(
       join(dir, 'bin', tool),
       `#!/bin/sh
-case "$*" in '${view} --repo ${target} 7 '*) ${answer}
+case "$*" in '${view} --repo ${target} ${number} '*) ${answer}
 exit ;; esac
 for last; do :; done
 case "$*" in
-'issue edit --repo ${qualified} 7 --body-file '*) cp "$last" '${dir}/sent' ;;
-'api --hostname code.example.test:8443 --method PUT projects/group%2Fkit/issues/7 --field description=@'*) cp "\${last#description=@}" '${dir}/sent' ;;
+'issue edit --repo ${qualified} ${number} --body-file '*) cp "$last" '${dir}/sent' ;;
+'api --hostname code.example.test:8443 --method PUT projects/group%2Fkit/issues/${number} --field description=@'*) cp "\${last#description=@}" '${dir}/sent' ;;
 *) echo "unexpected call: $*" >&2; touch '${dir}/sent'; exit 1 ;;
 esac
 `,
@@ -2575,7 +2579,7 @@ esac
     );
     const done = spawnSync(
       'sh',
-      ['-c', `n=7 read='${dir}/read' new='${dir}/new'\n${block[0]}`],
+      ['-c', `n=${number} read='${dir}/read' new='${dir}/new'\n${block[0]}`],
       {
         cwd: dir,
         encoding: 'utf8',
@@ -2647,6 +2651,32 @@ esac
       assert.equal(done.sent, null);
     });
   }
+
+  it('a stale shared-answer target leaves the confirmed sibling intact', () => {
+    const first =
+      'Report downloads.\n\nOpen questions\n\n- OQ-1. Export format?';
+    const second =
+      'Report archives.\n\nOpen questions\n\n- OQ-3. Export format?';
+    const firstPreview = `${first}\n\nDecided\n\n- OQ-1. CSV.\n`;
+    const secondPreview = `${second}\n\nDecided\n\n- OQ-3. CSV.\n`;
+    const recorded = write(
+      'github',
+      { read: first, preview: firstPreview },
+      json({ body: first })
+    );
+    assert.equal(recorded.status, 0, recorded.stderr);
+    assert.equal(recorded.sent, firstPreview);
+
+    const edited = `${second}\n\nThe archive now needs nested records.`;
+    const pending = write(
+      'github',
+      { read: second, preview: secondPreview, number: 8 },
+      json({ body: edited })
+    );
+    assert.notEqual(pending.status, 0);
+    assert.equal(pending.sent, null);
+    assert.match(pending.stderr, /nothing written/);
+  });
 });
 
 describe('local: a printed block stops where its read fails', () => {
