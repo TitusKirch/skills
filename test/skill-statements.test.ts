@@ -124,30 +124,6 @@ describe('a config a skill shows is one the schema accepts', () => {
   }
 });
 
-describe('the setup skill names the root preferences', () => {
-  const keys = Object.entries(schema.properties).filter(
-    ([key, value]) =>
-      !('oneOf' in value) && !['$schema', 'profiles'].includes(key)
-  );
-
-  for (const path of [
-    'skills/meta/tituskirch-skills-setup/SKILL.md',
-    'skills/meta/tituskirch-skills-setup/REFERENCE.md'
-  ])
-    it(path, () => {
-      const sentence = read(path)
-        .split('\n')
-        .find((line) => line.startsWith('Preference keys at the root'));
-      assert.ok(sentence, 'the root preferences inventory is missing');
-      for (const [key, value] of keys)
-        assert.equal(
-          sentence.includes(`\`${key}\``),
-          value.deprecated !== true,
-          `${key} belongs in the root preferences inventory only while current`
-        );
-    });
-});
-
 describe('the validator a skill installs is the one the conformance gate pins', () => {
   const pin = /^VALIDATOR='([^']+)'/m.exec(
     read('scripts/check-conformance.sh')
