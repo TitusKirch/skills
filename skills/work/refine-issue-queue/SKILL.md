@@ -15,11 +15,7 @@ disallowed-tools:
 
 # refine-issue-queue
 
-Drain the repo's queue of issues **awaiting refinement** — every issue nobody has approved and no loop holds — and refine each by delegating to `refine-issue` in its **autonomous mode**. The **refinement step** in front of the two work loops: `implement-issue-queue` builds what a human approved, `review-issue-queue` reviews it, and this loop prepares what a human is asked to approve. Each issue leaves in the **awaiting-approval** state with its brief and its collected questions, or is reported with the reason it did not. Each issue is refined by a **fresh worker**. Run it through a repeating driver for continuous operation, beside the other two.
-
-**It never applies the approved label**, and no setting lets it. Its output is the approval inbox — the issues in `awaitingApproval` — and a human empties it, one edit per issue.
-
-**Opted out?** If the repo config sets `work` to `false`, the AI work loop is off for the repo, this skill with it — stop and say the work skills are turned off. Check `.work == false` on the resolved config before acquiring the lock or building the queue — step 1 resolves it, right after the required-worker check that has to come first.
+Delegate each eligible issue to a fresh `refine-issue` worker in autonomous mode. Report issues in `awaitingApproval` and why the others stopped. A repeating driver can run this queue alongside implementation and review. Only humans apply `approved`.
 
 **OpenCode unattended run.** OpenCode ignores this skill's Claude Code-only `disallowed-tools` field, so **do not run it unattended** unless the effective OpenCode agent permission is `question: deny`. Copy this skill's [`templates/opencode-agent.md`](templates/opencode-agent.md) to `.opencode/agents/refine-issue-queue.md` in the consuming repo, restart OpenCode, then use `opencode run --auto --agent refine-issue-queue "Run the refinement queue once."`. The template denies questions and permits only the `general` subagent through OpenCode's `task` tool, so each issue still reaches a fresh worker. OpenCode has no native `/loop`; a scheduler or a human starts each later drain.
 
@@ -30,20 +26,71 @@ Drain the repo's queue of issues **awaiting refinement** — every issue nobody 
 ### 1. Load config & lock
 
 - **Required** `refine-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
-- Config + tracker as in `refine-issue` (the `work.*` section, its REFERENCE's **Config**, read by the rules its **Reading the config** states). Resolve it with this skill's own [`templates/resolve-config.sh`](templates/resolve-config.sh) and apply those rules unchanged. On a native tracker, verify origin with this resolver, retaining any explicit `--target` as `forge_target` and the verified identity for the worker. Use that selection for all native reads and lifecycle rechecks.
+- Config and tracker as in `refine-issue` (the `work.*` section, its REFERENCE's **Config**, read by the rules its **Reading the config** states). Use [`templates/resolve-config.sh`](templates/resolve-config.sh). With `work: false`, report the opt-out and stop. For a native tracker verify origin, retaining the identity and any explicit `--target` as `forge_target` for all reads and worker checks.
 - **An undecided feature gets one line, nothing more.** Where `work.refine.append` or `work.parallel` is **unset** in the resolved config, print one line per unset key, once per run: _"`<key>` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. These lines cover the keys the workers read too, so tell each worker it runs under this drain: a worker started here prints none of its own.
-- **A drain needs a request that names this loop.** "refine the queue", "refine all new issues" is one. "Start the driver", "run the loop" or "work the queue" names no loop, and a remark about the backlog — "five issues came in" — asks for nothing. Neither starts a drain: the run is a **preview** as below, and its report says which loop it would have been, what a drain would do, and how to ask for it.
-- **Decide the mode before anything else changes.** A plan-only request ("just show me", "dry run", "nur den Plan", "don't run") makes this a **preview** run, and a preview writes **nothing**: it takes **no lock**, and the reconcile and the queue are **computed** from what the tracker returns, then shown.
-- **A drain that writes needs the awaiting-approval state.** Resolve it, `refining`, `needsTriage` and the hold as **Config** in `refine-issue`'s REFERENCE says. With `awaitingApproval` off, the next drain would take a refined issue again. Preview the candidates and report the missing label or disabled key. Recognise processed issues by state alone, never by a block in the body or comments.
+- A request naming refinement starts this drain. Generic queue requests, backlog remarks and explicit dry runs produce a preview with no locks or writes.
+- A publishing drain needs `awaitingApproval`. Resolve it, `refining`, `needsTriage` and hold as **Config** in `refine-issue`'s REFERENCE says. With `awaitingApproval` off, preview and report the missing state. An explicit proposal-only drain can proceed. Processed issues are recognised by state alone.
 - **Preflight before locking.** Resolve the effective `agents.refine-issue` with provenance. For absence or own `false`, skip mode validation. Under `builtin`, use the host's fresh-worker spawn with the caller's model and effort. Under `hc`, report the missing worker and stop before reconciling or locking.
   - For any other entry, apply **Consensus mode** in `refine-issue`'s REFERENCE for entry shape and **Launching a worker** from **Optional** `implement-issue` for the launcher, client, model and effort. Stop on failure or an unavailable launch table. Name the entry, source and failure.
   - **`run`** starts that worker for each issue. **`consensus`** checks both workers and starts `consensus[0]` as coordinator. The coordinator holds the refine lock and claim, refines and drafts, and starts worker 2 through the same launcher. A `builtin` coordinator cannot spawn worker 2. Report the need for an external launcher and stop. Use no substitute.
 
-- Take the **refine drain lock** with [`templates/worklock.sh`](templates/worklock.sh): generate one run id with `id`, then call `acquire refine <run>`. Exit `0` means acquired, `10` means held and `11` means orphaned. On `10` or `11`, stop and report the holder. Include the age, path, reason and removal command the script reports for an orphan. Removal is a human action. The lock guards refinement drains. Direct passes and workers coordinate through the refine issue lock. Refinement edits no tree and takes no tree lock. See **The single-flight lock** in `refine-issue`'s REFERENCE.
+- Run [Dispatch preflight](#dispatch-preflight) before locking and recheck in the planned context before reserving each issue's workers. A failure stops dispatch without claiming or starting a worker.
+
+- Take the **refine drain lock** with [`templates/worklock.sh`](templates/worklock.sh): generate one run id with `id`, then call `acquire refine <run>`. Exit `0` means acquired, `10` means held and `11` means orphaned. On `10` or `11`, stop and report the holder. Include the age, path, reason and removal command the script reports for an orphan. Removal is a human action. Workers and direct passes use the refine issue lock. See **The single-flight lock** in `refine-issue`'s REFERENCE.
+
+### Dispatch preflight
+
+Resolve the dispatch context once with `launch_context` below. Use its profile for the prompt and the launch environment for every worker in the pair. For `hc`, use the existing launch row and set `TITUSKIRCH_SKILLS_PROFILE` to that profile or the empty string, carrying the dispatch environment's `CI` value. Builtin inherits its environment. In each exact launch checkout and environment, verify the same repository and native destination, then call `refine_preflight "$context" "$scope" "$linear_operation"`. The scope is `required` for mandatory publication, `proposal` for proposals only, or `auto` otherwise. For Linear use the connected tracker's actual `append` or `replace` operation.
+
+```sh
+launch_context() (
+  config=$(sh "$skill/templates/resolve-config.sh" --with-provenance) || return
+  printf '%s\n' "$config" | jq -ce 'select(.config.work != false) | {
+    profile, attended: (.config.attended != false),
+    tracker: (.config.work.tracker // .config.issue.tracker)
+  } | select(.tracker | IN("github", "gitlab", "linear", "local"))'
+)
+
+refine_preflight() (
+  expected=$1 scope=$2
+  actual=$(launch_context) || { echo "Cannot resolve refinement launch context" >&2; return 1; }
+  if [ "$actual" != "$expected" ]; then
+    printf 'Refinement launch context mismatch: expected %s, resolved %s\n' "$expected" "$actual" >&2
+    return 1
+  fi
+  case $scope in
+    proposal) echo proposal; return ;;
+    required | auto) ;;
+    *) return 2 ;;
+  esac
+  case $(printf '%s\n' "$actual" | jq -r .tracker) in
+    github | gitlab) operation=replace ;;
+    local) operation=append ;;
+    linear) operation=$3 ;;
+  esac
+  case $operation in
+    append) key=append; set -- ;;
+    replace) key=replaceBody; set -- replace ;;
+    *) echo "Refinement write operation is unknown" >&2; return 1 ;;
+  esac
+  proof=$(sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} grant "$@" --proof) || return
+  if [ "$proof" != false ]; then
+    printf '%s\n' "$proof" | jq -e '.source and .binding' >/dev/null || return 1
+    echo publish
+  elif [ "$scope" = required ]; then
+    printf 'Refinement publication requires work.refine.%s\n' "$key" >&2
+    return 1
+  else
+    echo proposal
+  fi
+)
+```
+
+All planned contexts must pass and agree. Announce `publish` or `proposal` once with any grant diagnostic. A later refusal stops required publication or narrows automatic publication to proposals. Pass the resulting scope to workers and keep an initial proposal scope throughout the run. Workers verify their context and grant independently.
 
 ### 2. Reconcile — stale refinement claims
 
-**In a preview the sweep reports what it would hand on and hands on nothing.** Where `work.labels.refining` is on, every issue carrying that claim is a pass at work or a pass that crashed. For each:
+**Preview and proposal-only runs report stale claims without handing them on.** For each issue carrying `refining`:
 
 - **The hold on** → leave it, named among the withheld: it takes no slot.
 - `sh "$skill/templates/worklock.sh" judge refine:<ref>` → `held`: a pass is live in this checkout — leave it. `orphaned`: report the lock with its removal command and leave the issue.
@@ -78,8 +125,6 @@ Order what is left by priority (Linear's native priority; elsewhere `work.priori
 - **After each pass** (step 5) the drain writes it. A pass that ended `awaitingWrite`, or `awaitingAnswers` with its question only in the pending write, sets the issue's entry: its outcome, the fingerprint it was handed, the proposal's hash (the verified `pendingWrite.hash`, the records’ `target.proposal`, or the hash of the exact append bytes if unsaved) and the time. **No other outcome sets one.** A pass that recorded `awaitingApproval` removes the entry; every other outcome leaves it as it was.
 - **Only the drain writes it, and only under the drain lock** — whole, through a temporary file renamed into place. A preview reads it to show the order and writes nothing. One that cannot be read is treated as empty and named in the report; the next write replaces it.
 
-Pending files remain available across drains.
-
 ### 4. Announce the batch — then drain
 
 Announce the ordered queue — the deferred issues marked as such —, the withheld issues with their reasons, the stale claims step 2 hands on, and the cap — then drain. The intake rule is the approval for refining these issues; nothing more is asked. **A preview stops here** — after the plan, with no lock taken and nothing written (step 1).
@@ -92,7 +137,7 @@ Follow **Progress updates** in `refine-issue`'s REFERENCE as results arrive.
 
 Start a fresh `refine-issue` worker per admitted issue, stale claims first. Re-read candidates each iteration. In parallel use `work.concurrency` (defaults to the configured `work.cap` or 10). Refinement edits no working tree.
 
-**Before dispatch**, apply **Task effort** in `refine-issue`'s REFERENCE, including the initial pair. Defer refusals unclaimed. Pass issue, worker id, profile or none, verified repository and any explicit forge target, intake checks and autonomous context suppressing undecided-feature lines. For consensus pass both reservation ids, coordinator role and absolute `hc`, `env` and client paths. The unit checks its write grant.
+**Before dispatch**, apply **Task effort** in `refine-issue`'s REFERENCE, including the initial pair. Defer refusals unclaimed. Pass issue, worker id, the preflight context and scope, verified repository and any explicit forge target, intake checks and autonomous context suppressing undecided-feature lines. For consensus pass both reservation ids, coordinator role and absolute `hc`, `env` and client paths.
 
 **Per-issue lock, always.** Every worker takes its issue's **refine issue** lock (`refine:<ref>`) and repeats `refine-issue`'s step 3 under it. A held lock or failed eligibility check returns `skipped` without writing. Move to the next issue.
 
@@ -141,7 +186,7 @@ Everything this loop reads is the `work.*` section of `.tituskirch-skills.json` 
 | `work.labels.awaitingApproval`                  | the destination; off → the run is a preview (step 1)                                                                  |
 | `work.labels.needsTriage`                       | on → only issues carrying the marker are input (step 3)                                                               |
 | `work.labels.refining`                          | on → claims are reconciled (step 2); the worker writes them                                                           |
-| `work.refine.append`, `work.refine.replaceBody` | write grants checked by the worker (step 5)                                                                           |
+| `work.refine.append`, `work.refine.replaceBody` | operation-specific grants checked before dispatch and again by the worker                                             |
 | `work.cap`, `work.parallel`, `work.concurrency` | how many issues a run refines, and how many workers are alive at once (step 5)                                        |
 | `work.priorityLabels`                           | the ordering on trackers without a native priority (step 3)                                                           |
 | `work.lock.staleAfter`                          | the stale window of the drain lock, a refine lock and a `refining` claim alike                                        |
@@ -201,17 +246,12 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Guardrails
 
-- **`refine-issue` is required** — verified **first**, before the config and the lock; absent, the run stops having touched no issue and holding nothing.
-- **Never the approved label.** This loop's output is the approval inbox; the human's hand on `approved` is the only checkpoint the unattended loops have, and no setting moves it here.
-- **No destination, no writes.** Without `work.labels.awaitingApproval` the run is a preview: a processed issue is recognised by that state alone, never by prose or comments.
 - **Withheld means untouched** — no lock, label, comment or assignee, only a line in the report with its reason.
-- **Own locks, no tree.** One refinement drain per checkout through the refine drain lock, one pass per issue through the refine issue lock, eligibility re-read under it. Neither blocks the implement or review loop, nor a direct pass on another issue. A lock that looks orphaned is reported, never reclaimed.
+- **Own locks, no tree.** Workers and drains use their own locks. An orphan is reported, never reclaimed.
 - Report workers' global keys, grant sources and pending reasons without private values. Give shared ineffective append findings once, with tracker and replacement authority.
-- **The cap is mandatory** — applied after the ordering.
-- **A pending write defers, never withholds.** An issue whose last pass ended `awaitingWrite` is ordered after the rest for as long as its revision is unchanged, so it cannot take every run; it is still refined once nothing else waits. Only a request to leave pending proposals out keeps such an issue from a worker until its text changes. The ledger is the drain's, written only under its lock, and never read as a record that the issue was refined.
-- **Fresh worker per issue.** Each issue is refined by a new worker, never by the drain itself.
-- Inherits `refine-issue`'s attribution-free, secret-free and read-only-towards-the-code guardrails.
+- **The cap is mandatory** — applied after ordering.
+- Inherit `refine-issue`'s attribution-free, secret-free, read-only-towards-the-code rules.
 
 ## Reference
 
-Everything shared lives with the unit, in `refine-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **Author authority**, **Finding the candidates**, **The refinement states**, **Autonomous mode** and the **Unit result**. **Named, never linked**: a skill folder may not point out of itself, and this loop never runs without that skill installed. The two loops this one feeds: `implement-issue-queue` and `review-issue-queue`.
+See `refine-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **Author authority**, **Finding the candidates**, **The refinement states**, **Autonomous mode** and **Unit result**.

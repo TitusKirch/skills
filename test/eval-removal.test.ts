@@ -329,7 +329,7 @@ work/refine-issue-queue/SKILL.md
   (the \`work.*\` section, its REFERENCE's **Config**, : pronoun : refine : Config | Reading the config
   for entry shape and **Launching a worker** : implied-before : implement : Launching a worker
   apply **Consensus mode** in : before : refine : Consensus mode
-  tree lock. See **The single-flight lock** : before : refine : The single-flight lock
+  refine issue lock. See **The single-flight lock** : before : refine : The single-flight lock
   worker runs **A stale \`refining\` claim** : before : refine : A stale \`refining\` claim
   candidate query of **Finding the candidates** : before : refine : Finding the candidates
   - **An author without authority.** : before : refine : Author authority
