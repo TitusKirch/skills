@@ -1,88 +1,55 @@
 #!/bin/sh
 # skill-capability: work-loop 1
-# Work loop commands. Run from the repository being worked on.
+# Run from the tracked repository. See the skill's REFERENCE for inputs and recovery.
 #
 # Usage: sh work-loop.sh <command> [arguments]
 #   skill <resolving-merge-conflicts | diagnosing-bugs | grilling>
 #   feedback
 #   approved <github | gitlab> <issue> <approved | changesRequested | rerun | review>
-#       The approval and the revision it covers, as JSON. The last argument is the label the
-#       issue is claimed from, `rerun` for an explicit re-run of a blocked issue and before the
-#       loop sets the approved label back, or `review`.
 #   select
 #   scratch-preview
 #   select review <github | gitlab>
 #   partition
 #   stack-check <start | bind | landing>
-#       Verify a GitHub worktree snapshot from stdin. Prints a native binding or a reason to stop.
 #   landing <preview | submit | reconcile | proof>
-#       Protected GitHub landing, invoked separately by the operator. Reads JSON on stdin.
 #   admit
 #   task help
 #   worker
 #   worker-result [--drain <run> | --solo <run> | --observe <run>] <hc address> <station> <issue> <lock ref> [<observation JSON>]
-#       Bounded wait and observation: {state, wait, result?, reason?, observation?}.
-#       state is working | result | indeterminate; wait preserves the full witnessed exit.
 #   usage-start <run> <implement|review> <issue>
 #   usage-end <run> <complete|partial> <event id|none|-> [<codex|claude> <log or log directory>]
-#       The coordinator records dispatch, then updates it from a bound native worker log.
 #   usage-records
 #   usage-report [--drill-down]
 #   effort help | <reserve | finish | check | status> <issue>
 #   issue-range <branch> <tracker> <reference> [<since>] [<store dir>]
 #   keep-work <branch> <path-safe ref> <tracker> <reference> [<store dir>]
-#       Moves this run's unpushed work commits onto ai/kept/<ref> and off <branch>. Exit 1 with
-#       `stop:` where the range holds a commit that is not the issue's; nothing has moved then.
 #   keep-pending <path-safe ref> <run>
 #   restore-pending <path-safe ref>
 #   worktree-remove <implement | review> <path-safe ref> <run> <head> <remote ref>
-#       After the caller confirms eligibility under the loop's locks, remove its derived tree.
-#       Exit 0: removed; exit 1: kept, with the path and reason. Fetches the exact ref from origin.
 #   rounds <github | gitlab> <issue>
 #   notes <issue>
 #   open-issues
 #   limits
-#       "<blocking ceiling or -> <entry ceiling>". Exit 3 for incompatible ceilings.
 #   full-gate <implement | review> <run> <ref> [--branch NAME | --tree-run RUN] [--launcher] -- <runner…>
 #   full-gate status
 #   full-gate run -- <runner…>   Start the runner from a reserved trusted launcher.
 #   tier <base rev> <head sha> [--ci]
-#       First covering verifyTiers entry, or nothing: the full local gate. --ci requires
-#       committed verifyCi and adds its workflow and jobs as .ci to the selected tier.
 #   ci-proof <pr> <host/owner/repo> <base branch> <head sha>
-#       Exact-head full-suite evidence for a bound GitHub request, as JSON.
 #   ready <pr> <host/owner/repo> <reviewed sha>
-#       Marks a draft ready. `ready`, or exit 1 with `closed` where the request was closed unmerged,
-#       `moved [<head>]` or `unreadable`. On GitLab, here and in `ci`, <pr> is the merge request's iid.
 #   ci <pr> <host/owner/repo> [<expected workflow>…]
-#       One poll: {ci, left, ready, head, evidence?, failures?}. ci is green | red | pending | missing | none | unreadable,
-#       left the seconds until the deadline, null where none could be derived. On GitLab any
-#       expected name asks for the merge request's pipeline, and `created` says when it was created.
 #   hint-route <hardening | style>
 #   hint-issue <hint id> <source issue> <reviewed sha> <title>
 #   hint-collect <collection> <hint id> <source issue> <reviewed sha>
-#       GitHub: one entry in the collection, its text on stdin. added | linked | duplicate.
-#       Exit 3: the collection is no open issue.
 #   label <github | gitlab | local> <needsTriage | refining | awaitingApproval | reviewing | hold>
 #   candidates <github | gitlab>
 #   grant [replace] [--proof]
 #   pending-write <issue> <revision fingerprint>
-#       Publishes the exact append bytes from stdin in the common Git directory. Returns
-#       {path, hash} after read-back. On failure, stderr says why and stdout is empty.
 #   store-branch
 #   local-hold <main tree> <snapshot>
 #   local-revision <main tree> <issue file> <commit as read> <hash as read>
-#       local: the current committed file's checkout hash if only holds changed. Exit 1 otherwise.
 #   append <issue file> <its hash as read> [<commit as read>]
-#       local: appends the block on stdin and prints the file's new hash. Exit 1: the file moved
-#       or a step before the write failed, nothing written. Exit 3: the write failed, or the file
-#       is not confirmed to be the revision read and the block.
 #   unedited <main tree> <issue file> [<its hash after the append> [<before it>]]
-#       local: exit 0 where the file is as HEAD holds it, or differs by this run's own append alone.
-#       Exit 1: somebody's uncommitted edit, which a commit of the file would take along.
 #   unclaim <main tree> <issue file> <its hash after the append> <commit message>
-#       local: commits the `refining` line's removal alone, keeps the append uncommitted and
-#       prints the file's new hash. Exit 1: stderr says whether the claim is off.
 #   stale-brief <main tree> <issue file>
 #
 # Failed reads return no verdict. Exit 2 means invalid usage.
@@ -2436,45 +2403,29 @@ task)
 work-loop.sh task limits
 work-loop.sh task begin <task> [<request limit>]
 work-loop.sh task continue <task> [<request limit>]
-work-loop.sh task admit <task> <admission> <stage> <qualified item> <revision> <drain>
-work-loop.sh task finish <task> <admission>
+work-loop.sh task drain <task> <stage> <drain> [<scope JSON> <concurrency>]
+work-loop.sh task admit <task> <admission> <stage> <qualified item> <revision> <drain> [<mutex JSON>]
+work-loop.sh task finish <task> <admission> [<outcome> [issue-local]]
 work-loop.sh task reserve-merge <task> <admission> <submission> <governing commit>
 work-loop.sh task resolve-merge <task> <submission> <refused|queued|merged>
 
-Stages are implement, review, refine, triageInbox and mergeDeps. IDs are
-coordinator-generated, unique in their scope and retained in hand-offs.
-Begin only for a new authorized task. Carry its ID to every participating
-stage, round, retry and restart, including scheduled continuations. Continue
-with that ID before processing and announce the returned limits. An unknown
-ID, missing record or failed read stops affected work until reconciled.
-A request can tighten the total with a nonnegative integer on continuation.
-Use limits for read-only plans. A direct named unit issue selects no batch.
+Preview with limits. Begin once with authority; continue the same task across
+stages and restarts. A nonnegative request limit can only tighten. Stop on
+missing records. See the queue's dispatch recipe for implement, review or refine.
 
-Admit only after existing eligibility, holds, worker and dispatch checks.
-Only admitted starts a new pass. Outstanding means reconcile the original
-admission with its live lease, revision and outcome. Recover under existing
-ownership rules using that admission, with no second charge. An unresolved
-revision blocks reassessing that item until its previous pass is reconciled.
-Finish after a terminal outcome, including a failed start or a hold found
-after admission, and its mandatory read-back and cleanup. An indeterminate
-outcome stays outstanding. A later pass uses a fresh admission ID.
+Bind a finite scope of unique qualified refs and concurrency (1 for serial).
+Resume by the same task, stage and drain IDs. Supply mutex keys and confirmed
+outcomes for bound work. Only a reconciled issue-local refine error may use
+issue-local. Other drains default to ten starts; task and stage limits persist.
 
-Reserve a merge after approval, verification and live-head checks. Pass the
-verified pushed target's full commit ID. Its committed cap tightens the task
-before reservation and stays bound on continuation. Only reserved allows the
-one head-bound submission. Resolve it after authoritative forge read-back.
-A timeout or inconclusive read stays reserved.
-A queued merge counts once even if it later completes or is cancelled.
-Recover pending or queued submissions from the forge before any further
-submission for that request. A refusal frees its reservation, and permits
-only a retry independently allowed by the merge skill. Reuse the admission
-for the same pass, with a new submission ID.
+Launch only on admitted. Finish after outcome read-back and cleanup. Uncertain
+work keeps its charge and reservation. Report usage, outstanding work, binding
+limit and eligible remainder.
 
-Report cumulative uses, outstanding records, remaining allowances, binding
-limit and eligible items left, with incomplete inventory marked. A task or
-stage ceiling yields exhausted when eligible work remains. Stop the affected
-scope after settling admitted work. A drainLimit still allows a new drain
-with the same task ID. A merge-only stop leaves assessments eligible.
+Reserve a merge with its full verified target commit after checks. Submit once
+on reserved and resolve after forge read-back. Uncertain stays reserved.
+Queued counts once; refusal frees the submission. An authorized retry needs a
+new submission ID under the same admission.
 HELP
     exit
   fi
@@ -2504,6 +2455,7 @@ STAGES = {
     "implement": "work", "review": "work", "refine": "work",
     "triageInbox": "triageInbox", "mergeDeps": "mergeDeps",
 }
+STOP_OUTCOMES = {"noStart", "error", "gateUnavailable"}
 
 
 def minimum(*values):
@@ -2539,18 +2491,67 @@ def report(record):
     }
 
 
+def words(raw):
+    value = json.loads(raw)
+    if not isinstance(value, list) or not all(isinstance(word, str) and word for word in value):
+        raise ValueError("expected a JSON array of nonempty strings")
+    return value
+
+
+def drain_rows(record, stage, drain):
+    return [row for row in record["admissions"].values()
+            if (row["stage"], row["drain"]) == (stage, drain)]
+
+
+def stopping_attempt(rows):
+    return next((row for row in rows if row.get("outcome") in STOP_OUTCOMES
+                 and not row.get("issueLocal")), None)
+
+
+def bounded_drain(record, args):
+    stage, drain = args[:2]
+    if STAGES.get(stage) != "work":
+        raise ValueError("stage does not support a bounded drain")
+    drains = record.setdefault("drains", {}).setdefault(stage, {})
+    rows = drain_rows(record, stage, drain)
+    binding = drains.get(drain)
+    if len(args) == 4:
+        scope, concurrency = words(args[2]), args[3]
+        if (len(scope) != len(set(scope)) or not all(re.fullmatch(r"[^:\\s]+:[^\\s]+", item) for item in scope)
+                or not re.fullmatch(r"[1-9][0-9]*", concurrency)):
+            raise ValueError("bounded drain requires unique qualified items and positive concurrency")
+        requested = {"scope": scope, "concurrency": int(concurrency)}
+        if binding is None and not rows:
+            drains[drain] = binding = requested
+        elif binding != requested:
+            raise ValueError("cannot change or retrofit a drain binding")
+    if binding is None:
+        raise ValueError("missing bounded drain; reconcile before dispatch")
+    attempted = {row["item"] for row in rows}
+    return {**binding, "stage": stage, "id": drain, "attempts": rows,
+            "stopped": stopping_attempt(rows),
+            "remainingItems": [item for item in binding["scope"] if item not in attempted]}
+
+
 def admit(record, status, args, disabled):
-    ident, stage, item, revision, drain = args
-    if stage not in STAGES:
+    ident, stage, item, revision, drain, *mutex_arg = args
+    stage_key = STAGES.get(stage)
+    if stage_key is None:
         raise ValueError("unknown admission stage")
+    binding = record.get("drains", {}).get(stage, {}).get(drain)
+    if (binding is not None) != bool(mutex_arg):
+        raise ValueError("bounded admission requires an existing drain binding and mutex array")
     admissions = record["admissions"]
     prior = admissions.get(ident)
     if prior:
-        if (prior["stage"], prior["item"], prior["revision"]) != (stage, item, revision):
+        same_drain = prior.get("mutex") is None or prior["drain"] == drain
+        if not same_drain or (prior["stage"], prior["item"], prior["revision"]) != (stage, item, revision):
             raise ValueError("admission ID has a different binding")
         return {"state": "finished" if prior["finished"] else "outstanding", "admission": prior}
-    if STAGES[stage] in disabled:
+    if stage_key in disabled:
         return {"state": "disabled", "stage": stage}
+    if binding is not None and item not in binding["scope"]:
+        return {"state": "outsideScope"}
     for row in status["outstanding"]:
         if (row["stage"], row["item"]) == (stage, item):
             return {"state": "outstanding", "admission": row}
@@ -2559,13 +2560,49 @@ def admit(record, status, args, disabled):
         limit = "request" if record["request"] == status["allowance"] else "taskAllowance"
         return {"state": "exhausted", "limit": limit}
     if scope["remaining"] == 0:
-        return {"state": "exhausted", "limit": STAGES[stage] + ".cap"}
-    in_drain = sum((row["stage"], row["drain"]) == (stage, drain) for row in admissions.values())
-    if scope["drainLimit"] is not None and in_drain >= scope["drainLimit"]:
-        return {"state": "drainLimit", "limit": scope["drainLimit"]}
-    admissions[ident] = {"id": ident, "stage": stage, "item": item, "revision": revision,
-                         "drain": drain, "finished": False}
-    return {"state": "admitted", "admission": admissions[ident]}
+        return {"state": "exhausted", "limit": stage_key + ".cap"}
+    rows = drain_rows(record, stage, drain)
+    drain_limit = scope["drainLimit"]
+    if binding is None and drain_limit is not None and len(rows) >= drain_limit:
+        return {"state": "drainLimit", "limit": drain_limit}
+    admission = {"id": ident, "stage": stage, "item": item, "revision": revision,
+                 "drain": drain, "finished": False}
+    if binding is not None:
+        if any(row["item"] == item for row in rows):
+            return {"state": "attempted"}
+        stop = stopping_attempt(rows)
+        if stop:
+            return {"state": "stopped", "admission": stop}
+        active = [row for row in rows if not row["finished"]]
+        if len(active) >= binding["concurrency"]:
+            return {"state": "capacity"}
+        mutex = words(mutex_arg[0])
+        for row in active:
+            if set(mutex).intersection(row["mutex"]):
+                return {"state": "mutex", "admission": row}
+        admission["mutex"] = mutex
+    admissions[ident] = admission
+    return {"state": "admitted", "admission": admission}
+
+
+def finish(record, args):
+    row = record["admissions"][args[0]]
+    binding = record.get("drains", {}).get(row["stage"], {}).get(row["drain"])
+    if binding is not None:
+        if (len(args) < 2 or args[1] in ("indeterminate", "working", "starting", "live")
+                or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", args[1])):
+            raise ValueError("bounded admission needs a confirmed outcome")
+        issue_local = len(args) == 3
+        if issue_local and (row["stage"] != "refine" or args[1:] != ["error", "issue-local"]):
+            raise ValueError("issue-local requires a bounded refinement error")
+        if row["finished"] and (row["outcome"], row.get("issueLocal", False)) != (args[1], issue_local):
+            raise ValueError("cannot replace the recorded result")
+        row["outcome"] = args[1]
+        if issue_local:
+            row["issueLocal"] = True
+    elif len(args) != 1:
+        raise ValueError("outcome argument requires a bounded admission")
+    row["finished"] = True
 
 
 def reserve_merge(record, status, args, disabled):
@@ -2608,7 +2645,7 @@ def resolve_merge(record, args):
 
 
 def run(directory, config, target, action, task, args):
-    sizes = {"begin": (0, 1), "continue": (0, 1), "admit": (5,), "finish": (1,),
+    sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 4), "admit": (5, 6), "finish": (1, 2, 3),
              "reserve-merge": (3,), "resolve-merge": (2,)}
     if action not in sizes or len(args) not in sizes[action] or not task or not all(args):
         raise ValueError("invalid task command (see task help)")
@@ -2642,10 +2679,12 @@ def run(directory, config, target, action, task, args):
             record["request"] = minimum(record["request"], request)
 
         result = {}
-        if action == "admit":
+        if action == "drain":
+            result = {"drain": bounded_drain(record, args)}
+        elif action == "admit":
             result = admit(record, report(record), args, disabled)
         elif action == "finish":
-            record["admissions"][args[0]]["finished"] = True
+            finish(record, args)
         elif action == "reserve-merge":
             if "mergeDeps" in target["disabled"]:
                 raise ValueError("merge submissions are disabled on the governing target")

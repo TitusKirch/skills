@@ -71,7 +71,7 @@ Announce the ordered queue and effective ceilings, then drain without fresh conf
 
 Follow **Requested outcome** in the reviewer's SKILL.md. Pass endpoint, limits, gates and progress where allowed and relay any narrowing.
 
-See `sh "$skill/templates/work-loop.sh" task help`. Preview uses `task limits`. Announce limits and continue the inherited task or begin an authorized task. Request a grant per coordinated start and relay verdicts as confirmed. After eligibility and dispatch checks, admit at `review` before launch. Reuse the admission ID for retries and reconcile outstanding admissions from live evidence. Finish after verified disposition and cleanup. The worker never charges.
+Use `task limits` in preview. Announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's REFERENCE at stage `review`, including for bounded sequential drains. Request a grant per coordinated start and relay confirmed verdicts. The drain owns charge, reconciliation and settlement.
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 

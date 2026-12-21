@@ -91,27 +91,37 @@ Pending files remain available across drains.
 
 ### 4. Announce the batch — then drain
 
-Announce the ordered queue — the deferred issues marked as such —, the withheld issues with their reasons, the stale claims step 2 hands on, and the cap — then drain. The intake rule is the approval for refining these issues; nothing more is asked. **A preview stops here** — after the plan, with no lock taken and nothing written (step 1).
+Announce the ordered queue with deferrals, withheld reasons, stale claims and cap. The intake rule grants refinement. **A preview stops here** without locks or writes.
 
 ### 5. Drain
 
-Read `task help` from `templates/work-loop.sh` (`task limits` in preview). Announce limits and continue or begin the task. For coordinated starts request one grant with `slots: 2` for consensus. Bind its weight to the single `refine` admission before launch and retain it across restart until both workers are accounted for and cleaned up. Reuse the admission on retries. The queue admits and finishes the pass and relays decisions; the coordinator owns its issue lease.
+Use `task limits` in preview. Announce limits and use `task begin` or `task continue` with the same task ID. A coordinated consensus grant takes `slots: 2` for one admission through restart and both workers' cleanup. Defer pairs above shared capacity. Relay confirmed decisions.
 
-Follow **Progress updates** in `refine-issue`'s REFERENCE. Re-read candidates each iteration and start a fresh worker per admitted issue, stale claims first. Use `work.concurrency` in parallel (`work.cap` or 10 by default). Defer consensus when the shared ceiling cannot fit both workers.
+Follow **Progress updates** in `refine-issue`'s REFERENCE. Re-read candidates before each fresh worker, stale claims first.
 
-**Before dispatch**, apply **Task effort** in `refine-issue`'s REFERENCE, including the initial pair. Defer refusals unclaimed. Pass issue, worker id, profile or none, verified repository and any explicit forge target, intake checks and autonomous context suppressing undecided-feature lines. For consensus pass both reservation ids, coordinator role and absolute `hc`, `env` and client paths. The unit checks its write grant.
+**Before dispatch**, apply **Task effort** in `refine-issue`'s REFERENCE, including the initial pair. Defer refusals unclaimed. Pass issue, worker ID, profile or none, verified repo and explicit forge target, intake checks and autonomous context (no opt-in notices). Consensus also needs both reservation IDs, coordinator role and absolute `hc`, `env` and client paths. The unit checks its write grant.
 
-**Per-issue lock, always.** Every worker takes its issue's **refine issue** lock (`refine:<ref>`) and repeats `refine-issue`'s step 3 under it. A held lock or failed eligibility check returns `skipped` without writing. Move to the next issue.
+Each worker takes its issue's **refine issue** lock (`refine:<ref>`), then repeats `refine-issue`'s step 3. Held or ineligible returns `skipped` without a write.
 
-**Heartbeat the lock each iteration** — `sh "$skill/templates/worklock.sh" heartbeat refine <run>`, once per issue. `12` means the lock is no longer this run's: start no further worker and report. The lock is released explicitly at step 6.
+Heartbeat each iteration: `sh "$skill/templates/worklock.sh" heartbeat refine <run>`. On `12` stop dispatch and report.
 
-**Confirm the worker's unit result against the tracker.** Under `hc`, use `templates/work-loop.sh worker-result` as **Launching a worker** in `implement-issue`'s REFERENCE specifies. For consensus, read the coordinator (worker 1). The coordinator reads worker 2. Count `recorded: awaitingApproval` only if confirmed. Otherwise expect the opening state with no claim. On an indeterminate result, judge the refine lock, read the issue and report it, leaving the ledger alone and never relaunching it. On a witnessed exit with no result, reap by worker run id and hand off verified claim proof and exit to **A stale `refining` claim**. Count the issue once against the cap. Write the pass's pending-write ledger as in step 3.
+Use the rolling wait for bounded parallel drains and `templates/work-loop.sh worker-result` as **Launching a worker** in implement's REFERENCE specifies for other `hc` drains. Confirm the result (consensus: coordinator) against `awaitingApproval` or the unclaimed opening state. If indeterminate, check lock and tracker and retain the reservation. On witnessed exit without result, reap by worker ID and pass claim and exit proof to **A stale `refining` claim**. Count once and apply step 3's ledger.
 
-**Close confirmed hc workers.** Save the report material and the coordinator's worker 2 terminal entries, then close each confirmed worker by the address this drain started, following **Under `hc`: run, wait, read, close** in `implement-issue`'s REFERENCE.
+Save report evidence and worker 2 terminal entries. Close confirmed workers by launch address per **Under `hc`: run, wait, read, close** in implement's REFERENCE.
 
-**On `local` the worker commits its own hand-off.** With a matching refinement append grant, the worker's record commits the brief and the `awaitingApproval` state **together, in one commit**, in the main working tree's store, holding the shared **store** lock only around that update and its commit — **The refinement states are `state` keys** in `refine-issue`'s `trackers/local.md`. Without that approval a proposed append is not written: the worker returns it in its report as uncommitted and claims no transition. Where it proposed nothing, its record commits the state alone, approval or not. This drain commits nothing itself, on any tracker.
+On `local`, the worker alone commits in the main tree under the store lock. **The refinement states are `state` keys** in `refine-issue`'s `trackers/local.md`. With an append grant, commit brief and state together. Without a grant, report the uncommitted proposal and claim no transition. With no proposal, commit the state alone.
 
-Each worker returns `recommendReady`, `awaitingAnswers`, `awaitingWrite`, `notWorthWorking`, `skipped` or `error`. Any outcome but `error` → **continue**. **`error` stops the drain** when it is the tracker or the config — the next worker would meet the same; one confined to its issue is reported and the drain goes on.
+Continue after an `error` confined to one issue, such as a confirmed overwritten edit, once reconciled and the proposal kept. Tracker, config and unclassified errors stop dispatch.
+
+#### Bounded rolling admission
+
+Use this queue's `templates/work-loop.sh`. Bind ordered qualified refs with `task drain <task> refine <drain> <scope JSON> <concurrency>` (1 for serial). Ordinary drains default to ten starts.
+
+Resume with the same IDs and no scope arguments. Restore attempts and stops from the ledger. Reconcile starts against locks and claims. Retain slots, mutexes and charges for live or uncertain workers, including prior drains. Stop dispatch on missing proof or lost authority.
+
+On start and wake, recheck scope, intake, holds, dependencies, leases, decisions and mutexes. Refill in order with `task admit <task> <id> refine <item> <revision> <drain> <mutex JSON>`. Only `admitted` launches once. After read-back and cleanup run `task finish <task> <id> <outcome>`, or `task finish <task> <id> error issue-local` for the confirmed case above. Report `error`. No-start and unavailable gates stop dispatch.
+
+Heartbeat during waits. With builtin use completion or wait-for-any. A batch-only host stops admissions. With `hc`, use the **Rolling admission** wait in the bound `implement-issue` reference. Settle started peers before reporting.
 
 ### 6. Report & release
 

@@ -338,7 +338,7 @@ work/refine-issue-queue/SKILL.md
   \`refine-issue\`'s step 3 defines it || A new edit needs a fresh adoption. : step : refine-skill : 3. Read the issue, and read its label
   Follow **Progress updates** in \`refine-issue\`'s REFERENCE : before : refine : Progress updates
   **Before dispatch**, apply **Task effort** : before : refine : Task effort
-  **Per-issue lock, always.** Every worker takes : step : refine-skill : 3. Read the issue, and read its label
+  Each worker takes its issue's **refine issue** lock : step : refine-skill : 3. Read the issue, and read its label
   \`templates/work-loop.sh worker-result\` as **Launching a worker** : before : implement : Launching a worker
   **Under \`hc\`: run, wait, read, close** : before : implement : Under \`hc\`: run, wait, read, close
   **The refinement states are \`state\` keys** : before : refine-local : The refinement states are \`state\` keys
