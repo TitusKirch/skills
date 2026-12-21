@@ -843,60 +843,10 @@ case $verb in
 effort)
   if [ "$#" -eq 1 ] && [ "$1" = help ]; then
     cat <<'EFFORT_HELP'
-Run effort reserve|check|finish ISSUE in the coordinating clone. Pass one JSON object
-on stdin. Use the same tracker-qualified issue as in the unit result. The private
-record is shared by linked worktrees and survives batches, new heads and profiles.
-Run effort status ISSUE without stdin for the current record. When only an issue
-reference was passed, verify the single matching reserved action before work.
-
-reserve: Pass actions, an array of {id, station, kind, worker}. Use the worker's
-run id for its first action and mint subsequent ids with worklock.sh id. station is
-implement, review or refine. Use start for a worker launch
-and attempt for work in the current session, including consequential retries. worker
-is the exact client:model@effort to be used, or null if unknown. For discretionary
-existing work add extra: true and question with the named risk or disputed question.
-Reserve initial consensus work together with coordinator set to the id of the
-coordinating action in the array. For an in-session retry or later consensus phase,
-pass the ongoing first action's id as parent. It must still own the live issue lock.
-A retry charges one attempt for the same station and worker. Finish it yourself,
-leaving the first action outstanding. Only the refine coordinator may reserve
-further starts under its own action. Launch each action only once. The result must
-say reserved before work starts. A stop or error defers
-the affected issue until its reason clears. Never relaunch to resolve uncertainty.
-
-Use only authorized constraints. Pass limits as a map from units to ceilings, using
-starts, attempts, or rounds for review entries. For a round ceiling pass rounds as
-{used, next, evidence} with the fresh tracker count, entries this action could add,
-and its evidence pointer. Recheck these counts before any review entry or return
-for changes. Unknown consumption or action cost under any hard ceiling stops work.
-For worker restrictions pass models as the exact allowed worker strings. Omit
-absent constraints. Tighter values and model intersections persist. Where the run
-can prove counts before the record opened, pass baseline: {counts, evidence} for
-starts and/or attempts. The absence of logs is not proof of zero. Use openedAt and
-the evidence pointers when reconciling history. Existing usage and tracker records
-can prove a count only if coverage is complete. Keep unknown units in their own
-units. If a shared limit cannot be proved for the plan, stop without launching.
-
-Use renewal: {id, limits?, models?} only for a fresh authorized human decision with
-a stable evidence id. It replaces only named constraints (models: null clears the
-model restriction), never usage or stricter repo rules. An already seen id cannot
-renew again. Pass retry as the ids of failed actions only with authority to retry.
-
-check: Queue units check their existing {id, station, worker} before work and do
-not reserve it again. The launcher owns finish for those units. Direct runs own
-their attempt and finish it themselves. Check actual client, model and effort.
-Before a review entry or return for changes, check again with fresh rounds evidence
-and the upcoming entry as next when an explicit round limit applies.
-
-finish: Pass {id, state, proof}. State is complete, failed, indeterminate, or
-noStart for a reservation proved unused before invocation. Keep a nonsecret
-evidence pointer. Failed and indeterminate actions remain charged. An unresolved
-reservation defers other work. Reconcile under existing locks from witnessed
-evidence, then finish the same id. An error is never evidence of a zero count.
-
-Report entries and proof, limits, remaining counts and unknowns. Keep required
-checks, independent judgment, findings, unpublished work and pending writes in
-their existing hand-off records. Do not copy prompts, credentials or logs here.
+effort reserve|check|finish|status ISSUE (qualified; JSON except status).
+reserve: {actions:[{id,station,kind,worker}]}; check: {id,station,worker};
+finish: {id,state,proof}. See Task effort for constraints, retries and proof.
+Launch only on reserved. The launcher settles queued starts.
 EFFORT_HELP
     exit 0
   fi
@@ -2400,32 +2350,17 @@ partition)
 task)
   if [ "${1-}" = help ]; then
     cat <<'HELP'
-work-loop.sh task limits
-work-loop.sh task begin <task> [<request limit>]
-work-loop.sh task continue <task> [<request limit>]
-work-loop.sh task drain <task> <stage> <drain> [<scope JSON> <concurrency>]
-work-loop.sh task admit <task> <admission> <stage> <qualified item> <revision> <drain> [<mutex JSON>]
-work-loop.sh task finish <task> <admission> [<outcome> [issue-local]]
-work-loop.sh task reserve-merge <task> <admission> <submission> <governing commit>
-work-loop.sh task resolve-merge <task> <submission> <refused|queued|merged>
+work-loop.sh task
+  limits
+  begin|continue TASK [LIMIT]
+  drain TASK STAGE DRAIN [SCOPE_JSON CONCURRENCY]
+  admit TASK ID STAGE ITEM REVISION DRAIN [MUTEX_JSON] [CEILING WORKER_IDS_JSON]
+  finish TASK ID [OUTCOME [issue-local]] [WORKER_PROOFS_JSON]
+  reserve-merge TASK ID SUBMISSION FULL_TARGET_COMMIT
+  resolve-merge TASK SUBMISSION refused|queued|merged
 
-Preview with limits. Begin once with authority; continue the same task across
-stages and restarts. A nonnegative request limit can only tighten. Stop on
-missing records. See the queue's dispatch recipe for implement, review or refine.
-
-Bind a finite scope of unique qualified refs and concurrency (1 for serial).
-Resume by the same task, stage and drain IDs. Supply mutex keys and confirmed
-outcomes for bound work. Only a reconciled issue-local refine error may use
-issue-local. Other drains default to ten starts; task and stage limits persist.
-
-Launch only on admitted. Finish after outcome read-back and cleanup. Uncertain
-work keeps its charge and reservation. Report usage, outstanding work, binding
-limit and eligible remainder.
-
-Reserve a merge with its full verified target commit after checks. Submit once
-on reserved and resolve after forge read-back. Uncertain stays reserved.
-Queued counts once; refusal frees the submission. An authorized retry needs a
-new submission ID under the same admission.
+See Rolling admission for dispatch. Only admitted launches. Reconcile
+outstanding with its original ID. Only reserved allows a merge submission.
 HELP
     exit
   fi
@@ -2508,6 +2443,18 @@ def stopping_attempt(rows):
                  and not row.get("issueLocal")), None)
 
 
+def positive(raw):
+    if not re.fullmatch(r"[1-9][0-9]*", raw):
+        raise ValueError("expected positive concurrency")
+    return int(raw)
+
+
+def weight(row, drain=None):
+    if "workers" in row:
+        return len(row["workers"])
+    return 1 + (row["stage"] == "refine" and row["drain"] != drain)
+
+
 def bounded_drain(record, args):
     stage, drain = args[:2]
     if STAGES.get(stage) != "work":
@@ -2516,11 +2463,10 @@ def bounded_drain(record, args):
     rows = drain_rows(record, stage, drain)
     binding = drains.get(drain)
     if len(args) == 4:
-        scope, concurrency = words(args[2]), args[3]
-        if (len(scope) != len(set(scope)) or not all(re.fullmatch(r"[^:\\s]+:[^\\s]+", item) for item in scope)
-                or not re.fullmatch(r"[1-9][0-9]*", concurrency)):
-            raise ValueError("bounded drain requires unique qualified items and positive concurrency")
-        requested = {"scope": scope, "concurrency": int(concurrency)}
+        scope = words(args[2])
+        if len(scope) != len(set(scope)) or not all(re.fullmatch(r"[^:\s]+:[^\s]+", item) for item in scope):
+            raise ValueError("bounded drain requires unique qualified items")
+        requested = {"scope": scope, "concurrency": positive(args[3])}
         if binding is None and not rows:
             drains[drain] = binding = requested
         elif binding != requested:
@@ -2534,19 +2480,28 @@ def bounded_drain(record, args):
 
 
 def admit(record, status, args, disabled):
-    ident, stage, item, revision, drain, *mutex_arg = args
+    ident, stage, item, revision, drain = args[:5]
     stage_key = STAGES.get(stage)
     if stage_key is None:
         raise ValueError("unknown admission stage")
     binding = record.get("drains", {}).get(stage, {}).get(drain)
+    weighted = len(args) >= 7
+    mutex_arg = args[5:-2] if weighted else args[5:]
+    workers = words(args[-1]) if weighted else []
+    if weighted and (stage_key != "work" or not 1 <= len(workers) <= 1 + (stage == "refine")
+                     or len(set(workers)) != len(workers) or any(not w.strip() for w in workers)):
+        raise ValueError("invalid worker IDs")
+    ceiling = positive(args[-2]) if weighted else None
     if (binding is not None) != bool(mutex_arg):
-        raise ValueError("bounded admission requires an existing drain binding and mutex array")
+        raise ValueError("bound drain and mutex array must agree")
     admissions = record["admissions"]
     prior = admissions.get(ident)
     if prior:
         same_drain = prior.get("mutex") is None or prior["drain"] == drain
         if not same_drain or (prior["stage"], prior["item"], prior["revision"]) != (stage, item, revision):
             raise ValueError("admission ID has a different binding")
+        if weighted and prior.get("workers") != workers:
+            raise ValueError("worker ID binding changed")
         return {"state": "finished" if prior["finished"] else "outstanding", "admission": prior}
     if stage_key in disabled:
         return {"state": "disabled", "stage": stage}
@@ -2573,14 +2528,23 @@ def admit(record, status, args, disabled):
         stop = stopping_attempt(rows)
         if stop:
             return {"state": "stopped", "admission": stop}
-        active = [row for row in rows if not row["finished"]]
-        if len(active) >= binding["concurrency"]:
+    active = [row for row in status["outstanding"] if STAGES[row["stage"]] == "work"]
+    if binding is not None:
+        peers = [row for row in active if row["stage"] == stage]
+        if sum(weight(row, drain) for row in peers) + (len(workers) or 1) > binding["concurrency"]:
             return {"state": "capacity"}
         mutex = words(mutex_arg[0])
-        for row in active:
-            if set(mutex).intersection(row["mutex"]):
+        for row in peers:
+            if mutex and ("mutex" not in row or set(mutex).intersection(row["mutex"])):
                 return {"state": "mutex", "admission": row}
         admission["mutex"] = mutex
+    if weighted:
+        if any(set(workers).intersection(row.get("workers", ())) for row in admissions.values()):
+            raise ValueError("worker ID already reserved")
+        occupied = sum(map(weight, active))
+        if occupied + len(workers) > ceiling:
+            return {"state": "capacity", "occupied": occupied, "limit": ceiling}
+        admission["workers"] = workers
     admissions[ident] = admission
     return {"state": "admitted", "admission": admission}
 
@@ -2588,8 +2552,19 @@ def admit(record, status, args, disabled):
 def finish(record, args):
     row = record["admissions"][args[0]]
     binding = record.get("drains", {}).get(row["stage"], {}).get(row["drain"])
+    workers = row.get("workers")
+    if workers:
+        proof = json.loads(args.pop()) if len(args) > 1 else None
+        if (not isinstance(proof, list) or len(proof) != len(workers)
+            or {entry["id"] for entry in proof} != set(workers)
+            or any(entry["state"] not in ("ended", "noStart")
+                   or not isinstance(entry["proof"], str) or not entry["proof"].strip()
+                   for entry in proof)):
+            raise ValueError("incomplete worker proofs")
+        if not row["finished"]:
+            row["settlements"] = proof
     if binding is not None:
-        if (len(args) < 2 or args[1] in ("indeterminate", "working", "starting", "live")
+        if (len(args) not in (2, 3) or args[1] in ("indeterminate", "working", "starting", "live")
                 or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", args[1])):
             raise ValueError("bounded admission needs a confirmed outcome")
         issue_local = len(args) == 3
@@ -2645,7 +2620,7 @@ def resolve_merge(record, args):
 
 
 def run(directory, config, target, action, task, args):
-    sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 4), "admit": (5, 6), "finish": (1, 2, 3),
+    sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 4), "admit": (5, 6, 7, 8), "finish": (1, 2, 3, 4),
              "reserve-merge": (3,), "resolve-merge": (2,)}
     if action not in sizes or len(args) not in sizes[action] or not task or not all(args):
         raise ValueError("invalid task command (see task help)")
@@ -3133,31 +3108,69 @@ admit)
     def word: type == "string" and length > 0;
     def count: type == "number" and . >= 0 and floor == .;
     def words: type == "array" and all(.[]; word);
-    def row: type == "object" and (.ref | word) and (.mutex == null or (.mutex | words));
-    def occupied: .state == "starting" or .state == "live";
+    def slots: .slots | if . == null then 1 else . end;
+    def row: type == "object" and (.ref | word) and (.mutex == null or (.mutex | words))
+      and (slots | IN(1, 2));
+    def occupied: .state | IN("starting", "live", "unresolved");
     def unique_refs: (map(.ref) | unique | length) == length;
     def valid:
       type == "object" and has("scope") and (.scope == null or (.scope | words))
       and (.cap | count) and (.concurrency | count and . > 0)
+      and ((.mode // "fixed") | IN("fixed", "adaptive"))
+      and (.mode != "adaptive" or (.now | count))
       and (.stopped == null or (.stopped | word))
       and (.candidates | type == "array" and unique_refs and all(.[];
         row and (.wait == null or (.wait | (.reason | word) and (.until | word)))))
       and (.attempts | type == "array" and all(.[];
-        row and (.state | IN("starting", "live", "ended", "noStart"))
+        row and (.state | IN("starting", "live", "unresolved", "ended", "noStart"))
         and (.priorDrain == null or (.priorDrain == true and occupied)))
         and (map(select(occupied)) | unique_refs));
     def waiting($reason; $until): {reason: $reason, until: $until};
     def mutex_with($candidate):
       any(.mutex[]?; . as $group | ($candidate.mutex // []) | index($group) != null);
+    def amount: type == "number" and . >= 0;
+    def need($key): (.needs | objects | .[$key] | select(amount)) // null;
+    def pool($key): (.pools | objects | .[$key] | select(word)) // null;
+    def pressure($run; $pending; $occupied):
+      ($run.now + 15) as $wake
+      | if $run.reconciled != true then
+          waiting("occupancy unconfirmed"; "reconcile starts and leases") + {wakeAt: $wake}
+        else
+          . as $row
+          | [("cpu", "memory", "disk", "provider") as $key
+             | ($row | need($key)) as $need | select($need != 0)
+             | ($row | pool($key)) as $pool
+             | [$pending[] | select($pool == null or (pool($key) // $pool) == $pool)
+                | need($key)] as $peer
+             | ($run.telemetry | objects | .[$key] | objects
+                | if $pool then .[$pool] | objects else . end
+                | select((.available | amount) and (.observedAt | count) and (.expiresAt | count)
+                  and .observedAt <= $run.now and $run.now < .expiresAt)) // null
+             | if . and (.available == 0 or ($need != null and $need + ($peer | add // 0) > .available))
+               then {blocked: $key, retryAt}
+               elif $need == null or . == null or ($peer | index(null)) != null
+               then {unknown: $key} else empty end] as $limits
+          | [$limits[].blocked // empty] as $blocked
+          | [$limits[].unknown // empty] as $unknown
+          | if $blocked != [] then
+              waiting("insufficient " + ($blocked | join(", ")); "capacity release, refresh or reset")
+              + {wakeAt: ([$wake, ($limits[].retryAt | select(count and . > $run.now))] | min)}
+            elif $unknown != [] and ($occupied > 0 or slots > 1) then
+              waiting(($unknown | join(", ")) + " capacity unknown"; "fresh evidence or idle")
+              + {wakeAt: $wake}
+            else null end
+        end;
     if length != 1 or (.[0] | valid | not) then error("invalid admission snapshot") else .[0] end
     | . as $run
     | [.attempts[] | select(occupied)] as $active
+    | ([$active[] | slots] | add // 0) as $occupied
+    | [$active[] | select(.state != "live")] as $pending
     | ([.attempts[] | select(.state != "noStart" and .priorDrain != true)] | length) as $reserved
     | (.stopped // (first(.attempts[] | select(.state == "noStart") | "launch failed for \(.ref)") // null)) as $stop
     | [.candidates[] | . as $candidate
       | (first($active[] | select(.ref == $candidate.ref)) // null) as $owner
       | (first($active[] | select(mutex_with($candidate))) // null) as $mutex
-      | {ref, wait: (
+      | {ref, slots: slots, wait: (
         if $run.scope != null and ($run.scope | index($candidate.ref)) == null
         then waiting("outside this drain"; "a new authorized drain")
         elif $owner then waiting("worker already owns \($owner.ref)"; "worker completion and retry checks")
@@ -3167,11 +3180,18 @@ admit)
         elif $stop then waiting($stop; "reconciliation and a new drain")
         elif $reserved >= $run.cap then waiting("launch cap"; "a new drain")
         elif $mutex then waiting("mutex with \($mutex.ref)"; "that worker releases the slot")
-        elif ($active | length) >= $run.concurrency then waiting("all worker slots occupied"; "any worker releases a slot")
+        elif slots > $run.concurrency then waiting("worker group exceeds concurrency"; "a higher ceiling")
+        elif $occupied + slots > $run.concurrency then
+          if slots == 1 then waiting("all worker slots occupied"; "any worker releases a slot")
+          else waiting("worker group needs \(slots) slots"; "more slots become free") end
+        elif $run.mode == "adaptive" then pressure($run; $pending; $occupied)
         else null end)}] as $queue
-    | (first($queue[] | select(.wait == null) | .ref) // null) as $start
-    | {start: $start, waiting: [$queue[] | select(.wait != null) | {ref} + .wait],
-       action: (if $start then "start" elif ($active | length) > 0 then "wait" else "finish" end)}
+    | (first($queue[] | select(.wait == null)) // null) as $start
+    | ([$queue[] | .wait.wakeAt // empty] | min) as $wake
+    | {start: $start.ref, waiting: [$queue[] | select(.wait != null) | {ref} + (.wait | del(.wakeAt))],
+       action: (if $start then "start" elif $occupied > 0 or $wake != null then "wait" else "finish" end)}
+      + (if $run.mode == "adaptive" then {slots: $start.slots, wakeAt: $wake}
+         else {} end)
   '
   ;;
 

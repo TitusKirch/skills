@@ -95,7 +95,7 @@ Announce the ordered queue with deferrals, withheld reasons, stale claims and ca
 
 ### 5. Drain
 
-Use `task limits` in preview. Announce limits and use `task begin` or `task continue` with the same task ID. A coordinated consensus grant takes `slots: 2` for one admission through restart and both workers' cleanup. Defer pairs above shared capacity. Relay confirmed decisions.
+Use `task limits` in preview. Announce limits and use `task begin` or `task continue` with the same task ID. Reserve both consensus slots before either start. Keep one admission through restart and both workers' cleanup. Relay confirmed decisions.
 
 Follow **Progress updates** in `refine-issue`'s REFERENCE. Re-read candidates before each fresh worker, stale claims first.
 
@@ -105,23 +105,23 @@ Each worker takes its issue's **refine issue** lock (`refine:<ref>`), then repea
 
 Heartbeat each iteration: `sh "$skill/templates/worklock.sh" heartbeat refine <run>`. On `12` stop dispatch and report.
 
-Use the rolling wait for bounded parallel drains and `templates/work-loop.sh worker-result` as **Launching a worker** in implement's REFERENCE specifies for other `hc` drains. Confirm the result (consensus: coordinator) against `awaitingApproval` or the unclaimed opening state. If indeterminate, check lock and tracker and retain the reservation. On witnessed exit without result, reap by worker ID and pass claim and exit proof to **A stale `refining` claim**. Count once and apply step 3's ledger.
+Use rolling waits for bounded or adaptive parallel drains and `templates/work-loop.sh worker-result` as **Launching a worker** in implement's REFERENCE specifies for other `hc` drains. Confirm the result (consensus: coordinator) against `awaitingApproval` or the unclaimed opening state. If indeterminate, check lock and tracker and retain the reservation. On witnessed exit without result, reap by worker ID and pass claim and exit proof to **A stale `refining` claim**. Count once and apply step 3's ledger.
 
-Save report evidence and worker 2 terminal entries. Close confirmed workers by launch address per **Under `hc`: run, wait, read, close** in implement's REFERENCE.
+Save both workers' evidence. Close confirmed terminals by launch address per **Under `hc`: run, wait, read, close** in implement's REFERENCE.
 
 On `local`, the worker alone commits in the main tree under the store lock. **The refinement states are `state` keys** in `refine-issue`'s `trackers/local.md`. With an append grant, commit brief and state together. Without a grant, report the uncommitted proposal and claim no transition. With no proposal, commit the state alone.
 
 Continue after an `error` confined to one issue, such as a confirmed overwritten edit, once reconciled and the proposal kept. Tracker, config and unclassified errors stop dispatch.
 
-#### Bounded rolling admission
+#### Rolling admission
 
-Use this queue's `templates/work-loop.sh`. Bind ordered qualified refs with `task drain <task> refine <drain> <scope JSON> <concurrency>` (1 for serial). Ordinary drains default to ten starts.
+Use this queue's `templates/work-loop.sh`. See **Adaptive refinement admission** in `refine-issue`'s REFERENCE. Bind finite scopes with `task drain <task> refine <drain> <scope JSON> <concurrency>` (1 for serial). Ordinary drains default to ten starts.
 
-Resume with the same IDs and no scope arguments. Restore attempts and stops from the ledger. Reconcile starts against locks and claims. Retain slots, mutexes and charges for live or uncertain workers, including prior drains. Stop dispatch on missing proof or lost authority.
+Resume with the same IDs and no scope. Restore ledger attempts and stops; reconcile locks and claims. Retain slots, mutexes and charges for live or uncertain workers, including prior drains. Stop dispatch on missing proof or lost authority.
 
-On start and wake, recheck scope, intake, holds, dependencies, leases, decisions and mutexes. Refill in order with `task admit <task> <id> refine <item> <revision> <drain> <mutex JSON>`. Only `admitted` launches once. After read-back and cleanup run `task finish <task> <id> <outcome>`, or `task finish <task> <id> error issue-local` for the confirmed case above. Report `error`. No-start and unavailable gates stop dispatch.
+On start and wake recheck scope, intake, holds, dependencies, leases, decisions and mutexes. For bound work use `task admit <task> <id> refine <item> <revision> <drain> <mutex JSON>`. Only `admitted` launches once. After read-back and cleanup run `task finish <task> <id> <outcome>`, or `task finish <task> <id> error issue-local` for that confirmed case. Append all worker proofs for weighted work. Report `error`. No-start and unavailable gates stop dispatch.
 
-Heartbeat during waits. With builtin use completion or wait-for-any. A batch-only host stops admissions. With `hc`, use the **Rolling admission** wait in the bound `implement-issue` reference. Settle started peers before reporting.
+Heartbeat during waits. With builtin use completion or wait-for-any. Stop starts on batch-only hosts. Settle peers before reporting.
 
 ### 6. Report & release
 

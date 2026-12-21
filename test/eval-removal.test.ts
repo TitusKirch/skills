@@ -337,6 +337,7 @@ work/refine-issue-queue/SKILL.md
   use **Parent and child plans** in : before : refine : Parent and child plans
   \`refine-issue\`'s step 3 defines it || A new edit needs a fresh adoption. : step : refine-skill : 3. Read the issue, and read its label
   Follow **Progress updates** in \`refine-issue\`'s REFERENCE : before : refine : Progress updates
+  See **Adaptive refinement admission** in : before : refine : Adaptive refinement admission
   **Before dispatch**, apply **Task effort** : before : refine : Task effort
   Each worker takes its issue's **refine issue** lock : step : refine-skill : 3. Read the issue, and read its label
   \`templates/work-loop.sh worker-result\` as **Launching a worker** : before : implement : Launching a worker

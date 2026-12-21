@@ -624,11 +624,9 @@ The resolved `agents` key selects the mode.
 }
 ```
 
-| Entry under `agents.refine-issue` | The run                                                                                                                                   |
-| :-------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
-| absent or own `false`             | one session, attended or autonomous                                                                                                       |
-| `run`                             | the same; only `refine-issue-queue` starts its workers as that worker                                                                     |
-| `consensus`                       | this mode, attended or autonomous. `refine-issue-queue` starts each pass as `consensus[0]`, which coordinates ([below](#under-the-queue)) |
+- Absent or own `false`: one attended or autonomous session.
+- `run`: one session; only the queue starts it as the configured worker.
+- `consensus`: available in both modes. The queue's `consensus[0]` coordinates ([below](#under-the-queue)).
 
 `consensus` takes two `client:model@effort` workers, same provider allowed. Optional `rounds` sets positive `[cross, check]` limits, default `[2, 2]`.
 
@@ -636,13 +634,9 @@ Use `--with-provenance`. Skip absent or own `false`. Require one `run` worker or
 
 ### Who does what
 
-| Role                          | Who                                                                     | Does                                                                                                                                                                                        |
-| :---------------------------- | :---------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **the run**                   | this skill's direct run on the issue — under the queue, worker 1 itself | everything a pass does: the lock, the claim, steps 3 and 4, the write, the record, the report. It starts the workers, carries their results, and sorts the points by their statements alone |
-| **worker 1** (`consensus[0]`) | the first configured worker                                             | refines on its own, answers worker 2's points, **drafts** the blocks                                                                                                                        |
-| **worker 2** (`consensus[1]`) | the second configured worker                                            | refines on its own, answers worker 1's points, **checks** the draft before anything is written                                                                                              |
-
-The run alone holds the lock and claim and writes. The workers supply all answers.
+- **The run**, or worker 1 under the queue, owns the lock, claim, steps 3 and 4, writing, recording and reporting. It starts workers, carries results and sorts points by their statements alone.
+- **Worker 1** (`consensus[0]`) independently refines, answers worker 2 and drafts the blocks.
+- **Worker 2** (`consensus[1]`) independently refines, answers worker 1 and checks the draft before writes.
 
 ### Starting the pair
 
@@ -656,7 +650,15 @@ Start each phase afresh. Pass issue, revision, role, phase, checkout, profile, v
 
 Use only the queue's checked absolute paths for `hc`, `env` and both clients. Recheck executability for each launch.
 
-The coordinator counts as worker 1. It checks profile, takes the refine lock and claim, and owns writes and unit result. It refines before reading worker 2, then answers its points and drafts. Worker 2 gets the same profile. A `builtin` queue stops before locking because its coordinator cannot spawn.
+The coordinator checks the shared profile and owns the refine lock, claim, writes and result. With a weighted grant, verify both IDs, start worker 2 before refining and reuse both places across phases. Refine independently before reading worker 2. `builtin` stops before locking because it cannot spawn worker 2.
+
+### Adaptive refinement admission
+
+Resolve `work.admission` per parallel drain; fixed is default. Use `templates/work-loop.sh admit` with `cap`, `concurrency`, `scope` (ordered initial refs or null for filtered continuous work), ordered `candidates` and reconciled `attempts`. Rows use `ref`, launch/current `mutex` keys, `slots` (one or two), and for attempts `state` (starting, live, unresolved, ended or noStart). Set `priorDrain: true` only for occupied prior rows. Candidates can carry `wait: {reason, until}`.
+
+Adaptive input uses `mode: "adaptive"`, epoch `now` and `reconciled: true` only after verifying occupancy. Give summed `needs` and `telemetry` signals `{available, observedAt, expiresAt, retryAt?}` by cpu core headroom, memory bytes under limit, disk free bytes and provider start quota, with keys `cpu`, `memory`, `disk`, `provider`. Match execution-host and quota evidence. For separate pools, row `pools` names IDs; key signals by ID under each resource. Omit unknowns, use zero only for an exemption, and mark starts live for pressure once measured. Unknown capacity permits a single start only after idle reconciliation and within known constraints.
+
+Pass the effective ceiling and worker IDs after any bound mutex array to `task admit`. At finish append JSON `{id,state,proof}` entries for all workers, with state ended or proved noStart. The optional confirmed `error issue-local` precedes those proofs. Uncertain work keeps its charge and places. Report waits and clearing events and wait for a worker event or the earliest of `wakeAt`, heartbeat, stall deadline and 15 seconds. Use `hc wait --children any --json --timeout "$seconds"` and `worker-result --observe` for pending launches when available, or bounded sleep when idle. Refresh even if intake is unchanged.
 
 ### The rounds
 

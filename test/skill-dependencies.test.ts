@@ -103,6 +103,42 @@ for (const variant of ['standalone', 'shared'] as const) {
       task('admit', 't', 'b', 'refine', 'local:2', 'rev', 'd', '[]').state,
       'admitted'
     );
+
+    task('begin', 'weighted');
+    task('drain', 'weighted', 'refine', 'd', '["local:1","local:2"]', '2');
+    assert.equal(
+      task(
+        'admit',
+        'weighted',
+        'pair',
+        'refine',
+        'local:1',
+        'rev',
+        'd',
+        '[]',
+        '2',
+        '["one","two"]'
+      ).state,
+      'admitted'
+    );
+    const settled = [
+      { id: 'one', state: 'ended', proof: 'observed exit' },
+      { id: 'two', state: 'noStart', proof: 'not invoked' }
+    ];
+    task(
+      'finish',
+      'weighted',
+      'pair',
+      'error',
+      'issue-local',
+      JSON.stringify(settled)
+    );
+    assert.equal(task('drain', 'weighted', 'refine', 'd').drain.stopped, null);
+    assert.equal(
+      task('admit', 'weighted', 'next', 'refine', 'local:2', 'rev', 'd', '[]')
+        .state,
+      'admitted'
+    );
   });
 }
 

@@ -56,6 +56,193 @@ function readTask(dir: string, ...args: string[]) {
   return JSON.parse(result.stdout);
 }
 
+test('reserves an entire worker group with the task charge and restores its occupancy', async () => {
+  await inClone(async (dir) => {
+    readTask(dir, 'begin', 'capacity', '2');
+    const reserve = (
+      id: string,
+      concurrency: number,
+      workers: string[],
+      stage = 'refine'
+    ) => [
+      script,
+      'task',
+      'admit',
+      'capacity',
+      id,
+      stage,
+      `local:${id}`,
+      'rev',
+      'drain',
+      String(concurrency),
+      JSON.stringify(workers)
+    ];
+    const run = (args: string[]) => readTask(dir, ...args.slice(2));
+    const pair = reserve('pair', 2, ['first', 'second']);
+    assert.equal(
+      run(reserve('pair', 1, ['first', 'second'])).state,
+      'capacity'
+    );
+    assert.equal(run(pair).state, 'admitted');
+    const restored = readTask(dir, 'continue', 'capacity');
+    assert.equal(restored.used, 1);
+    assert.deepEqual(restored.outstanding[0].workers, ['first', 'second']);
+    assert.equal(run(pair).state, 'outstanding');
+    assert.equal(
+      run(reserve('next', 2, ['third'], 'review')).state,
+      'capacity'
+    );
+
+    const first = { id: 'first', state: 'ended', proof: 'launcher exit 0' };
+    const second = {
+      id: 'second',
+      state: 'noStart',
+      proof: 'launcher rejected before invocation'
+    };
+    assert.notEqual(
+      task(dir, 'finish', 'capacity', 'pair', JSON.stringify([first])).status,
+      0
+    );
+    assert.equal(
+      run(reserve('next', 2, ['third'], 'review')).state,
+      'capacity'
+    );
+    readTask(
+      dir,
+      'finish',
+      'capacity',
+      'pair',
+      JSON.stringify([first, second])
+    );
+    const exec = promisify(execFile);
+    const settlements = await Promise.all(
+      ['left', 'right'].map(async (id) => {
+        const { stdout } = await exec('sh', reserve(id, 2, [id], 'implement'), {
+          cwd: dir
+        });
+        return JSON.parse(stdout).state;
+      })
+    );
+    assert.deepEqual(settlements.sort(), ['admitted', 'exhausted']);
+    assert.equal(readTask(dir, 'continue', 'capacity').used, 2);
+  });
+});
+
+for (const issueLocal of [false, true]) {
+  test(`settles a bound pair atomically (issue-local: ${issueLocal})`, async () => {
+    await inClone((dir) => {
+      const pair = issueLocal ? 'github:TitusKirch/skills#764' : 'local:pair';
+      const next = issueLocal ? 'github:org/repos#765' : 'local:next';
+      const drain = ['drain', 'weighted', 'refine', 'old'];
+      readTask(dir, 'begin', 'weighted', '2');
+      if (issueLocal) {
+        const invalid = task(
+          dir,
+          ...drain,
+          JSON.stringify(['github:acme/work tree#764']),
+          '2'
+        );
+        assert.equal(invalid.status, 1, invalid.stdout);
+        assert.match(invalid.stderr, /requires unique qualified items/);
+        assert.equal(readTask(dir, 'continue', 'weighted').used, 0);
+      }
+      readTask(dir, ...drain, JSON.stringify([pair, next]), '2');
+      readTask(
+        dir,
+        'drain',
+        'weighted',
+        'refine',
+        'new',
+        '["local:peer"]',
+        '3'
+      );
+      const start = readTask(
+        dir,
+        'admit',
+        'weighted',
+        'pair',
+        'refine',
+        pair,
+        'rev',
+        'old',
+        '["group:docs"]',
+        '3',
+        '["one","two"]'
+      );
+      assert.equal(start.state, 'admitted');
+      const outstanding = readTask(dir, ...drain);
+      assert.equal(outstanding.used, 1);
+      assert.equal(outstanding.outstanding[0].item, pair);
+      assert.deepEqual(outstanding.outstanding[0].workers, ['one', 'two']);
+      const peer = () =>
+        readTask(
+          dir,
+          'admit',
+          'weighted',
+          'peer',
+          'refine',
+          'local:peer',
+          'rev',
+          'new',
+          '["group:docs"]',
+          '3',
+          '["three"]'
+        );
+      assert.equal(peer().state, 'mutex');
+      assert.notEqual(
+        task(dir, 'finish', 'weighted', 'pair', 'error').status,
+        0
+      );
+      const outcome = issueLocal ? ['error', 'issue-local'] : ['error'];
+      const first = { id: 'one', state: 'ended', proof: 'observed exit' };
+      const second = { id: 'two', state: 'noStart', proof: 'not invoked' };
+      assert.notEqual(
+        task(
+          dir,
+          'finish',
+          'weighted',
+          'pair',
+          ...outcome,
+          JSON.stringify([first])
+        ).status,
+        0
+      );
+      assert.equal(peer().state, 'mutex');
+      readTask(
+        dir,
+        'finish',
+        'weighted',
+        'pair',
+        ...outcome,
+        JSON.stringify([first, second])
+      );
+      const resumed = readTask(dir, 'drain', 'weighted', 'refine', 'old');
+      assert.equal(resumed.drain.attempts[0].item, pair);
+      assert.deepEqual(resumed.drain.remainingItems, [next]);
+      assert.equal(
+        resumed.drain.stopped?.outcome ?? null,
+        issueLocal ? null : 'error'
+      );
+      assert.equal(
+        readTask(
+          dir,
+          'admit',
+          'weighted',
+          'next',
+          'refine',
+          next,
+          'rev',
+          'old',
+          '[]'
+        ).state,
+        issueLocal ? 'admitted' : 'stopped'
+      );
+      assert.equal(peer().state, issueLocal ? 'exhausted' : 'admitted');
+      assert.equal(readTask(dir, 'continue', 'weighted').used, 2);
+    });
+  });
+}
+
 test('only an explicitly bounded work drain can pass the ten-start default', async () => {
   await inClone((dir) => {
     const items = Array.from({ length: 11 }, (_, i) => `local:${i + 1}`);
