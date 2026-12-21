@@ -2466,8 +2466,9 @@ task)
 work-loop.sh task limits
 work-loop.sh task begin <task> [<request limit>]
 work-loop.sh task continue <task> [<request limit>]
-work-loop.sh task admit <task> <admission> <stage> <qualified item> <revision> <drain>
-work-loop.sh task finish <task> <admission>
+work-loop.sh task drain <task> <stage> <drain> [<scope JSON> <concurrency>]
+work-loop.sh task admit <task> <admission> <stage> <qualified item> <revision> <drain> [<mutex JSON>]
+work-loop.sh task finish <task> <admission> [<outcome>]
 work-loop.sh task reserve-merge <task> <admission> <submission> <governing commit>
 work-loop.sh task resolve-merge <task> <submission> <refused|queued|merged>
 
@@ -2480,6 +2481,15 @@ ID, missing record or failed read stops affected work until reconciled.
 A request can tighten the total with a nonnegative integer on continuation.
 Use limits for read-only plans. A direct named unit issue selects no batch.
 
+For an explicitly authorized finite implement, review or refine backlog, bind
+the drain before its first admission. Scope is an ordered JSON array of unique
+qualified items; concurrency is 1 for sequential. Resume by reading the same
+binding with no scope arguments. Ordinary drains retain their ten-start default.
+For bound drains pass the mutex key array (possibly []) on every admission.
+Only admitted launches. Outstanding entries occupy slots until proven settled;
+use the returned drain attempts and remainingItems to reconstruct the dispatch
+snapshot and report against a fresh eligibility read.
+
 Admit only after existing eligibility, holds, worker and dispatch checks.
 Only admitted starts a new pass. Outstanding means reconcile the original
 admission with its live lease, revision and outcome. Recover under existing
@@ -2488,6 +2498,8 @@ revision blocks reassessing that item until its previous pass is reconciled.
 Finish after a terminal outcome, including a failed start or a hold found
 after admission, and its mandatory read-back and cleanup. An indeterminate
 outcome stays outstanding. A later pass uses a fresh admission ID.
+For a bound drain, finish records the confirmed unit outcome (or noStart for a
+proven unused launch). A finished item stays excluded from that drain.
 
 Reserve a merge after approval, verification and live-head checks. Pass the
 verified pushed target's full commit ID. Its committed cap tightens the task
@@ -2534,6 +2546,8 @@ STAGES = {
     "implement": "work", "review": "work", "refine": "work",
     "triageInbox": "triageInbox", "mergeDeps": "mergeDeps",
 }
+BOUNDED = {"implement", "review", "refine"}
+STOP_OUTCOMES = {"noStart", "error", "gateUnavailable"}
 
 
 def minimum(*values):
@@ -2569,18 +2583,62 @@ def report(record):
     }
 
 
+def words(raw):
+    value = json.loads(raw)
+    if not isinstance(value, list) or not all(isinstance(word, str) and word for word in value):
+        raise ValueError("expected a JSON array of nonempty strings")
+    return value
+
+
+def drain_rows(record, stage, drain):
+    return [row for row in record["admissions"].values()
+            if (row["stage"], row["drain"]) == (stage, drain)]
+
+
+def bounded_drain(record, args):
+    stage, drain = args[:2]
+    if stage not in BOUNDED:
+        raise ValueError("stage does not support a bounded drain")
+    drains = record.setdefault("drains", {}).setdefault(stage, {})
+    rows = drain_rows(record, stage, drain)
+    binding = drains.get(drain)
+    if len(args) == 4:
+        scope, concurrency = words(args[2]), args[3]
+        if (len(scope) != len(set(scope)) or not all(re.fullmatch(r"[^:\\s]+:[^\\s]+", item) for item in scope)
+                or not re.fullmatch(r"[1-9][0-9]*", concurrency)):
+            raise ValueError("bounded drain requires unique qualified items and positive concurrency")
+        requested = {"scope": scope, "concurrency": int(concurrency)}
+        if binding is None and not rows:
+            drains[drain] = binding = requested
+        elif binding != requested:
+            raise ValueError("cannot change or retrofit a drain binding")
+    if binding is None:
+        raise ValueError("missing bounded drain; reconcile before dispatch")
+    attempted = {row["item"] for row in rows}
+    return {**binding, "stage": stage, "id": drain, "attempts": rows,
+            "stopped": next((row for row in rows if row.get("outcome") in STOP_OUTCOMES), None),
+            "remainingItems": [item for item in binding["scope"] if item not in attempted]}
+
+
 def admit(record, status, args, disabled):
-    ident, stage, item, revision, drain = args
+    ident, stage, item, revision, drain = args[:5]
     if stage not in STAGES:
         raise ValueError("unknown admission stage")
+    binding = record.get("drains", {}).get(stage, {}).get(drain)
+    if (binding is not None) != (len(args) == 6):
+        raise ValueError("bounded admission requires an existing drain binding and mutex array")
     admissions = record["admissions"]
     prior = admissions.get(ident)
     if prior:
         if (prior["stage"], prior["item"], prior["revision"]) != (stage, item, revision):
             raise ValueError("admission ID has a different binding")
+        if binding is not None and prior["drain"] != drain:
+            raise ValueError("admission ID belongs to another drain")
         return {"state": "finished" if prior["finished"] else "outstanding", "admission": prior}
     if STAGES[stage] in disabled:
         return {"state": "disabled", "stage": stage}
+    if binding is not None and item not in binding["scope"]:
+        return {"state": "outsideScope"}
     for row in status["outstanding"]:
         if (row["stage"], row["item"]) == (stage, item):
             return {"state": "outstanding", "admission": row}
@@ -2590,12 +2648,42 @@ def admit(record, status, args, disabled):
         return {"state": "exhausted", "limit": limit}
     if scope["remaining"] == 0:
         return {"state": "exhausted", "limit": STAGES[stage] + ".cap"}
-    in_drain = sum((row["stage"], row["drain"]) == (stage, drain) for row in admissions.values())
-    if scope["drainLimit"] is not None and in_drain >= scope["drainLimit"]:
+    rows = drain_rows(record, stage, drain)
+    if binding is None and scope["drainLimit"] is not None and len(rows) >= scope["drainLimit"]:
         return {"state": "drainLimit", "limit": scope["drainLimit"]}
-    admissions[ident] = {"id": ident, "stage": stage, "item": item, "revision": revision,
-                         "drain": drain, "finished": False}
+    admission = {"id": ident, "stage": stage, "item": item, "revision": revision,
+                 "drain": drain, "finished": False}
+    if binding is not None:
+        if any(row["item"] == item for row in rows):
+            return {"state": "attempted"}
+        stop = next((row for row in rows if row.get("outcome") in STOP_OUTCOMES), None)
+        if stop:
+            return {"state": "stopped", "admission": stop}
+        active = [row for row in rows if not row["finished"]]
+        if len(active) >= binding["concurrency"]:
+            return {"state": "capacity"}
+        mutex = words(args[5])
+        for row in active:
+            if set(mutex).intersection(row["mutex"]):
+                return {"state": "mutex", "admission": row}
+        admission["mutex"] = mutex
+    admissions[ident] = admission
     return {"state": "admitted", "admission": admissions[ident]}
+
+
+def finish(record, args):
+    row = record["admissions"][args[0]]
+    binding = record.get("drains", {}).get(row["stage"], {}).get(row["drain"])
+    if binding is not None:
+        if (len(args) != 2 or args[1] in ("indeterminate", "working", "starting", "live")
+                or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", args[1])):
+            raise ValueError("bounded admission needs a confirmed outcome")
+        if row["finished"] and row["outcome"] != args[1]:
+            raise ValueError("cannot replace the recorded outcome")
+        row["outcome"] = args[1]
+    elif len(args) != 1:
+        raise ValueError("outcome argument requires a bounded admission")
+    row["finished"] = True
 
 
 def reserve_merge(record, status, args, disabled):
@@ -2638,7 +2726,7 @@ def resolve_merge(record, args):
 
 
 def run(directory, config, target, action, task, args):
-    sizes = {"begin": (0, 1), "continue": (0, 1), "admit": (5,), "finish": (1,),
+    sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 4), "admit": (5, 6), "finish": (1, 2),
              "reserve-merge": (3,), "resolve-merge": (2,)}
     if action not in sizes or len(args) not in sizes[action] or not task or not all(args):
         raise ValueError("invalid task command (see task help)")
@@ -2672,10 +2760,12 @@ def run(directory, config, target, action, task, args):
             record["request"] = minimum(record["request"], request)
 
         result = {}
-        if action == "admit":
+        if action == "drain":
+            result = {"drain": bounded_drain(record, args)}
+        elif action == "admit":
             result = admit(record, report(record), args, disabled)
         elif action == "finish":
-            record["admissions"][args[0]]["finished"] = True
+            finish(record, args)
         elif action == "reserve-merge":
             if "mergeDeps" in target["disabled"]:
                 raise ValueError("merge submissions are disabled on the governing target")

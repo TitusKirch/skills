@@ -67,7 +67,7 @@ With approval in place, announce queue and dependency order, cap, branch strateg
 
 Follow **Requested outcome** in the implementer's SKILL.md. Pass its endpoint, limits, gates and progress to workers and relay any narrowing.
 
-Use `sh "$skill/templates/work-loop.sh" task help` for the batch ledger. Preview uses `task limits`. Before processing announce the limits for the inherited task ID or begin a newly authorized task. Admit at stage `implement` after fresh eligibility and dispatch checks, before starting each worker. Carry the admission ID through retries and reconcile outstanding admissions from live evidence. Finish after confirmed disposition and cleanup. Workers never charge again.
+Use `task limits` in previews. Announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's REFERENCE, including its bounded backlog path, at stage `implement`. The drain owns charge, reconciliation and settlement.
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 

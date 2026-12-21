@@ -123,7 +123,7 @@ Run `sh "$skill/templates/work-loop.sh" skill <integration>` with `diagnosing-bu
 
 ### Cap and concurrency
 
-Each drain caps at 10. Explicit `work.cap` can tighten it and caps each loop across the task. Root `taskAllowance` can tighten all stages together. Parallelism uses `work.concurrency` (defaults to resolved `work.cap` or 10). See [rolling admission](#rolling-admission).
+Ordinary drains cap at 10. An explicitly bounded backlog can use one drain. `work.cap` caps each loop across the task and `taskAllowance` caps all stages together. Parallelism uses `work.concurrency` (default: `work.cap` or 10). See [rolling admission](#rolling-admission).
 
 ### The board has a second writer
 
@@ -636,7 +636,7 @@ Run `hc run --bg` in the assigned checkout with the issue and run id in its name
 
 Keep the default parent so notes reach the caller, including in consensus and `maintain-repo`. Set `--cwd` for a worktree. Reserve `--outlive-parent` for queues or drivers that must survive the parent. Report each terminal's address and name at launch and exit, top-level starts included.
 
-Use the launch table for units and refine coordinators. Only parallel implementation and review use [rolling admission](#rolling-admission). For other waits, run in the drain's checkout:
+Use [rolling admission](#rolling-admission) for parallel implementation, review and explicitly bounded refinement. For other waits, run in the drain's checkout:
 
 ```sh
 sh "$skill/templates/work-loop.sh" worker-result --drain "$run" "$address" "$station" "$issue" "$ref"
@@ -1348,12 +1348,12 @@ Apply symmetric mutexes in parallel implementation under either branch strategy.
 
 ## Rolling admission
 
-Parallel implementation and review keep drain locks, claims, checkouts and branch gates.
+Keep drain locks, claims, checkouts and branch gates.
 
-1. **Scope.** A one-shot drain revalidates its initial authorized set, including temporary dependency deferrals. Admit new hand-offs and returned reviews only in authorized continuous operation and within the original issue list and filters. Keep late CI first. Recheck holds, contradictions, prerequisites, live leases and retry exclusions.
-2. **Refill.** On startup, hand-off, completion or bounded wake, process failures then run `printf '%s\n' "$admission" | sh "$skill/templates/work-loop.sh" admit`. Pass `cap`, `concurrency`, `scope` (initial refs, or null for a filtered continuous selection), ordered `candidates` and this drain's `attempts`. Candidate rows carry string `ref`, optional `mutex` keys and optional `wait: {reason, until}`. Repeat until no `start` remains. Report `waiting` reasons and clearing events, including work left at cap.
-3. **Account.** Before dispatching `start`, record its worker run id and attempt row (`ref`, optional `mutex`, `state: "starting"`). Update that row to `live` on confirmed start. Both reserve capacity and allowance. A hand-off keeps both. Confirmed completion or witnessed exit with recovery moves it to `ended`, freeing the slot while counting the start. A proven no-start frees the dispatch slot. Keep its durable admission charged. Uncertain ownership keeps its reservation pending reconciliation. On launch failure, hard error or unavailable gate, retain `stopped` with the reason. Observe active peers and preserve unpublished work. Report unresolved reservations if recovery reaches its bound.
-4. **Wait.** On `action: "wait"`, heartbeat and bound the wait by 15 seconds or the next heartbeat or stall deadline. Under `hc`, run `hc wait --children any --json --timeout "$seconds"` once. Check signaled and pending workers with `worker-result --observe <run> <address> <station> <issue> <ref> [<observation>]`; keep observations and exit evidence per worker. Under `builtin`, launch independent tasks and use individual completion events or wait-for-any. A handle still occupies a slot; a host with only a batch barrier stops admissions and reports the missing capability. On hand-off, completion or timeout, refresh tracker evidence and refill. Once peers settle, use [queue state](#queue-state) and release the lock before between-drain waits.
+1. **Scope.** Bind an explicitly authorized finite implement, review or refine backlog with `task drain <task> <stage> <drain> <scope JSON> <concurrency>` before its first admission. Use ordered, qualified refs, including temporary deferrals, and concurrency 1 for sequential. Resume with the same IDs and no scope arguments. Stop affected dispatch on missing evidence, lost authority or a hard read error. A one-shot keeps its ten-start default. Admit later arrivals and returned passes only with separate authority under continuous operation.
+2. **Refill.** On startup, hand-off, completion or wake, recheck authority, eligibility, holds, prerequisites, leases and mutexes. Keep late CI first. Run `printf '%s\n' "$admission" | sh "$skill/templates/work-loop.sh" admit` with `cap`, `concurrency`, `scope`, ordered `candidates` and `attempts`. Use scope length and qualified refs for bounded drains. Otherwise use the effective cap and initial refs, or null for authorized continuous selection. Rows use `ref`, optional `mutex` and candidate `wait: {reason, until}`.
+3. **Account.** Run `task admit` with the worker ID and, for bound drains, launch mutex keys. Only `admitted` launches. Restore bound attempts from `task drain`: `starting` for unresolved reservations, `live` for confirmed workers, `ended` for finished rows. Keep launch keys and add current relations. Reconcile under existing lease and exit rules. Use `task finish` after read-back and cleanup, with the confirmed outcome for bound drains. Uncertainty and hand-off keep the slot and charge. On launch failure, hard error or unavailable gate, set `stopped` and settle peers. Restore a recorded stop on resume. Report kept work, cumulative use, outstanding work, binding limit and fresh eligible remainder in scope.
+4. **Wait.** On `wait`, heartbeat and wait at most 15 seconds or until the next heartbeat or stall deadline. Under `hc`, use `hc wait --children any --json --timeout "$seconds"` and observe with `worker-result --observe`. Under `builtin`, use individual completion events or wait-for-any. A batch barrier stops admission. Refill on completion or wake. Report each `waiting` reason and clearing event. Use [queue state](#queue-state) once peers settle, releasing the lock before between-drain waits.
 
 ## Setup
 

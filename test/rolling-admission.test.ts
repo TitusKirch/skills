@@ -39,6 +39,34 @@ function admission(snapshot: Snapshot, queue: string) {
 const implement = 'implement-issue-queue';
 const review = 'review-issue-queue';
 
+it('refills the same slot beyond starts ten and twenty at fixed concurrency', () => {
+  const queue = 'refine-issue-queue';
+  for (const count of [9, 10, 11, 25]) {
+    const scope = Array.from({ length: count }, (_, i) => `local:${i + 1}`);
+    const snapshot: Snapshot = {
+      cap: scope.length,
+      concurrency: 2,
+      scope,
+      candidates: [{ ref: 'local:arrival' }, ...scope.map((ref) => ({ ref }))],
+      attempts: []
+    };
+    for (const [i, ref] of scope.entries()) {
+      assert.equal(admission(snapshot, queue).start, ref);
+      const attempt: Attempt = { ref, state: 'live' };
+      snapshot.attempts.push(attempt);
+      if (i === 0) continue;
+      assert.equal(admission(snapshot, queue).action, 'wait');
+      attempt.state = 'ended';
+    }
+    const first = snapshot.attempts[0];
+    assert.ok(first);
+    assert.equal(first.state, 'live');
+    assert.equal(admission(snapshot, queue).start, null);
+    first.state = 'ended';
+    assert.equal(admission(snapshot, queue).action, 'finish');
+  }
+});
+
 for (const queue of [implement, review]) {
   it(`${queue} fills a released slot at the first qualifying event`, () => {
     const long: Attempt = { ref: 'long', state: 'starting' };

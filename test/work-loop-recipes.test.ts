@@ -27,7 +27,7 @@ import { build } from './worlds.ts';
 const WORK_LOOP = 'scripts/work-loop.sh';
 const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
 
-it('keeps parallel refinement on the shared per-worker hc wait', () => {
+it('uses rolling waits for bounded parallel refinement and retains per-worker waits otherwise', () => {
   const refinement = readFileSync(
     join(ROOT, 'skills/work/refine-issue-queue/SKILL.md'),
     'utf8'
@@ -37,18 +37,21 @@ it('keeps parallel refinement on the shared per-worker hc wait', () => {
     .split('### Under `hc`: run, wait, read, close\n')[1]
     ?.split('\n### ')[0];
   assert.ok(wait);
-  assert.match(refinement, /worker-result` as \*\*Launching a worker\*\*/);
-  assert.doesNotMatch(refinement, /rolling admission|worker-result --observe/i);
+  assert.match(refinement, /rolling wait for bounded parallel drains/);
+  assert.match(
+    refinement,
+    /worker-result` as \*\*Launching a worker\*\*.*specifies for other/
+  );
   assert.match(wait, /worker-result --drain/);
   assert.ok(
     /`observation\.checkAt`[^.]*resume that worker before rotating/.test(wait),
     'a heartbeat timeout must resume the same worker before rotating'
   );
   assert.ok(
-    /Only parallel implementation and review use \[rolling admission\]/.test(
+    /\[rolling admission\].*parallel implementation, review and explicitly bounded refinement/.test(
       wait
     ),
-    'refinement must take the per-worker wait path'
+    'ordinary refinement must take the per-worker wait path'
   );
 });
 

@@ -86,11 +86,11 @@ Announce the ordered queue — the deferred issues marked as such —, the withh
 
 ### 5. Drain
 
-Use `sh "$skill/templates/work-loop.sh" task help` for the batch ledger. Preview uses `task limits`. Before processing announce the limits for the inherited task ID or begin a newly authorized task. Admit at stage `refine` after fresh eligibility and dispatch checks, before starting each worker. Carry the admission ID through retries and reconcile outstanding admissions from live evidence. Finish after confirmed disposition and cleanup. Workers never charge again.
+Use `task limits` in previews. Announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's REFERENCE, including its bounded backlog path, at stage `refine`. The drain owns charge, reconciliation and settlement.
 
 Follow **Progress updates** in `refine-issue`'s REFERENCE as results arrive.
 
-Start a fresh `refine-issue` worker per admitted issue, stale claims first. Re-read candidates each iteration. In parallel use `work.concurrency` (defaults to the configured `work.cap` or 10). Refinement edits no working tree.
+Start a fresh `refine-issue` worker per admission, stale claims first. Re-read candidates each iteration. Bound parallel backlogs refill on individual completion. Refinement edits no working tree.
 
 **Before dispatch**, apply **Task effort** in `refine-issue`'s REFERENCE, including the initial pair. Defer refusals unclaimed. Pass issue, worker id, profile or none, verified repository and any explicit forge target, intake checks and autonomous context suppressing undecided-feature lines. For consensus pass both reservation ids, coordinator role and absolute `hc`, `env` and client paths. The unit checks its write grant.
 
@@ -98,7 +98,7 @@ Start a fresh `refine-issue` worker per admitted issue, stale claims first. Re-r
 
 **Heartbeat the lock each iteration** — `sh "$skill/templates/worklock.sh" heartbeat refine <run>`, once per issue. `12` means the lock is no longer this run's: start no further worker and report. The lock is released explicitly at step 6.
 
-**Confirm the worker's unit result against the tracker.** Under `hc`, use `templates/work-loop.sh worker-result` as **Launching a worker** in `implement-issue`'s REFERENCE specifies. For consensus, read the coordinator (worker 1). The coordinator reads worker 2. Count `recorded: awaitingApproval` only if confirmed. Otherwise expect the opening state with no claim. On an indeterminate result, judge the refine lock, read the issue and report it, leaving the ledger alone and never relaunching it. On a witnessed exit with no result, reap by worker run id and hand off verified claim proof and exit to **A stale `refining` claim**. Count the issue once against the cap. Write the pass's pending-write ledger as in step 3.
+**Confirm the unit result against the tracker.** Use the rolling wait for bounded parallel drains and `templates/work-loop.sh worker-result` as **Launching a worker** in implement's REFERENCE specifies for other `hc` drains. Read the consensus coordinator. Confirm `recorded: awaitingApproval` or the unclaimed opening state. On an indeterminate result, judge the issue lock and read the tracker. Keep the reservation without relaunching. On a witnessed exit without a result, reap by worker ID and pass claim and exit proof to **A stale `refining` claim**. Count the issue once and apply step 3's pending-write ledger.
 
 **Close confirmed hc workers.** Save the report material and the coordinator's worker 2 terminal entries, then close each confirmed worker by the address this drain started, following **Under `hc`: run, wait, read, close** in `implement-issue`'s REFERENCE.
 
