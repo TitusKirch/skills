@@ -114,7 +114,7 @@ Apply [full-gate capacity](REFERENCE.md#full-gate-capacity) to every full run. U
 
 ### 7. Verdict — one label move + a comment
 
-**Read [both counts and the effective limits](REFERENCE.md#round-limits).** Unreadable history escalates even on a passing head. At a limit, accept only if every acceptance condition holds.
+**Read [counts, limits and history](REFERENCE.md#round-limits)** and apply the pre-return checks under the issue lock.
 
 | Verdict                 | When                                                                                                                                      | Action                                                                                                                     |
 | :---------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
@@ -134,7 +134,7 @@ Apply [full-gate capacity](REFERENCE.md#full-gate-capacity) to every full run. U
 **An `accepted` takes these steps, in this order:**
 
 1. **After a narrowed gate, run the full local gate** on the same head unless [CI substitution](REFERENCE.md#substituting-ci-for-the-full-local-gate) applies and repository rules allow it.
-2. **Mark the draft ready, then wait for CI** ([how](REFERENCE.md#marking-ready-then-waiting-for-ci)). On substitution require exact-head full-suite proof before acceptance. Keep the existing [red attribution](REFERENCE.md#attributing-a-red-check) and [timeout](REFERENCE.md#a-late-ci-result) routes.
+2. **Mark ready and wait for CI** ([how](REFERENCE.md#marking-ready-then-waiting-for-ci)). Require green required CI and current integration-candidate evidence. On substitution require exact-head full-suite proof. Apply [red attribution](REFERENCE.md#attributing-a-red-check) and [timeout](REFERENCE.md#a-late-ci-result).
 3. **Route every hint the accepted head still has**, each once by id, where `work.review.hints` sends it ([where hints go](REFERENCE.md#where-hints-go)).
 4. **The verdict comment**, which says where each hint went.
 5. **The `accepted` label, always the last write.** A routing write that did not land, or a look that failed, writes no verdict at all: the issue goes back to `awaitingReview`.

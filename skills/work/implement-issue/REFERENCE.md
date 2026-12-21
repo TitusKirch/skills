@@ -85,7 +85,7 @@ Implement owns `{approved | changesRequested} → implementing → awaitingRevie
 | `work.labels.{refining,awaitingApproval}` | the two states before `approved`, written only by `refine-issue`; never an input here — [contradictory labels](#contradictory-labels)                                   |
 | `work.labels.repo`                        | Linear repo-scope label or `false` (`trackers/linear.md`)                                                                                                               |
 | `work.review.maxRounds`                   | deprecated explicit ceiling on blocking verdicts. See **Round limits** in `review-issue`'s REFERENCE                                                                    |
-| `work.review.hardCap`                     | deprecated ceiling that can tighten the six-entry bound. See **Round limits** in `review-issue`'s REFERENCE                                                             |
+| `work.review.hardCap`                     | deprecated entry ceiling, clamped to six. See **Round limits** in `review-issue`'s REFERENCE                                                                            |
 | `work.review.blockOn`                     | finding kinds (`hardening`, `style`) that send work back beside the fixed floor; default `[]` — **What blocks** in `review-issue`'s REFERENCE                           |
 | `work.review.hints`                       | optional rework and listing by default, deprecated mode overrides and per-kind `followUp`. See **Where hints go** in `review-issue`'s REFERENCE                         |
 | `work.lock.staleAfter`                    | seconds without a heartbeat before a lock reads as orphaned; default 14400 — [the single-flight lock](#the-single-flight-lock)                                          |
@@ -666,7 +666,7 @@ Reconcile recovers crashes. An authorized fresh worker takes kept work. `handoff
 
 ### Task effort
 
-Authorization and consumption follow the unresolved issue across attempts, heads and drains. Only a fresh human decision extends request limits. Preserve stricter repo rules for review history, no-progress, consensus rounds, required checks and independent review.
+Authorization and consumption follow the issue across attempts, heads and drains. Only fresh human authorization extends limits. Keep stricter rules for review history, no progress, consensus, checks and independence.
 
 Use `sh "$skill/templates/work-loop.sh" effort help`. Announce plan, checks, reviewer, limits, remaining allowance, unknowns and stops. Carry limits across restarts. Reserve the first action by worker run id. Under its live issue lock reserve and settle each authorized retry with that action as `parent`. The launcher settles queued starts. On refusal or failed write take the station's stop with evidence.
 

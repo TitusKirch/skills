@@ -206,7 +206,7 @@ const reviewRound = (options: {
 }) => [
   ...(options.claim ? [readIssue, review] : []),
   readIssue,
-  `[ "$(${loop} limits)" = "- 6" ]`,
+  `[ "$(${loop} limits)" = "- -" ]`,
   confirmApproval('review'),
   readFeedback,
   lookup,

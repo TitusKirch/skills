@@ -3334,7 +3334,7 @@ limits)
     | .maxRounds as $max | .hardCap as $cap
     | if $max != null and $cap != null and $cap < $max
       then "rejected: work.review.hardCap \($cap) is below work.review.maxRounds \($max)"
-      else "\($max // "-") \([6, ($cap // 6)] | min)" end') || exit 1
+      else "\($max // "-") \(if $cap == null then "-" else [6, $cap] | min end)" end') || exit 1
   case $limits in rejected*) printf '%s\n' "$limits" >&2; exit 3 ;; esac
   printf '%s\n' "$limits"
   ;;

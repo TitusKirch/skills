@@ -5814,10 +5814,10 @@ describe('the two round limits', () => {
       }
     );
 
-  it('allows six entries and has no default ceiling on blocking verdicts', () => {
+  it('leaves both ceilings unset by default', () => {
     for (const [review, want] of [
-      [undefined, '- 6'],
-      [{}, '- 6']
+      [undefined, '- -'],
+      [{}, '- -']
     ] as const) {
       const done = limits(review);
       assert.equal(done.status, 0, done.stderr);
@@ -5825,11 +5825,12 @@ describe('the two round limits', () => {
     }
   });
 
-  it('keeps explicit blocking ceilings and lets entry ceilings only tighten', () => {
+  it('applies each explicit ceiling independently and clamps entry ceilings to six', () => {
     for (const [review, want] of [
-      [{ maxRounds: 2 }, '2 6'],
+      [{ maxRounds: 2 }, '2 -'],
       [{ hardCap: 2 }, '- 2'],
-      [{ maxRounds: 6 }, '6 6'],
+      [{ hardCap: 9 }, '- 6'],
+      [{ maxRounds: 6 }, '6 -'],
       [{ maxRounds: 8, hardCap: 9 }, '8 6']
     ] as const) {
       const done = limits(review);
