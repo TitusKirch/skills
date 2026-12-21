@@ -178,6 +178,10 @@ test('a resumed bounded drain retains slot and mutex reservations for an uncerta
     assert.equal(admit(13).state, 'admitted');
     assert.equal(readTask(dir, 'drain', ...drain).used, 12);
     assert.equal(lease('release'), 'released');
+    assert.notEqual(
+      task(dir, 'finish', 't', 'p11', 'error', 'issue-local').status,
+      0
+    );
     readTask(dir, 'finish', 't', 'p11', 'error');
     assert.equal(admit(12).state, 'stopped');
   });
@@ -206,6 +210,87 @@ test('a request limit of ten binds even with a larger authorized backlog', async
     const result = readTask(dir, 'drain', 't', 'review', 'd');
     assert.equal(result.used, 10);
     assert.deepEqual(result.drain.remainingItems, ['local:11']);
+  });
+});
+
+test('a confirmed issue-local refinement error permits refill after same-ID resume', async () => {
+  await inClone((dir) => {
+    const drain = ['t', 'refine', 'd'];
+    const admit = (id: string, item: string) =>
+      readTask(dir, 'admit', 't', id, 'refine', item, 'rev', 'd', '[]');
+    readTask(dir, 'begin', 't');
+    readTask(dir, 'drain', ...drain, '["local:1","local:2"]', '1');
+    assert.equal(admit('a', 'local:1').state, 'admitted');
+    assert.equal(admit('b', 'local:2').state, 'capacity');
+    readTask(dir, 'finish', 't', 'a', 'error', 'issue-local');
+    readTask(dir, 'finish', 't', 'a', 'error', 'issue-local');
+    assert.notEqual(task(dir, 'finish', 't', 'a', 'error').status, 0);
+
+    readTask(dir, 'continue', 't');
+    const resumed = readTask(dir, 'drain', ...drain);
+    assert.equal(resumed.drain.stopped, null);
+    assert.equal(resumed.drain.attempts[0].outcome, 'error');
+    assert.deepEqual(resumed.outstanding, []);
+    assert.equal(resumed.used, 1);
+    assert.equal(admit('a', 'local:1').state, 'finished');
+    assert.equal(admit('new-a', 'local:1').state, 'attempted');
+    assert.equal(admit('b', 'local:2').state, 'admitted');
+    assert.equal(readTask(dir, 'drain', ...drain).used, 2);
+  });
+});
+
+test('bounded refinement keeps hard errors, no-start and unavailable gates stopped on resume', async () => {
+  await inClone((dir) => {
+    for (const outcome of ['error', 'noStart', 'gateUnavailable']) {
+      const drain = [outcome, 'refine', 'd'];
+      readTask(dir, 'begin', outcome);
+      readTask(dir, 'drain', ...drain, '["local:1","local:2"]', '1');
+      readTask(
+        dir,
+        'admit',
+        outcome,
+        'a',
+        'refine',
+        'local:1',
+        'rev',
+        'd',
+        '[]'
+      );
+      assert.notEqual(
+        task(
+          dir,
+          'finish',
+          outcome,
+          'a',
+          outcome,
+          outcome === 'error' ? 'unknown' : 'issue-local'
+        ).status,
+        0
+      );
+      readTask(dir, 'finish', outcome, 'a', outcome);
+      assert.notEqual(
+        task(dir, 'finish', outcome, 'a', 'error', 'issue-local').status,
+        0
+      );
+      readTask(dir, 'continue', outcome);
+      const resumed = readTask(dir, 'drain', ...drain);
+      assert.equal(resumed.drain.stopped.outcome, outcome);
+      assert.equal(
+        readTask(
+          dir,
+          'admit',
+          outcome,
+          'b',
+          'refine',
+          'local:2',
+          'rev',
+          'd',
+          '[]'
+        ).state,
+        'stopped'
+      );
+      assert.equal(resumed.used, 1);
+    }
   });
 });
 

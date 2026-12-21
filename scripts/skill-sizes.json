@@ -2,7 +2,7 @@
   "aboveLimit": {
     "repo/merge-deps": 21142,
     "repo/update-deps": 24641,
-    "work/refine-issue-queue": 21911
+    "work/refine-issue-queue": 21902
   },
   "blocks": {
     "authority-block.md": 9370,
@@ -133,8 +133,8 @@
       "markdown": 105734
     },
     "work/refine-issue-queue": {
-      "skillMd": 21911,
-      "markdown": 22352
+      "skillMd": 21902,
+      "markdown": 22343
     },
     "work/report-loop": {
       "skillMd": 4994,

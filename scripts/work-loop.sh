@@ -2405,30 +2405,27 @@ work-loop.sh task begin <task> [<request limit>]
 work-loop.sh task continue <task> [<request limit>]
 work-loop.sh task drain <task> <stage> <drain> [<scope JSON> <concurrency>]
 work-loop.sh task admit <task> <admission> <stage> <qualified item> <revision> <drain> [<mutex JSON>]
-work-loop.sh task finish <task> <admission> [<outcome>]
+work-loop.sh task finish <task> <admission> [<outcome> [issue-local]]
 work-loop.sh task reserve-merge <task> <admission> <submission> <governing commit>
 work-loop.sh task resolve-merge <task> <submission> <refused|queued|merged>
 
-Stages: implement, review, refine, triageInbox, mergeDeps.
-Begin once with authority. Continue the same ID across stages and restarts.
-A request can tighten its nonnegative limit. Preview uses limits. Stop on
-missing or unreadable records. See Rolling admission for the dispatch recipe.
+Preview with limits. Begin once with authority; continue the same task across
+stages and restarts. A nonnegative request limit can only tighten. Stop on
+missing records. See the queue's dispatch recipe for implement, review or refine.
 
-Bind a finite backlog before admitting. Resume with the same task, stage and
-drain IDs. Scope is unique qualified refs. Use concurrency 1 for serial work.
-Pass mutex keys for bound admissions and a confirmed outcome at settlement.
-Other drains keep the default ten starts. A drainLimit permits another drain
-under the same task; request, task and stage limits persist.
+Bind a finite scope of unique qualified refs and concurrency (1 for serial).
+Resume by the same task, stage and drain IDs. Supply mutex keys and confirmed
+outcomes for bound work. Only a reconciled issue-local refine error may use
+issue-local. Other drains default to ten starts; task and stage limits persist.
 
-Launch only on admitted after eligibility and dispatch checks. Reconcile
-outstanding with the same ID and live lease, revision and outcome. Finish
-after read-back and cleanup. Uncertain work keeps its charge and reservation.
-Report usage, outstanding work, binding limit and fresh eligible remainder.
+Launch only on admitted. Finish after outcome read-back and cleanup. Uncertain
+work keeps its charge and reservation. Report usage, outstanding work, binding
+limit and eligible remainder.
 
-Pass the full verified target commit to reserve a merge after its checks.
-Submit once on reserved and resolve after forge read-back. Uncertain stays
-reserved. Queued counts once; refusal frees the submission. An authorized
-retry keeps the admission and needs a new submission ID.
+Reserve a merge with its full verified target commit after checks. Submit once
+on reserved and resolve after forge read-back. Uncertain stays reserved.
+Queued counts once; refusal frees the submission. An authorized retry needs a
+new submission ID under the same admission.
 HELP
     exit
   fi
@@ -2507,7 +2504,8 @@ def drain_rows(record, stage, drain):
 
 
 def stopping_attempt(rows):
-    return next((row for row in rows if row.get("outcome") in STOP_OUTCOMES), None)
+    return next((row for row in rows if row.get("outcome") in STOP_OUTCOMES
+                 and not row.get("issueLocal")), None)
 
 
 def bounded_drain(record, args):
@@ -2591,12 +2589,17 @@ def finish(record, args):
     row = record["admissions"][args[0]]
     binding = record.get("drains", {}).get(row["stage"], {}).get(row["drain"])
     if binding is not None:
-        if (len(args) != 2 or args[1] in ("indeterminate", "working", "starting", "live")
+        if (len(args) < 2 or args[1] in ("indeterminate", "working", "starting", "live")
                 or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", args[1])):
             raise ValueError("bounded admission needs a confirmed outcome")
-        if row["finished"] and row["outcome"] != args[1]:
-            raise ValueError("cannot replace the recorded outcome")
+        issue_local = len(args) == 3
+        if issue_local and (row["stage"] != "refine" or args[1:] != ["error", "issue-local"]):
+            raise ValueError("issue-local requires a bounded refinement error")
+        if row["finished"] and (row["outcome"], row.get("issueLocal", False)) != (args[1], issue_local):
+            raise ValueError("cannot replace the recorded result")
         row["outcome"] = args[1]
+        if issue_local:
+            row["issueLocal"] = True
     elif len(args) != 1:
         raise ValueError("outcome argument requires a bounded admission")
     row["finished"] = True
@@ -2642,7 +2645,7 @@ def resolve_merge(record, args):
 
 
 def run(directory, config, target, action, task, args):
-    sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 4), "admit": (5, 6), "finish": (1, 2),
+    sizes = {"begin": (0, 1), "continue": (0, 1), "drain": (2, 4), "admit": (5, 6), "finish": (1, 2, 3),
              "reserve-merge": (3,), "resolve-merge": (2,)}
     if action not in sizes or len(args) not in sizes[action] or not task or not all(args):
         raise ValueError("invalid task command (see task help)")
