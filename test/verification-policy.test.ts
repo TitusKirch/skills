@@ -68,7 +68,7 @@ for (const path of ['CODE_OF_CONDUCT.md', 'SECURITY.md']) {
   });
 }
 
-test('skill prose runs the dependent checks and can share a PR with standalone prose', (t) => {
+test('allowlisted skill prose runs the dependent checks only for a fully covered diff', (t) => {
   const { base, write, commit, select } = history(t);
   write('skills/docs/write-contributing/REFERENCE.md', '# Skill reference');
   write('SECURITY.md', 'Updated prose');
@@ -76,7 +76,23 @@ test('skill prose runs the dependent checks and can share a PR with standalone p
     select(base, commit())?.verify,
     'pnpm check && pnpm skills:check && pnpm test:skill-prose'
   );
+  write(
+    'skills/docs/write-contributing/templates/example.md',
+    'Uncovered template'
+  );
+  assert.equal(select(base, commit()), null);
 });
+
+for (const file of ['REFERENCE.md', 'SKILL.md']) {
+  test(`an ordinary skill ${file} edit outside the allowlist requires the full gate`, (t) => {
+    const { write, commit, select } = history(t);
+    const path = `skills/work/implement-issue/${file}`;
+    write(path, '# Implement an issue\n');
+    const base = commit();
+    write(path, '# Implement one approved issue\n');
+    assert.equal(select(base, commit()), null);
+  });
+}
 
 test('unclassified paths, policy changes, empty diffs and unreadable refs require the full gate', (t) => {
   const { base, git, write, commit, select } = history(t);
