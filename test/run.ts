@@ -36,7 +36,26 @@ function runCli(files: string[], defaults: string[] = []): number {
 if (shard === undefined) {
   delete process.env.CI_TEST_CASE_SHARD;
   delete process.env.CI_TEST_CASE_FILES;
-  process.exitCode = runCli([pattern]);
+  // Give local test descendants a cache owned by this invocation.
+  delete process.env.NODE_COMPILE_CACHE;
+  let cache: ReturnType<typeof mkdtempDisposableSync> | undefined;
+  if (process.env.NODE_DISABLE_COMPILE_CACHE === undefined) {
+    try {
+      cache = mkdtempDisposableSync(join(tmpdir(), 'skills-test-cache-'));
+      process.env.NODE_COMPILE_CACHE = cache.path;
+    } catch {
+      // If the cache cannot be created, the tests can still run uncached.
+    }
+  }
+  try {
+    process.exitCode = runCli([pattern]);
+  } finally {
+    try {
+      cache?.remove();
+    } catch {
+      // Cache cleanup must not mask the test result.
+    }
+  }
 } else {
   const { index, total } = readShard(shard);
   const files = globSync(pattern).sort();
