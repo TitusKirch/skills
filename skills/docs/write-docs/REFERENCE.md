@@ -58,19 +58,19 @@ A repo ships agent skills when the documented release distributes a user-install
 
 Unnumbered locale roots are outside section, subject folder and gap checks. Omit them without `docs.locales`.
 
-Mirror source changes on scaffold, edit and reconcile. Fill gaps and keep current translations. Check index and path rules against the target. Translate titles, descriptions, body, captions, alt text and Mermaid labels under the [media policy](#media). Correct the source or `docs.instructions`. Exclude translation drift and gaps from findings.
+Mirror source changes on scaffold, edit and reconcile. Fill gaps and keep current translations. Check index and path rules against the target. Translate titles, descriptions, body, captions, alt text and Mermaid labels under the [media policy](#media). Make durable corrections only in the source or `docs.instructions`. Exclude translation drift and gaps from findings.
 
 Keep the source ADR log append-only and preserve translated IDs, filenames and `status`. Leave external trees and config to their owners.
 
 ## Media
 
-Include media when it explains something the page needs. **Prefer text-based diagrams** such as Mermaid for models and flows. Their source is diffable and their labels can be translated.
+Use media to explain what text alone cannot. Prefer translatable, diffable diagrams such as Mermaid.
 
-**Reproducible production is required.** For screenshots, rendered diagrams and demo GIFs, the capture owner commits a tape, diagram source or capture script, renders against the intended code/ref and verifies the output and its reference before reporting completion.
+For screenshots, rendered diagrams and GIFs, the capture owner commits the tape, source or script, renders against the intended code/ref and verifies output and reference before reporting completion.
 
-Keep docs media and sources in `docs/_assets/`. Keep README media and shared capture tools such as `vhs.Dockerfile` in `.github/assets/`. Reuse shared artifacts. Use descriptive names and matching stems for source/output pairs. Keep project-specific sources and outputs in the consumer repo.
+Keep docs media and sources in `docs/_assets/`, README media and shared tools such as `vhs.Dockerfile` in `.github/assets/`. Reuse shared artifacts and match source/output stems. Keep project-specific sources and outputs in the consumer repo.
 
-For a requested terminal capture, call **Optional** `record-demo` with the target page, README/docs context, repo-relative output path, subject/ref and language variant. Place the returned image reference after it verifies the artifact and supplies its committed source. Report outstanding captures when the relevant skill is unavailable and continue writing. Use the same hand-off for browser capture when supported.
+For terminal capture, ask **Optional** `record-demo` with the target page, docs or README context, relative output path, subject/ref and language variant. Insert only verified artifacts with committed sources. Use the same handoff for supported browser captures. Report unavailable captures and continue writing.
 
 Use relative image paths from the authored page where the target supports them:
 
@@ -108,7 +108,7 @@ Choose a body from `templates/`. Use `feature.md` for package and CLI guides, `f
 
 ### Verifiable prose
 
-Read new and requested prose in context in the source language, including titles and descriptions. Leave other passages alone. Replace generic claims, repeated headings and vague benefits with a supported actor, action, result, constraint or runnable example. Remove filler that adds no information.
+Read new and requested prose in context in the source language, including titles and descriptions. Leave other passages alone. Replace statements that would fit another project unchanged, repeat a heading or promise vague benefits with a supported actor, action, result, constraint or runnable example. Remove filler that adds no information.
 
 Verify defaults, flags, commands and keys against code, shipped schemas, help or config. Check other claims against authoritative project sources. Preserve uncertainty, limitations, terminology, exact identifiers, quotations, directives and useful rationale, even where lint flags a necessary term.
 

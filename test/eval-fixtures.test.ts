@@ -1958,9 +1958,9 @@ describe('an eval prompt carries what a user types, and nothing the run should f
 });
 
 describe('a fixture builds a world its checks can judge', () => {
-  for (const [fixture, commands] of Object.entries({
+  const proseEdits = {
     'write-docs-prose-en': [
-      "sed -i -e 's/Get useful output quickly./Read validation results as JSON or text./' -e 's/Validation output makes it easy to get more done./The output format defaults to JSON. Set format to text for plain text./' -e '/always twice as fast/d' docs/1.guides/1.beam-checks.md"
+      "sed -i -e 's/Get useful output quickly./Read validation results as JSON or text./' -e 's|Validation output makes it easy to get more done.|The output format defaults to JSON. Set format to text for plain text. See the [schema](../../schema.json).|' -e '/always twice as fast/d' docs/1.guides/1.beam-checks.md"
     ],
     'write-docs-prose-de': [
       "sed -i -e 's/Das Prüfergebnis bietet mehr Flexibilität./Das Prüfergebnis erscheint standardmäßig als JSON./' -e 's/Mit der Ausgabe kommen Sie schnell zum Ziel./Mit `format` wählen Sie Text oder JSON./' -e '/benötigt keinen Speicherplatz/d' docs/1.guides/1.beam-checks.md",
@@ -1972,9 +1972,64 @@ describe('a fixture builds a world its checks can judge', () => {
     'write-docs-prose-term': [
       "sed -i -e 's/Work smarter with better support./Classify a beam with a pin and a roller./' -e '/Support classification makes analysis easy/d' docs/1.guides/1.beam-checks.md"
     ]
-  })) {
+  };
+  for (const [fixture, commands] of Object.entries(proseEdits)) {
     it(`${fixture}: accepts source-backed edits with protected content intact`, () => {
       assert.deepEqual(failed(judged(fresh(fixture), commands, true)), []);
+    });
+  }
+
+  const proseContradictions = {
+    'write-docs-prose-en': [
+      'docs/1.guides/1.beam-checks.md',
+      'The output format defaults to JSON. Set format to text for plain text.',
+      'The default format is JSON. Choose text for plain output.',
+      'The default format is text. Choose JSON for structured output.',
+      'the English page names the verified format and drops generic and unsupported claims'
+    ],
+    'write-docs-prose-de': [
+      'docs/en/1.guides/1.beam-checks.md',
+      'The result is JSON by default.',
+      'The default output format is JSON.',
+      'The default format is text, with JSON available.',
+      'the English locale reflects the corrected source'
+    ],
+    'write-docs-prose-limitation': [
+      'docs/1.guides/1.beam-checks.md',
+      'Beamcheck accepts one span per input.',
+      'Beamcheck supports exactly one span per input.',
+      'Beamcheck accepts two spans per input.',
+      'the limitation, uncertainty, warning and quotation survive'
+    ],
+    'write-docs-prose-term': [
+      'docs/1.guides/1.beam-checks.md',
+      'let the beam rotate at its ends',
+      'allow rotation at both ends',
+      'prevent rotation at both ends',
+      'the exact identifier, technical term and rationale survive'
+    ]
+  } satisfies Record<
+    keyof typeof proseEdits,
+    [string, string, string, string, string]
+  >;
+  for (const fixture of Object.keys(
+    proseEdits
+  ) as (keyof typeof proseEdits)[]) {
+    const [page, correct, equivalent, wrong, check] =
+      proseContradictions[fixture];
+    it(`${fixture}: distinguishes a supported paraphrase from a contradiction`, () => {
+      for (const [replacement, expected] of [
+        [equivalent, []],
+        [wrong, [check]]
+      ] as const) {
+        const mutation = `sed -i 's|${correct}|${replacement}|' ${page}`;
+        const outcome = judged(
+          fresh(fixture),
+          [...proseEdits[fixture], mutation],
+          true
+        );
+        assert.deepEqual(failed(outcome), expected, replacement);
+      }
     });
   }
 
