@@ -75,6 +75,7 @@ function contains(root: string, ancestor: string, descendant: string) {
 
 function verifyBranch(root: string, branch: string, revision: string) {
   const ref = `refs/remotes/origin/${branch}`;
+  git(root, 'check-ref-format', ref);
   if (!contains(root, revision, ref))
     throw new Error(
       `target ${revision} is not in the fetched history of ${ref}`
@@ -104,11 +105,16 @@ export function sizeBaseline(root: string, env: Env): Baseline {
 
       const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
       if (env.GITHUB_EVENT_NAME === 'pull_request') {
-        const { base, head } = event.pull_request ?? {};
+        const pr = event.pull_request;
+        const base = pr?.base;
+        const head = pr?.head;
+        const trunk = pr?.stack?.base;
         if (
           !isSha(base?.sha) ||
           !isSha(head?.sha) ||
-          !['dev', 'main'].includes(base.ref)
+          typeof base.ref !== 'string' ||
+          !['dev', 'main'].includes(pr.stack == null ? base.ref : trunk?.ref) ||
+          (pr.stack != null && !isSha(trunk?.sha))
         )
           throw new Error('invalid pull request base or head');
         const [targetParent, headParent, ...otherParents] = git(
@@ -125,11 +131,27 @@ export function sizeBaseline(root: string, env: Env): Baseline {
         )
           throw new Error('pull request merge candidate has different parents');
         expected = targetParent;
-        verifyBranch(root, base.ref, expected);
-        if (!contains(root, base.sha, expected))
+        verifyBranch(root, base.ref, targetParent);
+        if (!contains(root, base.sha, targetParent))
           throw new Error(
             'pull request event base is not in the target parent history'
           );
+        if (trunk) {
+          verifyBranch(root, trunk.ref, trunk.sha);
+          if (trunk.ref !== base.ref) {
+            // The lower layer can carry growth, so use the trusted trunk fork point.
+            const shared = git(
+              root,
+              'merge-base',
+              '--all',
+              trunk.sha,
+              targetParent
+            );
+            if (!isSha(shared))
+              throw new Error('ambiguous stack trunk baseline');
+            expected = shared;
+          }
+        }
       } else if (
         env.GITHUB_EVENT_NAME === 'push' &&
         event.ref === 'refs/heads/dev'
@@ -138,20 +160,22 @@ export function sizeBaseline(root: string, env: Env): Baseline {
           throw new Error('invalid dev push endpoints');
         expected = event.before;
       } else if (env.GITHUB_EVENT_NAME === 'merge_group') {
-        const group = event.merge_group ?? {};
+        const group = event.merge_group;
         if (
+          event.action !== 'checks_requested' ||
+          group?.base_ref !== 'refs/heads/dev' ||
           !isSha(group.base_sha) ||
+          !isSha(group.head_sha) ||
           group.head_sha !== candidate ||
-          !['refs/heads/dev', 'refs/heads/main'].includes(group.base_ref) ||
-          group.base_sha === candidate
+          group.base_sha === candidate ||
+          typeof group.head_ref !== 'string' ||
+          !group.head_ref.startsWith('refs/heads/gh-readonly-queue/dev/') ||
+          group.head_ref !== env.GITHUB_REF
         )
-          throw new Error('invalid merge-group endpoints');
+          throw new Error('invalid dev merge group endpoints');
+        git(root, 'check-ref-format', group.head_ref);
         expected = group.base_sha;
-        verifyBranch(
-          root,
-          group.base_ref.slice('refs/heads/'.length),
-          expected
-        );
+        verifyBranch(root, 'dev', expected);
       } else {
         throw new Error('unsupported GitHub event');
       }

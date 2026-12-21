@@ -156,6 +156,8 @@ describe('installed suite bytes drive aggregate enforcement', () => {
       new URL('../scripts/shared-config-pilot.ts', import.meta.url),
       'utf8'
     )
+      .replace('export const configConsumers', 'const configConsumers')
+      .replace('export const configCore', 'const configCore')
       .replace("'tituskirch-core'", "'historical-core'")
       .replace(
         'mkdirSync(provider);',
@@ -353,7 +355,7 @@ describe('installed suite bytes drive aggregate enforcement', () => {
 describe('the integration candidate is measured against its trusted predecessor', () => {
   const setTarget = (
     box: ReturnType<typeof settled>,
-    branch: 'dev' | 'main',
+    branch: string,
     sha: string
   ) => {
     box.git('update-ref', `refs/remotes/origin/${branch}`, sha);
@@ -363,7 +365,8 @@ describe('the integration candidate is measured against its trusted predecessor'
     box: ReturnType<typeof settled>,
     name: string,
     event: object,
-    head = box.git('rev-parse', 'HEAD')
+    head = box.git('rev-parse', 'HEAD'),
+    ref?: string
   ) => {
     const path = join(dirname(box.root), 'event.json');
     writeFileSync(path, JSON.stringify(event));
@@ -371,9 +374,36 @@ describe('the integration candidate is measured against its trusted predecessor'
       GITHUB_ACTIONS: 'true',
       GITHUB_EVENT_NAME: name,
       GITHUB_EVENT_PATH: path,
+      GITHUB_REF: ref,
       GITHUB_SHA: head
     });
   };
+
+  test('two individually green edits can overrun the budget on the merge group', () => {
+    const { box, predecessor, topics } = competingCuts();
+    setTarget(box, 'dev', predecessor);
+    box.git('switch', '--detach', '-q', predecessor);
+    for (const topic of topics) box.git('merge', '--no-ff', '--no-edit', topic);
+    const head = box.git('rev-parse', 'HEAD');
+    const ref = 'refs/heads/gh-readonly-queue/dev/pr-2-example';
+    const result = eventCheck(
+      box,
+      'merge_group',
+      {
+        action: 'checks_requested',
+        merge_group: {
+          base_ref: 'refs/heads/dev',
+          base_sha: predecessor,
+          head_ref: ref,
+          head_sha: head
+        }
+      },
+      head,
+      ref
+    );
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /standalone.*1 bytes over/);
+  });
 
   const competingCuts = () => {
     const box = settled();
@@ -434,26 +464,37 @@ describe('the integration candidate is measured against its trusted predecessor'
     setTarget(box, 'dev', base);
     box.git('switch', '--detach', '-q', base);
     box.git('merge', '--no-ff', '--no-edit', head);
+    const candidate = box.git('rev-parse', 'HEAD');
+    const ref = 'refs/heads/gh-readonly-queue/dev/pr-2-example';
     const group = {
       base_ref: 'refs/heads/dev',
       base_sha: base,
-      head_sha: box.git('rev-parse', 'HEAD')
+      head_ref: ref,
+      head_sha: candidate
     };
+    const check = (merge_group: typeof group, workflowRef = ref) =>
+      eventCheck(
+        box,
+        'merge_group',
+        { action: 'checks_requested', merge_group },
+        candidate,
+        workflowRef
+      );
+    assert.match(check(group).stderr, /standalone.*1 bytes over/);
     assert.match(
-      eventCheck(box, 'merge_group', { merge_group: group }).stderr,
-      /standalone.*1 bytes over/
-    );
-    assert.match(
-      eventCheck(box, 'merge_group', {
-        merge_group: { ...group, base_sha: head }
-      }).stderr,
+      check({ ...group, base_sha: head }).stderr,
       /not in the fetched history/
     );
+    for (const invalid of [
+      { ...group, head_sha: head },
+      { ...group, base_sha: candidate },
+      { ...group, base_ref: 'refs/heads/main' },
+      { ...group, head_ref: 'refs/heads/dev' }
+    ])
+      assert.match(check(invalid).stderr, /invalid dev merge group endpoints/);
     assert.match(
-      eventCheck(box, 'merge_group', {
-        merge_group: { ...group, head_sha: head }
-      }).stderr,
-      /invalid merge-group endpoints/
+      check(group, 'refs/heads/dev').stderr,
+      /invalid dev merge group endpoints/
     );
   });
 
@@ -510,6 +551,42 @@ describe('the integration candidate is measured against its trusted predecessor'
     );
   });
 
+  test('a dev stack layer verifies its immediate parent and uses the trusted trunk ledger', () => {
+    const box = settled();
+    const trunk = box.git('rev-parse', 'HEAD');
+    setTarget(box, 'dev', trunk);
+    box.git('switch', '-qc', 'lower-layer', trunk);
+    box.put('skills/work/gamma/REFERENCE.md', 'x');
+    assert.equal(box.sync().code, 0);
+    box.git('add', '.');
+    box.git('commit', '-qm', 'Unapproved growth from the lower layer');
+    const parent = box.git('rev-parse', 'HEAD');
+    setTarget(box, 'lower-layer', parent);
+    box.git('switch', '--detach', '-q', parent);
+    box.put('notes', 'An independent change in the upper layer');
+    box.git('add', '.');
+    box.git('commit', '-qm', 'Upper layer');
+    const head = box.git('rev-parse', 'HEAD');
+    box.git('switch', '--detach', '-q', parent);
+    box.git('merge', '--no-ff', '--no-edit', head);
+    const event = {
+      pull_request: {
+        base: { ref: 'lower-layer', sha: parent },
+        head: { sha: head },
+        stack: { base: { ref: 'dev', sha: trunk } }
+      }
+    };
+    assert.match(
+      eventCheck(box, 'pull_request', event).stderr,
+      /standalone.*1 bytes over/
+    );
+    setTarget(box, 'lower-layer', trunk);
+    assert.match(
+      eventCheck(box, 'pull_request', event).stderr,
+      /is not in the fetched history of refs\/remotes\/origin\/lower-layer/
+    );
+  });
+
   test('an unverifiable target branch fails closed', () => {
     const {
       box,
@@ -563,6 +640,63 @@ describe('the integration candidate is measured against its trusted predecessor'
       };
       assert.equal(eventCheck(box, 'pull_request', event).stderr, '');
     }
+  });
+
+  test('compatible group candidates pass and superseded evidence cannot verify their replacements', () => {
+    const box = settled();
+    for (const skill of ['alpha', 'beta']) {
+      box.put(`skills/repo/${skill}/REFERENCE.md`, 'xx');
+      box.edit((ledger) => {
+        ledger.skills[`repo/${skill}`]!.markdown += 2;
+      });
+    }
+    box.land();
+    const base = box.git('rev-parse', 'HEAD');
+    const eventFor = (sha: string, n: number) => ({
+      action: 'checks_requested',
+      merge_group: {
+        base_ref: 'refs/heads/dev',
+        base_sha: base,
+        head_ref: `refs/heads/gh-readonly-queue/dev/pr-${n}-example`,
+        head_sha: sha
+      }
+    });
+    const verify = (
+      event: ReturnType<typeof eventFor>,
+      head = event.merge_group.head_sha
+    ) =>
+      eventCheck(box, 'merge_group', event, head, event.merge_group.head_ref);
+
+    box.put('skills/repo/alpha/REFERENCE.md', 'x');
+    assert.equal(box.sync().stderr, '');
+    box.git('add', '.');
+    box.git('commit', '-qm', 'Cut alpha');
+    const first = eventFor(box.git('rev-parse', 'HEAD'), 1);
+    assert.equal(verify(first).code, 0);
+
+    box.put('skills/repo/beta/REFERENCE.md', 'x');
+    assert.equal(box.sync().stderr, '');
+    box.git('add', '.');
+    box.git('commit', '-qm', 'Cut beta');
+    const combined = eventFor(box.git('rev-parse', 'HEAD'), 2);
+    assert.equal(verify(combined).code, 0);
+    assert.match(verify(first).stderr, /does not match the GitHub candidate/);
+    assert.match(
+      verify(first, combined.merge_group.head_sha).stderr,
+      /invalid dev merge group endpoints/
+    );
+    assert.match(
+      verify({ ...combined, action: 'destroyed' }).stderr,
+      /invalid dev merge group endpoints/
+    );
+
+    box.put('README.md', '<!-- skills:start -->\n<!-- skills:end -->\n');
+    box.git('add', 'README.md');
+    box.git('commit', '-qm', 'Stale generated artifact');
+    assert.match(
+      verify(eventFor(box.git('rev-parse', 'HEAD'), 3)).stderr,
+      /README\.md/
+    );
   });
 
   test('dev push verifies the whole push against before, even after tracking HEAD', () => {

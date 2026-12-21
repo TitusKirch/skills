@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -10,17 +11,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import type { Paths, Skill } from './gen-skills.ts';
-import {
-  configCore,
-  configConsumers,
-  exportSharedConfig
-} from './shared-config-pilot.ts';
+import { configConsumers, exportSharedConfig } from './shared-config-pilot.ts';
 
 export const suites = ['standalone', 'shared'] as const;
 export type Suite = (typeof suites)[number];
 
 type Files = Map<string, number>;
-type SharedConfig = { consumers: string[]; core: string };
 
 export function installedFiles(root: string, omitEvals = false): Files {
   const scope = realpathSync(root);
@@ -75,31 +71,27 @@ function unit(folder: string, name: string) {
   return { files, required };
 }
 
-function suite(
-  paths: Paths,
-  skills: Skill[],
-  pilot?: SharedConfig & { directory: string }
-) {
+function suite(paths: Paths, skills: Skill[], pilot?: string) {
+  const exported = new Set(pilot ? readdirSync(pilot) : []);
   const units = new Map(
     skills.map(({ name, path }) => [
       name,
       unit(
-        pilot?.consumers.includes(name)
-          ? join(pilot.directory, name)
+        pilot && exported.delete(name)
+          ? join(pilot, name)
           : join(paths.skills, path),
         name
       )
     ])
   );
   if (pilot) {
-    const files = installedFiles(join(pilot.directory, pilot.core), true);
-    if (
-      !files.has('capabilities.tsv') ||
-      !files.has('resolve-config.sh') ||
-      units.has(pilot.core)
-    )
+    const [core] = exported;
+    if (exported.size !== 1 || !core)
+      throw new Error('shared export must contain one core');
+    const files = installedFiles(join(pilot, core), true);
+    if (!files.has('capabilities.tsv') || !files.has('resolve-config.sh'))
       throw new Error('incomplete or conflicting shared core');
-    units.set(pilot.core, { files, required: [] });
+    units.set(core, { files, required: [] });
   }
 
   const files: Files = new Map();
@@ -135,8 +127,8 @@ export function exportTrustedSharedConfig(
   paths: Paths,
   skills: Skill[],
   output: string
-): SharedConfig | undefined {
-  const metadata = execFileSync(
+) {
+  execFileSync(
     process.execPath,
     [
       '--input-type=module',
@@ -145,19 +137,16 @@ export function exportTrustedSharedConfig(
        import { pathToFileURL } from 'node:url';
        const { paths, skills, output } = JSON.parse(readFileSync(0, 'utf8'));
        const entry = pathToFileURL(paths.root + '/scripts/shared-config-pilot.ts');
-       const { configConsumers, configCore, exportSharedConfig } = await import(entry);
-       if (skills.some(({ name }) => configConsumers.includes(name))) {
+       const { configConsumers, exportSharedConfig } = await import(entry);
+       if (!configConsumers || skills.some(({ name }) => configConsumers.includes(name))) {
          exportSharedConfig(paths, skills, output);
-         process.stdout.write(JSON.stringify({ consumers: configConsumers, core: configCore }));
        }`
     ],
     {
       input: JSON.stringify({ paths, skills, output }),
-      stdio: ['pipe', 'pipe', 'pipe'],
-      encoding: 'utf8'
+      stdio: ['pipe', 'pipe', 'pipe']
     }
   );
-  return metadata ? JSON.parse(metadata) : undefined;
 }
 
 function exportLocalSharedConfig(
@@ -167,7 +156,6 @@ function exportLocalSharedConfig(
 ) {
   if (!skills.some(({ name }) => configConsumers.includes(name))) return;
   exportSharedConfig(paths, skills, output);
-  return { consumers: configConsumers, core: configCore };
 }
 
 export function installedSuites(
@@ -179,10 +167,12 @@ export function installedSuites(
   const scratch = mkdtempSync(join(tmpdir(), 'skill-shared-'));
   try {
     const directory = join(scratch, 'pilot');
-    const pilot = exportShared(paths, skills, directory);
+    exportShared(paths, skills, directory);
     return {
       standalone,
-      shared: pilot ? suite(paths, skills, { ...pilot, directory }) : standalone
+      shared: existsSync(directory)
+        ? suite(paths, skills, directory)
+        : standalone
     };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
