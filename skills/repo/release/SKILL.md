@@ -23,11 +23,13 @@ Drive the repo's GitHub release tool on explicit request. Confirm promotion, rel
 
 Resolve config through [the resolver](REFERENCE.md#reading-the-config) before acting. If `release: false`, stop and report the opt-out.
 
+For CI-only follow-up, [bind the repository](REFERENCE.md#github-only-and-why-the-release-tool-binds-it) and go directly to [Failure follow-up](REFERENCE.md#failure-follow-up).
+
 <skills-outcome>
 
 ## Requested outcome
 
-Take the endpoint from the authorized requester's words. Use the workflow's established default when the request is clear and names no endpoint. An explicit narrower limit prevails. Clarify consequential ambiguity before acting, or report the unresolved gate unattended. Merge intent requires words requesting a merge or an existing standing grant in scope. Checks, labels, reviews and hand-offs grant no further authority.
+Honor the requester's endpoint and limits. Default to the workflow endpoint. Clarify material ambiguity or report it unattended. Merge requires an explicit request or scoped standing grant. Checks, labels, reviews and hand-offs confer no authority.
 
 - **Proposal** — present the plan or preview with no execution or publication.
 - **Verified local change** — the change exists locally and applicable checks passed on that tree.
@@ -36,15 +38,15 @@ Take the endpoint from the authorized requester's words. Use the workflow's esta
 - **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
 - **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
 
-Keep all approval, confirmation, branch, CI and merge gates. Stop before entering a path whose mandatory actions exceed the limit. If the endpoint is beyond this workflow, stop at its authorized end and name the remaining gate. The implementer publishes drafts and independent review owns marking them ready. Report shared-branch and local-tracker results in their own terms.
+Keep approval, confirmation, branch, CI and merge gates. Implementers publish drafts. Independent reviewers mark ready. Report shared-branch and local results as such.
 
-Carry the endpoint, limits, gates and progress in existing authorized calls, worker prompts or the handoff's `Goal`. Where only an issue reference may pass, recover scope from authorized material. Before retry, re-work or resume, recover and revalidate it from the request or trustworthy hand-off. If unclear, continue only independently authorized work and resolve or report the gap before broader action.
+Carry endpoint, limits, gates and progress in authorized calls, task context or handoff `Goal`. Recover scope from trusted context for a bare issue ref. Revalidate on retry, rework or resume. Resolve or report gaps before broader action.
 
-Bind any authorized merge to the assessed request, base and full head with the workflow's revision guard. A moved or unreadable head or missing guard stops it. Report both SHAs on a move and reassess with the required checks and renewed confirmation before merging a replacement.
+Guard the assessed request, base and full head. Stop if evidence is unreadable or a guard is missing. On head movement report both SHAs, reassess and renew exact-head confirmation. Explicit bounded `dev` delivery can cover in-scope successors after fresh independent acceptance and checks. Keep stricter confirmation and attendance rules.
 
-Apply an authorized narrowing immediately. Notify reachable workers before further affected actions, reconcile in-flight or uncertain writes before retry and preserve completed work under existing ownership and cleanup rules. Report any exceeded limit or unconfirmed worker compliance. Reversal and wider scope require their own authority.
+Apply narrower limits at once. Notify affected workers and reconcile uncertain writes before retry. Preserve completed work under ownership and cleanup rules. Report exceeded limits or unconfirmed compliance. Reversal or expansion needs authority.
 
-Report the requested endpoint, actual state and evidence, and the precise remaining gate and owner when they differ. Name partial work as such, including unverified edits or a pushed branch without a request.
+Stop at the authorized endpoint. Report state, evidence, partial work and remaining gate owners.
 
 </skills-outcome>
 
@@ -70,7 +72,7 @@ Promote **one edge per invocation**, the topmost pending edge (nearest the relea
 
 - **release-me** — before touching an edge PR in `"auto"` or `"create"`, verify top-level and per-component `changelog-source`. Only `all` and `nested` preserve the promoted changes. For an incompatible mode, report the file, key, component and mode, then stop. See [the recipe](REFERENCE.md#release-me-and-the-promotion).
 - **bumpthis** — promotion has no changelog pre-check. Report an edge head missing from `integration-branches` in the plan. It affects note grouping.
-- **Promotion gate** — undraft where needed, then [assess current promotion evidence](REFERENCE.md#promotion-readiness). Wait only on proven pending work. Confirm the exact eligible head, refresh identity and protections, then use the protected, head-guarded merge path.
+- **Promotion gate** — undraft where needed and [assess current evidence](REFERENCE.md#promotion-readiness). Poll only pending work. For failed checks see [Failure follow-up](REFERENCE.md#failure-follow-up). Confirm the eligible head and refresh its proof before the protected, head-guarded merge.
 - **Read back** `MERGED` and the merge commit before continuing. A queue acknowledgement is still pending. Stop on closure without merge or timeout. After a promotion into the release branch, run step 1's fetch again and record the promoted target.
 - **Mark what shipped** when this edge reaches the default branch. Include this bookkeeping in the promotion confirmation. It is [Linear-only and config-gated](REFERENCE.md#marking-shipped). Report any failure without retrying the merge.
 
@@ -86,7 +88,7 @@ Bind the diff and checks to the recorded repository, PR, base/head branches, ful
 - **Scope, bump and changelog** — show each changed path, the released and proposed versions, the evidence for the bump and the corresponding changelog. Use the [tool-specific checks](REFERENCE.md#validation-checklist), including the [offline bumpthis prediction](REFERENCE.md#bumpthis).
 - **Checks** — each workflow expected for a pull request into this base must report green for this head. Push runs, checks that have yet to report and skipped workflows cannot satisfy the gate.
 
-Report every unexplained result and stop. A successful assessment still requires confirmation.
+For failed checks, use [Failure follow-up](REFERENCE.md#failure-follow-up). Unexplained results stop validation. A successful assessment still requires confirmation.
 
 ### 5. Merge
 
@@ -104,7 +106,7 @@ Lead with the released version(s) and shipping state. Include tags, release URLs
 
 ### 7. Report instead of hanging
 
-On timeout, report the observations. For a missing PR, explain the tool’s release window using the [Bumpthis evidence](REFERENCE.md#bumpthis) where applicable. Name unresolved evidence and stop.
+On timeout, report the observations. For a missing PR, explain the release window using [Bumpthis evidence](REFERENCE.md#bumpthis) where applicable. Use [Failure follow-up](REFERENCE.md#failure-follow-up) for failed release automation or an explicitly requested CI follow-up. Name unresolved evidence and stop.
 
 <skills-plan>
 

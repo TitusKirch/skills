@@ -21,7 +21,7 @@ const example = 'evals/removal/eligibility.json';
 function snapshot(t: { after: (cleanup: () => void) => void }) {
   const root = mkdtempSync(join(tmpdir(), 'removal-test-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
-  for (const dir of ['scripts', 'skills', 'evals', '.claude-plugin'])
+  for (const dir of ['scripts', 'skills', 'cores', 'evals', '.claude-plugin'])
     cpSync(dir, join(root, dir), {
       recursive: true,
       filter: (file) => !file.startsWith('evals/results/')
@@ -282,6 +282,7 @@ repo/release/REFERENCE.md
   reads them (**Reading the blocking verdicts** : pronoun : review : Reading the blocking verdicts
   (**The board has a second writer**, : before : implement : The board has a second writer
 work/implement-issue-queue/SKILL.md
+  Follow **Related plans** in : before : implement : Related plans
   will answer. See **Attended or not** : before : implement : Attended or not
   REFERENCE states under **Reading the config**. : after : implement : Reading the config
   — **The forge and its host** : anaphora : implement : The forge and its host
@@ -289,19 +290,19 @@ work/implement-issue-queue/SKILL.md
   naming \`tituskirch-skills-setup\`. See **CI opt-in notice** : before-short : implement : CI opt-in notice
   Preflight before locking.** Use **Launching a worker** : before : implement : Launching a worker
   See **The single-flight lock** in implement's REFERENCE for heartbeats : before : implement : The single-flight lock
-  implement worktrees by **Cleaning up worktrees** : before : implement : Cleaning up worktrees
-  Follow **Reconcile** in \`implement-issue\`'s REFERENCE for : before : implement : Reconcile
-  guard. Both exits apply **Lease assignee** : anaphora : implement : Lease assignee
+  follow implement's **Reconcile** and **Cleaning up worktrees** : implied-after : implement : Reconcile | Cleaning up worktrees
+  launch records and live claims for implement's **Rolling admission** : implied-after : implement : Rolling admission
+  Apply implement's **Lease assignee**. : implied-after : implement : Lease assignee
   Run the **selection query** (\`implement-issue\`'s REFERENCE) : parenthetical-owner : implement : Selection query
   under implement's **Contradictory labels** rule : before : implement : Contradictory labels
   - **The hold.** Name held issues : before : implement : The hold
   verified under **Native stack layers** in implement's REFERENCE : before : implement : Native stack layers
   itself under \`parallel: false\`. **Parallel-batch mutex** : before : implement : Parallel-batch mutex
   Follow **Progress updates** in \`implement-issue\`'s REFERENCE : before : implement : Progress updates
-  - **parallel** — follow **Rolling admission** : before : implement : Rolling admission
-  worktrees and apply **Cleaning up worktrees** : anaphora : implement : Cleaning up worktrees
+  this queue's \`templates/work-loop.sh\` for implement's **Rolling admission** : implied-after : implement : Rolling admission
+  After confirmed return, apply implement's **Cleaning up worktrees** : implied-after : implement : Cleaning up worktrees
   without a write. See **Which worker an issue gets** : before : implement : Which worker an issue gets
-  defaults. Apply **Task effort**, : before : implement : Task effort | Launching a worker | Worker usage records
+  Use implement's **Task effort**, : implied-after : implement : Task effort | Launching a worker | Worker usage records
   use \`worker-result\` (**Launching a worker** : before : implement : Launching a worker
   waits. See **The shared-branch gate lock** : before-short : implement : The shared-branch gate lock
   on the **review** lock: **Queue state** : before : implement : Queue state
@@ -310,7 +311,7 @@ work/implement-issue-queue/SKILL.md
   \`implement-issue\`'s REFERENCE — **Reading the config**, : catalogue : implement : Reading the config | The single-flight lock | The forge and its host | Lifecycle state machine | Selection query | Lease & race rules | Branch strategy
 work/implement-issue/REFERENCE.md
   on blocking verdicts. See **Round limits** : before : review : Round limits
-  the six-entry bound. See **Round limits** : before : review : Round limits
+  clamped to six. See **Round limits** : before : review : Round limits
   floor; default \`[]\` — **What blocks** : before : review : What blocks
   per-kind \`followUp\`. See **Where hints go** : before : review : Where hints go
   (Starting the pair in \`refine-issue\`'s REFERENCE). : before : refine : Starting the pair
@@ -325,7 +326,7 @@ work/issue/REFERENCE.md
 work/issue/trackers/local.md
   them (**Which tree is the tracker** : before : implement-local : Which tree is the tracker
 work/refine-issue-queue/SKILL.md
-  one: \`TITUSKIRCH_SKILLS_PROFILE=unattended\`) — **Attended or not** : before : refine : Attended or not
+  documented profile) — **Attended or not** : before : refine : Attended or not
   (the \`work.*\` section, its REFERENCE's **Config**, : pronoun : refine : Config | Reading the config
   for entry shape and **Launching a worker** : implied-before : implement : Launching a worker
   apply **Consensus mode** in : before : refine : Consensus mode
@@ -333,15 +334,16 @@ work/refine-issue-queue/SKILL.md
   worker runs **A stale \`refining\` claim** : before : refine : A stale \`refining\` claim
   candidate query of **Finding the candidates** : before : refine : Finding the candidates
   - **An author without authority.** : before : refine : Author authority
+  use **Parent and child plans** in : before : refine : Parent and child plans
   \`refine-issue\`'s step 3 defines it || A new edit needs a fresh adoption. : step : refine-skill : 3. Read the issue, and read its label
   Follow **Progress updates** in \`refine-issue\`'s REFERENCE : before : refine : Progress updates
+  See **Adaptive refinement admission** in : before : refine : Adaptive refinement admission
   **Before dispatch**, apply **Task effort** : before : refine : Task effort
-  **Per-issue lock, always.** Every worker takes : step : refine-skill : 3. Read the issue, and read its label
+  Each worker takes its issue's **refine issue** lock : step : refine-skill : 3. Read the issue, and read its label
   \`templates/work-loop.sh worker-result\` as **Launching a worker** : before : implement : Launching a worker
   **Under \`hc\`: run, wait, read, close** : before : implement : Under \`hc\`: run, wait, read, close
   **The refinement states are \`state\` keys** : before : refine-local : The refinement states are \`state\` keys
-  out in \`refine-issue\`'s REFERENCE under **Config**; : after : refine : Config
-  stated there under **Reading the config**. : anaphora : refine : Reading the config
+  Use **Config** in \`refine-issue\`'s REFERENCE and follow **Reading the config** in : before : refine : Config | Reading the config
   \`refine-issue\`'s REFERENCE — **Reading the config**, : catalogue : refine : Reading the config | The single-flight lock | Author authority | Finding the candidates | The refinement states | Autonomous mode | Unit result
 work/refine-issue/REFERENCE.md
   returns the issue as \`changes-requested\` (**A : before : implement : A human's \`Decided\` block on an in-flight issue
@@ -364,16 +366,16 @@ work/review-issue-queue/SKILL.md
   Each tracker sweep respects **The hold** : before : implement : The hold
   exactly one (**Binding the pushed artifact** : before : implement : Binding the pushed artifact
   comments: **A request no longer open** : before : review : A request no longer open
-  **Lease assignee** rule as implement reconcile : before : implement : Reconcile
-  same assignee/age guard and **Lease assignee** : anaphora : implement : Lease assignee
+  apply implement's **Reconcile** and **Lease assignee** : implied-after : implement : Reconcile | Lease assignee
+  use review's **Feedback recipes** for posted verdicts : implied-after : review : Feedback recipes
   — apply **A late CI result** : before : review : A late CI result
   The **Selection query** in review's REFERENCE : before : review : Selection query
   Follow **Progress updates** in \`implement-issue\`'s REFERENCE : before : implement : Progress updates
   each worker. **Parallel** follows **Rolling admission** : before : implement : Rolling admission
   that lock. **The shared-branch gate lock** : before : review : The shared-branch gate lock
   lease on exit by **Lease assignee** : before : implement : Lease assignee
-  Before dispatch apply **Task effort**, : before : implement : Task effort | Launching a worker | Worker usage records
-  For hard limits apply **Effort stop** : before : review : Effort stop
+  Use implement's **Task effort**, : implied-after : implement : Task effort | Launching a worker | Worker usage records
+  Apply review's **Effort stop** : implied-after : review : Effort stop
   \`templates/work-loop.sh worker-result\` (**Launching a worker** : before : implement : Launching a worker
   release it explicitly at step 6 (**The single-flight lock** : before : review : The single-flight lock
   one more follow-up (**Where hints go** : before : review : Where hints go
@@ -400,7 +402,7 @@ work/review-issue/REFERENCE.md
   apply implement's **Body vs comment precedence** : implied-after : implement : Body vs comment precedence
   its body, and that block **is : before : implement : A human's \`Decided\` block on an in-flight issue
   Use implement's **Native stack layers** : before : implement : Native stack layers
-  key included: **AI-accepted is not shipped** : before : implement : AI-accepted is not shipped
+  See **AI-accepted is not shipped** : before : implement : AI-accepted is not shipped
   (**The board has a second writer** : before : implement : The board has a second writer
   \`review:<ref>\` and follow **Cleaning up worktrees** : before : implement : Cleaning up worktrees
   Use implement's **Full local gate capacity** : implied-after : implement : Full local gate capacity | Outcome evidence
