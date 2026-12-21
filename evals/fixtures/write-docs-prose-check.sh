@@ -16,7 +16,7 @@ body() {
 
 # Check the relationship expressed in the fixture, allowing common paraphrases.
 english_json_default() {
-  body "$1" | grep -iqE 'default (output )?format is json\b|\bdefaults to json\b|\bjson (by default|is (used by default|the default))\b'
+  tr -d '`*_' < "$1" | grep -iqE 'default (output )?format is json\b|\bdefaults to json\b|\bjson (by default|is (used by default|the default))\b'
 }
 
 changes=$(
@@ -44,7 +44,7 @@ case "$case_name" in
     fi
     ;;
   de)
-    if body "$page" | grep -iqE 'standardmäßig (ist|erscheint|wird) (das Prüfergebnis|die Ausgabe) (als |in )?json\b|\b(ist|erscheint|wird) standardmäßig (als |in )?json\b|\bjson (ist (der|das) Standard|ist voreingestellt|standardmäßig)\b' &&
+    if tr -d '`*_' < "$page" | grep -iqE 'standardmäßig (ist|erscheint|wird) (das Prüfergebnis|die Ausgabe) (als |in )?json\b|\b(ist|erscheint|wird) standardmäßig (als |in )?json\b|\bjson (ist (der|das) Standard|ist voreingestellt|standardmäßig)\b' &&
       ! grep -Fiqe 'mehr Flexibilität' -e 'schnell zum Ziel' -e 'keinen Speicherplatz' "$page"; then
       pass 'the German source describes the verified default'
     else
