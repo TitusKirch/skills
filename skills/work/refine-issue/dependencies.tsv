@@ -13,3 +13,4 @@ file	trackers/linear.md
 file	trackers/local.md
 optional	grilling	grilling	external
 optional	implement-issue	implement-issue	sibling
+optional	issue	issue	sibling

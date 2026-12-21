@@ -278,40 +278,48 @@ Follow the drafting order in `SKILL.md` step 4. [Issue templates](#issue-templat
 
 ## Splitting into verifiable increments
 
-When asked to split a feature or plan, draft the smallest useful end-to-end outcome first. Check that the first available ticket can land alone with the applicable checks passing. Each subsequent ticket needs a distinct result that can be shown working with its stated prerequisites in place. Put the result and an observable check in each ticket's template sections or in the default structure, adding a section if needed. State what to observe and keep build steps out of the body.
+At intake and on a split proposed by refinement, use one issue for a small fix, a checklist for one outcome with several steps, or a parent with independently useful children. File count, implementation steps and tests alone are insufficient grounds for a child. If an explicit split request stays one ticket, explain why it has only one observable result. Preserve user-named boundaries and flag any that defer the first working result.
 
-Keep a request in one issue if a split would yield no second observable result or no way for each increment to land green. If asked to split such a request, say why the preview has one ticket. Keep named ticket boundaries in any request. If those boundaries defer the first working result until the last ticket lands, flag that in one line in the plan. Use the existing sharpening criteria.
+Give the parent the shared goal, constraints and an example that demonstrates completion. Give each child a stable draft ID, an observable result, exclusions and a check that can pass with just its stated prerequisites in place. Lead with the smallest end-to-end result that can land green. For a migration, land a compatible transition first, then independently verifiable consumer groups. Put cleanup last, after the required groups migrate and a check finds no old consumer.
 
-For a wide migration, start with a compatible transition. Group consumers so each group can migrate and be verified independently after the transition, with any additional prerequisite justified by [Relations](#relations). Remove the old contract after all required groups have migrated and a check confirms that no old consumer remains.
+| Intake                                | Proposed shape                                                                                                                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fix a typo in help output             | One issue. Check the corrected help text.                                                                                                                                                                           |
+| Add CSV export with tests             | One checklist. Implement export and verify the resulting CSV.                                                                                                                                                       |
+| Move two consumers to a new interface | Parent P, with A adding compatible support, B and C migrating one consumer each, and D removing the old interface. B and C can run in parallel after A lands. D waits for both and checks that no old calls remain. |
 
 ## Relations
 
-**Three relations from the request and session** — parent/sub-issue, prerequisite (B is blocked by A), and work order. See **Dependency ordering** in `implement-issue`'s REFERENCE for their queue effects. Mutex labels and related links are outside this step.
+Preview membership, prerequisites and preferred order separately. Show the chosen parent in every preview with a parent relation. Membership groups outcomes. Prerequisites require another result to land first. Preferred order creates no edge. See **Dependency ordering** in `implement-issue`'s REFERENCE for queue effects.
 
-- **Order has no field of its own.** A must-land-before is a prerequisite. Only an explicitly authorized and verified GitHub worktree stack edge permits early admission. Create independent issues in the preferred sequence to use the queue's oldest-first tiebreak among equal priorities.
-- **Open only where the context supports two or more readings that write different edges** — another parent, the opposite direction, an edge versus none — **or implies edges that conflict**, such as a cycle. One supported reading is decided and never asked.
-- **An open relation is asked before the plan, in the [sharpening pass](#sharpening-the-request-grilling)**, Skipped, not askable or answered inconclusively → it is not written, and the plan and the report name it as open with its readings. Never guessed.
-- **An existing issue may be either end**, also in a single create, where the request or the session context identifies it and the direction; never search the tracker for candidate ends. The plan shows the edge's effect on it. A relation it already has is removed or replaced, reparenting included, only on an explicit request.
-- **A prerequisite goes into the tracker's own relation**, never into body text alone — the write each tracker recipe names. A relation a tracker cannot take is reported as not applied.
+- Show which drafts can run in parallel, which must wait and why each prerequisite is required. Create independent issues in preferred order for the queue's oldest-first tiebreak. Early admission requires an explicitly authorized and verified GitHub worktree stack edge. A split grants neither stack permission nor child approval.
+- Resolve competing or conflicting edges in the [sharpening pass](#sharpening-the-request-grilling). Name unresolved readings in the preview and report. Leave those writes out.
+- Use an existing end only when the request or session identifies it and the direction, or when the user confirms a duplicate match. Remove or replace an existing relation only on explicit request.
+- Use the native relation from the tracker recipe. If the tracker represents membership as a prerequisite, show both the stored effect and queue effect. For membership alone, report that limitation before writing and omit the blocking substitute. Apply the same rule to any unsupported relation.
 
-For a split, check for cycles in the graph the tracker will store. Include relevant existing edges and any parent link the tracker treats as blocking. Drop proposed prerequisites where the dependent can land independently and the request or session establishes no must-land-before constraint. Treat conflicting edges as open and leave them out of the writes until resolved.
-
-**The plan and the report show the relation the tracker stores, and its effect on the queue**; where it differs from the asked one they say so (GitLab stores a sub-issue as a `blocks` link, a prerequisite to the queue). Before ids exist both ends are named by plan reference or draft title, and nothing is created early to get an id; the report uses the real ids.
+Check the proposed graph with relevant existing relations before preview and again before affected writes. Check membership for ancestry cycles and prerequisites for dependency cycles, including any membership edge the tracker treats as blocking. Surface cycles and unreadable or unsupported relations and omit the affected writes. Use draft IDs or titles until tracker IDs are confirmed.
 
 ```text
 relations
-  #2 blocked by #1                   (ordinary prerequisite — #2 waits for #1 to land)
-  #3 sub-issue of 42 (existing)      (42 gains a child)
-  order: #1, #2, #3                  (creation order; no edge)
-  ? #4 parent: 42 or 57              (open — not written)
+  A, B and C are children of P      (membership only)
+  B blocked by #42 (existing)      (B needs the interface #42 adds)
+  parallel now: A and C
+  preferred creation order: P, A, C, B
 ```
 
-**Applied after the confirmation, against the tracker's state at the time**, with no lock or marker:
+After confirmation, read both ends and the live relation. Count an identical edge as applied. Preserve conflicting relations and re-preview any replacement. After an interrupted link, read it back before retrying. Keep created issues and continue independent writes.
 
-- **An identical edge already there counts as applied.** Where a change since the preview would replace a parent or otherwise depart from the confirmed plan, the current relation stays, the report names the conflict, and replacing it needs a new confirmation.
-- **A failed write undoes nothing**: created issues stay, and writes that do not depend on it go on. An unclear write is read back before it is retried or reported, as a create is. A resumed run reads the relations before writing one again.
-- **Each planned relation is reported as applied** (confirmed on the tracker), **not applied** (confirmed missing, with the command that adds it where the tracker supports the write) **or unverified** (the read failed too, with both ends and the read needed before a retry).
-- **A [hand-off label](#labels-that-start-something) the request asked for is added only once that issue's decided edges are confirmed**: create it without the label, then add it. An edge failed or unverified → the label is withheld and the report says why, or a drain could select the issue before its prerequisite is visible.
+When creation includes decided relations, defer requested [hand-off labels](#labels-that-start-something). Show the delay in the preview. Create without the hand-off label and add it only after confirming all decided edges for that issue.
+
+Report each relation with its tracker IDs as applied, not applied (with the missing write where supported), or unverified (with both ends and the read needed). Name each withheld label and the failed or unverified relation that prevented adding it.
+
+## Reconciling partial writes
+
+Before confirmation, search the target tracker for duplicate outcomes. Show matching records and their proposed reuse in the full preview. Plan-only stops there with zero writes. Confirm any changed scope, reuse or relation through the same preview before applying it.
+
+Apply the confirmed plan against live state. Map each draft ID to one confirmed tracker record before linking it. Read back newly created records. After a partial or unclear create, retain successful records and re-read by known ID or reconcile the title and outcome in the target tracker. A timeout, ambiguous match or incomplete lookup leaves the draft unverified until resolved. Create only when absence is confirmed and the write is still authorized.
+
+For bulk, report the draft-to-record map alongside the relation results.
 
 ## Issue templates
 
@@ -378,6 +386,7 @@ For bulk, list each drafted issue under one plan, its relations as [Relations](#
 ## Worked examples
 
 - **Create (GitHub)** — "open an issue for the expired-session bug we just found." Tracker `github`; action create; draft title+body from the session; pick `bug` + `area:auth` from the cached labels; preview; on confirm `gh issue create --repo "$qualified" …`; report the URL.
-- **Bulk sub-issues (Linear)** — "split this epic into 3 sub-issues." Tracker `linear`; resolve `team` `ENG` → id; **choose a template per issue from `.github/ISSUE_TEMPLATE/` just as on GitHub** — the repo's templates are read on Linear too, so each of the four bodies takes a template's shape (or the [default structure](#default-body-structure) where none fits), and each template's `labels:`/`title:`/`assignees:` are resolved against the **team's** catalog first; draft parent + 3 children; one bundled preview naming every chosen template; on confirm create the parent, then each child with `parentId`; report the ids.
+- **Single child (GitHub)** — Ask which uploads epic. On answer #61, preview parent #61 and defer `ai: approved`. If the link fails and read-back confirms it is missing, report "#62 created. Parent #61 not applied. Held ai: approved because the parent link failed."
+- **Bulk sub-issues (Linear)** — "split this epic into 3 sub-issues." Resolve team `ENG` and choose a repo template or default for each of the four drafts. Resolve template values against the team's catalog and show the choices in one preview. After confirmation, create or reconcile the parent and children, then read all four IDs back. Read and reconcile each child's `parentId` using the [Linear recipe](trackers/linear.md). Report the IDs and link outcomes.
 - **Search before create** — "is there already a ticket about flaky CI?" Action search; `gh issue list --repo "$qualified" --search "flaky CI"` (or Linear `list_issues`); report matches; offer to create only if none fit.
 - **Sharpen a thin request (grilling)** — "open an issue to add caching." Scope and decisions wide open, so a [`grilling`](#sharpening-the-request-grilling) pass asks what to cache, invalidation and where it lives, one recommended answer each; the answers feed the draft, then the usual preview and confirm.
