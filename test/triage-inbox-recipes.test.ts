@@ -1004,16 +1004,31 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
 
 describe('the inbox leaves out every lifecycle state', () => {
   it('names the states the refinement intake leaves out, refinement’s own two included', () => {
-    const script = readFileSync(join(ROOT, 'scripts/work-loop.sh'), 'utf8');
-    const intake = /\| \{(approved: "ai: approved"[^}]+)\}/.exec(script)?.[1];
+    const intake = spawnSync(
+      'sh',
+      [join(ROOT, 'scripts/work-loop.sh'), 'mappings'],
+      { cwd: ROOT, encoding: 'utf8' }
+    );
+    assert.equal(intake.status, 0, intake.stderr);
     const named =
       /none of the resolved `work\.labels\.\*` strings \(([^)]+)\)/.exec(
         read('REFERENCE.md')
       )?.[1];
-    assert.ok(intake && named, 'one of the two lists moved');
-    assert.deepEqual(
-      [...named.matchAll(/`(\w+)`/g)].map((m) => m[1]).toSorted(),
-      [...intake.matchAll(/(\w+): "/g)].map((m) => m[1]).toSorted()
+    assert.ok(named, 'the inbox exclusion list moved');
+    const expected = [...named.matchAll(/`(\w+)`/g)]
+      .map((m) => m[1])
+      .toSorted();
+    assert.ok(expected.includes('refining'));
+    assert.ok(expected.includes('awaitingApproval'));
+    const actual = Object.keys(JSON.parse(intake.stdout).states).sort();
+    assert.deepEqual(actual, expected);
+    assert.throws(
+      () =>
+        assert.deepEqual(
+          actual.filter((key) => key !== 'awaitingApproval'),
+          expected
+        ),
+      { name: 'AssertionError' }
     );
   });
 });
