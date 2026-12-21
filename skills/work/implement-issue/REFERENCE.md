@@ -9,7 +9,7 @@ Follow [SKILL.md](SKILL.md). Read each step's sections together and use the reso
 - **Resolve config and target (steps 1–2).** [Config](#config), [Reading the config](#reading-the-config) and, for GitHub or GitLab operations, [The forge and its host](#the-forge-and-its-host). With `issue: false` use [Setup](#setup) before resolving the tracker. Check a queue hand-off under [Launching a worker](#launching-a-worker) before locks. For selection use [Selection query](#selection-query) and [Dependency ordering](#dependency-ordering).
 - **Read the state and settle scope (step 3, before claiming).** [Lifecycle state machine](#lifecycle-state-machine), [The hold](#the-hold), [Contradictory labels](#contradictory-labels), [Author authority](#author-authority), [Which revision the label approved](#which-revision-the-label-approved) with **Approved revision** in the tracker recipe, [Label vs body precedence](#label-vs-body-precedence) and [Body vs comment precedence](#body-vs-comment-precedence). For a named blocked issue, add [An explicit re-run of a blocked issue](#an-explicit-re-run-of-a-blocked-issue).
 - **Claim and prepare (steps 4–5).** [Finding the kept work](#finding-the-kept-work) before either lock, then [Lease & race rules](#lease--race-rules), [The single-flight lock](#the-single-flight-lock), [Lease assignee](#lease-assignee) and [bind the claim](#a-worker-seen-to-end). Use [Branch strategy](#branch-strategy) for the configured mode.
-- **Implement and verify (steps 6–7).** Read [Simpler options](#simpler-options) for proposed additions. For re-work, design or decisions, read [Review fixes and open decisions](#review-fixes-and-open-decisions). Code adds [Test discipline](#test-discipline-tdd) and [Comments in the change](#comments-in-the-change). Bugs and red checks use [Diagnosis discipline](#diagnosis-discipline). For the gate, read [Running the repo's checks](#running-the-repos-checks) and [Outcome evidence](#outcome-evidence).
+- **Implement and verify (steps 6–7).** [Approved plan and base](#approved-plan-and-base), [Simpler options](#simpler-options) for additions, [Review fixes and open decisions](#review-fixes-and-open-decisions) for rework or design. Code adds [TDD](#test-discipline-tdd) and [Comments in the change](#comments-in-the-change). For bugs or red checks use [Diagnosis discipline](#diagnosis-discipline). Verify with [Running the repo's checks](#running-the-repos-checks) and [Outcome evidence](#outcome-evidence).
 - **Publish and hand off (step 8).** [Optional skill calls](#optional-skill-calls), [Binding the pushed artifact](#binding-the-pushed-artifact), [A human's `Decided` block on an in-flight issue](#a-humans-decided-block-on-an-in-flight-issue) (including [The brief record](#the-brief-record)) and [Feedback destination](#feedback-destination). With a PR, add [The draft gate](#the-draft-gate) and [Cleaning up worktrees](#cleaning-up-worktrees). On a shared branch use [The shared-branch gate lock](#the-shared-branch-gate-lock) and [the commit guard](#kept-work-on-a-shared-branch). A rebase conflict goes to [Rebase conflicts](#rebase-conflicts).
 - **Stop or recover.** Use [What the block carries, and the way back](#what-the-block-carries-and-the-way-back) and [Feedback destination](#feedback-destination) when blocking. For an authority stop use [Author authority](#author-authority) and [Which revision the label approved](#which-revision-the-label-approved). For a lease return use [Lease assignee](#lease-assignee) and [Setting `approved` back](#setting-approved-back) when applicable. A drain recovering a lease starts at [Reconcile](#reconcile) and [the worker-exit proof](#a-worker-seen-to-end). End every path with [Unit result](#unit-result).
 
@@ -149,13 +149,11 @@ Disable the integration's PR automation, or widen `statuses` only with a positiv
 
 ### Reading the config
 
-The optional root config is `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`.
-The [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) applies to all formats.
-[The resolver](templates/resolve-config.sh) checks its bundled interface and applies one file per layer.
+Root config `.tituskirch-skills.{json,yaml,yml}` is optional. [The resolver](templates/resolve-config.sh) applies one file per layer using the [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Validate before reading or writing:
 
-Before config or writes, run `sh "$skill/templates/check-dependencies.sh" "$skill"` with any additional `--scope <root>`. Stop on failure. Save the required bindings. Recheck with `--recheck "$bindings"` before using their paths.
-For each enabled optional call, extend the original required bindings, keeping them separate from the combined bindings.
-Check enabled calls with `--optional <name-or-config-key>`. Add `--candidate "$value"` only for selectable providers. Recheck with the same options and use the stated fallback if unavailable.
+- **Shared work helpers** in `dependencies.tsv`: export `TITUSKIRCH_RUNTIME_SCOPES` with any additional registry roots, one absolute path per line. Set `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit` and export it with the scopes across commands. Report state left by a failed recheck.
+- **Standalone**: save bindings from `sh "$skill/templates/check-dependencies.sh" "$skill"` (add `--scope <root>` as needed). Stop on failure. Run `--recheck "$bindings"` before using paths.
+- **Enabled optional calls**: use `--optional <name-or-config-key>` and, for selectable providers, `--candidate "$value"`. Keep the required and extended plans. Use the same options on recheck and the stated fallback if unavailable.
 
 ```sh
 # Use the directory the skill was loaded from.
@@ -170,11 +168,11 @@ value=$(sh "$skill/templates/resolve-config.sh" --get section.key --default 'the
 attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 ```
 
-- **Stop on non-zero exit.** Report the resolver's diagnostic without using defaults.
-- **`--get`** returns `false` as set, a default only for absent or null, and one array entry per line.
-- **`--explain`** gives key layers, profiles and `selectedBy`. In plans and reports, name global keys used and standing approval sources. Omit private values.
-- **`--revision REV`** pins the repo layer. `--committed-only` reads that layer under the selected profile. Without repo config, layered reads can still use private settings. `--repo DIR` supplies clone context.
-- **`--document`** decodes one file without resolving layers. Keep its extension or pass `--format json|yaml|yml`. Capture output before passing it to flags.
+- **Non-zero exit** stops dependent work. Report the diagnostic.
+- **`--get`** preserves `false`, defaults only on absent or null, and prints array entries line by line.
+- **`--explain`** gives layers, profiles and `selectedBy`. Report global keys used and standing approval sources. Omit private values.
+- **`--revision REV`** pins the repo layer. `--committed-only` reads just that layer under the selected profile. Layered reads can use private settings alone. `--repo DIR` sets clone context.
+- **`--document`** decodes one file by extension or `--format json|yaml|yml`. Capture its output.
 
 ### Attended or not
 
@@ -405,13 +403,17 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 
 </skills-verify-isolated>
 
+## Approved plan and base
+
+Each run rereads the body and comments. Recover the approved outcome, decisions, exclusions, prerequisites and checks. The refinement plan uses a dated `Decided` bullet headed `Implementation plan.` (including the `agent-decided` form). Outcomes, constraints and criteria bind. Suggested steps leave room for equivalent choices. Apply authorized amendments and identify any superseded clauses. A clear legacy brief supplies the same facts without a plan heading. On rework recover the original plan and amendments, bind findings to the authorized verdict and its reviewed revision, and check which still apply.
+
+Before editing and after every base refresh, record the base and compare affected callers, interfaces, decisions and prerequisites with the plan. A private rename or equivalent simplification can proceed if the approved contract still holds. Record meaningful variations and the checks that prove equivalence.
+
+If a changed assumption alters scope, public behavior, risk, cost or migration, or a prerequisite becomes unmet, isolate and keep affected work. Use the existing [blocked path](#what-the-block-carries-and-the-way-back) with the observed change, the affected criterion and the smallest decision or prerequisite needed. Apply the [changed-brief return](#a-humans-decided-block-on-an-in-flight-issue) for a qualifying post-lease decision. Continue independent checks. Publish only after the whole issue meets its brief. Other eligible issues can proceed.
+
 ## Simpler options
 
-Check additions the run proposes. Build expressly required mechanisms as approved. Routine edits need no check or record.
-
-Prefer the fewest lasting concepts that meet the brief, gate and outcome probes. Supported behavior includes documented behavior, public contracts and existing tests. Remove a duplicate adapter with equivalent behavior available. Keep or extend a necessary boundary. Preserve unrelated work, public contracts, persisted fields and schemas, tests, permissions and safeguards. Line counts, deletion targets and compressed code give no credit.
-
-Choose within scope. When a necessary extension meets the brief, use the existing hand-off to explain only trade-offs material to the choice. [Block](#what-the-block-carries-and-the-way-back) on missing design approval, open material choices or unmet requirements. Diagnose failed checks and reverify under step 7.
+Check proposed additions. Build expressly required mechanisms as approved. Prefer the fewest lasting concepts that meet the brief and checks. Remove redundant adapters and keep necessary boundaries. Preserve unrelated work, supported behavior, schemas, tests, permissions and safeguards. Judge by behavior, never size or compression. Record material trade-offs in the hand-off.
 
 ## Test discipline (tdd)
 
@@ -421,13 +423,11 @@ Step 7 decides delivery. Hand off seams, slices and results, or say prose-only o
 
 ## Outcome evidence
 
-In the hand-off or same-head confirmation, record each affected criterion's probe, expected and actual results, tested revision or tree, and environment. Reuse evidence that proves a case, including gate tests. For prose, record the inspection and result beside the full gate.
+In the hand-off or same-head confirmation, map each material criterion to the change, disposition, expected and actual check results, tested revision or tree, environment and any gap. Include the approved revision, applied amendments and, on rework, the reviewed revision and each finding's disposition alongside the candidate's evidence. Reuse applicable evidence, including gate tests, after checking its revision and assumptions. Record skipped or unrun checks as gaps. For prose, record the inspection and result beside the full gate.
 
-For a shared-rule fix, show before and after, a valid control and materially different supported cases. Check equivalent inputs and ordered evidence agree, and preserve distinctions such as incomplete evidence. Record gaps within [review scope](#a-review-fix-is-the-smallest-change-that-removes-the-defect).
+For a shared-rule fix, show before and after, a valid control and materially different supported cases. Check equivalence across inputs and evidence order while preserving incomplete evidence as a distinct case.
 
-Run isolated probes directly or via **Optional** `verify-behavior`. Report gaps, substitutes and reused evidence. [Diagnose](#diagnosis-discipline) failures. Missing proof → `blocked`. Unavailable gate → `gateUnavailable`.
-
-Repeat affected probes after changes or retries. Keep gate reruns, locks and tracker checks.
+Run isolated probes directly or via **Optional** `verify-behavior` and name substitutes. Repeat affected probes after changes or retries. Apply step 7's diagnosis and stops.
 
 Record every attempt from claim through exit in the hand-off or failure report. Preserve authorized prior records; the drain carries failures into its report. Use UTC RFC 3339: `Verification phase <run> <implement|review> <phase> <start> <end>`. Close each interval on transition or failure. Phases: `working`, `checking`, `capacity-wait`, `branch-wait`, `ci-wait`. Include retries and ordinary shared-branch push waits. Give each started full gate its own start/end and exit evidence; identify CI by workflow, run, attempt and SHA.
 
@@ -478,21 +478,13 @@ During rework opened by a blocker, address listed hints with the smallest in-sco
 
 ### A design needs text that approves the design
 
-**Each of these needs human-approved text that expressly covers the design:**
-
-- a new **public contract** — an exported interface, a command, a flag, a format another party reads;
-- a **global switch or config key**;
-- a **concurrency or retry policy**;
-- a **recovery path**;
-- an **architecture test**.
-
-That text is the **approved revision of the body** or a **`Decided` entry an authorized human wrote**. An entry **marked agent-decided** and a **reviewer's suggestion** supply no authority. Without such text the run sets `blocked`, **names the concrete choice** and **the scope it leaves unfinished** — also when the design is the only answer it sees to a blocking finding.
+New public contracts (including interfaces, commands, flags and consumed formats), global switches, config keys, concurrency or retry policies, recovery paths and architecture tests require express approval in the approved body revision or an authorized human's `Decided` entry. Agent decisions and review suggestions supply no such approval. Otherwise block with the choice and unfinished scope, including for a blocking finding.
 
 ### Product decisions are the human's
 
 The implementer **blocks on a product decision only where it is genuinely open and externally visible or durable**: a **persisted field or schema**, a **permission**, **visibility** (who sees what), a **delete or lock rule**, the **meaning of a user-facing term**, a **security approval**.
 
-_Genuinely open_ means the approved brief and the repo's established behaviour leave it unsettled; otherwise follow the answer they give. **Private naming, file layout, helper choice and test shape** are the implementer's: decide and carry on. An open product decision is **`blocked`** with **one concrete question** and its **options**, each with what it would mean.
+Before blocking or asking again, [reuse confirmed decisions](#reusing-a-confirmed-decision) from the approved brief, authorized updates and established repo behaviour. Private naming, layout, helpers and test shape are the implementer's. For a remaining product decision, set **`blocked`** with one concrete question and the effects of its options.
 
 ### Unfinished scope is never left open silently
 
@@ -915,9 +907,9 @@ The last three are [`issue-range`](#binding-the-pushed-artifact)'s. It points `a
 
 <a id="the-brief-record"></a>**The hand-off records the brief it was checked against.** The hand-off note of step 8 (the PR body under `worktree`, the issue comment under `branch:<name>`) names what the re-read before the push saw:
 
-- the **full head SHA** handed off — under `branch:<name>` this issue's own newest commit as pushed, after any rebase, the last line `issue-range` prints;
-- the **body revision** read: its last-edit time where the tracker reports one, the issue file's blob id under `tracker: local`;
-- **every `Decided` entry** it carried, by date and first line.
+- **Full head SHA**. For `branch:<name>`, the last line from `issue-range`.
+- **Body revision**. Use the latest edit time where available, or blob id for local.
+- **Every `Decided` entry** by date and first line.
 
 An entry the body carries and the record does not list is one the implementer never saw for this head. Neither the push time nor the label event shows that.
 
@@ -1433,104 +1425,72 @@ contents.
 
 ### Where the records live
 
-**The source decides, never the channel the answers come back through.**
+- **Issue refinement** appends readable `Open questions` entries to the body and exports them in
+  the unit result using the same `OQ-<n>` and option letters. Only a later authorized answer in
+  `Decided` that settles the choice closes the entry. A plan or amendment may cite an open id.
+  Export open entries at their body revision with both positions of any dispute and `null` for
+  an absent recommendation.
+- **Pending writes** export against the body revision read and print the proposed blocks. Two
+  proposals at that revision can assign `OQ-1` to different choices. Only questions found solely in
+  a pending append carry `target.proposal`, the git blob hash of the exact append
+  (`git hash-object --stdin` over the printed blocks). Report the hash beside the pending write.
+  Their answers name the proposal as well as the id, answer and revision. Apply the printed
+  blocks and answer in one edit at that revision. Questions already in the body carry no
+  proposal, even in a mixed export, and their answers append only a `Decided` entry.
+- **Plan or terminal export** prints one JSON array in a fenced `json` block under
+  `Decision records`, with no write. Keep each established artifact or issue target, using
+  `terminal` where there is none.
 
-- **Issue refinement** keeps the current set in the issue body as the `Open questions` block that
-  `refine-issue` defines — readable entries, appended and never edited — and carries the same
-  decisions as records in its unit result. A record for such an entry takes the entry's ids: the
-  question's `OQ-<n>` and each option's letter, so the entry in the body and the record outside it
-  name one decision the same way. Which entries are still open — none named by a later `Decided`
-  entry — is `refine-issue`'s rule, and an answered entry is not exported again; one still open is,
-  by its existing id, against the revision that holds it. A pass that wrote nothing, for want of a
-  standing approval, exports against the revision it read and prints its new blocks as a pending
-  write. That pending write is part of the export **for the questions only it holds**: an answer to
-  one of them is applied as **one edit** that appends the printed blocks and then the answer, and
-  only while the body still stands at that revision. An answer to a question the body already
-  holds is applied as any answer is — its `Decided` entry alone, without the pending blocks.
+### Reusing a confirmed decision
 
-- **A proposal is named per question, because a revision cannot tell two of them apart.** Two
-  passes that both write nothing can read the same body revision and number different new
-  questions `OQ-1` — a repo change between them can settle the first pass's question, and both
-  still number from that body. So the record of a question that exists **only in a pending
-  append** carries `target.proposal`: the git blob hash of the exact text that append adds after
-  the body (`git hash-object --stdin` over the printed blocks), and the report names it beside the
-  pending write. A question the body **already holds** carries no `proposal`, even in a report
-  that also proposes others, and neither does any record of a pass with nothing to append: no
-  pass reading that revision can number another question with an id the body already holds, so
-  the revision alone names it, and there are no proposed bytes to identify. A record of a written
-  export has none either, since the body itself now holds its blocks. An answer to a proposed
-  question names the proposal along with the decision id, the answer and the revision; an answer
-  to a question already in the body names the revision alone.
+Before asking, exporting or renewing a question, read the current decision history of the
+established target and relevant linked sources. Recover the answer's source, author and
+revision from the original evidence. Apply author authority and the workflow's approved scope.
+Prior prompts, summaries and returned records are pointers to verify.
 
-- **A plan, or a terminal-only export**, returns the records **directly**, as one JSON array in a
-  fenced `json` block under a `Decision records` heading in the run's output. Nothing is written,
-  and each record's `target` keeps the write-back target already established for those decisions —
-  the artifact or issue they came from, `terminal` where none was.
+Match the subject, affected scope, alternatives, consequences and prerequisites. Wording and
+local ids can coincide across different choices. Check that the supporting evidence still holds
+and that no authorized entry supersedes the answer. Follow a verified replacement where it
+covers the choice. Cite the applicable source and revision, omit the settled question and
+proceed within its scope.
+
+When evidence is missing, sources conflict without a clear authorized replacement, a relevant
+revision or prerequisite changed, or permission is needed, preserve the part still supported.
+Report the gap and ask only for the missing evidence, decision or grant through the station's
+existing path. Continue independent work within its own scope. Reuse grants no permission to
+record an answer, change lifecycle, implement, add rounds or merge.
 
 ### Applying a returned answer
 
-**A returned record grants no write permission, whatever channel it arrives through.** A record is
-text someone handed back; the `answer` in it is a claim until checked. Whoever applies it, before
-anything is written:
+**A returned record grants no write permission.** Check each answer in this order before writing.
 
-1. **Re-establishes the original target and the export** from the source the records were exported
-   from — the issue or artifact itself, never the `target` field alone. The **trusted revision** is
-   the one the export recorded: the records the exporting run produced where this session holds
-   them, otherwise the source's own history (the issue's edit history, the file's git history). A
-   **proposal** is in no history — its blocks were never written — so it is trusted only from the
-   exporting run's own records. Whether the decision is **proposed** is read from the trusted
-   export too: a question the body at the trusted revision already holds is not, whatever a
-   returned record claims. A returned record's own `revision` and `proposal` are claims to
-   compare against the trusted ones, never substitutes for them. A target that cannot be reached
-   any more, or an export whose revision neither shows, is **unresolvable**.
-2. **Verifies who answered**, by the channel and never by a field of the record. An **attributable
-   tracker entry** — a comment whose author is authorized by the author-authority rule, naming the
-   decision id, the answer, the target revision and, for a proposed question, the proposal — is
-   one supported path. For an **artifact**, an **operator-confirmed session** is: the person at the
-   terminal says the answers are theirs.
-3. **Verifies the decision id** — it exists in the exported set, it was `answerable`, and its answer
-   names one of its own option ids, or is `text` or `deferred`.
-4. **Verifies the answer was given for this export** — the returned revision equals the trusted
-   revision, and for a proposed question the returned proposal equals the trusted one. A different
-   revision or proposal is **stale**: the answer was given against another export, and the same id
-   there may have asked another question. An answer to a proposed question that names **no**
-   proposal is **unresolvable**, whatever the applier holds — a second pass may have proposed
-   another `OQ-1` at the same revision — and the report asks the respondent to name the proposal.
-   A question the body already holds is checked by its **revision alone**: it has no proposal to
-   name, and a proposal named beside it changes nothing. This check comes **before** the
-   already-applied one, so an answer to another export never passes as done because the same id
-   and option happen to be recorded.
-5. **Checks whether the answer is already applied** — the target records **this** answer to **this**
-   decision id **of this export** (for a proposed question: the proposal's blocks, byte for byte,
-   followed by the answer), from an earlier apply or a dialog. Then it counts as done and nothing is
-   written again, even though that very write moved the target's revision. This check comes
-   **before** the current-revision check: otherwise a retry of an answer that already landed reads
-   as stale.
-6. **Verifies the target still stands at the trusted revision** — an issue's current body
-   revision, an artifact's current contents hashed the same way. A target that moved since the
-   export — while not already recording this answer — is **stale**. A **different** answer at a
-   moved revision is held as stale too, never written over the one that moved it.
+1. **Recover the target and export.** Consult the original issue or artifact. Take the trusted
+   revision from the exporting run or source history. Only the exporting run can prove a pending
+   proposal. Use its export or the trusted revision's body to tell whether a question is proposed.
+   The returned target, revision and proposal are claims. An unreachable target or unrecoverable
+   export is **unresolvable**.
+2. **Verify the respondent.** A tracker entry names the decision id, answer, revision and any
+   required proposal. Check its author through author authority. For an artifact the operator
+   confirms that the answers are theirs. Identity comes from the channel.
+3. **Verify the decision.** The id belongs to the export, was `answerable`, and names one of its own
+   options or uses `text` or `deferred`. Deferral leaves the choice open and writes nothing.
+4. **Compare the export identity.** A different revision or required proposal is **stale**, even
+   if the id and option agree. A missing required proposal is **unresolvable**. Ask the respondent
+   to name it. An entry already in the body uses the revision alone.
+5. **Look for the exact applied answer.** Match this answer, decision id and export. For a proposed
+   question, the exact proposal bytes must precede the answer. Count that as done without writing
+   again even when its application moved the revision.
+6. **Check the current revision.** Any remaining answer is **stale** if the issue body revision or
+   artifact content hash differs from the trusted revision.
 
-Then the **complete edit is previewed and confirmed once per target**, and **the target is read
-again after the confirmation, immediately before the write** — for an issue, **its revision and
-its body together**: the revision compared with the one the preview was built on and the body
-compared byte for byte with that text; for an artifact, its contents hashed the same way. **Either one
-moved → the preview is discarded, nothing is written, and the target is reported stale**: the
-confirmation covered an edit to a text that no longer stands, and writing it would replace
-whatever moved it. Equal bytes do not save a moved revision — an edit that was made and then
-undone during the confirmation leaves the body as it was and the revision newer, and the answer
-still names the old one. A retry whose exact answer is already recorded is still done at step 5.
-Only a target that still stands is written, through the **same path as an answer given in a
-dialog** — a `Decided` entry in the issue body, or the artifact's own conventions. A remote body
-write still replaces the whole body and no forge offers a compare-and-swap, so the re-read narrows
-the window rather than closing it: the issue write is read back afterwards, the way `refine-issue`
-writes its `Decided` block, and a concurrent edit it replaced is reported.
+Preview the complete edit and confirm once per target. Immediately before writing, re-read both
+the issue's revision and body bytes, or hash the artifact again. Discard a moved preview even if
+an issue edit was undone and the bytes match. Report a stale or unresolvable target and write
+nothing there. Use a fresh export for a new answer.
 
-- **Already applied** — the target already records this answer to this decision → it counts as
-  done, and nothing is written twice.
-- **Stale or unresolvable** — at any check, or at the re-read after the confirmation → report it
-  and write nothing. The decision is answered again against a fresh export.
-- **Deferred** → the decision stays open; nothing is written for it.
+Write through the dialog's path, appending a `Decided` entry or using the artifact's conventions.
+Read back each issue write and report concurrent edits it replaced. The pre-write re-read narrows
+the race because the forge replaces the whole body without a conditional write.
 
 </skills-decision>
 

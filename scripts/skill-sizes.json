@@ -2,12 +2,12 @@
   "aboveLimit": {
     "repo/merge-deps": 21142,
     "repo/update-deps": 24641,
-    "work/refine-issue-queue": 26969
+    "work/refine-issue-queue": 26926
   },
   "blocks": {
     "authority-block.md": 9370,
-    "config-block.md": 4869,
-    "decision-block.md": 15647,
+    "config-block.md": 4840,
+    "decision-block.md": 12304,
     "docs-url-block.md": 929,
     "forge-block.md": 1809,
     "journey-block.md": 1487,
@@ -77,8 +77,8 @@
       "markdown": 38033
     },
     "repo/release": {
-      "skillMd": 8777,
-      "markdown": 76617
+      "skillMd": 9178,
+      "markdown": 76052
     },
     "repo/review-external-pr": {
       "skillMd": 5059,
@@ -109,52 +109,52 @@
       "markdown": 53994
     },
     "work/decide": {
-      "skillMd": 11620,
-      "markdown": 20289
+      "skillMd": 10516,
+      "markdown": 19527
     },
     "work/handoff": {
       "skillMd": 10432,
       "markdown": 31474
     },
     "work/implement-issue": {
-      "skillMd": 18072,
-      "markdown": 210661
+      "skillMd": 17263,
+      "markdown": 210465
     },
     "work/implement-issue-queue": {
-      "skillMd": 19084,
-      "markdown": 19661
+      "skillMd": 19051,
+      "markdown": 19628
     },
     "work/issue": {
       "skillMd": 9781,
       "markdown": 63629
     },
     "work/refine-issue": {
-      "skillMd": 16765,
-      "markdown": 104612
+      "skillMd": 16399,
+      "markdown": 103360
     },
     "work/refine-issue-queue": {
-      "skillMd": 26969,
-      "markdown": 27410
+      "skillMd": 26926,
+      "markdown": 27367
     },
     "work/report-loop": {
       "skillMd": 4994,
       "markdown": 52547
     },
     "work/review-issue": {
-      "skillMd": 16654,
-      "markdown": 110914
+      "skillMd": 16492,
+      "markdown": 110750
     },
     "work/review-issue-queue": {
-      "skillMd": 17840,
-      "markdown": 18245
+      "skillMd": 17807,
+      "markdown": 18212
     },
     "work/solve-problem": {
       "skillMd": 3408,
       "markdown": 3979
     },
     "work/supervise-repo": {
-      "skillMd": 6424,
-      "markdown": 25603
+      "skillMd": 6160,
+      "markdown": 24516
     },
     "work/tldr": {
       "skillMd": 6603,

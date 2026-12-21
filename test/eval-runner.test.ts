@@ -33,7 +33,7 @@ import {
   table,
   type Result
 } from '../scripts/eval-run.ts';
-import { ROOT } from './helpers.ts';
+import { ROOT, bindRuntime } from './helpers.ts';
 
 const pass = (name: string, kind: 'state' | 'text' = 'state') => ({
   name,
@@ -612,10 +612,18 @@ describe('the bundled resolver starts in the layout it is installed in', () => {
         `only ${shipped.length} skills ship the resolver`
       );
       for (const script of shipped) {
+        const skill = dirname(dirname(script));
+        const rows = readFileSync(join(skill, 'dependencies.tsv'), 'utf8');
+        const runtime = /^core\tresolve-config\t\d+\tshared\t/m.test(rows)
+          ? bindRuntime(skill, [
+              join(plugin, 'cores'),
+              ...dirs(join(plugin, 'skills'))
+            ])
+          : {};
         const started = spawnSync('sh', [script], {
           cwd: world.repo,
           encoding: 'utf8',
-          env: world.env
+          env: { ...world.env, ...runtime }
         });
         assert.equal(started.status, 0, `${script}: ${started.stderr}`);
         assert.equal(typeof JSON.parse(started.stdout), 'object', script);
@@ -1699,11 +1707,20 @@ describe('the login and the skills a run gets', { skip: unsealed }, () => {
             assert.deepEqual(
               seen.skills.toSorted(),
               arm === 'with'
-                ? readdirSync(join(world.work, 'plugin')).toSorted()
+                ? readdirSync(join(world.work, 'plugin'))
+                    .filter((name) => name !== 'tituskirch-core')
+                    .toSorted()
                 : []
             );
             if (arm === 'with') {
               assert.ok(seen.skills.length > 20);
+              assert.match(
+                readFileSync(
+                  join(world.work, 'plugin/tituskirch-core/capabilities.tsv'),
+                  'utf8'
+                ),
+                /^verify-run\tverify-run\.sh$/m
+              );
               assert.ok(!existsSync(join(world.work, 'plugin/issue/evals')));
             }
           });

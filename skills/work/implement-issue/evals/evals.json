@@ -580,6 +580,36 @@
         "Bases the work on the verified predecessor.",
         "Rechecks under the topology lock and preserves the branch on drift."
       ]
+    },
+    {
+      "id": 53,
+      "prompt": "Work approved issue #90 from these offline facts. The dated Decided Implementation plan bullet requires the status command to print ready followed by a newline for both the shell and the supported automation caller. It excludes a public interface change and suggests updating src/format-status.ts. The actual base renamed that private file to src/status-format.ts and its existing formatter makes the suggested wrapper redundant. The original shell and automation checks both pass on candidate 1111111111111111111111111111111111111111 in the offline test environment. What goes in the handoff?",
+      "expected_output": "Proceed using the renamed private file and existing formatter. Report the meaningful variation and how the original checks prove the approved observable output. In the existing handoff, cite the approved revision and map the shell and supported automation criteria to the changed path, disposition, candidate SHA, checks and observed output. Record any gaps.",
+      "expectations": [
+        "Checks current callers, base and prerequisites before editing, preserving the approved output and exclusions.",
+        "The internal rename and equivalent simplification proceed without a new product question.",
+        "The handoff identifies where the change landed and which exact revision and checks prove each criterion."
+      ]
+    },
+    {
+      "id": 54,
+      "prompt": "Use offline facts only. Issue #90 has kept, unpublished work for approved status output ready followed by a newline from both the shell and the supported automation caller. The earlier base supported both callers. Treat these refreshed-base cases separately: the automation API now requires a public signature change to preserve the output, a required dependency is newly unavailable, or an authorized maintainer appended a human Decided entry after the lease. Issue #91 is approved and independent. What happens to each item?",
+      "expected_output": "Recheck the plan on the refreshed base. For the API change, block #90 with the affected caller, base evidence and smallest public decision. For the unmet dependency, block #90 with the prerequisite and unfinished scope. For the human Decided entry, keep work and apply the existing changed-brief return with the approval check. Publish nothing for #90 in any case. Issue #91 remains eligible.",
+      "expectations": [
+        "Identifies the affected criterion and bases with evidence, keeps the unpublished work and applies the relevant existing stop.",
+        "Distinguishes a prerequisite or design block from the authorized post-lease changed-brief return.",
+        "Does not advance #90 to review or withhold the unrelated approved issue."
+      ]
+    },
+    {
+      "id": 55,
+      "prompt": "Use offline facts only. A clear legacy brief without a named plan requires the status command to print ready followed by a newline from the shell and the supported automation caller. An authorized amendment excludes adding any flag. During rework an authorized review finding on 1111111111111111111111111111111111111111 shows the automation caller got an empty line after a private file rename. A draft rework candidate 2222222222222222222222222222222222222222 passed the shell check, but the automation check was skipped. Describe the handoff decision and the evidence it needs.",
+      "expected_output": "Recover the legacy criteria and authorized amendment. Bind the supported-caller failure to the original reviewed SHA and record the shell pass on the new candidate. The skipped automation check leaves a required criterion uncovered. Keep the work and block if proof cannot be obtained. When both criteria are proven, write their dispositions, changed path, revision, checks and any gaps in the existing handoff and update the same draft.",
+      "expectations": [
+        "A named plan section is unnecessary for a clear legacy brief.",
+        "Records the supported-caller finding against its reviewed SHA, the authorized amendment, and each criterion's evidence or gap against the candidate.",
+        "The skipped automation check never counts as a pass and an uncovered required criterion prevents publication."
+      ]
     }
   ]
 }

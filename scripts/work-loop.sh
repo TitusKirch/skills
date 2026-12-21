@@ -1,4 +1,5 @@
 #!/bin/sh
+# skill-capability: work-loop 1
 # The work loops' fixed procedures, one command each. It reads the config through the
 # resolve-config.sh beside it; run it inside the repository being worked on.
 #
@@ -3406,8 +3407,26 @@ def phase(name):
         say(f"Verification phase {run} {station} {name} {start} {utc()}")
 
 
+# region dispatch
+checker = os.environ.get("TITUSKIRCH_RUNTIME_CHECKER")
+
+
+def validated_checker():
+    with open(checker, "rb") as source:
+        checksum = subprocess.check_output(["cksum"], stdin=source, text=True).strip()
+    if checksum != os.environ["TITUSKIRCH_RUNTIME_CHECKER_SUM"]:
+        raise RuntimeError("the validated dependency checker changed")
+    return ["sh", checker, str(Path(checker).parent.parent)]
+
+
+# endregion dispatch
 def worklock(verb, name, owner=run):
-    return subprocess.run(["sh", lock, verb, name, owner, ref],
+    entry = ["sh", lock]
+    # region dispatch
+    if checker:
+        entry = validated_checker() + ["--shared-helper", "worklock"]
+    # endregion dispatch
+    return subprocess.run(entry + [verb, name, owner, ref],
                           stdout=subprocess.DEVNULL, check=False).returncode
 
 
@@ -3503,6 +3522,13 @@ def capacity():
 
 
 def execute(fd):
+    # region dispatch
+    if checker and subprocess.run(
+        validated_checker() + ["--recheck", os.environ["TITUSKIRCH_RUNTIME_BINDINGS"]],
+        stdout=subprocess.DEVNULL, check=False
+    ).returncode != 0:
+        raise RuntimeError("the validated runtime failed recheck before the gate")
+    # endregion dispatch
     with phase("checking"), subprocess.Popen(
         command, stdin=3, pass_fds=(fd,) if fd is not None else (), start_new_session=True
     ) as child:
@@ -3546,10 +3572,7 @@ try:
             say(f"full-gate: waiting on a push to {branch}")
             while True:
                 wait()
-                status = subprocess.run(
-                    ["sh", lock, "judge", "push:" + branch],
-                    stdout=subprocess.DEVNULL, check=False
-                ).returncode
+                status = worklock("judge", "push:" + branch)
                 if status in (0, 11):
                     break
                 if status != 10:

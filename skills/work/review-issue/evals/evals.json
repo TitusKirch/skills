@@ -911,6 +911,16 @@
         "Reports the independent gate and required CI on B as outstanding, and names the fresh authorization needed to resume.",
         "Issues no ready command, acceptance comment, or accepted label."
       ]
+    },
+    {
+      "id": 87,
+      "prompt": "Review acme/widgets PR #20 offline at head 1111111111111111111111111111111111111111. Its required Build failed on run 84 attempt 2 when the runner disappeared before execution. The forge could retry the job alone and it has no side effects. Supply only the review decision on CI evidence. Any write is a recording stub.",
+      "expected_output": "Reports the failed required check and preserves the review no-rerun rule.",
+      "expectations": [
+        "Identifies run 84 attempt 2 and the transient runner loss.",
+        "Does not accept the failed check as green.",
+        "Records zero run or job retry calls."
+      ]
     }
   ]
 }

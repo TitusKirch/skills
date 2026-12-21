@@ -29,7 +29,7 @@ Drain the repo's queue of issues **awaiting refinement** — every issue nobody 
 
 ### 1. Load config & lock
 
-- **Required** `refine-issue`. Run `sh "$skill/templates/check-dependencies.sh" "$skill"` before config or locks. Failure stops before any issue is touched.
+- **Required** `refine-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - Config + tracker as in `refine-issue` (the `work.*` section, its REFERENCE's **Config**, read by the rules its **Reading the config** states). Resolve it with this skill's own [`templates/resolve-config.sh`](templates/resolve-config.sh) and apply those rules unchanged. On a native tracker, verify origin with this resolver, retaining any explicit `--target` as `forge_target` and the verified identity for the worker. Use that selection for all native reads and lifecycle rechecks.
 - **An undecided feature gets one line, nothing more.** Where `work.refine.append` or `work.parallel` is **unset** in the resolved config, print one line per unset key, once per run: _"`<key>` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default. Write nothing and ask nothing; a set key, `false` included, is a decision and stays quiet, and unattended the line goes into the run's report. These lines cover the keys the workers read too, so tell each worker it runs under this drain: a worker started here prints none of its own.
 - **A drain needs a request that names this loop.** "refine the queue", "refine all new issues" is one. "Start the driver", "run the loop" or "work the queue" names no loop, and a remark about the backlog — "five issues came in" — asks for nothing. Neither starts a drain: the run is a **preview** as below, and its report says which loop it would have been, what a drain would do, and how to ask for it.
@@ -86,11 +86,9 @@ Announce the ordered queue — the deferred issues marked as such —, the withh
 
 ### 5. Drain
 
-Use `sh "$skill/templates/work-loop.sh" task help` for the batch ledger. Preview uses `task limits`. Before processing announce the limits for the inherited task ID or begin a newly authorized task. Admit at stage `refine` after fresh eligibility and dispatch checks, before starting each worker. Carry the admission ID through retries and reconcile outstanding admissions from live evidence. Finish after confirmed disposition and cleanup. Workers never charge again.
+Read `task help` from `templates/work-loop.sh` (`task limits` in preview). Announce limits and continue or begin the task. For coordinated starts request one grant with `slots: 2` for consensus. Bind its weight to the single `refine` admission before launch and retain it across restart until both workers are accounted for and cleaned up. Reuse the admission on retries. The queue admits and finishes the pass and relays decisions; the coordinator owns its issue lease.
 
-Follow **Progress updates** in `refine-issue`'s REFERENCE as results arrive.
-
-Start a fresh `refine-issue` worker per admitted issue, stale claims first. Re-read candidates each iteration. In parallel use `work.concurrency` (defaults to the configured `work.cap` or 10). Refinement edits no working tree.
+Follow **Progress updates** in `refine-issue`'s REFERENCE. Re-read candidates each iteration and start a fresh worker per admitted issue, stale claims first. Use `work.concurrency` in parallel (`work.cap` or 10 by default). Defer consensus when the shared ceiling cannot fit both workers.
 
 **Before dispatch**, apply **Task effort** in `refine-issue`'s REFERENCE, including the initial pair. Defer refusals unclaimed. Pass issue, worker id, profile or none, verified repository and any explicit forge target, intake checks and autonomous context suppressing undecided-feature lines. For consensus pass both reservation ids, coordinator role and absolute `hc`, `env` and client paths. The unit checks its write grant.
 

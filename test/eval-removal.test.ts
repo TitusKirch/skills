@@ -21,7 +21,7 @@ const example = 'evals/removal/eligibility.json';
 function snapshot(t: { after: (cleanup: () => void) => void }) {
   const root = mkdtempSync(join(tmpdir(), 'removal-test-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
-  for (const dir of ['scripts', 'skills', 'evals', '.claude-plugin'])
+  for (const dir of ['scripts', 'skills', 'cores', 'evals', '.claude-plugin'])
     cpSync(dir, join(root, dir), {
       recursive: true,
       filter: (file) => !file.startsWith('evals/results/')

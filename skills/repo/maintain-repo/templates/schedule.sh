@@ -164,6 +164,12 @@ done
 command -v jq >/dev/null 2>&1 || unknown "jq is not installed, so the schedule cannot be read"
 # A native Windows jq ends its lines in CRLF, as in resolve-config.sh: `-b` where it takes it.
 [ "$(jq -rn '"x"')" = x ] || [ "$(jq -brn '"x"' 2>/dev/null)" != x ] || jq() { command jq -b "$@"; }
+if [ -z "${TITUSKIRCH_RUNTIME_BINDINGS-}" ] &&
+  grep -q "^core${tab}resolve-config${tab}[0-9][0-9]*${tab}shared${tab}" "$here/../dependencies.tsv" 2>/dev/null; then
+  TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$here/resolve-config.sh" --bind) ||
+    unknown "the shared runtime could not be bound"
+  export TITUSKIRCH_RUNTIME_BINDINGS
+fi
 resolved=$(sh "$here/resolve-config.sh")
 case $? in
 0) [ -n "$resolved" ] || resolved='{}' ;;
