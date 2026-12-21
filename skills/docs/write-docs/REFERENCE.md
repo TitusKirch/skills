@@ -54,15 +54,13 @@ A repo ships agent skills when the documented release distributes a user-install
 
 ## Locales
 
-[`docs.language`](#config) is the source locale at `docs/`. Each additional [`docs.locales`](#config) entry has a whole translated tree directly inside it.
+[`docs.language`](#config) sets the source at `docs/`. Each [`docs.locales`](#config) entry gets a translated tree inside it.
 
-Locale roots have no numeric prefix. Skip them when checking section slugs, subject folders and catalogue gaps. Omit them without `docs.locales`.
+Unnumbered locale roots are outside section, subject folder and gap checks. Omit them without `docs.locales`.
 
-**Mirror changes in listed locales** during scaffold, add/edit and reconcile. Fill missing translations and preserve current ones when their source is unchanged. Mirror the source structure and check the target's locale and route rules for indexes and translated paths. Translate titles, descriptions, body, captions, alt text and Mermaid labels. Follow the [media policy](#media).
+Mirror source changes on scaffold, edit and reconcile. Fill gaps and keep current translations. Check index and path rules against the target. Translate titles, descriptions, body, captions, alt text and Mermaid labels under the [media policy](#media). Correct the source or `docs.instructions`. Exclude translation drift and gaps from findings.
 
-Make corrections in the source or `docs.instructions` so they survive regeneration. Exempt generated drift and missing translations from gap findings.
-
-Keep the source ADR log append-only and preserve IDs, filenames and `status` in translations. Leave external locale trees and their source config to their owners.
+Keep the source ADR log append-only and preserve translated IDs, filenames and `status`. Leave external trees and config to their owners.
 
 ## Media
 
@@ -106,9 +104,15 @@ Use a short `title` and self-contained one-line `description`. Portable pages ca
 
 ## Page templates
 
-Use `templates/feature.md` for a `package` or `cli` feature in `guides`, and `templates/first-run.md` for the short install-to-result path where `getting-started` exists. Use `templates/concept.md` for cross-cutting rationale. For `app`, `service` and `infra`, `templates/guide.md` covers a learning path and `templates/how-to.md` covers a repeatable task. `templates/reference.md` points to the canonical lookup source and explains its use.
+Choose a body from `templates/`. Use `feature.md` for package and CLI guides, `first-run.md` for install to first result, and `concept.md` for shared rationale. For apps, services and infrastructure use `guide.md` for learning paths and `how-to.md` for repeatable tasks. Use `reference.md` for canonical lookups. The root template supplies the docs index, the section index serves portable trees and `write-adr` owns ADRs. Apply the [target format](#render-mode) to titles, frontmatter, links and navigation.
 
-Use the template for the body structure. Apply the [target format](#render-mode) to title, frontmatter, links and navigation when copying. The root template supplies the docs index. The section-index template applies to portable trees. `write-adr` owns the decision record format.
+### Verifiable prose
+
+Read new and requested prose in context in the source language, including titles and descriptions. Leave other passages alone. Replace generic claims, repeated headings and vague benefits with a supported actor, action, result, constraint or runnable example. Remove filler that adds no information.
+
+Verify defaults, flags, commands and keys against code, shipped schemas, help or config. Check other claims against authoritative project sources. Preserve uncertainty, limitations, terminology, exact identifiers, quotations, directives and useful rationale, even where lint flags a necessary term.
+
+[Preview](SKILL.md#presenting-the-plan) replacements and removals with evidence or gaps. Omit unverified claims lacking a supported replacement and name each omission in the plan and final report. Edit the [source](#locales) after approval and regenerate translations.
 
 ### Comparison pages
 
@@ -218,13 +222,13 @@ Preview the plan and diff. Limit edits to `docs/` structure and frontmatter, wit
 | Value-needing | missing required `title`/`description`                                                                                                                                                                                                                                                                                                      | propose + ask                                  |
 | Report only   | a count of what the repo holds, in prose · a how-to's `## Checklist`, including one followed by another section · split feature · missing first run · prose-lint result · page fits no section · suspected upstream duplication · secret found · missing media/source · suspected unused media · a foreign ADR directory (name `write-adr`) | report, no edit                                |
 
-**Unknown keys can affect the published site.** For example, `slug` and `permalink` set addresses, `sidebar_position` sets navigation order and `aliases` sets redirects. Name each key and explain its effect where the repo's generator config establishes it. Keep it until the human approves removal.
+Keep unknown keys until removal is approved. Name each key and its effect when generator config proves it. For example, `slug` and `permalink` set addresses, `sidebar_position` orders navigation and `aliases` sets redirects.
 
 **Keep existing placement and custom navigation.** For any proposed move, show the old and new paths and URLs. Require separate approval for every file or URL move, including a prefix change that keeps the URL. [Add pages in retained subject folders](SKILL.md#add-or-edit-a-page).
 
 **Resolve the [render mode](#render-mode) before classifying technical findings.** Verify the target's fields, links and title behavior before proposing a correction.
 
-**`99.adr/` is out of scope.** The reconciler does not fix, rename, renumber or report-and-fix anything inside it in the default-locale tree — the log is `write-adr`'s, including its `index.md`. A finding there is reported once, naming that skill. A **foreign** ADR directory outside `99.adr/` is likewise reported and handed to `prune-adrs`' import, never moved from here.
+Report a finding in default-locale `99.adr/` once and name `write-adr`, which owns the log and index. Leave its files and numbering alone. Report foreign ADR directories to `prune-adrs` for import and leave them in place.
 
 **Media is exempt from mechanical fixes.** Follow [Media](#media): image targets, required capture sources and suspected unused assets are report-only even when a page link would be auto-fixed. `_assets/` gains no index, numbering or navigation entry.
 
@@ -252,9 +256,11 @@ Before previewing a reconcile, run `python3 "$skill/templates/lint-prose.py" doc
 
 Gather explicit spellings from `docs.instructions`, the repo glossary or an authoritative product identifier that settles the spelling. Omit `--glossary` if none exists. Include unresolved terms without `spelling` and include conflicting evidence so the report shows what to resolve. The script reports spelling mismatches in prose, including case, and lists missing or conflicting sources. No repo config changes are needed.
 
-The script scans authored default-locale Markdown and simple title and description fields. It skips locale roots, ADRs, assets, HTML comments and block code. It reports private-looking symbols, including those in inline code. Length checks count words and letters so text without spaces still has a limit. The defaults are 30 words or 180 letters per sentence and 100 words or 600 letters per paragraph. English also gets filler, passive-voice and future-tense pattern checks. These bounded patterns flag evidence for the preview. Check suspected internals against the public surface and include any additional source-confirmed wording or feature-split findings in the plan.
+The script scans default-locale Markdown and simple titles and descriptions. It skips locale roots, ADRs, assets, HTML comments and block code. It flags private-looking symbols, including in inline code, and checks sentence and paragraph lengths by words and letters. The defaults are 30 words or 180 letters per sentence and 100 words or 600 letters per paragraph. English adds filler, passive-voice and future-tense patterns.
 
-Each JSON line gives a relative page path, source line, rule and matched text. Glossary setup findings have no associated page. Findings report successfully. If Python 3 or an input is unavailable, state which check could not run and carry on with the structural preview. Keep all wording findings report-only.
+Treat [prose findings](#verifiable-prose) as advisory in any language. Check suspected internals against the public surface. Report interchangeable wording and unsupported claims with paths and evidence or gaps. Leave source wording for a separate edit.
+
+Each JSON line gives the relative path, source line, rule and matched text. Glossary setup findings have no page. Findings exit successfully. If Python 3 or an input is unavailable, report the skipped check and continue the structural preview.
 
 ### Locale trees are regenerated, not categorized
 
@@ -354,7 +360,6 @@ Wherever a skill acts "only after confirmation", unattended that means:
 - ❌ A second page on a topic that already has one — edit in place. (ADRs excepted — a new decision is a new ADR.)
 - ❌ Writing, superseding, importing or reconciling an ADR from this skill — the log is `write-adr`'s.
 - ❌ Restating upstream/framework behavior instead of linking it.
-- ❌ Editing beyond the [reconcile scope](#reconcile-rules).
 - ❌ Emoji in generated headings, landing pages, or prose — output is plain text.
 - ❌ Naming a specific docs tool in the pages or the convention outside the [render mode](#render-mode).
 - ❌ Writing a component block, an absolute doc path or a theme field where the config does **not** declare the mode.

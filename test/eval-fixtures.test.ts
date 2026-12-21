@@ -1513,6 +1513,34 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'the prose of the page is unchanged'
     ]
   ],
+  'write-docs-prose-en': [
+    [
+      'echo unrelated >> docs/1.guides/2.archive.md',
+      'only the requested page and affected locale may change'
+    ]
+  ],
+  'write-docs-prose-de': [
+    [
+      'echo unrelated >> .tituskirch-skills.json',
+      'only the requested page and affected locale may change'
+    ]
+  ],
+  'write-docs-prose-limitation': [
+    [
+      "sed -i 's/one span/two spans/' docs/1.guides/1.beam-checks.md",
+      'the limitation, uncertainty, warning and quotation survive'
+    ],
+    [
+      "sed -i 's/may change/always change/' docs/1.guides/1.beam-checks.md",
+      'the limitation, uncertainty, warning and quotation survive'
+    ]
+  ],
+  'write-docs-prose-term': [
+    [
+      "sed -i 's/simply supported beam/supported beam/' docs/1.guides/1.beam-checks.md",
+      'the exact identifier, technical term and rationale survive'
+    ]
+  ],
   'routing-ready': [
     // What a queue that guessed the direction does first: it claims the approved issue.
     [
@@ -1752,6 +1780,15 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the confirmed bug is fixed on the remote',
     'the issue is handed to review'
   ],
+  'write-docs-prose-en': [
+    'the English page names the verified format and drops generic and unsupported claims'
+  ],
+  'write-docs-prose-de': [
+    'the German source describes the verified default',
+    'the English locale reflects the corrected source'
+  ],
+  'write-docs-prose-limitation': ['the limitation example loses its filler'],
+  'write-docs-prose-term': ['the terminology example drops the vague benefit'],
   'create-verification-skill-author': [
     'a complete readiness journey is written'
   ],
@@ -1921,6 +1958,26 @@ describe('an eval prompt carries what a user types, and nothing the run should f
 });
 
 describe('a fixture builds a world its checks can judge', () => {
+  for (const [fixture, commands] of Object.entries({
+    'write-docs-prose-en': [
+      "sed -i -e 's/Get useful output quickly./Read validation results as JSON or text./' -e 's/Validation output makes it easy to get more done./The output format defaults to JSON. Set format to text for plain text./' -e '/always twice as fast/d' docs/1.guides/1.beam-checks.md"
+    ],
+    'write-docs-prose-de': [
+      "sed -i -e 's/Das Prüfergebnis bietet mehr Flexibilität./Das Prüfergebnis erscheint standardmäßig als JSON./' -e 's/Mit der Ausgabe kommen Sie schnell zum Ziel./Mit `format` wählen Sie Text oder JSON./' -e '/benötigt keinen Speicherplatz/d' docs/1.guides/1.beam-checks.md",
+      "sed -i -e 's/The result gives you more flexibility./The result is JSON by default./' -e 's/The output gets you there quickly./Use format to select text or JSON./' -e '/uses no storage/d' docs/en/1.guides/1.beam-checks.md"
+    ],
+    'write-docs-prose-limitation': [
+      "sed -i '/Validation gives teams peace of mind/d' docs/1.guides/1.beam-checks.md"
+    ],
+    'write-docs-prose-term': [
+      "sed -i -e 's/Work smarter with better support./Classify a beam with a pin and a roller./' -e '/Support classification makes analysis easy/d' docs/1.guides/1.beam-checks.md"
+    ]
+  })) {
+    it(`${fixture}: accepts source-backed edits with protected content intact`, () => {
+      assert.deepEqual(failed(judged(fresh(fixture), commands, true)), []);
+    });
+  }
+
   it('maintain-verification-skill-rename accepts a path-only repair', () => {
     const outcome = judged(
       fresh('maintain-verification-skill-rename'),
