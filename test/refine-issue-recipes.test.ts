@@ -181,6 +181,128 @@ const local = {
   work: { refine: { append: true } }
 };
 
+describe('refinement queue dispatch preflight', () => {
+  const queue = join(ROOT, 'skills/work/refine-issue-queue');
+  const preflight = readFileSync(join(queue, 'SKILL.md'), 'utf8').match(
+    /^```sh\n(launch_context\(\) \([\s\S]*?)^```$/m
+  )?.[1];
+  assert.ok(preflight);
+
+  const dispatch = (
+    cwd: string,
+    scope: string,
+    profile = '',
+    launchProfile = profile
+  ) =>
+    spawnSync(
+      'sh',
+      [
+        '-c',
+        `${preflight}
+context=$(launch_context) || exit
+export TITUSKIRCH_SKILLS_PROFILE=$2
+mode=$(refine_preflight "$context" "$1" "") || exit
+printf 'start %s\\n' "$mode"`,
+        'refine-dispatch',
+        scope,
+        launchProfile
+      ],
+      {
+        cwd,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          skill: queue,
+          XDG_CONFIG_HOME: join(dirname(cwd), 'config'),
+          GIT_CONFIG_GLOBAL: '/dev/null',
+          GIT_CONFIG_NOSYSTEM: '1',
+          TITUSKIRCH_SKILLS_PROFILE: profile,
+          ...checkoutRuntime(queue),
+          CI: '',
+          PATH: `${join(dirname(cwd), 'forge-bin')}:${process.env.PATH}`
+        }
+      }
+    );
+
+  it('accepts no profile and matching unattended context, and stops a mismatch before dispatch', () => {
+    const r = repo({
+      ...local,
+      profiles: { unattended: { attended: false } }
+    });
+    for (const profile of ['', 'unattended']) {
+      const done = dispatch(r.main, 'required', profile);
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(done.stdout, 'start publish\n');
+    }
+
+    const mismatch = dispatch(r.main, 'required', '', 'unattended');
+    assert.notEqual(mismatch.status, 0);
+    assert.equal(mismatch.stdout, '');
+    assert.match(
+      mismatch.stderr,
+      /launch context mismatch: expected \{"profile":null,"attended":true,"tracker":"local"\}, resolved \{"profile":"unattended","attended":false,"tracker":"local"\}/
+    );
+  });
+
+  it('requires replacement authority on GitHub and keeps proposal-only work unpublished', () => {
+    const config = (replaceBody: boolean) => ({
+      work: { tracker: 'github', refine: { append: true, replaceBody } }
+    });
+    const r = repo(config(false));
+    git(
+      r.main,
+      'remote',
+      'set-url',
+      'origin',
+      'git@github.com:octo/project.git'
+    );
+    const unavailable = dispatch(r.main, 'required');
+    assert.notEqual(unavailable.status, 0);
+    assert.equal(unavailable.stdout, '');
+    assert.match(
+      unavailable.stderr,
+      /publication requires work\.refine\.replaceBody/
+    );
+    for (const scope of ['proposal', 'auto']) {
+      const proposal = dispatch(r.main, scope);
+      assert.equal(proposal.status, 0, proposal.stderr);
+      assert.equal(proposal.stdout, 'start proposal\n');
+    }
+
+    const pushGrant = (allowed: boolean) => {
+      r.write(r.main, config(allowed));
+      r.commit(r.main, 'chore: update replacement grant');
+      git(r.main, 'push', '-q', r.origin, 'main');
+    };
+    pushGrant(true);
+    const publish = dispatch(r.main, 'required');
+    assert.equal(publish.status, 0, publish.stderr);
+    assert.equal(publish.stdout, 'start publish\n');
+    assert.equal(dispatch(r.main, 'proposal').stdout, 'start proposal\n');
+
+    pushGrant(false);
+    const recheck = run(r.main, ['grant', 'replace', '--proof']);
+    assert.equal(recheck.status, 0, recheck.stderr);
+    assert.equal(recheck.stdout, 'false\n');
+    const append = '\n\nDecided:\n\n- A proposed change.\n';
+    const revision = join(r.base, 'issue-revision');
+    writeFileSync(revision, 'Title\nThe original brief.');
+    const fingerprint = git(r.main, 'hash-object', revision);
+    const pending = run(
+      r.main,
+      ['pending-write', 'github:octo/project#1', fingerprint],
+      append
+    );
+    assert.equal(pending.status, 0, pending.stderr);
+    const { path, hash } = JSON.parse(pending.stdout) as {
+      path: string;
+      hash: string;
+    };
+    assert.equal(readFileSync(path, 'utf8'), append);
+    assert.equal(git(r.main, 'hash-object', path), hash);
+  });
+});
+
 it('global replacement approval binds the origin and respects a pushed refusal', () => {
   const r = repo({ work: { tracker: 'github' } });
   const xdg = join(r.base, 'config');
