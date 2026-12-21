@@ -82,7 +82,10 @@ it('routes delayed replies through the existing guarded write in order', () => {
     apply,
     /Verifies who answered[\s\S]*Verifies the answer was given for this export[\s\S]*Checks whether the answer is already applied[\s\S]*Verifies the target still stands at the trusted revision[\s\S]*confirmed once per target/
   );
-  assert.match(decide, /Recheck authority, scope, revision and prerequisites/);
+  assert.match(
+    decide,
+    /Recheck \[author authority\]\(REFERENCE\.md#author-authority\), scope, revision and prerequisites/
+  );
   assert.match(decide, /missing or deferred.*pending/);
 });
 
