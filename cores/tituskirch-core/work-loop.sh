@@ -4271,7 +4271,8 @@ pending-write|pending-check)
     project=$(sh "$(dirname "$0")/resolve-config.sh" --project </dev/null) || exit 1
     route=$(printf '%s\n' "$project" | jq -ers 'select(length == 1) | .[0] |
       if . == {mode:"ordinary"} and env.TITUSKIRCH_PROJECT_BINDING == null then .mode
-      elif .mode == "external" and (.issues | strings | startswith("/"))
+      elif ((.mode == "external" and (.issues | strings | startswith("/"))) or
+            (.mode == "ordinary" and .issues == null and .config == null))
         and (.state | strings | startswith("/")) and .state == env.TITUSKIRCH_PROJECT_STATE
         and (.id | strings | test("^[0-9a-f]{32}\\z")) and .id == env.TITUSKIRCH_PROJECT_BINDING
         and (env.TITUSKIRCH_PROJECT_TOOL | strings | length > 0) then .mode

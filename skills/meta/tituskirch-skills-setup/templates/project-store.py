@@ -70,6 +70,26 @@ def read(path, private=False):
         return src.read()
 
 
+def publish_new(directory, temp, name):
+    # A kill between link and unlink would leave a shared inode that recovery
+    # must reject. Publish exclusively in one rename or hold.
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        if sys.platform == "linux":
+            rename, flag = libc.renameat2, 1  # RENAME_NOREPLACE
+        elif sys.platform == "darwin":
+            rename, flag = libc.renameatx_np, 4  # RENAME_EXCL
+        else:
+            raise ValueError("exclusive rename unavailable")
+    except (ImportError, AttributeError):
+        raise ValueError("exclusive rename unavailable") from None
+    need("\0" not in name)
+    if rename(directory, os.fsencode(temp), directory, os.fsencode(name), flag):
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+
+
 def atomic(path, raw, new=False, mode=0o600):
     directory = os.open(path.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
     temp = ".write-" + secrets.token_hex(16)
@@ -80,8 +100,7 @@ def atomic(path, raw, new=False, mode=0o600):
             stream.flush()
             os.fsync(stream.fileno())
         if new:
-            os.link(temp, path.name, src_dir_fd=directory, dst_dir_fd=directory)
-            os.unlink(temp, dir_fd=directory)
+            publish_new(directory, temp, path.name)
         else:
             os.replace(temp, path.name, src_dir_fd=directory, dst_dir_fd=directory)
         os.fsync(directory)
@@ -230,15 +249,15 @@ class Project:
         for parent in target.parents:
             if present(parent):
                 s = parent.stat()
-                need(not s.st_mode & 0o022 or (s.st_mode & stat.S_ISVTX and s.st_uid in
-                     (0, os.geteuid())), "unsafe parent directory")
+                need(s.st_uid in (0, os.geteuid()) and
+                     (not s.st_mode & 0o022 or s.st_mode & stat.S_ISVTX), "unsafe parent directory")
         return target
 
     def lock(self, create):
-        if not present(self.root):
-            if not create:
-                return
-            self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if create:
+            self.root.mkdir(mode=0o700, parents=True)
+        elif not present(self.root):
+            return
         safe(self.root, True, True)
         self.lock_fd = os.open(self.root, os.O_DIRECTORY | os.O_NOFOLLOW)
         fcntl.flock(self.lock_fd, fcntl.LOCK_EX)
@@ -246,7 +265,17 @@ class Project:
             obj = decode(read(self.path, True))
             need(obj["v"] == 1 and obj["clone"] == self.identity,
                  "project identity changed, reconcile binding")
+            need(re.fullmatch("[0-9a-f]{32}", obj["id"]))
             self.data = obj
+        elif not create and not present(self.pending):
+            # The only first switch that can leave a receipt before binding.
+            receipt, = self.root.iterdir()
+            draft = decode(read(receipt, True))
+            need(draft["prior"] == {} and draft["action"] == "migrate" and
+                 draft["plan"]["clone"] == self.identity and
+                 receipt.name == "transfer-" + seal(draft["plan"]) + ".json",
+                 "missing binding, reconcile private state")
+            self.first_transfer = receipt
 
     def committed(self):
         anchor = str(self.main or self.common)
@@ -302,6 +331,9 @@ class Project:
         info = self.preview(req)
         need(req.get("operator") is True and req.get("token") == info["token"],
              "confirm the displayed selection")
+        if not hasattr(self, "lock_fd"):
+            self.lock(True)
+            return self.bind(req)
         current = self.data
         obj = dict(current) if current else {"v": 1, "id": secrets.token_hex(16), "clone": self.identity}
         issue = info["issues"]
@@ -661,6 +693,28 @@ class Project:
         n, run = doc["number"], req["run"]
         auth = dict(self.authority(doc))
         need(auth, "adopt a displayed revision before claiming it")
+        if "resubmit" in req:
+            need(current == to == "awaitingReview" and req["resubmit"] == auth["submitted"])
+            result = self.link_work("reconcile", req)
+            commits = result["commits"]
+            head = commits[-1]
+            # Only a verified rebase can change a PR head without growing its series.
+            need(not result["shared"] and result.get("pr") == "open" and
+                 head != auth["submitted"] and any(
+                     prior["commits"][-1] == auth["submitted"] and prior.get("pr") == "open" and
+                     prior["request"] == result["request"] and prior["baseSha"] != result["baseSha"] and
+                     len(prior["commits"]) == len(commits) for prior in result["history"]),
+                 "expected a verified replay of the submitted request")
+            # Replace only the private head. No issue edit, new round or review credit.
+            self.writable(req)
+            self.owner(req, self.common, f"implement/{n}")
+            self.owner(req, Path(os.fsdecode(git("rev-parse", "--absolute-git-dir")[:-1])), "tree")
+            need(self.files()[n] == path and read(path) == raw and self.authority(doc) == auth)
+            auth.update(submitted=head, resubmitters=auth.get("resubmitters", []) + [run])
+            self.data["authority"][str(n)] = auth
+            save(self.path, self.data)
+            return dict(self.visible(doc), submitted=head)
+
         review = current == "awaitingReview"
         refine = to == "refining" or current == "refining"
         station = "review" if review else "refine" if refine else "implement"
@@ -696,7 +750,8 @@ class Project:
                 else:
                     raw_out = raw
         else:
-            need(to in ("accepted", "changesRequested", "escalated") and run != auth["author"])
+            need(to in ("accepted", "changesRequested", "escalated") and
+                 run != auth["author"] and run not in auth.get("resubmitters", []))
             result = self.link_work("reconcile", req)
             need(result["commits"][-1] == auth["submitted"] and
                  (result["shared"] or result.get("pr") == "open"), "unreviewed or landed replacement")
@@ -755,8 +810,8 @@ class Project:
             body = (doc["body"] + "\n\n" if mode == "append" else "") + req["body"]
             front = raw.decode().removesuffix(doc["body"])
             next_raw = field((front + body).encode(), "state", "awaitingApproval")
+            self.owner(req, self.common, f"refine/{number}")
             if doc["state"] == "refining":
-                self.owner(req, self.common, f"refine/{number}")
                 lease = auth["lease"]
                 need(lease["run"] == req["run"])
                 if "assigned" in lease:
@@ -805,8 +860,8 @@ class Project:
             need([s[7:] for s in headers.splitlines() if s.startswith("parent ")] == [parent],
                  "unexpected source ancestry")
         need(isinstance(message, str) and message.strip())
-        diff = ("diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none",
-                "--submodule=short", "--no-color", "--full-index", "-U0", parent,
+        diff = ("diff", "--no-relative", "--no-ext-diff", "--no-textconv", "--no-renames",
+                "--ignore-submodules=none", "--submodule=short", "--no-color", "--full-index", "-U0", parent,
                 commit if commit else "--cached", "--")
         patch = git(*diff)
         need(patch and b"\nBinary files " not in patch, "expected inspectable source changes")
@@ -871,6 +926,8 @@ class Project:
                 return dict(branch=branch, shared=shared, baseSha=req["baseSha"])
         head = commits[-1] if commits else None
         if cmd == "linkage":
+            if doc["state"] == "awaitingReview":
+                return dict(old, submitted=auth["submitted"])
             return old
         pending = old.get("pending")
         rebase = req.get("rebase") is True
@@ -954,8 +1011,8 @@ class Project:
                         ancestor(landed, tip(remote))
                         if git("merge-base", head, landed).decode().strip() != head:
                             # For squash merges require the exact aggregate source delta.
-                            diff = ("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
-                                    "--full-index", "--binary", "--ignore-submodules=none")
+                            diff = ("diff", "--no-relative", "--no-ext-diff", "--no-textconv",
+                                    "--no-renames", "--full-index", "--binary", "--ignore-submodules=none")
                             need(git(*diff, landed + "^", landed) == git(*diff, old["baseSha"], head))
                         link["landed"] = landed
                     else:
@@ -1109,7 +1166,7 @@ class Project:
         """One selected document. Pushed policy is always queried separately."""
         info = self.resolve({})
         if mode == "project":
-            return info if info["mode"] == "external" else {"mode": "ordinary"}
+            return info
         if info["mode"] == "ordinary":
             return None
         cfg = self.preferences(info, bool(checks.strip()))
@@ -1134,7 +1191,7 @@ class Project:
             hints["followUp"] = {k: v for k, v in hints["followUp"].items() if v in (False, "list")}
         return cfg
 
-    def drained(self):
+    def drained(self, previous):
         pending = {}
 
         def scan(folder, deep=False):
@@ -1153,6 +1210,8 @@ class Project:
                     else:
                         pending[str(item)] = digest(read(item))
 
+        if previous:
+            scan(self.root / previous["id"], True)
         linked = self.common / "worktrees"
         need(linked.resolve() == linked)
         for admin in [self.common, *(linked.iterdir() if present(linked) else ())]:
@@ -1227,7 +1286,7 @@ class Project:
         other = old.get("config" if tracker else "issues")
         if other:
             need(separate(Path(other["path"]), target))
-        pending = self.drained()
+        pending = self.drained(old)
         directory = Path(store["path"]) if store else local
         payload = {}
         numbers = []
@@ -1278,6 +1337,7 @@ class Project:
         plan = dict(domain=domain, source=str(source), target=str(target), origin=origin,
                     clone=self.identity, prior=seal(old), folder=stamp(folder), inode=stamp(source))
         receipt = self.root / ("transfer-" + seal(plan) + ".json")
+        need(getattr(self, "first_transfer", receipt) == receipt, "resume the original transfer")
         intent = decode(read(receipt, True)) if present(receipt) else None
         if intent:
             need(intent["plan"] == plan and intent["action"] == ("migrate" if moving else "stage"))
@@ -1312,6 +1372,9 @@ class Project:
             return dict(info, token=token)
         need(req.get("operator") is True and req.get("token") == token and not info["collisions"],
              "confirm a fresh transfer preview with no collisions")
+        if not hasattr(self, "lock_fd"):
+            self.lock(True)
+            return self.transfer(req, False)
         old = self.data or {}
         tracker = info["domain"] == "issues"
         action = info["action"]
@@ -1349,8 +1412,8 @@ class Project:
         result = self.resolve({})
         need((decode(read(self.path, True)) if present(self.path) else {}) == old,
              "binding changed during transfer")
-        need(self.drained() == {k: v for k, v in info["pending"].items()
-                                if k == "refs" or self.common in Path(k).parents})
+        need(self.drained(old) == {k: v for k, v in info["pending"].items()
+                 if k == "refs" or any(d in Path(k).parents for d in (self.common, self.root))})
         save(self.path, obj, not old)
         return result
 
@@ -1361,7 +1424,11 @@ class Project:
         if cmd in ("preview", "bind", "recover-binding"):
             need(not os.getenv("TITUSKIRCH_PROJECT_STATE") and not os.getenv("TITUSKIRCH_PROJECT_BINDING"),
                  "bind only from the coordinating account outside a worker selection")
-        self.lock(cmd == "bind")
+        self.lock(False)
+        if hasattr(self, "first_transfer"):
+            if cmd == "status":
+                return {"mode": "unconfirmed", "transfer": "pending"}
+            need(cmd in ("transfer-preview", "transfer"), "reconcile the interrupted transfer")
         if cmd == "recover-binding":
             need(req.get("operator") is True)
             return self.finish_binding()
@@ -1382,8 +1449,6 @@ class Project:
         if cmd in ("link-plan", "link", "linkage", "reconcile"):
             return self.link_work(cmd, req)
         if cmd in ("transfer-preview", "transfer"):
-            if cmd == "transfer" and not hasattr(self, "lock_fd"):
-                self.lock(True)
             return self.transfer(req, cmd == "transfer-preview")
         return self.store(cmd, req)
 

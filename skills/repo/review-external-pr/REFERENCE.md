@@ -6,7 +6,7 @@
 
 ## Config
 
-[Resolve project settings](#reading-the-config) before routing. Read trust and bot identities from the [verified pushed base](#whose-head-it-is). Use `--attended` for this invocation.
+[Resolve project settings](#reading-the-config) before routing. Check trust against the [verified pushed base](#whose-head-it-is), the sole source of bot grants. Use `--attended` for this invocation.
 
 | Key                    | Effect                                                                                                                                                                              |
 | :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -52,7 +52,7 @@ fi
 
 [The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
 
-Use operator-verified installations only. Reject repo-selected tools. For private mode export `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. `--project` reports ordinary or selected. Recheck bindings before reads and writes. Stop if unconfirmed or changed. Workers must inherit state or stop.
+Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
 
 - **Shared work helpers** (`dependencies.tsv`) need exported `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`. Export both.
 - **Standalone** uses `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit` (add `--scope <root>` as needed). Repeat with `--recheck "$bindings"` before use.
@@ -138,8 +138,9 @@ Set `$governing` to the verified target base SHA before routing or judging autho
 ```sh
 # trust-config:begin
 authority=$(sh "$skill/templates/resolve-config.sh" --revision "${governing:?}" --committed-only) || exit 1
-[ -n "$authority" ] || authority='{}'
-policy=$(printf '%s' "$authority" | jq -r '.trust.test? // "authority"') || exit 1
+policy=$(printf '%s\n' "$authority" "$resolved" | jq -esr '
+  select(length == 2 and all(.[]; .trust.test | IN(null,"authority","manual")))
+  | if any(.[]; .trust.test == "manual") then "manual" else "authority" end') || exit 1
 bot_id=$(printf '%s' "$authority" | jq -r '(.mergeDeps | objects | .gitlab.bot.id) // empty') || exit 1
 # trust-config:end
 ```
@@ -402,7 +403,7 @@ The root `trust.test`, one action of the trust policy every skill shares — the
 | `authority`  | **default.** An [authorized author's head](#whose-head-it-is) is cleared automatically; anyone else's needs an [approval naming the SHA](#an-approval-that-names-the-head) |
 | `manual`     | always manual: every head, the maintainers' own included, needs that approval                                                                                              |
 
-Read the policy only from the verified pushed base. No author below the authority threshold can clear their own head. Stage 1 always runs. Policy applies after it passes.
+Require manual approval if either the verified pushed base or selected config requires it. No author below the authority threshold can clear their own head. Stage 1 always runs. Policy applies after it passes.
 
 ### An approval that names the head
 

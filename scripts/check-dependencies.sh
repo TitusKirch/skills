@@ -77,7 +77,10 @@ case $consumer in
 esac
 scopes="$scopes
 ${TITUSKIRCH_RUNTIME_SCOPES-}"
-core_only= optional= candidate= explicit= previous= substitutes= inventory=
+core_only= optional= candidate= explicit= previous= inventory=
+# region installer
+substitutes=
+# endregion installer
 while [ "$#" -gt 0 ]; do
   case $1 in
     # region installer
@@ -91,7 +94,10 @@ while [ "$#" -gt 0 ]; do
       shift 3; continue ;;
     --provider-index) inventory=1; shift; continue ;;
     # endregion installer
-    --core-only | --core-only=4) core_only=1; shift; continue ;;
+    --core-only | --core-only=4)
+      # Bundled helpers may lack awk on PATH.
+      awk() { command -p awk "$@"; }
+      core_only=1; shift; continue ;;
   esac
   [ "$#" -ge 2 ] || usage
   case $1 in
@@ -105,9 +111,6 @@ $2" ;;
   shift 2
 done
 [ -z "$explicit" ] || [ -n "$optional" ] || usage
-
-# Bundled helpers may lack awk on PATH.
-if [ -n "$core_only" ]; then awk() { command -p awk "$@"; }; fi
 
 present() { [ -e "$1" ] || [ -L "$1" ]; }
 reject() { fail "$chain" "$1"; }
@@ -161,10 +164,10 @@ manifest() {
   awk -F '\t' -v name="$2" "$schema"'
     NR == 1 { if ($1 != "skill" || $2 != name || NF != 2) exit 1; print; next }
     seen[$1 FS $2]++ { exit 1 }
-    $1 ~ /^(required|candidate)$/ && NF == 2 && skill($2) { print; next }
-    $1 == "file" && NF == 2 && file($2) { print; next }
+    $1 ~ /^(required|candidate)$/ && NF == 2 && skill($2) ||
+    $1 == "file" && NF == 2 && file($2) ||
     $1 == "optional" && NF == 4 && $2 ~ /^[A-Za-z][A-Za-z0-9.-]*$/ &&
-      skill($3) && $4 ~ /^(sibling|external)$/ { print; next }
+      skill($3) && $4 ~ /^(sibling|external)$/ ||
     $1 == "core" && NF == 5 && skill($2) && $3 ~ /^[1-9][0-9]*$/ &&
       (($4 == "standalone" && file($5)) || ($4 == "shared" && skill($5))) { print; next }
     { exit 1 }
@@ -219,17 +222,14 @@ capability() (
     printf '%s\t%s\t%s\n' "$key" "$versions" "$file"
     exit 0
   fi
+  [ "$runtime" != inspect ] || current=$version
   # endregion installer
   case " $versions " in
     *" $version "*) ;;
     *) mismatch "observed $versions" ;;
   esac
   # Stale providers can match their manifests.
-  case $key/$version in
-    resolve-config/4 | work-loop/3 | worklock/3 | verify-run/1) ;;
-    resolve-config/* | work-loop/* | worklock/* | verify-run/*)
-      [ "$runtime" = inspect ] || mismatch "incompatible runtime" ;;
-  esac
+  [ "$version" = "$current" ] || mismatch "incompatible runtime"
   record "$binding" "$key" "$file" "$chain" "$version"
 )
 
@@ -262,9 +262,8 @@ EOF
     # endregion installer
     present "$candidate" || continue
     directory=$(physical_dir "$candidate") || reject 'incomplete installation'
-    if [ -z "$found" ]; then
-      found=$directory
-    elif [ "$found" != "$directory" ]; then
+    : "${found:=$directory}"
+    if [ "$found" != "$directory" ]; then
       same_entries "$found" "$directory" && same_entries "$directory" "$found" ||
         reject 'ambiguous installation'
     fi
@@ -279,58 +278,58 @@ visit() (
   directory=$1
   expected=$2
   chain=$3
-  active=$4
-  case $active in *"|$expected|"*) reject 'required cycle' ;; esac
-  active=$active$expected'|'
+  case $4 in *"|$expected|"*) reject 'required cycle' ;; esac
   skill_entry "$directory" "$expected"
   declaration=$(provider_file "$directory" dependencies.tsv) ||
     reject 'dependency declaration is missing'
   rows=$(manifest "$directory" "$expected") || reject 'dependency declaration is missing or malformed'
   # The pilot calls the shared resolver directly.
   entries=$(printf '%s\n' "$rows" | awk -F '\t' '
-    $1 == "core" && $4 == "shared" { core[$2] = $5 }
-    $1 == "core" && $4 == "standalone" { bundled[$2] = $5 }
+    $4 == "shared" { core[$2] = $5 }
+    $4 == "standalone" { bundled[$2] = $5 }
     $1 == "file" { files[$2] = 1 }
     END {
       split("resolve-config work-loop worklock verify-run", names, " ")
       shared = core[names[2]] || core[names[3]] || core[names[4]] ||
-        (core[names[1]] && files["templates/resolve-config.sh"])
+        (core[names[1]] && "templates/resolve-config.sh" in files)
       for (i = 1; i <= 4; i++) {
         name = names[i]
-        if (i > 1 && core[name] && core[name] != core[names[1]]) exit 1
+        if (core[name] && core[name] != core[names[1]]) exit 1
         path = "templates/" name ".sh"
-        print name, path, (files[path] == 1), (core[name] && shared), (!shared && bundled[name] == path)
+        print name, path, (path in files), (core[name] && shared), (!shared && bundled[name] == path)
       }
     }') || fail "$chain -> resolve-config" 'shared helpers must use the same provider as the resolver'
   checker=$directory/templates/check-dependencies.sh
+  incompatible() { fail "$chain -> $key" "$1 is missing or incompatible"; }
   dispatch() {
     command -p grep -Fxq 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$installed" 2>/dev/null
   }
   while IFS=' ' read -r key path declared bound bundled; do
     installed=$directory/$path
     if [ "$bound" = 1 ]; then
-      [ "$declared" = 1 ] && dispatch ||
-        fail "$chain -> $key" 'shared helper entry is missing or incompatible'
+      [ "$declared" = 1 ] && dispatch || incompatible 'shared helper entry'
       [ "$key" != resolve-config ] || grep -Fxq 'if [ "${1-}" = --shared-helper ]; then' "$checker" 2>/dev/null ||
         reject 'incompatible shared dependency checker'
     elif present "$installed" || [ "$declared" = 1 ]; then
-      [ "$bundled" = 1 ] && ! dispatch ||
-        fail "$chain -> $key" 'helper binding is missing or incompatible'
+      [ "$bundled" = 1 ] && ! dispatch || incompatible 'helper binding'
     fi
   done << EOF
 $entries
 EOF
-  record skill "$expected" "$skill_file" "$chain" || exit "$?"
+  record skill "$expected" "$skill_file" "$chain" || exit
   record file "$expected" "$declaration" "$chain" || exit
+  need_resolver=$core_only
   while IFS="$tab" read -r kind key version binding entry; do
-    [ -z "$core_only" ] || [ "$kind" = core ] || continue
-    case $kind in
-      core)
-        if [ -n "$core_only" ]; then
-          case $key in resolve-config) resolved=1 ;; work-loop | worklock | verify-run) ;; *) continue ;; esac
-          [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
-            fail "$chain -> $key" 'bundled capability binding is missing or incompatible'
-        fi
+    case $kind/$core_only in
+      core/*)
+        case $key in
+          resolve-config) current=4; need_resolver= ;;
+          work-loop | worklock) current=3 ;;
+          verify-run) current=1 ;;
+          *) [ -z "$core_only" ] || continue; current=$version ;;
+        esac
+        [ -z "$core_only" ] || [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
+          incompatible 'bundled capability binding'
         capability || exit
         case $key/$version in
           resolve-config/[34])
@@ -338,22 +337,21 @@ EOF
               reject 'incompatible dependency checker' ;;
         esac
         ;;
-      file)
+      file/)
         file=$(provider_file "$directory" "$key") ||
           reject "incomplete installation, $key is missing"
         record file "$expected" "$file" "$chain" || exit
         ;;
-      required)
+      required/)
         next="$chain -> $key"
         target=$(provider "$key" "$next") || exit
-        visit "$target" "$key" "$next" "$active" || exit
+        visit "$target" "$key" "$next" "$4$expected|" || exit
         ;;
     esac
   done << EOF
 $rows
 EOF
-  [ -z "$core_only" ] || [ -n "${resolved-}" ] ||
-    fail "$chain -> resolve-config" 'bundled resolver declaration is missing'
+  [ -z "$need_resolver" ] || fail "$chain -> resolve-config" 'bundled resolver declaration is missing'
 )
 
 optional_branch() (
@@ -396,9 +394,9 @@ EOF
 )
 
 consumer=$(physical_dir "$consumer") || fail 'consumer' 'incomplete installation'
-runtime=current
 # region installer
 # Inspect older installs without activating them.
+runtime=current
 if [ -z "$core_only" ] && [ ! "$0" -ef "$consumer/templates/check-dependencies.sh" ]; then
   runtime=inspect
 fi

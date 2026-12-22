@@ -5,11 +5,15 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempDisposableSync,
+  readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -216,6 +220,31 @@ describe('external project location', () => {
     });
     assert.equal(existsSync(join(p.source, 'tituskirch-skills')), false);
   });
+  it('rejects a foreign 0755 ancestor even when the issue directory is ours', () => {
+    using p = fixture();
+    p.files();
+    chmodSync(p.sibling, 0o755);
+    const probe = `
+import os,runpy,stat,sys
+project=runpy.run_path(sys.argv[1])["Project"]()
+target=project.outside(project.candidate/"issues")
+original=os.stat
+def foreign(path,*args,**kwargs):
+    s=original(path,*args,**kwargs)
+    if path!=project.candidate: return s
+    fields=list(s)
+    fields[stat.ST_UID]=os.geteuid()+1
+    return os.stat_result(fields)
+os.stat=foreign
+try: project.outside(target)
+except ValueError as err: assert str(err)=="unsafe parent directory"
+else: raise AssertionError("accepted foreign ancestor")
+`;
+    execFileSync('python3', ['-I', '-c', probe, tool], {
+      cwd: p.source,
+      env: p.env
+    });
+  });
   it('pins paths, owning clone, private markers and repository identity on every read', () => {
     using p = fixture();
     p.files();
@@ -367,6 +396,90 @@ module["Project"]().run(sys.argv[3],json.load(sys.stdin))
   assert.equal(r.status, 86, r.stderr);
 }
 describe('external store journal', () => {
+  it('recovers a create killed inside atomic before or immediately after publication', () => {
+    // Trace the real write. A kill on the first line after publication also
+    // catches the old link/unlink window, before the directory sync.
+    const probe = `
+import json,os,runpy,signal,sys
+module=runpy.run_path(sys.argv[1])
+def watch(frame,event,arg):
+    if frame.f_code is not module["atomic"].__code__: return
+    path=frame.f_locals["path"]
+    if path.suffix!=".md": return
+    if event=="line":
+        if sys.argv[2]=="after":
+            if path.exists(): os.kill(os.getpid(),signal.SIGKILL)
+        elif any(f.stat().st_size for f in path.parent.glob(".write-*")):
+            os.kill(os.getpid(),signal.SIGKILL)
+    return watch
+sys.settrace(watch)
+module["Project"]().run("create",json.load(sys.stdin))
+`;
+    for (const phase of ['before', 'after']) {
+      using p = fixture();
+      const meta = bound(p);
+      using _ = acquire(p);
+      const request = { ...meta, ...example };
+      const killed = spawnSync('python3', ['-I', '-c', probe, tool, phase], {
+        cwd: p.source,
+        env: p.env,
+        input: JSON.stringify(request),
+        encoding: 'utf8'
+      });
+      assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+      const file = join(p.issues, '0001-example.md');
+      const applied = phase === 'after';
+      assert.equal(existsSync(file), applied);
+      if (applied) {
+        assert.equal(statSync(file).nlink, 1);
+        assert.ok(!readdirSync(p.issues).some((f) => f.startsWith('.write-')));
+        // A lookalike temp is no proof that this process owns the other link.
+        const foreign = join(p.issues, '.write-' + 'a'.repeat(32));
+        linkSync(file, foreign);
+        p.hold('recover', meta);
+        assert.equal(statSync(foreign).ino, statSync(file).ino);
+        unlinkSync(foreign);
+      }
+      const outcome = applied ? 'complete' : 'not-applied';
+      assert.deepEqual(p.run('recover', meta), { outcome, seq: 1 });
+      assert.equal(p.run('recover', meta).outcome, 'idle');
+      const log = p.run('history').entries;
+      assert.equal(log.length, 1);
+      assert.equal(log[0].outcome, outcome);
+      if (!applied) {
+        assert.deepEqual(p.run('list').issues, []);
+        assert.equal(p.run('create', request).number, 1);
+      }
+      const issue = p.run('read', { number: 1 });
+      assert.equal(issue.hash, log[0].after);
+      assert.equal(issue.adopted, true);
+      assert.equal(issue.state, null);
+    }
+  });
+  it('holds a create on collision or missing exclusive rename support', () => {
+    using p = fixture();
+    const probe = `
+import ctypes,runpy,sys
+from pathlib import Path
+atomic=runpy.run_path(sys.argv[1])["atomic"]
+path=Path("occupied")
+path.write_bytes(b"other")
+try: atomic(path,b"new",new=True)
+except FileExistsError: pass
+else: raise AssertionError("replaced existing file")
+assert path.read_bytes()==b"other"
+ctypes.CDLL=lambda *args,**kwargs: object()
+path=Path("absent")
+try: atomic(path,b"new",new=True)
+except ValueError: pass
+else: raise AssertionError("published without exclusive rename")
+assert not path.exists()
+`;
+    execFileSync('python3', ['-I', '-c', probe, tool], {
+      cwd: p.home,
+      env: p.env
+    });
+  });
   it('requires the real short lock and binding before a create', () => {
     using p = fixture();
     const meta = bound(p);
@@ -537,6 +650,7 @@ describe('external authority', () => {
     const select = () => p.choose({ config: p.config, issues: p.issues });
     writeFileSync(p.config, policy(false));
     const meta = { binding: select().id, run: 'store-run' };
+    using _refine = acquire(p, meta.run, 'refine:1');
     using _ = acquire(p);
     const { hash: expected } = p.run('create', { ...meta, ...example });
     const request = { ...meta, destination, number: 1, expected, body: 'New' };
@@ -572,6 +686,7 @@ describe('external authority', () => {
     p.files();
     const { id } = p.choose({ config: p.config, issues: p.issues });
     const meta = { binding: id, run: 'store-run' };
+    using _refine = acquire(p, meta.run, 'refine:1');
     using _ = acquire(p);
     const doc = p.run('create', { ...meta, ...example });
     act(p, { ...meta, action: 'grant-append' });
@@ -720,6 +835,7 @@ describe('external authority', () => {
     using p = fixture();
     const { destination } = host(p);
     const meta = bound(p);
+    using _refine = acquire(p, meta.run, 'refine:1');
     using _ = acquire(p);
     const doc = p.run('create', { ...meta, ...example });
     const target = { ...meta, destination, number: 1 };
@@ -891,6 +1007,85 @@ describe('external linkage', () => {
     w.call('linkage', { expected: held.hash }, true);
   });
 
+  it('checks root changes from a subdirectory even with relative diffs enabled', () => {
+    using p = fixture();
+    const meta = bound(p);
+    using _ = acquire(p);
+    const w = work(p, meta);
+    const sub = join(p.source, 'nested');
+    mkdirSync(sub);
+    w.git('config', 'diff.relative', 'true');
+    const item = {
+      ...meta,
+      number: 1,
+      expected: p.run('read', { number: 1 }).hash,
+      destination: { base: 'dev', fetch: w.role, push: w.role }
+    };
+    w.stage('visible', 'nested/table');
+    w.stage('Confidential orchard correspondence');
+    p.hold('link-plan', { ...item, ...w.plan }, sub);
+    w.git('restore', '--staged', 'table');
+    p.run('link-plan', { ...item, ...w.plan }, sub);
+    w.git('commit', '-qm', message);
+    const head = w.head();
+    p.run('link', { ...item, commits: [head] }, sub);
+    w.call('link-plan', { prText });
+    const push = w.push();
+    const pr = w.pr();
+    w.call('link', { push, pr });
+    w.git('switch', '-q', 'dev');
+    w.git('merge', '--squash', w.branch);
+    w.stage('unrelated root change');
+    w.git('commit', '-qm', 'squashed');
+    const landed = w.head();
+    w.git('update-ref', w.fetched, landed);
+    p.hold(
+      'link',
+      { ...item, push, pr: { ...pr, state: 'merged', landed } },
+      sub
+    );
+  });
+
+  it('rejects a published extra commit as a replay of the submitted head', () => {
+    using p = fixture();
+    const meta = bound(p);
+    using _tree = acquire(p, meta.run, 'tree');
+    using _job = acquire(p, meta.run, 'implement:1');
+    using _store = acquire(p);
+    const w = work(p, meta);
+    const publish = (expected: string, value: string) => {
+      w.stage(value);
+      w.call('link-plan', { ...w.plan, expected });
+      w.git('commit', '-qm', message);
+      w.call('link', { expected, commits: [w.head()] });
+      w.call('link-plan', { expected, prText });
+      const receipt = { expected, push: w.push(), pr: w.pr() };
+      w.call('link', receipt);
+      return receipt;
+    };
+    const claim = w.call('transition', {
+      from: 'approved',
+      to: 'implementing'
+    });
+    const first = publish(claim.hash, 'fallback');
+    const handoff = w.call('transition', {
+      ...first,
+      from: 'implementing',
+      to: 'awaitingReview'
+    });
+    const extra = publish(handoff.hash, 'more work');
+    w.call(
+      'transition',
+      {
+        ...extra,
+        from: 'awaitingReview',
+        to: 'awaitingReview',
+        resubmit: first.push.head
+      },
+      true
+    );
+  });
+
   it('keeps exact request evidence across restarts, rebase and landing without publishing the tracker', () => {
     using p = fixture();
     const meta = bound(p);
@@ -1040,11 +1235,21 @@ describe('private lifecycle', () => {
         using _store = acquire(p, 'impl');
         act(p, { ...options, run: 'impl', action: 'grant-append' });
       }
-      const refined = edit('refine', {
+      const proposal = {
         expected: document.hash,
         mode: 'append',
         body: 'Include edge cases'
-      });
+      };
+      {
+        using _wrong = acquire(p, 'other', 'refine:1');
+        using _store = acquire(p, 'impl');
+        p.hold('refine', { ...options, run: 'impl', ...proposal });
+      }
+      let refined;
+      {
+        using _refine = acquire(p, 'impl', 'refine:1');
+        refined = edit('refine', proposal);
+      }
       let current: ReturnType<typeof act>;
       {
         using _store = acquire(p, 'impl');
@@ -1108,7 +1313,7 @@ describe('private lifecycle', () => {
         const message = 'fix: handle empty rows';
         edit('link-plan', { ...item(), ...meta, message });
         git('commit', '-qm', message);
-        const head = git('rev-parse', 'HEAD');
+        let head = git('rev-parse', 'HEAD');
         edit('link', { ...item(), commits: [head] });
         edit('link-plan', { ...item(), prText });
         const push = { source: plan.destination.push, branch, head };
@@ -1134,13 +1339,98 @@ describe('private lifecycle', () => {
           });
         }
         edit('link', { ...item(), ...receipt });
-        const planned = before();
+        const handedOff = before();
         {
           using _tree = acquire(p, 'impl', 'tree');
           using _job = acquire(p, 'impl', 'implement:1');
           step('awaitingReview', receipt);
           assert.equal(current.assignee, null);
         }
+        assert.deepEqual(before(), handedOff);
+        if (round === 1) {
+          const history = p.run('history');
+          const run = 'republish';
+          const resubmit = head;
+          const original = { push: { ...push }, pr: { ...pr } };
+          git('switch', '-q', 'dev');
+          writeFileSync(join(p.source, 'upstream'), 'other');
+          git('add', 'upstream');
+          git('commit', '-qm', 'upstream');
+          meta.baseSha = git('rev-parse', 'HEAD');
+          git('update-ref', 'refs/remotes/origin/dev', meta.baseSha);
+          git('switch', '-q', branch);
+          git('rebase', '-q', 'dev');
+          head = git('rev-parse', 'HEAD');
+          push.head = head;
+          pr.head = head;
+          const from = current.state;
+          const update = {
+            ...item(),
+            from,
+            to: from,
+            resubmit,
+            run,
+            ...receipt
+          };
+          const reject = <T extends { run: string }>(req: T) => {
+            using _store = acquire(p, req.run);
+            p.hold('transition', req);
+          };
+          const verdict = {
+            ...item(),
+            from,
+            to: 'accepted',
+            run: 'critic',
+            round,
+            feedback: 'Looks fine',
+            ...receipt
+          };
+          {
+            using _tree = acquire(p, run, 'tree');
+            using _job = acquire(p, run, 'implement:1');
+            edit(
+              'link',
+              {
+                ...item(),
+                rebase: true,
+                baseSha: meta.baseSha,
+                commits: [head]
+              },
+              run
+            );
+            edit('link-plan', { ...item(), prText }, run);
+            edit('link', { ...item(), push }, run);
+            reject(update);
+            edit('link', { ...item(), ...receipt }, run);
+          }
+          {
+            using _review = acquire(p, 'critic', 'review:1');
+            reject(verdict);
+          }
+          {
+            using _job = acquire(p, run, 'implement:1');
+            reject(update);
+          }
+          {
+            using _tree = acquire(p, run, 'tree');
+            reject(update);
+            using _job = acquire(p, run, 'implement:1');
+            reject({ ...update, binding: 'different' });
+            reject({ ...update, resubmit: source });
+            reject({ ...update, ...original });
+            assert.equal(edit('transition', update, run).submitted, head);
+            reject(update);
+          }
+          assert.deepEqual(p.run('history'), history);
+          assert.equal(p.run('linkage', item()).submitted, head);
+          for (const author of ['impl', run]) {
+            using _review = acquire(p, author, 'review:1');
+            reject({ ...verdict, run: author });
+          }
+          using _review = acquire(p, 'critic', 'review:1');
+          reject({ ...verdict, ...original });
+        }
+        const planned = before();
         {
           using _review = acquire(p, 'critic', 'review:1');
           const stale = {
@@ -1520,6 +1810,21 @@ describe('project resolver bridge', () => {
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   }
+  it('holds a damaged custom binding even without a sibling candidate', () => {
+    using p = fixture();
+    const issues = join(p.home, 'private');
+    mkdirSync(issues);
+    const chosen = p.choose({ issues });
+    renameSync(join(chosen.state, 'binding.json'), join(p.home, 'saved'));
+    p.hold('status');
+    p.hold('resolve');
+    p.hold('preview', { refuse: true });
+    for (const args of [['--project'], ['--check', 'write']])
+      assert.equal(probe(p, args).status, 15);
+    assert.equal(p.git(p.source, 'status', '--porcelain'), '');
+    assert.ok(!existsSync(join(p.source, '.agents')));
+  });
+
   it('checks a selected revision for conflicting local stores before writes', () => {
     using p = fixture();
     const file = '.tituskirch-skills.json';
@@ -1557,10 +1862,57 @@ describe('project resolver bridge', () => {
       );
     }
     p.hold('preview', { config: null });
-    p.choose({ refuse: true });
-    assert.deepEqual(loaded(probe(p, ['--project'], linked)), {
-      mode: 'ordinary'
-    });
+    const refused = p.choose({ refuse: true });
+    const recorded = loaded(probe(p, ['--project'], linked));
+    assert.deepEqual(recorded, refused);
+    assert.equal(recorded.mode, 'ordinary');
+    const { state, id: binding } = refused;
+    const worker = {
+      TITUSKIRCH_PROJECT_STATE: state,
+      TITUSKIRCH_PROJECT_BINDING: binding,
+      TITUSKIRCH_PROJECT_TOOL: tool,
+      expected_project: JSON.stringify({
+        state,
+        binding,
+        tool,
+        mode: 'ordinary'
+      }),
+      cwd: linked,
+      resolver: join(ROOT, 'scripts/resolve-config.sh')
+    };
+    const recipe = readFileSync(
+      join(ROOT, 'skills/work/implement-issue/REFERENCE.md'),
+      'utf8'
+    ).match(/^hc_project\(\) \([\s\S]*?^\) >\/dev\/null 2>&1$/m)![0];
+    const verify = (vars: Record<string, string>) =>
+      spawnSync('sh', ['-ec', recipe + '\nhc_project'], {
+        env: { ...p.env, ...vars },
+        cwd: linked,
+        encoding: 'utf8'
+      });
+    assert.equal(verify(worker).status, 0);
+    for (const change of [
+      { expected_project: 'null' },
+      { TITUSKIRCH_PROJECT_TOOL: '' },
+      { TITUSKIRCH_PROJECT_BINDING: 'wrong' }
+    ])
+      assert.notEqual(verify({ ...worker, ...change }).status, 0);
+    const proposal = spawnSync(
+      'sh',
+      [
+        join(ROOT, 'scripts/work-loop.sh'),
+        'pending-write',
+        'local:0017',
+        'a'.repeat(40)
+      ],
+      {
+        cwd: linked,
+        input: 'new proposal',
+        env: { ...p.env, ...worker },
+        encoding: 'utf8'
+      }
+    );
+    assert.equal(proposal.status, 0, proposal.stderr);
     assert.equal(loaded(probe(p, [], linked)).language, 'en');
     assert.equal(p.git(p.source, 'status', '--porcelain'), '');
   });
@@ -1812,6 +2164,52 @@ describe('external transfer', () => {
     p.hold('transfer-preview', keep);
     assert.equal(existsSync(join(req.target, '.tkstack-owner')), false);
     assert.equal(readFileSync(draft, 'utf8'), 'private');
+  });
+
+  it('pins real private proposals and drafts through both transfer scans', () => {
+    using p = fixture();
+    const { binding } = bound(p);
+    const boundInfo = p.run('resolve');
+    const target = join(p.home, 'different');
+    mkdirSync(target);
+    const req = { ...migration(p), source: p.issues, target };
+    const prior = confirm(p, req);
+    const write = spawnSync(
+      'sh',
+      [
+        join(ROOT, 'scripts/work-loop.sh'),
+        'pending-write',
+        'local:0042',
+        'a'.repeat(40)
+      ],
+      {
+        cwd: p.source,
+        input: 'private pending',
+        encoding: 'utf8',
+        env: {
+          ...p.env,
+          TITUSKIRCH_PROJECT_STATE: boundInfo.state,
+          TITUSKIRCH_PROJECT_BINDING: binding,
+          TITUSKIRCH_PROJECT_TOOL: tool
+        }
+      }
+    );
+    assert.equal(write.status, 0, write.stderr);
+    const proposal = JSON.parse(write.stdout).path;
+    assert.equal(readFileSync(proposal, 'utf8'), 'private pending');
+    p.hold('transfer', prior);
+    p.hold('transfer-preview', req);
+    const keep = { ...req, preserved: 'private offline preservation' };
+    const preview = p.run('transfer-preview', keep);
+    assert.deepEqual(Object.keys(preview.pending), [proposal]);
+    const drafts = join(boundInfo.state, binding, 'drafts');
+    mkdirSync(drafts, { mode: 0o700 });
+    writeFileSync(join(drafts, 'new'), 'changed');
+    p.hold('transfer', { ...keep, token: preview.token, operator: true });
+    const after = p.run('transfer', confirm(p, keep));
+    assert.notEqual(after.id, binding);
+    assert.equal(readFileSync(proposal, 'utf8'), 'private pending');
+    assert.equal(readFileSync(join(drafts, 'new'), 'utf8'), 'changed');
   });
 
   it('never merges stores or carries authority and keeps the original journal', () => {

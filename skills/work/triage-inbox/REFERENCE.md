@@ -20,6 +20,39 @@ Pin `$governing` to the verified **pushed** default-branch or local store tip fo
 
 ```sh
 # post-approval:begin
+# Identify the committed store from any worktree. A missing directory can
+# match policy, but cannot supply an issue for writing.
+local_store() {
+  printf '%s' "$1" | python3 -I -c '
+import json, os, stat, subprocess, sys
+from pathlib import Path
+trees = subprocess.check_output(["git", "worktree", "list", "--porcelain", "-z"])
+tree, head, *_ = trees.split(b"\0")
+if not tree.startswith(b"worktree /") or not head.startswith(b"HEAD "): sys.exit(1)
+main = Path(os.fsdecode(tree[9:]))
+cfg = json.load(sys.stdin)
+dirs = {(cfg.get(k) or {}).get("local", {}).get("dir") for k in ("work", "issue")} - {None}
+if len(dirs) > 1: sys.exit(1)
+name = dirs.pop() if dirs else ".agents/issues"
+if not isinstance(name, str) or not name or any(ord(c) < 32 for c in name): sys.exit(1)
+store = main / name
+if main.resolve(strict=True) != main: sys.exit(1)
+path = main
+for part in store.relative_to(main).parts:
+    path /= part
+    if part in ("..", ".git"): sys.exit(1)
+    try:
+        if not stat.S_ISDIR(path.lstat().st_mode): sys.exit(1)
+    except FileNotFoundError:
+        pass
+if len(sys.argv) > 1:
+    f = Path(sys.argv[1])
+    if f.is_absolute() or main / f.parent != store or not store.samefile("."): sys.exit(1)
+    if not stat.S_ISREG((main / f).lstat().st_mode): sys.exit(1)
+info = store.stat() if store.exists() else None
+print(info.st_dev if info else "-", info.st_ino if info else "-", store, sep=":")
+' ${2+"$2"} 2>/dev/null
+}
 # Args: skill directory, effective config, governing commit, verified destination and explicit target if used.
 can_post() (
   resolver=$1/templates/resolve-config.sh
@@ -63,6 +96,7 @@ can_post() (
         sh "$resolver" --forge --remote origin --provider "$on" ${5:+--target "$5"} --expect "$4" $implicit \
           --revision "$3" --committed-only >/dev/null || exit 1 ;;
     local)
+      stamp=$(local_store "$2") && [ "$stamp" = "${store_stamp-$stamp}" ] || exit 1
       if [ -n "${TITUSKIRCH_PROJECT_TOOL-}${TITUSKIRCH_PROJECT_STATE-}${TITUSKIRCH_PROJECT_BINDING-}" ]; then
         case $TITUSKIRCH_PROJECT_TOOL in /*) ;; *) exit 1 ;; esac
         project=$(printf '{}' | python3 -I "$TITUSKIRCH_PROJECT_TOOL" resolve) || exit 1
@@ -87,7 +121,7 @@ Report only on `false`. Explain missing or withdrawn approval, any dirty root co
 
 [The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
 
-Use operator-verified installations only. Reject repo-selected tools. For private mode export `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. `--project` reports ordinary or selected. Recheck bindings before reads and writes. Stop if unconfirmed or changed. Workers must inherit state or stop.
+Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
 
 - **Shared work helpers** (`dependencies.tsv`) need exported `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`. Export both.
 - **Standalone** uses `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit` (add `--scope <root>` as needed). Repeat with `--recheck "$bindings"` before use.
@@ -122,11 +156,15 @@ Verify outward grants per action, target and scope. Private preferences grant no
 
 ## The trust policy
 
-Use the [governing commit](#posting-approval) for the trust policy and bot allowlist.
+Require adoption if either policy is manual. Only the [governing commit](#posting-approval) can authorize bots.
 
 ```sh
-authority=$(sh "$skill/templates/resolve-config.sh" --revision "$governing" --committed-only) || exit 1
-policy=$(printf '%s' "$authority" | jq -sr '.[0] | .trust.refine? // "authority"') || exit 1
+# trust-config:begin
+authority=$(sh "$skill/templates/resolve-config.sh" --revision "${governing:?}" --committed-only) || exit 1
+policy=$(printf '%s\n' "$authority" "$resolved" | jq -esr '
+  select(length == 2 and all(.[]; .trust.refine | IN(null,"authority","manual")))
+  | if any(.[]; .trust.refine == "manual") then "manual" else "authority" end') || exit 1
+# trust-config:end
 ```
 
 | `trust.refine` | What follows for an issue                                                                                                                                                                                |

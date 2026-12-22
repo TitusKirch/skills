@@ -68,10 +68,10 @@ describe('worker restrictions', () => {
     using r = repo();
     using files = mkdtempDisposableSync(join(tmpdir(), 'private project '));
     const base = realpathSync(files.path);
-    const state = join(base, 'state');
+    const state = join(base, 'private', 'state');
     const binding = 'ab'.repeat(16);
     const tool = join(base, 'templates', 'project-store.py');
-    mkdirSync(state, { mode: 0o700 });
+    mkdirSync(state, { mode: 0o700, recursive: true });
     mkdirSync(join(base, 'templates'));
     writeFileSync(tool, 'open("executed", "w").close()\n', { mode: 0o600 });
     const client = join(r.cwd, 'codex');
@@ -152,6 +152,32 @@ describe('worker restrictions', () => {
         assert.ok(!(result.stdout + result.stderr).includes(value));
     }
     check(project, vars, args, true);
+    // Simulate a different owner without requiring privileged chown in CI.
+    const probe = `
+import json,os,runpy,stat,sys
+check=runpy.run_path(sys.argv[1])["project_env"]
+proof=json.load(sys.stdin)
+check(proof)
+original=os.lstat
+def foreign(path,*args,**kwargs):
+    s=original(path,*args,**kwargs)
+    if path!=parent: return s
+    fields=list(s)
+    fields[stat.ST_UID]=os.geteuid()+1
+    return os.stat_result(fields)
+os.lstat=foreign
+for parent in sys.argv[2:]:
+    try: check(proof)
+    except ValueError: pass
+    else: raise AssertionError("accepted foreign ancestor")
+`;
+    const parents = [join(base, 'private'), join(base, 'templates')];
+    for (const dir of parents) chmodSync(dir, 0o755);
+    execFileSync('python3', ['-I', '-c', probe, guard, ...parents], {
+      cwd: r.cwd,
+      env: { PATH: process.env.PATH, ...vars },
+      input: JSON.stringify({ project })
+    });
     check(undefined, vars, []);
     check(project, {}, []);
     check(undefined, {}, args);
@@ -174,7 +200,7 @@ describe('worker restrictions', () => {
     for (const change of [
       { binding: binding.toUpperCase() },
       { binding: binding.slice(1) },
-      { state: join(alias, 'state') },
+      { state: join(alias, 'private', 'state') },
       { tool: join(alias, 'templates', 'project-store.py') },
       { tool: client }
     ]) {

@@ -4,7 +4,7 @@
   },
   "blocks": {
     "authority-block.md": 6250,
-    "config-block.md": 3082,
+    "config-block.md": 3038,
     "decision-block.md": 12304,
     "docs-url-block.md": 976,
     "forge-block.md": 1809,
@@ -80,7 +80,7 @@
     },
     "repo/review-external-pr": {
       "skillMd": 5059,
-      "markdown": 43176
+      "markdown": 43338
     },
     "repo/sync-manifest-links": {
       "skillMd": 2820,
@@ -120,7 +120,7 @@
     },
     "work/implement-issue": {
       "skillMd": 17344,
-      "markdown": 196427
+      "markdown": 197233
     },
     "work/implement-issue-queue": {
       "skillMd": 15769,
@@ -132,11 +132,11 @@
     },
     "work/refine-issue": {
       "skillMd": 16065,
-      "markdown": 99612
+      "markdown": 99656
     },
     "work/refine-issue-queue": {
-      "skillMd": 18878,
-      "markdown": 19276
+      "skillMd": 18904,
+      "markdown": 19302
     },
     "work/report-loop": {
       "skillMd": 4927,
@@ -144,7 +144,7 @@
     },
     "work/review-issue": {
       "skillMd": 15567,
-      "markdown": 102707
+      "markdown": 102847
     },
     "work/review-issue-queue": {
       "skillMd": 14833,
@@ -164,7 +164,7 @@
     },
     "work/triage-inbox": {
       "skillMd": 7199,
-      "markdown": 57924
+      "markdown": 60396
     },
     "docs/build-brand": {
       "skillMd": 1190,
@@ -212,7 +212,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 4620,
-      "markdown": 39365
+      "markdown": 42158
     },
     "meta/validate-skills": {
       "skillMd": 17239,

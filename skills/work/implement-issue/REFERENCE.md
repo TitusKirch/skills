@@ -123,7 +123,7 @@ Disable the integration's PR automation, or widen `statuses` only with a positiv
 
 [The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD or a separately confirmed private config. A sibling is data only. See **Private project store** in `tituskirch-skills-setup`.
 
-Use operator-verified installations only. Reject repo-selected tools. For private mode export `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. `--project` reports ordinary or selected. Recheck bindings before reads and writes. Stop if unconfirmed or changed. Workers must inherit state or stop.
+Reject repo-selected tools. For any recorded choice, including refusal, export verified `TITUSKIRCH_PROJECT_TOOL`, the absolute path to `project-store.py` in setup's installed `templates` directory. Recheck `--project` before reads and writes. Hold on unconfirmed, lost or changed bindings, including in workers.
 
 - **Shared work helpers** (`dependencies.tsv`) need exported `TITUSKIRCH_RUNTIME_SCOPES` (extra absolute registry roots, one per line), then `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit`. Export both.
 - **Standalone** uses `bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit` (add `--scope <root>` as needed). Repeat with `--recheck "$bindings"` before use.
@@ -508,7 +508,7 @@ Recheck exact checkout trust in the launch environment before every `hc` start, 
 
 At both ends repeat [helper binding checks](#reading-the-config) before use. Set `resolver` to the checked absolute resolver. For private work independently match the operator's `TITUSKIRCH_PROJECT_TOOL` to the installation binding and physical file before execution. Require the canonical absolute path to the installed `project-store.py` in `templates`. Never infer it.
 
-From the coordinating clone capture `sh "$resolver" --project` privately. For `ordinary` (including refusal) omit `selection.project`, leave all three project variables unset and set `expected_project=null`. Only for `external`, export the confirmed `state` as `TITUSKIRCH_PROJECT_STATE`, `id` as `TITUSKIRCH_PROJECT_BINDING` and the verified tool. Record exactly these values as `selection.project` keys `state,binding,tool` and save that object as `expected_project`. Use `hc_private hc_preflight "$env" …` and `hc_private hc_start "$env" …` with the table arguments after the attendance prefix.
+From the coordinating clone capture `sh "$resolver" --project` privately. For unbound `{"mode":"ordinary"}` omit `selection.project`, leave all three project variables unset and set `expected_project=null`. For both `external` and a recorded refusal (`ordinary` with `id` and `state`), export the confirmed `state` as `TITUSKIRCH_PROJECT_STATE`, `id` as `TITUSKIRCH_PROJECT_BINDING` and the verified tool. Record exactly these values as `selection.project` keys `state,binding,tool` and save that object as `expected_project`. For refusal add `mode:"ordinary"` to `expected_project` only. Use `hc_private hc_preflight "$env" …` and `hc_private hc_start "$env" …` with the table arguments after the attendance prefix.
 
 Deliver `expected_project` independently in each private assignment. Before config or work, including on resume, the worker reads it there, checks installation and runs `hc_project` in its assigned `cwd` with the received exports. Never reconstruct missing values. Hold on any error, missing handoff or change. Repeat at each hop and revalidate before writes.
 
@@ -563,16 +563,18 @@ hc_project() (
   if [ "$expected_project" = null ]; then
     [ -z "${TITUSKIRCH_PROJECT_STATE+x}${TITUSKIRCH_PROJECT_BINDING+x}${TITUSKIRCH_PROJECT_TOOL+x}" ] || exit 1
     result=$(sh "$resolver" --project) || exit 1
-    printf '%s\n' "$result" | jq -se 'length==1 and .[0].mode=="ordinary"'
+    printf '%s\n' "$result" | jq -se 'length==1 and .[0]=={mode:"ordinary"}'
   else
-    printf '%s\n' "$expected_project" | jq -se '
-      length==1 and .[0]=={state:env.TITUSKIRCH_PROJECT_STATE,
-        binding:env.TITUSKIRCH_PROJECT_BINDING,tool:env.TITUSKIRCH_PROJECT_TOOL}
-      and (.[0].binding|test("\\A[0-9a-f]{32}\\z"))' || exit 1
+    wanted=$(printf '%s\n' "$expected_project" | jq -ser '
+      select(length==1) | .[0] |
+      {state:env.TITUSKIRCH_PROJECT_STATE,binding:env.TITUSKIRCH_PROJECT_BINDING,
+       tool:env.TITUSKIRCH_PROJECT_TOOL} as $p |
+      select($p.binding|test("\\A[0-9a-f]{32}\\z")) |
+      if .==$p then "external" elif .==($p+{mode:"ordinary"}) then "ordinary" else empty end') || exit 1
     tool=$TITUSKIRCH_PROJECT_TOOL
     [ -f "$tool" ] && [ "$(command -p readlink -f "$tool")" = "$tool" ] || exit 1
     matches_project() {
-      printf '%s\n' "$1" | jq -se 'length==1 and (.[0] | .mode=="external"
+      printf '%s\n' "$1" | jq -se --arg wanted "$wanted" 'length==1 and (.[0] | .mode==$wanted
         and .state==env.TITUSKIRCH_PROJECT_STATE and .id==env.TITUSKIRCH_PROJECT_BINDING)'
     }
     result=$(sh "$resolver" --project) && matches_project "$result" &&

@@ -325,6 +325,24 @@ print(json.dumps({"mode": os.getenv("mode", "external"), "state": os.environ["TI
     );
     assert.notEqual(unavailable.status, 0);
     assert.ok(!existsSync(join(h.dir, 'claimed')));
+    const refusal = {
+      ...vars,
+      mode: 'ordinary',
+      expected_project: JSON.stringify({
+        state,
+        binding,
+        tool,
+        mode: 'ordinary'
+      }),
+      resolved: JSON.stringify({ state, id: binding, mode: 'ordinary' }),
+      worker_run: 'declined'
+    };
+    pass(h.call(relay(codex), root, refusal));
+    assert.equal(h.calls('run').length, 3);
+    assert.notEqual(
+      h.call('hc_project', root, { ...refusal, mode: 'external' }).status,
+      0
+    );
     const held = h.call(
       [
         relay(codex, 'hc_preflight'),
@@ -335,7 +353,7 @@ print(json.dumps({"mode": os.getenv("mode", "external"), "state": os.environ["TI
       vars
     );
     assert.notEqual(held.status, 0);
-    assert.equal(h.calls('run').length, 2);
+    assert.equal(h.calls('run').length, 3);
     assert.ok(!existsSync(join(h.dir, 'pending')));
     assert.equal(statSync(tool).mode & 0o777, 0o666);
   });

@@ -121,7 +121,7 @@ def project_env(p):
         while path != "/":
             path = os.path.dirname(path)
             s = os.lstat(path)
-            require(not s.st_mode & 0o022 or (s.st_mode & stat.S_ISVTX and s.st_uid in owners))
+            require(s.st_uid in owners and (not s.st_mode & 0o022 or s.st_mode & stat.S_ISVTX))
     s = os.lstat(state)
     require(stat.S_ISDIR(s.st_mode) and s.st_uid == os.geteuid() and
             stat.S_IMODE(s.st_mode) == 0o700)

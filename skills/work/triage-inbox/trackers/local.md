@@ -10,7 +10,13 @@ Compare duplicates within the list. Check source locally from the completed `cre
 
 ## Committed tracker
 
-Use the main working tree, `work.local.dir` then `issue.local.dir` then `.agents/issues`. Read each whole file once per pass (no comments or cursor). Inspect only opening frontmatter. Absent, empty or null `state` enters the inbox, newest number first. Report malformed files. Covered files cost no slot.
+Before preview pin the main tree's store using [posting approval](../REFERENCE.md#posting-approval). Keep this value through the final posting check and write. Stop on change.
+
+```sh
+store_stamp=$(local_store "$resolved") || exit 1
+```
+
+Use `work.local.dir` then `issue.local.dir` then `.agents/issues`. Read each whole regular file once per pass (no symlinks, comments or cursor). Inspect only opening frontmatter. Absent, empty or null `state` enters the inbox, newest number first. Report malformed files. Covered files cost no slot.
 
 - **Authorship** — `git log --follow --format='%H %an' -- "$f"` covers committed text only. Use `entry_committed` before relying on it. Assess untracked or changed copies (including staged edits) with an adoption requirement and reason.
 - **The revision** — use the reference recipe with empty title, `entry_body` and `local_anchor`. Omit only this clone's verified trailing assessment. A committed edit and revert moves the anchor. For uncommitted text use `unknown` and require fresh adoption.
@@ -22,7 +28,7 @@ Use `write_entry`. It preserves all original bytes before the trailing entry and
 
 ```sh
 # local-entry:begin
-# Needs the revision and ledger recipes from REFERENCE.md. Paths are relative to the main
+# Needs posting approval, revision and ledger recipes from REFERENCE.md. Paths are relative to the main
 # working tree's root, which is the directory these run in.
 
 # entry_region <file>: prints "<first> <last>", the lines of the file's trailing entry, or
@@ -76,25 +82,35 @@ entry_body() {
 
 # write_entry <file> <entry>: 0 written and recorded · 2 the entry is not one well-formed
 # region · 3 nowhere this skill may write. Temp-and-mv: a crash leaves the old file or the new.
-write_entry() {
+write_entry() (
   printf '%s\n' "$2" | awk '
     NR == 1 && !/^<!-- triage-inbox:assessment rev=[0-9a-f]+ -->$/ { bad = 1 }
     /triage-inbox:(assessment|end)/ { marks++ }
     { last = $0 }
     END { exit !(!bad && marks == 2 && last == "<!-- triage-inbox:end -->") }' || return 2
-  we_r=$(own_region "$1") || return 3
-  we_new=$(mktemp "$1.XXXXXX") || return 1
-  cp -p "$1" "$we_new" || { rm -f "$we_new"; return 1; }
+  # Pin the physical directory as cwd. Never reopen the configured path for mutation.
+  same_store() {
+    we_stamp=$(local_store "$resolved" "$@") && [ "$we_stamp" = "$store_stamp" ]
+  }
+  same_store || return 3
+  we_dir=${store_stamp#*:*:}
+  cd -P -- "$we_dir" && [ "$(pwd -P)" = "$we_dir" ] && same_store "$1" || return 3
+  we_file=./${1##*/}
+  we_r=$(own_region "$we_file" "$1") || return 3
+  we_new=$(mktemp "$we_file.XXXXXX") || return 1
+  cp -p "$we_file" "$we_new" || { rm -f "$we_new"; return 1; }
   if [ -z "$we_r" ]; then
     [ -s "$we_new" ] && [ "$(tail -c 1 "$we_new" | wc -l | tr -d ' ')" = 0 ] && printf '\n' >> "$we_new"
     printf '\n%s\n' "$2" >> "$we_new" || { rm -f "$we_new"; return 1; }
   else
-    { head -n "$((${we_r%% *} - 1))" "$1" && printf '%s\n' "$2"; } > "$we_new" || { rm -f "$we_new"; return 1; }
+    { head -n "$((${we_r%% *} - 1))" "$we_file" && printf '%s\n' "$2"; } > "$we_new" || { rm -f "$we_new"; return 1; }
   fi
-  mv "$we_new" "$1" || { rm -f "$we_new"; return 1; }
-  we_r=$(entry_region "$1") && [ -n "$we_r" ] || return 1
-  ledger_add local "$1" "$(entry_hash "$1" $we_r)" written
-}
+  same_store "$1" || { rm -f "$we_new"; return 3; }
+  python3 -I -c 'import os, sys; os.replace(*sys.argv[1:])' "$we_new" "$we_file" ||
+    { rm -f "$we_new"; return 1; }
+  we_r=$(entry_region "$we_file") && [ -n "$we_r" ] || return 1
+  ledger_add local "$1" "$(entry_hash "$we_file" $we_r)" written
+)
 
 # entry_committed <file>: 0 the text assessed is, byte for byte, the text committed at HEAD ·
 # 1 it is not — an edit, staged or not, or a file never committed. The entry this clone wrote
