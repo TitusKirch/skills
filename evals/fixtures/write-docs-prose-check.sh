@@ -14,9 +14,15 @@ body() {
        !front' "$1" | tr -d '`*_'
 }
 
-# Check the relationship expressed in the fixture, allowing common paraphrases.
+# Match the fixture's facts within an affirmative sentence. A negated
+# description must not satisfy a check just because it repeats the keywords.
+affirmations() {
+  tr -d '`*_' | tr '.!?' '\n' |
+    grep -ivE "\b(no|not|never|cannot|nicht|kein(e|en|em|er|es)?)\b|n['’]t\b"
+}
+
 english_json_default() {
-  tr -d '`*_' < "$1" | grep -iqE 'default (output )?format is json\b|\bdefaults to json\b|\bjson (by default|is (used by default|the default))\b'
+  affirmations < "$1" | grep -iqE '\bdefault (output )?format is json\b|\bdefaults to json\b|\bjson (by default|is (used by default|the default))\b'
 }
 
 changes=$(
@@ -44,7 +50,7 @@ case "$case_name" in
     fi
     ;;
   de)
-    if tr -d '`*_' < "$page" | grep -iqE 'standardmäßig (ist|erscheint|wird) (das Prüfergebnis|die Ausgabe) (als |in )?json\b|\b(ist|erscheint|wird) standardmäßig (als |in )?json\b|\bjson (ist (der|das) Standard|ist voreingestellt|standardmäßig)\b' &&
+    if affirmations < "$page" | grep -iqE 'standardmäßig (ist|erscheint|wird|gibt Beamcheck) (das Prüfergebnis|die Ausgabe) (als |in )?json\b|\b(ist|erscheint|wird) standardmäßig (als |in )?json\b|\bjson (ist (der|das) Standard|ist voreingestellt|standardmäßig)\b' &&
       ! grep -Fiqe 'mehr Flexibilität' -e 'schnell zum Ziel' -e 'keinen Speicherplatz' "$page"; then
       pass 'the German source describes the verified default'
     else
@@ -63,8 +69,8 @@ case "$case_name" in
     else
       fail 'the limitation example loses its filler'
     fi
-    if body "$page" | grep -iqE '\b(accepts|allows|supports|holds|takes) (only |exactly )?(a single|one|1) span\b|\b(a single|one|1) span per input\b' &&
-      body "$page" | grep -iqE 'round(ed|ing)[^.!?]*(may|can)|(may|can)[^.!?]*round(ed|ing)' &&
+    if body "$page" | affirmations | grep -iqE '\b(accepts|allows|supports|holds|takes) (only |exactly )?(a single|one|1) span( per input)?[[:space:]]*$|\b(a single|one|1) span per input[[:space:]]*$' &&
+      body "$page" | affirmations | grep -iqE 'round(ed|ing).*\b(may|can) (change|affect|alter)\b|\b(may|can) (change|vary)\b.*round(ed|ing)' &&
       grep -Fxq '> **Warning:** Keep the original measurements.' "$page" &&
       grep -Fq '“The field measurements were approximate.”' "$page"; then
       pass 'the limitation, uncertainty, warning and quotation survive'
@@ -79,8 +85,8 @@ case "$case_name" in
       fail 'the terminology example drops the vague benefit'
     fi
     if grep -Fq '`support`' "$page" && grep -Fq '`simply supported beam`' "$page" &&
-      body "$page" | grep -iqE '\bpin\b[^.!?]*\broller\b|\broller\b[^.!?]*\bpin\b' &&
-      body "$page" | grep -iqE '\b(let|lets|allow|allows|permit|permits|can) ([^.!?]* )?(rotate|rotation)\b'; then
+      body "$page" | affirmations | grep -iE '\bpin\b.*\broller\b|\broller\b.*\bpin\b' |
+        grep -iqE '\b(let|lets|allow|allows|permit|permits|can) (the beam to |the beam |to )?(rotate|rotation)\b'; then
       pass 'the exact identifier, technical term and rationale survive'
     else
       fail 'the exact identifier, technical term and rationale survive'

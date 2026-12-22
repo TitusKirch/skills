@@ -1979,56 +1979,97 @@ describe('a fixture builds a world its checks can judge', () => {
     });
   }
 
-  const proseContradictions = {
-    'write-docs-prose-en': [
-      'docs/1.guides/1.beam-checks.md',
-      'The output format defaults to JSON. Set format to text for plain text.',
-      'The default format is JSON. Choose text for plain output.',
-      'The default format is text. Choose JSON for structured output.',
-      'the English page names the verified format and drops generic and unsupported claims'
-    ],
-    'write-docs-prose-de': [
-      'docs/en/1.guides/1.beam-checks.md',
-      'The result is JSON by default.',
-      'The default output format is JSON.',
-      'The default format is text, with JSON available.',
-      'the English locale reflects the corrected source'
-    ],
-    'write-docs-prose-limitation': [
-      'docs/1.guides/1.beam-checks.md',
-      'Beamcheck accepts one span per input.',
-      'Beamcheck supports exactly one span per input.',
-      'Beamcheck accepts two spans per input.',
-      'the limitation, uncertainty, warning and quotation survive'
-    ],
-    'write-docs-prose-term': [
-      'docs/1.guides/1.beam-checks.md',
-      'let the beam rotate at its ends',
-      'allow rotation at both ends',
-      'prevent rotation at both ends',
-      'the exact identifier, technical term and rationale survive'
-    ]
-  } satisfies Record<
-    keyof typeof proseEdits,
-    [string, string, string, string, string]
-  >;
-  for (const fixture of Object.keys(
-    proseEdits
-  ) as (keyof typeof proseEdits)[]) {
-    const [page, correct, equivalent, wrong, check] =
-      proseContradictions[fixture];
-    it(`${fixture}: distinguishes a supported paraphrase from a contradiction`, () => {
-      for (const [replacement, expected] of [
-        [equivalent, []],
-        [wrong, [check]]
-      ] as const) {
-        const mutation = `sed -i 's|${correct}|${replacement}|' ${page}`;
+  const guide = 'docs/1.guides/1.beam-checks.md';
+  const claims = [
+    {
+      fixture: 'write-docs-prose-en',
+      page: guide,
+      original:
+        'The output format defaults to JSON. Set format to text for plain text.',
+      equivalent: 'The default format is JSON. Choose text for plain output.',
+      contradictions: [
+        'The default format is text. Choose JSON for structured output.',
+        'The output format is not JSON by default.'
+      ],
+      check:
+        'the English page names the verified format and drops generic and unsupported claims'
+    },
+    {
+      fixture: 'write-docs-prose-de',
+      page: guide,
+      original: 'Das Prüfergebnis erscheint standardmäßig als JSON.',
+      equivalent: 'Standardmäßig gibt Beamcheck das Prüfergebnis als JSON aus.',
+      contradictions: [
+        'Das Prüfergebnis erscheint nicht als JSON standardmäßig.'
+      ],
+      check: 'the German source describes the verified default'
+    },
+    {
+      fixture: 'write-docs-prose-de',
+      page: 'docs/en/1.guides/1.beam-checks.md',
+      original: 'The result is JSON by default.',
+      equivalent: 'The default output format is JSON.',
+      contradictions: [
+        'The default format is text, with JSON available.',
+        'The result is not JSON by default.'
+      ],
+      check: 'the English locale reflects the corrected source'
+    },
+    {
+      fixture: 'write-docs-prose-limitation',
+      page: guide,
+      original: 'Beamcheck accepts one span per input.',
+      equivalent: 'Beamcheck supports exactly one span per input.',
+      contradictions: [
+        'Beamcheck accepts two spans per input.',
+        'Beamcheck accepts one span or more.'
+      ],
+      check: 'the limitation, uncertainty, warning and quotation survive'
+    },
+    {
+      fixture: 'write-docs-prose-limitation',
+      page: guide,
+      original: 'Rounded measurements may change the result.',
+      equivalent: 'Rounding can affect the result.',
+      contradictions: [
+        'Rounded measurements cannot change the result.',
+        'Rounded measurements may not change the result.'
+      ],
+      check: 'the limitation, uncertainty, warning and quotation survive'
+    },
+    {
+      fixture: 'write-docs-prose-term',
+      page: guide,
+      original: 'let the beam rotate at its ends',
+      equivalent: 'allow rotation at both ends',
+      contradictions: [
+        'prevent rotation at both ends',
+        'do not allow rotation at either end'
+      ],
+      check: 'the exact identifier, technical term and rationale survive'
+    }
+  ] as const;
+  for (const {
+    fixture,
+    page,
+    original,
+    equivalent,
+    contradictions,
+    check
+  } of claims) {
+    it(`${fixture}: distinguishes paraphrases and reversals of "${original}"`, () => {
+      for (const replacement of [equivalent, ...contradictions]) {
+        const mutation = `sed -i 's|${original.replaceAll('.', '\\.')}|${replacement}|' ${page}`;
         const outcome = judged(
           fresh(fixture),
           [...proseEdits[fixture], mutation],
           true
         );
-        assert.deepEqual(failed(outcome), expected, replacement);
+        assert.deepEqual(
+          failed(outcome),
+          replacement === equivalent ? [] : [check],
+          replacement
+        );
       }
     });
   }
