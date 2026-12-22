@@ -18,9 +18,12 @@ import {
   type Sandbox
 } from './helpers.ts';
 
-const boxes: Sandbox[] = [];
+// Materialize the default standalone resolver and initialize Git once. The seed
+// is never handed to a test. Explicit skill paths still get independent installs.
+const seed = sandbox(null);
+const boxes: Sandbox[] = [seed];
 const open = (fixture: string | null, skill?: string) => {
-  const box = sandbox(fixture, skill);
+  const box = sandbox(fixture, skill ?? seed);
   boxes.push(box);
   return box;
 };

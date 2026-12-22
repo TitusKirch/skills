@@ -1,27 +1,37 @@
-import { test } from 'node:test';
+import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   closeSync,
+  cpSync,
   existsSync,
   fstatSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
   readdirSync,
   renameSync,
+  rmSync,
   statSync,
+  unlinkSync,
   writeFileSync
 } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, sandbox, resolve } from './helpers.ts';
+import { ROOT, sandbox, resolve, type Sandbox } from './helpers.ts';
 
 const schema = join(ROOT, 'tituskirch-skills.schema.json');
 
-function fixture(t: { after: (fn: () => void) => void }) {
+function fixture(t: TestContext) {
   const box = sandbox(null, 'meta/tituskirch-skills-setup');
   t.after(box.cleanup);
+  return converter(box);
+}
+
+const commands = new Map<string, string>();
+
+function converter(box: Sandbox) {
   const script = join(box.skill, 'templates/convert-config.sh');
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -42,9 +52,13 @@ function fixture(t: { after: (fn: () => void) => void }) {
   const hook = (command: string, code: string) => {
     const bin = join(box.xdg, 'bin');
     mkdirSync(bin, { recursive: true });
-    const real = execFileSync('sh', ['-c', `command -v ${command}`], {
-      encoding: 'utf8'
-    }).trim();
+    let real = commands.get(command);
+    if (!real) {
+      real = execFileSync('sh', ['-c', `command -v ${command}`], {
+        encoding: 'utf8'
+      }).trim();
+      commands.set(command, real);
+    }
     writeFileSync(join(bin, command), `#!/bin/sh\nreal='${real}'\n${code}\n`, {
       mode: 0o700
     });
@@ -366,7 +380,7 @@ test('a private layer needs allowed settings and an ignored, untracked destinati
   writeFileSync(source, '{"verifyRefs":null}');
   writeFileSync(join(box.repo, dest), '{}\n');
   execFileSync('git', ['add', '-f', dest], { cwd: box.repo });
-  execFileSync('rm', [join(box.repo, dest)]);
+  unlinkSync(join(box.repo, dest));
   assert.match(box.run('plan', 'local', 'yaml').stderr, /is tracked/);
   assert.equal(readFileSync(source, 'utf8'), '{"verifyRefs":null}');
 });
@@ -383,22 +397,49 @@ const switchBoundaries = [
   ['clearing the record', 'rm', '*/pending', 'completed']
 ] as const;
 
-for (const layer of configLayers) {
-  for (const [boundary, command, pattern, expected] of switchBoundaries) {
-    test(`${layer} keeps a valid config or explicit conflict after interruption while ${boundary}`, (t) => {
-      const box = fixture(t);
-      const stem = layerPaths(box)[layer];
-      const source = stem + '.yml';
-      const destination = stem + '.json';
-      const { json, yaml } = documents[layer];
-      writeFileSync(
-        join(box.repo, '.gitignore'),
-        '.tituskirch-skills.local.*\n'
-      );
-      writeFileSync(source, yaml);
+// The preview binds the source inode and absolute paths. Give each serial
+// interruption a fresh Git repo and XDG tree at those paths, linking only
+// the read-only input. Each apply still revalidates the preview itself.
+function interruptions(layer: (typeof configLayers)[number]) {
+  const seed = sandbox(null, 'meta/tituskirch-skills-setup');
+  after(seed.cleanup);
+  const pristine = join(seed.repo, '..', 'pristine');
+  const input = join(seed.repo, '..', 'original');
+  const { yaml } = documents[layer];
+  writeFileSync(join(seed.repo, '.gitignore'), '.tituskirch-skills.local.*\n');
+  renameSync(seed.repo, pristine);
+  let preview:
+    | { before: ReturnType<typeof resolve>; consent: string }
+    | undefined;
+
+  return (t: TestContext) => {
+    const box = converter(seed);
+    t.after(() => {
+      rmSync(box.repo, { recursive: true, force: true });
+      rmSync(box.xdg, { recursive: true, force: true });
+      assert.equal(readFileSync(input, 'utf8'), yaml);
+    });
+    cpSync(pristine, box.repo, { recursive: true });
+    const stem = layerPaths(box)[layer];
+    const source = stem + '.yml';
+    // Reset even the linked bytes in case a failed run modified its source.
+    writeFileSync(input, yaml);
+    linkSync(input, source);
+    if (!preview) {
       const before = resolve(box);
       assert.equal(before.status, 0, before.stderr);
-      const consent = token(box.checked('plan', layer, 'json'));
+      preview = { before, consent: token(box.checked('plan', layer, 'json')) };
+    }
+    return { box, source, destination: stem + '.json', ...preview };
+  };
+}
+
+for (const layer of configLayers) {
+  const interrupt = interruptions(layer);
+  for (const [boundary, command, pattern, expected] of switchBoundaries) {
+    test(`${layer} keeps a valid config or explicit conflict after interruption while ${boundary}`, (t) => {
+      const { box, source, destination, before, consent } = interrupt(t);
+      const { json, yaml } = documents[layer];
       const match =
         expected === 'both'
           ? `[ "$2" = '${destination}' ]`
@@ -801,7 +842,7 @@ test('recovery refuses a competing destination even when its bytes are identical
   assert.equal(resolve(box).status, 12);
   const recovery = token(box.checked('status', 'repo'));
   const published = readFileSync(destination, 'utf8');
-  execFileSync('rm', [destination]);
+  unlinkSync(destination);
   writeFileSync(destination, published);
   assert.match(
     box.run('restore', 'repo', recovery).stderr,
@@ -978,7 +1019,7 @@ test('resolution stops when a recorded switch has no recognized file', (t) => {
   );
   assert.equal(box.run('apply', 'repo', 'yaml', consent).signal, 'SIGKILL');
   box.unhook();
-  execFileSync('rm', [source]);
+  unlinkSync(source);
   const result = resolve(box);
   assert.equal(result.status, 12, result.stderr);
   assert.equal(result.stdout, '');

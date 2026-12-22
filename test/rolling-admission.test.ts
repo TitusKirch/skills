@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { it } from 'node:test';
+import { after, it } from 'node:test';
 
-import { ROOT, checkoutRuntime } from './helpers.ts';
+import { ROOT, checkoutRuntime, copyStandalone } from './helpers.ts';
 
 type Candidate = {
   ref: string;
@@ -46,16 +48,43 @@ type Snapshot = {
   telemetry?: Partial<Record<Resource, Signal | Record<string, Signal>>>;
 };
 
+const installs = mkdtempSync(join(tmpdir(), 'admission-'));
+after(() => rmSync(installs, { recursive: true, force: true }));
+const installed = new Set<string>();
+const checked = new Set<string>();
+
 function admission(snapshot: Snapshot, queue: string) {
-  const skill = join(ROOT, 'skills/work', queue);
-  const script = join(skill, 'templates/work-loop.sh');
-  const result = spawnSync('sh', [script, 'admit'], {
-    input: JSON.stringify(snapshot),
-    encoding: 'utf8',
-    env: { ...process.env, ...checkoutRuntime(skill) }
-  });
-  assert.equal(result.status, 0, result.stderr);
-  return JSON.parse(result.stdout);
+  const input = JSON.stringify(snapshot);
+  const run = (skill: string, env: NodeJS.ProcessEnv) => {
+    const script = join(skill, 'templates/work-loop.sh');
+    const result = spawnSync('sh', [script, 'admit'], {
+      input,
+      encoding: 'utf8',
+      env
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+
+  // Every snapshot goes through a real installed helper. Check each outcome
+  // through the shared entry point too, without rediscovering its dependencies
+  // for every step of the same queue's long replay.
+  const standalone = join(installs, queue);
+  if (!installed.has(queue)) {
+    copyStandalone(`work/${queue}`, standalone);
+    installed.add(queue);
+  }
+  const decision = run(standalone, process.env);
+  const key = `${queue}/${snapshot.mode ?? 'fixed'}/${decision.action}`;
+  if (!checked.has(key)) {
+    const shared = join(ROOT, 'skills/work', queue);
+    assert.deepEqual(
+      run(shared, { ...process.env, ...checkoutRuntime(shared) }),
+      decision
+    );
+    checked.add(key);
+  }
+  return decision;
 }
 
 const implement = 'implement-issue-queue';
@@ -400,11 +429,9 @@ it('retains a surviving worker and its mutex across a drain restart', () => {
   });
 
   snapshot.concurrency = 1;
-  assert.equal(admission(snapshot, implement).start, null);
-  assert.equal(
-    admission(snapshot, implement).waiting[2].reason,
-    'all worker slots occupied'
-  );
+  const full = admission(snapshot, implement);
+  assert.equal(full.start, null);
+  assert.equal(full.waiting[2].reason, 'all worker slots occupied');
   snapshot.attempts = [];
   snapshot.candidates = [{ ref: 'b' }];
   assert.equal(admission(snapshot, implement).start, 'b');
@@ -454,11 +481,9 @@ it('reserves one claim and one start, then reports remaining work at the cap', (
     attempts: [first]
   };
 
-  assert.equal(admission(snapshot, implement).start, 'second');
-  assert.equal(
-    admission(snapshot, implement).waiting[0].reason,
-    'worker already owns first'
-  );
+  const open = admission(snapshot, implement);
+  assert.equal(open.start, 'second');
+  assert.equal(open.waiting[0].reason, 'worker already owns first');
   first.state = 'ended';
   snapshot.attempts.push(second);
   snapshot.candidates = [{ ref: 'remaining' }];

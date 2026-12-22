@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -20,7 +21,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { describe, it } from './farm.ts';
+import { after, describe, it } from './farm.ts';
 import {
   belowFirstLine,
   checkoutRuntime,
@@ -31,6 +32,33 @@ import { build } from './worlds.ts';
 
 const WORK_LOOP = 'scripts/work-loop.sh';
 const IMPLEMENT = join(ROOT, 'skills/work/implement-issue');
+
+// Each farm worker seeds Git once per layout. Copy its pristine metadata,
+// never the refs, index or lock state from an earlier command.
+const gitSeeds = new Map<string, string>();
+after(() => {
+  for (const seed of gitSeeds.values())
+    rmSync(seed, { recursive: true, force: true });
+});
+
+function initRepo(dir: string, branch: 'default' | 'dev' = 'default') {
+  let seed = gitSeeds.get(branch);
+  if (!seed) {
+    seed = mkdtempSync(join(tmpdir(), 'work-loop-seed-'));
+    const git = (...args: string[]) => {
+      const done = spawnSync('git', args, { cwd: seed, encoding: 'utf8' });
+      assert.equal(done.status, 0, done.stderr);
+    };
+    if (branch === 'dev') {
+      git('init', '-q', '-b', 'dev');
+      git('config', 'user.name', 't');
+      git('config', 'user.email', 't@example.invalid');
+      git('config', 'commit.gpgsign', 'false');
+    } else git('init', '-q');
+    gitSeeds.set(branch, seed);
+  }
+  cpSync(join(seed, '.git'), join(dir, '.git'), { recursive: true });
+}
 
 /** A resolved config as the repo's committed file, for a command that reads it there. */
 function configured(dir: string, config: unknown): void {
@@ -82,7 +110,7 @@ function workLoop(
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'work-loop-'));
   try {
-    spawnSync('git', ['init', '-q', dir]);
+    initRepo(dir);
     if (config !== undefined) configured(dir, config);
     mkdirSync(join(dir, 'bin'));
     for (const [name, body] of Object.entries(tools))
@@ -108,15 +136,7 @@ function workLoop(
           ? 'gitlab.example.invalid/group/sub/app'
           : 'github.com/o/r');
       const body = tools[provider === 'github' ? 'gh' : 'glab'] ?? 'exit 1';
-      const tool = provider === 'github' ? 'gh' : 'glab';
-      writeFileSync(join(dir, 'bin', `${tool}-calls`), body, { mode: 0o755 });
-      addForge(
-        dir,
-        join(dir, 'bin'),
-        target,
-        provider,
-        `exec "$(dirname "$0")/${tool}-calls" "$@"`
-      );
+      addForge(dir, join(dir, 'bin'), target, provider, body);
     }
     return spawnSync('sh', [join(ROOT, WORK_LOOP), ...args], {
       cwd: dir,
@@ -154,7 +174,12 @@ re='[?&]page=([0-9]+)'
 [[ "$*" =~ $re ]] && at=\${BASH_REMATCH[1]}
 page() {
   n=$((n + 1))
-  if [ -n "$at" ] && [ "$at" != "$n" ]; then cat > /dev/null; elif [ -n "$q" ]; then jq -r "$q"; else cat; fi
+  if [ -n "$at" ] && [ "$at" != "$n" ]; then return 0; fi
+  if [ -n "$q" ]; then jq -r "$q"
+  else
+    IFS= read -r line
+    printf '%s\\n' "$line"
+  fi
 }
 past() { [ -z "$at" ] || [ "$1" = 0 ] || [ "$at" -le "$1" ] || echo '[]'; }
 case "$*" in
@@ -247,11 +272,11 @@ describe('hc queue worker results', () => {
       args,
       '',
       {
-        date: '#!/bin/sh\ncat clock\n',
+        date: '#!/bin/sh\nread -r now <clock\nprintf "%s\\n" "$now"\n',
         hc: `#!/bin/sh
 case "$1" in
   wait)
-    now=$(cat clock)
+    read -r now <clock
     next=$((now + $4))
     if [ ${eventAt} -le "$next" ]; then
       if [ ${eventAt} -gt "$now" ]; then echo ${eventAt} >clock; fi
@@ -260,14 +285,16 @@ case "$1" in
       echo "$next" >clock
       echo '{"terminal":"${address}","ended":false,"reason":"timeout","status":"working","turn":1}'
     fi
-    echo "wait $(cat clock)" >&2
+    read -r now <clock
+    echo "wait $now" >&2
     ;;
   read)
     echo read >&2
+    read -r now <clock
     if [ "$3" = --lines ] && [ "$4" = 0 ]; then
-      if [ "$(cat clock)" -lt ${progressAt} ]; then text=working; else text=progress; fi
-      jq -cn --arg text "$text" '{text:$text,complete:true,how:"screen"}'
-    elif [ "$(cat clock)" -lt ${eventAt} ]; then
+      if [ "$now" -lt ${progressAt} ]; then text=working; else text=progress; fi
+      printf '{"text":"%s","complete":true,"how":"screen"}\\n' "$text"
+    elif [ "$now" -lt ${eventAt} ]; then
       echo '{"text":"Working","complete":false,"how":"screen"}'
     else
       cat <<'READ'
@@ -281,7 +308,10 @@ esac
       },
       (dir, env) => {
         env.HC_TERMINAL_ID = '';
-        writeFileSync(join(dir, 'clock'), String(lockSince));
+        // Acquiring the fixture locks needs no lookup. The worker's actual
+        // judgments still resolve the configured 60-second window.
+        const setup = { ...env, WORKLOCK_STALE_AFTER: '60' };
+        writeFileSync(join(dir, 'clock'), String(lockSince) + '\n');
         const lock = spawnSync(
           'sh',
           [
@@ -290,11 +320,11 @@ esac
             'review',
             'test-drain'
           ],
-          { cwd: dir, env, encoding: 'utf8' }
+          { cwd: dir, env: setup, encoding: 'utf8' }
         );
         assert.equal(lock.status, 0, lock.stderr);
         if (workerLockSince !== undefined) {
-          writeFileSync(join(dir, 'clock'), String(workerLockSince));
+          writeFileSync(join(dir, 'clock'), String(workerLockSince) + '\n');
           const workerLock = spawnSync(
             'sh',
             [
@@ -303,11 +333,11 @@ esac
               'review:42',
               'test-worker'
             ],
-            { cwd: dir, env, encoding: 'utf8' }
+            { cwd: dir, env: setup, encoding: 'utf8' }
           );
           assert.equal(workerLock.status, 0, workerLock.stderr);
         }
-        writeFileSync(join(dir, 'clock'), String(now));
+        writeFileSync(join(dir, 'clock'), String(now) + '\n');
       }
     );
     assert.equal(observed.status, 0, observed.stderr);
@@ -3665,10 +3695,7 @@ describe('implement-issue starts a shared branch that is only behind at the remo
         assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
         return done.stdout.trim();
       };
-      git('init', '-q', '-b', 'dev');
-      git('config', 'user.name', 't');
-      git('config', 'user.email', 't@example.invalid');
-      git('config', 'commit.gpgsign', 'false');
+      initRepo(dir, 'dev');
       writeFileSync(join(dir, '.gitignore'), 'parser\n');
       git('add', '-A');
       git('commit', '-qm', 'init');
@@ -3683,10 +3710,11 @@ describe('implement-issue starts a shared branch that is only behind at the remo
       const before = git('rev-parse', 'dev');
       assert.ok(command);
       const { status } = spawnSync('sh', ['-c', command], { cwd: dir });
+      const current = git('rev-parse', 'dev');
       return {
         done: status === 0,
-        moved: git('rev-parse', 'dev') !== before,
-        level: git('rev-parse', 'dev') === git('rev-parse', 'origin/dev'),
+        moved: current !== before,
+        level: current === git('rev-parse', 'origin/dev'),
         clean: git('status', '--porcelain') === '',
         parser: readdirSync(dir).includes('parser')
           ? readFileSync(join(dir, 'parser'), 'utf8')
@@ -3731,10 +3759,7 @@ describe('implement-issue keeps a stopped run’s work off the shared branch', (
       assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
       return done.stdout.trim();
     };
-    git('init', '-q', '-b', 'dev');
-    git('config', 'user.name', 't');
-    git('config', 'user.email', 't@example.invalid');
-    git('config', 'commit.gpgsign', 'false');
+    initRepo(dir, 'dev');
     const file = `${store}/${issue}`;
     /** Commit these files (path → content) as this issue's; hand back the SHA. */
     const commit = (
@@ -3743,7 +3768,7 @@ describe('implement-issue keeps a stopped run’s work off the shared branch', (
       refs = file
     ) => {
       for (const [path, body] of Object.entries(files)) {
-        spawnSync('mkdir', ['-p', join(dir, path, '..')]);
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
         writeFileSync(join(dir, path), body);
         git('add', '--', path);
       }
@@ -4090,10 +4115,7 @@ describe('a local transition never commits somebody’s unfinished edit', () => 
         assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
         return done.stdout.trim();
       };
-      git('init', '-q', '-b', 'dev');
-      git('config', 'user.name', 't');
-      git('config', 'user.email', 't@example.invalid');
-      git('config', 'commit.gpgsign', 'false');
+      initRepo(main, 'dev');
       writeFileSync(f, FILED);
       writeFileSync(join(main, 'other.md'), 'x\n');
       git('add', '-A');
@@ -4216,10 +4238,7 @@ describe('local: a refinement hands over the revision it read', () => {
         assert.equal(done.status, 0, done.stderr);
         return done.stdout.trim();
       };
-      git('init', '-q', '-b', 'dev');
-      git('config', 'user.name', 't');
-      git('config', 'user.email', 't@example.invalid');
-      git('config', 'commit.gpgsign', 'false');
+      initRepo(main, 'dev');
       const commit = (text: string) => {
         writeFileSync(f, text);
         git('add', '-A');
@@ -4312,10 +4331,7 @@ describe('the local recipes hold on their own', () => {
       assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
     };
     try {
-      git('init', '-q', '-b', 'dev');
-      git('config', 'user.name', 't');
-      git('config', 'user.email', 't@example.invalid');
-      git('config', 'commit.gpgsign', 'false');
+      initRepo(main, 'dev');
       writeFileSync(vars.f, "state: 'changesRequested'\n");
       git('add', '-A');
       git('commit', '-qm', 'file it');
@@ -4505,7 +4521,7 @@ describe('an implement run on local files stops where its shared branch is not t
     assert.ok(command, `${skill} prints no such command`);
     const dir = mkdtempSync(join(tmpdir(), 'store-branch-'));
     try {
-      spawnSync('git', ['init', '-q', dir]);
+      initRepo(dir);
       if (head)
         spawnSync(
           'git',
@@ -4584,13 +4600,10 @@ describe('review-issue finds an issue’s own range by its tracker’s reference
       assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
       return done.stdout.trim();
     };
-    git('init', '-q', '-b', 'dev');
-    git('config', 'user.name', 't');
-    git('config', 'user.email', 't@example.invalid');
-    git('config', 'commit.gpgsign', 'false');
+    initRepo(dir, 'dev');
     const commit = (message: string, files: Record<string, string>) => {
       for (const [path, body] of Object.entries(files)) {
-        spawnSync('mkdir', ['-p', join(dir, path, '..')]);
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
         writeFileSync(join(dir, path), body);
         git('add', '--', path);
       }
@@ -4900,7 +4913,7 @@ function routeHint(
       state: forge.state ?? 'open',
       body: forge.description ?? ''
     });
-    spawnSync('git', ['init', '-q', dir]);
+    initRepo(dir);
     configured(
       dir,
       forge.labels ? {} : { work: { labels: { needsTriage: 'needs triage' } } }
@@ -4912,8 +4925,11 @@ function routeHint(
     put('comments.json', forge.comments ?? []);
     if (forge.afterIssues) put('after-issues.json', forge.afterIssues);
     if (forge.afterComments) put('after-comments.json', forge.afterComments);
-    writeFileSync(
-      join(dir, 'gh-calls'),
+    addForge(
+      dir,
+      dir,
+      'github.com/o/r',
+      'github',
       `#!/bin/bash
 d=${dir}
 echo "$*" >> "$d/calls"
@@ -4937,15 +4953,7 @@ case "$2" in
   *) f=desc; ${forge.lookup ?? ':'} ;;
 esac
 jq -r "$q" "$d/$f.json"
-`,
-      { mode: 0o755 }
-    );
-    addForge(
-      dir,
-      dir,
-      'github.com/o/r',
-      'github',
-      'exec "$(dirname "$0")/gh-calls" "$@"'
+`
     );
     const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
     const args =
@@ -6053,7 +6061,7 @@ describe('GitLab: the queue is read to the end before it is split', () => {
   function drained(labels: unknown, broken = '') {
     const dir = mkdtempSync(join(tmpdir(), 'gitlab-queue-'));
     try {
-      spawnSync('git', ['init', '-q', dir]);
+      initRepo(dir);
       configured(dir, { work: { labels } });
       mkdirSync(join(dir, 'bin'));
       const page = (from: number, count: number, label: string) =>
@@ -6267,10 +6275,7 @@ esac
       const dir = mkdtempSync(join(tmpdir(), 'consumer-'));
       try {
         const git = (...args: string[]) => spawnSync('git', args, { cwd: dir });
-        git('init', '-q', '-b', 'dev');
-        // The repository's own: a printed command that commits starts a git of its own.
-        git('config', 'user.name', 't');
-        git('config', 'user.email', 't@example.invalid');
+        initRepo(dir, 'dev');
         git('commit', '-q', '--allow-empty', '-m', 'init');
         mkdirSync(join(dir, 'bin'));
         for (const [tool, body] of Object.entries(empty))
@@ -6495,9 +6500,7 @@ describe('review-issue gates the head on the toolchain that head pins', () => {
     try {
       const git = (...args: string[]) =>
         spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).stdout.trim();
-      git('init', '-q', '-b', 'dev');
-      git('config', 'user.name', 't');
-      git('config', 'user.email', 't@example.invalid');
+      initRepo(dir, 'dev');
       git('commit', '-q', '--allow-empty', '-m', 'init');
       git('remote', 'add', 'origin', dir);
       mkdirSync(join(dir, 'templates'));
@@ -7284,14 +7287,7 @@ case "$1/$2" in
 esac
 `
       );
-      writeFileSync(join(dir, 'bin/gh-calls'), github, { mode: 0o755 });
-      addForge(
-        dir,
-        join(dir, 'bin'),
-        `github.com/${repo}`,
-        'github',
-        'exec "$(dirname "$0")/gh-calls" "$@"'
-      );
+      addForge(dir, join(dir, 'bin'), `github.com/${repo}`, 'github', github);
       writeFileSync(join(dir, 'bin/checks.json'), JSON.stringify(checks));
       const target = [String(pr), `github.com/${repo}`];
       if (compare) assert.equal(loop('ready', ...target, head), 'ready');
@@ -7612,10 +7608,19 @@ esac
 });
 
 describe('only the approved revision needs bash', () => {
-  const which = (tool: string) =>
-    spawnSync('sh', ['-c', `command -v ${tool}`], {
-      encoding: 'utf8'
-    }).stdout.trim();
+  const paths = new Map<string, string>();
+  function which(tool: string) {
+    let path = paths.get(tool);
+    if (!path) {
+      const result = spawnSync('sh', ['-c', `command -v ${tool}`], {
+        encoding: 'utf8'
+      });
+      assert.equal(result.status, 0, tool);
+      path = result.stdout.trim();
+      paths.set(tool, path);
+    }
+    return path;
+  }
 
   /** A repository with one pushed and one unpushed commit of #88, and a PATH without bash. */
   function bashless(args: string[], input = '') {
@@ -8121,13 +8126,15 @@ describe('a run on a shared branch waits its turn in one call', () => {
     const dir = mkdtempSync(join(tmpdir(), 'branch-turn-'));
     try {
       mkdirSync(join(dir, 'bin'));
-      writeFileSync(join(dir, 'clock'), '1000000');
-      writeFileSync(join(dir, 'bin/date'), `#!/bin/sh\ncat '${dir}/clock'\n`, {
-        mode: 0o755
-      });
+      writeFileSync(join(dir, 'clock'), '1000000\n');
+      writeFileSync(
+        join(dir, 'bin/date'),
+        '#!/bin/sh\nread -r now <clock\necho "$now"\n',
+        { mode: 0o755 }
+      );
       writeFileSync(
         join(dir, 'bin/sleep'),
-        `#!/bin/sh\necho $(($(cat clock) + $1)) >clock\nsh '${lock}' heartbeat ${holder} other >/dev/null\n`,
+        `#!/bin/sh\nread -r now <clock\necho $((now + $1)) >clock\nsh '${lock}' heartbeat ${holder} other >/dev/null\n`,
         { mode: 0o755 }
       );
       const call = (began: string, setup = '') => {

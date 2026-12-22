@@ -1,23 +1,42 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { promisify } from 'node:util';
 import { forgeIdentity, ROOT } from './helpers.ts';
 
 const resolver = join(ROOT, 'scripts/resolve-config.sh');
 
-async function inClone(body: (dir: string) => void | Promise<void>) {
-  const dir = mkdtempSync(join(tmpdir(), 'task-allowance-'));
-  try {
-    execFileSync('git', ['init', '-q', dir]);
-    await body(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+const scratch = mkdtempSync(join(tmpdir(), 'task-allowance-'));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+
+// Copy a closed repository, including any admissions made by the real CLI.
+// Each continuation gets its own Git directory and task database.
+function preparedClone(prepare?: (dir: string) => void) {
+  let template: string | undefined;
+  return async (body: (dir: string) => void | Promise<void>) => {
+    if (!template) {
+      const dir = mkdtempSync(join(scratch, 'template-'));
+      execFileSync('git', ['init', '-q', dir]);
+      prepare?.(dir);
+      template = dir;
+    }
+    using clone = mkdtempDisposableSync(join(scratch, 'clone-'));
+    cpSync(template, clone.path, { recursive: true });
+    await body(clone.path);
+  };
 }
+
+const inClone = preparedClone();
 
 function limits(dir: string, profile?: string, global?: string) {
   const env = {
@@ -243,9 +262,42 @@ for (const issueLocal of [false, true]) {
   });
 }
 
+const implementation = ['t', 'implement', 'd'];
+const backlog = Array.from({ length: 13 }, (_, i) => `local:${i + 1}`);
+
+function admitImplementation(
+  dir: string,
+  n: number,
+  id = `p${n}`,
+  mutex: string[] = []
+) {
+  return readTask(
+    dir,
+    'admit',
+    't',
+    id,
+    'implement',
+    `local:${n}`,
+    'rev',
+    'd',
+    JSON.stringify(mutex)
+  );
+}
+
+const afterNineCompletions = preparedClone((dir) => {
+  readTask(dir, 'begin', 't');
+  assert.notEqual(task(dir, 'drain', ...implementation).status, 0);
+  readTask(dir, 'drain', ...implementation, JSON.stringify(backlog), '2');
+  assert.equal(admitImplementation(dir, 14).state, 'outsideScope');
+  for (let n = 1; n <= 9; n++) {
+    assert.equal(admitImplementation(dir, n).state, 'admitted');
+    readTask(dir, 'finish', 't', `p${n}`, 'complete');
+  }
+});
+
 test('only an explicitly bounded work drain can pass the ten-start default', async () => {
-  await inClone((dir) => {
-    const items = Array.from({ length: 11 }, (_, i) => `local:${i + 1}`);
+  await afterNineCompletions((dir) => {
+    const items = backlog.slice(0, 11);
     readTask(dir, 'begin', 'ordinary');
     for (const [i, item] of items.entries()) {
       const state = readTask(
@@ -261,71 +313,35 @@ test('only an explicitly bounded work drain can pass the ten-start default', asy
       assert.equal(state, i < 10 ? 'admitted' : 'drainLimit');
     }
 
-    readTask(dir, 'begin', 'bounded');
-    for (const stage of ['implement', 'review', 'refine']) {
-      const drain = ['bounded', stage, 'd'];
+    for (let n = 10; n <= backlog.length; n++) {
+      assert.equal(admitImplementation(dir, n).state, 'admitted');
+      readTask(dir, 'finish', 't', `p${n}`, 'complete');
+    }
+    const completed = readTask(dir, 'drain', ...implementation);
+    assert.equal(completed.stages.implement.used, backlog.length);
+    assert.deepEqual(completed.drain.remainingItems, []);
+    assert.deepEqual(completed.outstanding, []);
+
+    for (const stage of ['review', 'refine']) {
+      const drain = ['t', stage, 'd'];
       readTask(dir, 'drain', ...drain, JSON.stringify(items), '1');
-      assert.equal(
-        readTask(
-          dir,
-          'admit',
-          'bounded',
-          'outside',
-          stage,
-          'local:12',
-          'rev',
-          'd',
-          '[]'
-        ).state,
-        'outsideScope'
-      );
-      for (const [i, item] of (stage === 'implement'
-        ? items
-        : items.slice(0, 1)
-      ).entries()) {
-        const id = `${stage}-${i}`;
-        assert.equal(
-          readTask(dir, 'admit', 'bounded', id, stage, item, 'rev', 'd', '[]')
-            .state,
-          'admitted'
-        );
-        readTask(dir, 'finish', 'bounded', id, 'complete');
-      }
+      const admit = (item: string) =>
+        readTask(dir, 'admit', 't', stage, stage, item, 'rev', 'd', '[]');
+      assert.equal(admit('local:12').state, 'outsideScope');
+      assert.equal(admit('local:1').state, 'admitted');
+      readTask(dir, 'finish', 't', stage, 'complete');
       const status = readTask(dir, 'drain', ...drain);
-      assert.equal(status.stages[stage].used, stage === 'implement' ? 11 : 1);
-      assert.deepEqual(
-        status.drain.remainingItems,
-        stage === 'implement' ? [] : items.slice(1)
-      );
+      assert.equal(status.stages[stage].used, 1);
+      assert.deepEqual(status.drain.remainingItems, items.slice(1));
       assert.deepEqual(status.outstanding, []);
     }
   });
 });
 
 test('a resumed bounded drain retains slot and mutex reservations for an uncertain launch', async () => {
-  await inClone((dir) => {
-    readTask(dir, 'begin', 't');
-    const items = Array.from({ length: 13 }, (_, i) => `local:${i + 1}`);
-    const drain = ['t', 'implement', 'd'];
-    const admit = (n: number, id = `p${n}`, mutex: string[] = []) =>
-      readTask(
-        dir,
-        'admit',
-        't',
-        id,
-        'implement',
-        `local:${n}`,
-        'rev',
-        'd',
-        JSON.stringify(mutex)
-      );
-    assert.notEqual(task(dir, 'drain', ...drain).status, 0);
-    readTask(dir, 'drain', ...drain, JSON.stringify(items), '2');
-    for (let n = 1; n <= 9; n++) {
-      assert.equal(admit(n).state, 'admitted');
-      readTask(dir, 'finish', 't', `p${n}`, 'complete');
-    }
-
+  await afterNineCompletions((dir) => {
+    const admit = (n: number, id?: string, mutex?: string[]) =>
+      admitImplementation(dir, n, id, mutex);
     assert.equal(admit(10).state, 'admitted');
     assert.equal(admit(11, 'p11', ['group:docs']).state, 'admitted');
     const lease = (action: string) =>
@@ -338,7 +354,7 @@ test('a resumed bounded drain retains slot and mutex reservations for an uncerta
         }
       ).trim();
     assert.equal(lease('acquire'), 'acquired');
-    const recovered = readTask(dir, 'drain', ...drain);
+    const recovered = readTask(dir, 'drain', ...implementation);
     assert.equal(recovered.used, 11);
     assert.deepEqual(
       recovered.outstanding.map((row: { id: string }) => row.id),
@@ -363,7 +379,7 @@ test('a resumed bounded drain retains slot and mutex reservations for an uncerta
     readTask(dir, 'finish', 't', 'p10', 'complete');
     assert.equal(admit(12, 'p12', ['group:docs']).state, 'mutex');
     assert.equal(admit(13).state, 'admitted');
-    assert.equal(readTask(dir, 'drain', ...drain).used, 12);
+    assert.equal(readTask(dir, 'drain', ...implementation).used, 12);
     assert.equal(lease('release'), 'released');
     assert.notEqual(
       task(dir, 'finish', 't', 'p11', 'error', 'issue-local').status,
@@ -400,21 +416,27 @@ test('a request limit of ten binds even with a larger authorized backlog', async
   });
 });
 
+const afterRefinementStart = preparedClone((dir) => {
+  readTask(dir, 'begin', 't');
+  readTask(dir, 'drain', 't', 'refine', 'd', '["local:1","local:2"]', '1');
+  assert.equal(
+    readTask(dir, 'admit', 't', 'a', 'refine', 'local:1', 'rev', 'd', '[]')
+      .state,
+    'admitted'
+  );
+});
+
 test('a confirmed issue-local refinement error permits refill after same-ID resume', async () => {
-  await inClone((dir) => {
-    const drain = ['t', 'refine', 'd'];
+  await afterRefinementStart((dir) => {
     const admit = (id: string, item: string) =>
       readTask(dir, 'admit', 't', id, 'refine', item, 'rev', 'd', '[]');
-    readTask(dir, 'begin', 't');
-    readTask(dir, 'drain', ...drain, '["local:1","local:2"]', '1');
-    assert.equal(admit('a', 'local:1').state, 'admitted');
     assert.equal(admit('b', 'local:2').state, 'capacity');
     readTask(dir, 'finish', 't', 'a', 'error', 'issue-local');
     readTask(dir, 'finish', 't', 'a', 'error', 'issue-local');
     assert.notEqual(task(dir, 'finish', 't', 'a', 'error').status, 0);
 
     readTask(dir, 'continue', 't');
-    const resumed = readTask(dir, 'drain', ...drain);
+    const resumed = readTask(dir, 'drain', 't', 'refine', 'd');
     assert.equal(resumed.drain.stopped, null);
     assert.equal(resumed.drain.attempts[0].outcome, 'error');
     assert.deepEqual(resumed.outstanding, []);
@@ -422,63 +444,40 @@ test('a confirmed issue-local refinement error permits refill after same-ID resu
     assert.equal(admit('a', 'local:1').state, 'finished');
     assert.equal(admit('new-a', 'local:1').state, 'attempted');
     assert.equal(admit('b', 'local:2').state, 'admitted');
-    assert.equal(readTask(dir, 'drain', ...drain).used, 2);
+    assert.equal(readTask(dir, 'drain', 't', 'refine', 'd').used, 2);
   });
 });
 
 test('bounded refinement keeps hard errors, no-start and unavailable gates stopped on resume', async () => {
-  await inClone((dir) => {
-    for (const outcome of ['error', 'noStart', 'gateUnavailable']) {
-      const drain = [outcome, 'refine', 'd'];
-      readTask(dir, 'begin', outcome);
-      readTask(dir, 'drain', ...drain, '["local:1","local:2"]', '1');
-      readTask(
-        dir,
-        'admit',
-        outcome,
-        'a',
-        'refine',
-        'local:1',
-        'rev',
-        'd',
-        '[]'
-      );
+  for (const outcome of ['error', 'noStart', 'gateUnavailable']) {
+    await afterRefinementStart((dir) => {
       assert.notEqual(
         task(
           dir,
           'finish',
-          outcome,
+          't',
           'a',
           outcome,
           outcome === 'error' ? 'unknown' : 'issue-local'
         ).status,
         0
       );
-      readTask(dir, 'finish', outcome, 'a', outcome);
+      readTask(dir, 'finish', 't', 'a', outcome);
       assert.notEqual(
-        task(dir, 'finish', outcome, 'a', 'error', 'issue-local').status,
+        task(dir, 'finish', 't', 'a', 'error', 'issue-local').status,
         0
       );
-      readTask(dir, 'continue', outcome);
-      const resumed = readTask(dir, 'drain', ...drain);
+      readTask(dir, 'continue', 't');
+      const resumed = readTask(dir, 'drain', 't', 'refine', 'd');
       assert.equal(resumed.drain.stopped.outcome, outcome);
       assert.equal(
-        readTask(
-          dir,
-          'admit',
-          outcome,
-          'b',
-          'refine',
-          'local:2',
-          'rev',
-          'd',
-          '[]'
-        ).state,
+        readTask(dir, 'admit', 't', 'b', 'refine', 'local:2', 'rev', 'd', '[]')
+          .state,
         'stopped'
       );
       assert.equal(resumed.used, 1);
-    }
-  });
+    });
+  }
 });
 
 function commitConfig(dir: string) {
@@ -684,7 +683,8 @@ profiles:
         profiles: { narrow: { work: { cap: 9 } } }
       })
     );
-    assert.deepEqual(limits(dir, undefined, global), {
+    const base = limits(dir, undefined, global);
+    assert.deepEqual(base, {
       taskAllowance: 8,
       work: 4,
       triageInbox: 3,
@@ -698,10 +698,7 @@ profiles:
       mergeDeps: 7,
       disabled: []
     });
-    assert.deepEqual(
-      limits(dir, 'loose', global),
-      limits(dir, undefined, global)
-    );
+    assert.deepEqual(limits(dir, 'loose', global), base);
   });
 });
 
