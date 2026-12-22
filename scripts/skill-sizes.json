@@ -38,7 +38,7 @@
     },
     "repo/maintain-repo": {
       "skillMd": 13068,
-      "markdown": 42735
+      "markdown": 42989
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2706,
@@ -46,7 +46,7 @@
     },
     "repo/merge-deps": {
       "skillMd": 20371,
-      "markdown": 81003
+      "markdown": 81299
     },
     "repo/modernize-pr": {
       "skillMd": 7155,
@@ -94,7 +94,7 @@
     },
     "repo/triage-security": {
       "skillMd": 2758,
-      "markdown": 7782
+      "markdown": 7878
     },
     "repo/unslop": {
       "skillMd": 3913,

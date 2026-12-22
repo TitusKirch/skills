@@ -549,7 +549,7 @@ gh pr comment --repo "$qualified" "$n" --body "@dependabot rebase"   # on confli
 
 #### Open alerts
 
-Use `snapshot` only from this pass’s selected `triage-security` report, never a cache. After any merge, wait, scope or access change, discard it. Supply `binding` as JSON `{host,id,ref,head}` from freshly verified GitHub metadata (host, numeric project ID, default ref and full head). Leave both unset if unavailable. Reuse only a completed count. Keep the report consolidated even when a refresh is needed. This evidence grants no merge authority.
+Use `snapshot` only from this pass’s selected `triage-security` report, never a cache. After any merge, wait, scope or access change, discard it. Supply `binding` as JSON `{host,id,ref,head}` from freshly verified GitHub metadata (host, numeric project ID, default ref and full head). Leave both unset if unavailable. Require complete PR and fix counts or use the fallback. Keep the report consolidated even when a refresh is needed. This evidence grants no merge authority.
 
 ```bash
 # advisories:begin
@@ -564,8 +564,9 @@ advisories=$(
     printf '%s\n' "$snapshot" | jq -sce --arg proof "${proof%% *}" '
       select(length == 1) | .[0] |
       select(.binding == $proof and
-        (.dependabot | type == "number" and . >= 0 and . == floor))
-      | {reused: .dependabot}' 2>/dev/null
+        ([.dependabot, .no_pr, .no_fix] | all(type == "number" and . >= 0 and . == floor))
+        and .no_pr <= .dependabot and .no_fix <= .dependabot)
+      | {reused: .dependabot, no_pr, no_fix}' 2>/dev/null
   then exit 0; fi
   gh api --hostname "$host" --method GET --paginate --slurp \
     "repos/$repository/dependabot/alerts?state=open&per_page=100" 2>/dev/null |
@@ -577,12 +578,14 @@ advisories=$(
       | map({number, pkg: (.dependency.package.name |
           if type == "string" and test("^[@a-zA-Z0-9_./+-]{1,120}$") then . else "unknown" end),
           fix: (.security_vulnerability |
-            if has("first_patched_version") then .first_patched_version != null else "unknown" end)})' 2>/dev/null
+            if has("first_patched_version") and .first_patched_version == null then null
+            else .first_patched_version.identifier |
+            if type == "string" and test("^[0-9][a-zA-Z0-9.+_-]{0,80}$") then . else "unknown" end end)})' 2>/dev/null
 ) || advisories=unknown
 # advisories:end
 ```
 
-Keep the projection in memory. Compare packages with the assessed PRs. Only confirmed private views may receive details. Mark an incomplete PR map unknown and report no fix separately.
+Keep the projection in memory. Verify package scope and applicable fixed versions against PRs. Only confirmed private views may receive details. Mark an incomplete PR map unknown and report no fix separately.
 
 ### GitLab — `glab`
 

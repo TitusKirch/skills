@@ -72,7 +72,12 @@ const failed = response({ message: privateMarker }, undefined, 503);
 // world. Any location request, unredacted page, write or scan fails the test.
 function inspect(
   pages: Record<string, string>,
-  options: { detail?: boolean; otherForge?: boolean; moved?: boolean } = {}
+  options: {
+    detail?: boolean;
+    otherForge?: boolean;
+    moved?: boolean;
+    disabled?: boolean;
+  } = {}
 ) {
   using box = mkdtempDisposableSync(join(tmpdir(), 'alerts-'));
   const dir = box.path;
@@ -89,7 +94,14 @@ function inspect(
   );
   client('glab', 'exit 1');
   const replies: Record<string, string> = {
-    [root]: response(project),
+    [root]: response(
+      options.disabled
+        ? {
+            ...project,
+            security_and_analysis: { secret_scanning: { status: 'disabled' } }
+          }
+        : project
+    ),
     [root + '/git/ref/heads/stable']: response({ ref, object: { sha: head } }),
     ...(options.moved
       ? {
@@ -162,11 +174,11 @@ test('complete lists use the default branch and keep the latest stored CodeQL er
     [code]: response([]),
     [secret]: response([]),
     [stored]: response(
-      [analysis(3, privateMarker + 'A', privateMarker)],
+      [analysis(4, privateMarker + 'A', privateMarker)],
       'page=2'
     ),
     [stored + '&page=2']: response([
-      analysis(1, privateMarker + 'A', ''),
+      analysis(3, privateMarker + 'A', ''),
       analysis(2, privateMarker + 'B', ''),
       analysis(1, privateMarker + 'B', privateMarker)
     ])
@@ -179,6 +191,7 @@ test('complete lists use the default branch and keep the latest stored CodeQL er
     binding: data.binding,
     dependabot: 0,
     no_fix: 0,
+    no_pr: 0,
     'code-scanning': 0,
     'secret-scanning': 0,
     outcome: 'unchanged',
@@ -221,6 +234,7 @@ test('paginate with server redaction on every page, retaining no secret or diagn
     binding: safe.data.binding,
     dependabot: 2,
     no_fix: 1,
+    no_pr: 'unknown',
     'code-scanning': 1,
     'secret-scanning': 2,
     outcome: 'unchanged',
@@ -266,25 +280,40 @@ test('paginate with server redaction on every page, retaining no secret or diagn
   const recipe = source
     .split('# advisories:begin')[1]!
     .split('# advisories:end')[0]!;
-  const handoff = spawnSync(
-    'bash',
-    ['-uc', 'gh() { exit 1; }\n' + recipe + '\nprintf "%s" "$advisories"'],
-    {
-      env: {
-        PATH: process.env.PATH,
-        host: target.host,
-        repository: project.full_name,
-        snapshot: JSON.stringify({
-          binding: safe.data.binding,
-          dependabot: safe.data.dependabot
-        }),
-        binding: JSON.stringify(target)
-      },
-      encoding: 'utf8'
-    }
-  );
-  assert.equal(handoff.status, 0, handoff.stderr);
-  assert.equal(handoff.stdout, '{"reused":2}');
+  const handoff = (aggregate: typeof safe.data) =>
+    spawnSync(
+      'bash',
+      ['-uc', 'gh() { exit 1; }\n' + recipe + '\nprintf "%s" "$advisories"'],
+      {
+        env: {
+          PATH: process.env.PATH,
+          host: target.host,
+          repository: project.full_name,
+          snapshot: JSON.stringify({
+            binding: aggregate.binding,
+            dependabot: aggregate.dependabot,
+            no_fix: aggregate.no_fix,
+            no_pr: aggregate.no_pr
+          }),
+          binding: JSON.stringify(target)
+        },
+        encoding: 'utf8'
+      }
+    );
+  const empty = inspect({
+    [dep]: response([]),
+    [code]: denied,
+    [secret]: denied,
+    [stored]: denied
+  });
+  const result = handoff(empty.data);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    reused: 0,
+    no_pr: 0,
+    no_fix: 0
+  });
+  assert.equal(handoff(safe.data).stdout, 'unknown');
   assert.equal(data.details['secret-scanning'], undefined);
   assert.equal(data.details.dependabot[1].fix, null);
   assert.equal(data.details.dependabot[2].fix, '2.0.0');
@@ -335,6 +364,14 @@ test('failed later pages, conflicting IDs and unavailable redaction never yield 
   });
   assert.equal(skipped.data.dependabot, 'unknown');
   assert.equal(skipped.data.outcome, 'failed');
+  const inconsistent = inspect({
+    [dep]: response([], 'page=3').replace('rel="next"', 'rel="last"'),
+    [code]: denied,
+    [secret]: denied,
+    [stored]: response([analysis(1, 'A', ''), analysis(1, 'A', privateMarker)])
+  });
+  assert.equal(inconsistent.data.dependabot, 'unknown');
+  assert.equal(inconsistent.data.codeql, 'unknown');
 });
 
 test('missing permissions hold upkeep, changed default invalidates counts and unsupported forges get no calls', () => {
@@ -345,6 +382,18 @@ test('missing permissions hold upkeep, changed default invalidates counts and un
     [stored]: denied
   });
   assert.equal(blocked.data.outcome, 'held');
+  const disabled = inspect(
+    {
+      [dep]: denied,
+      [code]: denied,
+      [secret]: response([]),
+      [stored]: denied
+    },
+    { disabled: true }
+  );
+  assert.equal(disabled.data.outcome, 'held');
+  assert.equal(disabled.data['secret-scanning'], 'unknown');
+  assert.doesNotMatch(disabled.calls, /secret-scanning/);
   const stale = inspect(
     {
       [dep]: response([]),
@@ -389,6 +438,20 @@ test('a later duplicate or unavailable work history cannot look like empty cover
   assert.deepEqual(data.candidates.dependabot[1], [
     { number: 8, kind: 'issue', state: 'closed' }
   ]);
+  const repeat = [
+    { number: 5, state: 'closed', title: 'unrelated', body: null }
+  ];
+  assert.equal(
+    inspect(
+      {
+        ...pages,
+        [work]: response(repeat, 'page=2'),
+        [work + '&page=2']: response(repeat)
+      },
+      { detail: true }
+    ).data.candidates,
+    'unknown'
+  );
   assert.equal(
     inspect({ ...pages, [work]: failed }, { detail: true }).data.candidates,
     'unknown'

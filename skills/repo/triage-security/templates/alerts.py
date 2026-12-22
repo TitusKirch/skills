@@ -63,7 +63,7 @@ def get(host, path):
 def pages(host, path, **filters):
     # Rebuild requests from the original endpoint and filters. Never follow an
     # arbitrary URL, lose the redaction flag or expose records from a failed list.
-    seen, cursor = set(), {}
+    seen, cursor, last = set(), {}, None
     while True:
         query = urlencode(dict(filters, per_page=100, **cursor))
         require(query not in seen)
@@ -76,6 +76,10 @@ def pages(host, path, **filters):
             for field in link.split(","):
                 match = re.fullmatch(r'<([^>]+)>;\s*rel="(next|first|prev|last)"', field.strip())
                 require(match)
+                if match[2] == "last":
+                    value = parse_qs(urlsplit(match[1]).query).get("page", [])
+                    require(last is None or value == last)
+                    last = value
                 if match[2] == "next":
                     require(not cursor and batch)
                     params = parse_qs(urlsplit(match[1]).query, strict_parsing=True)
@@ -87,6 +91,7 @@ def pages(host, path, **filters):
                     if "page" in cursor:
                         require(cursor["page"] == str(len(seen) + 1))
         if not cursor:
+            require(last is None or last == [str(len(seen))])
             return
 
 
@@ -99,12 +104,24 @@ def project(host, repo):
     head = ref["object"]["sha"]
     require(ref["ref"] == "refs/heads/" + branch and re.fullmatch("[a-f0-9]{40}", head))
     require(type(data["id"]) is int and data["id"] > 0)
-    return data["id"], ref["ref"], head
+    settings = data.get("security_and_analysis") or {}
+    features = {"secret-scanning": "secret_scanning", "code-scanning": "code_security"}
+    disabled = {s for s, k in features.items() if (settings.get(k) or {}).get("status") == "disabled"}
+    return data["id"], ref["ref"], head, disabled
+
+
+def unique(rows, key):
+    seen = set()
+    for row in rows:
+        number = row[key]
+        require(type(number) is int and number > 0 and number not in seen)
+        seen.add(number)
+        yield row
 
 
 def processing(rows, ref, head):
     latest = {}
-    for item in rows:
+    for item in unique(rows, "id"):
         require(item["tool"]["name"] == "CodeQL" and item["ref"] == ref)
         category = item["category"]
         require(isinstance(category, str) and category and isinstance(item["error"], str))
@@ -127,9 +144,9 @@ def severity(value):
 
 def alerts(rows, source, ref):
     items, rules = {}, {}
-    for row in rows:
+    for row in unique(rows, "number"):
         number = row["number"]
-        require(type(number) is int and number > 0 and number not in items and row["state"] == "open")
+        require(row["state"] == "open")
         if source == "secret-scanning":
             # Never keep secret alert metadata, even in protected mode.
             if row.get("secret") and not re.fullmatch(r"\*+", row["secret"]):
@@ -155,9 +172,9 @@ def alerts(rows, source, ref):
 def work(rows, repo, groups):
     # Match locally so a tracker query never contains a finding or secret.
     matches = {source: {n: [] for n in group} for source, group in groups.items()}
-    for row in rows:
+    for row in unique(rows, "number"):
         number = row["number"]
-        require(type(number) is int and number > 0 and row["state"] in ("closed", "open"))
+        require(row["state"] in ("closed", "open"))
         text = (row["title"] + "\n" + (row["body"] or "")).casefold()
         for source, group in groups.items():
             for n, item in group.items():
@@ -174,16 +191,16 @@ def inventory(args):
     host = args.host.lower()
     repo = remote_path(args.remote, host)
     identity = project(host, repo)
-    repo_id, ref, head = identity
+    repo_id, ref, head, disabled = identity
     root = "repos/" + repo + "/"
-    report, groups = {}, {}
+    report, groups = dict(no_pr=UNKNOWN, no_fix=UNKNOWN), {}
     failed = False
     for source in SOURCES:
         params = dict(state="open")
+        if source in disabled or (source == "secret-scanning" and host != "github.com"):
+            report[source] = UNKNOWN
+            continue
         if source == "secret-scanning":
-            if host != "github.com":
-                report[source] = UNKNOWN
-                continue
             params["hide_secret"] = "true"
         if source == "code-scanning":
             params["ref"] = ref
@@ -191,6 +208,8 @@ def inventory(args):
             records = alerts(pages(host, root + source + "/alerts", **params), source, ref)
             report[source] = len(records)
             if source == "dependabot":
+                if not records:
+                    report["no_pr"] = 0
                 fixes = [item["fix"] for item in records.values()]
                 report["no_fix"] = UNKNOWN if UNKNOWN in fixes else fixes.count(None)
             if args.protected and records and source != "secret-scanning":
@@ -233,6 +252,6 @@ if __name__ == "__main__":
     try:
         output = inventory(args)
     except Exception as error:
-        output = dict.fromkeys((*SOURCES, "codeql"), UNKNOWN)
+        output = dict.fromkeys((*SOURCES, "codeql", "no_fix", "no_pr"), UNKNOWN)
         output["outcome"] = "held" if isinstance(error, (Unavailable, FileNotFoundError)) else "failed"
     print(json.dumps(output))

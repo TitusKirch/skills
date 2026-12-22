@@ -489,8 +489,16 @@ it('reuses only a matching Dependabot result and discards incomplete fallback re
     createHash('sha256')
       .update([target.host, target.id, target.ref, target.head, ''].join('\n'))
       .digest('hex');
-  assert.deepEqual(read({ binding: proof(binding), dependabot: 0 }, null, 1), {
-    reused: 0
+  const complete = {
+    binding: proof(binding),
+    dependabot: 2,
+    no_pr: 1,
+    no_fix: 0
+  };
+  assert.deepEqual(read(complete, null, 1), {
+    reused: 2,
+    no_pr: 1,
+    no_fix: 0
   });
   const alert = {
     number: 1,
@@ -514,11 +522,14 @@ it('reuses only a matching Dependabot result and discards incomplete fallback re
   for (const snapshot of [
     null,
     { binding: proof(binding), dependabot: 'unknown' },
-    { binding: proof({ ...binding, head: 'b'.repeat(40) }), dependabot: 0 }
+    { ...complete, no_pr: 'unknown' },
+    { ...complete, no_fix: 'unknown' },
+    { ...complete, no_pr: 3 },
+    { ...complete, binding: proof({ ...binding, head: 'b'.repeat(40) }) }
   ]) {
     assert.deepEqual(read(snapshot, pages), [
-      { number: 1, pkg: 'pkg', fix: false },
-      { number: 2, pkg: 'pkg', fix: true }
+      { number: 1, pkg: 'pkg', fix: null },
+      { number: 2, pkg: 'pkg', fix: '2.0.0' }
     ]);
   }
   assert.deepEqual(read(null, [[]]), []);

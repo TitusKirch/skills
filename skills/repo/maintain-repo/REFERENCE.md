@@ -7,7 +7,7 @@ Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step need
 | Skill                      | Signal                      | Missing                                 |
 | :------------------------- | :-------------------------- | :-------------------------------------- |
 | `triage-security`          | GitHub remote               | Report unsupported or unavailable       |
-| `merge-deps`               | Reachable forge remote      | An empty bot queue is nothing to do     |
+| `merge-deps`               | Reachable forge remote      | Report unknown advisory coverage        |
 | `update-deps`              | Known manifest or lockfile  | Report unreadable ecosystems            |
 | `tituskirch-skills-setup`  | Root skills config          | Guided config setup                     |
 | `sync-manifest-links`      | Repo-owned package manifest | Report no manifest to reconcile         |
@@ -22,7 +22,7 @@ Scaffold a requested README with **Optional** `write-readme`. If unavailable, re
 
 Run `triage-security` first under normal preflight and selection. Keep the read in this session and report only. Never file, transfer sensitive detail to workers or repeat a consolidated alert report. Pass a compatible Dependabot snapshot in memory only. If absent or stale, keep `merge-deps`’ own read. Reconcile any refreshed count in one report.
 
-Give `merge-deps` the pass's branch. Report requests held for targeting another branch. If the base is ahead, skip merges and explain the divergence risk.
+Give `merge-deps` the pass's branch. Check advisories even with no bot PRs. Report requests held for targeting another branch. If the base is ahead, skip merges and explain the divergence risk.
 
 ## Product skills
 
@@ -87,6 +87,7 @@ One word per step, the same in the plan and in the report:
 | :--------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
 | **ran — changed**                  | The skill wrote something, the gate passed, the step is committed                                                                   |
 | **ran — nothing to do**            | The skill found nothing to change, and said so                                                                                      |
+| **reported**                       | Read-only alert report with coverage and gaps                                                                                       |
 | **declined**                       | The human said no to the skill's plan                                                                                               |
 | **skipped — not installed**        | The skill is not available in this session                                                                                          |
 | **skipped — nothing to reconcile** | The step's signal is missing; see the catalogue for what the report names                                                           |
@@ -160,7 +161,7 @@ Record one final outcome per attempt, including missing or disabled skills. Othe
 | The step ended …                                              | `record` outcome | Baseline | Wakes a worker again                                                                   |
 | :------------------------------------------------------------ | :--------------- | :------- | :------------------------------------------------------------------------------------- |
 | **ran — changed**                                             | `changed`        | advances | at the next interval or relevant change                                                |
-| **ran — nothing to do**                                       | `unchanged`      | advances | at the next interval or relevant change                                                |
+| **ran — nothing to do**, **reported**                         | `unchanged`      | advances | at the next interval or relevant change                                                |
 | **stopped**, **stopped — gate unavailable**                   | `failed`         | stays    | yes — the step is still due                                                            |
 | **declined**                                                  | `declined`       | stays    | yes — the step is still due                                                            |
 | **held** as a whole — unattended, not installed, switched off | `held`           | stays    | no — only when its interval elapses from the hold, or a relevant change lands after it |
@@ -280,10 +281,10 @@ Only `merge-deps` and `update-deps` escalate. Run at most two workers, cheapest 
 ## TL;DR
 On dev, 4 steps changed files, 3 found nothing to do, 1 reported alerts, 1 was skipped. Gate green
 after every step. 5 commits ahead of origin/dev — nothing was pushed. One decision needed:
-the held major below.
+the held major below. Secret scanning unknown.
 
 ## Steps
-1 triage-security    reported              3 open, secret scanning unknown
+1 triage-security    reported              3 Dependabot, 0 code, secrets unknown, CodeQL ok
 2 merge-deps         ran — changed         3 requests merged, 1 major left open
 3 update-deps        ran — changed         a1b2c3d  chore(deps): …
                      claude:haiku@medium handOn (breaking-change note) → claude:opus@high done
