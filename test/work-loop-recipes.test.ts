@@ -6713,10 +6713,41 @@ describe('a printed helper command runs from the repository being worked on', ()
       [
         'issues/95/comments',
         wrote('entry', [
-          { id: 999, created_at: sha, body: '- [ ] `docs/terse-errors` — x' }
+          {
+            id: 999,
+            html_url: 'https://github.com/o/r/issues/95#issuecomment-999',
+            created_at: '2026-01-01T00:00:00Z',
+            body: '- [ ] `docs/terse-errors` — x'
+          }
         ])
       ],
-      ['issues/95', [{ state: 'open', body: '' }]],
+      [
+        'issues/95',
+        [
+          {
+            number: 95,
+            html_url: 'https://github.com/o/r/issues/95',
+            state: 'open',
+            body: ''
+          }
+        ]
+      ],
+      [
+        'repos/o/r/pulls/7',
+        [
+          {
+            head: {
+              ref: 'patch',
+              repo: {
+                id: 1,
+                full_name: 'o/r',
+                clone_url: 'https://github.com/o/r.git'
+              }
+            }
+          }
+        ]
+      ],
+      ['repos/o/r/git/ref/heads/patch', [{ object: { sha } }]],
       ['repo view', [{ defaultBranchRef: { name: 'dev' } }]],
       ['pr view', [{ state: 'OPEN', headRefOid: sha, isDraft: true }]],
       ['pr ready', ':'],
@@ -6863,6 +6894,7 @@ sh "$skill/templates/work-loop.sh" task admit "$task" i implement "$issue" brief
               `skill="$1" ${VARS}
 main="$2" f="$3" snapshot="$3" block=Decided runner="$4"
 provider=github head_qualified=github.com/o/r endpoints=https://github.com/o/r.git
+host=github.com repository=o/r qualified=github.com/o/r n=7 assessed_head=${sha}
 read_commit=$(git rev-parse HEAD)
 governing=$read_commit
 read=$(git hash-object --no-filters "$snapshot")
