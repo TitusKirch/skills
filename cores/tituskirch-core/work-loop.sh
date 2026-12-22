@@ -4135,6 +4135,10 @@ grant)
   # holds the store (`git worktree list` prints it first, from inside any worktree).
   case $tracker in
     local)
+      # A linked caller can veto publication even when the main store grants it.
+      printf '%s' "$working" | jq -e --arg key "$key" '
+        .work.refine? as $r | $r == null or (($r|type) == "object" and ($r[$key] == null or $r[$key] == true))' >/dev/null ||
+        refuse "work.refine.$key is not true at $(git rev-parse HEAD) (the caller refuses it)"
       gov=$(git worktree list --porcelain) || unread "no tree governs the write"
       [ "$(printf '%s\n' "$gov" | sed -n 2p)" != bare ] || refuse "a bare repository has no main working tree to hold the store"
       gov=$(printf '%s\n' "$gov" | sed -n '1s/^worktree //p')

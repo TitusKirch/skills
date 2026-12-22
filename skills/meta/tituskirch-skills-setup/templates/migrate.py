@@ -32,7 +32,8 @@ BOUNDS = {"pruneBranches.age", "work.concurrency", "work.review.maxRounds", "wor
           "work.lock.staleAfter"}
 GRANTS = {"work.refine.append", "work.refine.replaceBody", "work.refine.scope",
           "trustedBots", "trust.refine", "trust.test", "release.promote", "mergeDeps.merge",
-          "triageInbox.comment", "superviseRepo.closeAccepted", "work.review.githubLabelMirror"}
+          "triageInbox.comment", "superviseRepo.closeAccepted", "work.review.githubLabelMirror",
+          "work.review.hints.followUp"}
 POLICY = {"attended", "defaultProfile", "launcher", "work.refine.scope"}
 TUNING = {"work.parallel", "work.admission", "work.loop.mode"}
 RECORDS = {"syncTemplate", "featuresOffered"}
@@ -256,7 +257,9 @@ class Inventory:
                 keep[key] = value
             if value is False:
                 reason += " explicit opt-out"
-            if path in GRANTS and value is not False:
+            follow_up = path == "work.review.hints.followUp"
+            if path in GRANTS and value is not False and (not follow_up or not isinstance(value, dict)
+                    or any(route not in ("list", False) for route in value.values())):
                 reason += (" permission: revalidate pushed scope" if scope == "repo" and path != "work.refine.scope"
                            else " permission ends; no transfer")
             if scope != "repo" and status == "kept":

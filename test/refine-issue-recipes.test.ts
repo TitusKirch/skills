@@ -292,6 +292,24 @@ printf 'start %s\\n' "$mode"`,
     }
   });
 
+  it('respects a linked caller refusing the main store append grant', () => {
+    const settings = { ...local, pr: { base: 'main' } };
+    const r = repo(settings);
+    const linked = join(r.base, 'linked');
+    git(r.main, 'worktree', 'add', '-q', '-b', 'side', linked);
+    r.write(linked, { ...settings, work: { refine: { append: false } } });
+    r.commit(linked, 'chore: decline publication from this worktree');
+    assert.equal(r.granted(r.main), 'granted=true');
+    const proof = run(linked, ['grant', '--proof']);
+    assert.equal(proof.status, 0, proof.stderr);
+    assert.equal(proof.stdout, 'false\n');
+    assert.equal(dispatch(linked, 'auto').stdout, 'start proposal\n');
+    const forced = dispatch(linked, 'required');
+    assert.notEqual(forced.status, 0);
+    assert.equal(forced.stdout, '');
+    assert.match(forced.stderr, /publication requires work\.refine\.append/);
+  });
+
   it('preserves explicit attendance and rejects changed or obsolete launch signals', () => {
     const r = repo(local);
     for (const attendance of ['0', '1']) {

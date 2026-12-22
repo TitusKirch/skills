@@ -1040,7 +1040,12 @@ test('migration inventories every context without disclosing names, commands, mo
     box.source,
     JSON.stringify({
       work: {
-        review: { hardCap: 4, maxRounds: 2, timeout: 2400 },
+        review: {
+          hardCap: 4,
+          maxRounds: 2,
+          timeout: 2400,
+          hints: { followUp: { style: 'issue', hardening: { collect: 42 } } }
+        },
         parallel: true
       },
       profiles: { [selected]: { triageInbox: { cap: 3 } } }
@@ -1049,6 +1054,10 @@ test('migration inventories every context without disclosing names, commands, mo
   const shown = box.preview();
   assert.doesNotMatch(shown, /private-sentinel/);
   assert.match(shown, /global.*append.*permission ends/);
+  assert.match(
+    shown,
+    /repo.*review\.hints\.followUp.*permission: revalidate pushed scope/
+  );
   assert.match(shown, /global.*profile.*temporary restriction/);
   assert.match(shown, /global.*rounds unresolved.*bound/);
   assert.match(shown, /local.*concurrency unresolved.*bound/);
