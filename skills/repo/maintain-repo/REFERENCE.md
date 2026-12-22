@@ -20,9 +20,9 @@ A skill decides whether work is needed. Missing files take an explicit scaffold 
 
 Scaffold a requested README with **Optional** `write-readme`. If unavailable, report the missing skill and skip scaffolding.
 
-Run `triage-security` first under normal preflight and selection. Keep the read in this session and report only. Never file, transfer sensitive detail to workers or repeat a consolidated alert report. Pass a compatible Dependabot snapshot in memory only. If absent or stale, keep `merge-deps`’ own read. Reconcile any refreshed count in one report.
+After normal preflight run selected `triage-security` first in this session. Report once. Never file or share sensitive details. Pass even an unknown snapshot in memory. Only the reader can refresh counts.
 
-Give `merge-deps` the pass's branch. Check advisories even with no bot PRs. Report requests held for targeting another branch. If the base is ahead, skip merges and explain the divergence risk.
+Give `merge-deps` the pass's branch. Check advisories even without PRs. Report holds for other bases. Skip merges when ahead and explain divergence risk.
 
 ## Product skills
 

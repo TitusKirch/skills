@@ -549,32 +549,37 @@ gh pr comment --repo "$qualified" "$n" --body "@dependabot rebase"   # on confli
 
 #### Open alerts
 
-Use `snapshot` only from this pass’s selected `triage-security` report, never a cache. After any merge, wait, scope or access change, discard it. Supply `binding` as JSON `{host,id,ref,head}` from freshly verified GitHub metadata (host, numeric project ID, default ref and full head). Leave both unset if unavailable. Require complete PR and fix counts or use the fallback. Keep the report consolidated even when a refresh is needed. This evidence grants no merge authority.
+Only `triage-security` can refresh its consolidated count. Keep `snapshot` from this run, even if unknown. Use `{}` after a merge, wait, scope or access change until the reader reruns. Set `binding` from fresh GitHub metadata `{host,id,ref,head}` (numeric project ID, default ref, full head). Without triage, unset both. Never cache results or use them to authorize a merge.
 
 ```bash
 # advisories:begin
 advisories=$(
   set -o pipefail
   unset GH_DEBUG DEBUG
-  if [ -n "${snapshot-}" ] && [ -n "${binding-}" ] &&
+  count=
+  if [ -n "${snapshot-}" ]; then
+    [ -n "${binding-}" ] || exit 1
     proof=$(printf '%s\n' "$binding" | jq -er --arg host "$host" '
       select(.host == $host and (.id | type == "number" and . > 0) and
         (.ref | startswith("refs/heads/")) and (.head | test("^[a-f0-9]{40}$")))
-      | .host, .id, .ref, .head' 2>/dev/null | sha256sum 2>/dev/null) &&
-    printf '%s\n' "$snapshot" | jq -sce --arg proof "${proof%% *}" '
-      select(length == 1) | .[0] |
-      select(.binding == $proof and
-        ([.dependabot, .no_pr, .no_fix] | all(type == "number" and . >= 0 and . == floor))
+      | .host, .id, .ref, .head' 2>/dev/null | sha256sum 2>/dev/null) || exit 1
+    count=$(printf '%s\n' "$snapshot" | jq -se --arg proof "${proof%% *}" '
+      select(length == 1) | .[0] | select(.binding == $proof) | .dependabot
+      | select(type == "number" and . >= 0 and . == floor)' 2>/dev/null) || exit 1
+    if printf '%s\n' "$snapshot" | jq -ce '
+      select(([.no_pr, .no_fix] | all(type == "number" and . >= 0 and . == floor))
         and .no_pr <= .dependabot and .no_fix <= .dependabot)
       | {reused: .dependabot, no_pr, no_fix}' 2>/dev/null
-  then exit 0; fi
+    then exit 0; fi
+  fi
   gh api --hostname "$host" --method GET --paginate --slurp \
     "repos/$repository/dependabot/alerts?state=open&per_page=100" 2>/dev/null |
-    jq -sce '
+    jq -sce --arg count "$count" '
       select(length == 1) | .[0] |
-      select(type == "array" and length > 0 and all(.[]; type == "array"))
-      | add | select(all(.[]; .state == "open" and (.number | type == "number" and . > 0)))
-      | select(length == (unique_by(.number) | length))
+      select(type == "array" and length > 0 and all(.[]; type == "array")
+        and (length == 1 or all(.[]; length > 0)))
+      | add | select(all(.[]; .state == "open" and (.number | type == "number" and . > 0 and . == floor)))
+      | select(length == (unique_by(.number) | length) and ($count == "" or length == ($count | tonumber)))
       | map({number, pkg: (.dependency.package.name |
           if type == "string" and test("^[@a-zA-Z0-9_./+-]{1,120}$") then . else "unknown" end),
           fix: (.security_vulnerability |
@@ -585,7 +590,7 @@ advisories=$(
 # advisories:end
 ```
 
-Keep the projection in memory. Verify package scope and applicable fixed versions against PRs. Only confirmed private views may receive details. Mark an incomplete PR map unknown and report no fix separately.
+Keep details in memory and private. When triage runs, the fallback supplies PR leads only. Preserve all reader counts, including unknowns. Verify package scope and fixed versions independently. On disagreement or gaps, mark PR coverage unknown. Report missing fixes separately.
 
 ### GitLab — `glab`
 

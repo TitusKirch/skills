@@ -283,7 +283,10 @@ test('paginate with server redaction on every page, retaining no secret or diagn
   const handoff = (aggregate: typeof safe.data) =>
     spawnSync(
       'bash',
-      ['-uc', 'gh() { exit 1; }\n' + recipe + '\nprintf "%s" "$advisories"'],
+      [
+        '-uc',
+        "gh() { echo '[[]]'; }\n" + recipe + '\nprintf "%s" "$advisories"'
+      ],
       {
         env: {
           PATH: process.env.PATH,
@@ -314,6 +317,14 @@ test('paginate with server redaction on every page, retaining no secret or diagn
     no_fix: 0
   });
   assert.equal(handoff(safe.data).stdout, 'unknown');
+  const stale = inspect({
+    [dep]: response([], undefined, 200, 'Age: 86400\n'),
+    [code]: denied,
+    [secret]: denied,
+    [stored]: denied
+  });
+  assert.equal(stale.data.dependabot, 'unknown');
+  assert.equal(handoff(stale.data).stdout, 'unknown');
   assert.equal(data.details['secret-scanning'], undefined);
   assert.equal(data.details.dependabot[1].fix, null);
   assert.equal(data.details.dependabot[2].fix, '2.0.0');

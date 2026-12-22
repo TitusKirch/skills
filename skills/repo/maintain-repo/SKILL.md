@@ -58,7 +58,7 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
 | README             | **Optional** `compact-readme`           | Compact a grown README                                     |
 | Docs               | **Optional** `write-docs`               | Reconcile                                                  |
 
-Run selected steps in table order. Keep [alert reporting](REFERENCE.md#step-catalogue) in this session. Skip a missing reader and retain the bot step’s advisory fallback.
+Run selected steps in table order. Keep [alert reporting](REFERENCE.md#step-catalogue) in this session. Use the bot step’s standalone advisory fallback if triage is unselected or uninstalled.
 
 Skip uninstalled skills. [Check each step's signal](REFERENCE.md#step-catalogue), report missing files and scaffold through the named skill only on request. Stop if no step can run.
 
@@ -116,7 +116,7 @@ One confirmation starts the pass.
 
 **Measure the base again immediately before step 1**, after any branch switch. The base may have moved since confirmation.
 
-Before bot requests, recheck the base. Pass `merge-deps` the compatible Dependabot result from this run where available. For bot requests, see `sh "$skill/templates/work-loop.sh" task help`. Announce limits and carry the task ID across retries and workers. Exhaustion stops only the admissions or submissions it governs. Continue authorized assessments at the merge ceiling and run other authorized steps, including `update-deps`.
+Before bot requests, recheck the base. Pass `merge-deps` this run’s Dependabot result, including unknown. For bot requests, see `sh "$skill/templates/work-loop.sh" task help`. Announce limits and carry the task ID across retries and workers. Exhaustion stops only the admissions or submissions it governs. Continue authorized assessments at the merge ceiling and run other authorized steps, including `update-deps`.
 
 For each step that runs:
 

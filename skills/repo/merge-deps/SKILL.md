@@ -115,7 +115,7 @@ After the merge checks, pass the verified target commit to `task reserve-merge`.
 
 ### 5. Security advisories
 
-On GitHub reuse [compatible Dependabot results](REFERENCE.md#open-alerts) supplied by `maintain-repo`. Otherwise use that section's fallback, even without any PRs. Map open advisories to verified fixes. Keep **no PR** and **no fix** separate. Unavailable or incomplete reads are `unknown`. Keep sensitive details private.
+Even without PRs, use the [GitHub recipe](REFERENCE.md#open-alerts). Preserve triage counts or use the standalone fallback without triage. Verify fixes. Separate **no PR** from **no fix**. Gaps are `unknown`. Keep details private.
 
 On GitLab retain the [tier check](REFERENCE.md#security-advisories-are-a-tier-not-a-feature). Report inaccessible advisories as unknown and explain the tier.
 

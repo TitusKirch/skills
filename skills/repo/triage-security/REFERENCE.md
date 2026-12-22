@@ -77,7 +77,11 @@ Run the [reader](templates/alerts.py) with Python 3 and an authenticated `gh` wi
 
 Only allowlisted fields may reach a model, tool transcript, log, file or output. No raw API commands, traces, response captures, links to findings, matched text, file locations, bypass details or error bodies. Apply the same rule to linked work and dependency evidence. If safe filtering is unavailable, skip the read and record the gap.
 
-For reuse, pass only `{binding,dependabot,no_pr,no_fix}` as `snapshot` in memory. The opaque binding identifies the host, repository ID, default ref and head. Omit it from published reports and logs. With open alerts `no_pr` stays unknown until you verify the PR map independently. Missing proof or counts trigger the bot fallback. Report each source independently. A completed list may be empty. Disabled, denied, missing, partial, stale or failed reads are unknown. CodeQL categories use opaque labels within this run. Stored results do not prove coverage of today's head. Report older results and warnings separately and preserve errors. For scheduled upkeep return `unchanged` if any alert list completed, `held` if all were inaccessible or disabled, `failed` if transient failures left none complete. Include only safe coverage gaps in the note.
+Pass only `{binding,dependabot,no_pr,no_fix}` as `snapshot` in memory, even for unknown counts. Never publish or log the binding (host, repo ID, default ref and head). Open alerts need independent PR verification before updating `no_pr`.
+
+Count each complete list, including zero. Disabled, denied, missing, partial, stale or failed reads are unknown. Use opaque CodeQL category labels per run. Preserve errors, warnings and older results without claiming current coverage.
+
+Scheduled outcome is `unchanged` if any list completed, `held` if all were inaccessible or disabled, `failed` if transient failures left none complete. Note only safe gaps.
 
 ## Assess a group
 

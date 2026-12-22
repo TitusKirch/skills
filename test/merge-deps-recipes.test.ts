@@ -471,7 +471,7 @@ it('reuses only a matching Dependabot result and discards incomplete fallback re
           DEBUG: 'true',
           host: 'github.com',
           repository: 'acme/app',
-          snapshot: JSON.stringify(snapshot),
+          snapshot: snapshot === null ? '' : JSON.stringify(snapshot),
           binding: JSON.stringify(binding),
           STATUS: String(status),
           REPLY_PAGES: JSON.stringify(pages)
@@ -519,13 +519,20 @@ it('reuses only a matching Dependabot result and discards incomplete fallback re
       }
     ]
   ];
+  // A stale or incomplete reader result cannot become a fresh count just
+  // because the queue's headerless PR lookup would return an empty array.
+  for (const snapshot of [
+    {},
+    { ...complete, dependabot: 'unknown' },
+    { ...complete, binding: proof({ ...binding, head: 'b'.repeat(40) }) },
+    { ...complete, no_pr: 'unknown' }
+  ])
+    assert.equal(read(snapshot, [[]]), 'unknown');
   for (const snapshot of [
     null,
-    { binding: proof(binding), dependabot: 'unknown' },
     { ...complete, no_pr: 'unknown' },
     { ...complete, no_fix: 'unknown' },
-    { ...complete, no_pr: 3 },
-    { ...complete, binding: proof({ ...binding, head: 'b'.repeat(40) }) }
+    { ...complete, no_pr: 3 }
   ]) {
     assert.deepEqual(read(snapshot, pages), [
       { number: 1, pkg: 'pkg', fix: null },
@@ -534,6 +541,8 @@ it('reuses only a matching Dependabot result and discards incomplete fallback re
   }
   assert.deepEqual(read(null, [[]]), []);
   assert.equal(read(null, []), 'unknown');
+  assert.equal(read(null, [[], []]), 'unknown');
+  assert.equal(read(null, [[alert], []]), 'unknown');
   assert.equal(read(null, [[alert], [alert]]), 'unknown');
   assert.equal(read(null, pages, 1), 'unknown');
 });
