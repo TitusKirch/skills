@@ -6431,6 +6431,11 @@ esac
 trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EXIT
 `
             : '';
+          const triage = filled.includes('# triage admission')
+            ? `task=t attempt=assessment item=$issue revision=$read drain=walk
+sh "$skill/templates/work-loop.sh" task begin "$task" >/dev/null
+`
+            : '';
           const handoff = filled.includes('# review-handoff:begin')
             ? `task=t handoffTask=t implementationAdmission=i ref=7 taskActive=yes reviewInScope=yes
 lifecycle=awaitingReview held=no head=$read_commit publishedHead=$read_commit verdictCoversHandoff=no
@@ -6451,7 +6456,7 @@ governing=$read_commit
 read=$(git hash-object --no-filters "$snapshot")
 issue=local:0007-a tracker=local fingerprint=$read append=hint.txt
 after=$read
-set -e -- ready\n${drain}${handoff}${filled}`,
+set -e -- ready\n${drain}${handoff}${triage}${filled}`,
               'sh',
               join(skills, skill),
               dir,
