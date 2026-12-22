@@ -72,25 +72,23 @@ const forge = () => {
   return { dir, bare, work, assessed, reused };
 };
 
-it('dependency merges require a ceiling from the pushed target under the selected profile', () => {
+it('requires both HEAD and the pushed target to permit a merge', () => {
   const { dir, work, bare, assessed } = forge();
   const folder = join(dir, 'tituskirch-skills');
   mkdirSync(folder);
   const patch = { mergeDeps: { merge: 'patch' } };
-  writeFileSync(
-    join(folder, 'config.json'),
-    JSON.stringify({ profiles: { upkeep: patch } })
-  );
   const config = join(work, '.tituskirch-skills.json');
+  writeFileSync(join(folder, 'config.json'), JSON.stringify(patch));
+  writeFileSync(
+    join(work, '.tituskirch-skills.local.json'),
+    JSON.stringify(patch)
+  );
   const skill = join(ROOT, 'skills/repo/merge-deps');
-  const mode = (governing: string) => {
+  const mode = (governing: string, profile = '') => {
     const recipe = recipeOf('merge-mode');
     const result = spawnSync(
       'sh',
-      [
-        '-c',
-        `resolved=$(sh "$skill/templates/resolve-config.sh") || exit\n${recipe}\nprintf '%s\\n' "$mode"`
-      ],
+      ['-c', `${recipe}\nprintf '%s %s\\n' "$mode" "$confirm"`],
       {
         cwd: work,
         encoding: 'utf8',
@@ -98,7 +96,7 @@ it('dependency merges require a ceiling from the pushed target under the selecte
           PATH: process.env.PATH ?? '',
           HOME: dir,
           XDG_CONFIG_HOME: dir,
-          TITUSKIRCH_SKILLS_PROFILE: 'upkeep',
+          TITUSKIRCH_SKILLS_PROFILE: profile,
           ...checkoutRuntime(skill),
           skill,
           governing
@@ -108,16 +106,31 @@ it('dependency merges require a ceiling from the pushed target under the selecte
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
   };
-  assert.equal(mode(assessed), 'false');
-  writeFileSync(config, JSON.stringify({ profiles: { upkeep: patch } }));
-  git(work, 'add', config);
-  git(work, 'commit', '-qm', 'enable patch merges');
-  assert.equal(mode(assessed), 'false');
+  const commit = (settings: object) => {
+    writeFileSync(config, JSON.stringify(settings));
+    git(work, 'add', config);
+    git(work, 'commit', '-qm', 'change policy');
+    return git(work, 'rev-parse', 'HEAD');
+  };
+  assert.equal(mode(assessed), 'false always');
+  const pushed = commit(patch);
+  assert.equal(mode(assessed), 'false always');
   git(work, 'push', '-q', bare, 'HEAD:refs/heads/dev');
-  const pushed = git(work, 'rev-parse', 'HEAD');
-  assert.equal(mode(pushed), 'patch');
+  assert.equal(mode(pushed), 'patch major');
+  assert.equal(mode(pushed, 'upkeep'), 'false always');
   writeFileSync(config, JSON.stringify({ mergeDeps: false }));
-  assert.equal(mode(pushed), 'false');
+  assert.equal(mode(pushed), 'patch major');
+  const strict = commit({ mergeDeps: { merge: 'all', confirm: 'always' } });
+  git(work, 'push', '-q', bare, 'HEAD:refs/heads/dev');
+  assert.equal(mode(pushed), 'patch always');
+  commit({ mergeDeps: false });
+  assert.equal(mode(pushed), 'false always');
+  const legacy = commit({ ...patch, attended: false });
+  git(work, 'push', '-q', bare, 'HEAD:refs/heads/dev');
+  assert.equal(mode(pushed), 'false always');
+  commit(patch);
+  assert.equal(mode(legacy), 'false always');
+  assert.equal(mode(strict), 'patch always');
 });
 
 const tip = (bare: string) =>

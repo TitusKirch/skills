@@ -4,7 +4,7 @@ Mechanics for the [`merge-deps`](SKILL.md) skill. Two forges are implemented —
 
 ## Config
 
-`mergeDeps.*` in the repo-root `.tituskirch-skills.json`, or `mergeDeps: false` to disable the skill for the repo. Resolution per setting: **config → detected → built-in default**. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how. Every key, type, enum and default lives once in the repo-root [`tituskirch-skills.schema.json`](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) — the single source of truth.
+Read [committed settings](#reading-the-config) at HEAD with `--check merge` before acting. Stop on failure or `mergeDeps: false`. Use the [schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json) for types and defaults.
 
 ```json
 {
@@ -29,13 +29,11 @@ Mechanics for the [`merge-deps`](SKILL.md) skill. Two forges are implemented —
 
 Also reads the shared root `language` (report wording).
 
-On GitLab, read `mergeDeps.gitlab.bot` from the verified project's pushed default branch with `--revision` and `--committed-only` under the selected profile. Stop if absent ([the queue's author](#the-queues-author)). On GitHub, the key is inert.
+On GitLab, read `mergeDeps.gitlab.bot` from the verified project's pushed default branch with `--revision "$default_sha" --committed-only --check merge`. Stop if absent ([the queue's author](#the-queues-author)). On GitHub, the key is inert.
 
 ### Migrate `mergeDeps.verify`
 
-Run a distinct legacy check after the project gate. To retire it, fold its coverage into root
-`verify` for implementation and review, or explicitly drop it. Redundancy requires an exact match
-to explicit root `verify` in every affected base and profile. Report pending decisions without editing config.
+Keep both gates. Refer distinct checks to the owner. Only setup may propose removal, with confirmation and exact explicit root equivalence in every affected context. Report pending decisions without editing config.
 
 <skills-config>
 
@@ -283,9 +281,24 @@ Expose those inputs read-only or copy them into runner scratch, then run the bas
 
 ### Verify a dependency head
 
-On either forge, resolve once per run with `--with-provenance --revision HEAD`. If root `verify`
-has no readable command, detect the gate on the assessed head. Use one frozen install and toolchain
-for both checks. Pass effective root `verifyRefs` as `--ref` arguments. Review tiers have no effect.
+Read explicit gates and refs in the coordinating checkout.
+
+```sh
+# dependency-policy:begin
+resolved=$(sh "$skill/templates/resolve-config.sh" --revision HEAD --committed-only --check merge --check verify) || exit 3
+# dependency-policy:end
+```
+
+If root `verify` is absent, use `--revision "$sha" --detect --check verify` for the assessed
+head's inferred command and source only. Reject a `repo` source there. Hold unresolved checks.
+Pass each committed `verifyRefs` entry via `--ref`. Use one authorized frozen install and toolchain
+for both checks. Ignore review tiers.
+
+For each check use `task reserve TASK ID RESERVATION_JSON` with a stable item, fresh `checks`
+ID, deadline, measured capacity and reconciled occupancy. Start once on `reserved`. Unknown
+capacity permits one from idle. Settle separately with `task finish TASK ID OUTCOME PROOFS_JSON`
+and `ended` or `noStart` evidence. Keep uncertainty charged. Record failures as `error` and
+retry only with authorization and fresh progress evidence tied to the last failed reservation.
 
 Run in a separate shell per request. Pass runner options in `"$@"`. Set `install` from the head's
 lockfile using the table above (`:` if none is needed). Set `detected` if detection finds a command.
@@ -362,31 +375,30 @@ The two forges reach that guarantee differently, and the difference is a fact ab
 - **It names exactly one.** An object, not an array. A list would be an allowlist, and an allowlist of authors is a queue that grows by editing config.
 - **The match is on the immutable id.** `login` exists so the entry is readable and so `glab mr list --repo "$webUrl" --author` can narrow the list cheaply; the assertion made before touching any MR reads `author.id`. This is `trustedBots`' split exactly, for the same reason: a username is reusable once an account is renamed or deleted, so an **id/login disagreement is itself the rename signal** — report it, never silently trust it, and never touch the request.
 
-**No identity configured on a verified GitLab project → stop.** Not "select nothing and report an empty queue", which reads as a healthy run, and not a guess from a branch prefix. Say that `mergeDeps.gitlab.bot` is unset, that the queue cannot be identified without it, and stop. The schema does **not** enforce the pairing — a profile fragment has to stay valid alone, and a GitLab repo need not use this skill — so this runtime stop is the whole enforcement.
+Stop on GitLab without a verified bot identity. Report the missing key. The queue is unknown.
 
 ## Merge modes
 
-`mergeDeps.merge` limits both modes. Fetch the verified target and set `$governing` to its full SHA. Compare committed and effective settings in the selected profile. Report the stricter mode and `mergeDeps.cap` source. With no committed opt-in, report only. Recheck before merging and pass `$governing` to the reservation.
+Fetch the verified target and set `$governing` to its full SHA. Compare its committed policy with HEAD. Report the stricter mode, confirmation and cap sources. Recheck both before each write. On drift reassess and renew confirmation. Pass `$governing` to the merge reservation.
 
 ```sh
 # merge-mode:begin
 mode=false confirm=always
 resolver=$skill/templates/resolve-config.sh
-if at=$(sh "$resolver" --revision "${governing:?}" --committed-only --with-provenance) &&
-  [ -n "$at" ] && now=$(sh "$resolver" --explain); then
-  if plan=$(printf '%s\n%s\n%s\n' "$at" "$now" "$resolved" | jq -ers '
-    def options: .mergeDeps | objects;
-    def ceiling: (options | .merge) // false;
+policy() {
+  sh "$resolver" --revision "$1" --committed-only --check merge --check write
+}
+if at=$(policy "${governing:?}") && now=$(policy HEAD) &&
+  plan=$(printf '%s\n%s\n' "$at" "$now" | jq -ers '
     [false, "patch", "grouped", "all"] as $modes
-    | .[0] as $at | .[2] as $current | $at.config as $committed
-    | select($at.profile == .[1].profile)
-    | [[$committed, $current][] | ceiling as $c | ($modes | index($c)) // 0] | min as $rank
-    | [$modes[$rank], (if any($committed, $current; options | .confirm == "always")
-      then "always" else "major" end)] | @tsv'); then
-    read -r mode confirm <<EOF
+    | map(.mergeDeps | objects)
+    | select(length == 2 and all(.[]; (.merge | IN("patch","grouped","all"))
+        and ((has("confirm") | not) or (.confirm | IN("major","always")))))
+    | [($modes[map(.merge as $c | $modes | index($c)) | min]),
+       (if any(.[]; .confirm == "always") then "always" else "major" end)] | @tsv'); then
+  read -r mode confirm <<EOF
 $plan
 EOF
-  fi
 fi
 # merge-mode:end
 ```
@@ -413,7 +425,7 @@ fi
 
 **Apply the stricter confirmation policy.** `always` in either config requires a per-request yes. Keep the assessment and ceiling checks in both cases.
 
-**Unattended, the default branch is out of reach of both keys.** Under `attended: false` a merge into the default branch is never covered by a standing approval ([Attended or not](#attended-or-not)), so a request whose own base is the default branch is held and reported even where `merge` and `confirm` would let it merge on the opt-in — the security patch that targets the default branch is exactly that request. The run goes on with the requests on every other base. Attended, the table above is the whole rule.
+Default branch merges require a human. [Unattended](#attended-or-not), hold those requests even with standing approval. Continue authorized work on other bases.
 
 ## The two bases
 
@@ -502,7 +514,7 @@ methods=$(gh api --hostname "$host" "repos/$repository/rules/branches/$base" \
 # $assessed_head is the full SHA recorded by this run's successful assessment.
 test -n "$assessed_head" || exit 1
 gh pr merge --repo "$qualified" "$n" --squash --delete-branch --match-head-commit "$assessed_head"
-# Unattended (attended: false) the same call WITHOUT --delete-branch: deleting a ref stays a
+# Unattended (TITUSKIRCH_SKILLS_UNATTENDED=1) the same call WITHOUT --delete-branch: deleting a ref stays a
 # human's, and the report lists the branch under Branch cleanup — after the read-back below.
 
 # What the command said is not what happened: a merge queue takes the request and returns
@@ -650,7 +662,7 @@ test -n "$assessed_head" || exit 1
 # `glab mr merge` sets AUTO-MERGE by default: it returns success and merges later, or never.
 # This skill merges now or not at all.
 glab mr merge --repo "$webUrl" "$n" --auto-merge=false --squash --remove-source-branch --yes --sha "$assessed_head"
-# Unattended (attended: false) the same call WITHOUT --remove-source-branch, for the same reason.
+# Unattended (TITUSKIRCH_SKILLS_UNATTENDED=1) the same call WITHOUT --remove-source-branch, for the same reason.
 
 # …and what the command said is not what happened. Read the state back.
 after=$(glab api --hostname "$host" "projects/$project/merge_requests/$n") || { echo "could not read !$n after the merge" >&2; exit 1; }
@@ -802,7 +814,7 @@ Merging one request **stales every other one on the same base** — each was ope
 
 After each merge, for every **remaining selected** request sharing that base:
 
-1. **Hand it back to the bot** — `@dependabot rebase` on GitHub, Renovate's rebase checkbox on GitLab (both [below](#handing-a-request-back)).
+1. **With separate write authority, hand it back to the bot** — `@dependabot rebase` on GitHub, Renovate's rebase checkbox on GitLab (both [below](#handing-a-request-back)).
 2. **Re-read mergeability before the next merge.** A rebase is asynchronous; `mergeStateStatus` reverts to `UNKNOWN` on GitHub and `detailed_merge_status` to `checking` on GitLab, and [neither is a pass](#assessment-checklist).
 3. **Re-verify the rebased head.** A rebase produces a new tree. Re-establish local and forge evidence against its full SHA.
 

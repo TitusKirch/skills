@@ -43,14 +43,14 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
 
 ### 1. Settle what takes part
 
-Resolve [config](REFERENCE.md#reading-the-config). An absent block uses defaults. Stop and report config failure or `superviseRepo: false`. Give one line per omitted part.
+Resolve [config](REFERENCE.md#reading-the-config). An absent block uses defaults. Stop and report config failure or `superviseRepo: false`. Report detection sources and one line per omission. Propagate invocation flag `TITUSKIRCH_SKILLS_UNATTENDED=1` through calls, retries and restarts when set.
 
 Skip disabled `superviseRepo` parts and uninstalled skills. Stop if none remain. `work: false` skips all queues.
 
 1. Review via **Optional** `review-issue-queue`.
 2. Implement via **Optional** `implement-issue-queue`.
 3. Refine via **Optional** `refine-issue-queue` when `work.labels.awaitingApproval` is on and exists on the tracker.
-4. Upkeep via **Optional** `maintain-repo` unless `maintainRepo: false` or `maintainRepo.schedule` is absent.
+4. Upkeep via **Optional** `maintain-repo` only for enabled `maintainRepo.schedule` steps.
 
 - If `superviseRepo.closeAccepted` is unset, say once _"`superviseRepo.closeAccepted` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 
@@ -66,7 +66,7 @@ Use [protected delivery](REFERENCE.md#protected-delivery) to capture an explicit
 
 Own one authorized task, including its work set, endpoint, dispatch, cancellation, recovery and report. Carry its ID, forge target, limits and evidence through all queues, corrections, upkeep and restarts (`task help` in [`templates/work-loop.sh`](templates/work-loop.sh)).
 
-With shared parallel capacity and individual completion events, call the queues under [Rounds](REFERENCE.md#rounds). Review, implement, refine is the priority among eligible starts. Otherwise run serial rounds in that order and report the reason. Apply [failure rules](REFERENCE.md#what-a-failure-stops) to every action and route decisions to the operator.
+Apply [Rounds](REFERENCE.md#rounds) to every start. Prioritize review, implement, refine. Without measured capacity or individual completion events run serially and explain why. Apply [failure rules](REFERENCE.md#what-a-failure-stops) to every action and route decisions to the operator.
 
 For a named decision, [keep scheduling the work it leaves runnable](REFERENCE.md#pending-decisions).
 
@@ -74,14 +74,14 @@ Reconcile [review handoffs](REFERENCE.md#review-after-a-handoff). Settle active 
 
 ### 4. Close accepted issues — only where the repo says so
 
-With `superviseRepo.closeAccepted: true` committed, close issues this run accepted that pass the [closing checks](REFERENCE.md#closing-accepted-issues).
+With `superviseRepo.closeAccepted: true` pushed, close issues this run accepted that pass the [closing checks](REFERENCE.md#closing-accepted-issues).
 
 ### 5. Run the upkeep that is due
 
 Ask `maintain-repo` for **due-only** upkeep within the current limits. [Hold the tree lock](REFERENCE.md#the-upkeep-holds-the-tree-lock) across the call.
 
 - **Attended** → upkeep presents its plan and confirms each step. Forward questions to the human unchanged. If the question tool is missing, end the turn with the question.
-- **`attended: false`** → it runs under its own unattended limits: merges and major updates are held for a human, whatever the config would otherwise permit.
+- **Unattended** → hold merges and major updates for a human.
 
 Push upkeep under the shared push lock. Leave commits local and report a mismatched `work.branch` or refused push ([procedure](REFERENCE.md#pushing-the-upkeep-commits)).
 

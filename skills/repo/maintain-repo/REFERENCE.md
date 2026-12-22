@@ -37,7 +37,7 @@ Give `merge-deps` the pass's branch. Check advisories even without PRs. Report h
 All reads, except the fetch, which only updates the remote-tracking refs.
 
 ```sh
-# The branch the pass runs on — the configured base, never the checked-out one by default.
+# The branch the pass runs on — the resolved base. Report its source.
 # $resolved comes from the resolver — see "Reading the config" below.
 base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
 # Unset → ask, and name what the remote has; do not pick.
@@ -92,7 +92,7 @@ One word per step, the same in the plan and in the report:
 | **skipped — not installed**        | The skill is not available in this session                                                                                          |
 | **skipped — nothing to reconcile** | The step's signal is missing; see the catalogue for what the report names                                                           |
 | **skipped — switched off**         | The skill reported itself disabled for this repo by the config                                                                      |
-| **skipped — worker unavailable**   | The step has an `agents` entry whose worker cannot be started here ([Steps as workers](#steps-as-workers)); never run in its place  |
+| **skipped — worker unavailable**   | The planned [worker](#steps-as-workers) cannot start. Hold that step and report the remedy                                          |
 | **skipped — not asked for**        | The request narrowed the pass                                                                                                       |
 | **stopped**                        | The pass ended here: a red gate, an unfinishable state, a commit that did not come out as one, or no skill to commit the step with  |
 | **stopped — gate unavailable**     | The gate could not be run as required — no runner, a missing input, another toolchain. Not red and not green; nothing was committed |
@@ -122,7 +122,7 @@ sh "$skill/templates/schedule.sh" record <step> <outcome> [--note "<what was hel
 
 ### The steps and what makes them due
 
-**The schedule at `HEAD`** must match the run's active profile and base. Working-tree changes can drop a step or lengthen its interval. `status` identifies additions as uncommitted. A step is due on its first run in the clone, after its interval or after a relevant path changes since its reference run. The script reads the local and last-fetched origin base, using paths from the repository root. Steps without paths use only the interval.
+Only committed HEAD sets the schedule. The base defaults to resolved `pr.base`. A step is due on its first run in the clone, after its interval or after a relevant path changes since its reference run. The script reads the local and last-fetched origin base, using paths from the repository root. Steps without paths use only the interval.
 
 | Step                       | Relevant paths                                                                                                                                                                |
 | :------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -148,13 +148,13 @@ Manifest patterns at the repository root or below it:
 **/conanfile.py **/PKGBUILD **/APKBUILD **/debian/control **/*.spec
 ```
 
-`schedule: true` gives alerts and dependencies 7 days and other steps 30 where their signals are committed at `HEAD`. Manifest paths match at any depth, excluding conventional dependency, output and fixture directories. The scheduler uses committed filenames as signals. The step resolves actual package ownership and link support before editing. A map replaces the defaults. List each desired step with `days`.
+`schedule: true` selects alerts, dependencies and steps with committed signals at HEAD. Manifest paths match at any depth except conventional dependency, output and fixture directories. The step verifies ownership and link support. A map replaces this selection. Only exact step names set to `true` participate. In both forms `merge-deps` and `update-deps` use 7 days. All other steps, including `triage-security`, use 30 days.
 
 ### The run log
 
 `<git common dir>/tituskirch-skills/maintain-repo/runs.log` is local to the clone and shared by its worktrees. Each line is scoped to a base. It records the local base and `origin/<base>` tips as comma-separated full object IDs, omitting a tip the other contains. A change is new if neither tip reaches it. Bad shapes, unknown steps and invalid IDs make `check`, `status` and `record` report the line and exit `11` before an append. The log still reads `tituskirch-skills-config` and `configure-tituskirch-skills` as `tituskirch-skills-setup`. Config and `record` accept the current name only.
 
-Invalid schedules give exit `11` before any append. Require `maintainRepo` absent, `false` or an object containing only optional `schedule`. Accept a boolean or a map of exact step names to objects containing only integer `days` ≥ 1. Absent, empty or `false` schedules nothing.
+Require `maintainRepo` absent, `false` or an object containing only optional `schedule`. Accept a boolean or a step map of booleans. Absent, empty or `false` schedules nothing. Invalid schedules and retired intervals return `11` before any append. Report the setup migration guidance. Recording also requires `--check write`.
 
 Record one final outcome per attempt, including missing or disabled skills. Other skips leave the step due. For `triage-security`, record `unchanged` if any alert list completed, `held` if all were inaccessible, disabled or unsupported, `failed` if transient failures left none complete. Use only aggregate gaps in `--note`. Report CodeQL errors independently. A completed report with gaps can continue to bot requests.
 
@@ -172,7 +172,7 @@ A step that ran and **held part** of its work — merges, majors or manifest lin
 
 ### Unattended
 
-Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run takes **only the part of a step its own skill can be limited to**, and holds the merges and the major updates:
+With `TITUSKIRCH_SKILLS_UNATTENDED=1` ([Attended or not](#attended-or-not)) a scheduled run takes **only the part of a step its own skill can be limited to**, and holds the merges and the major updates:
 
 | Step                  | Runs, limited to                                    | Held for a human                                            |
 | :-------------------- | :-------------------------------------------------- | :---------------------------------------------------------- |
@@ -186,34 +186,15 @@ Under `attended: false` ([Attended or not](#attended-or-not)) a scheduled run ta
 
 ## Steps as workers
 
-Alert reporting stays in this session. For configured steps use `launcher`. The pass owns verification, commit and report.
-
-```json
-{
-  "launcher": "hc",
-  "agents": {
-    "roles": {
-      "dependencies": {
-        "escalate": ["claude:haiku@medium", "claude:opus@high"]
-      },
-      "reasoning": { "run": "claude:sonnet@medium" }
-    }
-  }
-}
-```
-
-| Entry                              | The step runs as                                                                      |
-| :--------------------------------- | :------------------------------------------------------------------------------------ |
-| absent or own `false`              | this session                                                                          |
-| `run`                              | that one worker                                                                       |
-| `escalate`, dependency steps       | the first worker, and the second where the first hands on — [escalation](#escalation) |
-| legacy own `escalate`, other steps | this session. Report that the entry **has no effect**                                 |
+Keep alerts here. The pass owns verification, commits and reporting.
 
 ### Before the plan is confirmed
 
-Resolve with `--with-provenance`. Handle absence and own `false` first. On non-dependency steps, set aside a legacy object containing only an `escalate` worker pair if it comes from the step itself (no role `sourcePath`). Otherwise require an object with just `run`, or just `escalate` on dependency steps. An escalation pair inherited by non-dependency steps is invalid.
+For every delegation follow **Launching a worker** and **Rolling admission** in **Optional** `implement-issue`'s REFERENCE. Explain the client, model and effort. Before claiming and again before each start, retry or resume, require `--check launch`, operator permission for this provider and use, separate consent for paid or unknown billing, verified capability, checkout trust and live `hc`. Never inherit provider consent. With missing guidance, proof or permission, ask or hold the step unattended and report the remedy. No built-in or in-session substitute.
 
-Check assigned workers, including both escalation slots, using **Launching a worker** in **Optional** `implement-issue`'s REFERENCE. Attended confirmations require the visible `hc` terminal. On invalid shape, failed launch check or unavailable launch table, mark the step **skipped — worker unavailable**. Report the entry, source key, layer, profile and failed check. Use no substitute.
+From the coordinating clone use `python3 "$implement/templates/worker-guard.py" status` privately and recheck with `check PROVIDER MODEL ISSUE RUN` for the applicable scope. Hold on restrictions or unreadable state. Follow the operator-only restriction rules there. Keep records out of reports and receipts.
+
+Use `work-loop.sh task begin` once or `task continue` on the same task. Reconcile outstanding work. For each worker or check use `task reserve TASK ID RESERVATION_JSON` with a stable item, fresh member ID, reconciled occupancy, deadline and measured resources. Only `reserved` permits one start. Unknown capacity allows one from reconciled idle. Reassess at events or `wakeAt`, stopping at the deadline. Keep locks, effort, spending and isolation limits. Settle with `task finish TASK ID OUTCOME PROOFS_JSON` and `ended` or `noStart` evidence per member. Use `error` for failure. Uncertainty stays charged.
 
 ### Starting and reading a worker
 
@@ -221,12 +202,12 @@ The worker runs in the pass's checkout, one at a time, never elsewhere. Its prom
 
 - the **skill** and the **request** from the step table;
 - all **limits** from the request and [scheduled run](#unattended), the pass’s only allowed target branch for bot requests and any safe, reusable aggregate result;
-- the checkout, profile, any caller-owned tree lock for manifest links and the instruction to leave commits to the pass;
+- the checkout, HEAD, task ID, inherited attendance, any caller-owned tree lock for manifest links and the instruction to leave commits to the pass;
 - its role, order, any earlier attempt and required result below. Include assessment and failure criteria for both [escalation](#escalation) workers.
 
-Keep the same limits and base on escalation. Under `hc` pass the profile and require the worker to compare it before writing.
+Use one `$run` per drain and a fresh `$worker_run` per worker. Follow the direct-parent proof in `implement-issue`. Verify live addresses, creation times, name, labels, checkout and parent with `hc get` against the handoff before assignment, action and reporting. Report only to the proven direct parent. Recheck HEAD and attendance before writes.
 
-**Under `hc`, run, wait, read** — as the queues do. Attended, a worker that waits for input is waiting on the step's plan: the pass names its terminal for the human to attach to, and waits on. Unattended there is nobody to answer, so a worker waiting for input is **indeterminate**.
+Use `hc` run, wait and read. Attended, name the terminal for the human to answer the step plan. Unattended, a worker waiting for input is **indeterminate**.
 
 **The worker ends with a step result**, the last thing in its output:
 
@@ -268,10 +249,10 @@ Use `failed: null` or supply the command, exit status and last safe output lines
 
 ### Escalation
 
-Only `merge-deps` and `update-deps` escalate. Run at most two workers, cheapest first.
+Only `merge-deps` and `update-deps` may plan a second attempt. Keep the same base and limits. Retry failures only with a fresh reservation carrying `retry:{id,authorized:true,evidence}` for the last failure and verified progress or changed conditions. Without authority or progress, stop.
 
 1. Before planning or changing anything, the first worker assesses difficulty. Do routine patch or minor work. Hand hard cases such as breaking changes, many packages or known trouble spots to the second worker immediately (`handOn`).
-2. Hand on a red gate, failed command or `blocked` outcome. A bot request whose own head verifies red counts as `failed` even on a clean pass tree. Keep it unmerged and include the request, head, command and safe output. Conflicts follow the step’s own rules. A major awaiting confirmation or a decline does not escalate. Missing results stop the pass.
+2. Apply the retry rule to a red gate, failed command or `blocked` outcome. A bot request whose own head verifies red counts as `failed` even on a clean pass tree. Keep it unmerged and include the request, head, command and safe output. Conflicts follow the step’s own rules. A major awaiting confirmation or a decline does not escalate. Missing results stop the pass.
 3. Give the second worker the same tree, diff, untracked files, failures and completed merges. It may build on the first attempt or start over. Keep merges and hold affected requests until reassessment clears them.
 4. A second failure or `blocked` result [stops the pass](SKILL.md#4-stop--and-leave-it-readable) for a human even with a clean tree and green gate. Identify any failing request, head and check. Report both attempts and the reason for escalation. Log only the final outcome.
 
@@ -287,7 +268,7 @@ the held major below. Secret scanning unknown.
 1 triage-security    reported              3 Dependabot, 0 code, secrets unknown, CodeQL ok
 2 merge-deps         ran — changed         3 requests merged, 1 major left open
 3 update-deps        ran — changed         a1b2c3d  chore(deps): …
-                     claude:haiku@medium handOn (breaking-change note) → claude:opus@high done
+                     handOn (breaking-change note) → second worker done
 …
 
 ## Held, and why
@@ -301,34 +282,21 @@ the held major below. Secret scanning unknown.
 
 ## Config
 
-This skill owns `maintainRepo` and reads six root keys from the [resolved config](#reading-the-config). Each step reads its own settings.
+Read [resolved settings](#reading-the-config) at HEAD. Use `pr.base` for the branch and log scope, `verify` and `verifyRefs` for the [gate](#running-the-repos-checks) and `language` for plans and reports. Each step reads its own settings.
 
-| Key                     | Effect                                                                                                                               |
-| :---------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
-| `pr.base`               | the branch the pass runs on, and the base the run log is scoped to; unset means ask, never guess                                     |
-| `verify`                | the repo's gate, run between steps ([contract](#running-the-repos-checks))                                                           |
-| `verifyRefs`            | the Git refs the gate reads, carried into its runner ([contract](#running-the-repos-checks))                                         |
-| `language`              | the language of the pass plan and the report; a reply follows the conversation                                                       |
-| `attended`              | Scheduled limits at `false` are listed under [Unattended](#unattended)                                                               |
-| `agents.<step>`         | the worker a step runs as — `run`, or `escalate` for dependency steps; absent → this session ([Steps as workers](#steps-as-workers)) |
-| `launcher`              | how a step's worker starts: `builtin` (default) or `hc`; read only where a step has an `agents` entry                                |
-| `maintainRepo.schedule` | `true` — the default intervals — or per step `{ "days": <n> }`; opt-in, `false` is the recorded decline ([Schedule](#schedule))      |
-| `maintainRepo`          | `false` disables the skill for the repo; absent is not disabled                                                                      |
+`maintainRepo: false` disables the skill. With no settings the ordinary pass remains available. Only [scheduled modes](#schedule) use the local run log. For example, to schedule two steps:
 
 ```json
 {
   "maintainRepo": {
     "schedule": {
-      "triage-security": { "days": 7 },
-      "merge-deps": { "days": 1 },
-      "update-deps": { "days": 7 },
-      "write-docs": { "days": 30 }
+      "triage-security": true,
+      "merge-deps": false,
+      "update-deps": true
     }
   }
 }
 ```
-
-This skill keeps **no cache**. The ordinary pass keeps no state between runs: what it did is in the commits and in its report. The scheduled modes keep one thing, the [run log](#the-run-log), local to the clone.
 
 <skills-config>
 

@@ -15,7 +15,7 @@ allowed-tools:
 
 Work the **dependency-bot queue** — read the bot's open requests and the repo's security advisories, establish which updates are actually safe, and merge the ones the repo has opted into. **Manual invocation only.** Merging is opt-in. A **major bump waits for a human**. The verified destination selects the driver: **GitHub** through `gh`, where the queue is Dependabot's, and **GitLab** through `glab`, where it is [the one account the config names](REFERENCE.md#the-queues-author).
 
-**Opted out?** If the repo config sets `mergeDeps` to `false`, this skill is **disabled** for the repo — stop immediately and tell the user the merge-deps skill is turned off in `.tituskirch-skills.json`. An _absent_ `mergeDeps` block is **not** disabled; it means [report-only](REFERENCE.md#merge-modes). Check `.mergeDeps == false` on the resolved config before any action.
+Resolve [config](REFERENCE.md#config) at `HEAD` with `--check merge` first. Stop and report on failure or `mergeDeps: false`. Absent means [report-only](REFERENCE.md#merge-modes).
 
 <skills-outcome>
 
@@ -53,7 +53,7 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
 
 ### 2. Select — the dependency bot only
 
-Use `sh "$skill/templates/work-loop.sh" task help`. Preview uses `task limits`. For a live run begin a newly authorized task or continue the inherited ID. Announce both ceilings. Admit each eligible request at `mergeDeps` before assessment, including report-only. Bind to the assessed head. Reconcile outstanding admissions and submissions against live forge evidence before proceeding.
+Use `sh "$skill/templates/work-loop.sh" task help`. Preview uses `task limits`. For live work use `task begin` once or `task continue` with the inherited ID. Announce both ceilings. Reconcile outstanding admissions, checks and submissions with live evidence. Before each eligible assessment, including report-only, use `task admit TASK ID mergeDeps ITEM HEAD_SHA DRAIN`. Start once on `admitted`. Keep the same task across workers, drains and retries.
 
 **Select strictly by author.** This is the skill's one hard constraint and it has no exceptions. The author is a **constant on GitHub** and a **configured identity on GitLab**, and the reasoning behind that asymmetry — including why the key can only ever narrow — is [The queue's author](REFERENCE.md#the-queues-author):
 
@@ -83,7 +83,7 @@ An empty queue still needs [step 5](#5-security-advisories).
 Per selected request, gather facts. **Never merge on a heuristic.**
 
 - **Base branch** — read the base **per request** (`baseRefName` / `target_branch`); never assume one base. On GitHub, version updates follow `target-branch` while **security updates ignore it and target the default branch**; on GitLab, Renovate's `baseBranches` can spread the queue the same way ([why this matters](REFERENCE.md#the-two-bases)). The queue is routinely mixed.
-- **Mergeability** — GitHub: `mergeable` / `mergeStateStatus`, where `CONFLICTING` → step 4's hand-back and `UNKNOWN` means it has not been computed yet, **not** that it is fine. GitLab: `detailed_merge_status`, where `conflict` / `need_rebase` → the hand-back and `checking` is the `UNKNOWN` counterpart. Re-poll either.
+- **Mergeability** — GitHub: `mergeable` / `mergeStateStatus`, where `CONFLICTING` → step 4's hand-back and `UNKNOWN` means it has not been computed yet, **not** that it is fine. GitLab: `detailed_merge_status`, where `conflict` / `need_rebase` → the hand-back and `checking` is the `UNKNOWN` counterpart. Recheck on progress within a deadline, then hold unresolved requests.
 - **Checks** — GitHub: `gh pr checks --repo "$qualified" <n>` against the workflows' `on.pull_request.branches`. GitLab: the MR's pipelines against the jobs' `rules:` — a job runs for an MR only where it admits `merge_request_event`, so a repo without that produces **no MR pipeline at all**. Either way the question is the same: **which checks does this request's base actually trigger?**
 
 > **An empty or irrelevant check list is `unknown`, never `green`.** A workflow gated on `branches: [main]` does not run for a PR into `dev`, and a `.gitlab-ci.yml` that says nothing about merge requests runs nothing for an MR — so the absence is not a pass, there was no verdict at all. A suite that only scans source for vulnerabilities (CodeQL) says nothing about whether a lockfile still installs or the repo still lints. Counting either as "checks green" is how an unverified bump gets merged. **Never merge on `unknown`.**
@@ -96,10 +96,11 @@ Per selected request, gather facts. **Never merge on a heuristic.**
 
 ### 4. Merge — directly, with the forge's own CLI
 
-In both modes, read the [merge ceiling](REFERENCE.md#merge-modes) from the verified pushed target under the selected profile. Without committed approval, **report only**. A major always waits for confirmation. `mergeDeps.confirm: "always"` requires it for every merge.
+In both modes, read the [merge ceiling](REFERENCE.md#merge-modes) from the verified pushed target and HEAD. Without committed approval, **report only**. A major always waits for confirmation. `mergeDeps.confirm: "always"` requires it for every merge.
 
 - **Show the plan first.** A passing patch, minor or grouped request within the committed ceiling can merge under the default `"major"` confirmation policy.
-- **Unattended, a merge into the default branch is held — whatever the mode and `confirm` allow.** Under `attended: false` ([Attended or not](REFERENCE.md#attended-or-not)) neither `mergeDeps.merge` nor `mergeDeps.confirm` covers a merge into the default branch, so this step's merges are no longer only the ones that would have asked. Just before each merge, compare the request's **own** base — `baseRefName` / `target_branch`, read again with the assessed head, never the base the bot's config led you to expect — with the default branch step 1 read (`defaultBranchRef` on GitHub, the project's `default_branch` on GitLab). Equal → **hold it as `held — default branch, unattended`**, naming the request, its base and that a human merges it, and go on assessing and merging the requests on other bases. A security update is the usual case: it targets the default branch whatever `target-branch` says ([the two bases](REFERENCE.md#the-two-bases)). Attended, nothing here changes.
+- **Default branch merges require a human.** Just before merging, recheck the assessed head and actual `baseRefName` / `target_branch` against the verified forge's `defaultBranchRef` / `default_branch`. Hold on uncertainty. With `TITUSKIRCH_SKILLS_UNATTENDED=1`, report **held — default branch, unattended** with request and base, even for security updates. Continue authorized work on other bases.
+- Before any write require `--check write` and authority for the action, scope, revision and destination. A merge grant alone cannot authorize comments or description edits. Hold unapproved hand-backs.
 - **Record the assessed revision** even after removing its worktree. Show its full SHA in the plan. Use that record for GitHub's `--match-head-commit` or GitLab's `--sha`. Reassess the bump tier on any replacement ([recipe](REFERENCE.md#forge--git-recipes)).
 - **A head behind its base is held, not merged.** `mergeStateStatus: BEHIND` (GitHub) or `need_rebase` (GitLab) means the gate ran on a tree the merge would not produce. Hand it back for the bot's rebase and assess the head that comes of it.
 - **Read back every merge submission.** Only `MERGED` / `merged` with its named commit is merged. Report accepted pending submissions as queued and keep their charge. Use `--auto-merge=false` on GitLab. An explicit refusal holds the request and frees its reservation. An unreadable outcome stays reserved.
@@ -111,7 +112,7 @@ In both modes, read the [merge ceiling](REFERENCE.md#merge-modes) from the verif
 - **A hand-back on GitLab is reported, never waited on.** Renovate is self-run, so it acts on its own schedule rather than in seconds; the next run picks up whatever it has done.
 - **Held back is an outcome, not a failure.** A major bump under `"grouped"`, an undeterminable update type, a red verify, an `unknown` check list — report each with its reason and move on.
 
-After the merge checks, pass the verified target commit to `task reserve-merge`. Submit only on `reserved`, then use `task resolve-merge` for read-back. Finish settled assessments and report ceilings, usage, queued or uncertain submissions and eligible work left. At the merge ceiling keep assessing within the ordinary allowance.
+After the merge checks, pass the verified target commit to `task reserve-merge`. Submit only on `reserved`, then use `task resolve-merge` for read-back. Use `task finish TASK ID` for settled assessments. Report ceilings, usage, queued or uncertain submissions and eligible work left. At the merge ceiling keep assessing within the ordinary allowance.
 
 ### 5. Security advisories
 

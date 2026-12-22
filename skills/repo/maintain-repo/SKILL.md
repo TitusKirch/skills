@@ -17,7 +17,7 @@ allowed-tools:
 
 # maintain-repo
 
-Run an ordered upkeep pass on explicit request. Each skill owns its edits. This pass supplies the clean tree, gate, commit and report. Check the resolved config first and stop if `maintainRepo: false`.
+Run an ordered upkeep pass on explicit request. Each skill owns its edits. The pass owns the clean tree, gate, commit and report. Resolve committed HEAD first. Stop if `maintainRepo: false`.
 
 <skills-outcome>
 
@@ -68,7 +68,7 @@ For requested product checks or upgrades, use [installed product skills](REFEREN
 
 ## Scheduled upkeep
 
-The ordinary pass reads neither the opt-in schedule nor its log. Scheduled requests use [the scheduler](REFERENCE.md#schedule):
+The ordinary pass ignores the schedule and log. For scheduled requests require `--check maintenance` and use [the scheduler](REFERENCE.md#schedule).
 
 | Request                                             | Action                                                             |
 | :-------------------------------------------------- | :----------------------------------------------------------------- |
@@ -80,24 +80,24 @@ The model-free `check` uses the clock, log and local Git history. Start a due-on
 
 For due-only and forced runs, [record](REFERENCE.md#the-run-log) each attempted step immediately. A due skill that is off or missing is `held`, even if none can run. Skip recording for plan-only runs. The log lives in the Git common dir, shared by worktrees and scoped to the base.
 
-Unattended scheduled runs pass "merge nothing" to `merge-deps`, "no majors" to `update-deps`, and "fill missing links only" to `sync-manifest-links`. These limits hold even where config permits more. Pass an explicit forge target only to calls for its selected repository role. Hold a step entirely if it cannot apply its limit. Record held work once with `--note` and surface it in status and the report.
+With `TITUSKIRCH_SKILLS_UNATTENDED=1`, scheduled runs pass "merge nothing" to `merge-deps`, "no majors" to `update-deps`, and "fill missing links only" to `sync-manifest-links`. These limits hold even where config permits more. Pass an explicit forge target only to calls for its selected repository role. Hold a step entirely if it cannot apply its limit. Record held work once with `--note` and surface it in status and the report.
 
 ## Steps as workers
 
-The root `agents` and `launcher` keys assign workers. See [worker preflight, escalation and results](REFERENCE.md#steps-as-workers).
+Run here or delegate only through [Herdr](REFERENCE.md#steps-as-workers).
 
 ## Workflow
 
 ### 1. Preflight — read-only
 
-- **Check dependencies and resolve config** using [the preflight reader](REFERENCE.md#reading-the-config). Use `pr.base`. If unset, ask and name the remote's branches.
+- **Check dependencies and resolve config** using [the preflight reader](REFERENCE.md#reading-the-config). Show the source of `pr.base`. If unresolved, name the remote branches and ask or hold unattended.
 - If `maintainRepo.schedule` is unset, say once _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 - **The tree is clean.** Ask Git for untracked files explicitly. Stop and name any modified or untracked file.
 - **Measure the local base against its remote** using the [preflight recipe](REFERENCE.md#preflight). Plan to pull first if behind. Skip bot requests if ahead or unknown and report why. Stop if diverged.
 - **Find the gate command and a runner** using the [gate contract](REFERENCE.md#running-the-repos-checks). State in the plan if no gate is declared or if the gate is unavailable, with the missing capability.
 - **Which steps can run, and as what** — installed, and with something to reconcile ([step catalogue](REFERENCE.md#step-catalogue)). Name the instructions step as a migration where it must create `AGENTS.md` from another client’s file.
 - **Optional** `atomic-commit` owns commits. If unavailable, end after the first changing step.
-- **Who runs each step** — apply [worker preflight](REFERENCE.md#before-the-plan-is-confirmed) to the effective entries and their provenance before planning.
+- **Who runs each step** — apply [worker preflight](REFERENCE.md#before-the-plan-is-confirmed) before any delegation or claim.
 
 ### 2. Plan the pass
 
@@ -114,7 +114,7 @@ One confirmation starts the pass.
 
 ### 3. Run the steps, one at a time
 
-**Measure the base again immediately before step 1**, after any branch switch. The base may have moved since confirmation.
+Recheck the base, HEAD settings and scheduled scope before step 1 and after switches, pulls and commits. Replan on drift. Require `--check write` before writes and `--check verify` before gates. Keep [reservations](REFERENCE.md#steps-as-workers) for workers and checks.
 
 Before bot requests, recheck the base. Pass `merge-deps` this run’s Dependabot result, including unknown. For bot requests, see `sh "$skill/templates/work-loop.sh" task help`. Announce limits and carry the task ID across retries and workers. Exhaustion stops only the admissions or submissions it governs. Continue authorized assessments at the merge ceiling and run other authorized steps, including `update-deps`.
 
@@ -135,7 +135,7 @@ Only `merge-deps` changes the forge. It handles requests targeting the pass’s 
 - A partial, declined, failed or unexpected commit stops the pass. Name what landed and what is in the tree. An unfinished step also stops.
 - A declined plan that left a clean tree, or a step switched off in config, lets the pass continue.
 
-With `escalate`, the first worker's red gate, failed command or blocked result hands the step to the second. Its failure stops even with a clean tree, including a bot request whose own head verified red again. Name the request, head and failed check. A missing or malformed worker result stops immediately. See [escalation](REFERENCE.md#escalation).
+For planned dependency escalation, hand failures to a second worker only on [authorized retry](REFERENCE.md#escalation). Its failure stops even with a clean tree, including a bot request whose own head verified red again. Name the request, head and failed check. A missing or malformed worker result stops immediately.
 
 A stopped pass runs no later step.
 
@@ -187,10 +187,10 @@ skill fixes the same opening for the summaries it writes on request.
 - **Manual only.** Start a pass on an explicit request, never because the repo looks due. A scheduler asking for **due only** after the check exited `0` is such a request — the schedule it reads is one a human committed.
 - **The schedule is opt-in and narrows only**: unattended, merges, majors and manifest URL replacements are held.
 - **None of the steps' work is done here.** A missing skill is a skipped step, never a hand-rolled one; a worker that cannot be started is a skipped step, never this session in its place.
-- **A step's confirmation is the human's.** Never answer it, never widen what a skill decides — and never let the pass's own yes stand in for one. A worker does not answer it either: a launcher that cannot reach the human cannot run an attended step. A limit the request states is the exception in one direction only: it narrows.
+- **A step's confirmation is the human's.** Never answer it, never widen what a skill decides — and never let the pass's own yes stand in for one. Attended workers need a visible terminal for confirmation. A limit the request states is the exception in one direction only: it narrows.
 - **The pass commits; a step's skill under it does not.** One commit per step, after a green gate, under the confirmation the plan asked for.
 - **No gate, no commit.** Red stops the pass; unavailable stops it too, and is never answered by running the checks on the host.
-- **Never push, never open a pull request.** A merge happens only inside `merge-deps`, by its own rules — which, where the repo opted in, means without another yes; the plan says so before it starts. Where the branch takes no direct push, branching off before pushing is the user's step — the commits are the same.
+- **Never push, never open a pull request.** A merge happens only inside `merge-deps`, under its own approval rules. State them in the plan. Where the branch takes no direct push, branching off before pushing is the user's step — the commits are the same.
 - **Never stash, reset, force or bypass a hook** to keep a pass moving. A pass that cannot go on cleanly stops.
 - **Attribution-free** — no agent self-naming, no `Generated with`/🤖 line, no session URL.
 

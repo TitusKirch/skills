@@ -18,28 +18,11 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from './farm.ts';
-import { ROOT } from './helpers.ts';
+import { ROOT, checkoutRuntime } from './helpers.ts';
 
 const SKILL = join(ROOT, 'skills', 'repo', 'maintain-repo');
 const SCRIPT = join(SKILL, 'templates', 'schedule.sh');
 const REFERENCE = join(SKILL, 'REFERENCE.md');
-
-it('scopes batch exhaustion to the bot requests in the maintenance pass', () => {
-  const skill = readFileSync(join(SKILL, 'SKILL.md'), 'utf8');
-  const workflow =
-    /### 3\. Run the steps, one at a time([\s\S]*?)### 4\. Stop/.exec(
-      skill
-    )?.[1];
-  assert.ok(workflow);
-  assert.match(
-    workflow,
-    /Exhaustion stops only the admissions or submissions it governs/
-  );
-  assert.match(
-    workflow,
-    /Continue authorized assessments at the merge ceiling and run other authorized steps, including `update-deps`/
-  );
-});
 
 const DUE = 0;
 const NOTHING = 10;
@@ -138,12 +121,10 @@ function logged(
   );
 }
 
-const scheduled = (schedule: Record<string, number>): Config => ({
+const scheduled = (...steps: string[]): Config => ({
   pr: { base: 'dev' },
   maintainRepo: {
-    schedule: Object.fromEntries(
-      Object.entries(schedule).map(([step, days]) => [step, { days }])
-    )
+    schedule: Object.fromEntries(steps.map((step) => [step, true]))
   }
 });
 
@@ -175,10 +156,10 @@ describe('schedule: true is the default schedule', () => {
     assert.equal(run(dir, ['check']).status, UNKNOWN);
   });
 
-  it('weekly for alerts and dependencies, every 30 days for what the repo has', () => {
+  it('weekly for dependencies, every 30 days for alerts and other applicable steps', () => {
     const dir = repo(on);
     assert.deepEqual(steps(dir), [
-      'triage-security every 7 d',
+      'triage-security every 30 d',
       'merge-deps every 7 d',
       'update-deps every 7 d',
       'tituskirch-skills-setup every 30 d',
@@ -188,7 +169,7 @@ describe('schedule: true is the default schedule', () => {
     commit(dir, 'CLAUDE.md');
     commit(dir, 'CONTRIBUTING.md');
     assert.deepEqual(steps(dir), [
-      'triage-security every 7 d',
+      'triage-security every 30 d',
       'merge-deps every 7 d',
       'update-deps every 7 d',
       'tituskirch-skills-setup every 30 d',
@@ -204,7 +185,7 @@ describe('schedule: true is the default schedule', () => {
     commit(dir, 'package.json', '{"workspaces":["packages/*"]}');
     commit(dir, 'packages/widget/package.json', '{"name":"widget"}');
     assert.deepEqual(steps(dir), [
-      'triage-security every 7 d',
+      'triage-security every 30 d',
       'merge-deps every 7 d',
       'update-deps every 7 d',
       'tituskirch-skills-setup every 30 d',
@@ -214,7 +195,7 @@ describe('schedule: true is the default schedule', () => {
   });
 
   it('wakes on committed config or workspace manifests, and ignores inert fixtures', () => {
-    const config = scheduled({ 'sync-manifest-links': 30 });
+    const config = scheduled('sync-manifest-links');
     const dir = repo(config);
     commit(dir, 'package.json', '{"workspaces":["packages/*"]}');
     commit(dir, 'packages/my package/package.json', '{"name":"widget"}');
@@ -271,83 +252,80 @@ describe('schedule: true is the default schedule', () => {
 describe('only a committed schedule wakes a worker', () => {
   const config = (dir: string, value: Config) =>
     writeFileSync(join(dir, '.tituskirch-skills.json'), JSON.stringify(value));
-  /** The committed config, the one in the working tree, and what both verbs make of them. */
-  function drafted(committed: Config | null, draft: Config, ago?: number) {
-    const dir = repo(committed);
-    if (ago !== undefined) logged(dir, 'compact-readme', 'changed', ago);
-    config(dir, draft);
-    const check = run(dir, ['check']);
+  it('ignores draft additions, removals, intervals and base changes', () => {
+    const dir = repo(scheduled('compact-readme', 'write-docs'));
+    logged(dir, 'compact-readme', 'changed', 8 * DAY);
+    config(dir, {
+      pr: { base: 'other' },
+      maintainRepo: {
+        schedule: { 'compact-readme': { days: 7 }, 'update-deps': true }
+      }
+    });
     const status = run(dir, ['status']);
-    assert.equal(status.status, check.status, status.out);
-    assert.equal(status.verdict, check.verdict);
-    return { check, status };
-  }
-
-  it('a draft without a committed config is shown as one and never due', () => {
-    const { check, status } = drafted(null, scheduled({ 'compact-readme': 7 }));
-    assert.equal(check.status, NOTHING, check.out);
+    assert.equal(status.verdict, 'due: write-docs');
     assert.equal(stateOf(status.out, 'compact-readme'), 'not due');
-    assert.match(status.out, /not committed/);
-  });
-
-  it('a step the draft adds is not due, one it drops is not either', () => {
-    const { check } = drafted(
-      scheduled({ 'compact-readme': 7, 'write-docs': 7 }),
-      scheduled({ 'compact-readme': 7, 'update-deps': 7 })
-    );
-    assert.equal(check.verdict, 'due: compact-readme');
-  });
-
-  it('a draft makes an interval longer, never shorter', () => {
-    const at = (committed: number, draft: number) =>
-      drafted(
-        scheduled({ 'compact-readme': committed }),
-        scheduled({ 'compact-readme': draft }),
-        5 * DAY
-      ).check.status;
-    assert.equal(at(7, 2), NOTHING);
-    assert.equal(at(2, 7), NOTHING);
-    assert.equal(at(2, 3), DUE);
-  });
-
-  it('a draft moves the schedule to no other base', () => {
-    const moved = { ...scheduled({ 'compact-readme': 7 }), pr: { base: 'x' } };
-    const dir = repo(scheduled({ 'compact-readme': 7 }));
-    git(dir, 'branch', 'x');
-    config(dir, moved);
+    assert.equal(stateOf(status.out, 'update-deps'), undefined);
+    assert.equal(run(dir, ['check']).verdict, status.verdict);
+    assert.equal(run(dir, ['record', 'write-docs', 'unchanged']).status, 0);
     assert.equal(run(dir, ['check']).status, NOTHING);
-    // A base the caller names is the caller's.
-    assert.equal(run(dir, ['check', '--base', 'x']).status, DUE);
   });
 
-  it('a profile only the draft defines schedules nothing', () => {
-    const on = scheduled({ 'compact-readme': 7 });
-    const off = { pr: { base: 'dev' } };
-    const night = { ...off, profiles: { night: on } };
-    const as = (committed: Config, draft: Config) => {
-      const dir = repo(committed);
-      config(dir, draft);
-      writeFileSync(
-        join(dir, '.tituskirch-skills.local.json'),
-        JSON.stringify({ defaultProfile: 'night' })
-      );
-      return run(dir, ['check']).status;
+  it('ignores private layers and holds a leftover selector', () => {
+    const dir = repo(scheduled('merge-deps'));
+    const folder = join(dir, 'tituskirch-skills');
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'config.json'), '{"maintainRepo":false}');
+    writeFileSync(
+      join(dir, '.tituskirch-skills.local.json'),
+      '{"maintainRepo":false}'
+    );
+    const env = {
+      HOME: dir,
+      XDG_CONFIG_HOME: dir,
+      TITUSKIRCH_SKILLS_UNATTENDED: '1'
     };
-    assert.equal(as(night, night), DUE);
-    assert.equal(as(on, { ...on, ...night }), NOTHING);
+    assert.equal(run(dir, ['check'], 'sh', env).verdict, 'due: merge-deps');
+    const held = run(dir, ['check'], 'sh', {
+      ...env,
+      TITUSKIRCH_SKILLS_PROFILE: 'night'
+    });
+    assert.equal(held.status, UNKNOWN);
+    assert.match(held.err, /TITUSKIRCH_SKILLS_PROFILE/);
   });
 
-  it('a draft that corrects an unreadable committed schedule stays unknown until the commit', () => {
-    const good = scheduled({ 'update-deps': 7 });
-    for (const maintainRepo of [
-      { schedule: { 'update-deps': { days: 7, typo: 1 } } },
-      { schedule: { 'update-deps': { days: 7 }, 'update-dep': { days: 7 } } },
-      { schedule: { 'update-deps': { days: 7 } }, schedules: {} }
+  it('holds a mixed legacy schedule until its migration is committed', () => {
+    const dir = repo({
+      pr: { base: 'dev' },
+      maintainRepo: {
+        schedule: { 'merge-deps': true, 'update-deps': { days: 7 } }
+      }
+    });
+    config(dir, scheduled('merge-deps', 'update-deps'));
+    for (const args of [
+      ['check'],
+      ['status'],
+      ['record', 'merge-deps', 'changed']
     ]) {
-      const { check } = drafted({ ...good, maintainRepo }, good);
-      assert.equal(check.status, UNKNOWN, check.out);
-      assert.match(check.out, /committed schedule cannot be read/);
+      const result = run(dir, args);
+      assert.equal(result.status, UNKNOWN);
+      assert.match(result.err, /HOLD maintenance.*tituskirch-skills-setup/);
     }
+    assert.equal(existsSync(logPath(dir)), false);
+    git(dir, 'commit', '-qam', 'migrate');
+    assert.equal(run(dir, ['check']).verdict, 'due: merge-deps update-deps');
+  });
+
+  it('keeps launch and write holds separate from the due verdict', () => {
+    const dir = repo({
+      ...scheduled('update-deps'),
+      launcher: 'hc',
+      attended: false
+    });
+    assert.equal(run(dir, ['check']).verdict, 'due: update-deps');
+    const result = run(dir, ['record', 'update-deps', 'changed']);
+    assert.equal(result.status, UNKNOWN);
+    assert.match(result.err, /HOLD write/);
+    assert.equal(existsSync(logPath(dir)), false);
   });
 
   it('a committed config that cannot be read is unknown', () => {
@@ -355,7 +333,7 @@ describe('only a committed schedule wakes a worker', () => {
     writeFileSync(join(dir, '.tituskirch-skills.json'), '[]');
     git(dir, 'add', '-A');
     git(dir, 'commit', '-q', '-m', 'broken');
-    config(dir, scheduled({ 'compact-readme': 7 }));
+    config(dir, scheduled('compact-readme'));
     assert.equal(run(dir, ['check']).status, UNKNOWN);
   });
 });
@@ -373,12 +351,26 @@ describe('with nothing scheduled the check asks for no run', () => {
     const done = run(dir, ['check']);
     assert.equal(done.status, NOTHING, done.out + done.err);
     assert.match(done.verdict, /switched off/);
+    assert.equal(
+      run(dir, ['record', 'update-deps', 'changed']).status,
+      UNKNOWN
+    );
+    assert.equal(existsSync(logPath(dir)), false);
   });
 });
 
 describe('a new clone has no history', () => {
   it('every scheduled step is due on first use, and only scheduled steps take part', () => {
-    const dir = repo(scheduled({ 'update-deps': 7, 'write-docs': 30 }));
+    const dir = repo({
+      pr: { base: 'dev' },
+      maintainRepo: {
+        schedule: {
+          'triage-security': false,
+          'update-deps': true,
+          'write-docs': true
+        }
+      }
+    });
     const done = run(dir, ['status']);
     assert.equal(done.status, DUE, done.out + done.err);
     assert.equal(stateOf(done.out, 'update-deps'), 'due');
@@ -390,17 +382,58 @@ describe('a new clone has no history', () => {
   });
 
   it('check prints the verdict alone', () => {
-    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const dir = repo(scheduled('update-deps'));
     const done = run(dir, ['check']);
     assert.equal(done.status, DUE);
     assert.deepEqual(done.lines, ['due: update-deps']);
   });
 });
 
+// The task tests cover merge accounting alone. A held bot step must leave
+// the independent dependency update due in the same clone.
+it('keeps update-deps due after reaching the merge ceiling', () => {
+  const dir = repo({
+    ...scheduled('merge-deps', 'update-deps'),
+    mergeDeps: { merge: 'patch', cap: 1 }
+  });
+  const env = { ...process.env, ...checkoutRuntime(SKILL) };
+  const task = (action: string, ...args: string[]) => {
+    const result = spawnSync(
+      'sh',
+      [join(SKILL, 'templates/work-loop.sh'), 'task', action, 't', ...args],
+      { cwd: dir, env, encoding: 'utf8' }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  task('begin');
+  const head = git(dir, 'rev-parse', 'HEAD');
+  for (const id of ['1', '2']) {
+    const item = `github:org/repo#${id}`;
+    const admitted = task('admit', id, 'mergeDeps', item, head, 'drain');
+    assert.equal(admitted.state, 'admitted');
+    const submission = task('reserve-merge', id, id, head);
+    if (id === '1') {
+      assert.equal(submission.state, 'reserved');
+      task('resolve-merge', id, 'queued');
+    } else assert.equal(submission.limit, 'mergeDeps.cap');
+    task('finish', id);
+  }
+  const record = run(dir, [
+    'record',
+    'merge-deps',
+    'unchanged',
+    '--note',
+    'second merge held at cap'
+  ]);
+  assert.equal(record.status, 0, record.err);
+  assert.equal(run(dir, ['check']).verdict, 'due: update-deps');
+});
+
 describe('a native Windows jq', () => {
   // It ends its lines in CRLF unless it is told -b, and a CR made every interval unreadable.
   it('reads the schedule as any other jq does', () => {
-    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const dir = repo(scheduled('update-deps'));
     const bin = mkdtempSync(join(tmpdir(), 'maintain-schedule-jq-'));
     dirs.push(bin);
     const real = spawnSync('sh', ['-c', 'command -v jq'], {
@@ -433,7 +466,7 @@ exit $status
 
 describe('the baseline: what a run advances, and what it does not', () => {
   it('a recorded completed run makes the step not due', () => {
-    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const dir = repo(scheduled('update-deps'));
     const rec = run(dir, ['record', 'update-deps', 'changed']);
     assert.equal(rec.status, 0, rec.out + rec.err);
     const done = run(dir, ['check']);
@@ -442,13 +475,13 @@ describe('the baseline: what a run advances, and what it does not', () => {
   });
 
   it('checked-and-unchanged advances it as well', () => {
-    const dir = repo(scheduled({ 'write-docs': 30 }));
+    const dir = repo(scheduled('write-docs'));
     assert.equal(run(dir, ['record', 'write-docs', 'unchanged']).status, 0);
     assert.equal(run(dir, ['check']).status, NOTHING);
   });
 
   it('the interval elapsed since the last completed run → due', () => {
-    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const dir = repo(scheduled('update-deps'));
     logged(dir, 'update-deps', 'unchanged', 8 * DAY);
     const done = run(dir, ['status']);
     assert.equal(done.status, DUE, done.out + done.err);
@@ -456,14 +489,14 @@ describe('the baseline: what a run advances, and what it does not', () => {
   });
 
   it('inside the interval → not due', () => {
-    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const dir = repo(scheduled('update-deps'));
     logged(dir, 'update-deps', 'changed', 6 * DAY);
     assert.equal(run(dir, ['check']).status, NOTHING);
   });
 
   for (const outcome of ['failed', 'declined'])
     it(`a ${outcome} attempt does not advance it — the step stays due`, () => {
-      const dir = repo(scheduled({ 'update-deps': 7 }));
+      const dir = repo(scheduled('update-deps'));
       logged(dir, 'update-deps', 'changed', 8 * DAY);
       assert.equal(run(dir, ['record', 'update-deps', outcome]).status, 0);
       const done = run(dir, ['status']);
@@ -473,7 +506,7 @@ describe('the baseline: what a run advances, and what it does not', () => {
     });
 
   it('a first-use step whose attempts all failed is still due', () => {
-    const dir = repo(scheduled({ 'write-docs': 30 }));
+    const dir = repo(scheduled('write-docs'));
     assert.equal(run(dir, ['record', 'write-docs', 'failed']).status, 0);
     assert.equal(run(dir, ['check']).status, DUE);
   });
@@ -481,8 +514,8 @@ describe('the baseline: what a run advances, and what it does not', () => {
 
 describe('held work is shown, and does not wake a worker again', () => {
   it('a held step is not due again until its interval elapses from the hold', () => {
-    const dir = repo(scheduled({ 'merge-deps': 1 }));
-    logged(dir, 'merge-deps', 'unchanged', 3 * DAY);
+    const dir = repo(scheduled('merge-deps'));
+    logged(dir, 'merge-deps', 'unchanged', 7 * DAY);
     assert.equal(run(dir, ['check']).status, DUE);
     const rec = run(dir, [
       'record',
@@ -500,7 +533,7 @@ describe('held work is shown, and does not wake a worker again', () => {
   });
 
   it('a hold on a step that never completed stops it waking as well', () => {
-    const dir = repo(scheduled({ 'merge-deps': 1 }));
+    const dir = repo(scheduled('merge-deps'));
     assert.equal(run(dir, ['record', 'merge-deps', 'held']).status, 0);
     const done = run(dir, ['status']);
     assert.equal(done.status, NOTHING, done.out);
@@ -508,7 +541,7 @@ describe('held work is shown, and does not wake a worker again', () => {
   });
 
   it('a hold taken while origin/<base> was ahead stays quiet; a later relevant change wakes it', () => {
-    const dir = repo(scheduled({ 'compact-readme': 30 }));
+    const dir = repo(scheduled('compact-readme'));
     const head = git(dir, 'rev-parse', 'HEAD');
     const moved = commit(dir, 'README.md');
     git(dir, 'update-ref', 'refs/remotes/origin/dev', moved);
@@ -522,7 +555,7 @@ describe('held work is shown, and does not wake a worker again', () => {
   });
 
   it('a hold taken while the local base and origin/<base> diverged stays quiet on both', () => {
-    const dir = repo(scheduled({ 'compact-readme': 30 }));
+    const dir = repo(scheduled('compact-readme'));
     const head = git(dir, 'rev-parse', 'HEAD');
     const remote = commit(dir, 'README.md');
     git(dir, 'update-ref', 'refs/remotes/origin/dev', remote);
@@ -538,7 +571,7 @@ describe('held work is shown, and does not wake a worker again', () => {
   });
 
   it('a completed run that held part of its work shows it, and advances the baseline', () => {
-    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const dir = repo(scheduled('update-deps'));
     run(dir, ['record', 'update-deps', 'changed', '--note', '2 majors held']);
     const done = run(dir, ['status']);
     assert.equal(done.status, NOTHING, done.out);
@@ -548,9 +581,7 @@ describe('held work is shown, and does not wake a worker again', () => {
 
 describe('a relevant committed change on the base makes a step due', () => {
   it('a change to a step path after its run → due; another path → not', () => {
-    const dir = repo(
-      scheduled({ 'compact-readme': 30, 'write-docs': 30, 'update-deps': 7 })
-    );
+    const dir = repo(scheduled('compact-readme', 'write-docs', 'update-deps'));
     for (const step of ['compact-readme', 'write-docs', 'update-deps'])
       assert.equal(run(dir, ['record', step, 'unchanged']).status, 0);
     commit(dir, 'docs/guide.md');
@@ -566,21 +597,21 @@ describe('a relevant committed change on the base makes a step due', () => {
   });
 
   it('keeps an alert-only schedule independent of source changes and the dependency clock', () => {
-    const dir = repo(scheduled({ 'triage-security': 3 }));
+    const dir = repo(scheduled('triage-security'));
     const first = run(dir, ['check']);
     assert.equal(first.status, DUE);
     assert.equal(first.verdict, 'due: triage-security');
-    logged(dir, 'triage-security', 'unchanged', 2 * DAY);
+    logged(dir, 'triage-security', 'unchanged', 29 * DAY);
     commit(dir, 'SECURITY.md');
     commit(dir, 'package.json', '{}');
     assert.equal(run(dir, ['check']).status, NOTHING);
-    const held = repo(scheduled({ 'triage-security': 3 }));
-    logged(held, 'triage-security', 'held', 3 * DAY);
+    const held = repo(scheduled('triage-security'));
+    logged(held, 'triage-security', 'held', 30 * DAY);
     assert.equal(run(held, ['check']).verdict, 'due: triage-security');
   });
 
   it('a change that arrived on origin/<base> counts, without a fetch', () => {
-    const dir = repo(scheduled({ 'compact-readme': 30 }));
+    const dir = repo(scheduled('compact-readme'));
     run(dir, ['record', 'compact-readme', 'unchanged']);
     const head = git(dir, 'rev-parse', 'HEAD');
     const moved = commit(dir, 'README.md');
@@ -590,7 +621,7 @@ describe('a relevant committed change on the base makes a step due', () => {
   });
 
   it('a scheduler started in a subdirectory sees the same work as one at the root', () => {
-    const dir = repo(scheduled({ 'compact-readme': 30, 'write-docs': 30 }));
+    const dir = repo(scheduled('compact-readme', 'write-docs'));
     commit(dir, 'sub/keep.txt');
     run(dir, ['record', 'compact-readme', 'unchanged']);
     run(dir, ['record', 'write-docs', 'unchanged']);
@@ -604,7 +635,7 @@ describe('a relevant committed change on the base makes a step due', () => {
   });
 
   it('the commit the last run recorded is gone → due, never silently not', () => {
-    const dir = repo(scheduled({ 'compact-readme': 30 }));
+    const dir = repo(scheduled('compact-readme'));
     logged(dir, 'compact-readme', 'unchanged', DAY, 'f'.repeat(40));
     const done = run(dir, ['status']);
     assert.equal(done.status, DUE, done.out);
@@ -614,13 +645,13 @@ describe('a relevant committed change on the base makes a step due', () => {
 
 describe('the log is scoped to the maintenance base', () => {
   it('a run on another base says nothing about this one', () => {
-    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const dir = repo(scheduled('update-deps'));
     logged(dir, 'update-deps', 'changed', DAY, undefined, 'main');
     assert.equal(run(dir, ['check']).status, DUE);
   });
 
   it('--base overrides pr.base', () => {
-    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const dir = repo(scheduled('update-deps'));
     git(dir, 'branch', 'main');
     run(dir, ['record', 'update-deps', 'changed', '--base', 'main']);
     assert.equal(run(dir, ['check', '--base', 'main']).status, NOTHING);
@@ -629,16 +660,33 @@ describe('the log is scoped to the maintenance base', () => {
 
   it('no base at all → unknown, never a guess', () => {
     const dir = repo({
-      maintainRepo: { schedule: { 'update-deps': { days: 7 } } }
+      maintainRepo: { schedule: { 'update-deps': true } }
     });
     const done = run(dir, ['check']);
     assert.equal(done.status, UNKNOWN, done.out);
     assert.match(done.verdict, /^unknown: no maintenance base/);
   });
 
+  it('uses the single remote HEAD for an unambiguous base without fetching', () => {
+    const dir = repo({ maintainRepo: { schedule: { 'merge-deps': true } } });
+    git(dir, 'remote', 'add', 'origin', 'https://example.invalid/repo.git');
+    git(dir, 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    git(
+      dir,
+      'symbolic-ref',
+      'refs/remotes/origin/HEAD',
+      'refs/remotes/origin/dev'
+    );
+    assert.equal(run(dir, ['check']).verdict, 'due: merge-deps');
+    assert.equal(run(dir, ['record', 'merge-deps', 'unchanged']).status, 0);
+    assert.equal(run(dir, ['check', '--base', 'dev']).status, NOTHING);
+    git(dir, 'remote', 'add', 'mirror', 'https://example.invalid/mirror.git');
+    assert.equal(run(dir, ['check']).status, UNKNOWN);
+  });
+
   it('a base this clone does not have → unknown', () => {
     const dir = repo({
-      ...scheduled({ 'update-deps': 7 }),
+      ...scheduled('update-deps'),
       pr: { base: 'nope' }
     });
     assert.equal(run(dir, ['check']).status, UNKNOWN);
@@ -647,7 +695,7 @@ describe('the log is scoped to the maintenance base', () => {
 
 describe('the log belongs to one clone and stays out of the tree', () => {
   it('lives in the git common dir, shared by every worktree of the clone', () => {
-    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const dir = repo(scheduled('update-deps'));
     const wt = join(dir, '..', `${dir.split('/').pop()}-wt`);
     dirs.push(wt);
     git(dir, 'worktree', 'add', '-q', '-b', 'side', wt);
@@ -661,7 +709,7 @@ describe('the log belongs to one clone and stays out of the tree', () => {
   });
 
   it('check and status write nothing — no log, no directory, no ref', () => {
-    const dir = repo(scheduled({ 'update-deps': 7, 'write-docs': 30 }));
+    const dir = repo(scheduled('update-deps', 'write-docs'));
     const before = git(dir, 'for-each-ref');
     const listing = () =>
       readdirSync(join(dir, '.git'), { recursive: true }).sort().join('\n');
@@ -674,7 +722,7 @@ describe('the log belongs to one clone and stays out of the tree', () => {
   });
 
   it('a corrupt log is reported, not treated as missing', () => {
-    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const dir = repo(scheduled('update-deps'));
     logged(dir, 'update-deps', 'changed', DAY);
     appendFileSync(logPath(dir), 'garbage\n');
     const done = run(dir, ['check']);
@@ -703,7 +751,7 @@ describe('the log belongs to one clone and stays out of the tree', () => {
   ];
   for (const [what, write] of malformed)
     it(`a record with ${what} is corrupt, for check, status and record alike`, () => {
-      const dir = repo(scheduled({ 'compact-readme': 30 }));
+      const dir = repo(scheduled('compact-readme'));
       logged(dir, 'compact-readme', 'unchanged', DAY);
       write(dir);
       for (const verb of ['check', 'status']) {
@@ -725,7 +773,7 @@ describe('a step renamed after its runs were logged', () => {
   ]) {
     const step = 'tituskirch-skills-setup';
     it(`keeps the baseline from ${previous} and records under ${step}`, () => {
-      const dir = repo(scheduled({ [step]: 30 }));
+      const dir = repo(scheduled(step));
       logged(dir, previous, 'unchanged', DAY);
       const done = run(dir, ['status']);
       assert.equal(done.status, NOTHING, done.out + done.err);
@@ -742,50 +790,35 @@ describe('a step renamed after its runs were logged', () => {
     });
 
     it(`refuses to record or schedule ${previous}`, () => {
-      const dir = repo(scheduled({ 'update-deps': 7 }));
+      const dir = repo(scheduled('update-deps'));
       const rec = run(dir, ['record', previous, 'changed']);
       assert.equal(rec.status, BAD_CALL, rec.out + rec.err);
-      const old = repo(scheduled({ [previous]: 7 }));
+      const old = repo(scheduled(previous));
       const done = run(old, ['check']);
       assert.equal(done.status, UNKNOWN, done.out + done.err);
-      assert.match(done.err, /unknown skill.*\btituskirch-skills-setup\b/);
+      assert.match(done.err, /HOLD maintenance.*tituskirch-skills-setup/);
     });
   }
 });
 
 describe('calls it cannot serve', () => {
   it('a bad verb, step or outcome exits 2', () => {
-    const dir = repo(scheduled({ 'update-deps': 7 }));
+    const dir = repo(scheduled('update-deps'));
     assert.equal(run(dir, ['frobnicate']).status, BAD_CALL);
     assert.equal(run(dir, []).status, BAD_CALL);
     assert.equal(run(dir, ['record', 'nope', 'changed']).status, BAD_CALL);
     assert.equal(run(dir, ['record', 'update-deps', 'great']).status, BAD_CALL);
   });
 
-  it('a schedule naming an unknown step, or no whole days, is unknown', () => {
-    assert.equal(
-      run(
-        repo({
-          pr: { base: 'dev' },
-          maintainRepo: { schedule: { nope: { days: 1 } } }
-        }),
-        ['check']
-      ).status,
-      UNKNOWN
-    );
-    assert.equal(
-      run(repo(scheduled({ 'update-deps': 0 })), ['check']).status,
-      UNKNOWN
-    );
-  });
-
   const invalid: [string, unknown][] = [
     ['maintainRepo: true', true],
     ['maintainRepo as a string', 'weekly'],
     ['maintainRepo as an array', []],
+    ['null schedule', { schedule: null }],
     ['schedule as an array', { schedule: [] }],
-    ['a step entry that is not an object', { schedule: { 'update-deps': 7 } }],
-    ['a step entry without days', { schedule: { 'update-deps': {} } }],
+    ['a disabled unknown step', { schedule: { nope: false } }],
+    ['a numeric step entry', { schedule: { 'update-deps': 7 } }],
+    ['an empty step object', { schedule: { 'update-deps': {} } }],
     ['days as a string', { schedule: { 'update-deps': { days: '7' } } }],
     ['days that are not whole', { schedule: { 'update-deps': { days: 1.5 } } }],
     ['days below one', { schedule: { 'update-deps': { days: -3 } } }],
@@ -798,7 +831,7 @@ describe('calls it cannot serve', () => {
     ],
     [
       'a step name with a trailing space',
-      { schedule: { 'update-deps ': { days: 7 } } }
+      { schedule: { 'update-deps ': true } }
     ]
   ];
   for (const [what, maintainRepo] of invalid)
@@ -839,7 +872,7 @@ describe('calls it cannot serve', () => {
     const done = run(
       repo({
         pr: { base: 'dev' },
-        maintainRepo: { schedule: { 'update-deps ': { days: 7 } } }
+        maintainRepo: { schedule: { 'update-deps ': true } }
       }),
       ['check']
     );
@@ -849,6 +882,7 @@ describe('calls it cannot serve', () => {
   for (const [what, maintainRepo] of [
     ['an empty maintainRepo', {}],
     ['an empty schedule', { schedule: {} }],
+    ['disabled steps', { schedule: { 'update-deps': false } }],
     ['schedule: false, the recorded decline', { schedule: false }]
   ] as const)
     it(`${what} is genuinely no schedule → nothing to act on`, () => {
@@ -891,7 +925,7 @@ describe('the script runs under the shells a skill meets', () => {
   );
   for (const shell of shells)
     it(`${shell}: due, recorded, nothing due`, () => {
-      const dir = repo(scheduled({ 'update-deps': 7, 'write-docs': 30 }));
+      const dir = repo(scheduled('update-deps', 'write-docs'));
       const call = (args: string[], status: number) => {
         const result = run(dir, args, shell);
         assert.equal(result.status, status, result.out + result.err);

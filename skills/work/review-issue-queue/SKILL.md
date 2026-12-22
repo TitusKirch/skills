@@ -8,7 +8,6 @@ allowed-tools:
   - Read
   - Grep
   - Glob
-  - Agent
 disallowed-tools:
   - AskUserQuestion
 ---
@@ -19,9 +18,9 @@ Delegate `awaitingReview` issues to fresh `review-issue` workers for `accepted`,
 
 With resolved `work: false`, report the opt-out and stop before locking or building the queue. Check required workers first.
 
-**OpenCode unattended run.** OpenCode ignores this skill's Claude Code-only `disallowed-tools` field, so **do not run it unattended** unless the effective OpenCode agent permission is `question: deny`. Copy this skill's [`templates/opencode-agent.md`](templates/opencode-agent.md) to `.opencode/agents/review-issue-queue.md` in the consuming repo, restart OpenCode, then use `opencode run --auto --agent review-issue-queue "Run the review queue once."`. The template denies questions and permits only the `general` subagent through OpenCode's `task` tool, so each issue still reaches a fresh worker. OpenCode has no native `/loop`; a scheduler or a human starts each later drain.
+**Unattended.** Set `TITUSKIRCH_SKILLS_UNATTENDED=1` for this invocation and propagate it through workers, retries and restarts. Apply **Attended or not** in the unit's REFERENCE. Require question denial throughout. Hold and report missing permissions.
 
-**Say "unattended" in config too, whatever the client.** A tool guard removes the question; it does not tell the skills a drain drives — `atomic-commit`, `pull-request`, `issue` — that nobody will answer. Launch an unattended drain under a profile setting the root `attended: false` (the documented one: `TITUSKIRCH_SKILLS_PROFILE=unattended`): **Attended or not** in `review-issue`'s REFERENCE.
+For OpenCode copy [the template](templates/opencode-agent.md) to `.opencode/agents/review-issue-queue.md`, restart and verify `question` and `task` are denied. Run `TITUSKIRCH_SKILLS_UNATTENDED=1 opencode run --auto --agent review-issue-queue "Run the review queue once."`.
 
 ## Workflow
 
@@ -29,20 +28,22 @@ With resolved `work: false`, report the opt-out and stop before locking or build
 
 - **Required** `review-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - **Required** `implement-issue` for reconcile, feedback and artifact binding. The same check validates both.
-- Resolve config with this skill's [`templates/resolve-config.sh`](templates/resolve-config.sh). Follow **Config**, **Round limits** and **The forge and its host** in `review-issue`'s REFERENCE and pass the verified identity and any explicit target to workers.
-- Once per drain, report each applicable unset opt-in (`work.parallel`, `verifyCi`) on its own line naming `tituskirch-skills-setup`. See **CI opt-in notice** in implement's REFERENCE. Include notices in unattended reports. Proceed on defaults without questions or config writes. Tell workers to stay quiet.
-- **A drain needs a request that names this loop.** "review the queue", "review what was pushed" is one. "Start the driver", "run the loop" or "work the queue" names no loop, and a remark about the queue's state — "three issues are waiting" — asks for nothing. Neither starts a drain: the run is a **preview** as below, and its report says which loop it would have been, what a drain would do, and how to ask for it.
+- Resolve config with this skill's [`templates/resolve-config.sh`](templates/resolve-config.sh). Follow **Config** and **The forge and its host** in `review-issue`'s REFERENCE using `work.tracker` then `issue.tracker`. Pass the verified identity and any explicit target to workers.
+- Report applicable unset `verifyCi` once per drain, including unattended. Name `tituskirch-skills-setup`. Workers stay quiet. Keep defaults without config writes.
+- Require a request naming this loop or its work. A generic driver or queue request or a remark about waiting issues yields at most a preview. Explain what the review drain would do and how to request it.
 - Plan-only requests preview the queue and planned reconcile without locks or writes. A live run re-reads state before acting.
-- **Preflight before locking.** Use **Launching a worker** in implement's REFERENCE for `launcher` and the effective `agents.review-issue`. Report its source and any failure before claiming, locking or reconciling. Use no substitute.
-- Take a drain id once with `sh "$skill/templates/worklock.sh" id`, then `acquire review <run>`. Held (10) or orphaned (11) stops this drain and reports its owner. The review drain lock leaves implementation drains and direct reviews independent. See **The single-flight lock** in review's REFERENCE.
+- Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
+- For delegation follow **Launching a worker** in implement's REFERENCE before locks, claims, charges and every start, retry or resume. Recheck operator authorization for provider and use, explicit paid or unknown billing approval, client capability, exact checkout trust, argv, assignment, live hc, direct parent proof and private restrictions. Choose and explain client, model and effort by risk, complexity and verified availability. Never inherit consent. Hold affected work on failure, report the remedy and continue independent work. No fallback.
+- From the coordinating clone use the checked `implement-issue` template `worker-guard.py` as `$guard`. Show `python3 "$guard" status` privately. Recheck `python3 "$guard" check "$provider" "$model" "$issue" "$run"` with canonical issue and drain ID. Block affected starts on denial or unreadable state. Only direct operator instructions permit changes. Keep records out of receipts and publications.
+- Run `acquire review "$run"`. Held (10) or orphaned (11) stops this drain and reports its owner. The review drain lock leaves implementation drains and direct reviews independent. See **The single-flight lock** in review's REFERENCE.
 
 ### 2. Reconcile — close out out-of-band actions, reclaim stale review leases
 
 After taking the drain lock, sweep leftover review worktrees by **Cleaning up worktrees** in `implement-issue`'s REFERENCE. Report removed and kept paths with reasons, including cleanup reported by workers. A preview skips cleanup and reports the four tracker sweeps without writes or hand-offs. Each tracker sweep respects **The hold** in `implement-issue`'s REFERENCE.
 
-**For a tracker sweep write, acquire `review:<ref>`.** A held lock leaves the issue alone. Re-read the issue label and PR state under the lock, then write if both still agree with the sweep and release. A shared assignee proves no lease is abandoned.
+**Before a sweep write**, acquire `review:<ref>`. Skip held locks. Re-read issue and PR under lock, write only on agreement and release. A shared assignee proves no abandonment.
 
-**(a) Out-of-band human actions on the PR** — for every issue in `awaitingReview`, check whether a human acted on **its** PR out-of-band. "Its" is settled first: the pull request **bound** to the issue — this repository, the issue's branch, an allowed base, exactly one (**Binding the pushed artifact** in `implement-issue`'s REFERENCE) — looked up in every state, on GitLab with `--all`. A fork's pull request that says `Fixes #<n>` is not it and moves no label; two candidates are an ambiguity to report, not a choice.
+**(a) Human action on a PR** — For each `awaitingReview` issue, apply **Binding the pushed artifact** in implement's REFERENCE across all states (GitLab `--all`). Require this repository, the issue branch, an allowed base and a unique match. Ignore fork references. Report ambiguity without writes.
 
 - **Ordinary PR merged by someone with authority** → post or reuse the `accepted` comment with the merged head, then set `accepted`. Report native or unauthorized merges without supplying a verdict.
 - **PR closed, unmerged** → comment, then set `blocked`. Both comments: **A request no longer open** in `review-issue`'s REFERENCE.
@@ -53,7 +54,7 @@ After taking the drain lock, sweep leftover review worktrees by **Cleaning up wo
 
 **(c) Late CI results** — apply **A late CI result** in `review-issue`'s REFERENCE to each `escalated` issue. Hand only proven green or red candidates to step 5, ahead of the queue and within the cap. Report the failed condition or unresolved CI. The sweep writes nothing.
 
-**(d) Red after `accepted`** — for every issue in `accepted` with a bound pull request — open, merged or closed — read that pull request's checks on the head the `accepted` verdict named; a run a push to `pr.base` or `branch:<name>` triggered is the integration branch's and is not read. A failing one is **listed in the report** with the failing job, the head and the log link; no label, no comment. `accepted` stays terminal, and reopening it is a person's decision.
+**(d) Red after `accepted`** — For every accepted issue with a bound PR in any state, inspect the PR checks on the verdict head. Exclude integration branch runs. Report failing job, head and log link. Never comment, relabel or reopen.
 
 Idempotent; nothing to reclaim or close out is the normal outcome. Every other `escalated` issue is left untouched — it waits on a human, not on this drain.
 
@@ -71,27 +72,33 @@ Announce the ordered queue and effective ceilings, then drain without fresh conf
 
 Follow **Requested outcome** in the reviewer's SKILL.md. Pass endpoint, limits, gates and progress where allowed and relay any narrowing.
 
-Use `task limits` in preview. Announce limits and begin or continue the authorized task. Apply **Rolling admission** in implement's REFERENCE at stage `review`, including for bounded sequential drains. Request a grant per coordinated start and relay confirmed verdicts. The drain owns charge, reconciliation and settlement.
+Preview with `task limits`. Announce limits and begin or continue the authorized task. Follow **Rolling admission** in implement's REFERENCE using this queue's `templates/work-loop.sh`, stage `review` and drain `$run`. Preserve scope, counters, ten-start drain default and stricter ceilings. Request each coordinated grant. Relay confirmed verdicts promptly.
+
+Reconcile all occupancy. Fit aggregate demand to fresh CPU, memory, disk and provider measurements, preserving hard limits and isolated gates. Missing metrics allow one start only from reconciled idle. Use atomic `task admit` even for one worker and `task reserve` for checks. Start once only on `admitted` or `reserved` respectively.
+
+Use implement’s guarded `hc run --bg --parent "$parent"` with a fresh `$worker_run` per worker. Verify the immediate parent on readback. Uncertainty freezes dispatch and retains charges, locks and work. The drain reconciles and settles with `task finish` and every member's exit or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
 
 On continuation, dispatch only authorized handoffs and heads. Recheck handoff, published head, verdict, hold and ownership under the drain lock. Use normal admission. The worker rechecks under its issue lock.
 
 Follow **Progress updates** in `implement-issue`'s REFERENCE as results arrive.
 
-Start a fresh `review-issue` worker per issue, using the configured launcher, model and checkout. Hand on sweep (c)'s late CI first and tell each such worker. **Sequential** re-fetches after each worker. **Parallel** follows **Rolling admission** in `implement-issue`'s REFERENCE with this queue's `templates/work-loop.sh`. Report dispatch constraints and what clears them.
+Start one fresh read-only `review-issue` worker per admitted issue, independent of the implementer. Dispatch sweep (c)'s late CI first and tell the worker. Re-fetch on refill. Report dispatch constraints and remedies. Escalate persistent or returning blockers immediately from review history.
 
 **Per-issue lock, always.** Every worker takes its issue's review lock before anything else, lease or not. A worker that finds it held — a direct review got there first — returns without a verdict, and the drain takes the next issue.
 
-**Gates on a shared branch are paced against pushes.** Under `branch:<name>`, sequential or parallel, each worker holds its side of the branch's gate lock from before its gate until its verdict, so no sibling's push invalidates the run. Reviewers hold it side by side; one that finds a push waiting waits for it to land before it starts its gate, which is progress and not a hang. The drain itself takes no side of that lock. **The shared-branch gate lock** in `review-issue`'s REFERENCE.
+**Gates on a shared branch are paced against pushes.** Under `branch:<name>`, workers share the gate lock from before verification through verdict. Wait for pending pushes before starting gates. The drain takes neither side. See **The shared-branch gate lock** in review's REFERENCE.
 
-**Per-issue lease.** With `labels.reviewing` on, the worker claims before review and clears the lease on exit by **Lease assignee** in `implement-issue`'s REFERENCE. Server labels narrow races across clones. Local leases only cover this checkout and default to off. With reviewing off or for late CI, workers take just the issue lock and preserve assignees.
+**Per-issue lease.** With `labels.reviewing` on, the worker claims before review and clears the lease on exit by **Lease assignee** in `implement-issue`'s REFERENCE. Server labels narrow races across clones. Local leases cover only this checkout. With reviewing off or for late CI, workers take just the issue lock and preserve assignees.
 
 At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort**, **Launching a worker** and **Worker usage records**. Reconcile admissions, reservations and verdicts before retry. Apply review's **Effort stop**.
 
-**Confirm unit results against the tracker.** Under `hc`, use `templates/work-loop.sh worker-result` (**Launching a worker** in `implement-issue`'s REFERENCE). A null head conflicts with an authorized verdict naming a head. Reconcile indeterminate results in step 2 without relaunching on that basis. A witnessed exit without a result permits immediate reap by worker id and return of a verified `reviewing` lease. `gateUnavailable` and `error` stop even without tracker confirmation.
+**Confirm unit results against the tracker.** Use `templates/work-loop.sh worker-result` (**Launching a worker** in `implement-issue`'s REFERENCE). A null head conflicts with an authorized verdict naming a head. Reconcile indeterminate results in step 2 without relaunching on that basis. A witnessed exit without a result permits immediate reap by worker id and return of a verified `reviewing` lease. `gateUnavailable` and `error` stop even without tracker confirmation.
 
 **Heartbeat the drain lock each iteration** and release it explicitly at step 6 (**The single-flight lock** in `review-issue`'s REFERENCE).
 
 Each worker returns a verdict — `accepted`, `changes-requested`, `escalated`, or `blocked` — or `gate unavailable`, or an error. Any verdict → **continue**. **`gate unavailable` stops the drain**: the checks could not be run as required on this machine, no verdict was written, the issue is back on `awaitingReview`, and every further issue would meet the same runner — release the lock and report the missing capability. A **hard error** (git broken, tracker down) stops the drain the same way.
+
+After a confirmed handoff or verdict relay implement’s **PR lifecycle report** once, including during reconciliation. Only external sync manages PR lifecycle labels. Never poll, repair, infer trust or gate on them. Preserve unrelated labels and comments.
 
 ### 6. Report & release
 
@@ -104,21 +111,20 @@ Give each verdict, reconciliation and each freed lock or lease with the observed
 - **`blocked`** — need a human call; a red attributed to the CI environment lands here, with the failing job and its log link.
 - **Held** — every issue under the hold, left until a human removes it.
 - **Red after `accepted`** — every accepted issue whose pull request, open, merged or closed, has since gone red (sweep (d)): the failing job, the head and the log link. No label was changed.
-- **Hints recurring across issues** — every hint id that more than one issue of this drain reported, with those issues and where each was routed. A hint that keeps coming back wants a lint rule or an `AGENTS.md` line rather than one more follow-up (**Where hints go** in `review-issue`'s REFERENCE).
+- **Recurring hints** — list each repeated hint ID with issues and routes. Suggest a lint rule or `AGENTS.md` guidance (**Where hints go** in review’s REFERENCE).
 
-**Then name the queue's state**, so a repeating driver (`/loop` where supported, cron, a human) knows whether to run again, wait, or stop. **Query the tracker again first**: work that became reviewable while the last issue was being reviewed is already there. Then decide **in this order**:
+**Query again for the queue state** in this order.
 
-**Eligible work left at a task or stage ceiling → `exhausted`.** Report the ledger totals and outstanding work, binding limit and what permits continuation. End this scope after settling admitted work.
+1. **`exhausted`** — task or stage ceiling with eligible work left. Settle admitted work, end this scope and report ledger totals, outstanding work, binding limit and what permits continuation.
+2. **`work remaining`** — absent a drain stop, another drain of this task can take work now, including sweep (c). Exclude skipped or self-returned issues unless the head or brief changed. Repeat immediately.
+3. **`backpressure`** — unheld `approved` or `changesRequested` or live `implementing` could feed review. Watch the implement lock. Exclude reclaimable leases. Wait and recheck while `refreshed` advances, or while issue `updatedAt` is fresh if the lock is absent between drains. Past the stale window stop and report a frozen lock or the unattended count.
+4. **`quiescent`** — confirm quiet after waiting. Terminal outcomes alone never keep the loop alive.
 
-1. **An issue in `awaitingReview` this loop can take now, or a late green or red CI result that sweep (c) would hand on in another drain of this task → `work remaining`.** Run again **immediately**, never wait. One skipped never counts, nor one this run itself left in `awaitingReview`, unless its head or brief changed since; and none does once `gate unavailable` or a hard error stopped the drain.
-2. **None, but issues sit unheld in `approved`/`changesRequested`, or in `implementing` (held: not one reconcile would reclaim) → `backpressure`.** An implementation produces `awaitingReview`, which is this loop's input. **Wait, then re-check.** The **implement** lock's `refreshed` heartbeat advancing means keep waiting; frozen past the stale window means the implement drain crashed → **stop and report**. That lock **absent** is **not** by itself a reason to stop — in the coordinating clone it is a counterpart between cap-ended runs, and it reads the same for one started in a second clone anyway (unsupported) — so fall back to the waited-on issues' `updatedAt`: fresh → keep waiting; frozen past the stale window → stop, naming how many wait unattended.
-3. **Otherwise — only terminal states left (`accepted`/`blocked`/`escalated`) → `quiescent`.** Stop; none of them ever keeps the loop alive. An empty query taken **straight after** finishing an issue is not this: only a check that follows a **wait** is evidence the queue is quiet.
-
-**How long each wait lasts is `work.loop.mode`** (default `auto`), and it never changes _whether_ to wait — step 2's cascade decides that: the modes, and the one call `auto` blocks in on the **implement** lock, are **Queue state** in `implement-issue`'s REFERENCE. The wait happens **between** drains, after the lock is released.
+Between drains release locks and follow **Queue state** in `implement-issue`'s REFERENCE. Wake on events or the next bounded refresh. Stop at deadline and report stalls.
 
 ## Config
 
-The root `launcher` and `agents` keys (**Launching a worker** in `implement-issue`'s REFERENCE) accompany `work.*`, laid out in `review-issue`'s REFERENCE under **Config**; follow **Reading the config** using [`templates/resolve-config.sh`](templates/resolve-config.sh).
+Use committed policy and **Reading the config** in the unit's REFERENCE. Apply resolver `--check work --check labels` and `--check review`, plus `--check launch` for starts and `--check write` for writes. Report detection sources and hold unresolved actions. Recheck pushed grants or specific approval acts against destination, scope and revision before writes. Detection grants nothing.
 
 <skills-authority-reduced>
 
@@ -180,4 +186,4 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Reference
 
-Shared contracts are in `review-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **The forge and its host**, the review unit, the selection query, the round count, the escalation policy and the feedback recipes. See `implement-issue-queue` and `implement-issue`'s DESIGN for implementation and lifecycle.
+Shared contracts are in `review-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **The forge and its host**, the review unit, the selection query, review history, the escalation policy and the feedback recipes. See `implement-issue-queue` and `implement-issue`'s DESIGN for implementation and lifecycle.

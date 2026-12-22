@@ -808,7 +808,12 @@ function syncContracts(
     { mention: WORKLOCK_PATH, name: 'worklock.sh', source: p.worklock },
     { mention: VERIFY_RUN_PATH, name: 'verify-run.sh', source: p.verifyRun },
     { mention: WORK_LOOP_PATH, name: 'work-loop.sh', source: p.workLoop },
-    { mention: BRAND_PATH, name: 'brand.py', source: p.brand }
+    { mention: BRAND_PATH, name: 'brand.py', source: p.brand },
+    {
+      mention: 'templates/worker-guard.py',
+      name: 'worker-guard.py',
+      source: join(p.root, 'scripts', 'worker-guard.py')
+    }
   ];
   const mirrored = contracts(p);
   const core = join(p.root, 'cores', coreName);

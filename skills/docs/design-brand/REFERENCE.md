@@ -2,22 +2,7 @@
 
 ## Config
 
-Resolve `launcher`, `attended` and effective `agents.design-brand` with `--with-provenance`.
-
-```json
-{
-  "launcher": "hc",
-  "agents": {
-    "roles": {
-      "design": {
-        "consensus": ["claude:opus@high", "codex:gpt-6.3-astra@high"]
-      }
-    }
-  }
-}
-```
-
-Before launch require an object with just `consensus` (two supported `client:model@effort` workers) and optional positive integer `rounds` (default 2). Absence or own `false` leaves the pair missing. Report missing or invalid settings with their source.
+Agree on two qualified, independently authorized workers and two critique rounds by default. Keep the pair even when one worker would suffice. Ask before changing the round count. Require explicit provider and purpose approval and separate paid consent for API or unknown billing. Sign-in, trust and session settings grant nothing.
 
 <skills-config>
 
@@ -72,11 +57,11 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ### Launching
 
-Use **Optional** `implement-issue` for “Launching a worker”. If unavailable, use this standalone recipe.
+Use **Optional** `implement-issue` for “Launching a worker”. Its Herdr checks apply at every hop. If unavailable, require a trusted coordinator's verified reservation for the whole pair and use the fallback below. Hold before either start if reservation, current checks or support are missing.
 
-- **`builtin`** uses the host's local spawn. Claude Code's Agent tool can carry `sonnet`, `opus`, `haiku` or `fable` and the Claude effort levels below. OpenCode's task tool cannot pass the model and effort. A host without a spawn that honours the entry must stop.
-- `hc` needs trusted executable paths and confirmed local checkout. Check `hc run --help` and both clients. Use `claude --model <model> --effort <effort> <prompt>` (2.1.337, low/medium/high/xhigh/max) or `codex --no-daemon -m <model> -c model_reasoning_effort="<effort>" <prompt>` (0.173.0, check `codex debug models`). Recheck changed versions. Omit unset effort. No OpenCode, permission, bypass or profile flags.
-- Before either start require the operator-confirmed coordinator address on this core and session. Recheck `core.id`, live address and `created_ms` each time. Ignore inherited IDs and report mismatches. Run `"$hc" run --bg --parent "$parent"` with scratch cwd, fresh run label, unique name and client argv. Match returned address, name, run and parent with `"$hc" get --json "$address"`. On doubt stop dispatch and keep both attempts for reconciliation. Never retry or close uncertain workers.
+- Use only `hc`. Require an absolute trusted executable, verified exact checkout trust, supported client, model and effort and the approved billing path. Explain the choices. Report unavailable work unattended. Use `--check launch`. From the coordinating clone check [restrictions](templates/worker-guard.py) privately with `python3 -I "$guard" check PROVIDER MODEL ISSUE RUN` before admission and each start, for the run and attempt IDs. No opt-out, host subagent or substitute.
+- Recheck `hc run --help` and both clients. Via absolute `env` pass `TITUSKIRCH_SKILLS_UNATTENDED` (1 only on explicit instruction, otherwise 0). Use absolute `claude --model <model> --effort <effort> <prompt>` with `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` or `codex --no-daemon --no-alt-screen -m <model> -c model_reasoning_effort="<effort>" <prompt>`. No OpenCode, permission, bypass or profile flags.
+- Require the operator-confirmed coordinator on this core and session. Verify `core.id`, live address and `created_ms` each time. Ignore inherited IDs and report mismatches. Run `"$hc" run --json --bg --parent "$parent"` with scratch cwd, fresh run label, unique short name and client argv. Match returned address, name and parent and the requested run label against `"$hc" get --json "$address"`. On doubt hold dispatch through restarts and keep attempts for reconciliation. Never retry or close uncertain workers.
 - Start both before bounded waits. Read by returned address. Report addresses and failures. Missing, blocked or malformed results stop before writing. Keep the pair throughout. Close only owned, settled workers.
 
 ## Proposal and critique

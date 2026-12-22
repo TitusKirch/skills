@@ -21,7 +21,7 @@ Read the file once. For **Author authority** (`REFERENCE.md`), use `git log --fo
 
 ## The refinement states are `state` keys
 
-Where `work.labels.refining` or `work.labels.awaitingApproval` is set, the claim and the record of **The refinement states** (`REFERENCE.md`) are the `state` keys `refining` and `awaitingApproval`. Each is a **transition**, written as **Writing a transition** in `implement-issue`'s `trackers/local.md` states: under the **store** lock, one parsed snapshot, only `state` changed, the body byte for byte, while the tree is on `pr.base`, as one commit touching only the issue file. The assignee is left as it is.
+The claim and record use `state` keys `refining` and `awaitingApproval`. Both default on, as do the `needs triage` and `ai: hold` labels. Respect each `work.labels` opt-out. Each is a **transition**, written as **Writing a transition** in `implement-issue`'s `trackers/local.md` states: under the **store** lock, one parsed snapshot, only `state` changed, the body byte for byte, while the tree is on `pr.base`, as one commit touching only the issue file. The assignee is left as it is.
 
 | Configured              | claim                 | record — a brief left for the human                   | way back                      |
 | :---------------------- | :-------------------- | :---------------------------------------------------- | :---------------------------- |
@@ -34,7 +34,7 @@ Where `work.labels.refining` or `work.labels.awaitingApproval` is set, the claim
 - **A write from no state** expects the `state` line absent, empty or `null`. An empty or `null` line is **replaced in place**; an absent one becomes the last frontmatter line. Never write a second `state` key. **A way back to no state** removes the line.
 - **A way back rebases a pending write's read.** Verify `$current` and require that `$f` hashes to it under the same lock. Then bind the pending `append` and the decision records to the commit and hash the way back left. Otherwise the brief moved.
 - **An attended record drops the untriaged entry** (`work.labels.needsTriage`) in the same commit. Write a single-quoted flow array, preserving order (`labels: []` if empty). Other writes preserve the field byte-for-byte, as does a record with no matching entry or unreadable labels. Report a retained marker with its removal.
-- **With `awaitingApproval` on, the worker commits the brief and state together**, also under `refine-issue-queue`. Without standing approval for its proposal, report it as uncommitted and record no transition. A pass with nothing proposed can commit the state alone.
+- **With `awaitingApproval` on, the worker commits the brief and state together**, also under `refine-issue-queue`. Without approval for its proposal, report it as uncommitted and record no transition. A pass with nothing proposed can commit the state alone.
 - **With `awaitingApproval` off the append stays uncommitted**, so the record, which only takes `refining` back, commits the state change **alone**: never `git commit -- "$f"`, which would commit the append with it. Under the store lock, on `pr.base`, with the hash `append` printed, or `stale-brief` for a crashed pass:
 
   ```sh
@@ -55,7 +55,7 @@ sh "$skill/templates/work-loop.sh" stale-brief "$main" "$f"
 
 | Answer          | Means                                                                                                              | The run                                                                                   |
 | :-------------- | :----------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------- |
-| `held`          | the committed issue carries its configured hold                                                                    | reports it and leaves the claim in place                                                  |
+| `held`          | the committed issue carries the effective hold                                                                     | reports it and leaves the claim in place                                                  |
 | `none`          | the file is the claim's revision, with no id used twice: no brief was stored                                       | carries on as a pass of its own                                                           |
 | `stored <hash>` | only whole blocks of this skill's shape follow that revision, none dated before the claim, and no id is used twice | writes the record the crashed pass never wrote, for the file as `<hash>` names it         |
 | `human`         | the evidence cannot say which pass wrote what                                                                      | writes nothing, releases the lock and leaves the claim for a human, naming what was found |
@@ -96,7 +96,7 @@ current=$(sh "$skill/templates/work-loop.sh" local-revision "$main" "$f" "$read_
 after=$(printf '%s\n' "$block" | sh "$skill/templates/work-loop.sh" append "$f" "$read" "$read_commit")
 ```
 
-Each intervening issue commit must add or remove only the configured hold, preserving the other label values and order and every byte outside `labels`. Matching endpoints alone do not prove this.
+Each intervening issue commit must add or remove only the effective hold, preserving the other label values and order and every byte outside `labels`. Matching endpoints alone do not prove this.
 
 | Exit | Means                                                                                    |
 | ---: | :--------------------------------------------------------------------------------------- |
@@ -125,5 +125,5 @@ Apply it: in .agents/issues/0042-add-a-local-tracker.md set `state: 'approved'` 
 ```
 
 - **Reported, never applied**, and it names the fields and their values, never a runnable in-place rewrite such as `sed -i`.
-- **Omit the `labels` half** where `needsTriage` is unset or the file does not carry it, as after an attended record. **Omit the whole line** where the verdict is `still open`.
+- **Omit the `labels` half** where `needsTriage` is off or the file does not carry it, as after an attended record. **Omit the whole line** where the verdict is `still open`.
 - `state: 'approved'` replaces an `awaitingApproval` in the same line. Where that record already committed the brief, the human's commit carries the state and the labels alone.

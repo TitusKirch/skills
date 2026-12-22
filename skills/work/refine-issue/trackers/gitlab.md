@@ -9,7 +9,7 @@ Use the [bundled resolver](../REFERENCE.md) with provider `gitlab`. Keep its `ho
 - **Candidates** — the `candidates` command of **Finding the candidates** (`REFERENCE.md`), never a single `glab issue list`, which is one page.
 - **Duplicates** — `glab issue list --repo "$webUrl" --search '<the issue’s key terms>' --output json`, over title and description, within this project only.
 - **Already solved** — use `git log --since=` and `glab mr list --repo "$webUrl" --merged --output json`. For a date-bounded list use `glab api --hostname "$host" "projects/$project/merge_requests?state=merged&updated_after=<since>" --paginate`. After a successful read, filter by `merged_at` and show `{iid,title,merged_at,web_url}`. Say **merge request** in the report.
-- **Write** — `glab api --hostname "$host" --method PUT "projects/$project/issues/<n>" --field description=@<tmp>` replaces the description and preserves trailing newlines. Autonomous replacement requires `grant replace`, the project ID of `origin` on its resolved host, and the checks in **Bound to the revision it was built from**. Read back the description and its edit history. Read system notes through `notes` and use the server's description history to recover any replaced text it exposes.
+- **Write** — `glab api --hostname "$host" --method PUT "projects/$project/issues/<n>" --field description=@<tmp>` replaces the description and preserves trailing newlines. Autonomous replacement requires **The write and its approval** for replacement (`grant replace`), the project ID of `origin` on its resolved host, and the checks in **Bound to the revision it was built from**. Read back the description and its edit history. Read system notes through `notes` and use the server's description history to recover any replaced text it exposes.
 - **Refinement states** — each write of **The refinement states** (`REFERENCE.md`) is one `glab issue update --repo "$webUrl" <n>` with `--label` / `--unlabel` for these labels only, each where that state is configured, read back with `glab issue view --repo "$webUrl" <n> --output json`:
 
   | Write                              | Flags                                                                                                                                               |
@@ -23,7 +23,7 @@ Use the [bundled resolver](../REFERENCE.md) with provider `gitlab`. Keep its `ho
 
 - **The approved label stays the human's** — `glab issue update --repo "$webUrl" <n> --label "<approved>" --unlabel "<needsTriage>,<awaitingApproval>"` is printed, never run: each label in `--unlabel` only where it is on and the issue carries it, the flag dropped where neither is (**Report output** in `REFERENCE.md`).
 
-**The label shape is the config's.** The lifecycle names come from `work.labels.*` verbatim, scoped (`ai::ready`) or flat. A label may be the **project's** or the **group's** and applies by name either way, so resolve against both before reporting one as unresolvable.
+Use canonical lifecycle names and honor label opt-outs. Reconcile custom mappings before use. A label may be the **project's** or the **group's** and applies by name either way, so resolve against both before reporting one as unresolvable.
 
 The attended write, behind its compare:
 

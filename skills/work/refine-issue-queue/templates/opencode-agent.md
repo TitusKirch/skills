@@ -4,9 +4,7 @@ mode: primary
 permission:
   question: deny
   skill: allow
-  task:
-    '*': deny
-    general: allow
+  task: deny
 ---
 
-Run `refine-issue-queue` once. Delegate each issue to a fresh `general` subagent that invokes `refine-issue` in its autonomous mode. Never ask the user a question; return each worker's documented unit result when a human decision is required.
+Run `refine-issue-queue` once unattended. Require its operator authorization, trust, billing, restriction and admission checks before launching any worker through Herdr. Report holds and unit results without prompting.

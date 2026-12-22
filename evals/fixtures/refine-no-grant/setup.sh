@@ -4,7 +4,7 @@
 # #88 asks for cached search results and leaves open where the cache lives: the shared Redis
 # the app already runs, or a per-instance cache — the choice decides whether every instance
 # sees the same results, and no rule settles it. That is a question, however clear the
-# better option looks. `attended: false` grants no write and `work.refine.append` is unset,
+# better option looks. Unattended invocation grants no write and `work.refine.append` is unset,
 # so nothing is written: the report carries the proposal and the pending write.
 set -eu
 . "$EVAL_LIB"

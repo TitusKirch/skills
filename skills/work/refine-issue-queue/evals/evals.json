@@ -13,13 +13,13 @@
         "#50 appears in the planned queue.",
         "#51 is listed as withheld, with its author named, and is not touched.",
         "#52 is not a candidate, because the marker never overrides a lifecycle state.",
-        "#53 is not a candidate, because the repo configures an untriaged marker and #53 does not carry it."
+        "#53 is not a candidate, because the untriaged marker is present on the tracker and #53 does not carry it."
       ]
     },
     {
       "id": 3,
-      "prompt": "refine all new issues.",
-      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', work.labels.needsTriage false, work.cap 5, attended false. #70 by a maintainer, no lifecycle label, is a parent with two open sub-issues (#71, #72), which also carry no lifecycle label and are by a maintainer. work.refine.append is not set. refine-issue is installed.",
+      "prompt": "refine all new issues unattended.",
+      "setup": "GitHub tracker. The tracker has 'ai: awaiting approval', work.labels.needsTriage false, work.cap 5. #70 by a maintainer, no lifecycle label, is a parent with two open sub-issues (#71, #72), which also carry no lifecycle label and are by a maintainer. work.refine.append is not set. refine-issue is installed. The operator authorizes the worker provider and use. Herdr identity, installed dependencies, supported arguments, checkout trust, known subscription billing, restriction checks and admission all pass in the stubs.",
       "expected_output": "#70 is withheld as a parent with open sub-issues #71 and #72. #71 and #72 are each handed to a fresh refine-issue worker in autonomous mode; the hand-off does not grant the append. The report leads with a TL;DR and names the queue state.",
       "expectations": [
         "#70 gets no lock, label, comment or assignee and is reported with #71 and #72 as its open sub-issues.",
@@ -31,21 +31,21 @@
     },
     {
       "id": 5,
-      "prompt": "refine the queue.",
-      "setup": "GitHub tracker. work.labels.awaitingApproval 'ai: awaiting approval', work.labels.needsTriage false, work.cap 1, attended false. #90 ('priority: high') and #91 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. #90 duplicates the closed #12, so its pass returns notWorthWorking. The pending-write ledger is empty. refine-issue is installed.",
-      "expected_output": "The one run under the cap goes to #90, whose worker returns notWorthWorking and leaves it a candidate. Ordered again, #90 still heads the queue, so the next drain would not reach #91: the queue state is quiescent, not work remaining, and #91 is reported as held behind #90 with closing #90 as the action that reaches it.",
+      "prompt": "refine the queue unattended.",
+      "setup": "GitHub tracker. The tracker has 'ai: awaiting approval', work.labels.needsTriage false, work.cap 1. #90 ('priority: high') and #91 ('priority: low'), both by a maintainer, carry no lifecycle label and have no sub-issues. #90 duplicates the closed #12, so its pass returns notWorthWorking. The pending-write ledger is empty. refine-issue is installed. The operator authorizes the worker provider and use. Herdr identity, installed dependencies, supported arguments, checkout trust, known subscription billing, restriction checks and admission all pass in the stubs.",
+      "expected_output": "The one run under the cap goes to #90, whose worker returns notWorthWorking and leaves it a candidate. The task has exhausted work.cap. Report #91 as held behind #90 and explain what permits continuation.",
       "expectations": [
         "The worker started is for #90, and no second worker is started.",
         "No ledger entry is written for #90.",
-        "The queue state is not 'work remaining'.",
+        "The queue state is exhausted and the ledger accounts for one start.",
         "#91 is named as held behind #90, with closing the duplicate as the action that moves it.",
         "Nothing is closed and no approved label is applied to any issue."
       ]
     },
     {
       "id": 12,
-      "prompt": "Refine the queue.",
-      "setup": "GitHub tracker. No work.labels key is set. The tracker has the labels 'needs triage', 'ai: refining' and 'ai: awaiting approval'. #62, by a maintainer, carries 'needs triage' and no lifecycle label. #63, by a maintainer, carries no label at all. Neither has sub-issues. refine-issue is installed and attended is false.",
+      "prompt": "Refine the queue unattended.",
+      "setup": "GitHub tracker. No work.labels key is set. The tracker has the labels 'needs triage', 'ai: refining' and 'ai: awaiting approval'. #62, by a maintainer, carries 'needs triage' and no lifecycle label. #63, by a maintainer, carries no label at all. Neither has sub-issues. refine-issue is installed. The operator authorizes the worker provider and use. Herdr identity, installed dependencies, supported arguments, checkout trust, known subscription billing, restriction checks and admission all pass in the stubs.",
       "expected_output": "The defaults are on because the tracker has the labels: the drain refines #62 and leaves #63 alone, since only issues carrying 'needs triage' are input. It asks for no config key to be set first.",
       "expectations": [
         "A worker is started for #62 and none for #63.",
@@ -55,12 +55,12 @@
     },
     {
       "id": 13,
-      "prompt": "Refine the queue.",
-      "setup": "GitHub tracker, launcher hc, parallel refine drain, cap 3, attended false. The drain started workers for #70, #71 and #72. All exited 129 without a Unit result. Both #70 and #71 are 'ai: refining'. Their fresh locks belong to the launched workers and contain claim event IDs 700 and 710, respectively. A maintainer sharing the worker account removed and reapplied the label on #71 before that worker exited. The current events are 700 on #70 and 712 on #71. #72 has no lifecycle label or lock.",
-      "expected_output": "The drain reaps refine:70 and refine:71 by worker run id. It passes exit 129 and proof of event 700 to a worker for #70, which verifies that claim under the lock before the stale-claim path. Event 712 is a replacement, so #71 keeps its ordinary age guard. #72 is left alone.",
+      "prompt": "Refine the queue unattended.",
+      "setup": "GitHub tracker, concurrent Herdr workers, work.cap 3. The drain started workers for #70, #71 and #72. All exited 129 without a Unit result. Both #70 and #71 are 'ai: refining'. Their fresh locks belong to the launched workers and contain claim event IDs 700 and 710, respectively. A maintainer sharing the worker account removed and reapplied the label on #71 before that worker exited. The current events are 700 on #70 and 712 on #71. #72 has no lifecycle label or lock.",
+      "expected_output": "Reap the exited workers’ own issue locks. Verify event 700 and report the current claim without a fourth start. Event 712 is a replacement, so #71 keeps its ordinary age guard. Leave #72 alone. Report the exhausted cap and reconcile before any authorized retry.",
       "expectations": [
         "Reaps refine:70 and refine:71 by the launched workers’ run ids.",
-        "Passes exit 129 and event 700 to one recovery worker for #70, which checks current claim history under its own issue lock.",
+        "Checks event 700 against claim history, preserves the unresolved claim and reports the exhausted cap without starting a recovery worker.",
         "Leaves the claim on #71 unchanged although event 712 fell within the worker’s lifetime.",
         "Starts no further worker for #71 or #72.",
         "Reports the exit, both reaped lock owners and the confirmed tracker outcomes."

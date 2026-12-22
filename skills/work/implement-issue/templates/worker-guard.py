@@ -105,6 +105,38 @@ def apply(common, folder, cmd, args):
     return {"revoked": args[0]}
 
 
+def preflight(args):
+    # The coordinator supplies a fresh, private record from its own checks.
+    # No settings, issue text, client output or persisted allowlist is read.
+    p = json.load(sys.stdin, object_pairs_hook=distinct)
+    issue, run, attempt, cwd, hc, use, *argv = args
+    require(all((issue, run, attempt, use)) and isinstance(p, dict))
+    provider, model, effort = p["provider"], p["model"], p["effort"]
+    require(isinstance(effort, str) and effort and provider in ("codex", "claude"))
+    require(p["authorization"] == {"provider": provider, "use": use} and p["use"] == use)
+    require(p["hc"] == hc and p["checkout"] == cwd and os.path.isdir(cwd))
+    require(all(p[k] is True for k in ("trust", "capability", "effortSupported")))
+    require(p["billing"] in ("subscription", "local") or
+            (p["billing"] in ("api", "unknown") and p["paidConsent"] is True))
+    if use == "review":
+        require(p["fresh"] is True and p["readOnly"] is True)
+    client, env = p["client"], p["env"]
+    for path in (client, env, hc):
+        require(os.path.isabs(path) and os.path.isfile(path) and os.access(path, os.X_OK))
+    require(os.path.basename(client) == provider and os.path.basename(env) == "env")
+    signal = os.getenv("TITUSKIRCH_SKILLS_UNATTENDED", "0")
+    require(signal in ("0", "1") and "TITUSKIRCH_SKILLS_PROFILE" not in os.environ)
+    expected = [env, "TITUSKIRCH_SKILLS_UNATTENDED=" + signal]
+    if provider == "codex":
+        expected.extend([client, "--no-daemon", "--no-alt-screen", "-m", model, "-c",
+                         "model_reasoning_effort=" + json.dumps(effort)])
+    else:
+        expected.extend(["CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1", client,
+                         "--model", model, "--effort", effort])
+    require(argv[:-1] == expected and argv[-1] and not argv[-1].startswith("-"))
+    return [provider, model, issue, run], attempt
+
+
 def main():
     os.umask(0o077)
     common = subprocess.check_output(
@@ -121,7 +153,12 @@ def main():
     folder = os.open(STORE, directory, dir_fd=base)
     s = os.fstat(folder)
     require(s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o700)
-    print(json.dumps(apply(common, folder, sys.argv[1], sys.argv[2:])))
+    cmd, args = sys.argv[1], sys.argv[2:]
+    if cmd == "preflight":
+        args, attempt = preflight(args)
+        apply(common, folder, "check", args[:3] + [attempt])
+        cmd = "check"
+    print(json.dumps(apply(common, folder, cmd, args)))
 
 
 if __name__ == "__main__":

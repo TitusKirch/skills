@@ -219,12 +219,10 @@ test(`OpenCode ${OPENCODE_VERSION} loads the linked skills and enforces queue pe
     assert.equal(action(queue, 'question', '*'), 'deny');
     assert.equal(action(queue, 'skill', '*'), 'allow');
     assert.equal(action(queue, 'task', '*'), 'deny');
-    assert.equal(action(queue, 'task', 'general'), 'allow');
+    assert.equal(action(queue, 'task', 'general'), 'deny');
   }
 
-  // The queue's own `question: deny` does not reach the workers it spawns: `task`
-  // runs `general` under that agent's permissions. An unattended drain only holds if
-  // the worker cannot ask either, so pin the default the templates rely on.
+  // The general agent also stays unable to prompt if invoked outside this queue.
   assert.equal(
     action(agent('general', env, project), 'question', '*'),
     'deny',

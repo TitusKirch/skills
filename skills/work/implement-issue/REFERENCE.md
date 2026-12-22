@@ -25,7 +25,7 @@ Implement owns `{approved | changesRequested} → implementing → awaitingRevie
 
 ## Config
 
-`work.*` in the resolved config, with defaults below. Root `verify`, `verifyRefs`, `verifyTiers` and `verifyCi` govern [checks](#selecting-the-implementation-gate). Only queues read `launcher` and `agents` ([launching a worker](#launching-a-worker)). `work: false` disables the work skills.
+`work.*` in the resolved config, with defaults below. Root `verify`, `verifyRefs`, `verifyTiers` and `verifyCi` govern [checks](#selecting-the-implementation-gate). All delegations follow [launching a worker](#launching-a-worker). `work: false` disables the work skills.
 
 Use [Lifecycle state machine](#lifecycle-state-machine) for state ownership and [Tracker mapping preview](#tracker-mapping-preview) for effective provider mappings.
 
@@ -491,40 +491,36 @@ Invoke installed, model-invocable skills. Report the fallback when unavailable o
 
 ## Worker effort
 
-Choose effort via session or root `agents`. Start with `high` or above for implementation and `medium` for review.
-
-Set per-drain effort in separate sessions (Claude Code `/effort`, `--effort`, `CLAUDE_CODE_EFFORT_LEVEL`; OpenCode `--variant`) or set `agents`. A combined session keeps the implement setting. Without an `agents` entry a spawn inherits effort. See [ADR-0027](https://github.com/TitusKirch/skills/blob/main/docs/99.adr/0027-leave-reasoning-effort-to-the-caller.md).
+Explain the available client, model and reasoning effort chosen for this assignment. Weigh complexity, impact and confidence. Favor high effort for risky implementations and reviews. Old effort markers are context. They confer no access.
 
 ## Launching a worker
 
-Read `launcher` and `agents.<skill>` via `--with-provenance`. Report source layer, profile and inherited `sourcePath`. Check absence and explicit skill `false` before validating the object. A role cannot be `false`. Validate every skill's supported keys, modes and counts, including both slots of a pair and `agents.implement-issue.hard`.
+In-session work needs no Herdr. Every delegation uses `hc`, including direct assignments, nested workers and retries. No host subagents or substitutions. Reviews need a fresh read-only worker that did not implement. Revalidate permission to use this provider for this purpose directly with the operator or against their explicit authorization for the run. Sign-in, trust, config and the current model prove no permission. Require explicit paid-use approval for API or unknown billing. On uncertainty ask, or unattended hold affected work before claiming and name the remedy.
+
+A minimal project example for German issues, English commits and PRs targeting `dev`:
 
 ```json
-{
-  "launcher": "builtin",
-  "agents": {
-    "roles": { "implement": { "run": "claude:opus@high" } },
-    "review-issue": false
-  }
-}
+{ "issue": { "language": "de" }, "pr": { "base": "dev" } }
 ```
 
 ### The launch table
 
-`run` and `hard` use `client:model@effort`. Preserve model, short selectors and provider. Omit unset effort. Recheck changed clients.
+Use checked absolute executable paths. Preserve the supported model selector. Require explicit supported effort. Recheck changed clients. Prefix each command once with `env TITUSKIRCH_SKILLS_UNATTENDED=0`, passing `1` for an explicitly unattended invocation. Carry it through retries, workers and restarts regardless of CI.
 
-- `claude` (Claude Code 2.1.337) runs `env CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 claude --model <model> --effort <effort> <prompt>`. Efforts are `low`, `medium`, `high`, `xhigh` and `max`.
+- `claude` (Claude Code 2.1.337) runs `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 claude --model <model> --effort <effort> <prompt>`. Efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 - `codex` (0.173.0) runs `codex --no-daemon --no-alt-screen -m <model> -c model_reasoning_effort="<effort>" <prompt>`. Check `supported_reasoning_levels` in `codex debug models`. Without `--no-daemon` commands escape the terminal (hc 0.1.23).
 - `opencode` (1.18.30) has `-m provider/model` and provider-specific `--variant`, but no supported interactive launch. Refuse it. [Its run handler](https://github.com/anomalyco/opencode/blob/v1.18.30/packages/opencode/src/cli/cmd/run.ts#L801-L819) rejects permission requests itself.
 
-Add no permission, sandbox, approval, bypass or client profile flags. Use one prompt argv element with skill, issue, checkout, drain and worker run IDs, profile or none, authorized constraints and queue context suppressing undecided-feature lines. Keep data out of shell strings. See [worker identity](#a-worker-seen-to-end).
+Add no permission, sandbox, approval, bypass or client profile flags. Use one prompt argv element with skill, issue, checkout, drain and worker run IDs, the attendance signal, authorized constraints and queue context suppressing undecided-feature lines. Keep data out of shell strings. See [worker identity](#a-worker-seen-to-end).
 
 ### Before any issue is claimed
 
 Preflight before locks, claims and charges. On failure report assignment, source, check and remedy. Never substitute.
 
-- `builtin` (default) inherits the environment. With no entry or a skill opt-out, inherit model and effort. Otherwise require the host's own supported spawn for every entry. Claude Code 2.1.337 Agent can pass `sonnet`, `opus`, `haiku` or `fable` and the Claude efforts above. OpenCode 1.18.30 `task` gets both from its agent definition and cannot pass either. Reject unsupported hosts, clients or settings.
-- Only `hc` is an alternative. Require an effective entry, prove identity below and resolve executable absolute paths for `hc`, `env` and each required client. The core's PATH can differ. Use one `env` for row assignments and `TITUSKIRCH_SKILLS_PROFILE=<profile>`. Check `--explain` in the worker before locks. Return `error` on mismatch or failure.
+- Resolve absolute executable paths for `hc`, `env` and each client in the launch environment. Recheck current support and billing. Require `--check launch` on the resolver, and check the affected actions separately.
+- From the coordinating clone set `guard` to the installed [worker guard](templates/worker-guard.py). Run `python3 -I "$guard" status` privately. This covers the clone's common Git directory and linked worktrees, never another clone. No grants here. Only on the operator's direct instruction run `restrict PROVIDER MODEL ISSUE RUN UNTIL --operator` or `revoke ID --operator` with this helper. Use `codex` or `claude`, exact model, canonical issue, run or attempt ID. Use `-` for any, naming at least a provider or model. Expiry is epoch seconds, `today` (operator's next local midnight, ensure the correct time zone) or `-` until revoked. Read back privately. Never publish restrictions. Existing workers continue unless stopped.
+- Keep a fresh private JSON `selection` per member, independent of prompts, checkouts and issue data. Record `provider`, `model`, `effort`, `use` (also set `worker_use`, exactly `review` for review), verified `authorization` with matching `provider` and `use`, `billing` (`subscription`, `local`, `api` or `unknown`), `paidConsent` where required, exact absolute `hc`, `env`, `client` and `checkout`, plus checked booleans `trust`, `capability` and `effortSupported`. Review also needs `fresh` and `readOnly`. Only mark true after independent confirmation. Keep delegated scope no broader than this evidence.
+- Call `hc_preflight` with the exact launch argv before claims, locks and charges for every member, including on resume. Recheck before each start. The command checks restrictions for the drain and member independently. Any hold stops that dispatch, including both members of a pair.
 
 Recheck exact checkout trust in the launch environment before every `hc` start, including home, `CODEX_HOME` and `CLAUDE_CONFIG_DIR`. Stop on uncertainty or expected prompt. Report client, folder and remedy. Only the operator handles trust, dialogs and overrides (ADR-0058).
 
@@ -533,9 +529,7 @@ Recheck exact checkout trust in the launch environment before every `hc` start, 
 
 ### Which worker an issue gets
 
-Under `builtin` with no entry or an opt-out, `{"start":"today"}` needs no brief. Otherwise read the [approved text](#which-revision-the-label-approved) with authorized edits. Pass it on stdin to `sh "$skill/templates/work-loop.sh" worker` only after success.
-
-Start the returned `worker` for `start: run` or `start: hard`. One `- **agent-decided: Implement: hard.** <reason>` selects `hard`. Missing `hard` then, or multiple markers even inside fences, yield `hold`. Leave it untouched and out of the actionable queue. Report how to configure `hard` or correct and reapprove. An `unreadable` approval starts `run` for the worker's step 3 human stop. A failed config or tracker read stops the drain with the issue untouched.
+Read the [approved text](#which-revision-the-label-approved) with authorized edits. Choose a qualified worker as above. Missing or ambiguous approval holds implementation. A replacement needs new proof.
 
 ### Under `hc`: run, wait, read, close
 
@@ -570,8 +564,12 @@ hc_identity() {
   fi
 }
 
+hc_preflight() {
+  hc_prove && printf '%s\n' "$selection" | python3 -I "$guard" preflight \
+    "$issue" "$run" "$worker_run" "$cwd" "$hc" "$worker_use" "$@" >/dev/null
+}
 hc_start() {
-  hc_prove || return 1
+  hc_preflight "$@" || return 1
   case $name in ''|*[!0-9a-z_-]*) return 1 ;; esac
   [ "${#name}" -le 32 ] || return 1
   case $worker_run in ''|*[!0-9A-Za-z_-]*) return 1 ;; esac
@@ -625,7 +623,7 @@ On `state: result`, use the validated `result` only after a re-read of the track
 - **`gateUnavailable`** — no lease, and the opening state or the state set by [the check](#setting-approved-back).
 - **`error`** confirms nothing: reconcile that issue.
 
-Reconcile unconfirmed, indeterminate or unreadable results before moving on. `gateUnavailable` and `error` stop the drain. A missing reply grants no retry. Under `builtin`, the host confirms exits.
+Reconcile unconfirmed, indeterminate or unreadable results before moving on. `gateUnavailable` and `error` stop the drain. A missing reply grants no retry.
 
 **The queues and consensus coordinator close their own `hc` terminals.** Exclude `maintain-repo`.
 
@@ -1117,7 +1115,7 @@ After witnessing that worker end without a unit result, the drain does this once
 1. **Reap what names the worker**: `reap <loop>:<ref> <worker run>` and, on a shared branch, its `push:` or `gate:` record. Issue lock `foreign` (12) leaves the replacement and ends recovery. Exit 2 stops recovery and reports the failed step, including an owner read that leaves the lock in place. Tree, store and drain locks keep the window.
 2. **Reconcile under the issue lock.** Re-read the issue, claim history and artifact. Bypass the age and assignee guards only if the reaped `claim=` identifies the same current claim and there is no later lifecycle transition. A replacement during the worker's lifetime also invalidates the proof. With no proof or a mismatch, use the ordinary guard.
 
-**Only an exit the drain itself observed counts**: under `hc` the exit status or signal the launcher reports for that worker; under `builtin` a return only where the host guarantees the named worker ended, never an asynchronous handle. Silence, a wait for input, a timeout, a failed lookup, a malformed or conflicting result, a reported `error` and the exit of a consensus pass's second worker do not, and no later drain inherits one: the window stays. A required read, write or read-back that fails stops that issue's recovery, unretried in this run. Unpublished work is kept. **The report names**, per issue, the exit observed, each reaped record's owner and the confirmed tracker state — or the failed step, what became of the lock, the last confirmed state, and after a failed read-back that the current one is unknown.
+**Only an exit the drain observed counts.** Require the exit status or signal `hc` reports for that worker. Silence, a wait for input, a timeout, a failed lookup, a malformed or conflicting result, a reported `error` and the exit of a consensus pass's second worker do not, and no later drain inherits one: the window stays. A required read, write or read-back that fails stops that issue's recovery, unretried in this run. Unpublished work is kept. **The report names**, per issue, the exit observed, each reaped record's owner and the confirmed tracker state — or the failed step, what became of the lock, the last confirmed state, and after a failed read-back that the current one is unknown.
 
 **The locks are exclusive within one clone**, its main working tree and all linked worktrees, and one clone per repository coordinates:
 

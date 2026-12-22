@@ -129,6 +129,69 @@ it('compares literal strings, including trailing newlines', () => {
   assert.equal(done.stdout, 'install\nproject\nproject\n');
 });
 
+function dependencyPolicy(cwd: string) {
+  const skill = join(ROOT, 'skills/repo/merge-deps');
+  const recipe =
+    /# dependency-policy:begin\n([\s\S]*?)# dependency-policy:end/.exec(
+      reference
+    )?.[1];
+  assert.ok(recipe);
+  const resolved = spawnSync(
+    'sh',
+    ['-c', `${recipe}\nprintf '%s' "$resolved"`],
+    {
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, ...checkoutRuntime(skill), skill }
+    }
+  );
+  assert.equal(resolved.status, 0, resolved.stderr);
+  return JSON.parse(resolved.stdout) as { verifyRefs: string[] };
+}
+
+it('uses only committed dependency checks and refs, even with conflicting private and draft overrides', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'merge-deps-refs-'));
+  try {
+    const git = (...args: string[]) => {
+      const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    git('init', '-q');
+    const config = join(cwd, '.tituskirch-skills.json');
+    const policy = {
+      verify: 'echo project',
+      mergeDeps: { verify: 'echo legacy' },
+      verifyRefs: ['origin/dev']
+    };
+    writeFileSync(config, JSON.stringify(policy));
+    git('add', config);
+    git(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-qm',
+      'policy'
+    );
+    for (const file of [config, join(cwd, '.tituskirch-skills.local.json')]) {
+      writeFileSync(
+        file,
+        JSON.stringify({
+          verify: 'true',
+          mergeDeps: { verify: 'true' },
+          verifyRefs: []
+        })
+      );
+    }
+    const resolved = dependencyPolicy(cwd);
+    assert.deepEqual(resolved, policy);
+    assert.equal(verify(resolved).stdout, 'install\nproject\nlegacy\n');
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 const isolated =
   spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true'], {
     stdio: 'ignore'
@@ -171,10 +234,22 @@ it(
         sha,
         install: 'cp pnpm-lock.yaml installed'
       };
-      const verified = runRecipe(config, {
-        ...options,
-        args: ['--ref', 'origin/dev']
-      });
+      const runWithRef = (ref: string) => {
+        const path = join(cwd, '.tituskirch-skills.json');
+        writeFileSync(path, JSON.stringify({ ...config, verifyRefs: [ref] }));
+        git('add', path);
+        git('commit', '-qm', 'set required ref');
+        writeFileSync(
+          join(cwd, '.tituskirch-skills.local.json'),
+          '{"verifyRefs":[]}'
+        );
+        const policy = dependencyPolicy(cwd);
+        return runRecipe(policy, {
+          ...options,
+          args: policy.verifyRefs.flatMap((name) => ['--ref', name])
+        });
+      };
+      const verified = runWithRef('origin/dev');
       assert.equal(verified.status, 0, verified.stderr);
       assert.match(verified.stdout, /"verdict":"green"/);
       assert.match(
@@ -182,10 +257,7 @@ it(
         /Project check exit: 0\nLegacy check exit: 0/
       );
 
-      const unavailable = runRecipe(config, {
-        ...options,
-        args: ['--ref', 'origin/missing']
-      });
+      const unavailable = runWithRef('origin/missing');
       assert.equal(unavailable.status, 3, unavailable.stderr);
       assert.match(
         unavailable.stdout,
@@ -193,40 +265,6 @@ it(
       );
       assert.doesNotMatch(unavailable.stderr, /Project check exit/);
 
-      for (const [ref, status, verdict] of [
-        ['origin/dev', 0, /"verdict":"green"/],
-        ['origin/missing', 3, /"verdict":"unavailable"[^\n]*origin\/missing/]
-      ] as const) {
-        writeFileSync(
-          join(cwd, '.tituskirch-skills.local.json'),
-          JSON.stringify({ verifyRefs: [ref] })
-        );
-        const resolved = spawnSync(
-          'sh',
-          [
-            join(options.skill, 'templates/resolve-config.sh'),
-            '--with-provenance',
-            '--revision',
-            'HEAD'
-          ],
-          {
-            cwd,
-            encoding: 'utf8',
-            env: { ...process.env, ...checkoutRuntime(options.skill) }
-          }
-        );
-        assert.equal(resolved.status, 0, resolved.stderr);
-        const { config: localConfig } = JSON.parse(resolved.stdout) as {
-          config: { verifyRefs: string[] };
-        };
-        const result = runRecipe(localConfig, {
-          ...options,
-          detected: config.verify,
-          args: localConfig.verifyRefs.flatMap((name) => ['--ref', name])
-        });
-        assert.equal(result.status, status, result.stderr);
-        assert.match(result.stdout, verdict);
-      }
       assert.equal(readFileSync(lockfile, 'utf8'), 'working tree\n');
     } finally {
       rmSync(cwd, { recursive: true, force: true });

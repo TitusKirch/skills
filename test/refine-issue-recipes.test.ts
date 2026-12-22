@@ -18,7 +18,6 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   statSync,
   writeFileSync
@@ -56,6 +55,7 @@ const run = (
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       TITUSKIRCH_SKILLS_PROFILE: '',
+      TITUSKIRCH_SKILLS_UNATTENDED: '0',
       ...checkoutRuntime(skill),
       CI: '',
       PATH: `${join(dirname(cwd), 'forge-bin')}:${process.env.PATH}`,
@@ -121,11 +121,16 @@ function repo(config: Record<string, unknown>) {
     { mode: 0o755 }
   );
   writeFileSync(
+    join(forgeBin, 'glab'),
+    `#!/bin/sh\n${forgeIdentity('gitlab', ['gitlab.com/octo/project'])}\nexit 1\n`,
+    { mode: 0o755 }
+  );
+  writeFileSync(
     join(forgeBin, 'git'),
     `#!/bin/sh
 if [ "$1" = ls-remote ]; then
   case $(PATH=\${PATH#*:} git remote get-url origin) in
-    git@github.com:octo/project.git | git@github.com:octo/other.git | git@github.example:octo/app.git)
+    git@gitlab.com:octo/project.git | git@github.com:octo/project.git | git@github.com:octo/other.git | git@github.example:octo/app.git)
       set -- "$1" "$2" "$3" "${origin}" ;;
     git@github.com:octo/unpublished.git) exit 0 ;;
     *) exit 1 ;;
@@ -168,8 +173,8 @@ exec git "$@"
   const granted = (cwd: string) => {
     const result = run(cwd, ['grant']);
     assert.equal(result.status, 0, result.stderr);
-    // A refusal says why, and a grant says nothing.
-    assert.equal(result.stderr === '', result.stdout === 'true\n');
+    // A successful grant may also report migration notices.
+    if (result.stdout === 'false\n') assert.match(result.stderr, /no grant:/);
     why = result.stderr;
     return `granted=${result.stdout.trim()}`;
   };
@@ -191,8 +196,10 @@ describe('refinement queue dispatch preflight', () => {
   const dispatch = (
     cwd: string,
     scope: string,
-    profile = '',
-    launchProfile = profile
+    unattended = '0',
+    launchAttendance = unattended,
+    operation = '',
+    profile = ''
   ) =>
     spawnSync(
       'sh',
@@ -200,12 +207,13 @@ describe('refinement queue dispatch preflight', () => {
         '-c',
         `${preflight}
 context=$(launch_context) || exit
-export TITUSKIRCH_SKILLS_PROFILE=$2
-mode=$(refine_preflight "$context" "$1" "") || exit
+export TITUSKIRCH_SKILLS_UNATTENDED=$2
+mode=$(refine_preflight "$context" "$1" "$3") || exit
 printf 'start %s\\n' "$mode"`,
         'refine-dispatch',
         scope,
-        launchProfile
+        launchAttendance,
+        operation
       ],
       {
         cwd,
@@ -217,6 +225,7 @@ printf 'start %s\\n' "$mode"`,
           GIT_CONFIG_GLOBAL: '/dev/null',
           GIT_CONFIG_NOSYSTEM: '1',
           TITUSKIRCH_SKILLS_PROFILE: profile,
+          TITUSKIRCH_SKILLS_UNATTENDED: unattended,
           ...checkoutRuntime(queue),
           CI: '',
           PATH: `${join(dirname(cwd), 'forge-bin')}:${process.env.PATH}`
@@ -224,24 +233,84 @@ printf 'start %s\\n' "$mode"`,
       }
     );
 
-  it('accepts no profile and matching unattended context, and stops a mismatch before dispatch', () => {
-    const r = repo({
-      ...local,
-      profiles: { unattended: { attended: false } }
-    });
-    for (const profile of ['', 'unattended']) {
-      const done = dispatch(r.main, 'required', profile);
+  it('preserves explicit attendance and rejects changed or obsolete launch signals', () => {
+    const r = repo(local);
+    for (const attendance of ['0', '1']) {
+      const done = dispatch(r.main, 'required', attendance);
       assert.equal(done.status, 0, done.stderr);
       assert.equal(done.stdout, 'start publish\n');
+      const mismatch = dispatch(
+        r.main,
+        'proposal',
+        attendance,
+        attendance === '1' ? '0' : '1'
+      );
+      assert.notEqual(mismatch.status, 0);
+      assert.equal(mismatch.stdout, '');
+      assert.match(mismatch.stderr, /launch context mismatch/);
     }
+    const legacy = dispatch(r.main, 'auto', '0', '0', '', 'unattended');
+    assert.equal(legacy.status, 11);
+    assert.equal(legacy.stdout, '');
+    assert.match(legacy.stderr, /unset TITUSKIRCH_SKILLS_PROFILE/);
+  });
 
-    const mismatch = dispatch(r.main, 'required', '', 'unattended');
-    assert.notEqual(mismatch.status, 0);
-    assert.equal(mismatch.stdout, '');
-    assert.match(
-      mismatch.stderr,
-      /launch context mismatch: expected \{"profile":null,"attended":true,"tracker":"local"\}, resolved \{"profile":"unattended","attended":false,"tracker":"local"\}/
-    );
+  it('stops before dispatch for disabled work or unresolved launch, bound and mapping migrations', () => {
+    for (const work of [
+      false,
+      { concurrency: 2 },
+      { labels: { refining: 'old' } }
+    ]) {
+      const result = dispatch(repo({ ...local, work }).main, 'proposal');
+      assert.notEqual(result.status, 0);
+      assert.equal(result.stdout, '');
+    }
+    const legacy = repo({ ...local, attended: false });
+    assert.equal(dispatch(legacy.main, 'proposal').stdout, 'start proposal\n');
+    const blocked = dispatch(legacy.main, 'required');
+    assert.equal(blocked.status, 14);
+    assert.equal(blocked.stdout, '');
+    assert.match(blocked.stderr, /HOLD write.*attended/);
+    for (const retired of [
+      { launcher: 'hc' },
+      { agents: { 'refine-issue': { run: 'codex:private-model@high' } } }
+    ]) {
+      const result = dispatch(repo({ ...local, ...retired }).main, 'auto');
+      assert.equal(result.status, 14);
+      assert.equal(result.stdout, '');
+      assert.doesNotMatch(result.stderr, /private-model/);
+    }
+  });
+
+  it('uses the actual Linear operation and requires GitLab replacement permission', () => {
+    const linear = repo({
+      issue: { tracker: 'linear', linear: { workspace: 'octo', team: 'ENG' } },
+      work: { labels: { repo: 'repo: project' }, refine: { append: true } }
+    });
+    const check = (operation: string) =>
+      dispatch(linear.main, 'required', '1', '1', operation);
+    assert.equal(check('append').stdout, 'start publish\n');
+    assert.match(check('replace').stderr, /requires work.refine.replaceBody/);
+    assert.match(check('').stderr, /operation is unknown/);
+    for (const replaceBody of [false, true]) {
+      const r = repo({
+        issue: { tracker: 'gitlab' },
+        work: { refine: { append: true, replaceBody } }
+      });
+      git(
+        r.main,
+        'remote',
+        'set-url',
+        'origin',
+        'git@gitlab.com:octo/project.git'
+      );
+      const result = dispatch(r.main, 'auto');
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(
+        result.stdout,
+        replaceBody ? 'start publish\n' : 'start proposal\n'
+      );
+    }
   });
 
   it('requires replacement authority on GitHub and keeps proposal-only work unpublished', () => {
@@ -303,133 +372,119 @@ printf 'start %s\\n' "$mode"`,
   });
 });
 
-it('global replacement approval binds the origin and respects a pushed refusal', () => {
-  const r = repo({ work: { tracker: 'github' } });
+it('ignores legacy personal grants and binds only pushed replacement proof to the verified origin', () => {
+  const r = repo({ issue: { tracker: 'github' } });
   const xdg = join(r.base, 'config');
   const dir = join(xdg, 'tituskirch-skills');
   mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    join(dir, 'config.json'),
-    JSON.stringify({
-      work: {
-        refine: {
-          append: true,
-          replaceBody: true,
-          scope: [{ tracker: 'github', host: 'github.com', namespace: 'octo' }]
-        }
+  const legacy = JSON.stringify({
+    work: {
+      refine: {
+        replaceBody: true,
+        scope: [{ tracker: 'github', host: 'github.com', namespace: 'octo' }]
       }
-    })
-  );
-  const grant = (mode: string[]) =>
-    run(r.main, ['grant', ...mode], '', { XDG_CONFIG_HOME: xdg });
-  git(r.main, 'remote', 'set-url', 'origin', 'git@github.com:octo/project.git');
-  const allowed = grant(['replace']);
-  assert.equal(allowed.status, 0, allowed.stderr);
-  assert.equal(allowed.stdout, 'true\n');
-  assert.match(
-    allowed.stderr,
-    /work\.refine\.append.*github.*work\.refine\.replaceBody.*authorized/
-  );
-  assert.equal(grant([]).stdout, 'false\n', 'GitHub cannot append');
-  const firstProof = grant(['replace', '--proof']);
-  assert.equal(firstProof.status, 0, firstProof.stderr);
-  assert.match(firstProof.stdout, /"source":"global","binding":"[a-f0-9]+"/);
-  git(r.main, 'remote', 'set-url', 'origin', 'git@github.com:octo/other.git');
-  const otherProof = grant(['replace', '--proof']);
-  assert.match(otherProof.stdout, /"source":"global"/);
-  assert.notEqual(otherProof.stdout, firstProof.stdout);
-  r.write(r.main, { work: { tracker: 'github', refine: { scope: [] } } });
-  assert.equal(
-    grant(['replace']).stdout,
-    'false\n',
-    'clearing scope denies the grant'
-  );
-  r.write(r.main, { work: { tracker: 'github' } });
-
-  git(
-    r.main,
-    'remote',
-    'set-url',
-    'origin',
-    'https://github.com/octopus/project'
-  );
-  assert.equal(grant(['replace']).stdout, 'false\n');
-  git(
-    r.main,
-    'remote',
-    'set-url',
-    'origin',
-    'https://github.example/octo/project'
-  );
-  assert.equal(grant(['replace']).stdout, 'false\n');
-
-  git(r.main, 'remote', 'set-url', 'origin', r.origin);
-  r.write(r.main, {
-    work: { tracker: 'github', refine: { replaceBody: false } }
+    }
   });
-  r.commit(r.main, 'chore: refuse replacement');
-  git(r.main, 'push', '-q');
-  git(r.main, 'remote', 'set-url', 'origin', 'git@github.com:octo/project.git');
-  r.write(r.main, { work: { tracker: 'github' } });
-  const refused = grant(['replace']);
-  assert.equal(refused.status, 0, refused.stderr);
-  assert.equal(refused.stdout, 'false\n');
-  assert.match(refused.stderr, /refus/);
+  const file = join(dir, 'config.json');
+  writeFileSync(file, legacy);
+  const grant = () =>
+    run(r.main, ['grant', 'replace', '--proof'], '', { XDG_CONFIG_HOME: xdg });
+  const origin = (project: string) =>
+    git(
+      r.main,
+      'remote',
+      'set-url',
+      'origin',
+      `git@github.com:octo/${project}.git`
+    );
+  origin('project');
+  assert.equal(grant().stdout, 'false\n');
+  for (const replaceBody of [true, false]) {
+    r.write(r.main, {
+      issue: { tracker: 'github' },
+      work: { refine: { append: true, replaceBody } }
+    });
+    r.commit(r.main, 'chore: decide replacement');
+    git(r.main, 'push', '-q', r.origin, 'main');
+    const proof = grant();
+    assert.equal(proof.status, 0, proof.stderr);
+    if (replaceBody) {
+      assert.match(proof.stdout, /"source":"repo","binding":"[a-f0-9]+"/);
+      assert.match(proof.stderr, /append.*github.*replaceBody.*authorized/);
+      assert.equal(run(r.main, ['grant']).stdout, 'false\n');
+      origin('other');
+      const changed = grant();
+      assert.match(changed.stdout, /"source":"repo"/);
+      assert.notEqual(changed.stdout, proof.stdout);
+      origin('project');
+    } else {
+      assert.equal(proof.stdout, 'false\n');
+      assert.match(proof.stderr, /refuses/);
+    }
+  }
+  assert.equal(readFileSync(file, 'utf8'), legacy);
 });
 
-it('global append approval binds the actual store or Linear workspace and team', () => {
-  const contexts = [
-    { work: { tracker: 'local' } },
-    { work: { tracker: 'linear', linear: { workspace: 'octo', team: 'ENG' } } }
-  ];
-  for (const context of contexts) {
-    const r = repo(context);
+it('personal profiles cannot supply local or Linear grants or change the committed author policy', () => {
+  for (const tracker of ['local', 'linear']) {
+    const r = repo({
+      issue: { tracker, linear: { workspace: 'octo', team: 'ENG' } },
+      trust: { refine: 'manual' }
+    });
     const xdg = join(r.base, 'config');
     const dir = join(xdg, 'tituskirch-skills');
     mkdirSync(dir, { recursive: true });
+    const settings = {
+      trust: { refine: 'authority' },
+      trustedBots: [{ id: 1, login: 'other' }],
+      work: {
+        refine: {
+          append: true,
+          scope: [
+            { tracker: 'local', store: join(r.main, '.agents/issues') },
+            { tracker: 'linear', workspace: 'octo', team: 'ENG' }
+          ]
+        }
+      }
+    };
     writeFileSync(
       join(dir, 'config.json'),
-      JSON.stringify({
-        defaultProfile: 'refine',
-        profiles: {
-          refine: {
-            work: {
-              refine: {
-                append: true,
-                scope: [
-                  {
-                    tracker: 'local',
-                    store: realpathSync(join(r.main, '.agents/issues'))
-                  },
-                  { tracker: 'linear', workspace: 'octo', team: 'ENG' }
-                ]
-              }
-            }
-          }
-        }
-      })
+      JSON.stringify({ defaultProfile: 'old', profiles: { old: settings } })
     );
-    const grant = (...args: string[]) =>
-      run(r.main, ['grant', ...args], '', { XDG_CONFIG_HOME: xdg });
-    const allowed = grant();
-    assert.equal(allowed.status, 0, allowed.stderr);
-    assert.equal(allowed.stdout, 'true\n', allowed.stderr);
-    assert.match(
-      grant('--proof').stdout,
-      /"source":"global","binding":"[a-f0-9]+"/
+    writeFileSync(
+      join(r.main, '.tituskirch-skills.local.json'),
+      JSON.stringify(settings)
     );
-    r.write(r.main, {
-      work: {
-        ...context.work,
-        local: { dir: '.agents/elsewhere' },
-        linear: { workspace: 'octo', team: 'OTHER' }
-      }
+    r.write(r.main, settings);
+    const grant = run(r.main, ['grant', '--proof'], '', {
+      XDG_CONFIG_HOME: xdg
     });
-    assert.equal(
-      grant().stdout,
-      'false\n',
-      'working edits cannot redirect a grant'
+    assert.equal(grant.stdout, 'false\n', grant.stderr);
+    const policy = spawnSync(
+      'sh',
+      [
+        join(skill, 'templates/resolve-config.sh'),
+        '--revision',
+        'origin/main',
+        '--committed-only',
+        '--check',
+        'refine'
+      ],
+      {
+        cwd: r.main,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ...checkoutRuntime(skill),
+          XDG_CONFIG_HOME: xdg,
+          TITUSKIRCH_SKILLS_PROFILE: ''
+        }
+      }
     );
+    assert.equal(policy.status, 0, policy.stderr);
+    const config = JSON.parse(policy.stdout);
+    assert.deepEqual(config.trust, { refine: 'manual' });
+    assert.equal(config.trustedBots, undefined);
   }
 });
 
@@ -549,6 +604,17 @@ it('keeps exact pending append bytes under the common directory across passes', 
   assert.equal(readFileSync(pending.path, 'utf8'), 'different bytes');
 });
 
+// Keep the tracked upstream unchanged while publishing HEAD. An uncommitted
+// edit would exercise neither destination comparison nor revocation at the tip.
+function publishSeparateHead(
+  r: ReturnType<typeof repo>,
+  config: Record<string, unknown>
+) {
+  r.write(r.main, config);
+  r.commit(r.main, 'chore: publish candidate settings');
+  git(r.main, 'push', '-q', 'origin', 'HEAD:refs/heads/candidate');
+}
+
 describe('the grant is read from the config that governs the destination', () => {
   it('grants a committed, pushed key on the main working tree', () => {
     const r = repo(local);
@@ -569,8 +635,10 @@ describe('the grant is read from the config that governs the destination', () =>
     r.commit(r.main, 'chore: add a conflicting config');
     git(r.main, 'push', '-q', 'origin', 'HEAD:refs/heads/yaml');
     git(r.main, 'rm', '.tituskirch-skills.json');
-    assert.equal(r.granted(r.main), 'granted=false');
-    assert.match(r.why(), /conflicting repo config files/);
+    const conflict = run(r.main, ['grant']);
+    assert.equal(conflict.status, 12);
+    assert.equal(conflict.stdout, '');
+    assert.match(conflict.stderr, /conflicting repo config files/);
   });
 
   it('a worktree of a bare repository has no main tree, so local grants nothing', () => {
@@ -763,28 +831,24 @@ describe('the grant is read from the config that governs the destination', () =>
     assert.equal(r.granted(r.main), 'granted=false');
   });
 
-  it('grants a key committed in the profile the clone’s local file selects', () => {
-    const r = repo({
-      issue: { tracker: 'local' },
-      profiles: { laptop: { work: { refine: { append: true } } } }
-    });
-    assert.equal(r.granted(r.main), 'granted=false');
-    writeFileSync(
-      join(r.main, '.tituskirch-skills.local.json'),
-      JSON.stringify({ defaultProfile: 'laptop' })
-    );
-    assert.equal(r.granted(r.main), 'granted=true');
-  });
-
-  it('grants nothing where the committed config lacks the profile the working one selects', () => {
-    const r = repo(local);
-    assert.equal(r.granted(r.main), 'granted=true');
-    r.write(r.main, { ...local, profiles: { laptop: {} } });
-    writeFileSync(
-      join(r.main, '.tituskirch-skills.local.json'),
-      JSON.stringify({ defaultProfile: 'laptop' })
-    );
-    assert.equal(r.granted(r.main), 'granted=false');
+  it('holds legacy committed profiles and scopes without letting personal files select grants', () => {
+    for (const config of [
+      {
+        ...local,
+        profiles: { laptop: { work: { refine: { append: true } } } }
+      },
+      { ...local, work: { refine: { append: true, scope: [] } } }
+    ]) {
+      const r = repo(config);
+      writeFileSync(
+        join(r.main, '.tituskirch-skills.local.json'),
+        JSON.stringify({ defaultProfile: 'laptop' })
+      );
+      const result = run(r.main, ['grant']);
+      assert.equal(result.status, 14);
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, /tituskirch-skills-setup/);
+    }
   });
 
   it('an unpushed revocation on the main tree leaves the append pending', () => {
@@ -810,14 +874,20 @@ describe('the grant is read from the config that governs the destination', () =>
     const r = repo(local);
     const file = join(r.main, '.tituskirch-skills.json');
     writeFileSync(file, '{"work": false, "issue": {"tracker": "local"}}');
+    assert.equal(r.granted(r.main), 'granted=true');
+    r.commit(r.main, 'chore: disable work');
+    git(r.main, 'push', '-q');
     assert.equal(r.granted(r.main), 'granted=false');
     rmSync(file);
+    r.commit(r.main, 'chore: remove config');
+    git(r.main, 'push', '-q');
     assert.equal(r.granted(r.main), 'granted=false');
   });
 
   it('a config that does not resolve stops the run, with no verdict', () => {
     const r = repo(local);
     writeFileSync(join(r.main, '.tituskirch-skills.json'), '{');
+    r.commit(r.main, 'chore: break config');
     const done = run(r.main, ['grant']);
     assert.equal(done.status, 12, 'the resolver’s own status');
     assert.equal(done.stdout, '');
@@ -828,7 +898,7 @@ describe('the grant is read from the config that governs the destination', () =>
     writeFileSync(join(r.main, '.tituskirch-skills.json'), '{');
     r.commit(r.main, 'chore: break the config');
     git(r.main, 'push', '-q');
-    r.write(r.main, local);
+    git(r.main, 'checkout', '-q', '--detach', 'HEAD^');
     assert.equal(r.granted(r.main), 'granted=false');
     assert.match(r.why(), /no config resolves at/);
   });
@@ -915,22 +985,12 @@ describe('the grant is read from the config that governs the destination', () =>
     );
     assert.match(
       why((r) =>
-        r.write(r.main, {
+        publishSeparateHead(r, {
           ...local,
           work: { ...local.work, local: { dir: 'elsewhere' } }
         })
       ),
       /another destination/
-    );
-    assert.match(
-      why((r) => {
-        r.write(r.main, { ...local, profiles: { laptop: {} } });
-        writeFileSync(
-          join(r.main, '.tituskirch-skills.local.json'),
-          JSON.stringify({ defaultProfile: 'laptop' })
-        );
-      }),
-      /profile/
     );
     for (const tracker of ['github', 'gitlab'])
       assert.match(
@@ -948,13 +1008,13 @@ describe('the grant is read from the config that governs the destination', () =>
 describe('only the keys that select the active tracker’s destination are compared', () => {
   it('local: a changed forge host leaves the grant standing', () => {
     const r = repo(local);
-    r.write(r.main, { ...local, forgeHost: 'git.example.invalid' });
+    publishSeparateHead(r, { ...local, forgeHost: 'git.example.invalid' });
     assert.equal(r.granted(r.main), 'granted=true');
   });
 
   it('local: a changed store refuses it', () => {
     const r = repo(local);
-    r.write(r.main, {
+    publishSeparateHead(r, {
       ...local,
       work: { ...local.work, local: { dir: 'elsewhere' } }
     });
@@ -968,7 +1028,7 @@ describe('only the keys that select the active tracker’s destination are compa
 
   it('linear: a changed forge host or store leaves the grant standing', () => {
     const r = repo(linear);
-    r.write(r.main, {
+    publishSeparateHead(r, {
       ...linear,
       forgeHost: 'git.example.invalid',
       work: { ...linear.work, local: { dir: 'elsewhere' } }
@@ -978,12 +1038,12 @@ describe('only the keys that select the active tracker’s destination are compa
 
   it('linear: another workspace or team refuses it', () => {
     const r = repo(linear);
-    r.write(r.main, {
+    publishSeparateHead(r, {
       ...linear,
       issue: { ...linear.issue, linear: { workspace: 'other', team: 'ENG' } }
     });
     assert.equal(r.granted(r.main), 'granted=false');
-    r.write(r.main, {
+    publishSeparateHead(r, {
       ...linear,
       issue: { ...linear.issue, linear: { workspace: 'acme', team: 'OPS' } }
     });
@@ -1188,12 +1248,8 @@ function claimedStore({
 function holdStore() {
   const filed = "number: 1\nlabels: ['feature']";
   const s = claimedStore({ filed, claimed: `${filed}\nstate: 'refining'` });
-  writeFileSync(
-    join(s.dir, '.tituskirch-skills.json'),
-    JSON.stringify({ work: { tracker: 'local', labels: { hold: 'parked' } } })
-  );
   const original = readFileSync(s.file, 'utf8');
-  const held = original.replace("['feature']", "['feature', 'parked']");
+  const held = original.replace("['feature']", "['feature', 'ai: hold']");
   const commit = (text: string) => {
     writeFileSync(s.file, text);
     git(s.dir, 'commit', '-qm', 'change issue', '--', s.rel);
@@ -1638,9 +1694,9 @@ describe('local: taking the claim back after the append commits the state alone'
       ['tail', ''],
       ['wc', ''],
       ['git', 'ls-files'],
-      ['git', 'ls-tree'],
+      ['git', 'ls-tree HEAD --'],
       ['git', 'hash-object'],
-      ['git', 'cat-file']
+      ['git', 'cat-file blob']
     ] as const) {
       // Without a final newline, so the copies are cut to length too.
       const s = claimedStore({ body: '\nThe brief.' });
@@ -2486,6 +2542,18 @@ describe('the candidate list is the whole list or none', () => {
       join(dir, '.tituskirch-skills.json'),
       JSON.stringify({ work: { labels } })
     );
+    git(dir, 'add', '.tituskirch-skills.json');
+    git(
+      dir,
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@example.invalid',
+      'commit',
+      '-qm',
+      'config'
+    );
+    writeFileSync(join(dir, 'calls'), '');
     pages.forEach((page, i) =>
       writeFileSync(
         join(dir, `page-${i + 1}.json`),
@@ -2576,16 +2644,16 @@ exit ${status}
 
   it('excludes every state the config enables, and none it switched off', () => {
     const all = {
-      approved: 'ready',
-      implementing: 'working',
-      awaitingReview: 'review',
-      reviewing: 'reviewing',
-      changesRequested: 'back',
-      escalated: 'human',
-      accepted: 'done',
-      blocked: 'stuck',
-      refining: 'refining',
-      awaitingApproval: 'inbox'
+      approved: 'ai: approved',
+      implementing: 'ai: implementing',
+      awaitingReview: 'ai: awaiting review',
+      reviewing: 'ai: reviewing',
+      changesRequested: 'ai: changes requested',
+      escalated: 'ai: escalated',
+      accepted: 'ai: accepted',
+      blocked: 'ai: blocked',
+      refining: 'ai: refining',
+      awaitingApproval: 'ai: awaiting approval'
     };
     const names = Object.values(all);
     for (const [tracker, make] of [
@@ -2593,10 +2661,7 @@ exit ${status}
       ['gitlab', row]
     ] as const) {
       const pages = [names.map((name, i) => make(i + 1, [name]))];
-      assert.deepEqual(
-        numbers(candidates(tracker, pages, { labels: all })),
-        []
-      );
+      assert.deepEqual(numbers(candidates(tracker, pages)), []);
       const off = Object.fromEntries(
         names.map((_, i) => [Object.keys(all)[i], false])
       );
@@ -2608,27 +2673,38 @@ exit ${status}
     // Neither the untriaged marker nor the repo scope is a state.
     assert.deepEqual(
       numbers(
-        candidates('github', [[issue(1, ['triage']), issue(2, ['repo: x'])]], {
-          labels: { needsTriage: 'triage', repo: 'repo: x' }
-        })
+        candidates(
+          'github',
+          [[issue(1, ['needs triage']), issue(2, ['repo: x'])]],
+          {
+            labels: { repo: 'repo: x' }
+          }
+        )
       ),
       [1, 2]
     );
   });
 
   it('matches a label as its tracker does: GitHub ignores case, GitLab does not', () => {
-    const labels = { blocked: 'ai: Gesperrt É\\E' };
-    const other = 'AI: gesperrt é\\E';
+    const other = 'AI: BLOCKED';
     assert.deepEqual(
-      numbers(
-        candidates('github', [[issue(1, [other]), issue(2)]], { labels })
-      ),
+      numbers(candidates('github', [[issue(1, [other]), issue(2)]])),
       [2]
     );
     assert.deepEqual(
-      numbers(candidates('gitlab', [[row(1, [other]), row(2)]], { labels })),
+      numbers(candidates('gitlab', [[row(1, [other]), row(2)]])),
       [1, 2]
     );
+  });
+
+  it('holds custom lifecycle spellings before fetching a misleading candidate list', () => {
+    const result = candidates('github', [[issue(1, ['stuck'])]], {
+      labels: { blocked: 'stuck' }
+    });
+    assert.equal(result.status, 14);
+    assert.equal(result.stdout, '');
+    assert.equal(result.calls, '');
+    assert.match(result.stderr, /work.labels.blocked/);
   });
 
   it('an empty backlog is an empty list', () => {
