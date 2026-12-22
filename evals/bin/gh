@@ -1277,7 +1277,7 @@ case "${1-} ${2-}" in
     n=$(next_number)
     wrote create issue "$n" "$(opts --label -l | names)"
     mkdir -p "$F/issues"
-    jq -n --argjson n "$n" --arg t "$(opt --title -t)" --arg b "$(text)" --arg me "$(me)" \
+    jq -n --argjson n "$n" --arg t "$(opt --title -t)" --rawfile b <(text) --arg me "$(me)" \
       --argjson labels "$(opts --label -l | names)" --argjson to "$(opts --assignee -a | names)" --arg now "$(now)" --arg url "$(url issues "$n")" \
       '{number: $n, url: $url, title: $t, body: $b, state: "OPEN", stateReason: "", labels: ($labels | map({name: .})), assignees: ($to | map({login: (if . == "@me" then $me else . end)})),
         author: {login: $me}, authorAssociation: "OWNER", comments: [], createdAt: $now, updatedAt: $now}' >"$F/issues/$n.json"

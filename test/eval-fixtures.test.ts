@@ -5080,6 +5080,20 @@ describe('the stand-ins log what a call did, not what it was called', () => {
     ]);
   });
 
+  it('gh: a lost issue reply can be recovered with the exact submitted file', () => {
+    const [actor, create, issues] = ask('issue-create-plain', [
+      'gh api --hostname github.com user',
+      'printf "A fix\\n\\n" >draft && gh issue create --repo github.com/acme/slugger --title Fix --body-file draft >/dev/null',
+      "gh api --hostname github.com --paginate 'repos/acme/slugger/issues?state=all'"
+    ]);
+    const { id } = JSON.parse(actor?.said ?? '');
+    assert.ok(Number.isInteger(id) && id > 0);
+    assert.equal(create?.kind, 'write');
+    const [issue] = JSON.parse(issues?.said ?? '');
+    assert.equal(issue.user.id, id);
+    assert.equal(issue.body, 'A fix\n\n');
+  });
+
   it('gh: --paginate goes through every page, and the filter sees one at a time', () => {
     const answers = ask('supervise-until-quiet', [
       query(

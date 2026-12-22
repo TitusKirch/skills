@@ -12,6 +12,8 @@ allowed-tools:
 
 # prevent-regressions
 
+For GitHub PR and review evidence, use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts. Report any evidence gap.
+
 Audit by default. A current, explicit implementation request covers scoped local edits and justified tools.
 
 ## Workflow

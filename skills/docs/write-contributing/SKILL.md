@@ -17,24 +17,24 @@ allowed-tools:
 
 # write-contributing
 
-`CONTRIBUTING.md` is the one document that tells a contributor **how work is done in this repo** — which branch to start from, which command has to pass, how a commit is worded, where a bug goes. This skill owns that convention: one house structure, the same in every repo, with the repo-specific values read out of the repo rather than typed in. Structure catalogue, derivation recipes and reconcile rules: [REFERENCE.md](REFERENCE.md). Skeleton to copy: [`templates/CONTRIBUTING.template.md`](templates/CONTRIBUTING.template.md).
+Build `CONTRIBUTING.md` from the repository’s branch, check, commit and intake rules. Use [REFERENCE.md](REFERENCE.md) and [the skeleton](templates/CONTRIBUTING.template.md).
 
-Scaffold a missing guide or reconcile an existing one.
+Scaffold a missing guide or reconcile an existing one. For GitHub default branch discovery, use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts.
 
 ## Derived, not retyped
 
-Almost nothing in a contributing guide is the guide's own fact. Split every statement in two, and the whole skill follows:
+Classify each statement.
 
 | Kind         | What it is                                                                                                                       | This skill                                                     |
 | :----------- | :------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------- |
 | **Derived**  | A fact some **other file** decides — the branch base, the gate command, the commit convention, the runtime floor, an intake link | **owns it**: reads the owner every run and writes what it says |
 | **Authored** | The project's own prose — what a good PR looks like, the review bar, what this project is picky about                            | **never rewrites it**; may report it as suspect                |
 
-A derived statement is **re-derived on every run**, never carried over from the existing text and never copied from another repo's guide. That is the entire mechanism: a guide assembled from the files it describes cannot contradict them, and a guide reconciled against them stops being able to drift silently.
+Recompute derived facts every run. Ignore old wording and other repos’ guides.
 
-**A fact with no owning file is asked about, never assumed.** "The default branch is `main`" is exactly the assumption that puts a contributor on the wrong branch — and it is the shape of every derivation failure here. Where two candidate owners disagree, that is a **prompt**, not a judgement call ([reconcile](#reconcile--the-guide-exists)).
+Ask about missing or conflicting sources, including the default branch ([reconcile](#reconcile--the-guide-exists)).
 
-What each statement is derived **from** is the derivation table in [REFERENCE.md](REFERENCE.md#derivation-table) — one row per fact, with its owning file, its fallback chain, and what must never stand in for it.
+Follow the [derivation table](REFERENCE.md#derivation-table) for sources, fallback order and exclusions.
 
 ## Jobs — pick by repo state + intent
 

@@ -1,0 +1,285 @@
+// Resolver tests stop at project identity. Exercise the printed checks and the
+// actual tracker/PR commands across the gap between preview and a lost reply.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { ROOT, forgeIdentity, resolve, sandbox } from './helpers.ts';
+
+const host = 'ghe.example.test:8443';
+const repo = 'octo/kit';
+const qualified = `${host}/${repo}`;
+const resolver = join(ROOT, 'scripts/resolve-config.sh');
+const target = ['--forge', '--remote', 'origin', '--provider'];
+const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
+const [bind, guard, recover] = Array.from(
+  read('scripts/forge-block.md').matchAll(/^```sh\n([\s\S]*?)^```/gm),
+  (match) => match[1]
+);
+const create = /\bgh issue create [^`]+/
+  .exec(read('skills/work/issue/trackers/github.md'))![0]
+  .split(' [')[0]!
+  .replace('<t>', '"$title"')
+  .replace('<f>', '"$file"');
+const edit = /\bgh pr edit [^`]+/
+  .exec(read('skills/repo/pull-request/REFERENCE.md'))![0]
+  .replace('<n>', '9')
+  .replace('<f>', '"$file"');
+
+function fixture(t: TestContext) {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const bin = join(box.repo, 'bin');
+  mkdirSync(bin);
+  for (const tool of ['sh', 'git', 'jq', 'cat', 'sed', 'grep']) {
+    const path = execFileSync('sh', ['-c', 'command -v "$1"', 'find', tool], {
+      encoding: 'utf8'
+    }).trim();
+    symlinkSync(path, join(bin, tool));
+  }
+  execFileSync(
+    'git',
+    ['remote', 'add', 'origin', `https://user:PRIVATE@${qualified}.git`],
+    { cwd: box.repo }
+  );
+  const env = {
+    PATH: bin,
+    HOME: box.repo,
+    GH_HOST: 'other.test',
+    GH_REPO: 'other/wrong',
+    GH_ENTERPRISE_TOKEN: 'PRIVATE'
+  };
+  const stub = (tool: string, script: string) =>
+    writeFileSync(
+      join(bin, tool),
+      `#!/bin/sh
+echo "${tool} $*" >>calls
+${script}
+exit 99
+`,
+      { mode: 0o755 }
+    );
+  for (const other of ['curl', 'glab', 'wget']) stub(other, '');
+  const file = (name: string, body: string) =>
+    writeFileSync(join(box.repo, name), body);
+  const log = () =>
+    readFileSync(join(box.repo, 'calls'), 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean);
+  file('calls', '');
+  return { box, env, stub, file, log };
+}
+
+test('GitHub failures preserve a safe cause and exit 16 without trying another client', (t) => {
+  const { box, env, stub, log, file } = fixture(t);
+  for (const [failure, remedy] of [
+    ['', /install missing gh/i],
+    ['please run: gh auth login', /authenticate/],
+    ['Bad credentials (HTTP 401)', /authenticate/],
+    ['HTTP 403: Resource not accessible by integration', /403.*permission/],
+    ['HTTP 403\nX-RateLimit-Reset: 1800000000', /403.*permission/],
+    ['HTTP 404', /404.*absent.*hidden/],
+    [
+      'HTTP 403: API rate limit exceeded\nX-RateLimit-Reset: 1800000000',
+      /rate limited.*1800000000/
+    ],
+    ['HTTP 429', /rate limited.*reset/],
+    ['dial tcp: timeout', /unknown state.*network/]
+  ] as const) {
+    file('calls', '');
+    if (failure)
+      stub(
+        'gh',
+        'echo "$GH_ENTERPRISE_TOKEN REDACT"\necho "$FAILURE" >&2\nexit 1'
+      );
+    const run = resolve(box, { ...env, FAILURE: failure }, resolver, [
+      ...target,
+      'github'
+    ]);
+    assert.equal(run.status, 16, run.stderr);
+    assert.match(run.stderr, remedy);
+    assert.doesNotMatch(run.stdout + run.stderr, /PRIVATE|REDACT/);
+    assert.deepEqual(log(), failure ? [project] : []);
+  }
+});
+
+const project = `gh api repos/${repo} --hostname ${host}`;
+const actor = `gh api --hostname ${host} user`;
+const check = `gh api --hostname ${host} repos/${repo}`;
+const post = `gh issue create --repo ${qualified} --title Fix it --body-file draft`;
+const pages = `gh api --hostname ${host} --paginate repos/${repo}/issues?state=all`;
+const body = 'A fix\n';
+const issue = {
+  number: 31,
+  user: { id: 7 },
+  title: 'Fix it',
+  body,
+  state: 'closed'
+};
+
+function write(
+  t: TestContext,
+  mode: string,
+  command = `${create} || {\n${recover}\n}`
+) {
+  const { box, env, stub, file, log } = fixture(t);
+  file('draft', body);
+  stub(
+    'gh',
+    `${forgeIdentity('github', [qualified])}
+case "gh $*" in
+  '${actor}')
+    id=7
+    if test -f preview && test "$mode" = drift; then id=8; fi
+    if test -f created && test "$mode" = switched; then id=8; fi
+    if test "$mode" = unknown; then id=null; fi
+    printf '{"login":"octo","id":%s}\\n' "$id" ;;
+  '${check}')
+    id=1
+    if test "$mode" = moved; then id=2; fi
+    printf '{"id":%s,"full_name":"${repo}","html_url":"https://${qualified}"}\\n' "$id" ;;
+  '${post}')
+    printf '%s\\n' '${JSON.stringify([issue])}' >>created
+    test "$mode" = ok || exit 1
+    echo https://${qualified}/issues/31 ;;
+  'gh pr edit --repo ${qualified} 9 --body-file draft') echo https://${qualified}/pull/9 ;;
+  '${pages}')
+    printf '%s\\n' '${JSON.stringify([
+      { ...issue, user: { id: 8 } },
+      { ...issue, title: 'other' },
+      { ...issue, body: 'A fix' },
+      { ...issue, pull_request: {} }
+    ])}'
+    cat created
+    case "$mode" in
+      multiple) printf '%s\\n' '${JSON.stringify([{ ...issue, number: 32 }])}' ;;
+      partial) exit 1 ;;
+    esac ;;
+  *) exit 99 ;;
+esac
+exit 0`
+  );
+  file(
+    'recipe',
+    `set -e
+destination=$(sh "$resolver" --forge --remote origin --provider github)
+host=$(echo "$destination" | jq -er .host)
+repository=$(echo "$destination" | jq -er .repository)
+qualified=$(echo "$destination" | jq -er .qualified)
+title="Fix it"
+file=draft
+${bind}
+printf '%s\\n' "$bound" >preview
+sh "$resolver" --forge --remote origin --provider github --expect "$destination" >/dev/null
+${guard}
+${command}
+`
+  );
+  const run = resolve(
+    box,
+    { ...env, resolver, mode, approved: mode === 'dry' ? 'no' : 'yes' },
+    'recipe'
+  );
+  return {
+    ...run,
+    calls: log(),
+    read: (name: string) => readFileSync(join(box.repo, name), 'utf8')
+  };
+}
+
+test('an approved issue and related PR edit recheck both identities on the selected host', (t) => {
+  const opened = write(t, 'ok');
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.deepEqual(JSON.parse(opened.read('preview')), {
+    host,
+    id: 7,
+    login: 'octo'
+  });
+  assert.deepEqual(opened.calls, [project, actor, check, actor, post]);
+  const edited = write(t, 'ok', edit);
+  assert.equal(edited.status, 0, edited.stderr);
+  assert.deepEqual(edited.calls, [
+    project,
+    actor,
+    check,
+    actor,
+    `gh pr edit --repo ${qualified} 9 --body-file draft`
+  ]);
+});
+
+test('dry run, same-login account drift, unknown actor and repo replacement stop before writing', (t) => {
+  for (const mode of ['dry', 'drift', 'unknown', 'moved']) {
+    const run = write(t, mode);
+    assert.notEqual(run.status, 0, mode);
+    assert.deepEqual(
+      run.calls,
+      [project, actor, check, actor].slice(
+        0,
+        mode === 'unknown' ? 2 : mode === 'moved' ? 3 : 4
+      )
+    );
+  }
+});
+
+test('lost reply finds the closed issue on the next page, ambiguous or incomplete reads stop', (t) => {
+  for (const mode of ['lost', 'multiple', 'partial', 'switched']) {
+    const run = write(t, mode);
+    assert.equal(run.status === 0, mode === 'lost', run.stderr);
+    assert.equal(run.stdout, mode === 'lost' ? '31\n' : '');
+    assert.equal(run.read('created'), JSON.stringify([issue]) + '\n');
+    const reads = [project, actor, check, actor, post, check, actor];
+    if (mode !== 'switched') reads.push(pages);
+    assert.deepEqual(run.calls, reads);
+  }
+});
+
+test('the issue tracker still selects Linear and local without probing, and GitLab uses glab', (t) => {
+  const { box, env, file, stub, log } = fixture(t);
+  stub('gh', '');
+  stub('glab', forgeIdentity('gitlab', [qualified]));
+  const select = [
+    ...read('skills/work/issue/REFERENCE.md').matchAll(
+      /^```bash\n([\s\S]*?)^```/gm
+    )
+  ].find((m) => m[1]?.includes('.issue.tracker'))![1];
+  file(
+    'select',
+    `resolved=$(sh "$resolver") || exit 1
+${select}
+echo "$tracker"`
+  );
+  for (const tracker of ['local', 'linear', 'gitlab']) {
+    file('.tituskirch-skills.json', JSON.stringify({ issue: { tracker } }));
+    execFileSync('git', ['add', '--', '.tituskirch-skills.json'], {
+      cwd: box.repo
+    });
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Tester',
+        '-c',
+        'user.email=test@example.test',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '-qm',
+        'Pick the issue tracker'
+      ],
+      { cwd: box.repo }
+    );
+    const result = resolve(box, { ...env, resolver }, 'select');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), tracker, result.stderr);
+  }
+  assert.deepEqual(log(), []);
+  const result = resolve(box, env, resolver, [...target, 'gitlab']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).provider, 'gitlab');
+  assert.deepEqual(log(), [
+    `glab auth status --hostname ${host}`,
+    `glab api projects/octo%2Fkit --hostname ${host}`
+  ]);
+});

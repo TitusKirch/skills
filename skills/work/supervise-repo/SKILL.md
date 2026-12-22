@@ -43,6 +43,14 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
 
 ### 1. Settle what takes part
 
+Apply `refine-issue` step 1, **The forge and its host** in `implement-issue` or `review-issue`, and `maintain-repo`’s worker rules to your own GitHub reads for those steps. For selection, review checks and closure, use only `gh` for GitHub reads, searches, writes and verification, including shipped helpers and workers. Reserve Linear tools for Linear records. Explain conflicts and stop affected work. Never switch tools, accounts or credentials. Name token variables only.
+
+Report failures and remedies. Advise the operator to install missing `gh`, authenticate for no login or 401, request access for 403 or check path and visibility for 404. For rate limits (403/429) report reset if known and advise waiting. Network failure leaves state unknown.
+
+At first GitHub access bind the verified repository, host and account ID (`gh api --hostname "$host" user`). Match any requested or delegated identity. Pin `--repo "$qualified"` or API `--hostname "$host"` and path. Pass bindings to workers. Preview login, target and action. Recheck both destination and account live before each write or bounded approved batch and after confirmation, wait, retry or handoff. Drift requires a stop and fresh preview.
+
+Verify each effect directly at the original destination as that account. On uncertainty check returned ID first, else read all pages including closed items. Check issue state and closure reason. Preserve confirmed work. Report ambiguity or incomplete evidence and hold dependents. Repeat only proven missing, authorized effects after revision checks. No rollback or batch replay.
+
 Resolve [config](REFERENCE.md#reading-the-config). An absent block uses defaults. Stop and report config failure or `superviseRepo: false`. Report detection sources and one line per omission. Propagate invocation flag `TITUSKIRCH_SKILLS_UNATTENDED=1` through calls, retries and restarts when set.
 
 Skip disabled `superviseRepo` parts and uninstalled skills. Stop if none remain. `work: false` skips all queues.
