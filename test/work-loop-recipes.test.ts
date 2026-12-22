@@ -253,7 +253,7 @@ describe('external local pending proposals', () => {
   const bytes = '\r\n\r\nPrivate proposal.\r\n';
   const write = ['pending-write', issue, revision];
 
-  function fixture() {
+  function fixture(refuse = false) {
     const base = realpathSync(
       mkdtempSync(join(tmpdir(), 'private-proposals-'))
     );
@@ -277,10 +277,11 @@ describe('external local pending proposals', () => {
       assert.equal(result.status, 0, result.stderr);
       return JSON.parse(result.stdout);
     };
-    const { token } = select('preview', { issues });
-    const project = select('bind', { issues, token, operator: true });
+    const choice = refuse ? { refuse } : { issues };
+    const { token } = select('preview', choice);
+    const project = select('bind', { ...choice, token, operator: true });
     const { id, state } = project;
-    assert.equal(project.issues, issues);
+    assert.equal(project.issues, refuse ? null : issues);
     cpSync(join(ROOT, WORK_LOOP), script);
     writeFileSync(
       resolver,
@@ -322,8 +323,88 @@ describe('external local pending proposals', () => {
     const path = join(root, hash(issue), revision, hash(bytes));
     const check = ['pending-check', issue, revision, hash(bytes)];
     const common = join(cwd, '.git/tituskirch-skills');
-    return { base, state, project, common, root, path, check, read, reject };
+    const append = (file: string, dir = cwd) =>
+      spawnSync('sh', [join(ROOT, WORK_LOOP), 'append', file, hash(bytes)], {
+        cwd: dir,
+        encoding: 'utf8',
+        env,
+        input: bytes
+      });
+    return {
+      base,
+      state,
+      project,
+      common,
+      root,
+      path,
+      check,
+      read,
+      reject,
+      append
+    };
   }
+
+  it('legacy append cannot bypass a bound tracker with a raw blob hash', () => {
+    const { base, project, append } = fixture();
+    try {
+      const file = join(project.issues, '0042-private.md');
+      writeFileSync(file, bytes);
+      const alias = join(base, 'source', 'draft.md');
+      symlinkSync(file, alias);
+      for (const target of [file, alias]) {
+        const result = append(target);
+        assert.equal(result.status, 1, result.stderr);
+        assert.equal(result.stdout, '');
+        assert.equal(readFileSync(file, 'utf8'), bytes);
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('legacy append allows a scratch file after refusal but holds external local.dir through aliases', () => {
+    const { base, append } = fixture(true);
+    try {
+      const source = join(base, 'source');
+      const issues = join(base, 'issues');
+      const file = join(issues, '0042-unbound.md');
+      const draft = join(base, 'draft.md');
+      writeFileSync(file, bytes);
+      writeFileSync(draft, bytes);
+      const done = append(draft);
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(readFileSync(draft, 'utf8'), bytes + '\n' + bytes);
+      const alias = join(source, 'alias.md');
+      linkSync(file, alias);
+      assert.equal(append(alias).status, 1);
+      assert.equal(readFileSync(file, 'utf8'), bytes);
+      rmSync(alias);
+      symlinkSync(issues, join(source, 'tracker'));
+      configured(source, {});
+      const linked = join(base, 'linked');
+      const added = spawnSync(
+        'git',
+        ['worktree', 'add', '-q', '--detach', linked],
+        { cwd: source, encoding: 'utf8' }
+      );
+      assert.equal(added.status, 0, added.stderr);
+      for (const [section, dir] of [
+        ['issue', issues],
+        ['work', '../issues'],
+        ['work', 'tracker']
+      ] as const) {
+        configured(source, { [section]: { tracker: 'local', local: { dir } } });
+        for (const cwd of [source, linked]) {
+          const result = append(file, cwd);
+          assert.equal(result.status, 1, result.stderr);
+          assert.equal(result.stdout, '');
+          assert.equal(readFileSync(file, 'utf8'), bytes);
+        }
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
 
   it('replays exact bytes across processes and checks the assigned revision independently', () => {
     const { base, state, project, common, path, check, read, reject } =

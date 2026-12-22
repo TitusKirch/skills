@@ -206,14 +206,14 @@ function sharedChecker(checker: string) {
     String.raw`  if [ -z "$core_only" ] && {
     command -p grep -Fq '](${recipe})' "$skill_file" ||
     printf '%s\n' "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
-    command -p grep -Fxq '${referenceMarker}' "$directory/REFERENCE.md" 2>/dev/null
+    command -p grep -Fxq '${referenceMarker}' "$dir/REFERENCE.md" 2>/dev/null
   }; then
     core=$(provider '${configCore}' "$chain -> read-guidance") || exit
     contract=$(provider_file "$core" '${reader}' capabilities.tsv) &&
       files=$(guidance_files "$expected" "$contract") ||
       fail "$chain" 'shared guidance contract is missing or incomplete'
     while IFS="$tab" read -r path wanted; do
-      file=$(provider_file "$directory" "$path") &&
+      file=$(provider_file "$dir" "$path") &&
         actual=$(command -p cksum < "$file") && [ "$actual" = "$wanted" ] ||
         fail "$chain" "mixed guidance installation, $path is missing or changed"
     done <<EOF

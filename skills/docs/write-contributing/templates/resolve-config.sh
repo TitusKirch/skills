@@ -440,10 +440,14 @@ project() (
     main=$(project_git worktree list --porcelain -z | jq -Rrse 'split("\u0000")[0]|select(startswith("worktree "))|.[9:]') || return 1
     root=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-skills/projects
     if [ -d "$root" ]; then
-      key=$(python3 -I -c 'import hashlib,os,sys; print(hashlib.sha256(os.fsencode(os.path.realpath(sys.argv[1]))).hexdigest())' "$common") || return 1
-      for pin in "$root/$key" "$root/$key.selected"; do
-        [ ! -e "$pin" ] && [ ! -L "$pin" ] || return 1
-      done
+      python3 -I -c 'import hashlib,os,sys
+_,p,d=sys.argv
+s=os.stat(p)
+k=hashlib.sha256(os.fsencode(os.path.realpath(p))).hexdigest()
+for f in k,k+".selected",f"{s.st_dev}-{s.st_ino}.binding":
+ try: os.lstat(d+"/"+f)
+ except FileNotFoundError: continue
+ sys.exit(1)' "$common" "$root" || return 1
     fi
     [ "$main" = "$common" ] || { [ ! -e "$main.tkstack" ] && [ ! -L "$main.tkstack" ]; } || return 1
     return 0

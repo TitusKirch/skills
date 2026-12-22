@@ -112,7 +112,7 @@
     },
     "work/decide": {
       "skillMd": 8550,
-      "markdown": 19386
+      "markdown": 19549
     },
     "work/handoff": {
       "skillMd": 10432,
@@ -120,7 +120,7 @@
     },
     "work/implement-issue": {
       "skillMd": 17499,
-      "markdown": 199465
+      "markdown": 199584
     },
     "work/implement-issue-queue": {
       "skillMd": 15643,
@@ -128,15 +128,15 @@
     },
     "work/issue": {
       "skillMd": 7809,
-      "markdown": 52701
+      "markdown": 53017
     },
     "work/refine-issue": {
       "skillMd": 17594,
-      "markdown": 100136
+      "markdown": 100319
     },
     "work/refine-issue-queue": {
-      "skillMd": 19059,
-      "markdown": 19457
+      "skillMd": 19061,
+      "markdown": 19459
     },
     "work/report-loop": {
       "skillMd": 5312,
@@ -144,7 +144,7 @@
     },
     "work/review-issue": {
       "skillMd": 15715,
-      "markdown": 105384
+      "markdown": 105668
     },
     "work/review-issue-queue": {
       "skillMd": 14553,
@@ -212,7 +212,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 6072,
-      "markdown": 43997
+      "markdown": 44619
     },
     "meta/validate-skills": {
       "skillMd": 17239,

@@ -268,8 +268,8 @@ if sys.argv[1]=='resolve':
     assert req=={}
     print(json.dumps(dict(mode='external',id=env['store'],state=env['TITUSKIRCH_PROJECT_STATE'],issues=env['issues'] or None)))
 else:
-    assert sys.argv[1]=='plan' and req=={'action':'grant-append'}
-    print(json.dumps(dict(**req,binding=env['store'],active=env['grant']=='yes')))
+    assert sys.argv[1]=='can-append' and req=={'governing':env['governing']}
+    print(json.dumps(dict(binding=env['store'],allowed=env['grant']=='yes')))
 `
     );
     const start = (scope: string, env: Record<string, string> = {}) =>

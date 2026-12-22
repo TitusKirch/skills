@@ -240,6 +240,7 @@ class Project:
         self.root = self.outside(location(state))
         need(self.root == Path(state), "redirected project state")
         self.pin = self.root.with_name(key + ".selected")
+        self.receipt = self.root.with_name("%d-%d.binding" % tuple(self.identity["inode"]))
         need(self.root.name == key, "wrong project state")
         self.path = self.root / STATE
         self.pending = self.root / "confirming.json"
@@ -255,17 +256,41 @@ class Project:
                      (not s.st_mode & 0o022 or s.st_mode & stat.S_ISVTX), "unsafe parent directory")
         return target
 
-    def pinned(self):
-        pin = decode(read(self.pin, True))
+    def pinned(self, switch=None):
+        pin = decode(read(self.receipt, True))
         need(pin["root"] == str(self.root) and pin["inode"] == stamp(self.root)
              and pin["clone"] == self.identity and
              os.path.samestat(os.fstat(self.lock_fd), self.root.stat()),
              "replaced or moved operational state")
-        return pin
+        obj = decode(read(self.path, True)) if present(self.path) else None
+        head = seal([pin, obj])
+        mark = decode(read(self.pin, True)) if present(self.pin) else {"head": seal([pin, None])}
+        if "next" in mark:
+            # The switch was durable. Only finish from its exact predecessor
+            # or verified replacement, even if a revocation was interrupted.
+            need((not hasattr(self, "head") or mark == switch) and
+                 mark["after"] == seal([pin, mark["next"]]) and
+                 head in (mark["head"], mark["after"]), "stale binding switch")
+            if head != mark["after"]:
+                save(self.path, mark["next"], obj is None)
+            obj, head = mark["next"], mark["after"]
+            save(self.pin, {"head": head})
+        else:
+            need(not switch and mark["head"] == head == getattr(self, "head", head),
+                 "missing or restored project binding")
+        self.head = head
+        return pin, obj
+
+    def persist(self, generation=None):
+        pin, old = self.pinned()
+        self.data["generation"] = generation or secrets.token_hex(16)
+        switch = dict(head=self.head, next=self.data, after=seal([pin, self.data]))
+        save(self.pin, switch, old is None)
+        self.pinned(switch)
 
     def lock(self, create=None):
         if not present(self.root):
-            need(not present(self.pin), "missing operational state")
+            need(not present(self.pin) and not present(self.receipt), "missing or moved operational state")
             if not create:
                 return
             self.root.mkdir(mode=0o700, parents=True)
@@ -275,11 +300,10 @@ class Project:
         self.lock_fd = os.open(self.root, os.O_DIRECTORY | os.O_NOFOLLOW)
         fcntl.flock(self.lock_fd, fcntl.LOCK_EX)
         if create:
-            save(self.pin, dict(root=str(self.root), inode=stamp(self.root), clone=self.identity,
-                                first=create), True)
-        pin = self.pinned()
-        if present(self.path):
-            obj = decode(read(self.path, True))
+            save(self.receipt, dict(root=str(self.root), inode=stamp(self.root), clone=self.identity,
+                                    first=create), True)
+        pin, obj = self.pinned()
+        if obj is not None:
             need(obj["v"] == 1 and obj["clone"] == self.identity,
                  "project identity changed, reconcile binding")
             need(re.fullmatch("[0-9a-f]{32}", obj["id"]))
@@ -342,7 +366,7 @@ class Project:
                 self.marker(folder, self.data and self.data["issues"])
                 need(selection["inode"] == self.data["issues"]["inode"], "copied store")
             selection["files"] = [{"name": f.name, "hash": digest(read(f))}
-                                  for f in sorted(folder.glob("*.md"))]
+                                  for f in self.files(folder).values()]
             info["issues"] = selection
         info["token"] = digest(encode(info))
         return info
@@ -370,20 +394,28 @@ class Project:
                    "hash": digest(cfg["text"].encode())},
                    committed=digest(encode(info["committed"])), issues=old)
         if issue:
-            save(self.pending, obj, True)
+            obj["highest"] = self.highest(int(f["name"].partition("-")[0]) for f in issue["files"])
+            save(self.pending, {"head": self.head, "binding": obj}, True)
             return self.finish_binding()
         self.data = obj
-        save(self.path, obj)
+        self.persist()
         return self.resolve({})
 
     def finish_binding(self):
         # The operator already confirmed this exact intent. Never claim a
         # different directory or overwrite a marker if a competing clone won.
-        obj = decode(read(self.pending, True))
+        intent = decode(read(self.pending, True))
+        obj = intent["binding"]
         need(obj["clone"] == self.identity and (not self.data or obj["id"] == self.data["id"]))
         dest = obj["issues"]
         path = Path(dest["path"])
         need(self.target(str(path), True)["inode"] == dest["inode"])
+        generation = seal(intent)
+        if intent["head"] != self.head:
+            need(self.data and self.data["generation"] == generation, "stale confirmation")
+            result = self.resolve({})
+            self.pending.unlink()
+            return result
         marker = path / OWNER
         if not present(marker):
             need(not self.data or not self.data["issues"], "missing marker")
@@ -398,7 +430,7 @@ class Project:
             dest.update(checkpoint=seal(log), count=0)
         self.data = obj
         result = self.resolve({})
-        save(self.path, obj)
+        self.persist(generation)
         self.pending.unlink()
         return result
 
@@ -479,7 +511,8 @@ class Project:
             need(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", choice["remote"]))
             need(choice["provider"] in ("github", "gitlab"))
             found = self.resolver("--forge", "--role", role, "--provider", choice["provider"],
-                                  "--remote", choice["remote"], "--single-url")
+                                  "--remote", choice["remote"], "--single-url",
+                                  *(("--target", choice["target"]) if "target" in choice else ()))
             # Keep each invocation's checkout-bound fingerprint local to its resolver.
             # Approval instead pins both effective URLs (including push rewrites) per clone.
             dest[role] = {key: found[key] for key in
@@ -489,24 +522,45 @@ class Project:
         need(digest(git("remote", "-v")) == self.identity["remote"], "changed effective remotes")
         return dest
 
-    def governed(self, dest, mode=None):
+    def tip(self, req):
+        tips = set(git("for-each-ref", "--format=%(objectname)", "refs/remotes").decode().split())
+        if "governing" in req:
+            need(req["governing"] in tips, "refresh the pushed base")
+            return req["governing"]
+        need(len(tips) <= 1, "specify the verified pushed base")
+        return next(iter(tips), None)
+
+    def policies(self, sha):
+        if sha:
+            yield self.resolver("--committed-only", "--revision", sha)
+        yield from self.local_policies()
+        if self.data["config"]:
+            yield self.resolver("--document", self.data["config"]["path"])
+
+    def allowed(self, sha, mode, claim=False):
+        need(sha, "missing pushed base")
+        if self.data.get("grants", {}).get(mode) != self.data["issues"]["store"]:
+            return False
+        for policy in self.policies(sha):
+            work = policy.get("work", {})
+            if work is False:
+                return False
+            labels = work.get("labels", {})
+            refine = work.get("refine", {})
+            if (not isinstance(refine, dict) or refine.get(mode, True) is not True
+                    or labels.get("awaitingApproval") is False
+                    or claim and labels.get("refining") is False):
+                return False
+        return True
+
+    def governed(self, dest, mode=None, claim=False):
         ref = "refs/remotes/" + dest["fetch"]["remote"] + "/" + dest["base"]
         sha = git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
-        cfg = self.resolver("--committed-only", "--revision", sha)
-        need(cfg.get("work") is not False,
-             "pushed tracker refusal")
         if mode:
-            need(self.data.get("grants", {}).get(mode) == self.data["issues"]["store"],
-                 "require a separate store grant and no pushed refusal")
-            # Each source can veto the operation. None can supply a store grant.
-            policies = [cfg, *self.local_policies()]
-            if self.data["config"]:
-                policies.append(self.resolver("--document", self.data["config"]["path"]))
-            for policy in policies:
-                work = policy.get("work", {})
-                refine = work.get("refine", {}) if isinstance(work, dict) else None
-                need(isinstance(refine, dict) and
-                     refine.get(mode, True) is True, "refinement refused by project policy")
+            need(self.allowed(sha, mode, claim), "refinement needs a store grant and no refusal")
+        else:
+            need(self.resolver("--committed-only", "--revision", sha).get("work") is not False,
+                 "pushed tracker refusal")
         return sha
 
     def identity_of(self, number):
@@ -552,12 +606,11 @@ class Project:
             plan.update(issue=self.visible(doc), file=self.identity_of(num))
             if action != "revoke":
                 need(not doc["held"], "held issue")
+                need(str(num) not in self.data.get("links", {}), "reconcile linked work first")
             if action == "approve":
                 need(auth, "adopt this revision first")
             if action.endswith("approve"):
                 need(doc["state"] in (None, "approved", "awaitingApproval", "changesRequested"))
-                need(doc["state"] != "changesRequested" or str(num) not in self.data.get("links", {}),
-                     "cannot reapprove linked rework")
                 plan["destination"] = self.destination(req)
                 rev = plan["governing"] = self.governed(plan["destination"])
                 plan["state"] = "approved"
@@ -577,7 +630,7 @@ class Project:
                 grants[grant[2]] = store
             else:
                 grants.pop(grant[2], None)
-            save(self.path, self.data)
+            self.persist()
             return {"action": action}
         need(read(path) == raw and self.identity_of(num) == plan["file"])
         next_auth = {} if action == "revoke" else {"revision": doc["revision"]}
@@ -589,7 +642,7 @@ class Project:
             if updated != raw:
                 return self.write(req, "state", path, num, raw, updated, next_auth)
         self.remember(num, next_auth, doc["hash"])
-        save(self.path, self.data)
+        self.persist()
         return self.visible(doc)
 
     def check(self, doc, req):
@@ -649,8 +702,8 @@ class Project:
                 last = max(last, max(map(int, data.get(key, {})), default=0))
         return last
 
-    def files(self):
-        directory = Path(self.data["issues"]["path"])
+    def files(self, directory=None):
+        directory = directory or Path(self.data["issues"]["path"])
         files = {}
         for file in sorted(directory.glob("*.md")):
             match = re.fullmatch(r"([0-9]{4,})-[a-zA-Z0-9_.-]+\.md", file.name)
@@ -695,7 +748,7 @@ class Project:
         next_auth = self.data.pop("next", {})
         if applied:
             self.remember(number, next_auth, current)
-        save(self.path, self.data)
+        self.persist()
         return {"outcome": outcome, "seq": result["seq"]}
 
     def write(self, req, cmd, path, number, before, after, next_auth=None):
@@ -714,7 +767,7 @@ class Project:
         # ever replays a proposed edit, including an interrupted create.
         self.data["writing"] = intent
         self.data["next"] = next_auth or {}
-        save(self.path, self.data)
+        self.persist()
         self.writable(req)
         log["entries"].append(intent)
         save(path.parent / JOURNAL, log)
@@ -727,6 +780,16 @@ class Project:
         need(result["hash"] == intent["after"], "outside edit at final read")
         return self.visible(result)
 
+    def station(self, req, n, station="implement"):
+        self.owner(req, self.common, f"{station}/{n}")
+        if station == "implement":
+            self.owner(req, Path(os.fsdecode(git("rev-parse", "--absolute-git-dir")[:-1])), "tree")
+
+    @staticmethod
+    def contributor(auth, run):
+        if auth.setdefault("author", run) != run and run not in auth.get("resubmitters", []):
+            auth["resubmitters"] = auth.get("resubmitters", []) + [run]
+
     def transition(self, req, doc, raw, path):
         current, to = doc["state"], req["to"]
         need(req["from"] == current and not doc["held"], "held or stale lifecycle")
@@ -735,8 +798,7 @@ class Project:
         need(auth, "adopt a displayed revision before claiming it")
         def submit(head):
             auth["submitted"] = head
-            if auth.setdefault("author", run) != run and run not in auth.get("resubmitters", []):
-                auth["resubmitters"] = auth.get("resubmitters", []) + [run]
+            self.contributor(auth, run)
 
         if "resubmit" in req:
             need(current == to == "awaitingReview" and req["resubmit"] == auth["submitted"])
@@ -752,24 +814,23 @@ class Project:
                  "expected a verified replay of the submitted request")
             # Replace only the private head. No issue edit, new round or review credit.
             self.writable(req)
-            self.owner(req, self.common, f"implement/{n}")
-            self.owner(req, Path(os.fsdecode(git("rev-parse", "--absolute-git-dir")[:-1])), "tree")
+            self.station(req, n)
             need(self.files()[n] == path and read(path) == raw and self.authority(doc) == auth)
             submit(head)
             self.data["authority"][str(n)] = auth
-            save(self.path, self.data)
+            self.persist()
             return dict(self.visible(doc), submitted=head)
 
         review = current == "awaitingReview"
         refine = to == "refining" or current == "refining"
-        station = "review" if review else "refine" if refine else "implement"
-        self.owner(req, self.common, f"{station}/{n}")
+        self.station(req, n, "review" if review else "refine" if refine else "implement")
         if not review:
             if not refine:
-                self.owner(req, Path(os.fsdecode(git("rev-parse", "--absolute-git-dir")[:-1])), "tree")
                 self.check(doc, req)
             if to in ("implementing", "refining"):
                 need(current in ((None, "awaitingApproval") if refine else ("approved", "changesRequested")))
+                if refine:
+                    self.governed(self.destination(req), "append", True)
                 claim = {"run": run, "from": current}
                 name = req.get("assignee")
                 if name and not doc["assignee"]:
@@ -816,6 +877,8 @@ class Project:
         if cmd == "recover":
             return self.recover(req)
         need("writing" not in self.data, "reconcile interrupted write")
+        if cmd == "can-append":
+            return {"binding": self.data["id"], "allowed": self.allowed(self.tip(req), "append")}
         if cmd in ("plan", "authorize"):
             return self.act(req, cmd == "authorize")
         if cmd == "history":
@@ -825,9 +888,8 @@ class Project:
             return {"issues": [self.visible(issue(read(path), num)) for num, path in files.items()]}
         if cmd == "create":
             self.writable(req)
-            cfg = self.preferences(active)
-            need(all(doc.get("issue") is not False for doc in
-                     ([cfg] if cfg is not None else self.local_policies())), "issue intake disabled")
+            need(all(doc.get("issue") is not False for doc in self.policies(self.tip(req))),
+                 "issue intake disabled")
             number = self.highest(files) + 1
             raw = create(req, number)
             parsed = issue(raw, number)
@@ -847,6 +909,7 @@ class Project:
         if cmd == "transition":
             return self.transition(req, doc, raw, path)
         if cmd == "refine":
+            need(str(number) not in self.data.get("links", {}), "reconcile linked work first")
             auth = self.authority(doc)
             need(auth and not doc["held"] and
                  doc["state"] in (None, "refining", "awaitingApproval", "approved"))
@@ -1076,10 +1139,27 @@ class Project:
                                 tip=actual)
         need("landed" not in old or old == link)
         self.writable(req)
-        need(self.files()[number] == path and digest(read(path)) == doc["hash"])
+        need(self.files()[number] == path and digest(read(path)) == doc["hash"] and
+             self.authority(doc) == auth)
         if link != old:
+            state = doc["state"]
+            if "landed" in link:
+                self.station(req, number, "review")
+                need(state in ("awaitingReview", "accepted") and
+                     old.get("pr") == "open" and head == auth["submitted"])
+            else:
+                self.station(req, number)
+                if state == "implementing":
+                    need(auth["lease"]["run"] == req["run"], "different implementation lease")
+                else:
+                    need(state == "awaitingReview" and not shared and not planning)
+                    if rebase:
+                        need(old.get("pr") == "open" and head == auth["submitted"])
+                    else:
+                        need("pr" not in old and head != auth["submitted"])
+                self.contributor(auth, req["run"])
             self.data["links"] = {**links, key: link}
-            save(self.path, self.data)
+            self.persist()
         return link
 
     @staticmethod
@@ -1464,7 +1544,7 @@ class Project:
              "binding changed during transfer")
         need(self.drained(old) == {k: v for k, v in info["pending"].items()
                  if k == "refs" or any(d in Path(k).parents for d in (self.common, self.root))})
-        save(self.path, obj, not old)
+        self.persist()
         return result
 
     def run(self, cmd, req):

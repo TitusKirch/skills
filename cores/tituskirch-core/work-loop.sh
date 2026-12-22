@@ -4363,40 +4363,54 @@ local-revision)
 
 append)
   f=${1-} read=${2-}
-  [ $# -ge 2 ] && [ $# -le 3 ] && [ -n "$f" ] && [ -n "$read" ] || usage
-  [ $# -eq 2 ] || [ -n "$3" ] || usage
-  config --check refine --check write --check labels
+  [ -n "$f" ] && [ -n "$read" ] || usage
+  [ $# = 2 ] || { [ $# = 3 ] && [ -n "$3" ]; } || usage
   tmp=$(mktemp -d) || { echo "work-loop: no scratch directory, nothing written" >&2; exit 1; }
+  trap 'rm -rf "$tmp"' EXIT
   stop() {
-    rm -rf "$tmp"
+    [ "$1" = 1 ] && set -- 1 "$2, nothing written"
     echo "work-loop: $2" >&2
     exit "$1"
   }
-  # Keep trailing newlines on disk.
   { echo && cat; } > "$tmp/block" && last=$(tail -c 1 "$tmp/block") &&
     { [ -z "$last" ] || echo >> "$tmp/block"; } && text=$(cat "$tmp/block") ||
-    stop 1 "the block could not be read, nothing written"
-  [ -n "$text" ] || { rm -rf "$tmp"; usage; }
-  # Hash checkout bytes, including CRLF.
-  cp "$f" "$tmp/want" && seen=$(git hash-object --no-filters "$tmp/want") ||
-    stop 1 "the issue file could not be read, nothing written"
-  if [ $# -eq 3 ]; then
-    case $f in /*) ;; *) f="$(pwd)/$f" ;; esac
-    main=$(git -C "$(dirname "$f")" rev-parse --show-toplevel) && read=$(local_revision "$3" "$read") ||
-      stop 1 "the issue's committed revision moved since it was read, nothing written"
+    stop 1 "cannot read block"
+  [ -n "$text" ] || usage
+  config --project
+  project=$resolved
+  main=$(git worktree list --porcelain -z | jq -Rrse 'split("\u0000")|select(.[1]!="bare")|.[0][9:]') || exit 1
+  for tree in . "$main"; do
+    config --repo "$tree" --check refine --check write --check labels
+    dir=$(printf '%s\n' "$project" "$resolved" | jq -ers 'select(length==2 and .[0].mode=="ordinary")|.[1]|
+      (.work.local.dir? // .issue.local.dir? // ".agents/issues")|strings|select(length>0 and (test("[[:cntrl:]]")|not))') || exit 1
+    case $dir in "$main"/*) dir=${dir#"$main"/} ;; /*) exit 1 ;; esac
+    store=$main
+    while :; do
+      part=${dir%%/*}
+      case $part in ..|.git) exit 1 ;; esac
+      store=$store/$part
+      [ ! -L "$store" ] || exit 1
+      case $dir in */*) dir=${dir#*/} ;; *) break ;; esac
+    done
+    [ . -ef "$main" ] && break
+  done
+  case $f in /*) ;; *) f=$PWD/$f ;; esac
+  [ -n "$(find "$f" -prune -type f -links 1 -print)" ] &&
+    cp "$f" "$tmp/want" && seen=$(git hash-object --no-filters "$tmp/want") ||
+    stop 1 "cannot read a unique issue file"
+  if [ $# = 3 ]; then
+    read=$(local_revision "$3" "$read") || stop 1 "committed revision moved since it was read"
   fi
-  [ "$seen" = "$read" ] || stop 1 "the issue file moved since it was read, nothing written"
+  [ "$seen" = "$read" ] || stop 1 "the issue file moved since it was read"
   cat "$tmp/block" >> "$tmp/want" && after=$(git hash-object --no-filters "$tmp/want") ||
-    stop 1 "no scratch copy to check the append against, nothing written"
-  # Append in place to preserve intervening edits.
-  cat "$tmp/block" >> "$f" || stop 3 "the append failed and may have left part of the block: report it"
+    stop 1 "cannot hash scratch copy"
+  cat "$tmp/block" >> "$f" || stop 3 "the append failed and may be partial: report it"
   cmp -s "$tmp/want" "$f"
   case $? in
   0) ;;
   1) stop 3 "text landed beside the block, or the block is not whole: report it" ;;
   *) stop 3 "the append could not be read back: report it" ;;
   esac
-  rm -rf "$tmp"
   printf '%s\n' "$after"
   ;;
 

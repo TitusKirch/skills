@@ -101,14 +101,14 @@ refine_preflight() (
         resolver=$skill/templates/resolve-config.sh
         effective=$(sh "$resolver" --check write) || return
         policy=$(sh "$resolver" --committed-only --revision "${governing:?}" --check write --check refine --check labels --check work) || return
-        plan=$(printf '{"action":"grant-append"}' | python3 -I "$TITUSKIRCH_PROJECT_TOOL" plan) || return
+        plan=$(jq -cn --arg governing "$governing" '{governing:$governing}' |
+          python3 -I "$TITUSKIRCH_PROJECT_TOOL" can-append) || return
         [ -n "$policy" ] || policy='{}'
         [ -n "$effective" ] || effective='{}'
         allowed=$(printf '%s\n' "$plan" "$policy" "$effective" | jq -sr '
           select(length==3) | .[0] as $p |
-          select($p.action=="grant-append" and $p.binding==env.TITUSKIRCH_PROJECT_BINDING and
-            ($p.active|type)=="boolean") |
-          $p.active and all(.[1:][]; .work!=false and
+          select($p.binding==env.TITUSKIRCH_PROJECT_BINDING and ($p.allowed|type)=="boolean") |
+          $p.allowed and all(.[1:][]; .work!=false and
             .work.refine.append!=false and .work.labels.awaitingApproval!=false)') || return
         case $allowed:$scope in
           true:*) echo publish ;;
