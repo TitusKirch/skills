@@ -395,7 +395,7 @@ describe('the Herdr launch in implement-issue', () => {
       ];
       const current = readFileSync(queue, 'utf8');
       const legacy = current.replace(
-        /^<!-- worker-preflight: task-v1 -->\r?\n/m,
+        /^<!-- worker-preflight: task-v2 -->\r?\n/m,
         ''
       );
       using h = harness(provider);

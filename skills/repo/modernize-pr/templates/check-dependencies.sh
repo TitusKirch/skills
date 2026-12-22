@@ -1,5 +1,5 @@
 #!/bin/sh
-# Check files without executing providers.
+# Inspect only.
 set -eu
 
 [ "$#" -ge 1 ] || { echo 'check-dependencies.sh needs a skill folder' >&2; exit 2; }
@@ -120,7 +120,6 @@ provider_file() (
     printf '%s\n' "$file"
     exit 0
   fi
-  # Preserve relative links.
   anchor=${3:-SKILL.md}
   source=$(command -p readlink -f "$1/$anchor") || exit 1
   target=$(command -p readlink -f "$file") || exit 1
@@ -312,8 +311,6 @@ EOF
         [ -z "$core_only" ] || continue
         file=$(provider_file "$directory" "$key") ||
           fail "$chain" "incomplete installation, $key is missing"
-        [ "$runtime/$key" != current/templates/worker-guard.py ] ||
-          grep -Fxq '# worker-preflight: task-v1' "$file" || fail "$chain" 'incompatible worker guard'
         record file "$expected" "$file" "$chain" || exit "$?"
         ;;
       required)
@@ -346,7 +343,7 @@ if [ -n "$optional" ]; then
   optional_plan=$(optional_branch) || exit "$?"
 fi
 normalize_plan() {
-  awk -F '\t' '
+  awk -F '\t' -v mode="$runtime" '
   $1 == "shared" {
     if ($2 in provider && provider[$2] != $3) {
       printf "%s and %s: conflicting bindings for %s interfaces %s and %s\n", chain[$2], $5, $2, version[$2], $6

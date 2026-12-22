@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# worker-preflight: task-v1
+# worker-preflight: task-v2
 """Deny new worker starts for this clone. Nothing here authorizes a launch."""
 import datetime as dt
 import fcntl
@@ -127,7 +127,7 @@ def preflight(args):
     for path in callers:
         require(type(path) is str and os.path.isabs(path) and os.path.isfile(path))
         with open(path, "rb") as recipe:
-            require(any(line.rstrip(b"\r\n") == b"<!-- worker-preflight: task-v1 -->" for line in recipe))
+            require(any(line.rstrip(b"\r\n") == b"<!-- worker-preflight: task-v2 -->" for line in recipe))
     task, issue, run, attempt, cwd, hc, use, *argv = args
     require(attempt not in (task, run))
     require(all(token(s) and s != "-" for s in (task, issue, run, attempt, use)))

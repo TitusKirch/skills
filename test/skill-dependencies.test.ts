@@ -38,6 +38,32 @@ function linkEntries(install: string, name: string, source: string) {
   return path;
 }
 
+test('design fallback needs a matching local recipe even without implement-issue', (t) => {
+  const skill = copy(installation(t), 'docs', 'design-brand');
+  assert.equal(existsSync(join(skill, '../implement-issue')), false);
+  const optional = ['--optional', 'implement-issue'];
+  assert.match(preflight(skill, ...optional).stderr, /provider is missing/);
+  const good = preflight(skill);
+  assert.equal(good.status, 0, good.stderr);
+  for (const local of ['REFERENCE.md', 'templates/worker-guard.py']) {
+    const path = join(skill, local);
+    const actual = readFileSync(path, 'utf8');
+    for (const previous of [
+      actual.replace(/^.*worker-preflight: task-v[0-9]+.*\n/m, ''),
+      actual.replace('task-v2', 'task-v1')
+    ]) {
+      assert.notEqual(actual, previous);
+      writeFileSync(path, previous);
+      const refused = preflight(skill);
+      assert.equal(refused.status, 1, local);
+      assert.equal(refused.stdout, '');
+      assert.match(refused.stderr, /incompatible worker guard/);
+    }
+    writeFileSync(path, actual);
+  }
+  assert.equal(preflight(skill).stdout, good.stdout);
+});
+
 function preflight(skill: string, ...args: string[]) {
   return spawnSync(
     'sh',
@@ -82,7 +108,7 @@ for (const variant of ['standalone', 'shared'] as const) {
       const current = readFileSync(guard, 'utf8');
 
       // An intact old pair has no missing files or previous checksums to trip.
-      const legacy = current.replace(/^# worker-preflight: task-v1\n/m, '');
+      const legacy = current.replace(/^# worker-preflight: task-v2\n/m, '');
       writeFileSync(guard, legacy);
       const old = preflight(consumer, ...args);
       assert.equal(old.status, 1, old.stderr);

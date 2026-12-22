@@ -14,7 +14,7 @@ disallowed-tools:
 
 # review-issue-queue
 
-<!-- worker-preflight: task-v1 -->
+<!-- worker-preflight: task-v2 -->
 
 Delegate `awaitingReview` issues to fresh `review-issue` workers for `accepted`, `changes-requested`, `escalated` or `blocked` verdicts. The implementation loop takes rework. A repeating driver can run both loops.
 
@@ -35,7 +35,7 @@ For OpenCode copy [the template](templates/opencode-agent.md) to `.opencode/agen
 - Require a request naming this loop or its work. A generic driver or queue request or a remark about waiting issues yields at most a preview. Explain what the review drain would do and how to request it.
 - Plan-only requests preview the queue and planned reconcile without locks or writes. A live run re-reads state before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
-- Require `task-v1` and apply **Launching a worker** in implement's REFERENCE before locks, claims, charges and each start, retry or resume. Recheck billing, restrictions and the original delegation for `$task_run`, issue and `review` via the proven parent when nested. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require explicit API or unknown billing approval. Ask once per equivalent gap when attended. Hold only affected work and report the remedy. Keep evidence private.
+- Require `task-v2` and apply **Launching a worker** in implement's REFERENCE before locks, claims, charges and each start, retry or resume. Recheck billing, restrictions and the original delegation for `$task_run`, issue and `review` via the proven parent when nested. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require explicit API or unknown billing approval. Ask once per equivalent gap when attended. Hold only affected work and report the remedy. Keep evidence private.
 - Run `acquire review "$run"`. Held (10) or orphaned (11) stops this drain and reports its owner. The review drain lock leaves implementation drains and direct reviews independent. See **The single-flight lock** in review's REFERENCE.
 
 ### 2. Reconcile — close out out-of-band actions, reclaim stale review leases

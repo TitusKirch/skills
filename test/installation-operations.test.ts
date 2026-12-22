@@ -922,10 +922,46 @@ test('updating a core protects another consumer and reports incomplete activatio
 
 // Setup inspects the bound files with its own checker. Keep every core interface
 // unchanged so an older worker can only be distinguished by its launch contract.
+test('incompatible worker generations can be staged in separate scopes', (t) => {
+  const root = fixture(t);
+  const queue = 'implement-issue-queue';
+  const worker = 'implement-issue';
+  for (const version of ['old', 'new']) {
+    const source = join(root, version);
+    const scope = join(root, version + '-skills');
+    for (const name of [queue, worker])
+      copyStandalone('work/' + name, join(source, name));
+    if (version === 'old') {
+      beforeTaskPreflight(join(source, queue, 'SKILL.md'));
+      beforeTaskPreflight(join(source, worker, 'REFERENCE.md'));
+      beforeTaskPreflight(join(source, worker, 'templates/worker-guard.py'));
+    }
+    status(
+      0,
+      'install',
+      '--scope',
+      scope,
+      '--apply',
+      '--skill',
+      queue,
+      '--source',
+      source
+    );
+    assert.match(
+      status(0, 'doctor', '--scope', scope, '--skill', queue),
+      /-issue-queue: runnable/
+    );
+  }
+  assert.match(
+    status(0, 'doctor', '--scope', join(root, 'old-skills'), '--skill', queue),
+    /-issue-queue: runnable/
+  );
+});
+
 function beforeTaskPreflight(path: string) {
   const current = readFileSync(path, 'utf8');
   const legacy = current.replace(
-    /^(?:<!-- worker-preflight: task-v1 -->|# worker-preflight: task-v1)\n/m,
+    /^(?:<!-- worker-preflight: task-v2 -->|# worker-preflight: task-v2)\n/m,
     ''
   );
   assert.notEqual(legacy, current, path);

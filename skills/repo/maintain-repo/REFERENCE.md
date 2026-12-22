@@ -1,6 +1,6 @@
 # maintain-repo — reference
 
-<!-- worker-preflight: task-v1 -->
+<!-- worker-preflight: task-v2 -->
 
 Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step needs in order to run, the preflight recipes, the outcome vocabulary, the report's shape, and the contracts for the config and the gate.
 

@@ -205,7 +205,7 @@ describe('worker restrictions', () => {
 
     // A readable relative path would otherwise silently bind to the checkout.
     const queue = join(r.cwd, 'SKILL.md');
-    const marker = '<!-- worker-preflight: task-v1 -->';
+    const marker = '<!-- worker-preflight: task-v2 -->';
     writeFileSync(queue, '# Queue\r\n' + marker + '\r\n');
     check(true, { callers: [queue, reference] });
     for (const callers of [
