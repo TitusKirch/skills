@@ -44,7 +44,7 @@ Use the [section catalogue](REFERENCE.md#section-catalogue) for new topics. Pref
 
 ## Scaffold
 
-1. Use [reader tasks](REFERENCE.md#select-sections) to choose sections. Resolve the [homepage and docs listing](REFERENCE.md#duxt-site-contract) before previewing the index, substantive pages and links.
+1. Use [reader tasks](REFERENCE.md#select-sections) to combine needs across verified product surfaces. Explain which sections the evidence supports. Resolve the [homepage and docs listing](REFERENCE.md#duxt-site-contract) before previewing the index, substantive pages and links.
 2. Give each new `getting-started` a [first run](templates/first-run.md) from install or wiring to a visible result. Lead with a released channel and state the others' status. A sparse project may warrant only the verified docs index or no files.
 3. Confirm and [revalidate](REFERENCE.md#apply-the-approved-preview) local additions before writing. Follow the [tree and renderer rules](REFERENCE.md#tree-shape), with contiguous numbering in a new tree and matching locale paths.
 
@@ -80,4 +80,4 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Gap report (mandatory final step)
 
-Report uncatalogued sections and page types (`Gap report: section "{x}" — no catalogue entry.`). For subject sections, show each page's proposed home and adjacent topics. Under duxt, feature areas split from `guides` are no gap. Exclude feature areas split from `guides`, [named directories](REFERENCE.md#named-directories-that-are-not-sections) and [locale roots](REFERENCE.md#locales). If everything matched, write `Gap report: no gaps.`
+Report uncatalogued sections and page types (`Gap report: section "{x}" — no catalogue entry.`). For subject sections, show each page's proposed home and adjacent topics. Exclude feature areas split from `guides`, [named directories](REFERENCE.md#named-directories-that-are-not-sections) and [locale roots](REFERENCE.md#locales). If everything matched, write `Gap report: no gaps.`
