@@ -1,6 +1,6 @@
 # Tracker — GitHub (`gh`)
 
-The **GitHub** branch of `refine-issue` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
+Follow [the GitHub rule](../SKILL.md#1-load-config--resolve-tracker) before intake, including in workers. Use only `gh`.
 
 - **Available** — `gh repo view "$qualified" --json nameWithOwner`.
 - **Read** — `gh issue view --repo "$qualified" <n> --json number,title,body,author,state,labels,createdAt,updatedAt,url`. Read all comment pages, keeping whole bodies, authors, app identity and timestamps for **Author authority**.

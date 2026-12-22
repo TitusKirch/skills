@@ -68,6 +68,8 @@ python3 -I -B "$skill/templates/alerts.py" "$remote" "$host"
 
 Run the [reader](templates/alerts.py) with Python 3 and an authenticated `gh` with read access. Verify the selected host and repository against the request. The reader binds the Git remote to GitHub's project, checks the current default branch and reads existing records only. Use `--protected` solely for a confirmed private, policy-permitted session. It adds limited dependency and work metadata. Secret alerts stay count-only. Never fetch their locations or test validity. Require [server redaction](https://docs.github.com/en/rest/secret-scanning/secret-scanning#list-secret-scanning-alerts-for-a-repository) on every page. Enterprise secret counts stay unknown because the reader cannot verify server redaction there. Never retry without redaction.
 
+For a verified private operator only, add `--private-diagnostics` for redacted CLI remedies on stderr. Keep them private. This needs no `--protected` and adds no reads or retries.
+
 Only allowlisted fields may reach a model, tool transcript, log, file or output. No raw API commands, traces, response captures, links to findings, matched text, file locations, bypass details or error bodies. Apply the same rule to linked work and dependency evidence. If safe filtering is unavailable, skip the read and record the gap.
 
 Pass only `{binding,dependabot,no_pr,no_fix}` as `snapshot` in memory, even for unknown counts. Never publish or log the binding (host, repo ID, default ref and head). Open alerts need independent PR verification before updating `no_pr`.

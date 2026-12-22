@@ -1,6 +1,6 @@
 # Tracker — Linear (MCP)
 
-Use for the resolved Linear tracker. Discover MCP tools at runtime. Server names vary.
+Discover MCP tools at runtime for Linear records only. Server names vary. Use only `gh` for [GitHub](../REFERENCE.md#the-forge-and-its-host), including attached PRs.
 
 - **Workspace** — resolve `work.linear.workspace`, falling back to `issue.linear.workspace`. If set, call `get_workspace` on every reachable server and require one matching `url` or `id`. An unanswered call supplies no match. If unset, require one reachable server. On failure report the configured and connected workspaces. Use only the selected server and key the catalog cache by its workspace id (**Catalog cache** in `REFERENCE.md`).
 - **Lifecycle** — follow [Linear transitions](../REFERENCE.md#linear-transitions). Write labels and any mapped state together by immutable ID and verify each separately. Set `assignee` to the runner only on an empty slot, or `null` to clear the [lease's own assignment](../REFERENCE.md#lease-assignee). Otherwise omit it.

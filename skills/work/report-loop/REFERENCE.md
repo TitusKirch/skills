@@ -2,7 +2,7 @@
 
 ## Principle
 
-> Count only recorded events, findings, git objects and runs. State coverage per metric. Never reconstruct history from current labels, limits or worker state.
+> Count recorded events, findings, Git objects and runs. State period coverage per metric. Never infer history from current labels, limits, worker state, prose or estimates.
 
 ## Config
 

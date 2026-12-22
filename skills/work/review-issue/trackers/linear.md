@@ -8,7 +8,7 @@ Resolve each mapped name to a unique team state ID, including `states.done`. Sto
 
 ## Binding an attached GitHub PR
 
-Apply **Binding an attached GitHub PR** in that same Linear recipe before any PR-dependent action. Require one verified attachment in the bound GitHub repo for the exact `ai/<Linear key>-` branch and base. Use the bound number and host/repo in every call. Keep PR comments and reviews on GitHub. After verdict use implement's **PR lifecycle report**. A confirmed missing attachment is reported without repair. An unknown, foreign or ambiguous binding stops before PR access beyond scoped metadata. Escalate only on the confirmed Linear issue, otherwise report locally.
+Apply **Binding an attached GitHub PR** in that same Linear recipe before any PR-dependent action. Require one verified attachment in the bound GitHub repo for the exact `ai/<Linear key>-` branch and base. Use the bound number and host/repo in every call. Use Linear tools for Linear records only. Use only `gh` for [GitHub](../REFERENCE.md#the-forge-and-its-host), including PR comments and reviews. After verdict use implement's **PR lifecycle report**. A confirmed missing attachment is reported without repair. An unknown, foreign or ambiguous binding stops before PR access beyond scoped metadata. Escalate only on the confirmed Linear issue, otherwise report locally.
 
 **Hint follow-ups** — through the same MCP server, only the one write the kind's checked route names (**The committed value is the approval** in `REFERENCE.md`), by the rules of [Concurrent reviews](../REFERENCE.md#concurrent-reviews). A call that errors is not an empty result.
 

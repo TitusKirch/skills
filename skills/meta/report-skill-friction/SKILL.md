@@ -24,6 +24,8 @@ Count retries and corrections of one unresolved mistake once. Two independent oc
 
 ### 2. Resolve each skill's origin
 
+For GitHub origin and duplicate checks, use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts. Hold filing on failed checks. Apply **The forge and its host** in `issue` to your own reads too when filing. Pass bindings to that worker. Keep Linear tools on Linear records.
+
 Route by [the origin of the copy that ran](REFERENCE.md#origin).
 
 - **TitusKirch** → issue in `github.com/TitusKirch/skills`.

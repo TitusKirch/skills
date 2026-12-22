@@ -30,10 +30,8 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { ROOT, checkoutRuntime } from './helpers.ts';
 
-const reference = readFileSync(
-  join(ROOT, 'skills/repo/merge-deps/REFERENCE.md'),
-  'utf8'
-);
+const mergeSkill = join(ROOT, 'skills/repo/merge-deps');
+const reference = readFileSync(join(mergeSkill, 'REFERENCE.md'), 'utf8');
 const recipeOf = (name: string) => {
   const from = reference.indexOf(`# ${name}:begin`);
   const to = reference.indexOf(`# ${name}:end`);
@@ -174,12 +172,18 @@ const runRecipe = (
     {
       cwd: dir,
       encoding: 'utf8',
-      env: { ...process.env, ...env, PATH: `${bin}:${process.env.PATH}` }
+      env: {
+        ...process.env,
+        ...checkoutRuntime(mergeSkill),
+        skill: mergeSkill,
+        ...env,
+        PATH: `${bin}:${process.env.PATH}`
+      }
     }
   );
   assert.equal(r.status, 0, r.stderr);
   const [cleanup = '', command = ''] = r.stdout.split('\n');
-  return { cleanup, command };
+  return { cleanup, command, diagnostic: r.stderr };
 };
 
 /** The human runs the offered command from a clone. */
@@ -265,13 +269,25 @@ describe('GitLab: a missing branch is told apart from a failed lookup', () => {
 });
 
 const ghStub = (bare: string, branchCase: string, head = '') => `
+printf '%s\\n' "$*" >> calls
+echo private-warning >&2
 case "$*" in
-*"pulls/7"*) printf '{"head":{"ref":"dependabot/x","repo":{"full_name":"o/r","clone_url":"${bare}"}}}' ;;
+*"pulls/7"*) printf '{"head":{"ref":"dependabot/x","repo":{"id":17,"full_name":"o/r","clone_url":"${bare}"}}}' ;;
 *"repos/o/r/git/ref/heads/dependabot/x"*)
   case "${branchCase}" in
   ok) echo '${head}' ;;
-  gone) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
-  refused) echo 'error connecting to api.github.com' >&2; exit 1 ;;
+  gone|hidden|replaced|deniedsource) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  refused) echo 'gh: private-body (HTTP 404)'; echo 'error connecting to api.github.com' >&2; exit 1 ;;
+  denied) echo 'gh: private-error (HTTP 403)' >&2; exit 1 ;;
+  malformed) echo 'private-body'; echo '${'b'.repeat(40)}' ;;
+  moved) echo '${'b'.repeat(40)}' ;;
+  esac ;;
+*"repos/o/r")
+  case "${branchCase}" in
+  hidden) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  deniedsource) echo 'gh: private-error (HTTP 403)' >&2; exit 1 ;;
+  replaced) echo '{"id":42,"full_name":"o/r","clone_url":"${bare}"}' ;;
+  *) echo '{"id":17,"full_name":"o/r","clone_url":"${bare}"}' ;;
   esac ;;
 *) echo "stub gh: unexpected $*" >&2; exit 2 ;;
 esac`;
@@ -300,6 +316,7 @@ describe('the offered deletion is bound to the assessed head and the source repo
     it(`${forgeName}: standing → the command deletes the branch`, () => {
       const f = forge();
       const r = read(f);
+      assert.equal(r.diagnostic, '');
       assert.equal(r.cleanup, 'standing');
       assert.notEqual(r.command, '');
       const done = runCommand(f.work, r.command);
@@ -319,19 +336,41 @@ describe('the offered deletion is bound to the assessed head and the source repo
     });
   }
 
-  it('github: a 404 is gone and a failed connection unreadable, neither with a command', () => {
-    for (const [branchCase, want] of [
-      ['gone', 'gone'],
-      ['refused', 'unreadable']
+  it('github: only a ref 404 checks the original repository and reports private remedies on gaps', () => {
+    const absent = '404 absent or hidden, check path and access\n';
+    for (const [branchCase, diagnostic, reads] of [
+      ['gone', '', 3],
+      ['hidden', 'gh CLI: ' + absent, 3],
+      ['deniedsource', 'gh CLI: 403, request permission\n', 3],
+      ['replaced', absent, 3],
+      ['refused', 'gh CLI: unknown state, check network\n', 2],
+      ['denied', 'gh CLI: 403, request permission\n', 2],
+      ['malformed', 'Invalid ref, verify head\n', 2],
+      ['moved', '', 2]
     ] as const) {
-      const f = forge();
-      const bin = stub(f.dir, 'gh', ghStub(f.bare, branchCase));
-      const r = runRecipe(f.dir, bin, recipeOf('branch-cleanup-github'), {
+      const dir = join(scratch, String(count++));
+      const bin = stub(dir, 'gh', ghStub('private-url', branchCase));
+      const r = runRecipe(dir, bin, recipeOf('branch-cleanup-github'), {
+        host: 'github.com',
+        repository: 'acme/app',
         n: '7',
-        assessed_head: f.assessed
+        assessed_head: 'a'.repeat(40)
       });
-      assert.equal(r.cleanup, want);
+      const expected = branchCase === 'gone' ? 'gone' : 'unreadable';
+      assert.equal(
+        r.cleanup,
+        branchCase === 'moved' ? 'moved to ' + 'b'.repeat(40) : expected
+      );
       assert.equal(r.command, '');
+      assert.equal(r.diagnostic, diagnostic);
+      assert.deepEqual(
+        readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n'),
+        [
+          'api --hostname github.com repos/acme/app/pulls/7',
+          'api --hostname github.com repos/o/r/git/ref/heads/dependabot/x --jq .object.sha',
+          ...(reads === 3 ? ['api --hostname github.com repos/o/r'] : [])
+        ]
+      );
     }
   });
 });
@@ -473,6 +512,8 @@ it('reuses only a matching Dependabot result and discards incomplete fallback re
     test "$*" = "api --hostname github.com --method GET --paginate --slurp repos/acme/app/dependabot/alerts?state=open&per_page=100" || exit 1
     test -z "$DEBUG$GH_DEBUG" || exit 1
     echo private-diagnostic >&2
+    printf '%s\n' "$ERROR" >&2
+    echo called >> calls
     printf '%s' "$REPLY_PAGES"
     exit "$STATUS"`
   );
@@ -482,7 +523,14 @@ it('reuses only a matching Dependabot result and discards incomplete fallback re
     ref: 'refs/heads/main',
     head: 'a'.repeat(40)
   };
-  const read = (snapshot: unknown, pages: unknown, status = 0) => {
+  const read = (
+    snapshot: unknown,
+    pages: unknown,
+    status = 0,
+    error = '',
+    remedy = ''
+  ) => {
+    writeFileSync(join(dir, 'calls'), '');
     const result = spawnSync(
       'bash',
       ['-uc', recipeOf('advisories') + '\nprintf "%s" "$advisories"'],
@@ -491,6 +539,9 @@ it('reuses only a matching Dependabot result and discards incomplete fallback re
         encoding: 'utf8',
         env: {
           PATH: bin + ':' + process.env.PATH,
+          ...checkoutRuntime(mergeSkill),
+          skill: mergeSkill,
+          ERROR: error,
           GH_DEBUG: 'api',
           DEBUG: 'true',
           host: 'github.com',
@@ -503,7 +554,9 @@ it('reuses only a matching Dependabot result and discards incomplete fallback re
       }
     );
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stderr, '');
+    assert.equal(result.stderr, remedy);
+    if (status && snapshot === null)
+      assert.equal(readFileSync(join(dir, 'calls'), 'utf8'), 'called\n');
     assert.doesNotMatch(result.stdout, /private-/);
     return result.stdout === 'unknown'
       ? result.stdout
@@ -568,5 +621,41 @@ it('reuses only a matching Dependabot result and discards incomplete fallback re
   assert.equal(read(null, [[], []]), 'unknown');
   assert.equal(read(null, [[alert], []]), 'unknown');
   assert.equal(read(null, [[alert], [alert]]), 'unknown');
-  assert.equal(read(null, pages, 1), 'unknown');
+  for (const [error, remedy] of [
+    ['gh: private-error (HTTP 401)', '401, authenticate'],
+    ['gh: private-error (HTTP 403)', '403, request permission'],
+    [
+      'gh: private-error (HTTP 404)',
+      '404 absent or hidden, check path and access'
+    ],
+    [
+      'HTTP 429\nX-RateLimit-Reset: 1893456000',
+      'rate limited, wait for reset 1893456000'
+    ],
+    [
+      'HTTP 403\nX-RateLimit-Remaining: 0\nX-RateLimit-Reset: 1893456000private',
+      'rate limited, wait for reset'
+    ],
+    [
+      'connection refused https://private.example/404',
+      'unknown state, check network'
+    ]
+  ] as const)
+    assert.equal(
+      read(null, pages, 1, error, 'gh CLI: ' + remedy + '\n'),
+      'unknown'
+    );
+  const missing = spawnSync(
+    'bash',
+    [
+      '-uc',
+      'PATH=/nonexistent\n' +
+        recipeOf('advisories') +
+        '\nprintf "%s" "$advisories"'
+    ],
+    { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH } }
+  );
+  assert.equal(missing.status, 0);
+  assert.equal(missing.stdout, 'unknown');
+  assert.equal(missing.stderr, 'Install missing gh\n');
 });

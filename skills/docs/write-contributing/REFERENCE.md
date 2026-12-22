@@ -25,6 +25,8 @@ The order in [SKILL.md](SKILL.md#structure--the-house-order) is fixed. What each
 
 ## Derivation table
 
+Apply the [GitHub account and CLI rule](SKILL.md) before any GitHub lookup, even with a configured base branch.
+
 One row per fact the guide states. **Owner** is read first; the fallback chain runs left to right; **never** names what must not stand in for it.
 
 | Fact                  | Owner → fallback                                                                                            | Never                                                                                |
