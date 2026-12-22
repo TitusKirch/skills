@@ -4,8 +4,9 @@
 //   node test/run.ts --full    the same, plus the slow files
 //   node test/run.ts --evals   the eval harness: fixture worlds, graders and the runner itself
 //
-// A new test file runs by default. It moves to SLOW only with a reason, because everything here
-// runs before each push: in CI an unlisted file over LIMIT_MS fails the run.
+// A new test file runs by default. It moves to SLOW only with a reason: it has to start many
+// programs, and the pull request check has 30 seconds. In CI an unlisted file over LIMIT_MS
+// fails the run.
 // Arguments after the mode go to `node --test`, for example `--test-name-pattern=…`.
 
 import { spawnSync } from 'node:child_process';
@@ -20,11 +21,16 @@ const LIMIT_MS = 5000;
 
 const SLOW: Record<string, string> = {
   'address-review-recipes': 'replays review threads against a stub forge',
+  'build-brand': 'renders wordmarks and favicons',
+  'conformance-execution':
+    'drives the validator script through stub containers',
   'convert-config': 'converts every retired config shape through the resolver',
   farm: 'starts nested test runs',
+  'handoff-recipes': 'hands work over between real branches',
   'installation-operations': 'installs, links and repairs whole skill suites',
   'link-destinations': 'links every skill into real client folders',
   'maintain-schedule': 'installs and removes timers for every scheduler',
+  'merge-deps-recipes': 'assesses dependency requests in fixture repositories',
   'prune-adrs': 'rewrites references across generated ADR logs',
   'prune-branches-recipes': 'classifies branches in real repositories',
   'refine-issue-recipes': 'runs the refinement recipes for every tracker',
@@ -43,7 +49,8 @@ const SLOW: Record<string, string> = {
   'work-loop-effort': 'races shells for the last reservation',
   'work-loop-landing': 'lands work across real remotes',
   'work-loop-recipes': 'runs every work-loop command in fresh shells',
-  worklock: 'waits for locks to be contended and to expire'
+  worklock: 'waits for locks to be contended and to expire',
+  'worktree-cleanup': 'removes linked worktrees in every state'
 };
 
 const nameOf = (file: string) => basename(file, '.test.ts');
