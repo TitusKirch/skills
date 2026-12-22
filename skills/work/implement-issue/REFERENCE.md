@@ -499,6 +499,16 @@ Use separate sessions to set effort per drain (Claude Code `/effort`, `--effort`
 
 Read `launcher` and `agents.<skill>` via `--with-provenance`. Report source layer, profile and inherited `sourcePath`. Check absence and explicit skill `false` before validating the object. A role cannot be `false`. Validate every skill's supported keys, modes and counts, including both slots of a pair and `agents.implement-issue.hard`.
 
+```json
+{
+  "launcher": "builtin",
+  "agents": {
+    "roles": { "implement": { "run": "claude:opus@high" } },
+    "review-issue": false
+  }
+}
+```
+
 ### The launch table
 
 Each `run` or `hard` entry specifies `client:model@effort`. Pass the model unchanged, including short selectors or an OpenCode provider. Omit unset effort. Recheck support on client changes.
