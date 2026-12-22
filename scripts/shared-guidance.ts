@@ -42,6 +42,7 @@ const occasions: Readonly<Record<string, string>> = {
 
 const reader = 'read-guidance.sh';
 const recipe = 'templates/shared-guidance.md';
+const checkerPath = 'templates/check-dependencies.sh';
 
 const text = (path: string) => readFileSync(path, 'utf8');
 const checksum = (body: string) =>
@@ -50,11 +51,12 @@ const checksum = (body: string) =>
 const guidanceFiles = String.raw`guidance_files() {
   command -p awk -F '\t' -v consumer="$1" '
     $1 == "# guidance-files" && $2 == consumer {
-      if (NF != 6 || ++found != 1) exit 1
+      if (NF != 7 || ++found != 1) exit 1
       print "SKILL.md" FS $3
       print "dependencies.tsv" FS $4
       print "${recipe}" FS $5
       if ($6 != "-") print "REFERENCE.md" FS $6
+      print "${checkerPath}" FS $7
     }
     END { if (found != 1) exit 1 }
   ' "$2"
@@ -342,7 +344,7 @@ export function exportSharedGuidance(
       if (!sharedResolver)
         cpSync(source, target, { recursive: true, verbatimSymlinks: true });
       mkdirSync(join(target, 'templates'), { recursive: true });
-      const checker = join(target, 'templates/check-dependencies.sh');
+      const checker = join(target, checkerPath);
       let runtime: string;
       try {
         runtime = text(checker);
@@ -354,13 +356,14 @@ export function exportSharedGuidance(
         );
       }
       const replacement = `${checker}.new`;
-      writeFileSync(replacement, sharedChecker(runtime), { flag: 'wx' });
+      const checkerBody = sharedChecker(runtime);
+      writeFileSync(replacement, checkerBody, { flag: 'wx' });
       renameSync(replacement, checker);
       const declarations = join(target, 'dependencies.tsv');
       const rows = new Set(text(declarations).trimEnd().split('\n'));
       for (const file of [
         recipe,
-        'templates/check-dependencies.sh',
+        checkerPath,
         ...files.slice(1).map(([file]) => file)
       ])
         rows.add(`file\t${file}`);
@@ -400,7 +403,8 @@ export function exportSharedGuidance(
           ...['SKILL.md', 'dependencies.tsv', recipe, 'REFERENCE.md'].map(
             (file) =>
               installed.has(file) ? checksum(installed.get(file)!) : '-'
-          )
+          ),
+          checksum(checkerBody)
         ].join('\t')
       );
     }

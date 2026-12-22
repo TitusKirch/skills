@@ -305,6 +305,32 @@ test('a queue validates the required worker’s exceptional sections before clai
   assert.ok(existsSync(join(box.repo, 'claim-marker')));
 });
 
+test('an interrupted checker update stops both the preview queue and its required reviewer', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const scope = join(dirname(box.xdg), 'guidance');
+  exportGuidance(scope);
+  const queue = join(scope, 'review-issue-queue');
+  const marker = 'recheck_guidance && touch claim-marker';
+
+  // A regular checker understands dependencies, but cannot reject mixed guidance.
+  for (const consumer of ['review-issue-queue', 'review-issue']) {
+    const file = 'templates/check-dependencies.sh';
+    const target = join(scope, consumer, file);
+    const original = readFileSync(target);
+    cpSync(join(ROOT, 'skills/work', consumer, file), target);
+    const stale = runRecipe(box, queue, null, marker);
+    assert.equal(stale.status, 1, consumer);
+    assert.match(stale.stderr, /check-dependencies\.sh/);
+    assert.equal(existsSync(join(box.repo, 'claim-marker')), false);
+    writeFileSync(target, original);
+  }
+
+  const restored = runRecipe(box, queue, null, marker);
+  assert.equal(restored.status, 0, restored.stderr);
+  assert.ok(existsSync(join(box.repo, 'claim-marker')));
+});
+
 test('shared guidance preflight rejects incomplete required consumers', async (t) => {
   const box = sandbox(null);
   t.after(box.cleanup);
