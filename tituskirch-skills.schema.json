@@ -34,6 +34,19 @@
         { "const": false },
         {
           "type": "object",
+          "required": ["capacity", "wait"],
+          "additionalProperties": false,
+          "properties": {
+            "capacity": {
+              "const": "measured",
+              "description": "Learn demand from full checks and adjust concurrency under host pressure. Omit slots for automatic sizing."
+            },
+            "slots": { "type": "integer", "minimum": 1 },
+            "wait": { "type": "integer", "minimum": 1 }
+          }
+        },
+        {
+          "type": "object",
           "required": ["slots", "wait"],
           "additionalProperties": false,
           "properties": {
