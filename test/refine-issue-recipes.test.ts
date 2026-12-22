@@ -199,7 +199,9 @@ describe('refinement queue dispatch preflight', () => {
     unattended = '0',
     launchAttendance = unattended,
     operation = '',
-    profile?: string
+    profile?: string,
+    native = '',
+    replacement = ''
   ) =>
     spawnSync(
       'sh',
@@ -207,6 +209,7 @@ describe('refinement queue dispatch preflight', () => {
         '-c',
         `${preflight}
 context=$(launch_context) || exit
+[ -z "$replacement" ] || git remote set-url origin "$replacement" || exit
 export TITUSKIRCH_SKILLS_UNATTENDED=$2
 mode=$(refine_preflight "$context" "$1" "$3") || exit
 printf 'start %s\\n' "$mode"`,
@@ -221,6 +224,8 @@ printf 'start %s\\n' "$mode"`,
         env: {
           ...process.env,
           skill: queue,
+          native_tracker: native,
+          replacement,
           XDG_CONFIG_HOME: join(dirname(cwd), 'config'),
           GIT_CONFIG_GLOBAL: '/dev/null',
           GIT_CONFIG_NOSYSTEM: '1',
@@ -232,6 +237,60 @@ printf 'start %s\\n' "$mode"`,
         }
       }
     );
+
+  it('pins an explicit native tracker to proposals when no tracker is configured', () => {
+    const choose = (
+      cwd: string,
+      scope: string,
+      provider = 'github',
+      next = ''
+    ) => dispatch(cwd, scope, '0', '0', '', undefined, provider, next);
+    for (const [provider, config] of [
+      ['github', undefined],
+      ['github', {}],
+      ['gitlab', { language: 'de', pr: { base: 'dev' } }]
+    ] as const) {
+      const r = repo(config ?? {});
+      if (!config) {
+        git(r.main, 'rm', '.tituskirch-skills.json');
+        r.commit(r.main, 'chore: use defaults');
+      }
+      git(
+        r.main,
+        'remote',
+        'set-url',
+        'origin',
+        `git@${provider}.com:octo/project.git`
+      );
+      assert.notEqual(dispatch(r.main, 'proposal').status, 0);
+      for (const scope of ['proposal', 'auto']) {
+        const selected = choose(r.main, scope, provider);
+        assert.equal(selected.status, 0, selected.stderr);
+        assert.equal(selected.stdout, 'start proposal\n');
+      }
+      assert.notEqual(choose(r.main, 'required', provider).status, 0);
+      assert.notEqual(choose(r.main, 'proposal', 'local').status, 0);
+      const drift = choose(
+        r.main,
+        'proposal',
+        provider,
+        'git@github.com:octo/other.git'
+      );
+      assert.notEqual(drift.status, 0);
+      assert.equal(drift.stdout, '');
+    }
+    for (const settings of [local, { work: false }, { issue: false }]) {
+      const r = repo(settings);
+      git(
+        r.main,
+        'remote',
+        'set-url',
+        'origin',
+        'git@github.com:octo/project.git'
+      );
+      assert.notEqual(choose(r.main, 'proposal').status, 0);
+    }
+  });
 
   it('preserves explicit attendance and rejects changed or obsolete launch signals', () => {
     const r = repo(local);

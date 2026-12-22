@@ -8,7 +8,7 @@ Local issues live in-tree. Pull requests use the verified code repository. `work
 
 ## Which tree is the tracker
 
-The issue files are **committed**, so under `work.branch: worktree` — and under `parallel: true`, which _is_ worktrees (**Branch strategy** in `REFERENCE.md`) — every per-issue worktree checks out **its own copy** of `<dir>/NNNN-slug.md` on its own branch. Three copies of an issue are three answers to "what state is it in", and only one of them can be the tracker.
+Workers in isolated worktrees check out a snapshot of the committed issue files. Only the main tree holds the tracker. Leave `<dir>/NNNN-slug.md` untouched in every worker tree.
 
 **The store is the main working tree's `<dir>`, resolved absolutely** — the same directory from inside any worktree, and the one path both drains can derive rather than carry. A per-issue worktree's copy is a **checkout artifact: read nothing from it, write nothing to it.** It is a snapshot of the state at branch-off and goes stale the moment the drain advances the issue.
 
@@ -32,11 +32,9 @@ Two consequences follow from there being exactly one writable copy:
 
 - **Only one side ever edits the file, so the merge stays clean.** Transitions are written and committed in the main working tree; a per-issue **worktree** carries the issue file exactly as it was cut and no worker ever touches its own copy.
 - **One tree also means one index and one branch tip for every writer.** Workers on different issues, and the review loop beside them, all write and commit transitions in that same main working tree. Two such writes at once can stage each other's file or move the branch tip under each other's commit. So every transition is written under the **store lock** ([Writing a transition](#writing-a-transition)).
-- **`branch:<name>` + `parallel: false` escapes the question entirely.** There the shared branch is the main tree's branch and the store and the work are the same checkout, so the rule costs that configuration nothing. **`branch:<name>` + `parallel: true` does not escape it**: by **Branch strategy** in `REFERENCE.md` it produces its work **in isolated worktrees** and lands it serialized, so the store is split there precisely as it is under `worktree`, and the rule applies unchanged.
+- Under `branch:<name>`, the shared branch must equal `pr.base`. Step 1 checks `store-branch` before taking locks. Parallel workers still use isolated trees and integrate serially.
 
-**The remaining cell, `worktree` + `parallel: false`, is the one this rule does not cover — and it is the default pairing**, so it gets a rule of its own. Per **Branch strategy** in `REFERENCE.md` that combination is _one tree, hops_: the main working tree checks the issue branch out **in place**. The store is the same path in that same tree, so it travels with the branch, and the discriminator is no longer the **tree** but the **branch it currently holds**. That rule is kept and the same failure happens: after the hop onto `ai/0042-…` the worker's `awaitingReview` lands on the **PR branch**, and back on `pr.base` the review drain never sees it.
-
-**So the store is written only while the tracker's tree is on `pr.base`.** The transition before the hop is written before it, the transition after the work is written after the hop back — never from the issue branch. This is a **rule about ordering, not about paths**, which is why the `$main` resolution above does not catch it, and it holds in every configuration: under `branch:<name>` the shared branch **is** `pr.base` (`store-branch` in step 1 stops an implement run where it is not, before any lock or write), and under `parallel: true` the drain never leaves it, so the assert below is free there and load-bearing only in the hopping cell.
+**Write the store only while the tracker's tree is on `pr.base`.** If the serial drain checks an issue branch out in place, commit the claim before switching and record the result only after switching back. A transition written on the issue branch would vanish from the review queue on `pr.base`. Check the current branch even when `$main` is the right path.
 
 ```sh
 # Assert before every store write. $main is the tracker's tree, resolved above;

@@ -31,11 +31,11 @@ Use this explicit attendance signal on any client for unattended work. Autonomou
 ### 1. Load config & lock
 
 - **Required** `refine-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
-- Use this skill's [resolver](templates/resolve-config.sh) and **Config** in `refine-issue`'s REFERENCE. Verify origin for native trackers. Keep any explicit `forge_target` and verified identity across all reads, rechecks and handoffs.
+- Resolve with this skill's [resolver](templates/resolve-config.sh) and **Config** in `refine-issue`'s REFERENCE. Keep `forge_target` and verified identity across reads and handoffs. Set `native_tracker` only for an unresolved tracker explicitly chosen by the operator (GitHub or GitLab, proposals only). Pass that choice as run data to every preflight. Otherwise unset it. Verify origin for native trackers.
 - For unset `work.refine.append` report the opt-in once, without prompting or writing. Suppress worker notices.
 - A request naming refinement starts this drain. Generic queue requests, backlog remarks and explicit dry runs produce a preview with no locks or writes.
 - A publishing drain needs `awaitingApproval`. Resolve it, `refining`, `needsTriage` and hold as **Config** in `refine-issue`'s REFERENCE says. With `awaitingApproval` off, preview and report the missing state. An explicit proposal-only drain can proceed. Processed issues are recognised by state alone.
-- For an actual drain, before locking run [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in `refine-issue`'s REFERENCE for every delegated start, singles included. Recheck each assignment before charging, claiming and launching, including stale recovery, refill, retry and resume. Require operator authorization per provider and use, separate billing approval where paid or unknown, trust, live Herdr proof and private restriction checks. Pause affected work on failure.
+- Before locking run [Dispatch preflight](#dispatch-preflight) and **Starting the pair** in `refine-issue`'s REFERENCE, including singles. Before each charge, claim and launch (also recovery, refill, retry and resume) recheck provider and use consent, separate billing approval if paid or unknown, trust, live Herdr proof and private restrictions. Pause affected work on failure.
 - Use [`templates/worklock.sh`](templates/worklock.sh) `id` once for `$run` and `acquire refine "$run"`. On `10` (held) or `11` (orphaned), stop and report the holder and any age, path, reason and human removal command. Workers and direct passes use the refine issue lock. See **The single-flight lock** in `refine-issue`'s REFERENCE.
 
 ### Dispatch preflight
@@ -45,11 +45,19 @@ Save `context=$(launch_context) || exit`. In each launch environment and checkou
 ```sh
 launch_context() (
   attended=$(sh "$skill/templates/resolve-config.sh" --attended --check work --check launch --check refine --check labels) || return
-  work=$(sh "$skill/templates/resolve-config.sh" --get work) || return
-  [ "$work" != false ] || return 1
+  cfg=$(sh "$skill/templates/resolve-config.sh") || return
+  printf '%s\n' "$cfg" | jq -e '.work != false' >/dev/null || return 1
   mappings=$(sh "$skill/templates/work-loop.sh" mappings resolved) || return
-  printf '%s\n' "$mappings" | jq -ceS --argjson attended "$attended" '
-    select(.tracker | IN("github", "gitlab", "linear", "local")) | . + {attended:$attended}'
+  case ${native_tracker-} in
+    '') native=null ;;
+    github|gitlab)
+      printf '%s\n' "$cfg" | jq -e '.issue != false' >/dev/null || return 1
+      native=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin --provider "$native_tracker" ${forge_target:+--target "$forge_target"}) || return ;;
+    *) return 1 ;;
+  esac
+  printf '%s\n' "$mappings" | jq -ceS --argjson attended "$attended" --argjson n "$native" '
+    if $n then select(.tracker == null) | .tracker=$n.provider | .origin=($n|{host,repository,id}) else . end
+    | select(.tracker | IN("github","gitlab","linear","local")) | . + {attended:$attended}'
 )
 
 refine_preflight() (
@@ -64,6 +72,10 @@ refine_preflight() (
     required | auto) ;;
     *) return 2 ;;
   esac
+  if [ -n "${native_tracker-}" ]; then
+    [ "$scope" = auto ] || return 1
+    echo proposal; return
+  fi
   case $(printf '%s\n' "$actual" | jq -r .tracker) in
     github | gitlab) operation=replace ;;
     local) operation=append ;;
@@ -87,7 +99,7 @@ refine_preflight() (
 )
 ```
 
-Require agreement across all launch contexts. Announce `publish` or `proposal` once with the grant diagnostic. On refusal stop required publication or narrow `auto` to proposals. Pass the effective scope to workers. An initial proposal scope lasts for the run. Workers recheck context and authority.
+Require matching contexts and announce the result once with the grant diagnostic. Pass workers the effective scope. Never widen proposals. Workers recheck context and authority.
 
 ### 2. Reconcile — stale refinement claims
 

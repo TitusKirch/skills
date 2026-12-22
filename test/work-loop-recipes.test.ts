@@ -5385,6 +5385,28 @@ describe('read-only lifecycle mapping preview', () => {
     );
   });
 
+  it('uses only local issue state to identify a lease during marker migration', () => {
+    const previous = input({ work: { labels: { hold: 'ai: reviewing' } } });
+    const preview = (state: string) =>
+      compare(
+        'local',
+        [issue(1, ['ai: reviewing'], { state })],
+        previous,
+        input()
+      );
+    const held = preview('approved');
+    assert.deepEqual(held.proposed.diagnostics, []);
+    assert.deepEqual(held.transitions, [
+      { id: 1, key: 'hold', from: 'ai: reviewing', to: 'ai: hold' }
+    ]);
+    assert.deepEqual(held.newlyEligible, [1]);
+    for (const state of ['implementing', 'reviewing', 'refining']) {
+      const leased = preview(state);
+      assert.ok(leased.proposed.diagnostics.includes('lease on 1'));
+      assert.deepEqual(leased.transitions, []);
+    }
+  });
+
   it('resumes a relabel from readback and stops on ambiguous or active leases', () => {
     const custom = input({ work: { labels: { approved: 'custom ready' } } });
     const old = issue(2, ['custom ready']);

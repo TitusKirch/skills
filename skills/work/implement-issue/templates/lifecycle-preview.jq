@@ -175,7 +175,7 @@ if length != 1 then error("expected one preview document") else first end
   def keys_for($row):
     [$defaults.states | keys[] as $k
      | select($row | visible($plan.current; $k) or visible($plan.proposed; $k)
-         or (($k | IN("implementing","reviewing","refining")) and matches($defaults.states[$k]))) | $k];
+         or ($provider != "local" and ($k | IN("implementing","reviewing","refining")) and matches($defaults.states[$k]))) | $k];
   [ $e.issues[] as $row | $plan.current.labels | to_entries[]
     | .key as $k | .value.effective as $old | $plan.proposed.labels[$k].effective as $new
     | select($old != null and $new != null and count_in([$old]; $new; $provider) == 0 and $k != "repo"
