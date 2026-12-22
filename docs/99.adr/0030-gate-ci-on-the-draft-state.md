@@ -9,6 +9,8 @@ date: '2026-08-03'
 
 > **Partly superseded by** [ADR-0054](/adr/0054-check-a-direct-push-to-dev-after-it-lands): the draft gate on pull requests stands; that CI runs on pull requests only, and that nothing about `dev` is checked, does not.
 
+> **Partly superseded by** [ADR-0071](/adr/0071-check-only-the-fast-gate-before-a-merge-to-dev): the draft gate stands; CodeQL runs on pull requests to `main` and on pushes to `dev` and `main`, not on pull requests to `dev`.
+
 ## Context
 
 CI here runs `on: pull_request` only. What that leaves unchecked is [CI gotchas](https://github.com/TitusKirch/skills/blob/main/AGENTS.md#ci-gotchas) in `AGENTS.md`.
