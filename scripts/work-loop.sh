@@ -128,7 +128,7 @@ ordinary_store() {
     project=$resolved
     config --repo "$tree" --check write "$@"
     dir=$(printf '%s\n' "$project" "$resolved" | jq -ers 'select(length==2 and .[0].mode=="ordinary")|.[1]|
-      (.work.local.dir? // .issue.local.dir? // ".agents/issues")|strings|select(length>0 and (test("[[:cntrl:]]")|not))') || exit 1
+      select(.work!=false)|(.work.local?.dir? // .issue.local?.dir? // ".agents/issues")|strings|select(length>0 and (test("[[:cntrl:]]")|not))') || exit 1
     ordinary_path "$dir" || exit 1
     [ "$tree" -ef "$main" ] && break
   done

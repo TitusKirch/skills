@@ -414,6 +414,25 @@ describe('external local pending proposals', () => {
     });
   }
 
+  it('legacy append still serves existing local work with intake disabled', () => {
+    const { base, append } = fixture(true);
+    try {
+      const main = join(base, 'source');
+      const file = join(main, '.agents/issues/0042-work.md');
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, bytes);
+      configured(main, { issue: { tracker: 'local' }, work: false });
+      assert.equal(append(file).status, 1);
+      assert.equal(readFileSync(file, 'utf8'), bytes);
+      configured(main, { issue: false, work: { tracker: 'local' } });
+      const result = append(file);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(readFileSync(file, 'utf8'), bytes + '\n' + bytes);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it('legacy append cannot bypass a bound tracker with a raw blob hash', () => {
     const { base, project, append } = fixture();
     try {
