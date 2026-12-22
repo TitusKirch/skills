@@ -6,22 +6,18 @@ Run [`templates/work-loop.sh`](templates/work-loop.sh) from the repo. A failed r
 
 Read **Config**, **Reading the config**, **Author authority**, **What counts as an open decision**, **The refinement states**, **The single-flight lock**, **Unit result** and the configured tracker recipe under `trackers/`.
 
-| The run is …                         | Add                                                                                                                                                                                                                                                                             |
-| :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| given no issue                       | [Finding the candidates](#finding-the-candidates)                                                                                                                                                                                                                               |
-| past its claim                       | [Already solved / duplicate](#already-solved--duplicate)                                                                                                                                                                                                                        |
-| attended                             | [Writing the answers into the body](#writing-the-answers-into-the-body), [Report output](#report-output)                                                                                                                                                                        |
-| autonomous or unattended             | [Attended or not](#attended-or-not), [Autonomous mode](#autonomous-mode), [Bound to the revision](#bound-to-the-revision-it-was-built-from), [Decision records](#decision-records)                                                                                              |
-| consensus                            | [Consensus mode](#consensus-mode), whose [blocks](#the-consensus-blocks) build on [the autonomous ones](#the-blocks-it-writes)                                                                                                                                                  |
-| started as a consensus worker        | only [As a consensus worker](#as-a-consensus-worker), [The rounds](#the-rounds), [What it settles, what it collects](#what-it-settles-what-it-collects) and, for a draft or check, [the blocks](#the-consensus-blocks), beside the config, authority and open-decision sections |
-| on an issue already in `refining`    | [A stale `refining` claim](#a-stale-refining-claim)                                                                                                                                                                                                                             |
-| printing records or applying answers | [Decision records](#decision-records)                                                                                                                                                                                                                                           |
+For candidates use [Finding the candidates](#finding-the-candidates). After claiming check [previous work](#already-solved--duplicate). For existing claims see [recovery](#a-stale-refining-claim).
+
+- Attended passes use [body writes](#writing-the-answers-into-the-body) and [reports](#report-output). For [autonomous runs](#autonomous-mode) check [attendance](#attended-or-not), [revision binding](#bound-to-the-revision-it-was-built-from) and [decision records](#decision-records). Read those records for export or returned answers too.
+- [Consensus](#consensus-mode) uses [consensus blocks](#the-consensus-blocks) based on [autonomous blocks](#the-blocks-it-writes). [Consensus workers](#as-a-consensus-worker) need config, authority, open decisions, [rounds](#the-rounds), [sorting](#what-it-settles-what-it-collects) and blocks for drafts or checks. Require the tracker recipe for private reads.
 
 ## Principle
 
 The report prepares approval for the human. Surface decisions the human owns and leave implementation choices to the implementer.
 
 ## Config
+
+For `local` start with [binding and private exceptions](trackers/local.md). Apply the selected route throughout, including recovery, grants and reporting.
 
 Verify native trackers with `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}`. Keep the operator’s or drain’s `forge_target` as run data and, for a worker, require the verified provider, host, repository and ID to match the drain’s before reading the issue. Verify in the worker's checkout and retain its proof for the same-argument `--expect` recheck under lock and before each write. Pin API calls and preview the resource. Pass `${forge_target:+--forge-target "$forge_target"}` before the verb on every forge-dependent `work-loop.sh` call, including intake, grants and notes.
 
@@ -158,7 +154,7 @@ sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target
 Before claim, brief or state write, approval handoff and recovery, read current membership and
 prerequisites. On GitHub verify node IDs, read `parent` and page `subIssues` and `blockedBy`.
 On Linear read `get_issue` with relations and page `list_issues` by `parentId`. On `local` read
-`parent:` and `blockedBy:` in the committed store. Report unsupported membership on GitLab.
+`parent:` and `blockedBy:` via the selected store recipe. Report unsupported membership on GitLab.
 An incomplete read withholds the affected write or recommendation. A missing sibling page
 leaves the aggregate incomplete while children with verified inputs can continue.
 
@@ -251,7 +247,7 @@ git log --since=<since> --oneline
 gh pr list --repo "$qualified" --state merged --search 'merged:><since>' --json number,title,mergedAt
 ```
 
-Then read the code the issue describes: does the defect still reproduce, does the capability already exist? `trackers/gitlab.md` has the merge-request half, `trackers/local.md` derives `<since>` from the commit that added the file.
+Then read the code the issue describes: does the defect still reproduce, does the capability already exist? `trackers/gitlab.md` has the merge-request half, `trackers/local.md` derives `<since>` from the creation record.
 
 **Duplicate** — another open issue covers the same ground:
 
@@ -259,7 +255,7 @@ Then read the code the issue describes: does the defect still reproduce, does th
 gh issue list --repo "$qualified" --state open --search '<the issue’s key terms>' --json number,title
 ```
 
-On GitLab `glab issue list --repo "$webUrl" --search`, on Linear `list_issues` for the team (plus `work.labels.repo`) matched on title and body, on `local` a `grep` over the store. Report the pair with the overlap named, recommend which should survive, and stop. Never close either, never edit one to point at the other.
+On GitLab `glab issue list --repo "$webUrl" --search`, on Linear `list_issues` for the team (plus `work.labels.repo`) matched on title and body, on `local` search within the selected store. Report the pair with the overlap named, recommend which should survive, and stop. Never close either, never edit one to point at the other.
 
 ## Writing the answers into the body
 
@@ -295,7 +291,7 @@ An **append** adds the block to the body as it stands at the moment of the write
 | `github` | `gh issue edit --repo "$qualified" <n> --body-file <tmp>`                                            | replacement                                                                      |
 | `gitlab` | `glab api --hostname "$host" --method PUT "projects/$project/issues/<n>" --field description=@<tmp>` | replacement                                                                      |
 | `linear` | `save_issue` with the issue's `id` and an append `patch`                                             | append, where the server offers the patch; a full `description` is a replacement |
-| `local`  | the issue file opened for appending, by `append` (`trackers/local.md`)                               | append                                                                           |
+| `local`  | append via the [selected store](trackers/local.md)                                                   | append                                                                           |
 
 **Before writing**, repeat the grant check and compare the operation, saved source and binding, actual destination, attendance and authorized scope. Under the existing locks, compare the live body with the saved bytes and check the title-LF-body fingerprint for autonomous replacement. Send the original payload, with the saved body for replacement. A changed grant or revision leaves the proposal pending. Attended, rebuild the preview and ask again.
 
@@ -313,12 +309,7 @@ Use the verified destination and committed lifecycle decisions. Recheck authorit
 
 ### The claim, the record and the way back
 
-| Moment                                   | `refining` on                                                                              | `refining` off                           |
-| :--------------------------------------- | :----------------------------------------------------------------------------------------- | :--------------------------------------- |
-| **claim** — end of step 3, before step 4 | refine lock, then `refining` added (`awaitingApproval` removed on an explicit second pass) | refine lock only                         |
-| **record** — a brief left for the human  | `refining` replaced by `awaitingApproval`, or removed where that is off                    | `awaitingApproval` added, where it is on |
-| **way back** — every other end           | `refining` replaced by the state it was taken from                                         | nothing to undo                          |
-| **then**                                 | the refine lock released                                                                   | the refine lock released                 |
+For ordinary trackers claim with `refining` if enabled, otherwise lock only. Return to the captured state when undoing the claim. Release the refine lock after record or undo.
 
 - **The lock comes first**, then a re-read of the label under it, then the claim. `acquire refine:<ref>` exiting `10` (held) or `11` (probably orphaned) stops the run before any write, naming the holder from the lock's owner record; an orphaned lock is reported with its removal command, never removed by a run. Heartbeat at each step boundary: `12` means the lock is no longer this run's, so stop before the next write and report.
 - **What the claim may replace.** From **no lifecycle state** it adds `refining`. From **`awaitingApproval`**, only on an explicit request for another pass, it swaps the two in one call. On an **`approved`** issue a requested second pass writes **no** state. Every other state stopped the run at step 3.
@@ -558,13 +549,7 @@ Lead with blockers and decisions. Give tracker, state, prior-work checks, four s
 - **`target`** is the issue, tracker-qualified, at the revision the question is in: after a write the one it produced, otherwise the one step 3 read (on `local`, see its **way back**), and the `records` line says which questions are proposed and not in it. A question still pending in the body gets its record too, against that same revision.
 - **`target.proposal` identifies a question that exists only in the pending append.** Use the exact append bytes' blob hash and print it as `Proposal` with the pending write. Omit it for questions the body holds.
 
-**The verdicts:**
-
-| Verdict              | When                                                                                                                                                                                  | The report                                                                                                           |
-| :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------- |
-| `ready for approval` | the complete plan is in the body and every decision is closed                                                                                                                         | the **exact revision** a label would approve (below) and the approved command, as in [Report output](#report-output) |
-| `awaiting the write` | no question collected, but proposed blocks were **not** written — no approval, a tracker that takes no append, a body that moved — or an append landed behind text the run never read | the proposal and the pending write, and **no** approved command: the revision to approve does not exist              |
-| `awaiting answers`   | questions collected, or still pending in the body                                                                                                                                     | each by id, no approved command                                                                                      |
+Report `ready for approval` with exact revision and [approval instructions](#report-output) only for a complete stored plan with decisions closed. Otherwise omit approval instructions. Report `awaiting answers` with collected and pending question IDs or `awaiting the write` with the unwritten proposal (including an append behind unread text).
 
 `not worth working` and an authority stop report as the attended pass does, with nothing written.
 

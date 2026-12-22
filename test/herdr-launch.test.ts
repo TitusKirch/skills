@@ -7,6 +7,9 @@ import {
   mkdirSync,
   mkdtempDisposableSync,
   readFileSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -96,11 +99,16 @@ const root = {
   address: 't1',
   created_ms: 10
 };
-function harness() {
+function harness(project?: { state: string; binding: string; tool: string }) {
   const scratch = mkdtempDisposableSync(join(tmpdir(), 'herdr-'));
   const dir = scratch.path;
   const hc = join(dir, 'checked hc');
   writeFileSync(hc, fake, { mode: 0o700 });
+  const resolver = join(dir, 'resolver');
+  writeFileSync(
+    resolver,
+    'test "$1" = --project && printf "%s\n" "$resolved"\n'
+  );
   execFileSync('git', ['init', '-q'], { cwd: dir });
   for (const client of ['codex', 'claude', 'env'])
     writeFileSync(join(dir, client), '#!/bin/sh\nexit 99\n', { mode: 0o700 });
@@ -131,6 +139,13 @@ function harness() {
       env: {
         PATH: process.env.PATH,
         hc,
+        resolver,
+        expected_project: JSON.stringify(project ?? null),
+        resolved: JSON.stringify(
+          project
+            ? { mode: 'external', state: project.state, id: project.binding }
+            : { mode: 'ordinary' }
+        ),
         guard: join(
           ROOT,
           'skills/work/implement-issue/templates/worker-guard.py'
@@ -143,6 +158,7 @@ function harness() {
           ['codex', 'claude'].map((provider) => [
             'selection_' + provider,
             JSON.stringify({
+              project,
               provider,
               model: provider === 'codex' ? 'model' : 'opus',
               effort: 'high',
@@ -236,6 +252,120 @@ const pass = (r: ReturnType<ReturnType<typeof harness>['call']>) =>
 const parentOf = (args: string[]) => args[args.indexOf('--parent') + 1];
 
 describe('the Herdr launch in implement-issue', () => {
+  it('passes the private selection literally to both clients and checks it again at start', () => {
+    using files = mkdtempDisposableSync(join(tmpdir(), 'private $HOME='));
+    const base = realpathSync(files.path);
+    const state = join(base, 'state');
+    const binding = 'ab'.repeat(16);
+    const tool = join(base, 'templates', 'project-store.py');
+    mkdirSync(state, { mode: 0o700 });
+    mkdirSync(join(base, 'templates'));
+    writeFileSync(
+      tool,
+      `import json, os, sys
+assert sys.flags.isolated and sys.argv[1:] == ["resolve"]
+assert json.load(sys.stdin) == {"worker": True}
+print(json.dumps({"mode": os.getenv("mode", "external"), "state": os.environ["TITUSKIRCH_PROJECT_STATE"],
+                  "id": os.environ["TITUSKIRCH_PROJECT_BINDING"]}))
+`,
+      { mode: 0o600 }
+    );
+    const vars = {
+      TITUSKIRCH_PROJECT_STATE: state,
+      TITUSKIRCH_PROJECT_BINDING: binding,
+      TITUSKIRCH_PROJECT_TOOL: tool
+    };
+    using h = harness({ state, binding, tool });
+    const assignments = Object.entries(vars).map(([k, v]) => k + '=' + v);
+    const relay = (client: string[], action = 'hc_start') =>
+      launch(client.slice(2), 'hc_private ' + action + ' "$client_dir/env"');
+    for (const client of [codex, claude]) {
+      const args = client.toSpliced(2, 0, ...assignments);
+      const result = h.call(relay(client), root, {
+        ...vars,
+        worker_run: client.includes('claude') ? 'b' : 'a'
+      });
+      pass(result);
+      const run = h.calls('run').at(-1)!;
+      assert.deepEqual(run.slice(run.indexOf('--') + 1), argv(h.dir, args));
+      for (const value of Object.values(vars))
+        assert.ok(!(result.stdout + result.stderr).includes(value));
+    }
+    pass(h.call('hc_project', root, vars));
+    const stale: Record<string, string>[] = [
+      { expected_project: '' },
+      { expected_project: 'null' },
+      { TITUSKIRCH_PROJECT_TOOL: tool + '.other' },
+      {
+        resolved: JSON.stringify({
+          mode: 'external',
+          state,
+          id: '00'.repeat(16)
+        })
+      },
+      { resolved: JSON.stringify({ mode: 'ordinary' }) }
+    ];
+    for (const change of stale)
+      assert.notEqual(
+        h.call('hc_project', root, { ...vars, ...change }).status,
+        0
+      );
+    const unavailable = h.call(
+      relay(codex, 'hc_preflight') + '\ntouch claimed',
+      root,
+      {
+        ...vars,
+        mode: 'ordinary'
+      }
+    );
+    assert.notEqual(unavailable.status, 0);
+    assert.ok(!existsSync(join(h.dir, 'claimed')));
+    const held = h.call(
+      [
+        relay(codex, 'hc_preflight'),
+        'chmod 666 "$TITUSKIRCH_PROJECT_TOOL"',
+        relay(codex)
+      ].join('\n'),
+      root,
+      vars
+    );
+    assert.notEqual(held.status, 0);
+    assert.equal(h.calls('run').length, 2);
+    assert.ok(!existsSync(join(h.dir, 'pending')));
+    assert.equal(statSync(tool).mode & 0o777, 0o666);
+  });
+
+  it('holds a worker on a lost environment, missing assignment or redirected tool', () => {
+    using h = harness();
+    using files = mkdtempDisposableSync(join(tmpdir(), 'handoff-'));
+    const dir = realpathSync(files.path);
+    const tool = join(dir, 'templates', 'project-store.py');
+    const state = join(dir, 'state');
+    const binding = 'ab'.repeat(16);
+    const assignment = join(dir, 'assignment');
+    const receive = 'expected_project=$(cat "$assignment")\nhc_project';
+    writeFileSync(assignment, JSON.stringify({ state, binding, tool }));
+    // A changed HOME can make the resolver see ordinary defaults.
+    assert.notEqual(h.call(receive, root, { assignment }).status, 0);
+    assert.notEqual(h.call('unset expected_project; hc_project').status, 0);
+
+    mkdirSync(state, { mode: 0o700 });
+    mkdirSync(join(dir, 'templates'));
+    const target = join(dir, 'redirected');
+    writeFileSync(target, 'open("executed", "w").close()\n');
+    symlinkSync(target, tool);
+    const held = h.call(receive, root, {
+      assignment,
+      TITUSKIRCH_PROJECT_STATE: state,
+      TITUSKIRCH_PROJECT_BINDING: binding,
+      TITUSKIRCH_PROJECT_TOOL: tool,
+      resolved: JSON.stringify({ mode: 'external', state, id: binding })
+    });
+    assert.notEqual(held.status, 0);
+    assert.ok(!existsSync(join(h.dir, 'executed')));
+    assert.ok(!(held.stdout + held.stderr).includes(tool));
+  });
+
   it('requires an operator or a fresh bound assignment before acquiring or charging', () => {
     for (const proof of [
       null,

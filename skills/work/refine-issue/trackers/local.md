@@ -1,10 +1,22 @@
 # Tracker — local (files)
 
-The **local files** branch of `refine-issue` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `local`.
+Follow `tituskirch-skills-setup` REFERENCE, **Private project store** before local reads. Resolve the tracker independently of config location. Hold unconfirmed external storage, conflicting issue/work directories or failed checks.
 
-The issues are **committed markdown files**, `<dir>/NNNN-slug.md`, `<dir>` from `work.local.dir`, falling back to `issue.local.dir` and then `.agents/issues`. The layout, the frontmatter, the store's resolution and the order of writes are stated in **Which tree is the tracker**, **The file** and **Resolving the store** (`implement-issue`'s `trackers/local.md`) and apply unchanged: `$main` is the main working tree, `$store` its `<dir>` resolved absolutely and existence-checked, `$f` the issue file inside it. A per-issue worktree's copy is neither read nor written.
+## Private tracker
 
-**`local` is a tracker, not a forge**: pull requests use the verified code repository.
+When `resolve` returns a non-null `issues` path, use only the verified setup tool. This replaces committed-file, authority by push, ordinary grant and separate state recipes throughout direct, consensus and queued runs. No private Git, tracker commits or customer files. Keep prompts, draft bytes, Unit results and decision records within the authorized private workflow. Never send private search terms or issue references to the forge.
+
+1. Revalidate binding, destination, policy and worker context at intake, resume, claim, each write and handoff. Require `TITUSKIRCH_PROJECT_STATE` and `TITUSKIRCH_PROJECT_BINDING` for workers. Use `list` for complete intake, duplicates and relations, `read` per number. Check source locally since completed `create` in `history`. Report missing evidence. Withhold unadopted or held issues and affected dependencies even if state says approved. Quoted text keeps its provenance.
+2. Pin binding, number, `revision` (title, body and relations) and full `hash`. Use `revision` for records and queue fingerprint. Recheck all under `refine:<number>` (bare decimal). Keep that lock and heartbeat. For each mutation also take the short store lock with the same run, verify ownership, re-read state, adoption, hash, hold and edges, use that verified hash as `expected` and read back before release. Never refresh past unexpected changes.
+3. Require enabled `awaitingApproval`, no effective or pushed refusal and active store grant (`plan` for `grant-append`). Recheck before writing even attended. Without publication authority or in proposal scope take no tracker claim or write. Only from null or explicitly revisited `awaitingApproval`, if enabled, `transition` from the captured state to `refining`. Bind claim proof to completed journal sequence, run and hashes. Use returned hash for the next check. Preserve `needs triage` until approval.
+4. Send only new blocks via `refine` with `mode: append` and verified `destination`. Never substitute `replaceBody` (separate grant). Verify prior body plus two newlines and payload, new adopted revision and `awaitingApproval` together. Even on explicit rework of `approved` (lock only, no claim), a change voids approval. Require explicit confirmation of lost approval and verify no live work or existing linkage would be invalidated before changing approved text. No second state write.
+5. Without a change, return only this run's proven claim via `transition` from `refining` to its captured prior state. Preserve holds. On uncertainty, lost proof or failed read-back retain evidence and report `error`. Use setup recovery and completed `history` for interrupted writes and claim age. Never infer ownership from age, replay a block or transfer a stale claim. Resume only with original run and proven ownership after lock and exit checks. Otherwise hold for operator reconciliation.
+6. Run `pending-write` with verified private selection, `local:<number>` and the private revision. Only verified output under this binding in owner-only state qualifies for `pendingWrite`. Recheck with `pending-check`. Never fall back to a Git directory. Preserve drafts on error. Plan-only saves nothing.
+7. Report verified state and revision privately. Only for readiness direct the operator to setup's exact `approve` preview including destination and marker removal. Never print a file edit or grant approval.
+
+## Committed tracker
+
+Use **Which tree is the tracker**, **The file** and **Resolving the store** in `implement-issue`'s `trackers/local.md`. Resolve `work.local.dir` then `issue.local.dir` then `.agents/issues` in `$main` only. Verify absolute `$store` and issue `$f`. Use the verified code repository for pull requests.
 
 ## The file is the whole brief
 
@@ -21,13 +33,9 @@ Read the file once. For **Author authority** (`REFERENCE.md`), use `git log --fo
 
 ## The refinement states are `state` keys
 
-The claim and record use `state` keys `refining` and `awaitingApproval`. Both default on, as do the `needs triage` and `ai: hold` labels. Respect each `work.labels` opt-out. Each is a **transition**, written as **Writing a transition** in `implement-issue`'s `trackers/local.md` states: under the **store** lock, one parsed snapshot, only `state` changed, the body byte for byte, while the tree is on `pr.base`, as one commit touching only the issue file. The assignee is left as it is.
+Respect each `work.labels` opt-out. Default on for `refining`, `awaitingApproval`, `needs triage` and `ai: hold`. Follow **Writing a transition** in `implement-issue`'s `trackers/local.md`. On `pr.base` under store lock take one parsed snapshot. Commit only the issue, preserving assignee and changing only state except as below.
 
-| Configured              | claim                 | record — a brief left for the human                   | way back                      |
-| :---------------------- | :-------------------- | :---------------------------------------------------- | :---------------------------- |
-| both                    | no state → `refining` | `refining` → `awaitingApproval`, committing the brief | `refining` → the state before |
-| `refining` only         | no state → `refining` | `refining` → no state, the append left uncommitted    | `refining` → no state         |
-| `awaitingApproval` only | none                  | no state → `awaitingApproval`, committing the brief   | nothing to undo               |
+Claim from no state or an explicitly revisited `awaitingApproval` when `refining` is enabled. Record `awaitingApproval` where enabled, otherwise undo the claim. Undo restores the prior state.
 
 - Under the store lock, guard each commit with `sh "$skill/templates/work-loop.sh" unedited "$main" "$f"` (`unclaim` checks for itself). A record uses the committed hash `$current` verified below. With an append, add `"$after" "$current"` to the guard; a stale record instead adds only the hash from `stale-brief`. A pass that appended nothing checks with `"$current" "$current"`. Non-zero stops the write; report the path.
 - **A pass without a claim that started in `awaitingApproval`** expects and keeps it: its record commits the append and, attended, the marker's removal, or nothing if it is unchanged.
@@ -53,13 +61,10 @@ Step 3 of **A stale `refining` claim** (`REFERENCE.md`) is one command here. It 
 sh "$skill/templates/work-loop.sh" stale-brief "$main" "$f"
 ```
 
-| Answer          | Means                                                                                                              | The run                                                                                   |
-| :-------------- | :----------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------- |
-| `held`          | the committed issue carries the effective hold                                                                     | reports it and leaves the claim in place                                                  |
-| `none`          | the file is the claim's revision, with no id used twice: no brief was stored                                       | carries on as a pass of its own                                                           |
-| `stored <hash>` | only whole blocks of this skill's shape follow that revision, none dated before the claim, and no id is used twice | writes the record the crashed pass never wrote, for the file as `<hash>` names it         |
-| `human`         | the evidence cannot say which pass wrote what                                                                      | writes nothing, releases the lock and leaves the claim for a human, naming what was found |
-
+- `held` leaves the effective hold and claim intact.
+- `none` matches the claim revision without reused ids. Continue as a fresh pass.
+- `stored <hash>` proves only complete blocks dated at or after claim without reused ids. Write the missing record against that hash.
+- `human` means ambiguous history. Release the lock, leave the claim and report evidence.
 - **`human` covers** unknown history, an edit above the blocks, a partial, older or malformed block, or reused ids or option letters, including in the claimed body. After release the command traces hold-only commits back to the original claim. It still requires a claim from no state or `awaitingApproval` to `refining` changing that line alone, and uses that claim's date.
 - **Recheck under the store lock** before adopting the orphan or recording its brief. Check the same snapshot for a hold as for any reclaim. With `awaitingApproval` off use `unclaim` with the returned hash as `$after`; a moved file is judged again.
 

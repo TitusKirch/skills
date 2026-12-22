@@ -39,7 +39,7 @@ Check `work: false` before any action or `.work.*` lookup. If set, report that w
 Use [Reading the config](REFERENCE.md#reading-the-config) and [Config](REFERENCE.md#config) before intake. Verify authentication and the actual destination. Reuse the `issue` catalog cache.
 
 - Use the [reading map](REFERENCE.md#reading-this-file) and tracker recipe ([GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md)).
-- On delegation, recheck assignment, checkout, attendance, tracker and scope before locks. Failed or mismatched context returns `error`.
+- For private issues follow [Private tracker](trackers/local.md#private-tracker) throughout, including claims, second passes, writes and approval reports. On delegation, recheck assignment, checkout, attendance, tracker and scope before locks. Failed or mismatched context returns `error`.
 - A [consensus worker](REFERENCE.md#as-a-consensus-worker) only returns a `Consensus result`. It takes no lock, starts nothing and writes nothing. The coordinating pass follows this workflow.
 - Choose [consensus](REFERENCE.md#consensus-mode) on request or explain why independent views are needed. Before dispatch or claim [preflight every start](REFERENCE.md#starting-the-pair), including both members of a pair.
 - **An undecided feature gets one line, nothing more.** Where, in the [autonomous mode](#autonomous-mode), `work.refine.append` is **unset**, print once: _"`work.refine.append` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Then carry on with the default; unattended, the line goes into the report. A set key, `false` included, is a decision. **Started by `refine-issue-queue`, print none.**
@@ -65,7 +65,7 @@ Read the body **and the comments** live from the tracker: a decision in a commen
 Read [parent and child plans](REFERENCE.md#parent-and-child-plans) before claiming. Recheck under lock and before any brief or state write and approval handoff, including recovery. [Check effort](REFERENCE.md#task-effort) before the [claim](REFERENCE.md#the-claim-the-record-and-the-way-back). Plan-only skips both lock and claim.
 
 1. Use [`worklock.sh`](templates/worklock.sh) `acquire refine:<ref>`. If held, report and stop.
-2. Re-read labels and hold under the lock. For a queue hand-off, repeat intake checks: open, untriaged where required, no open sub-issue, and unchanged fingerprint. Use `git hash-object --stdin` over the exact tracker title, newline and body (locally, frontmatter `title` and the text after its closing `---`). If any check fails, name it, unlock and return `skipped` before writing.
+2. Re-read labels and hold under the lock. For a queue hand-off, repeat intake checks: open, untriaged where required, no open sub-issue, and unchanged fingerprint. Except for private issues use `git hash-object --stdin` over the exact tracker title, newline and body (locally, frontmatter `title` and the text after its closing `---`). If any check fails, name it, unlock and return `skipped` before writing.
 3. If enabled, [set `refining`](REFERENCE.md#a-worker-seen-to-end), replacing `awaitingApproval` on an explicit second pass. Use only the lock if the label is off or the queue passed proposal scope.
 
 On exit, record step 8 or return the claim, then unlock. Uncertain launches retain claims and locks for reconciliation.
@@ -80,12 +80,7 @@ For independently useful outcomes, check **Optional** `issue` with `--optional i
 
 [Frame the outcome](REFERENCE.md#frame-the-intended-outcome) when interpretation changes scope or success, including evidence a parser or evaluator reads, or when constraints interact.
 
-An open decision is a question an agent **may not** answer for itself ([taxonomy](REFERENCE.md#what-counts-as-an-open-decision)):
-
-- an **architectural choice** with several defensible answers, which the rest of the repo inherits
-- a **trade-off** — scope boundary, cost ceiling, accepted risk — that outlives this issue
-- an **unsettled dependency** choice, such as which contract another issue must supply
-- a **requirement too loose to verify against** ("faster", "cleaner", "better")
+Identify [decisions reserved for humans](REFERENCE.md#what-counts-as-an-open-decision) including architecture, enduring trade-offs, dependencies and unverifiable requirements.
 
 Check [all four standard questions](REFERENCE.md#the-four-standard-questions): **errors and rollback**, **concurrency safety**, **unpublished or intermediate state** and [**central domain terms**](REFERENCE.md#central-domain-terms). Report one outcome for each. Only open questions join the decisions.
 
@@ -140,7 +135,7 @@ Under queue proposal scope, save the assembled brief through the pending-write p
 
 Only readiness prints the label command. Follow [Progress updates](REFERENCE.md#progress-updates) and the [attended](REFERENCE.md#report-output) or [autonomous](REFERENCE.md#the-autonomous-report) report rules.
 
-**Record the state** ([the record](REFERENCE.md#the-claim-the-record-and-the-way-back)). Under queue proposal scope, keep the opening tracker state. Otherwise apply the following.
+**Record the state** ([the record](REFERENCE.md#the-claim-the-record-and-the-way-back)). Use the private recipe where applicable. Under queue proposal scope keep the opening state. Otherwise on ordinary trackers apply the following.
 
 - **Ready or still open, with nothing it proposed left out of the body** → `awaitingApproval` in place of the claim, where that state is on: a write of its own, after the body write and its read-back. An **attended** pass removes `needsTriage` in that same write; an autonomous one leaves it on. With `awaitingApproval` off, take the claim back.
 - **Every other end** gives the claim back to the state it was taken from: `awaiting the write`, a question that is only in the pending write, `not worth working`, an error.

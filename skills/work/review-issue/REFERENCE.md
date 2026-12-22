@@ -12,6 +12,8 @@ Check for required `implement-issue` before config or any write. Follow [SKILL.m
 - Steps 5–7: [gate](#verifying-the-pushed-head), [tier](#sizing-the-gate-to-the-change), [blocking](#what-blocks), [round count](#round-count), [limits](#round-limits) and [escalation](#escalation-to-escalated). Follow [request closure](#a-request-no-longer-open) and [late CI](#a-late-ci-result) where applicable.
 - Step 7: [feedback](#feedback-recipes), [assignee](#lease-assignee), [readiness and CI](#marking-ready-then-waiting-for-ci), [hint routing](#where-hints-go), [cleanup](#cleaning-up-a-runner-checkout) and [unit result](#unit-result).
 
+For local issues read [the tracker recipe](trackers/local.md) first. **Private review** overrides conflicting selection, scope, range, history, feedback, write and recovery rules throughout. All main-tree recipes assume committed issues.
+
 For recovery use implement's **Reconcile** and the worker-exit proof above. Local tracker writes follow implement's local recipe.
 
 ## Principle
@@ -429,11 +431,7 @@ sh "$skill/templates/work-loop.sh" select review <tracker>     # {"truncated":�
 - **Exit 3** → `labels.awaitingReview` is `false`, and the pull request's existence is the signal: select on that. Never run a label query with an empty value, which `gh` drops silently, returning every open issue.
 - **Any other failure** → an unread queue, never an empty one.
 
-**`local`** — the top-level `state` in the opening YAML frontmatter of each issue file, in the absolute, existence-checked `$store` of the main working tree. A missing store is a setup error, never a drained queue.
-
-- Select the value `awaitingReview`, the config key: never a body match, never a label string. Bare, single-quoted and double-quoted scalars are equal; an absent, empty or null state is not eligible. With `labels.awaitingReview: false`, use the configured alternative signal.
-- Missing or unclosed frontmatter, duplicate state keys, malformed scalars and unknown lifecycle keys are errors to report, not an empty queue.
-- **The state read and the lease transition parse the same boundary again.** Parse, check the expected state and write in **one invocation** on one snapshot, preserving every body byte; carry no parser helper or shell variable across tool calls. The main-tree assertion and the lock still apply. Layout and transition contract: `implement-issue`'s local tracker recipe, none of whose helpers this selection needs.
+**Local** — use [private review](trackers/local.md#private-review) for bound external issues. Otherwise follow **The file** and **Writing a transition** in `implement-issue`'s local recipe. Require the absolute main store and valid opening metadata. Select `awaitingReview` by state key or the alternative signal if disabled. Stop on missing store or parse failure.
 
 ## The `reviewing` lease
 
@@ -673,17 +671,13 @@ Failed routing withholds acceptance. Return an ordinary lease to `awaitingReview
 
 ### After acceptance — `followUp`
 
-Per kind, where its hints go beyond the verdict's list:
+Follow only the kind's [checked route](#the-committed-value-is-the-approval). For [private review](trackers/local.md#private-review) keep hints private.
 
-| Value                    | Where the hint goes                                                                                                                                                                                                                                  |
-| :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list`                   | nowhere else — no tracker write                                                                                                                                                                                                                      |
-| `issue`                  | **one follow-up issue per hint**, deduplicated by hint id against **every** open issue: a match is linked instead. A new one is untriaged — `work.labels.needsTriage` where it is on — and has no lifecycle label, so no loop picks it up unapproved |
-| `{ "collect": <issue> }` | **one checkbox entry per hint in that collection issue**, deduplicated by hint id: an entry already there, checked or not, is linked and gets no second one                                                                                          |
-| `collect`                | a collection issue the repo has not created yet — [the missing collection](#the-missing-collection)                                                                                                                                                  |
-| `false`                  | the kind is dropped on acceptance: no follow-up, and no entry in the verdict's list                                                                                                                                                                  |
-
-**Each route is its own write, and a run performs only the one its kind's checked value names** ([below](#the-committed-value-is-the-approval)).
+- `list` — verdict list only.
+- `issue` — link matching open issues by hint id or create one untriaged issue per unmatched hint. Use `work.labels.needsTriage` where enabled. Leave lifecycle labels unset.
+- `{ "collect": <issue> }` — add one checkbox per hint. Link existing matches by id, checked or unchecked.
+- `collect` — [missing collection](#the-missing-collection).
+- `false` — drop the kind on acceptance, including from the verdict list.
 
 A collection entry is one line: the checkbox, the id, `<kind> · <severity> — <what and where>`, then the source issue and the **full** reviewed SHA:
 
@@ -697,14 +691,12 @@ For a recurring ticked entry, keep it and report recurrence. Read its state thro
 
 #### Concurrent reviews
 
-Reviews of different source issues can route to one destination at once. Neither write may lose another's, or anything a human changed:
+Preserve concurrent routes and human edits.
 
-- **A collection entry is never an edit of a shared text.** On a forge or Linear it is **its own comment on the collection issue**; under `local` a line in the collection's file, written under the store lock.
-- **Nothing is ever taken back.** No run closes an issue or deletes a comment to settle a duplicate, whoever wrote it: no tracker makes that conditional on the revision a look saw, and neither the account nor the provenance proves whose it is.
-- **Every look reads the whole destination** — every open issue; the collection's description and every comment — over every page. It counts **entries**, not the places that hold them: every checkbox line with the id is one, with its own state. An entry an earlier copy wrote into the description, ticked or not, counts, and stays there as it is.
-- **Every write is followed by a second look.** It settles the route where it shows the run's own write and nothing else with the id.
-- **More than one match for an id, on either look, is a duplicate for a human to merge, and the hint counts as routed**: it never holds the source issue out of `accepted`. Name the id and **every** match, each entry with its place and whether it is ticked — in the verdict under `onDone: list`, in the run's report under `drop`. Every later review that meets it reports it again.
-- **A failed read is not an empty one.** A first look that fails writes nothing. A second look that fails, or that does not show the run's own write, leaves the routing pending. These and a write that did not land are the only routing outcomes that withhold the verdict.
+- Each collection entry gets a separate comment on forge or Linear, or a store-locked line for committed local files. Never delete, close or undo duplicates.
+- Before and after each write read every page of open issues or the whole collection including description and comments. Count each matching checkbox separately, even old or checked entries.
+- A failed first read forbids writing. Failed writes, failed second reads or missing own writes leave routing pending and withhold the verdict.
+- Multiple matches on either read count as routed. Report the id and every match, location and tick state each time for human reconciliation. Include in verdict for `onDone: list`, otherwise in the report.
 
 #### The committed value is the approval
 

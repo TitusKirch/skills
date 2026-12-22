@@ -4,6 +4,8 @@ Shared mechanics for [`implement-issue`](SKILL.md) and its queue. Config selects
 
 ## Reading this file
 
+**Local tracker** — first [choose the store](trackers/local.md). With confirmed external issues use **Private delivery** throughout, including recovery. All local Git, file, footer, branch naming and feedback recipes below assume committed issues.
+
 Follow [SKILL.md](SKILL.md). Read each step's sections together and use the resolved tracker's recipe from step 1.
 
 - **Resolve config and target (steps 1–2).** [Config](#config), [Reading the config](#reading-the-config) and, for GitHub or GitLab operations, [The forge and its host](#the-forge-and-its-host). With `issue: false` use [Setup](#setup) before resolving the tracker. Check a queue hand-off under [Launching a worker](#launching-a-worker) before locks. For selection use [Selection query](#selection-query) and [Dependency ordering](#dependency-ordering).
@@ -506,7 +508,7 @@ Use checked absolute executable paths. Preserve the supported model selector. Re
 - `codex` (0.173.0) runs `codex --no-daemon --no-alt-screen -m <model> -c model_reasoning_effort="<effort>" <prompt>`. Check `supported_reasoning_levels` in `codex debug models`. Without `--no-daemon` commands escape the terminal (hc 0.1.23).
 - `opencode` (1.18.30) has `-m provider/model` and provider-specific `--variant`, but no supported interactive launch. Refuse it. [Its run handler](https://github.com/anomalyco/opencode/blob/v1.18.30/packages/opencode/src/cli/cmd/run.ts#L801-L819) rejects permission requests itself.
 
-Add no permission, sandbox, approval, bypass or client profile flags. Use one prompt argv element with skill, issue, checkout, drain and worker run IDs, the attendance signal, authorized constraints and queue context suppressing undecided-feature lines. Keep data out of shell strings. See [worker identity](#a-worker-seen-to-end).
+Add no permission, sandbox, approval, bypass or client profile flags. Use one prompt argument with skill, drain and worker run IDs, attendance, constraints and queue context suppressing undecided-feature lines. Pass issue and checkout there unless private. Keep private details in the assignment, never in prompts, names, labels, logs or receipts. Use neutral aliases and bare issue numbers for private local work. Keep argv private and data out of shell strings. See [worker identity](#a-worker-seen-to-end).
 
 ### Before any issue is claimed
 
@@ -521,6 +523,14 @@ Recheck exact checkout trust in the launch environment before every `hc` start, 
 
 - Claude must honor saved trust (`CLAUDE_CODE_IGNORE_PERSISTED_TRUST` off). Require `hasTrustDialogAccepted: true` in `.claude.json` for the Git root (main checkout for a worktree) or, outside Git, the folder or an ancestor. Accept the dialog in Claude. For home, assign and trust a subfolder instead.
 - Codex requires `trust_level = "trusted"` in the first matching `[projects."<path>"]` in `config.toml`, checking the folder, project root (worktree's own), then Git root (main checkout). Trust the folder in Codex or set its entry.
+
+### Project handoff
+
+At both ends repeat [helper binding checks](#reading-the-config) before use. Set `resolver` to the checked absolute resolver. For private work independently match the operator's `TITUSKIRCH_PROJECT_TOOL` to the installation binding and physical file before execution. Require the canonical absolute path to the installed `project-store.py` in `templates`. Never infer it.
+
+From the coordinating clone capture `sh "$resolver" --project` privately. For `ordinary` (including refusal) omit `selection.project`, leave all three project variables unset and set `expected_project=null`. Only for `external`, export the confirmed `state` as `TITUSKIRCH_PROJECT_STATE`, `id` as `TITUSKIRCH_PROJECT_BINDING` and the verified tool. Record exactly these values as `selection.project` keys `state,binding,tool` and save that object as `expected_project`. Use `hc_private hc_preflight "$env" …` and `hc_private hc_start "$env" …` with the table arguments after the attendance prefix.
+
+Deliver `expected_project` independently in each private assignment. Before config or work, including on resume, the worker reads it there, checks installation and runs `hc_project` in its assigned `cwd` with the received exports. Never reconstruct missing values. Hold on any error, missing handoff or change. Repeat at each hop and revalidate before writes.
 
 ### Which worker an issue gets
 
@@ -559,9 +569,40 @@ hc_identity() {
   fi
 }
 
+hc_private() {
+  case $1 in hc_preflight|hc_start) ;; *) return 1 ;; esac
+  hc_action=$1 hc_env=$2
+  shift 2
+  "$hc_action" "$hc_env" "TITUSKIRCH_SKILLS_UNATTENDED=$TITUSKIRCH_SKILLS_UNATTENDED" \
+    "TITUSKIRCH_PROJECT_STATE=$TITUSKIRCH_PROJECT_STATE" \
+    "TITUSKIRCH_PROJECT_BINDING=$TITUSKIRCH_PROJECT_BINDING" \
+    "TITUSKIRCH_PROJECT_TOOL=$TITUSKIRCH_PROJECT_TOOL" "$@"
+}
+hc_project() (
+  cd "$cwd" || exit 1
+  if [ "$expected_project" = null ]; then
+    [ -z "${TITUSKIRCH_PROJECT_STATE+x}${TITUSKIRCH_PROJECT_BINDING+x}${TITUSKIRCH_PROJECT_TOOL+x}" ] || exit 1
+    result=$(sh "$resolver" --project) || exit 1
+    printf '%s\n' "$result" | jq -se 'length==1 and .[0].mode=="ordinary"'
+  else
+    printf '%s\n' "$expected_project" | jq -se '
+      length==1 and .[0]=={state:env.TITUSKIRCH_PROJECT_STATE,
+        binding:env.TITUSKIRCH_PROJECT_BINDING,tool:env.TITUSKIRCH_PROJECT_TOOL}
+      and (.[0].binding|test("\\A[0-9a-f]{32}\\z"))' || exit 1
+    tool=$TITUSKIRCH_PROJECT_TOOL
+    [ -f "$tool" ] && [ "$(command -p readlink -f "$tool")" = "$tool" ] || exit 1
+    matches_project() {
+      printf '%s\n' "$1" | jq -se 'length==1 and (.[0] | .mode=="external"
+        and .state==env.TITUSKIRCH_PROJECT_STATE and .id==env.TITUSKIRCH_PROJECT_BINDING)'
+    }
+    result=$(sh "$resolver" --project) && matches_project "$result" &&
+    worker=$(printf '%s\n' '{"worker":true}' | python3 -I "$TITUSKIRCH_PROJECT_TOOL" resolve) &&
+    matches_project "$worker"
+  fi
+) >/dev/null 2>&1
 hc_preflight() {
   hc_prove && printf '%s\n' "$selection" | python3 -I "$guard" preflight \
-    "$issue" "$run" "$worker_run" "$cwd" "$hc" "$worker_use" "$@" >/dev/null
+    "$issue" "$run" "$worker_run" "$cwd" "$hc" "$worker_use" "$@" >/dev/null && hc_project
 }
 hc_start() {
   hc_preflight "$@" || return 1
@@ -758,9 +799,7 @@ Before selection, each drain reconciles its own orphans. Reconcile is idempotent
 
 ### Binding the pushed artifact
 
-"The issue's pull request" and "the issue's commits" are **what the loop itself pushed for this issue in this round**, never what a pull request says about itself. `Closes #<n>` is text anyone can write, and GitHub records no closing link for a non-default `pr.base`.
-
-**Before using a pull request, bind it:**
+For [private delivery](trackers/local.md#publication-proof) use linkage exclusively. Otherwise bind the loop's actual publication. A claim in PR text or a closing link proves nothing. Check every candidate:
 
 - Its head and base are in this repository.
 - Its head starts with `ai/<ref>-`, including the delimiter.
@@ -791,7 +830,7 @@ gh pr view --repo "$qualified" "$pr" --json number,state,isCrossRepository,headR
 sh "$skill/templates/work-loop.sh" issue-range <name> <tracker> <reference> [<since>] [<store dir>]
 ```
 
-It prints the range on `origin/<name>` oldest first, so fetch before; the **last line is the issue head**, and nothing printed is no range. `<reference>` is the number (`github`, `gitlab`), the key (`linear`) or the issue file's repo-relative path (`local`, with the store directory). `<since>` is the head the previous verdict named. Only a line of the message's **last paragraph, all trailers**, binds — `Refs #42`, `Refs ENG-42` (or the bare key earlier copies wrote), `Refs <path>` — never a mention in the subject or body. Under `tracker: local` a **store commit**, which touches nothing outside the store, is a transition and not the work. The age guard reads the head's commit time (`git log -1 --format=%cI <sha>`).
+Fetch first. Read `origin/<name>` oldest first. Last line = issue head, empty = no range. Pass the previous verdict head as `<since>`. Match only exact trailer lines in an all-trailer final paragraph. Use `Refs #42` (GitHub/GitLab), `Refs ENG-42` (Linear, accept legacy bare keys) or `Refs <path>` (committed local, repo-relative path and store directory). Exclude store-only transitions. For age use `git log -1 --format=%cI <sha>`.
 
 **A failed read is not "no artifact".** A 404, a rate limit, a 5xx, a binding error or a `stop:` stops this issue's reconcile and neither reclaims nor advances the lease.
 
@@ -817,20 +856,9 @@ An approval covers the **revision of the text that existed when an authorized pe
 - **Never added** → the **first** time `changesRequested` was: a human opened the issue that way.
 - **`labels.approved: false`** → the last `changesRequested`; a review looks for none.
 
-Before the claim, read these facts, as the tracker's recipe says (**Approved revision**):
+Before claim follow **Approved revision** in the tracker recipe. Read the approving actor, time and text, who opened rework, and each later edit's author and time. Require authority for both approval and opening rework. Apply authorized edits only. An edit vouches for itself alone. Adopting another addition requires renewed approval or an authorized author's explicit endorsement in their own words. Quotes alone approve nothing.
 
-| Fact                                    | Decides                                                                                        |
-| :-------------------------------------- | :--------------------------------------------------------------------------------------------- |
-| **who set the label, and when**         | whether there is an approval at all: a label set by someone without authority approves nothing |
-| **who `opened` a re-work**              | whether a claim from `changesRequested` may go on: without authority, that label opens nothing |
-| **who edited the body since, and when** | whether the current text is the approved one, or holds later revisions                         |
-| **what the body said at the approval**  | the scope, as soon as a later revision is by someone without authority                         |
-
-**A later editor vouches for their own change, not for the revision they changed.** The work is the approved revision plus what authorized editors changed in it. A maintainer's typo fix does not approve an outsider's extension.
-
-**Somebody else's text is adopted by an act that names it**: `approved` set **again** after the addition, or a later comment by an authorized author in their own words ("yes, add that too"). It approves what it names and moves the approved revision forward to that moment. A comment that only **quotes** the text, or an edit elsewhere in the body, approves nothing.
-
-**Where the tracker cannot show the approved revision in full, nothing is approved**: stop for a human, never work from the newer text. The stop is the state `escalated` (`blocked` where that label is off), so that no drain picks the issue up again. Its comment names the text, its author, the approval it post-dates and the two ways out: remove the text or confirm it, and then set `approved` again.
+Unreadable approved text stops work for a human. Set `escalated` (else `blocked`) and name the text, author and previous approval. Ask for removal or confirmation and renewed approval.
 
 <a id="setting-approved-back"></a>**The loop sets `approved` back only over covered text**, since its own label would approve the rest. Before any way back or reclaim that ends in `approved`, never one to `changesRequested`, read the approval as on an explicit re-run:
 
@@ -866,19 +894,15 @@ A human may settle a question after the loop picked the issue up, by appending a
 sh "$skill/templates/work-loop.sh" keep-work <name> <path-safe ref> <tracker> <reference> [<store dir>]
 ```
 
-The last three are [`issue-range`](#binding-the-pushed-artifact)'s. It points `ai/kept/<ref>` at `HEAD` and resets the **local** `<name>` to its fork point with the remote. Under `tracker: local` it puts the **store commits** — every path inside the store — back on `<name>` in order: they are the tracker's state, not this issue's work.
+Use [issue-range](#binding-the-pushed-artifact) arguments. Move unpushed work to `ai/kept/<ref>` at HEAD, resetting only local `<name>` to its fork point. For committed local issues replay store-only commits in order under the [store lock](trackers/local.md), held from before the command through lease return after replay.
 
-- **On any doubt it prints `stop:` with the reason and exits 1, with `<name>` where it was**: an uncommitted change, an ignored file the reset would write over, no fork point, a merge commit in the range, a commit that is **not this issue's**, a **mixed** one (the store and another path), or a kept ref that cannot be made or holds a commit `HEAD` lacks. The run still takes the way back and reports `brief changed`, with that reason and that the work is on the local `<name>`. The next claim in this tree reads those commits as a dirty tree, so a sequential drain halts there.
-- **Under `tracker: local`, hold the store lock from before the command through this run's own way back**, written inside the same hold as steps 1–6 of a transition ([`trackers/local.md`](trackers/local.md), **Writing a transition**). Otherwise another run's transition committed meanwhile is reset off the branch. The way back comes after the replay, whose lease is its expected state.
+- Exit 1 (`stop:`) leaves the branch intact on dirty work, ignored-file collision, unknown fork point, merge, foreign or mixed commit, failed ref creation or kept work outside HEAD. Still take the way back. Report `brief changed`, reason and local branch. Treat leftover commits as dirty on next claim, stopping serial work.
+- At [step 4](SKILL.md) and immediately before push require every commit in `origin/<name>..HEAD` to carry this issue's reference or touch only the committed local store. Mixed commits fail. Report foreign commits before lease without tracker writes, or take the way back if already leased. Never push, rebase away, drop or reset foreign work.
 
-**The guard behind it: only this issue's commits ever leave this run.** Under `branch:<name>`, every commit in `origin/<name>..HEAD` must carry **this issue's reference**, or be a store commit under `tracker: local`, whoever's issue that one moves. A mixed commit passes as neither. Check it at [step 4](SKILL.md), where a foreign commit counts **as a dirty tree** (no lease, no tracker write, the commits named in the report), and again immediately before the push, where it stops the run with the way back. Never push, rebase away, drop or reset a commit that is not this issue's.
+<a id="finding-the-kept-work"></a>**Resume kept work against the approved brief.**
 
-<a id="finding-the-kept-work"></a>**The next claim resumes kept work** against the approved brief:
-
-- **`worktree` — at [step 4](SKILL.md), before any lock**, because it decides **which tree** this run edits. Look for a local or remote branch `ai/<ref>-<slug>`. Found → that is the branch: never cut a second one, never `checkout -B` over it. `git worktree list --porcelain` says whether a worktree has it checked out:
-  - **One does → that worktree is this run's tree.** Take **its** tree lock (a sequential drain's covers only the drain's own), assert **it** clean, then take the issue lock and the lease. Lock held → report the holder before any tracker write (self-selected: skip). Git keeps the branch in one checkout.
-  - **None does →** check the branch out at step 5, in the tree already locked.
-- **`branch:<name>` — at step 5.** Put the **work commits** of `origin/<name>..ai/kept/<ref>` (no store commits) back on the current tip, in order, by `git cherry-pick`; a stop follows the [rebase-conflict](#rebase-conflicts) rules. Delete the kept ref after their push lands.
+- **`worktree`** — before [step 4](SKILL.md) locks find local or remote `ai/<ref>-<slug>`. Reuse it, never duplicate or overwrite with `checkout -B`. Locate its checkout with `git worktree list --porcelain`. Lock that tree and assert clean before issue lock and lease. A drain covers only its own tree. Report a busy holder before any write (self-selection skips). If no checkout holds the branch, switch in the locked tree at step 5.
+- **`branch:<name>`** — at step 5 `git cherry-pick` work commits only from `origin/<name>..ai/kept/<ref>` in order. Apply [rebase conflict](#rebase-conflicts) rules on failure. Delete the kept ref after push lands.
 - **Either mode** — after branch preparation, use the template’s `restore-pending <ref>` in the clean tree. It restores the index, tracked edits and untracked files. On conflict, report the affected path and retained snapshot; resolve or stop before verification.
 
 <a id="the-brief-record"></a>**Record the brief in the handoff.** Use the PR body for `worktree` and an issue comment for `branch:<name>`:
@@ -897,15 +921,7 @@ An entry the body carries and the record does not list is one the implementer ne
 
 ### Contradictory labels
 
-`labels.needsTriage` says nobody has assessed the issue, `labels.refining` that its brief is being rewritten, `labels.awaitingApproval` that it waits for a human. Beside `approved` or `changesRequested`, each contradicts it, most often as a half-made edit.
-
-| The issue carries                                                                   | The loop does                                                                                                         |
-| :---------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
-| `needsTriage`, `refining` or `awaitingApproval` **+** `approved`/`changesRequested` | **skip it** — unleased, unlabelled, unassigned, uncommented — and **name it** in the run's report                     |
-| `needsTriage`, `refining` or `awaitingApproval` alone                               | nothing, and nothing to report. The two refinement states are never eligible here, also with `labels.approved: false` |
-| a lifecycle label alone                                                             | the normal path                                                                                                       |
-
-**Surface it, never obey it.** Never work the issue on the more permissive label, never write `blocked` (a label is wrong, not the work), and never remove either label: which one is right is the human's to say.
+With `approved` or `changesRequested`, any of `needsTriage`, `refining` or `awaitingApproval` conflicts. Skip without lease, assignment, comment or label change (including `blocked`). Report both labels for human correction. Alone these intake states need no report. Refinement states stay ineligible even with `labels.approved: false`. Otherwise follow the lifecycle.
 
 ### The hold
 

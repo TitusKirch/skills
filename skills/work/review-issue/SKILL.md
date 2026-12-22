@@ -2,7 +2,7 @@
 name: review-issue
 metadata:
   summary: Reviews one issue's pushed work as an independent agent — verdict routes to accepted, changes, escalated, or blocked.
-description: Reviews a single tracked issue's pushed implementation across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files as a fresh, independent agent — reads the issue's requirements and the pushed diff, adversarially checks whether the work is correct and complete, and writes a verdict that routes the issue to accepted, changes-requested (feedback, back to the implement loop), escalated, or blocked. It never implements or fixes anything — review only. It also applies a human's verdict on an escalated issue. Tracker, labels and the round cap come from the committed config (.tituskirch-skills.json). Use when the user wants to review, check, or sign off one specific issue's AI work, or says things like "review issue 42", "check the work on issue 42", "reviewe Issue 42", or gives a verdict on an escalated issue. Not on a mere remark that an issue is waiting.
+description: Reviews a single tracked issue's pushed implementation across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files as a fresh, independent agent — reads the issue's requirements and the pushed diff, adversarially checks whether the work is correct and complete, and writes a verdict that routes the issue to accepted, changes-requested (feedback, back to the implement loop), escalated, or blocked. It never implements or fixes anything — review only. It also applies a human's verdict on an escalated issue. Tracker, labels and the round cap come from resolved project config. Use when the user wants to review, check, or sign off one specific issue's AI work, or says things like "review issue 42", "check the work on issue 42", "reviewe Issue 42", or gives a verdict on an escalated issue. Not on a mere remark that an issue is waiting.
 allowed-tools:
   - Bash
   - Read
@@ -14,7 +14,7 @@ allowed-tools:
 
 Independently review **one** pushed issue. Resume by label, record the verdict and route configured hints on acceptance.
 
-**Opted out?** Where the resolved config has `work: false`, stop before any action and say the work skills are off in `.tituskirch-skills.json`.
+**Opted out?** Where the resolved config has `work: false`, stop before any action and say the work skills are off.
 
 <skills-outcome>
 
@@ -56,6 +56,8 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
 3. Before locks or claims confirm the assigned revision, tracker and attendance. Run `sh "$skill/templates/resolve-config.sh" --check work --check labels --check review`. Stop on mismatch or a migration hold (**Launching a worker** in `implement-issue`'s REFERENCE).
 4. **Resolve config** with the [resolver](templates/resolve-config.sh) under that binding. Use `work.tracker`, then `issue.tracker`. Reuse the `issue` catalog cache.
 5. **Use the [reading map](REFERENCE.md#reading-this-file)** and the [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md) recipe. Use [`templates/work-loop.sh`](templates/work-loop.sh) for fixed procedures.
+
+**Private tracker** — [Private review](trackers/local.md#private-review) overrides ordinary scope proof, artifact queries, rounds, feedback, verdict writes and recovery throughout. Require authenticated linkage. Keep readiness and gate checks.
 
 Direct runs follow implement's **CI opt-in notice**. Record phases from claim through every exit, including late CI and ordinary full gates.
 
@@ -119,14 +121,14 @@ Under `branch:<name>`, take the branch gate late, after reviewing the diff, and 
 
 ### 7. Verdict — one label move + a comment
 
+**Private verdicts** use [one locked transition](trackers/local.md#private-review) for feedback and state in place of separate comments, routing and label moves.
+
 **Read [counts, limits and history](REFERENCE.md#round-limits)** and apply the pre-return checks under the issue lock.
 
-| Verdict                 | When                                                                                                                                      | Action                                                                                                                     |
-| :---------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
-| **`accepted`**          | required outcomes evidenced, gates green, no blocker or escalation — hints may remain                                                     | mark the PR ready and wait for CI, route the hints, comment, then set `accepted`                                           |
-| **`changes-requested`** | a first blocker or evidenced progress within the bounds, or a post-push `Decided` block within the entry bound                            | post the feedback, then set `changes-requested`                                                                            |
-| **`escalated`**         | risky, sensitive, not confidently judged, missing required approval, unreadable approval, count or history, or a blocker at a round limit | explain why and any limit, include the [no-progress comparison](REFERENCE.md#no-progress) when applicable, set `escalated` |
-| **`blocked`**           | broken beyond a fixable change, or a hard human call                                                                                      | comment, then set `blocked`                                                                                                |
+- **`accepted`** — outcomes evidenced, gates green, no blocker or escalation. Hints may remain.
+- **`changes-requested`** — first blocker, evidenced progress within limits or timely post-push `Decided`. Give feedback before moving state.
+- **`escalated`** — risk, sensitivity, uncertainty, missing required approval, unreadable approval, counts or history, or blockers at a limit. Explain why, name limits and include the [no-progress comparison](REFERENCE.md#no-progress) when applicable.
+- **`blocked`** — beyond repair or a hard human call. Comment before moving state.
 
 **Send back an unrecorded human `Decided` block** for [confirmation](REFERENCE.md#a-decided-block-after-the-push), including on a head that meets it. An exhausted entry ceiling escalates.
 
@@ -146,7 +148,7 @@ Under `branch:<name>`, take the branch gate late, after reviewing the diff, and 
 
 Every other verdict leaves a draft a draft and routes nothing. **Nothing ever re-drafts a PR, and no failed job is ever re-run.**
 
-**The comment goes where `work.feedback` says**, the label always onto the issue ([feedback recipes](REFERENCE.md#feedback-recipes)). It carries:
+**Outside private review the comment goes where `work.feedback` says**, the label always onto the issue ([feedback recipes](REFERENCE.md#feedback-recipes)). It carries:
 
 - **the full SHA it judged**, and **the gate it rests on** — the full gate or the tier by name, and why — on an accept too;
 - **the findings record** directly under the opening line, in the same write, one entry per finding and an empty list where there is none ([format](REFERENCE.md#the-findings-record));

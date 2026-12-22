@@ -62,7 +62,13 @@ can_post() (
         sh "$resolver" --forge --remote origin --provider "$on" ${5:+--target "$5"} --expect "$4" $implicit >/dev/null &&
         sh "$resolver" --forge --remote origin --provider "$on" ${5:+--target "$5"} --expect "$4" $implicit \
           --revision "$3" --committed-only >/dev/null || exit 1 ;;
-    local|linear) ;;
+    local)
+      if [ -n "${TITUSKIRCH_PROJECT_TOOL-}${TITUSKIRCH_PROJECT_STATE-}${TITUSKIRCH_PROJECT_BINDING-}" ]; then
+        case $TITUSKIRCH_PROJECT_TOOL in /*) ;; *) exit 1 ;; esac
+        project=$(printf '{}' | python3 -I "$TITUSKIRCH_PROJECT_TOOL" resolve) || exit 1
+        printf '%s' "$project" | jq -se 'length == 1 and (.[0] | .mode == "ordinary" and .issues == null)' >/dev/null || exit 1
+      fi ;;
+    linear) ;;
     *) exit 1 ;;
   esac
 )
@@ -186,9 +192,7 @@ Where the work **depends** on a part whose origin or confirmation cannot be show
 
 ### Which revisions carry authority
 
-The rule above, applied to an issue rather than to one comment: the **current revision** is the author's title and text plus every edit of either since, and each part carries its own writer's authority. So an issue counts as **an authorized author's** only where its author **and every editor of its title and body** have authority — a retitle is an edit of the request like any other; one outsider's edit anywhere in the history makes the current revision partly theirs, and the route is adoption. Where a tracker cannot show who edited the body, the editors are unknown — the route is adoption, and the assessment says why. How each tracker answers it is in its recipe (**Authorship**).
-
-Comments are read with the same rule. An authorized author's comment is the author's context; an outsider's is context too, and never changes the classification by asserting it ("this is a duplicate", "already fixed") — only the check does.
+Check the author and every title and body editor per tracker recipe. Unknown or unauthorized edits require adoption of the current revision. Explain why. Apply the same authority checks to comments. Verify assertions independently.
 
 ## Catalog cache
 
@@ -291,7 +295,7 @@ The cursor lives beside [the ledger](#the-ledger), one per destination. Ignore o
 
 Ignore unbound hosted rows in the old shared ledger. Local entry ownership uses the existing local rows.
 
-The assessment comment is the record that an issue was assessed — but a report-only run writes no comment, an issue held for instruction-form text gets none either, and a `local` file whose markers leave nowhere to write gets no entry. Without a record of its own, each is taken again by the next run and spends a slot every time. So the run keeps one **local** record, in the clone's git directory beside the catalog cache, and adds a line in the destination’s ledger for every such outcome — and one for every `local` entry it writes, which is how it later tells its own entry from an author's example:
+For ordinary trackers keep report-only, held and unwritable outcomes beside the catalog cache to avoid charging for them again. Also record each committed tracker's local entry for ownership.
 
 ```sh
 # ledger:begin
@@ -339,20 +343,16 @@ ledger_covers() {
 # ledger:end
 ```
 
-- **`reported`** — the assessment went into a report only. It covers the revision while posting stays off; once the committed key turns posting on, the issue is back, because it still has no comment.
-- **`held`** — the issue was held. It covers the revision in both modes, but only while **what held it still stands**: held for its own title or body, until either is edited (a new revision); held for a comment, while that comment reads exactly as it did. The check therefore passes the issue's comments as they read now (`comment_print` each), and a hold whose comment was edited or deleted covers nothing — the issue is assessed, or held again for whatever still stands. Read the comments for it only where a `held` line names a comment at the current revision; no such line, no extra read.
-- **`unwritable`** — a `local` file whose markers left nowhere to write ([`trackers/local.md`](trackers/local.md#writing-the-entry)), reported once. It covers the revision in both modes, so with posting on the file does not take a slot on every run; any edit of the file — the markers sorted out — is a new revision and brings it back.
-- **`written`** — a `local` entry this clone wrote, by the hash of the entry's lines. It covers nothing in the inbox; it is what lets a later run replace that entry and leave anything else alone.
-- **Not a tracker write, and not shared.** It is a cache: deleting it costs a re-report, nothing else — except on `local`, where an entry the ledger no longer names is no longer this run's to replace, and is reported like an author's example until a person removes it. Another clone keeps its own and re-reports what this one already did; where posting is approved, the comment is the record every clone sees.
+- `reported` covers this revision until posting is enabled.
+- `held` covers it in either mode while the cause persists. For a held comment compare `comment_print` with current comments. An edit or deletion invalidates that hold. Only read comments for coverage if this revision has a comment hold.
+- `unwritable` covers [ambiguous markers](trackers/local.md#writing-the-entry) in either mode until edited.
+- `written` identifies a local entry this clone wrote by line hash, without excluding an issue from intake.
+
+Clearing this clone's cache costs re-reporting and removes proof of entry ownership. Other clones see posted comments only.
 
 ## The revision an assessment is bound to
 
-An assessment describes the issue **as it stood when it was read**, and it says which revision that was. The revision is three things together:
-
-- **the title and the body** — an issue whose whole ask is its title is common, and a retitle can change what is asked without touching a line of the body;
-- **the tracker's record of the latest edit of either** — the **anchor**. Text alone cannot tell an issue nobody touched from one retitled and then retitled back, or a body changed and then restored: both read the same, and an adoption given before the first edit would still name them. The anchor moves with every edit, an undone one included, so each edit is a new revision. Each recipe in `trackers/` says how its tracker spells it (**The revision**). Where the tracker shows no edit record the anchor is `unknown`, and that is said in the assessment: see below.
-
-The id is the first 12 hex digits of the SHA-256 over the anchor, the title and the body, **byte for byte**. Nothing inside the text is normalised — not trailing spaces, not a carriage return, not a line inside a code block, where a trailing space can be the whole of a change to an expected output. The one thing dropped is the run of empty lines at the very end: a shell argument cannot carry them, and a file and an API disagree about the last newline.
+Bind to the title, body and tracker-specific edit anchor. Every retitle or body edit moves the anchor, even a reverted edit. Report `unknown` if unavailable. Take the first 12 hex digits of SHA-256 over these exact fields as below. Drop only trailing empty lines. Preserve spaces and carriage returns.
 
 ```sh
 # revision:begin

@@ -150,18 +150,44 @@ test('a copied queue stops before changing the installation when its worker is m
   assert.deepEqual(readdirSync(install, { recursive: true }).sort(), before);
 });
 
+test('a copied queue refuses a worker with current helpers but an older checker', (t) => {
+  const install = installation(t);
+  const queue = copy(install, 'work', 'implement-issue-queue');
+  const worker = copy(install, 'work', 'implement-issue');
+  const ready = preflight(queue);
+  assert.equal(ready.status, 0, ready.stderr);
+  const checker = join(worker, 'templates/check-dependencies.sh');
+  writeFileSync(
+    checker,
+    readFileSync(checker, 'utf8').replace('--core-only=4', '--core-only=3')
+  );
+  // A fresh bind has no saved checksums to detect the incomplete upgrade.
+  for (const result of [
+    preflight(queue),
+    preflight(queue, '--recheck', ready.stdout.trimEnd())
+  ]) {
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, '');
+    assert.match(
+      result.stderr,
+      /implement-issue-queue -> implement-issue: incompatible dependency checker/
+    );
+    assert.ok(!result.stderr.includes(install));
+  }
+});
+
 test('the bundled config capability checks its version before trying to read config', (t) => {
   const install = installation(t);
   const consumer = copy(install, 'repo', 'atomic-commit');
   const resolver = join(consumer, 'templates/resolve-config.sh');
   const document = readFileSync(resolver, 'utf8');
   assert.equal(preflight(consumer).status, 0);
-  assert.match(document, /^# skill-capability: resolve-config 3$/m);
+  assert.match(document, /^# skill-capability: resolve-config 4$/m);
   writeFileSync(
     resolver,
     document.replace(
-      '# skill-capability: resolve-config 3',
-      '# skill-capability: resolve-config 1 2 13'
+      '# skill-capability: resolve-config 4',
+      '# skill-capability: resolve-config 1 2 3 14'
     )
   );
   const result = spawnSync('sh', [resolver], {
@@ -171,7 +197,7 @@ test('the bundled config capability checks its version before trying to read con
   assert.notEqual(result.status, 0);
   assert.match(
     result.stderr,
-    /atomic-commit -> resolve-config.*interface 3.*observed 1 2 13/
+    /atomic-commit -> resolve-config.*interface 4.*observed 1 2 3 14/
   );
 });
 
@@ -238,7 +264,7 @@ fi
       `${name}: ${result.stdout}${result.stderr}`
     );
     assert.equal(result.stdout, '');
-    assert.match(result.stderr, /resolve-config.*interface 3.*observed 1/);
+    assert.match(result.stderr, /resolve-config.*interface 4.*observed 1/);
   }
 });
 
@@ -488,16 +514,17 @@ test('a shared capability binding checks exact versions and incomplete upgrades'
   assert.equal(missing.status, 1, missing.stderr);
   assert.match(
     missing.stderr,
-    /issue -> resolve-config.*interface 3.*entry is missing/
+    /issue -> resolve-config.*interface 4.*entry is missing/
   );
 
   const entry = join(provider, 'resolve.sh');
   for (const [versions, status] of [
-    ['3', 0],
-    ['3 10', 0],
+    ['4', 0],
+    ['4 10', 0],
+    ['3', 1],
     ['1 2', 1],
-    ['1 13', 1],
-    ['3 malformed', 1]
+    ['1 14', 1],
+    ['4 malformed', 1]
   ] as const) {
     writeFileSync(
       entry,

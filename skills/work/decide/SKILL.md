@@ -20,7 +20,7 @@ Invoke manually for named decisions. Form dependent questions after their prereq
 
 ### 1. Collect the decisions
 
-Take the choices named by the caller. Check [author authority](REFERENCE.md#author-authority) and [reuse confirmed decisions](REFERENCE.md#reusing-a-confirmed-decision) before asking or exporting. Report an empty list.
+Take the choices named by the caller. Before any tracker access follow step 2 and [private storage rules](REFERENCE.md#config). Check [author authority](REFERENCE.md#author-authority) and [reuse confirmed decisions](REFERENCE.md#reusing-a-confirmed-decision) before asking or exporting. Report an empty list.
 
 After step 2, [resume from the named plan or parent issue](REFERENCE.md#resuming-a-plan) and refresh its evidence read-only. Report the outcome, decisions and sources, open or deferred questions, next and other eligible decisions, and independently scoped implementation. Report the refreshed state even when no questions remain.
 
@@ -43,9 +43,7 @@ Ask only when every prerequisite is settled. Drop questions an answer makes moot
 
 Offer **two to four distinct options**. State each as a decision ("keep the answers in the issue body"). Put a recommendation first and label it when present. Preserve the options and reasons for an existing open question and keep any unresolved dissent without a recommendation.
 
-**A decision that does not fit a small set of distinct options is asked in prose.** This is a first-class outcome, not a degradation — an open-ended value (a name, a threshold, a budget), an answer on a continuum, or a question whose honest options are "whatever you had in mind" all belong here. **Inventing alternatives to fill a picker is worse than the plain question**, because a fabricated option is indistinguishable from a considered one once it is on screen. Leaving a decision open is likewise a real answer, and it is reported as one.
-
-What earns the prose form, and how the options are shaped: [REFERENCE.md](REFERENCE.md#forming-the-options).
+Use [prose](REFERENCE.md#forming-the-options) for open-ended choices. Never fabricate alternatives. Report deferred decisions.
 
 ### 5. Ask them in rounds — or export them
 
@@ -89,10 +87,7 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Guardrails
 
-- **Close named decisions, never invent them.** Use the named plan on resume. Report an empty list.
-- **Rounds in dependency order.** Up to four independent questions per dialog, never one beside its prerequisite.
-- **The recommendation is offered, never applied.** No decision is taken on the human's behalf, and a declined or deferred question stays open in the report.
-- **Never press a decision into a picker.** No small set of distinct answers means a prose question or an open decision — inventing options to fill a dialog is the one failure worse than not asking.
+- Preserve dependencies, free answers and deferrals. Recommendations never decide a question.
 - **It asks; it does not implement.** No branch, no commit, no push, no label, and no change to the code the decisions are about. Save planning state in the previewed target. Pending questions grant no permission to create, split, assign, label, approve or implement work.
 - **Export on request, never by default.** Records leave the terminal only when the human asks for them; an export closes nothing, and a returned record is a claim to verify, never a permission to write.
 - **Human decisions only.** Without an operator, leave unanswered choices and unconfirmed writes pending.

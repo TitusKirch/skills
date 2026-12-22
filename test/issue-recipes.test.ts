@@ -16,6 +16,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -93,7 +94,7 @@ describe('a local issue is filed where a checkout sees it', () => {
     assert.ok(!existsSync(join(root, 'of-bare', '.agents')));
   });
 
-  it('an absolute store needs no main working tree', () => {
+  it('a worktree of a bare repo cannot use an unbound external store', () => {
     const { root } = world();
     const store = join(root, 'store');
     const done = file(
@@ -101,8 +102,8 @@ describe('a local issue is filed where a checkout sees it', () => {
       'of-bare',
       JSON.stringify({ issue: { local: { dir: store } } })
     );
-    assert.equal(done.status, 0, done.stderr);
-    assert.ok(existsSync(join(store, '0001-example.md')));
+    assert.equal(done.status, 1, done.stderr);
+    assert.ok(!existsSync(store));
   });
 
   describe('where the main working tree is on another branch than the issues', () => {
@@ -174,14 +175,48 @@ describe('a local issue is filed where a checkout sees it', () => {
       assert.equal(done.status, 0, done.stderr);
     });
 
-    it('a store outside the repository is the same on every branch', () => {
-      const { root } = behind();
-      for (const dir of [join(root, 'absolute'), '../beside']) {
+    it('refuses unbound stores even with the correct tracker branch checked out', () => {
+      const { root, main } = behind();
+      git(main, 'switch', '-q', 'dev');
+      symlinkSync(root, join(main, 'redirect'));
+      for (const dir of [
+        join(root, 'external'),
+        '../external',
+        'nested/../../external',
+        'redirect/external'
+      ]) {
         const done = file(root, 'main', config(dir));
-        assert.equal(done.status, 0, done.stderr);
+        assert.equal(done.status, 1, dir);
+        assert.ok(!existsSync(join(root, 'external')));
       }
-      for (const store of ['absolute', 'beside'])
-        assert.ok(existsSync(join(root, store, '0001-example.md')), store);
+      assert.ok(!existsSync(join(main, 'nested')));
+    });
+
+    it('does not fall back to a checkout store for a private tracker or an orphan worker', () => {
+      const { root, main } = world();
+      const tool = join(root, 'tool.py');
+      writeFileSync(
+        tool,
+        'import sys,json\nassert sys.argv[1:] == ["resolve"] and json.load(sys.stdin)=={}\nprint(json.dumps(dict(mode="external",issues="/private")))\n'
+      );
+      for (const identity of [
+        { TITUSKIRCH_PROJECT_TOOL: tool },
+        { TITUSKIRCH_PROJECT_BINDING: 'missing' }
+      ]) {
+        const done = spawnSync('sh', ['-c', create], {
+          cwd: main,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            draft: join(root, 'draft.md'),
+            slug: 'item',
+            resolved: '{}',
+            ...identity
+          }
+        });
+        assert.equal(done.status, 1, done.stderr);
+        assert.ok(!existsSync(join(main, '.agents')));
+      }
     });
   });
 

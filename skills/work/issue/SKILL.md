@@ -34,7 +34,7 @@ Follow [Reading the config](REFERENCE.md#reading-the-config) before any action. 
 
 ### 2. Determine the tracker
 
-Use `issue.tracker`. Without it use the provider of one [verified native repository](REFERENCE.md#the-forge-and-its-host). Report the source. Require a matching provider for GitHub or GitLab. Confirm Linear workspace and team or local directory. Ask only about missing or ambiguous choices. Without an operator hold affected work. Never switch on failure.
+Use `issue.tracker`. Without it use the provider of one [verified native repository](REFERENCE.md#the-forge-and-its-host). Report the source. Require a matching provider for GitHub or GitLab. Confirm Linear workspace and team. For local follow [binding and authority](trackers/local.md) before any lookup or action, including approvals. Ask only about missing or ambiguous choices. Without an operator hold affected work. Never switch on failure.
 
 Read the selected [tracker recipe](#reference) and [catalog cache](REFERENCE.md#catalog-cache) after binding the destination. Report cache age and refresh on `--refresh`.
 
@@ -62,7 +62,7 @@ Resolve [membership, prerequisites and work order](REFERENCE.md#relations) from 
 
 ### 6. Present the plan (always, before any write)
 
-One preview: tracker · action · template · title · body · labels/priority/state/team · relations (and the full list for bulk). Flag anything guessed or missing (no team for Linear, possible duplicate). **The chosen template is part of the preview** — path plus how it was chosen — because it is the drafting decision a human can only correct if they see it before the write. Format: [REFERENCE.md](REFERENCE.md#plan-output).
+[Preview](REFERENCE.md#plan-output) tracker, action, template path and rationale, full draft, metadata and relations for every item. Flag gaps, guesses and possible duplicates.
 
 ### 7. Execute — or stop
 
@@ -104,6 +104,6 @@ findings report — is read **once, in a terminal**, so **every part of it rende
 
 ## Reference
 
-Config/cache schema, the guided setup flow, the tracker-neutral issue-template rules, the default body structure for when none applies, the plan-output format, and worked examples — everything a run needs whatever its tracker: [REFERENCE.md](REFERENCE.md).
+See [REFERENCE.md](REFERENCE.md) for tracker-independent rules.
 
 **A repo reads exactly one tracker recipe**, the one step 2 settles: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md), [`trackers/local.md`](trackers/local.md).

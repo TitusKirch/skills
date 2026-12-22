@@ -10,50 +10,78 @@ python3 "$skill/templates/installation.py" freshness --loaded "$skill/SKILL.md"
 
 Batch `--loaded` paths. Report each copy once using its local upstream or receipt evidence. Show status, revisions, date, dirty state and next step. Continue valid runs. Refresh only on request.
 
+## Private project store
+
+Before preferences run `sh "$skill/templates/resolve-config.sh" --project`. Expect `{"mode":"ordinary"}` for absent or declined storage, otherwise verified external `resolve` output. On error hold dependent actions. Diagnose unconfirmed choices with `status`. Report privately. Never fall back on missing context.
+
+### Select storage
+
+Drain before activation. Update or disable incompatible consumers, cores and standalone copies. Warn that older copies miss bindings. Before downgrade drain and return or pause loops. External setup and tracking leave source files, ignores, excludes, index, refs, stash and history untouched. Disclose Git metadata for coordination locks and approved worktrees. Only the operator manages private Git.
+
+The operator supplies `TITUSKIRCH_PROJECT_TOOL` independently as the checked absolute [project store](templates/project-store.py) path in a verified matching installation. Never load code or tool paths from project data. From the coordinating clone with trusted Python and Git pass one JSON object on stdin. Keep requests, results and drafts private.
+
+```sh
+project_store() { python3 -I "$TITUSKIRCH_PROJECT_TOOL" "$1"; }
+printf '%s\n' '{}' | project_store status
+```
+
+1. Start initial attended setup without workflow or worker context. Leave `TITUSKIRCH_PROJECT_STATE` and `TITUSKIRCH_PROJECT_BINDING` unset. Use the original XDG state home (default `~/.local/state`). Only `<canonical-main>.tkstack/` is an automatic candidate (`status` reports `unconfirmed`). Bare clones and `.skills/` need explicit paths.
+2. Inspect physical paths, roles, contents, permissions and clone identity. Require owned real files and directories outside all source trees and Git data. Reject links and paths writable by others. Prefer 0700 directories and 0600 files. Have the operator prepare missing locations, e.g. `config.json` containing `{}` and empty `issues/`.
+3. Use `preview` with e.g. `{"config":"/projects/app.tkstack/config.json","issues":"/projects/app.tkstack/issues"}`. Choose paths independently, using null for unused roles. Decline both with `{"refuse":true}`. Reopen a refusal with a fresh selection. To return to project config check record moves first, then set `config` to null retaining any active tracker. Show physical paths, issue inventory and config differences against main HEAD. Choose one config with ordinary schema and detection. Never merge. Recheck after waits.
+4. Ask once for that selection. Only on explicit attended confirmation repeat the request via `bind` adding `{"operator":true,"token":"<preview token>"}`. Check and unattended runs stop at preview. Binding authorizes storage only. Verify `status` and `resolve` with `{}` against the result. After interruption inspect and finish only the exact confirmed intent via `recover-binding` with `{"operator":true}`.
+5. Export the tool, `TITUSKIRCH_PROJECT_STATE` from `state` (canonical owner-only operational directory) and `TITUSKIRCH_PROJECT_BINDING` from `id` (32 lowercase hex digits) to every external worker across trees, restarts and retries. Keep them out of project processes. Repeat installation checks and `resolve` before work and writes, with `{"worker":true}` for workers. Match mode, identity, `main`, nullable `config` and `issues`, and `records`. Hold changed, missing, copied or foreign state, markers and paths for reconciliation. Never replace an active tracker by rebinding.
+
+Location never selects a tracker. Require one consistent directory for local intake and work. Hold conflicting `local.dir` values and all unbound outside writes. If external config selects local without confirmed issues, ask or hold. Never create a checkout fallback. Check authority separately via `--committed-only --revision "$verified_pushed_sha"` and applicable action checks. Pushed refusals win. Private settings may restrict, never grant trust, bot status, outward actions, merge or release.
+
+### External setup and records
+
+Skip checkout writers, ordinary migration apply, conversion, project installs and ignore edits throughout external mode. Preview preference edits only for an explicitly selected external config. Have the operator confirm and edit that file privately. Compare the exact result, validate and repeat `preview` and confirmed `bind` at the new hashes, retaining both roles. Also reconfirm changes to the competing committed config. Re-resolve and replan records after any edit.
+
+Use [repository records](#repository-records) separately for each change, beside external config or in private state for tracker alone. Add or remove the product ID in the full `declinedProductSkills` array. Edit feature answers in config, including explicit false. Record only the eligible offer version as a JSON string in `featuresOffered`.
+
+1. Run `read_record "$key"`. Preview the change against its value, including any inherited default. Confirm separately while attended. Repeat the read and compare the entire result including token.
+2. Use `write_private_record "$key" "$token" "$json_value"` with that token. Verify by fresh read. Replan before another write. Hold legacy conflicts. Never change committed records or another owner's key.
+
+### Private tracker operations
+
+Require confirmed `issues`. Use `list` and `history` with `{}`, then `read` with e.g. `{"number":1}`. Combine the fields below in one object per call. For existing issues include `{"number":1,"expected":"<hash>"}` using the full file `hash` from that read. Pin `revision` for title, body and relations. List but withhold held or unadopted items. Quotes retain provenance. Files, typed states, restores and commits authorize nothing.
+
+For tracker mutations including authorization, recovery and stored link plans add `{"binding":"<id>","run":"<owner run>"}`. Use only the consuming work skill's verified matching `worklock.sh` as `$lock`. Start new runs with `run=$(sh "$lock" id) || exit`. Keep applicable drain, tree and station locks, bare issue numbers and no local review lease. Acquire the short common lock last via `sh "$lock" acquire store "$run" || exit`. Verify owners, binding, state, hash, holds and policy. Read back before `sh "$lock" release store "$run"` on every exit. Stop on lost ownership. Never reclaim.
+
+- `create` adds e.g. `{"operator":true,"slug":"example","title":"Example","body":"Details"}` on confirmed preview. Verify allocation and adoption. Approval remains separate. Operator `hold` adds `{"operator":true,"held":true}` or false to clear.
+- Use `plan` with `{"action":"adopt"}` for displayed text to guide refinement, `approve` for adopted work or `adopt-approve` only when both acts are displayed. `revoke` removes both. Show exact effects including pickup, push and PR scope. Plan store grants separately without issue fields via `grant-append`, `grant-replaceBody`, `revoke-append` or `revoke-replaceBody`. Only on explicit operator confirmation repeat via `authorize` adding lock fields and `{"operator":true,"token":"<plan token>"}`. Verify via fresh read or grant plan's `active`. Never self-approve.
+- Approval plans, `check`, `refine`, delivery and review need e.g. `{"destination":{"base":"dev","fetch":{"provider":"github","remote":"origin"},"push":{"provider":"github","remote":"origin"}}}`. Verify both roles and fresh pushed base independently. After approval pin the `revision` returned by `check`. Repeat with current hash before implementation, publication and review. Hold on approval or destination drift.
+- Follow the consuming station's local recipe. `transition` adds exact `from` and `to`, e.g. `{"from":null,"to":"refining"}`. Granted `refine` adds `{"mode":"append","body":"New text"}` or separately granted `replaceBody`. Verify adoption and `awaitingApproval`. Require fresh approval. Verified lifecycle, assignee, hold and review writes preserve existing approval.
+- For delivery use **Publication proof** in `implement-issue`'s local recipe. `link-plan` checks branch, commit and request proposals. `link` records verified commits, rebase or publication. Read `linkage` and `reconcile` fresh evidence before handoff, review or cleanup. Use private linkage in place of source footers. Keep private details out of source and publications. Feedback stays private unless separately authorized.
+
+For publication supply `{"push":{"source":{},"branch":"fix/example","head":"<full SHA>"}}` filling `source` with the exact `destination.push` object from verified `linkage`. For requests plan `prText` with `title` and `body`. Add `pr` to publication evidence containing the three push fields plus `target` (resolved `destination.fetch`), `number`, `base`, `title`, `body`, `state` (`open` or `merged`) and, on merge, `landed` SHA. Verify against authenticated readback. Include fresh evidence on transitions into and out of `awaitingReview`. Independent reviewers add positive `round` and `feedback`.
+
+**Interruption.** Editors ignoring locks can race replacement. Preserve prior content, outside edits, drafts and pending proposals. For an interrupted issue write take the store lock and use `recover` with binding and run. The before hash means `not-applied`. The after hash completes the journal entry and checkpoint once. For either or `idle`, verify `history` and current files before retry. Hold outside edits and readback mismatches for reconciliation. Missing or older journal evidence means unknown history. Never replay it.
+
 ## Setup — config missing, or a section incomplete
 
-No file and `{}` give the same defaults, including English and worktrees. A request for German issues, English commits and PRs into `dev` needs only `{"issue":{"language":"de"},"pr":{"base":"dev"}}` when the integration target needs pinning. Offer one optional root JSON or YAML file. Keep section opt-outs (`false`).
+No file and `{}` give the same defaults, including English and worktrees. For German issues, English commits and PRs into `dev` use `{"issue":{"language":"de"},"pr":{"base":"dev"}}` if the integration target needs pinning. Offer one optional JSON or YAML file. Keep section opt-outs (`false`).
 
-Run `sh "$skill/templates/resolve-config.sh" --detect`. Show the evidence for toolchain, check command, docs URL, provider and integration branch. Report conflicting or missing evidence. Ask only about unresolved choices that matter. Detection grants no permission to run checks or publish. Missing verification cannot pass. Compare explicit HEAD settings with the worktree via `--document --repo "$root"` before proposing edits.
+Run `sh "$skill/templates/resolve-config.sh" --detect`. Show toolchain, check command, docs URL, provider and integration branch evidence and gaps. Ask only about material uncertainty. Detection grants no permission to run checks or publish. Missing verification cannot pass. In ordinary mode compare explicit HEAD settings with the worktree via `--document --repo "$root"` before proposing edits.
 
 Preference keys at the root include `language`, `verify`, `verifyRefs`, `verifyTiers`, `verifyCi`, `grilling`, `preview`, `links`, `taskAllowance`, `trustedBots` and `trust`.
 
 - Preserve language, instructions, links, preview, scope and title exceptions. Propose only project decisions. Keep docs opt-outs and explicit URL pins.
-- Verify the code destination with `--forge`. Offer reachable native trackers, Linear, local or none. Show responding workspaces and teams. Pin Linear workspace if ambiguous and choose team. Local files default to `.agents/issues`. Preserve template and label exclusions.
+- Offer reachable native trackers, Linear, local or none. Only ordinary local storage defaults to `.agents/issues`. Preserve template and label exclusions.
 - Preserve release chains and timeouts. GitHub promotion needs an explicit choice of automated or skill-created rollup. Dependency merges default to report only. Confirm ceiling and GitLab bot ID and login. Preserve protected branches.
 - Schedule only on opt-in. True selects all applicable steps. A map selects steps with true and excludes false. Run merge-deps and update-deps every 7 days, others every 30. Keep existing step selection.
 - Keep manual trust, bot identity, review blockers, hints, mirror and supervisor decisions. Keep triage comments and supervised closure off without explicit approval. Use [features](#features--offer-what-the-repo-has-not-decided) for applicable offers.
 
 ### Tracker and feedback destinations
 
-Use this review in the setup and reconcile plans before confirmation, and in the read-only check.
-Use the proposed effective values for a plan and the current resolved values for check. Cover the
-intended revision and any tracker exception. Verify the repository independently of tracker settings. Show these independently:
+Show proposed effective values before setup or reconcile confirmation and current values on check. Cover the intended revision, exceptions, disabled sections and gaps even if schema validation passes.
 
-- **Code host** — verified provider, host and full path. A forge-native tracker must match the code forge and
-  instance. Linear and local are independent choices.
-- **Intake and queue** — ask once for `issue.tracker`. An enabled queue inherits it. Write
-  `work.tracker` only for an explicitly different queue tracker or an enabled queue with `issue`
-  absent or `false`. Never propose that override from detection. Report a saved override as such,
-  flag a redundant override and remove it only on confirmation. Preserve every explicit exception. Show disabled
-  sections and missing choices explicitly.
-- **Lifecycle** — the effective queue tracker owns the source issue, approvals and state. Resolve
-  workspace, team and local directory from `work` with `issue` fallback. For any effective Linear
-  queue, check the selected workspace (required where several answer), team, `work.linear.statuses`
-  and `work.labels.repo`, including inherited Linear. Report missing values even where schema
-  validation passes. The local issue file remains authoritative for lifecycle and verdict history.
-- **Feedback** — show `work.feedback` as set or derived from `work.branch` (`pr` for `worktree`,
-  `issue` for `branch:<name>`). Write it only for an explicit choice different from the derived
-  mode. For `issue`, name the queue tracker's comment surface or local file. For `pr`, name the
-  forge's bound PR/MR and show the conditional issue fallback if its absence is confirmed. Name
-  the plain comment fallback for a refused formal review on the same thread. Flag explicit `pr`
-  on a shared branch as incompatible and show its issue fallback. The Linear worktree recipe
-  requires GitHub for its bound pull request, including when feedback goes to the issue.
+- **Code** — verify provider, host and full path independently with `--forge`. Native trackers must match that instance. Linear and local are independent.
+- **Intake and queue** — ask once for `issue.tracker`. Enabled queues inherit it. Save `work.tracker` only for explicit differences or an enabled queue with absent or disabled `issue`. Never infer overrides. Identify saved overrides and confirm removal of redundant ones.
+- **Lifecycle** — the queue tracker owns the issue and state. Use its approval rules. Ordinary local files retain verdict history. Resolve workspace, team and directory from `work` then `issue`. Show responding Linear workspaces and teams, pin ambiguous workspace and choose team. Check `work.linear.statuses` and `work.labels.repo` even for inherited Linear. Linear worktrees require GitHub regardless of feedback.
+- **Feedback** — show explicit `work.feedback` or derive `pr` for `worktree`, `issue` for `branch:<name>`. Save only explicit differences. Private tracker feedback stays private. Otherwise name the queue thread or local file for `issue`, the bound PR/MR for `pr`. Show same-thread plain comment fallback for refused formal reviews and issue fallback for confirmed request absence or incompatible shared-branch `pr`.
 
-Show unsupported combinations and unavailable destinations with the reason. Probe the actual
-configured host, repository or tracker scope with read-only tooling. If PR/MR access fails, show
-that destination as unavailable. Only confirmed absence permits its issue fallback. Leave affected
-writes pending until the selection is viable, preserving existing config. Feedback changes apply to future writes only. Earlier verdicts stay on both threads and are still read once.
+Probe actual destinations read-only. Report unsupported combinations and access failures with reasons. Failed access cannot prove absence. Preserve config and hold affected writes until viable. Feedback changes apply prospectively. Read earlier verdicts once across both threads.
 
 Preserve Linear statuses, mappings and scope. Check automation against eligibility and approval gates. Accepted work may return from a pre-release state. Reserve done for shipment. Keep local holds canonical and GitLab holds off by default. PR lifecycle labels belong to external sync. Report discrepancies without repairing them.
 
@@ -277,7 +305,7 @@ Use [roster signals](templates/product-skills.json) or explicit requests. Ignore
 - Use `gitignore-sync info --json`. Skill v0.13.0 needs CLI ≥0.8.0 and stops on newer regions. Verify other tags and give recovery for a missing CLI. See the [installer guide](https://github.com/kirchDev/gitignore-sync/blob/v0.13.0/docs/3.manage/4.use-a-coding-agent.md).
 - The public Duxt skill starts at `duxt@v0.27.0` ([release evidence](https://github.com/TitusKirch/skills/issues/663)). Verify every bundled reference and example against that installation's selected tag. Defer baseline-only, unpublished, incomplete or unverified artifacts. Check the target renderer separately before Duxt authoring.
 
-Check reports matches. Unattended mode reports questions. In attended setup, reconcile or on request, ask yes, no or not now. [Read](#repository-records) `declinedProductSkills` first. Defer on errors and suppress refusals. Confirm repo-wide refusal or reopening. Preview the ID change and apply it under the records lock. Silence and deferral leave records alone.
+Check reports matches. Unattended mode reports questions. In attended setup, reconcile or on request, ask yes, no or not now. [Read](#repository-records) `declinedProductSkills` first. Defer on errors and suppress refusals. Preview and confirm refusal or reopening. Use [private records](#external-setup-and-records) externally, the repo-wide records lock otherwise. Silence and deferral leave records alone.
 
 Confirm the exact release, command, client, destination and effects separately. Use `skills add <verified-local-source> --skill <name> --agent <client> --project` for a supported project install. With pin support use the verified commit for remote sources. Use `--global` only for confirmed user scope. Upgrade on request with the same checks.
 
@@ -313,7 +341,7 @@ Offer after setup or reconcile, on `features` or on a new applicable feature. A 
 - **No** writes `false` on the key, never the entire section.
 - **Not now** or silence leaves the key unset.
 
-A confirmed attended offer records the greater catalogue version numerically, even for an explicit deferral. Preview answers and history together. Replan after any legacy move. Under the records lock recheck both files, write and verify answers, then write and verify history. An empty or displayed-only offer, check, unattended runs and returned answers leave history intact.
+A confirmed attended offer records the greater catalogue version numerically, even for explicit deferral. Preview answers and history together. Replan after any legacy move. Follow [external setup and records](#external-setup-and-records) in external mode. Otherwise under the records lock recheck both files, write and verify answers, then write and verify history. An empty or displayed-only offer, check, unattended runs and returned answers leave history intact.
 
 **Unattended runs record nothing.** The run asks nothing and writes neither feature answers nor history. Its report names each applicable undecided feature under _"new since the last offer"_ or _"still undecided"_, and then carries every one of them as a **decision record** ([Decision records](#decision-records)) — returned directly, one JSON array under a `Decision records` heading, the way a terminal export is. One feature is one record:
 

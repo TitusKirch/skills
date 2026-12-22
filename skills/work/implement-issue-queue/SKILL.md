@@ -22,7 +22,7 @@ With resolved `work: false`, report the opt-out and stop before locking or build
 
 **Unattended.** Set `TITUSKIRCH_SKILLS_UNATTENDED=1` for this invocation and propagate it through workers, retries and restarts. Apply **Attended or not** in the unit's REFERENCE. Require question denial throughout. Hold and report missing permissions.
 
-For OpenCode copy [the template](templates/opencode-agent.md) to `.opencode/agents/implement-issue-queue.md`, restart and verify `question` and `task` are denied. Run `TITUSKIRCH_SKILLS_UNATTENDED=1 opencode run --auto --agent implement-issue-queue "Run the implement queue once."`.
+For ordinary in-repo setup only, OpenCode users copy [the template](templates/opencode-agent.md) to `.opencode/agents/implement-issue-queue.md`, restart and verify `question` and `task` are denied. Run `TITUSKIRCH_SKILLS_UNATTENDED=1 opencode run --auto --agent implement-issue-queue "Run the implement queue once."`.
 
 ## Workflow
 
@@ -30,19 +30,21 @@ For OpenCode copy [the template](templates/opencode-agent.md) to `.opencode/agen
 
 - **Required** `implement-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - Resolve config with [`templates/resolve-config.sh`](templates/resolve-config.sh) as `implement-issue`'s REFERENCE states under **Reading the config**. Use `work.tracker`, then `issue.tracker`. For native trackers verify the repository — **The forge and its host** there. Carry the identity and any explicit target into reads and worker prompts.
-- **Under `tracker: local`, check the shared branch next, in a preview too**: `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → stop and report the settings it names, nothing locked or written (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
+- **Local** — resolve storage before locks, sweeps or selection. For confirmed external issues follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE and **Private delivery** in `implement-issue`'s `trackers/local.md`. These override conflicting steps throughout. Require matching worker binding. Use `list` on every pass and withhold held, conflicting, unadopted or unapproved revisions before caps. Repeat `check` and verify journal and applicable linkage at dispatch, refill and result confirmation. Report gaps privately.
+- **Committed local files only**, including previews — `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → stop and report the settings it names, nothing locked or written (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
 - Report applicable unset `verifyCi` once per drain, including unattended. Name `tituskirch-skills-setup`. Workers stay quiet. Keep defaults without config writes.
 - With `work.labels.approved: false`, preview only unless the request explicitly names issues to implement. Work only those named. This approval never authorizes a provider.
-- Require a request naming this loop or its work. A generic driver or queue request or a remark about waiting issues yields at most a preview. Explain what the implement drain would do and how to request it.
-- Plan-only requests preview the queue and reconcile transitions without locks or writes. A live run re-reads state before acting.
+- Require an explicit loop or work request. Otherwise explain how to request it and preview at most. Preview queue and reconciliation without locks or writes. Re-read before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
-- For delegation follow **Launching a worker** in implement's REFERENCE before locks, claims, charges and every start, retry or resume. Recheck operator authorization for provider and use, explicit paid or unknown billing approval, client capability, exact checkout trust, argv, assignment, live hc, direct parent proof and private restrictions. Choose and explain client, model and effort by risk, complexity and verified availability. Never inherit consent. Hold affected work on failure, report the remedy and continue independent work. No fallback.
-- From the coordinating clone use the checked `implement-issue` template `worker-guard.py` as `$guard`. Show `python3 "$guard" status` privately. Recheck `python3 "$guard" check "$provider" "$model" "$issue" "$run"` with canonical issue and drain ID. Block affected starts on denial or unreadable state. Only direct operator instructions permit changes. Keep records out of receipts and publications.
+- Apply **Launching a worker** in implement's REFERENCE before locks, claims, charges and each start, retry or resume. Verify direct parent and live hc, assignment, arguments, capability, exact checkout trust, operator authorization for provider and use, separate paid or unknown billing approval and private restrictions. Explain client, model and effort by risk and availability. Never inherit consent or substitute. Hold affected starts and report remedies. Continue independent work.
+- Use checked `implement-issue` template `worker-guard.py` as `$guard` in the coordinating clone. Show `python3 "$guard" status` privately. Recheck `python3 "$guard" check "$provider" "$model" "$issue" "$run"` with canonical issue and drain ID. Denial or unreadable state blocks dispatch. Only direct operator instructions permit changes. Exclude records from receipts and publication.
 - Run `acquire implement "$run"`. Exit on held (10) or orphaned (11) and report its owner. For serial work in this checkout also acquire `tree`. If busy, release the drain lock and stop before any lease. See **The single-flight lock** in implement's REFERENCE for heartbeats, scope and release.
 
 ### 2. Reconcile — reclaim crashed implementations
 
-Under the drain lock, follow implement's **Reconcile** and **Cleaning up worktrees** before selection. Match outstanding admissions to launch records and live claims for implement's **Rolling admission**. Check newer bound artifacts, including any required GitHub declaration, without repair before advancing. Otherwise apply the assignee/age guard only where reclaim is allowed. Apply implement's **Lease assignee**. **`approved` takes a check first**. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with removal commands and each worktree kept or removed with its reason. Preview computes the sweep without cleanup.
+**Private tracker** — preview without locks, writes or cleanup. On live runs recover interrupted writes through setup. Require same-run claim proof. Reconcile linked work and authenticated publication before advance or cleanup. Never infer ownership from age, assignee or exit. Only for starts in the drain-locked tree pass its verified owner as `treeRun` separately from the worker run.
+
+**Ordinary** — under the drain lock, follow implement's **Reconcile** and **Cleaning up worktrees** before selection. Match outstanding admissions to launch records and live claims for implement's **Rolling admission**. Check newer bound artifacts, including any required GitHub declaration, without repair before advancing. Otherwise apply the assignee/age guard only where reclaim is allowed. Apply implement's **Lease assignee**. **`approved` takes a check first**. Keep closed, held, conflicting or locked issues as found. Report orphaned locks with removal commands and each worktree kept or removed with its reason. Preview computes the sweep without cleanup.
 
 ### 3. Build the queue
 
@@ -61,7 +63,7 @@ Run the **Selection query** in implement's REFERENCE for all `approved` or `chan
 With approval, announce order, dependencies, limits, branch strategy, capacity, mutexes, deferrals, withholds and holds. Drain without reconfirming.
 
 - **A preview stops here** — after the plan, with no lock taken and nothing written (step 1).
-- With the approval gate **widened** (`labels.approved: false`) the run is already a preview (step 1) unless the request named its issues: its plan lists the candidates in order and says that naming them has them worked.
+- Outside private delivery with the approval gate **widened** (`labels.approved: false`) the run is already a preview (step 1) unless the request named its issues: its plan lists the candidates in order and says that naming them has them worked.
 
 ### 5. Drain
 
@@ -85,13 +87,13 @@ At dispatch recheck eligibility, holds, approval, head, history and allowance. U
 
 **Shared-branch pushes wait on reviews**, bounded by the stale window. Keep heartbeats and the worker's checkout while it waits. See **The shared-branch gate lock** in implement's REFERENCE.
 
-Each worker returns `awaitingReview` (pushed, handed to the review loop — the normal outcome), `blocked`, `skipped`, `escalated`, `brief changed`, `gate unavailable`, or an error. **`awaitingReview`/`blocked`/`skipped`/`escalated`/`brief changed` → continue** to the next issue. `brief changed` means a human's `Decided` block landed before the push: the worker kept its work unpushed — on its own branch, or under `branch:<name>` on `ai/kept/<ref>`, so the next worker in this tree cannot publish it — and put the issue back where it claimed it from. The issue is eligible again; whichever claim takes it next finds the kept work and builds on it against the new brief. **`gate unavailable` stops the drain**: the checks could not be run as required on this machine, the worker has given its issue back, and every further issue would meet the same runner — release the lock, report what is missing. A **hard error** (git broken, tracker down) stops the drain the same way.
+Continue after `awaitingReview`, `blocked`, `skipped`, `escalated` or `brief changed`. Stop on hard errors or `gateUnavailable`. Release locks and report the missing capability or failure. Confirm the worker's lease return.
 
-**`escalated` from a worker is the authority stop, and it is the same state everywhere.** The worker found text nobody with authority approved, before its claim or where giving the issue back as `approved` would have approved it, and left the issue in `escalated` with a comment saying which text and whose. The next drain's selection skips that label, so the issue is not retried. Report it with the issue number and the comment's reason.
+- **Brief changed** — a human's pre-push `Decided` block stopped publication. Confirm the opening label and isolated kept work (own branch or shared mode's `ai/kept/<ref>`) before another worker builds on it.
+- **Escalated** — authority stop before claim or unsafe return. Report issue, text, author and comment reason. Skip in later drains.
+- **Skipped** — include late contradictions, holds and human interventions in the withheld list. Preserve work and tracker state.
 
 **Reconcile writes under `implement:<ref>`.** Acquire it, re-read the issue and the bound artifact, then write and release. A held lock leaves the issue alone.
-
-**`skipped` is a worker-level withhold, not a failure.** The worker re-checks the triage contradiction and the hold at claim time, so a label added _between_ step 3's partition and the lease surfaces here instead. So does an issue a **human took out** mid-run: it stays as they left it, its work kept. It writes nothing to the tracker: carry it into the **withheld** list step 6 names, and move on.
 
 After a confirmed handoff or verdict relay implement’s **PR lifecycle report** once, including during reconciliation. Only external sync manages PR lifecycle labels. Never poll, repair, infer trust or gate on them. Preserve unrelated labels and comments.
 
@@ -103,20 +105,15 @@ Summarise outcomes with reasons and where work from `brief changed` is kept. Inc
 
 Name every held issue, what clears the hold and any worker preflight failures with remedies. Keep restrictions private.
 
-**Name every issue withheld for contradicting labels**, one line each with its number and both labels — both the ones step 3 partitioned out and the ones a worker returned `skipped` at claim time. Say what clears it: drop the triage label if the issue is really assessed, the lifecycle label if it is not.
+Name each contradiction from selection or claim with both labels. Explain which to remove (triage if assessed, lifecycle otherwise).
 
-**Query again for the queue state** in this order.
-
-1. **`exhausted`** — task or stage ceiling with eligible work left. Settle admitted work, end this scope and report ledger totals, outstanding work, binding limit and what permits continuation.
-2. **`work remaining`** — absent a drain stop, another drain of this task can take work now. Exclude withheld, held, deferred, skipped and self-returned issues except `brief changed`. Repeat immediately.
-3. **`backpressure`** — unheld `awaitingReview` or live `reviewing` could return changes. Watch the review lock. Exclude reclaimable leases. Wait and recheck while `refreshed` advances, or while issue `updatedAt` is fresh if the lock is absent between drains. Past the stale window stop and report a frozen lock or the unattended count.
-4. **`quiescent`** — confirm quiet after waiting. Terminal outcomes alone never keep the loop alive.
+Requery after release. Report `exhausted` first (settle admissions, give ledger totals, outstanding work, binding limit and continuation criteria), then `work remaining`, review `backpressure` or confirmed `quiescent`. Include eligible `brief changed` returns. Exclude withheld, held, deferred, skipped and other self-returned work. Report stale locks and unattended counts.
 
 Between drains release locks and follow **Queue state** in `implement-issue`'s REFERENCE. Wake on events or the next bounded refresh. Stop at deadline and report stalls.
 
 ## Config
 
-Use committed policy. Apply resolver `--check work --check labels`, plus `--check launch` for starts and `--check write` for writes. Report detection sources and hold unresolved actions. Recheck pushed grants or specific approval acts against destination, scope and revision before writes. Detection grants nothing.
+Require committed policy and respect pushed refusals. Apply resolver `--check work --check labels`, plus `--check launch` for starts and `--check write` for writes. Report detection sources and hold unresolved actions. Recheck pushed grants or specific approval acts against destination, scope and revision before writes. Detection grants nothing.
 
 <skills-authority-reduced>
 
@@ -182,4 +179,4 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Reference
 
-Everything shared lives with the unit, in `implement-issue`'s REFERENCE — **Reading the config**, **The single-flight lock**, **The forge and its host**, the lifecycle, the selection query, the lease/race rules and the branch strategies. **Named, never linked**: a skill folder may not point out of itself, and this loop never runs without that skill installed. The review half: `review-issue-queue`. Why it is shaped this way: `implement-issue`'s DESIGN.
+Use `implement-issue`'s REFERENCE for shared mechanics. The review half is `review-issue-queue`. Why it is shaped this way: `implement-issue`'s DESIGN.

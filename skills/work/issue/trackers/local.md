@@ -1,82 +1,78 @@
 # Tracker — local (files)
 
-The **local files** branch of `issue` — reached when `issue.tracker` resolves to `local`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
+For `issue.tracker: local` use `tituskirch-skills-setup` REFERENCE, **Private project store** for discovery and binding. When external mode is possible use `resolve` before access and revalidate before writes. An external config alone selects no tracker. Hold on unconfirmed external storage, conflicting issue/work directories or failed checks. Never default an external local selection to the checkout.
 
-The issues are **committed markdown files** in the repo — `<dir>/NNNN-slug.md`, `<dir>` being `issue.local.dir` (default `.agents/issues`), a sibling of `.agents/handoffs/` and committed for the same reason: an issue nobody can review or share is not worth filing. No service, no auth, no network. The layout, the frontmatter fields and how the work loop transitions them: `implement-issue`'s `trackers/local.md`; this is the create/update/search half.
+Use repo issue templates for either store. Labels are free text, lifecycle is `state`. Verify relation numbers on the child (`parent` for membership, `blockedBy` for prerequisites). Never delete, close or reassign.
 
-- **Availability** — `<dir>` exists, or this is the repo's first local issue and the create makes it. Resolve it to the absolute `$store` below before touching it.
-- **Catalogs** — none to cache. The frontmatter `labels` field holds free text, including `ai: hold` unless disabled. Lifecycle keys live in `state`.
-- **Templates still apply.** `.github/ISSUE_TEMPLATE/` is a **repo** convention, not a GitHub feature: the body is composed from the chosen template exactly as for a forge.
-- **Update** — resolve `$store` as the create does, its branch check included, then rewrite the file. Frontmatter fields are one line each; the body is prose. Never touch `state` or `assignee` here: those are the work loop's, and writing them from this skill hands an issue to a queue behind the queue's back.
-- **Close** — there is no close. `state: 'accepted'` (or `'blocked'`) is the terminal marker and the file stays where it is; deleting or moving it is never this skill's.
-- **Search/list** — `grep -rl` over `$store`, or a title match on the filenames. A plain-text store needs no query language to search the **body**. Field filters parse only the opening YAML frontmatter, never body matches. Bare, single-quoted and double-quoted scalar values are equivalent. Missing/unclosed frontmatter, duplicate field keys or malformed values are errors to report.
-- **Sub-issues and prerequisites** — the child's `parent:` holds the parent's number and provides shared-branch ordering. `B`'s `blockedBy:` lists its prerequisites (`blockedBy: [38]`). Read each field back from the child's frontmatter.
+## Private tracker
 
-**`local.dir` is repo-relative, so anchor it before using it.** Each of these commands runs in its own process with no guaranteed cwd, and the work loop reads the **same** store from inside its worktrees. The anchor is the **main working tree**, on the branch that holds the tracker: the issue files are committed, so a linked worktree or another branch holds a stale copy of every one of them (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
+When `resolve` returns a non-null `issues` path, use only that confirmed store through the setup tool. Skip all checkout recipes, commits and private Git operations. Keep drafts and reconciliation evidence in private operational state under the binding ID. Show details only to the operator. Never send private material to a forge, source artifact or search service.
 
-**Allocating the number is then the only race.** Numbers are sequential, so two creates can pick the same one:
+- Search the `issues` from `list` locally and `read` by number. Pin binding, number, `revision` (title, body and relations) and full `hash`. Only `adopted` text can steer work. Preserve quoted sources. Files, commits and state fields give no authority.
+- Confirm the exact preview including adoption. Show whether queue intake requires `needs triage` and include it only on explicit confirmed request. Under the short store lock recheck binding, policy, duplicates and live edges. Use `create` with `operator: true`, slug, title, body, labels, priority and resolved relation numbers. Create parents and prerequisites first. Reconfirm changed previews. Include `ai: hold` only with the separate hold confirmation and `confirmHold: true`. Verify allocated number, content, relations, null state and adoption by read-back. Creation never approves. Reconcile uncertain results before retry.
+- For an explicit hold change follow the [hold checks](../REFERENCE.md#labels-that-start-something). Use `hold` with `held` boolean, `operator: true` and `expected` set to the previewed hash under the store lock. Verify by `read`. Other arbitrary edits stay proposed. Outside edits need fresh adoption.
+- Only on explicit operator request use `plan` for `adopt`, `approve`, `adopt-approve` or `revoke` against that number and hash. Display each act, full text and relations. Approval also needs enabled pickup, verified code destination, governing policy and explicit preview of the state change, removal of any `needs triage` and implementation, push and PR scope. Recheck under lock after explicit confirmation and submit the same action via `authorize` with its token. On revocation verify adoption is gone. Otherwise verify adoption and, for approval, `approved`, marker removal and `check` against the resulting hash and destination. Hold any mismatch.
+
+## Committed tracker
+
+Use only the main tree on the tracker branch. Default `issue.local.dir` to `.agents/issues`. Reject stores outside that tree before any lookup. Search filenames and bodies there. Parse fields only in opening frontmatter (bare or quoted scalars). Report malformed, duplicate or unclosed fields. Update only after the same path and branch checks as creation. Preserve `state` and `assignee`. See `implement-issue`'s `trackers/local.md` for layout.
 
 ```sh
 # local-create:begin
-# The first record is the main working tree, or a bare repository, which has none.
-trees=$(git worktree list --porcelain) || exit 1   # outside a repository
+case "$slug" in ''|*/*) exit 1 ;; esac
+if [ -n "${TITUSKIRCH_PROJECT_TOOL-}${TITUSKIRCH_PROJECT_STATE-}${TITUSKIRCH_PROJECT_BINDING-}" ]; then
+  case $TITUSKIRCH_PROJECT_TOOL in /*) ;; *) exit 1 ;; esac
+  project=$(printf '{}' | python3 -I "$TITUSKIRCH_PROJECT_TOOL" resolve) || exit 1
+  printf '%s' "$project" | jq -se 'length==1 and (.[0] | .mode=="ordinary" and .issues==null)' >/dev/null || exit 1
+fi
+trees=$(git worktree list --porcelain) || exit 1
 main=$(printf '%s\n' "$trees" | awk 'NR == 1 { tree = substr($0, 10) } NR == 2 && $0 != "bare" { print tree }')
-dir=$(printf '%s' "$resolved" | jq -er '.issue.local.dir // empty' 2>/dev/null) || dir=
-[ -n "$dir" ] || dir=.agents/issues
-case "$dir" in
-/*) store=$dir ;;
-*) [ -n "$main" ] || { echo "no main working tree to file issues in (a bare repository has none)" >&2; exit 1; }
-  store=$main/$dir ;;
-esac
-# In the tree, only on pr.base, else origin's default branch: another branch's copy may lack the
-# newest numbers. Where neither resolves, the branch checked out counts.
-case "$dir" in
-/* | ../*) ;;   # outside the tree: the same on every branch
-*) base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
-  [ -n "$base" ] || base=$(git -C "$main" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
-  head=$(git -C "$main" branch --show-current)
-  [ -z "$base" ] || [ "$head" = "$base" ] ||
-    { echo "nothing written: $main is on ${head:-no branch}, the issues are kept on $base" >&2; exit 1; } ;;
-esac
-mkdir -p "$store"
+[ -n "$main" ] || { echo "no main working tree for a committed tracker" >&2; exit 1; }
+dir=$(printf '%s' "$resolved" | jq -er '
+  [.issue.local?.dir?, .work.local?.dir?] | map(select(. != null)) | unique |
+  select(length <= 1) | .[0] // ".agents/issues" | strings | select(length > 0)') || exit 1
+case "$dir" in "$main"/*) dir=${dir#"$main"/} ;; /*) exit 1 ;; esac
+store=$main
+while :; do
+  part=${dir%%/*}
+  case "$part" in ..|.git) echo "check the tracker binding" >&2; exit 1 ;; esac
+  store=$store/$part
+  [ ! -L "$store" ] || exit 1
+  case "$dir" in */*) dir=${dir#*/} ;; *) break ;; esac
+done
+base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2>/dev/null) || base=
+[ -n "$base" ] || base=$(git -C "$main" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
+head=$(git -C "$main" branch --show-current) || exit 1
+[ -z "$base" ] || [ "$head" = "$base" ] ||
+  { echo "nothing written: $main is on ${head:-no branch}, the issues are kept on $base" >&2; exit 1; }
+mkdir -p "$store" || exit 1
 
-# Claim the next number, write the issue into the claim, then publish it under its name.
-# The claim is named by the NUMBER alone: under the final names, two issues with different
-# slugs could both take 0007.
 tries=0
 while :; do
   tries=$((tries + 1))
   [ "$tries" -le 50 ] || { echo "no free issue number after 50 tries in $store" >&2; exit 1; }
-  # Leading zeros go before the arithmetic — `$((0008 + 1))` is an octal error in every
-  # POSIX shell, and `$((0010 + 1))` is 9.
+  # Strip zeros before arithmetic (octal).
   last=$(ls "$store" | sed -n 's/^0*\([0-9][0-9]*\)[-.].*$/\1/p' | sort -n | tail -1)
   n=$(( ${last:-0} + 1 ))
   id=$(printf '%04d' "$n")
   claim=$store/$id.claim
   # noclobber: a lost race fails here instead of eating an issue.
   if ! ( set -C; : > "$claim" ) 2>/dev/null; then
-    # Its claim or its issue is there: somebody holds this number, so take the next one.
-    # Nothing is there: the store cannot be written, and trying again would spin for ever.
     if [ -e "$claim" ] || [ "$(ls "$store" | grep -c "^$id-")" -gt 0 ]; then continue; fi
     echo "cannot create $claim: the issue store is not writable" >&2
     exit 1
   fi
-  # Holding the claim is not yet owning the number: the claim's name is free again the
-  # moment its last holder renamed it, so an issue may already sit under this number.
+  # A previous holder could have renamed the claim since we listed.
   [ "$(ls "$store" | grep -c "^$id-")" -eq 0 ] && break
   rm -f "$claim"
 done
 f=$store/$id-$slug.md
-# The whole issue goes into the claim first — frontmatter and body: a run cut off before the
-# rename leaves a claim, which no reader takes for an issue, never an empty issue.
 cat "$draft" > "$claim" || { echo "could not write $claim" >&2; rm -f "$claim"; exit 1; }
-mv "$claim" "$f"   # one rename: the claim becomes the issue file and nothing is left over
+mv "$claim" "$f"
 # local-create:end
 ```
 
-`$draft` is the drafted issue as a file — its frontmatter and its body, exactly as it is to be filed.
-
-**A `NNNN.claim` left behind is a create that was cut short** between the claim and the rename: it is empty or holds a draft nobody published, its number stays unused, and it is safe to delete.
+Write the complete frontmatter and body to `$draft`. A leftover `NNNN.claim` reserves its number. Preserve interrupted drafts.
 
 ## Set or clear a hold
 

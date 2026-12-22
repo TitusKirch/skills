@@ -238,7 +238,7 @@ mkdir -p "$run/base" "$run/target" "$run/merged" "$run/local"
 
 The repo's files are read **once**, into the run directory, before anything is compared or merged. Every comparison and every merge after that reads the capture under `$run/local/`, never the live file, and the note the apply checks against ([Before anything is written](#before-anything-is-written)) is taken from that same capture. A second read of the live file could see an edit the merge never saw, and the apply would overwrite it.
 
-From the repo root, snapshot the records file and all three base config paths first, including absence and file kind. Use those copies to read the record. Then capture changed paths, both sides of renames and every recorded keep with the recipe below. Include all four root paths and require them to match the first capture before computing the plan. Report non-file conflicts before reading those paths.
+First snapshot the records file and three base config paths at the repo root, including absence and kind. Read the record from those copies in ordinary mode. In external mode keep the [reader's result](#repository-records) and token privately outside Git. Capture changed paths, both sides of renames and every recorded keep below. Require all four root paths to match the first capture before planning. Report non-file conflicts before reading those paths.
 
 ```sh
 # the shallowest parent directory of the repo's $1 that is a link, or exists and is no directory
@@ -490,7 +490,7 @@ Any hit leaves the baseline where it was, and the report names the file.
 
 ## Before anything is written
 
-Use the [records lock](#repository-records) from the first stale check through record read-back. Under it, rerun `state` for every path in `$run/inputs` and compare against `$run/preview.paths`. Recheck the record and settings the plan used. On any difference, name what changed, preserve it and require confirmation of a fresh preview.
+Ordinarily hold the [records lock](#repository-records) from the first stale check through read-back. External projects recheck the token before each write and use `write_private_record` last. In both modes rerun `state` for every path in `$run/inputs` and compare against `$run/preview.paths`. Recheck the record and settings. Preserve and report any drift and require a fresh confirmed preview.
 
 ## Writing the record
 

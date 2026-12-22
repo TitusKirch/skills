@@ -70,11 +70,11 @@ def read(path, private=False):
         return src.read()
 
 
-def atomic(path, raw, new=False):
+def atomic(path, raw, new=False, mode=0o600):
     directory = os.open(path.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
     temp = ".write-" + secrets.token_hex(16)
     try:
-        f = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=directory)
+        f = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode, dir_fd=directory)
         with os.fdopen(f, "wb") as stream:
             stream.write(raw)
             stream.flush()
@@ -273,7 +273,9 @@ class Project:
             "foreign or replaced issue store")
 
     def preview(self, req):
-        need(any(k in req for k in ("config", "issues", "refuse")), "select each location explicitly")
+        need(req.get("config") or req.get("issues") or req.get("refuse") is True or
+             (self.data and self.data["config"] and "config" in req and req["config"] is None),
+             "select each location explicitly")
         cfg, issues = req.get("config"), req.get("issues")
         need(not req.get("refuse") or not (cfg or issues))
         info = {"clone": self.identity, "committed": self.committed(),
@@ -301,7 +303,7 @@ class Project:
         need(req.get("operator") is True and req.get("token") == info["token"],
              "confirm the displayed selection")
         current = self.data
-        obj = current or {"v": 1, "id": secrets.token_hex(16), "clone": self.identity}
+        obj = dict(current) if current else {"v": 1, "id": secrets.token_hex(16), "clone": self.identity}
         issue = info["issues"]
         old = obj.get("issues")
         if old:
@@ -371,15 +373,37 @@ class Project:
             need(digest(read(Path(cfg["path"]))) == cfg["hash"] and
                  digest(encode(self.committed())) == data["committed"],
                  "config changed, preview the alternatives again")
-        return {"mode": "external" if cfg or issue else "ordinary", "id": data["id"],
-                "state": str(self.root), "config": cfg and cfg["path"],
-                "issues": issue and issue["path"]}
+        result = {"mode": "external" if cfg or issue else "ordinary", "id": data["id"],
+                  "state": str(self.root), "config": cfg and cfg["path"],
+                  "issues": issue and issue["path"]}
+        if cfg or issue:
+            folder = Path(cfg["path"]).parent if cfg else self.root
+            result.update(main=str(self.main or self.common),
+                          records=str(folder / ".tituskirch-skills.records.json"))
+        return result
 
     def resolver(self, *args):
         path = Path(__file__).with_name("resolve-config.sh")
         raw = subprocess.check_output(["sh", path, *args], stderr=subprocess.PIPE)
         # A pre-cutover resolver prints nothing on a successful, empty committed read.
         return {} if not raw.strip() and "--committed-only" in args else decode(raw)
+
+    def local_policies(self):
+        yield self.resolver("--committed-only")
+        if Path(os.fsdecode(git("rev-parse", "--absolute-git-dir")[:-1])) != self.common:
+            yield self.resolver("--committed-only", "--repo", str(self.main or self.common))
+
+    def preferences(self, info, check=True):
+        name = info["config"]
+        cfg = self.resolver("--document", name) if name else None
+        if check:
+            for doc in ([cfg] if name else self.local_policies()):
+                owners = [doc.get(k) or {} for k in ("issue", "work")]
+                dirs = {s.get("local", {}).get("dir") for s in owners} - {None}
+                need(len(dirs) <= 1, "resolve conflicting tracker paths")
+                if name and any(s.get("tracker") == "local" for s in owners):
+                    need(info["issues"], "confirm an external issue store")
+        return cfg
 
     def repo_dir(self):
         need(self.main)
@@ -418,10 +442,17 @@ class Project:
         need(cfg.get("work") is not False and cfg.get("issue") is not False,
              "pushed tracker refusal")
         if mode:
-            refine = cfg.get("work", {}).get("refine", {})
-            need(isinstance(refine, dict) and refine.get(mode) is not False and
-                 self.data.get("grants", {}).get(mode) == self.data["issues"]["store"],
+            need(self.data.get("grants", {}).get(mode) == self.data["issues"]["store"],
                  "require a separate store grant and no pushed refusal")
+            # Each source can veto the operation. None can supply a store grant.
+            policies = [cfg, *self.local_policies()]
+            if self.data["config"]:
+                policies.append(self.resolver("--document", self.data["config"]["path"]))
+            for policy in policies:
+                work = policy.get("work", {})
+                refine = work.get("refine", {}) if isinstance(work, dict) else None
+                need(policy.get("issue") is not False and isinstance(refine, dict) and
+                     refine.get(mode, True) is True, "refinement refused by project policy")
         return sha
 
     def identity_of(self, number):
@@ -471,7 +502,12 @@ class Project:
             if action.endswith("approve"):
                 need(doc["state"] in (None, "approved", "awaitingApproval", "changesRequested"))
                 plan["destination"] = self.destination(req)
-                plan["governing"] = self.governed(plan["destination"])
+                rev = plan["governing"] = self.governed(plan["destination"])
+                plan["state"] = "approved"
+                if "needs triage" in doc["labels"]:
+                    cfg = self.resolver("--committed-only", "--revision", rev)
+                    if cfg.get("work", {}).get("labels", {}).get("needsTriage") is not False:
+                        plan["remove"] = "needs triage"
         plan["token"] = seal(plan)
         if not submit:
             return plan
@@ -490,8 +526,11 @@ class Project:
         next_auth = {} if action == "revoke" else {"revision": doc["revision"]}
         if action.endswith("approve"):
             next_auth["approval"] = plan["destination"]
-            if doc["state"] != "approved":
-                return self.write(req, "state", path, num, raw, field(raw, "state", "approved"), next_auth)
+            updated = raw if doc["state"] == "approved" else field(raw, "state", "approved")
+            if "remove" in plan:
+                updated = field(updated, "labels", [x for x in doc["labels"] if x != plan["remove"]])
+            if updated != raw:
+                return self.write(req, "state", path, num, raw, updated, next_auth)
         self.remember(num, next_auth, doc["hash"])
         save(self.path, self.data)
         return self.visible(doc)
@@ -505,8 +544,9 @@ class Project:
         return {"approved": True, "revision": auth["revision"]}
 
     def writable(self, req):
-        self.resolve(req)
+        info = self.resolve(req)
         need(self.data and self.data["id"] == req["binding"] and self.data["issues"])
+        self.preferences(info)
         run = req["run"]
         need(isinstance(run, str) and re.fullmatch(r"[a-zA-Z0-9._-]+", run))
         self.owner(req, self.common, "store")
@@ -516,7 +556,8 @@ class Project:
         owner = base / "tituskirch-skills/work" / (lock + ".lock") / "owner"
         need(owner.resolve() == owner)
         record = distinct([s.split("=", 1) for s in read(owner).decode().splitlines()])
-        need(record["host"] == os.uname().nodename and record["run"] == req["run"] and
+        run = req.get("treeRun", req["run"]) if lock == "tree" else req["run"]
+        need(run and record["host"] == os.uname().nodename and record["run"] == run and
              record["refreshed"].isdigit(), "required lock lost")
 
     def history(self):
@@ -703,17 +744,20 @@ class Project:
         if cmd == "transition":
             return self.transition(req, doc, raw, path)
         if cmd == "refine":
-            need(self.authority(doc) and not doc["held"] and
+            auth = self.authority(doc)
+            need(auth and not doc["held"] and
                  doc["state"] in (None, "refining", "awaitingApproval", "approved"))
             mode = req["mode"]
             need(mode in ("append", "replaceBody") and req["body"].strip())
-            self.governed(self.destination(req), mode)
+            dest = self.destination(req)
+            need(auth.get("approval", dest) == dest, "destination changed")
+            self.governed(dest, mode)
             body = (doc["body"] + "\n\n" if mode == "append" else "") + req["body"]
             front = raw.decode().removesuffix(doc["body"])
             next_raw = field((front + body).encode(), "state", "awaitingApproval")
             if doc["state"] == "refining":
                 self.owner(req, self.common, f"refine/{number}")
-                lease = self.authority(doc)["lease"]
+                lease = auth["lease"]
                 need(lease["run"] == req["run"])
                 if "assigned" in lease:
                     need(lease["assigned"] == doc["assignee"])
@@ -933,7 +977,170 @@ class Project:
             save(self.path, self.data)
         return link
 
+    @staticmethod
+    def validate_records(obj):
+        need(obj.keys() <= {"$schema", "featuresOffered", "declinedProductSkills", "syncTemplate"})
+        need(isinstance(obj.get("$schema", ""), str))
+        version = r"[0-9]+\.[0-9]+\.[0-9]+"
+        if "featuresOffered" in obj:
+            need(re.fullmatch(version, obj["featuresOffered"]), "invalid featuresOffered")
+        ids = obj.get("declinedProductSkills", [])
+        need(isinstance(ids, list) and all(re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", i)
+             for i in ids) and len(ids) == len(set(ids)), "invalid declinedProductSkills")
+        if "syncTemplate" in obj:
+            sync = obj["syncTemplate"]
+            need(sync.keys() <= {"tag", "deviations"} and re.fullmatch("v" + version, sync["tag"]))
+            changes = sync.get("deviations", [])
+            need(isinstance(changes, list))
+            for d in changes:
+                need(d.keys() == {"item", "reason", "verdict", "revision"} and
+                     all(isinstance(d[k], str) and d[k] for k in ("item", "reason")) and
+                     d["verdict"] in ("skip", "keep") and re.fullmatch("v" + version, d["revision"]))
+        return obj
+
+    def record_inputs(self, req):
+        project = self.resolve({})
+        need(project["mode"] == "external" and project["id"] == req["id"])
+        if "value" in req:
+            self.preferences(project)
+        need(os.path.samestat(os.fstat(self.lock_fd), self.root.stat()) and
+             decode(read(self.path, True)) == self.data, "binding changed")
+        path = Path(project["records"])
+        cfg = project["config"]
+        need(str(path) != cfg and self.outside(path) == path, "unsafe records path")
+        safe(path.parent, True)
+
+        # Pin both blobs to one main revision, even from a linked worktree.
+        def source(*args):
+            return self.link_source("-C", project["main"], *args)
+
+        rev = source("rev-parse", "--revs-only", "HEAD").decode().strip()
+        names = [path.name]
+        if not cfg:
+            names.extend(".tituskirch-skills." + ext for ext in ("json", "yaml", "yml"))
+        base, legacy = {}, None
+        if rev:
+            rows = source("ls-tree", "-z", "--full-tree", rev, "--", *names)
+            for row in rows.split(b"\0")[:-1]:
+                head, name = row.decode().split("\t")
+                need(head.startswith(("100644 blob ", "100755 blob ")), "unsafe committed file")
+                if name.endswith(".json"):
+                    obj = decode(source("cat-file", "blob", rev + ":" + name).decode())
+                else:
+                    obj = self.resolver("--document", "--repo", project["main"], "--revision", rev)
+                if name == path.name:
+                    base = self.validate_records(obj)
+                else:
+                    need(legacy is None, "ambiguous committed config")
+                    legacy = obj
+        if cfg:
+            file = Path(cfg)
+            raw = read(file)
+            need(digest(raw) == self.data["config"]["hash"], "config changed")
+            ext = file.suffix[1:]
+            legacy = self.resolver("--document", "--format", ext, cfg) if ext in ("yml", "yaml") \
+                else decode(raw.decode())
+
+        context = seal([req["key"], project, self.data, rev, base, legacy, cfg and file.stat().st_mode,
+                        stamp(path.parent), path.parent.stat().st_mode])
+        raw, identity = None, None
+        if present(path):
+            raw = read(path, True)
+            need(not cfg or not path.samefile(cfg), "records alias config")
+            identity = [stamp(path), path.stat().st_mode, digest(raw)]
+        return path, raw, base, legacy or {}, context, seal([context, identity])
+
+    def records(self, req):
+        key = req["key"]
+        owners = {"featuresOffered", "syncTemplate"}
+        need(key in owners or key == "declinedProductSkills")
+        write = "value" in req
+        need(req.keys() == ({"id", "key", "token", "value"} if write else {"id", "key"}))
+        path, raw, base, legacy, context, token = self.record_inputs(req)
+        private = {} if raw is None else decode(raw.decode())
+        old = self.validate_records({k: legacy[k] for k in owners & legacy.keys()})
+
+        def merged():
+            stored = {**base, **self.validate_records(private)}
+            for k, v in old.items():
+                need(stored.get(k, v) == v, k + " differs from legacy config")
+            return stored
+
+        stored = merged()
+        if write:
+            need(req["token"] == token, "stale records preview")
+            private[key] = req["value"]
+            stored = merged()
+            candidate = encode(private) + b"\n"
+            need(raw is None or stat.S_IMODE(path.stat().st_mode) == 0o600, "expected mode 0600")
+            need(self.record_inputs(req)[-1] == token, "records inputs changed")
+            atomic(path, candidate, new=raw is None)
+            _, actual, _, _, current, token = self.record_inputs(req)
+            need(actual == candidate and current == context, "records changed, reconcile")
+        return dict(stored=stored, legacy=legacy if key in owners else {}, token=token)
+
+    def proposal(self, issue, revision, expected):
+        """Only issue and content hashes cross the argument boundary."""
+        info = self.resolve({"worker": True})
+        need(info["issues"] and all(re.fullmatch("[0-9a-f]{40}(?:[0-9a-f]{24})?", h)
+                                    for h in (issue, revision, expected or issue)))
+        if not expected:
+            self.preferences(info)
+        folder = self.root
+        for key in [info["id"], "refine-proposals", issue, revision]:
+            folder /= key
+            if not expected and not present(folder):
+                folder.mkdir(mode=0o700)
+            safe(folder, True, True)
+        def blob(raw):
+            need(raw)
+            return subprocess.check_output(["git", "hash-object", "--stdin"], input=raw).decode().strip()
+        raw = None if expected else sys.stdin.buffer.read()
+        name = expected or blob(raw)
+        path = folder / name
+        if not expected and not present(path):
+            atomic(path, raw, True, 0o400)
+        saved = read(path, True)
+        need((raw is None or saved == raw) and blob(saved) == name and
+             self.resolve({"worker": True}) == info)
+        return {"path": str(path), "hash": name}
+
+    def settings(self, mode, checks):
+        """One selected document. Pushed policy is always queried separately."""
+        info = self.resolve({})
+        if mode == "project":
+            return info if info["mode"] == "external" else {"mode": "ordinary"}
+        if info["mode"] == "ordinary":
+            return None
+        cfg = self.preferences(info, bool(checks.strip()))
+        need(self.resolve({}) == info, "changed selection")
+        if cfg is None:
+            return None
+        # A local preference may restrict an action but cannot authorize it.
+        for key in ("trustedBots", "verifyCi", "verifyTiers", "release",
+                    "superviseRepo.closeAccepted", "maintainRepo.schedule", "triageInbox.comment",
+                    "work.refine.append", "work.refine.replaceBody", "work.review.githubLabelMirror",
+                    "mergeDeps.merge", "mergeDeps.gitlab"):
+            obj = cfg
+            *fields, leaf = key.split(".")
+            for part in fields:
+                obj = obj.get(part) or {}
+            if obj.get(leaf) is not False:
+                obj.pop(leaf, None)
+        if "trust" in cfg:
+            cfg["trust"] = {k: v for k, v in cfg["trust"].items() if v == "manual"}
+        hints = (((cfg.get("work") or {}).get("review") or {}).get("hints") or {})
+        if "followUp" in hints:
+            hints["followUp"] = {k: v for k, v in hints["followUp"].items() if v in (False, "list")}
+        return cfg
+
     def run(self, cmd, req):
+        here = Path(__file__).parent
+        subprocess.run(["sh", here / "check-dependencies.sh", here.parent, "--core-only=4"],
+                       check=True, stdout=subprocess.DEVNULL)
+        if cmd in ("preview", "bind", "recover-binding"):
+            need(not os.getenv("TITUSKIRCH_PROJECT_STATE") and not os.getenv("TITUSKIRCH_PROJECT_BINDING"),
+                 "bind only from the coordinating account outside a worker selection")
         self.lock(cmd == "bind")
         if cmd == "recover-binding":
             need(req.get("operator") is True)
@@ -944,8 +1151,14 @@ class Project:
             return self.preview(req)
         if cmd == "bind":
             return self.bind(req)
+        if cmd == "pending":
+            return self.proposal(*sys.argv[2:])
+        if cmd == "settings":
+            return self.settings(*sys.argv[2:])
         if cmd in ("status", "resolve"):
             return self.resolve({**req, "inspect": cmd == "status"})
+        if cmd == "records":
+            return self.records(req)
         if cmd in ("link-plan", "link", "linkage", "reconcile"):
             return self.link_work(cmd, req)
         return self.store(cmd, req)
@@ -954,7 +1167,10 @@ class Project:
 if __name__ == "__main__":
     os.umask(0o077)
     try:
-        print(json.dumps(Project().run(sys.argv[1], decode(sys.stdin.read() or "{}"))))
+        cmd = sys.argv[1]
+        answer = Project().run(cmd, {} if cmd == "pending" else decode(sys.stdin.read() or "{}"))
+        if answer is not None:
+            print(json.dumps(answer))
     except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError, subprocess.SubprocessError) as err:
         reason = str(err) if type(err) == ValueError else "unavailable or malformed binding"
         sys.exit("Hold: " + reason)

@@ -45,6 +45,8 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
 
 Resolve [config](REFERENCE.md#reading-the-config). An absent block uses defaults. Stop and report config failure or `superviseRepo: false`. Report detection sources and one line per omission. Propagate invocation flag `TITUSKIRCH_SKILLS_UNATTENDED=1` through calls, retries and restarts when set.
 
+Before scheduling, recovery or delivery, apply [private coordination](REFERENCE.md#private-coordination) when external storage is possible.
+
 Skip disabled `superviseRepo` parts and uninstalled skills. Stop if none remain. `work: false` skips all queues.
 
 1. Review via **Optional** `review-issue-queue`.
@@ -74,7 +76,7 @@ Reconcile [review handoffs](REFERENCE.md#review-after-a-handoff). Settle active 
 
 ### 4. Close accepted issues — only where the repo says so
 
-With `superviseRepo.closeAccepted: true` pushed, close issues this run accepted that pass the [closing checks](REFERENCE.md#closing-accepted-issues). Linear also requires verified shipment to the default branch.
+For server trackers with `superviseRepo.closeAccepted: true` pushed, close issues this run accepted that pass the [closing checks](REFERENCE.md#closing-accepted-issues). Linear also requires verified shipment to the default branch.
 
 ### 5. Run the upkeep that is due
 

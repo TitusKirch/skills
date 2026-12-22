@@ -57,6 +57,14 @@ For outward actions require a verified grant for this action, target and scope. 
 
 Resolve and recheck **Optional** `tituskirch-skills-setup` through the registry. Pass loaded supervisor and known worker `SKILL.md` paths as `--loaded`. Reuse notices per copy and revision. Report missing evidence or tooling as unknown and continue valid runs.
 
+## Private coordination
+
+Follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE. Confirm `resolve` and propagate the verified tool and binding across calls and restarts. Apply ordinary tracker rules for config alone. Private preferences never grant launch, publication, trust, merge, closing or release. Check pushed policy separately.
+
+For local with confirmed `issues`, require the responsible queue's private evidence before dispatch or resume. Follow **Private delivery** in `implement-issue`'s local recipe for implementation and review. Keep task identity, decisions and reports private. Exclude held, unadopted and unapproved work from delivery. Recheck approval, completed journal transitions, independent verdict and reconciled head as applicable before acting on handoffs or allowing cleanup. Stop affected actions on any gap.
+
+Never map local numbers to forge issues, close private records or publish tracker details. Keep protected delivery gates. Use only separately authorized, supported PR operations against the verified destination and exact reviewed head. Skip native issue procedures requiring a forge issue. After landing require the owning queue to verify and record the landed SHA through private linkage before dependents or cleanup. Keep unrelated upkeep isolated.
+
 ## Rounds
 
 **Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, terminals, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.

@@ -4,7 +4,7 @@ Use the tracker recipe and [verify native destinations](#the-forge-and-its-host)
 
 ## Config
 
-[Resolve the optional committed file](#reading-the-config). Show sources and prefer explicit settings to verified project conventions and defaults. Missing or empty config needs no setup. A resolver error stops dependent work.
+[Resolve the selected project config](#reading-the-config). Show sources and prefer explicit settings to verified project conventions and defaults. Missing or empty config needs no setup. A resolver error stops dependent work.
 
 ```json
 {
@@ -13,19 +13,11 @@ Use the tracker recipe and [verify native destinations](#the-forge-and-its-host)
 }
 ```
 
-| Key                                   | Effect                                                                                                                                                                                                                     |
-| :------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `issue.tracker`                       | `github`, `gitlab`, `linear` or `local` — active tracker, otherwise verify the provider of origin                                                                                                                          |
-| `issue.local.dir`                     | `local` issue directory — repo-relative, default `.agents/issues` (`trackers/local.md`); the only key that tracker takes, and it has a default                                                                             |
-| `issue.language`                      | title/body language — scalar (a code/name or `match`) or `{ title, body }`; falls back to root `language`                                                                                                                  |
-| `issue.title.convention`              | `plain` (default — most trackers) or `conventional` (`type: subject`)                                                                                                                                                      |
-| `issue.instructions`                  | free-text wording guidance for the title/body — additive, never overrides tracker rules or guardrails                                                                                                                      |
-| `issue.linear.team`                   | **required to create on Linear** (schema-enforced when `issue.tracker` is `linear`) — a human name/key (e.g. `"ENG"`); resolved to the team id via the cache                                                               |
-| `issue.linear.priority`               | seeds Linear's **native priority field** on create — `none`/`low`/`medium`/`high`/`urgent`, mapped to the number the call takes (`trackers/linear.md`). Never a label, and never applied on GitHub                         |
-| `issue.linear.{project,defaultState}` | optional Linear defaults                                                                                                                                                                                                   |
-| `issue.template`                      | forces one issue template on **either tracker** — a repo-relative **path** to the file, not a template name; absent **or** an explicit `null`, the skill chooses by reading them (see [Issue templates](#issue-templates)) |
-| `issue.labels.exclude`                | glob patterns (e.g. `stack:*`, `autorelease:*`, `dependencies`) for catalog labels the agent must never apply                                                                                                              |
-| `grilling` (**root**)                 | enables [grilling](#sharpening-the-request-grilling) for attended runs, default true                                                                                                                                       |
+- `issue.tracker` supports GitHub, GitLab, Linear and local files. For `issue.local.dir` and private bindings see [local](trackers/local.md).
+- `issue.language` accepts a code, name, `match` or `{ title, body }` and defaults to root `language`. `issue.title.convention` defaults to `plain` or choose `conventional` (`type: subject`). `issue.instructions` adds wording guidance within the guardrails.
+- `issue.linear.team` is required for Linear creation. Resolve the name or key to a cached ID. Optional `project`, `defaultState` and `priority` apply there (`none` by default, then `low`, `medium`, `high`, `urgent`).
+- `issue.template` forces a repo-relative file on any tracker. Absent or null allows [selection](#issue-templates). `issue.labels.exclude` takes glob patterns with `*`.
+- Root `grilling` enables [sharpening](#sharpening-the-request-grilling), default true.
 
 Read `issue.github.template` only if `issue.template` is absent. An explicit `null` ends lookup and leaves selection to the skill. Check presence before reading the value.
 
@@ -180,7 +172,7 @@ Enumerable tracker data, fetched once and reused so the agent can pick labels/st
 }
 ```
 
-**One team's catalog on Linear, the repo's on GitHub — `team` is what says which.** GitHub labels are repo-local, so a flat list is the whole truth and `team` stays `null`. Linear's are not: workspace labels are shared by every team, team labels belong to one, and **a label carries no team of its own** — the only thing that says which team a label is usable on is the query it came from. `list_issue_labels` takes an optional `team` and `list_issue_statuses` **requires** one, so fetch both **for the team `issue.linear.team` resolves to** and record that team in `team`. A workspace-wide listing caches labels this team's create call would be unable to apply, and — the more misleading direction — makes a label the team really does have look absent. **The label fetch must also read past the tool's result cap.** `list_issue_labels` defaults to `limit: 50` (max 250) and pages by `cursor`, so pass `limit: 250` **and** follow `cursor` pages until the list is exhausted; a team past 50 labels otherwise silently caches only the first page, and — the default sort is `updatedAt`, so which labels fall off is unrelated to which ones a template names — every real label past the cutoff then reads as absent when a template's `labels:` are checked against it. This is the completeness the GitHub sibling already guarantees with `--limit 1000` / `--paginate`; `list_issue_statuses` takes no limit and needs no paging. `teams` is the one array that stays workspace-wide; it is what resolves the team in the first place.
+On Linear fetch `teams` workspace-wide. Fetch labels and states for the resolved team only. Follow `list_issue_labels` cursors to exhaustion with `limit: 250` (default 50). Use complete catalogs on GitHub too (`--limit 1000` or `--paginate`).
 
 Use the catalog for contextual choices subject to exclusions and workflow rules.
 
@@ -189,16 +181,16 @@ Use the catalog for contextual choices subject to exclusions and workflow rules.
 Lifecycle labels are `ai: ` followed by lowercase words for `approved`, `implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `blocked`, `accepted`, `refining` and `awaitingApproval`. Before label decisions and label writes recheck `--check labels` against checkout and pushed governing policy. Hold affected changes until old mappings, opt-outs and leases are reconciled. Preserve unrelated labels and comments. Never modify PR lifecycle labels.
 
 - **A general request** ("create an issue for …", "file a ticket") → no lifecycle label, whatever the catalog offers.
-- **Explicit approval request** — verify the authorized requester and preview `ai: approved` separately. It allows pickup by the implement queue subject to authority, revision, dependencies, holds and launch checks. Withhold it on `work: false`, `work.labels.approved: false`, local state, or a target outside the work tracker's verified scope. Never substitute another trigger. For Linear with approval disabled, explain the effect of startable `work.linear.statuses` before filing. Require explicit hand-off intent for any state that would trigger pickup. Recheck all [relations](#relations) first. Revalidate approval against the target and current revision and read back the result.
+- **Explicit approval request** — verify the authorized requester and preview `ai: approved` separately. For [private issues](trackers/local.md#private-tracker) preview exact authorization instead of a label. It allows pickup by the implement queue subject to authority, revision, dependencies, holds and launch checks. Withhold it on `work: false`, `work.labels.approved: false`, committed local state, or a target outside the work tracker's verified scope. Never substitute another trigger. For Linear with approval disabled, explain the effect of startable `work.linear.statuses` before filing. Require explicit hand-off intent for any state that would trigger pickup. Recheck all [relations](#relations) first. Revalidate approval against the target and current revision and read back the result.
 - **Any other state of the lifecycle** (`implementing`, `accepted`, …) is the loop's own to write and is never set here, asked or not — say so and leave it out. The two refinement states are `refine-issue`'s, by the same rule.
-- **The hold** requires an explicit request and confirmation, even if a template lists it. Give it its own plan line with its effect. Use `work.tracker`, then `issue.tracker`. `work: false` or `work.labels.hold: false` disables it. GitHub and Linear use catalogued `ai: hold`. A failed lookup is a read error. GitLab ignores the hold. Local uses `ai: hold` in frontmatter by default. For [local holds](trackers/local.md#set-or-clear-a-hold), check **Optional** `implement-issue` with `--optional implement-issue` and use the bound helpers. On failure, report the diagnostic and stop the hold change.
+- **The hold** requires an explicit request and confirmation, even if a template lists it. Give it its own plan line with its effect. Use `work.tracker`, then `issue.tracker`. `work: false` or `work.labels.hold: false` disables it. GitHub and Linear use catalogued `ai: hold`. A failed lookup is a read error. GitLab ignores the hold. Local uses `ai: hold` in frontmatter by default. For [committed local holds](trackers/local.md#set-or-clear-a-hold), check **Optional** `implement-issue` with `--optional implement-issue` and use the bound helpers. On failure, report the diagnostic and stop the hold change.
   A hold defers new work while leases finish. Clearing it restores eligibility. Explain if the hold is off or the target is outside the work tracker's scope. Leave disabled triggers alone.
 
 Require explicit intent and confirmation for every automation trigger, including template defaults. What `issue.labels.exclude` lists stays excluded even when asked for; this rule is about the labels it does not list.
 
 ## Setup
 
-For `/issue setup`, show resolved choices and sources. Ask only about unresolved choices, including the team for Linear. Verify access before listing teams. Offer a minimal project diff for requested overrides such as `issue.language`, `issue.tracker` or `issue.template`. Preserve explicit opt-outs. Require confirmation before saving. Without an operator report the proposal only.
+For `/issue setup`, use `tituskirch-skills-setup` REFERENCE, **Private project store** for external choices. Otherwise show resolved choices and sources. Ask only about unresolved choices, including the team for Linear. Verify access before listing teams. Offer a minimal project diff for requested overrides such as `issue.language`, `issue.tracker` or `issue.template`. Preserve explicit opt-outs. Require confirmation before saving. Without an operator report the proposal only.
 
 ## Sharpening the request (grilling)
 

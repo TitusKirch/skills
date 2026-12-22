@@ -270,6 +270,28 @@ for (const layout of ['copy', 'folder link', 'entry links'] as const) {
   });
 }
 
+test('a fresh dependency plan cannot rebind the shared resolver mid-run', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const scope = join(dirname(box.xdg), 'guidance');
+  exportGuidance(scope);
+  const result = runRecipe(
+    box,
+    join(scope, 'issue'),
+    null,
+    String.raw`
+      printf '\n# updated\n' >> "$3" || exit
+      bindings=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit
+      read_config --get issue && touch used-resolver
+    `,
+    join(scope, 'tituskirch-core/resolve-config.sh')
+  );
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /a validated provider changed during the run/);
+  assert.equal(result.stdout, '');
+  assert.ok(!existsSync(join(box.repo, 'used-resolver')));
+});
+
 test('a queue validates the required worker’s exceptional sections before claiming', (t) => {
   const box = sandbox(null);
   t.after(box.cleanup);

@@ -2,6 +2,8 @@
 
 Why refinement works the way `REFERENCE.md` says. No run needs this file. Decisions the work loops share are recorded with `implement-issue`.
 
+For private issues the setup journal and revocable store grants replace Git writes and grants below. Refinement records changed briefs atomically with their state. The human approval step clears the marker.
+
 ## Questions and approval
 
 - **The skill never sets the approved label.** A human's hand on it is the only checkpoint the unattended loop has. A command printed for a label the issue has not earned would invite the very approval the run refuses to give.

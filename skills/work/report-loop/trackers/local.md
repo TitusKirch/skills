@@ -1,20 +1,25 @@
 # Tracker — local (files)
 
-The **local files** branch of `report-loop` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `local`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
+For `local` follow `tituskirch-skills-setup` REFERENCE, **Private project store** first. Hold on unconfirmed external storage, inconsistent directories or failed checks.
 
-The issues are **committed markdown files** — `<dir>/NNNN-slug.md`, `<dir>` from `work.local.dir` falling back to `issue.local.dir` and then `.agents/issues`, read in the **main working tree** at its committed state. The layout and frontmatter are the ones `implement-issue`'s `trackers/local.md` states; a per-issue worktree's copy is a checkout artifact this skill does not read.
+## Private tracker
 
-**A file has no event log, so git is the history.** Every event is the commit that wrote it, and its time is that commit's committer date:
+When `resolve` returns a non-null `issues` path, use only the confirmed tool. Read `entries` from `history` and `issues` from `list`, rechecking stable binding, hashes and journal before reporting. Never inspect private Git or infer events from current text.
+
+- Read completed entries in sequence order across all periods. Use `seq` for identity and `time` (UTC seconds) for the window. Ignore unapplied intents. Verify each before/after hash against `prior` and the next completed prior for that number or current read. Missing history, outside edits, pending recovery and broken chains leave dependent metrics unknown. Never repair.
+- Compare opening states across verified transitions, including `state` to approved and `refine` to awaitingApproval. Count a review round and verdict only from a completed review move out of `awaitingReview` with its newly appended review section. Use only its delta for findings. Exclude typed states and copied headings. Journal evidence describes activity and grants no authority.
+- Use only verified `linkage` for source attribution. Never search by tracker reference, guess a PR or fetch feedback from it. Leave shipping, reviewed heads and usage uncovered without independently bound evidence. Never join clone-wide records on number alone.
+- Keep output private and aggregate. Explicit operator drill-down may identify items by number only. Omit paths, raw text, links, run identities and private history from shareable output.
+
+## Committed tracker
+
+Use the main tree's committed `work.local.dir`, then `issue.local.dir`, default `.agents/issues`. Use committer times:
 
 ```sh
-# Every commit that touched the file, with the lines it added. --follow keeps a renamed file's
-# history. The whole history is read: rounds to acceptance and the elapsed spans start before
-# the period, so the period is applied to the commit times afterwards, start <= t < end.
 git log --follow -p --format='commit %H %cI' -- "$f"
 ```
 
-- **Issues in scope** — every file in the store with at least one commit inside the period: `git log --format=%cI -1 -- "$f"` dates its latest one, and a file whose latest commit is older than `start` is out.
-- **Lifecycle events** — an added `state:` line in the **opening frontmatter** of the commit's version of the file is the move to that state, its value matched to the config keys. A `state:` line in the body is not an event, so read the frontmatter of each version rather than every added line.
+- Read all history before filtering events to `[start, end)`. Include earlier rounds and elapsed starts. Detect `state` changes only in opening frontmatter.
 - **A key from before the rename is read as the key it became** — `ready` as `approved`, `working` as `implementing`, `reviewRequested` as `awaitingReview`, `needsHuman` as `escalated`, `done` as `accepted` — and keeps the date of the commit that wrote it, so a verdict committed before the upgrade still counts in its own period. A commit that only respells the state, from an old key to the key it became, moves nothing: it is no event, and it adds no verdict.
 - **Rounds** — one added `## AI review — round N` heading, dated by the commit that added it. A heading rewritten in place is not a new round.
 - **Verdicts** — the category from the `state` the same commit wrote, as **Verdicts** in `REFERENCE.md` reads a label; the findings record or the finding lines from the section, its heading included, as everywhere.

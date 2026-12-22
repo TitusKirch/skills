@@ -154,10 +154,11 @@ for (const layout of ['shared', 'standalone']) {
         false
       );
     };
-    for (const [helper, version, previous] of [
-      ['resolve-config', 3, '1 2'],
-      ['work-loop', 2, '1'],
-      ['worklock', 2, '1']
+    for (const [helper, version, incompatible] of [
+      ['resolve-config', 4, 3],
+      ['work-loop', 3, 2],
+      ['worklock', 3, 2],
+      ['verify-run', 1, 2]
     ] as const) {
       const entry = join(shared ? core : templates, helper + '.sh');
       const body = readFileSync(entry, 'utf8');
@@ -168,12 +169,15 @@ for (const layout of ['shared', 'standalone']) {
       );
       const prefix = 'core\t' + helper + '\t';
       assert.ok(rows.includes(prefix + version + '\t' + layout + '\t'));
-      writeFileSync(entry, body.replace(header + version, header + previous));
+      writeFileSync(
+        entry,
+        body.replace(header + version, header + incompatible)
+      );
       refuse(helper);
-      // Reverting both pieces can fool a checker that only compares them to each other.
+      // Matching the manifest to a stale or newer provider cannot make it compatible.
       writeFileSync(
         manifest,
-        rows.replace(prefix + version, prefix + previous.slice(-1))
+        rows.replace(prefix + version, prefix + incompatible)
       );
       refuse(helper);
       writeFileSync(entry, body);
@@ -196,15 +200,15 @@ for (const layout of ['shared', 'standalone']) {
   });
 }
 
-test('relative standalone calls stop with a resolver-only checker', (t) => {
+test('relative standalone calls stop with a checker from the previous release', (t) => {
   const box = sandbox(null);
   t.after(box.cleanup);
   copyStandalone('work/implement-issue', join(box.repo, 'worker'));
   const cwd = join(box.repo, 'worker');
-  // The previous checker would accept --core-only after validating only the resolver.
+  // Both old spellings would let the previous checker return success.
   writeFileSync(
     join(cwd, 'templates/check-dependencies.sh'),
-    '#!/bin/sh\n[ "$2" = --core-only ] || exit 2\n'
+    '#!/bin/sh\ncase $2 in --core-only|--core-only=3) exit 0 ;; *) exit 2 ;; esac\n'
   );
   for (const args of [
     ['templates/resolve-config.sh', '--attended'],

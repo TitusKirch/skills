@@ -546,6 +546,34 @@ post_approval "$1" "$resolved" HEAD "$destination" "$target"`,
     assert.equal(approval(byOrigin, byOrigin), 'true');
   });
 
+  it('keeps a bound private inbox read-only despite a committed local posting grant', () => {
+    const local = { ...on, issue: { tracker: 'local' } };
+    assert.equal(approval(local, local), 'true');
+    const r = repo();
+    const tool = join(r.dir, 'store.py');
+    writeFileSync(
+      tool,
+      `import json,sys
+assert sys.argv[1:] == ['resolve'] and json.load(sys.stdin) == {}
+print(json.dumps(dict(mode='external', issues='/private')))
+`
+    );
+    // Isolate the consumer check from the installed resolver's own binding checks.
+    const raw = JSON.stringify(local);
+    writeFileSync(join(r.dir, '.tituskirch-skills.json'), raw);
+    r.commit('chore: configure local posting');
+    mkdirSync(join(r.dir, 'templates'));
+    writeFileSync(join(r.dir, 'templates/resolve-config.sh'), 'echo "$policy"');
+    const result = r.run(
+      [recipe('REFERENCE.md', 'post-approval')],
+      'post_approval . "$policy" HEAD',
+      [],
+      { policy: raw, TITUSKIRCH_PROJECT_TOOL: tool }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), 'false');
+  });
+
   it('ignores personal files for both grants and destination changes', () => {
     const target = { issue: on.issue };
     assert.equal(approval(target, target, { personal: on }), 'false');

@@ -6,6 +6,12 @@ Mechanics for [`decide`](SKILL.md). The session supplies the questions, or an ex
 
 Use the resolved language and verify [author authority](#author-authority) against pushed project policy. For issue evidence follow `issue.tracker`, using an explicit `work.tracker` exception for work targets. Without a selection, verify a unique native origin with `--forge --remote origin`. Show the source and hold ambiguous targets. Recheck `--check write` and destination before saving. An answer cannot authorize worker starts or change private operator restrictions.
 
+For `local` follow `tituskirch-skills-setup` REFERENCE, **Private project store**. Hold on conflicting locations, failed checks or unconfirmed external storage. If `resolve` returns a non-null `issues` path these rules supersede file, Git history, export and handoff instructions.
+
+- Use only the confirmed tool, `list` for relations and `read` per number. Require current `adopted` text for every target and shared source. Preserve quoted provenance. Bind records and replies privately to binding, number, `revision` and pending proposal hash where applicable. Reject stale, held, unverified or restored text. Neither a typed state nor an answer is approval.
+- Keep plans, prompts, records and exports in the authorized private session or owner-only operational state under this binding. No private content in source, external dialogs, handoff files or public trackers.
+- To save after explicit confirmation require enabled refinement and `awaitingApproval`, separate store append grant and no pushed refusal. Under `refine:<number>` take the short store lock for that run per setup. Recheck destination, grant, relations, adoption, state (null or `awaitingApproval`), hold and full `hash` per target. Submit `refine` with `expected` that hash, verified destination, mode `append` and new blocks as `body`. Verify exact body (two newlines before the new blocks), adoption and `awaitingApproval`. Changed text needs new approval. Reconcile uncertain results against `history` before retry. Otherwise leave the answer pending privately.
+
 ### Grilling
 
 In an attended dialog, check root `grilling` (default true). Before calling the enabled integration, check `--check refine` for retired integration settings and use `--optional grilling` with the active registry scopes and recheck the binding. If disabled, missing, ambiguous, unusable or manual-only, report why and use your own dialogs for the given list. Exports and unattended runs skip the integration.
@@ -104,25 +110,11 @@ Use numbered text if the dedicated client lacks a picker and prose for open-ende
 
 ## Forming the options
 
-An option is a **decision stated as taken**, not a label for a debate:
-
-- **Good** — "Keep the answers in the issue body, so the loop reads them."
-- **Bad** — "Body vs comment."
-
-Rules for a dialog:
-
-- **Two to four options.** One is not a question; five is a list the human has to re-read before answering, which costs more than typing.
-- **Put a recommendation first when present** and label it with its reason. Preserve an existing dispute without a recommendation.
-- **Options are mutually distinct.** Two spellings of the same choice is a dialog that decides nothing, and it is how a fabricated option usually enters.
-- **An escape is always available** — decline, defer, or answer off-menu. A decision answered off-menu takes the answer given; a declined one stays open.
+State each choice as a decision with an effect (“Keep answers in the issue body so workers read them”). Offer two to four distinct choices and lead with a reasoned recommendation unless disputed. Accept free answers or deferral. Declined decisions stay open.
 
 ### When a decision resists options
 
-Ask it **in prose**, or leave it open. Both are outcomes, neither is a degradation. The shapes that qualify:
-
-- **An open-ended value** — a name, a threshold, a budget, a date. The answer space is not a set.
-- **A continuum** — "how strict", "how much". Cutting it into three named points invents a granularity the decision does not have.
-- **A question whose honest options are unknown to the run.** Where the alternatives would have to be guessed, the guess is what gets picked — a fabricated option is indistinguishable from a considered one once it is on screen, and it is picked with the same confidence.
+Use prose for open values (name, threshold, date), continua and unknown alternatives. Leave the choice open if necessary.
 
 ## Where the answers go
 

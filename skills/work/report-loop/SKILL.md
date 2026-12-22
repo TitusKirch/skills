@@ -24,7 +24,7 @@ If `.work == false`, say it is off and stop before reading `.work.*`. An absent 
 
 [Resolve config](REFERENCE.md#config), authenticate the selected tracker and show its source. Use the enabled lifecycle labels, `pr.base` and `language`.
 
-Open the recipe for that tracker only: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md), [`trackers/local.md`](trackers/local.md).
+Use only the selected recipe. The private local route supersedes Git history, request lookup, usage joins and drill-down rules here and in the reference. [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md), [`trackers/local.md`](trackers/local.md).
 
 ### 2. Fix the period
 
@@ -98,7 +98,7 @@ skill fixes the same opening for the summaries it writes on request.
 ## Guardrails
 
 - **Read-only.** No label, comment, body edit, file or commit. Leave PR lifecycle labels to external sync. Never count them as issue events or proof of trust, acceptance or shipping.
-- **Recorded, never estimated.** Every number rests on a tracker event, a findings record or a finding line, a git object or a run record. A metric with no record is reported as uncovered, never derived from something else, and time between events is elapsed time.
+- Require recorded evidence for every count. Report missing metrics and distinguish elapsed time.
 - **Kinds come from recorded categories.** Findings and escalation reasons are counted by kind only where a structured record carries the kind; prose is unclassified. A themes section from prose is labelled and never counted.
 - **Aggregates by default.** No per-issue row, link, title, quotation, custom label name, person, repository name or identifying date unless a drill-down was asked for.
 - **The period is stated and half-open.** Counted is what happened inside `[start, end)` — and touched, accepted and shipped stay three numbers.

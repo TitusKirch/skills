@@ -1,10 +1,10 @@
 #!/bin/sh
-# skill-capability: work-loop 2
+# skill-capability: work-loop 3
 case $0 in
   templates/*|*/templates/*)
     helper_dir=${0%/*}
     if [ "${helper_dir##*/}" = templates ]; then
-      sh "$helper_dir/check-dependencies.sh" "$helper_dir/.." --core-only=3 || exit 15
+      sh "$helper_dir/check-dependencies.sh" "$helper_dir/.." --core-only=4 || exit 15
     fi ;;
 esac
 # Run from the tracked repository. See the skill's REFERENCE for inputs and recovery.
@@ -47,6 +47,7 @@ esac
 #   candidates <github | gitlab>
 #   grant [replace] [--proof]
 #   pending-write <issue> <revision fingerprint>
+#   pending-check <external local issue> <revision fingerprint> <proposal hash>
 #   store-branch
 #   local-hold <main tree> <snapshot>
 #   local-revision <main tree> <issue file> <commit as read> <hash as read>
@@ -101,6 +102,13 @@ label() {
   printf '%s' "$resolved" | jq -r --arg k "$1" "$work_rules"'mapping($k) | if enabled then . else "" end'
 }
 
+# Committed local tracker. Resolve literal paths without Git's display quoting.
+store_git() { git -C "$main" "$@"; }
+raw_hash() { store_git hash-object --no-filters "$@"; }
+issue_path() { store_git ls-files -z --full-name -- ":(literal)$f"; }
+read_path() {
+  issue_path > "$tmp/rel" && rel=$(tr -d '\0' < "$tmp/rel")
+}
 local_hold_label() ( config --check labels --repo "$1"; optional_label local hold; )
 
 # Report the byte span of the opening labels field, its hold count, and the other labels in order.
@@ -191,9 +199,9 @@ newline='
 hold_edit() (
   for side in before after; do
     if [ "$side" = before ]; then rev=$1; else rev=$2; fi
-    entry=$(git -C "$main" ls-tree "$rev" -- ":(top,literal)$rel" 2> /dev/null) || exit 1
+    entry=$(store_git ls-tree "$rev" -- ":(top,literal)$rel" 2> /dev/null) || exit 1
     case $entry in '100644 blob '*|'100755 blob '*) ;; *) exit 1 ;; esac
-    git -C "$main" cat-file blob "$rev:$rel" > "$tmp/hold-file" &&
+    store_git cat-file blob "$rev:$rel" > "$tmp/hold-file" &&
       local_labels "$tmp/hold-file" > "$tmp/hold-labels" || exit 1
     IFS=' ' read -r offset size count < "$tmp/hold-labels" || exit 1
     printf '%s\n' "${entry%% *}" > "$tmp/$side.mode" &&
@@ -209,17 +217,17 @@ hold_edit() (
 )
 
 hold_history() (
-  git -C "$main" merge-base --is-ancestor "$1" "$2" || exit 1
-  changes=$(git -C "$main" rev-list --full-history "$1..$2" -- ":(top,literal)$rel") || exit 1
+  store_git merge-base --is-ancestor "$1" "$2" || exit 1
+  changes=$(store_git rev-list --full-history "$1..$2" -- ":(top,literal)$rel") || exit 1
   for change in $changes; do
-    parents=$(git -C "$main" rev-list --parents -n 1 "$change") || exit 1
+    parents=$(store_git rev-list --parents -n 1 "$change") || exit 1
     set -- $parents
     shift
     case $# in
       0) exit 1 ;;
       1) hold_edit "$1" "$change" || exit 1 ;;
       *) for parent do
-           git -C "$main" diff --quiet --no-ext-diff --no-textconv "$parent" "$change" -- ":(top,literal)$rel" ||
+           store_git diff --quiet --no-ext-diff --no-textconv "$parent" "$change" -- ":(top,literal)$rel" ||
              hold_edit "$parent" "$change" || exit 1
          done ;;
     esac
@@ -227,20 +235,19 @@ hold_history() (
 )
 
 checkout_hash() (
-  git -C "$main" cat-file --filters "$1:$rel" > "$tmp/checkout" &&
-    git -C "$main" hash-object --no-filters "$tmp/checkout"
+  store_git cat-file --filters "$1:$rel" > "$tmp/checkout" &&
+    raw_hash "$tmp/checkout"
 )
 
 local_revision() (
-  git -C "$main" ls-files -z --full-name -- ":(literal)$f" > "$tmp/rel" &&
-    rel=$(tr -d '\0' < "$tmp/rel") && [ -n "$rel" ] || exit 1
-  tip=$(git -C "$main" rev-parse --verify HEAD) &&
-    prior=$(git -C "$main" rev-parse --verify --end-of-options "$1^{commit}") &&
+  read_path && [ -n "$rel" ] || exit 1
+  tip=$(store_git rev-parse --verify HEAD) &&
+    prior=$(store_git rev-parse --verify --end-of-options "$1^{commit}") &&
     [ "$(checkout_hash "$prior")" = "$2" ] &&
     current=$(checkout_hash "$tip") &&
     hold=$(local_hold_label "$main") || exit 1
   if [ -n "$hold" ]; then
-    git -C "$main" cat-file blob "$tip:$rel" > "$tmp/hold-head" &&
+    store_git cat-file blob "$tip:$rel" > "$tmp/hold-head" &&
       local_labels "$tmp/hold-head" > /dev/null &&
       hold_history "$prior" "$tip" || exit 1
   else
@@ -272,7 +279,9 @@ optional_label() {
   fi
 }
 
-# Tracker commands bind origin. Request commands can use the remote matching their bound project.
+proof_field() { printf '%s\n' "$target_proof" | jq -er ".$1"; }
+
+# Tracker commands bind origin. Requests may use a matching remote.
 forge_context() {
   forge_resolver=$(dirname "$0")/resolve-config.sh
   capability=$1
@@ -280,12 +289,12 @@ forge_context() {
   forge_remote=${3-origin}
   target_arg=${requested_target:-$request_target}
   target_proof=$(forge_resolve) || return 1
-  forge=$(printf '%s\n' "$target_proof" | jq -er .provider) &&
-    host=$(printf '%s\n' "$target_proof" | jq -er .host) &&
-    repo=$(printf '%s\n' "$target_proof" | jq -er .repository) &&
-    pr_repo=$(printf '%s\n' "$target_proof" | jq -er .qualified) &&
-    web_url=$(printf '%s\n' "$target_proof" | jq -er .webUrl) &&
-    api=projects/$(printf '%s\n' "$target_proof" | jq -er .project) || return 1
+  forge=$(proof_field provider) &&
+    host=$(proof_field host) &&
+    repo=$(proof_field repository) &&
+    pr_repo=$(proof_field qualified) &&
+    web_url=$(proof_field webUrl) &&
+    api=projects/$(proof_field project) || return 1
   if [ -n "$request_target" ] && [ "$pr_repo" != "$request_target" ]; then
     echo "work-loop: the verified target and request destination differ" >&2
     return 1
@@ -297,9 +306,13 @@ forge_resolve() {
     ${target_arg:+--target "$target_arg"} "$@"
 }
 
+active_tracker() {
+  printf '%s\n' "$resolved" | jq -r '
+    (.work | objects | .tracker) // (.issue | objects | .tracker) // empty'
+}
+
 tracker_context() {
-  configured_tracker=$(printf '%s\n' "$resolved" | jq -r '
-    (.work | objects | .tracker) // (.issue | objects | .tracker) // empty') || return 1
+  configured_tracker=$(active_tracker) || return 1
   if [ -n "$configured_tracker" ] && [ "$configured_tracker" != "$1" ]; then
     echo "work-loop: the requested tracker differs from the configured tracker" >&2
     return 1
@@ -316,10 +329,14 @@ forge_write() {
     "Destination: \(.provider) \(.qualified) (\(.remote)\(if .fork then ", fork" else "" end)) \($resource)"' >&2
 }
 
+verify_origin() {
+  forge_resolve "$@" --expect "$target_proof" --implicit-write >/dev/null
+}
+
 origin_heads() {
-  forge_resolve --expect "$target_proof" --implicit-write >/dev/null &&
+  verify_origin &&
     GIT_TERMINAL_PROMPT=0 git ls-remote --refs --heads origin 2>/dev/null &&
-    forge_resolve --expect "$target_proof" --implicit-write >/dev/null
+    verify_origin
 }
 
 on_published_branch() {
@@ -417,7 +434,13 @@ inputs() {
   ) || exit 1
 }
 
-# The reference line of issue $n on $tracker as $line, with the store directory $dir normalized.
+# Compare commit $1 outside literal store $2 in optional tree $3.
+# Preserve Git statuses (0 unchanged, 1 changed, higher for errors).
+outside_store() {
+  git ${3:+-C "$3"} diff-tree --quiet --no-commit-id -r "$1" -- ":(top)" ":(top,exclude,literal)$2/" >/dev/null
+}
+
+# Normalize the store path and build the issue trailer.
 reference() {
   dir=${dir#./}; dir=${dir%/}
   [ -n "$n" ] || { echo "stop: no issue reference" >&2; exit 1; }
@@ -431,10 +454,8 @@ reference() {
   esac
 }
 
-# Whether commit $1 is that issue's: 0 yes, 1 no, 2 unreadable. It is when its footer — the
-# message's last paragraph, after the subject, every line a trailer — has a line that IS the
-# reference: `Refs #42`, `Refs ENG-42` or the earlier bare `ENG-42`, `Refs <path>`. The reference
-# anywhere in the body is prose.
+# Exit 0 for an exact reference in the final all-trailer paragraph, 1 for
+# no match (including body text), 2 for an unreadable commit.
 bound() {
   msg=$(git show -s --format=%B "$1") || return 2
   printf '%s\n' "$msg" | ref=$line alt=$alt awk '
@@ -548,9 +569,9 @@ rendered_unit_result() {
 }
 
 report_worker() {
-  jq -cn --argjson wait "$waited" --arg state "$1" --arg reason "${2-}" \
-    --argjson observation "${observation:-null}" --argjson result "${result:-null}" '
-      {state: $state, wait: $wait}
+  printf '%s\n' "${3-null}" | jq -c --argjson wait "$waited" --arg state "$1" --arg reason "${2-}" \
+    --argjson observation "${observation:-null}" '
+      . as $result | {state: $state, wait: $wait}
       + (if $reason == "" then {} else {reason: $reason} end)
       + (if $observation == null then {} else {observation: $observation} end)
       + (if $result == null then {} else {result: $result} end)'
@@ -2124,7 +2145,7 @@ worker-result)
     if [ -n "$problem" ]; then
       report_worker indeterminate "$problem"
     else
-      result=$parsed report_worker result
+      report_worker result '' "$parsed"
     fi
   else
     case $? in
@@ -3316,19 +3337,16 @@ issue-range)
   [ $# -ge 3 ] || usage
   name=$1 tracker=$2 n=$3 since=${4-} dir=${5-}
 # issue-range:begin
-# Run as ONE command. $name is the shared branch; $tracker the resolved tracker; $n the issue
-# as its commits reference it: the number (github, gitlab), the key (linear), the issue file's
-# repo-relative path (local); $dir the store's repo-relative directory under tracker: local,
-# empty otherwise; $since the head the previous verdict named, empty for the issue's whole
-# range. Prints the range oldest first: its last line is the issue head, nothing is no range.
+# After the previous verdict (or from the start), list work commits oldest
+# first. The last is the issue head. Store transitions do not count.
 reference
 tip=$(git rev-parse -q --verify "refs/remotes/origin/$name") || { echo "stop: no origin/$name" >&2; exit 1; }
 commits=$(git rev-list --reverse -F --grep="${alt:-$line}" "${since:+$since..}$tip") || { echo "stop: cannot list origin/$name" >&2; exit 1; }
 for c in $commits; do
   bound "$c"
   case $? in 0) ;; 1) continue ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac  # 1: not in the footer
-  if [ "$tracker" = local ]; then                  # touches nothing outside the store: a transition
-    git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
+  if [ "$tracker" = local ]; then
+    outside_store "$c" "$dir"
     case $? in 0) continue ;; 1) ;; *) echo "stop: cannot read $c" >&2; exit 1 ;; esac
   fi
   echo "$c"
@@ -3373,10 +3391,7 @@ keep-work)
   [ $# -ge 4 ] || usage
   name=$1 ref=$2 tracker=$3 n=$4 dir=${5-}
 # keep-work:begin
-# Run as ONE command. $name is the shared branch, $ref this issue's path-safe ref (as the issue
-# lock spells it), $tracker, $n and $dir as issue-range takes them — under tracker: local with
-# the store lock already held.
-# Every `stop:` exits 1 before the branch has moved.
+# For local issues hold the store lock. All preflight stops precede the reset.
 kept="ai/kept/$ref"
 reference
 # Only commits reach the kept ref: an edit outside one would stay behind in this tree.
@@ -3389,11 +3404,10 @@ merges=$(git rev-list --min-parents=2 "$base..HEAD") || { echo "stop: cannot lis
 store=
 for c in $range; do                                  # store, work, mixed or foreign, oldest first
   if [ "$tracker" = local ]; then
-    # git's own literal pathspec match, never a parse of its display: a name git quotes
-    # (`tâches/…`, a quote in it) has no prefix left to compare. 0 untouched · 1 touched.
+    # Match literal paths even when Git would quote their display names.
     git diff-tree --quiet --no-commit-id -r "$c" -- ":(top,literal)$dir/" >/dev/null
     case $? in 0) in= ;; 1) in=1 ;; *) echo "stop: cannot read $c"; exit 1 ;; esac
-    git diff-tree --quiet --no-commit-id -r "$c" -- ":(top)" ":(top,exclude,literal)$dir/" >/dev/null
+    outside_store "$c" "$dir"
     case $? in 0) out= ;; 1) out=1 ;; *) echo "stop: cannot read $c"; exit 1 ;; esac
     [ -z "$in" ] || [ -z "$out" ] || { echo "stop: $c touches the store and other paths"; exit 1; }
     [ -z "$in" ] || { store="$store $c"; continue; }
@@ -3410,8 +3424,7 @@ else
 fi
 [ "$(git rev-parse -q --verify "refs/heads/$kept")" = "$(git rev-parse HEAD)" ] \
   || { echo "stop: $kept does not hold HEAD"; exit 1; }
-# The local branch alone, back to the fork point. Not `reset --keep`, which writes over an ignored
-# file the base tracks.
+# reset --keep could overwrite ignored files tracked at the fork point.
 on=$(git symbolic-ref -q --short HEAD)
 git checkout -q --no-overwrite-ignore ${on:+-B "$on"} "$base" || { echo "stop: the reset was refused"; exit 1; }
 for c in $store; do                                  # the tracker's state back on <name>, in order
@@ -3546,7 +3559,7 @@ ci-proof)
     exit
   }
   forge_context github "$pr_repo" "" || answer unreadable destination
-  base_remote=$(printf '%s\n' "$target_proof" | jq -er .remote) || answer unreadable destination
+  base_remote=$(proof_field remote) || answer unreadable destination
   base_rev=refs/remotes/$base_remote/$base_branch
   base=$(git rev-parse --verify "$base_rev^{commit}") || answer unreadable base-ref
   tier=$(sh "$0" tier "$base" "$reviewed" --ci) || answer unreadable tier
@@ -3877,14 +3890,13 @@ same_target() {
           .work.local.dir? // (.issue // {}).local.dir // ".agents/issues", .pr.base? // $base]
         else [] end);
     (.[0] | destination) == (.[1] | destination)' >/dev/null || return 1
-  forgewriter=$(printf '%s\n' "$resolved" | jq -r '
-    (.work | objects | .tracker) // (.issue | objects | .tracker) // empty') || return 1
+  forgewriter=$(active_tracker) || return 1
   case $forgewriter in
     github|gitlab)
       tracker_context "$forgewriter" &&
         heads=$(origin_heads) &&
         on_published_branch "$revision" &&
-        forge_resolve --revision "$revision" --committed-only --expect "$target_proof" --implicit-write >/dev/null ;;
+        verify_origin --revision "$revision" --committed-only ;;
     linear|local) [ -n "$(git for-each-ref --contains "$revision" refs/remotes/origin)" ] ;;
     *) return 1 ;;
   esac
@@ -3907,10 +3919,7 @@ hint-issue)
   config --check review --check write --check labels
   tracker_context github || exit 1
 # hint-followup-issue:begin
-# Every OPEN issue whose body carries the id line, lowest number first, over every page, one JSON
-# object per line. The REST list pages through all of them (gh issue list stops at its --limit)
-# and carries pull requests too, which are dropped. The id is matched as a whole line of data,
-# never as search text.
+# Page all open issues via REST, excluding PRs. Match a whole body line.
 carrying() {
   raw=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
     --jq '.[] | select(.pull_request == null) | {number, body: (.body // "")}') || return 1
@@ -3918,9 +3927,7 @@ carrying() {
     map(select(.body | split("\n") | map(rtrimstr("\r")) | any(. == $want)))
     | sort_by(.number) | .[] | {number}'
 }
-# More than one open issue carrying the id is left exactly as it is: no close, whoever wrote them.
-# The hint is at its destination all the same, so the line names every match for a human to
-# merge and the block exits 0: a duplicate never holds the source issue out of done.
+# Report every duplicate for human reconciliation. Delivery succeeded.
 duplicate() {
   echo "duplicate $(printf '%s\n' "$found" | jq -s -r 'map("#\(.number)") | join(" ")')"
   exit 0
@@ -3937,8 +3944,7 @@ url=$(gh issue create --repo "$pr_repo" --title "$title" \
   --body "$(printf '%s\n\nFrom #%s at %s\n\nHint id: %s\n' "$text" "$n" "$sha" "$id")" \
   ${triage:+--label "$triage"}) || exit 1
 mine=${url##*/}
-# A concurrent review may have created the same id meanwhile. A second look that failed, or that
-# does not show this run's own issue, settles nothing; one that shows a second match is a duplicate.
+# Re-read after competing creates. Require our own issue among the matches.
 found=$(carrying) || exit 1
 # jq -e is no test here: jq 1.6 exits 0 on empty input, so the answer is compared as text.
 seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; (.number | tostring) == $mine)')
@@ -3954,9 +3960,8 @@ hint-collect)
   # One entry is one line.
   [ "$(printf '%s\n' "$text" | wc -l)" -eq 1 ] || usage
 # hint-followup-collect:begin
-# The collection must be an open issue. Exit 3 is "the missing collection" in the review's
-# reference; a read that failed for another reason says nothing about it. What is no issue
-# number (`#95`, a URL) never gets into the path, where it would address something else.
+# Exit 3 for missing or unusable collections, 1 for inconclusive reads.
+# Validate the number before constructing the API path.
 case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue number" >&2; exit 3 ;; esac
 config --check review --check write
 tracker_context github || exit 1
@@ -3970,13 +3975,9 @@ unread*'(HTTP 404)'* | unread*'(HTTP 410)'*) echo "collection #$c unusable: not 
 unread*) echo "collection #$c: $state" >&2; exit 1 ;;
 *) echo "collection #$c unusable: $state" >&2; exit 3 ;;
 esac
-# The entry exactly as Where hints go shows it.
 entry=$(printf -- '- [ ] `%s` — %s · from #%s at %s' "$id" "$text" "$n" "$sha")
-# Every ENTRY on the collection carrying this id, one JSON object per line: where it is and
-# whether it is ticked. An entry is a checkbox line, not the place holding it, so a description or
-# a comment with two such lines yields two entries. The description comes first, its entries as
-# "description line <k>", then each comment, oldest first, over every page. Each read's status is
-# checked before its output is used.
+# Count checkbox lines individually, description first, then all comments
+# oldest first. Discard partial reads.
 holding() {
   desc=$(gh api "repos/$repo/issues/$c" --hostname "$host" --jq '.body // ""') || return 1
   raw=$(gh api "repos/$repo/issues/$c/comments?per_page=100" --hostname "$host" --paginate \
@@ -3991,8 +3992,7 @@ holding() {
        | map(.id as $cid | .body | entries | map({where: "comment", id: $cid, line, checked})) | add // [])
     | .[]'
 }
-# Each entry's place and state: "description line <k>" or "comment <id>" (with "line <k>" where
-# that comment holds more than one), then checked or unchecked.
+# Include line numbers for comments with multiple matches.
 places() {
   printf '%s\n' "$found" | jq -s -r '. as $all | map(. as $e
     | (if .where == "description" then "description line \(.line)"
@@ -4000,9 +4000,7 @@ places() {
                                  then " line \(.line)" else "" end) end)
       + (if .checked then " checked" else " unchecked" end)) | join(", ")'
 }
-# More than one entry carrying the id is left exactly as it is: no comment is deleted and the
-# description is never rewritten, whoever wrote them. The hint is in the collection all the same,
-# so the line names every entry, with its state, for a human to merge, and the block exits 0.
+# As for issues, report duplicates without editing or blocking delivery.
 duplicate() {
   echo "duplicate #$c: $(places)"
   exit 0
@@ -4017,8 +4015,7 @@ esac
 forge_write "comment on issue #$c" || exit 1
 url=$(gh issue comment "$c" --repo "$pr_repo" --body "$entry") || exit 1
 mine=${url##*issuecomment-}
-# A concurrent review may have added the same id meanwhile. A second look that failed, or that
-# does not show this run's own comment, settles nothing; one that shows a second entry is a duplicate.
+# Require our own comment on re-read, even if another review added this id.
 found=$(holding) || exit 1
 seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; .where == "comment" and (.id | tostring) == $mine)')
 [ "$seen" = true ] || { echo "inconclusive $id: comment $mine on #$c is not in the second look" >&2; exit 1; }
@@ -4058,8 +4055,7 @@ candidates)
   tracker_context "$1" || exit 1
   lifecycle=$(printf '%s' "$resolved" | jq -c "$work_rules"'
     [states | keys[]] as $keys | [$keys[] as $k | mapping($k) | select(enabled)]') || exit 1
-  # A page that fails after the first has already printed the ones before it, so the status is
-  # checked before any row is used.
+  # Discard partial pages on failure.
   if [ "$1" = github ]; then
     # The endpoint lists pull requests too; they carry a `pull_request` key.
     issues=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
@@ -4119,7 +4115,7 @@ grant)
     append:local | append:linear | replaceBody:linear) ;;
     replaceBody:github | replaceBody:gitlab)
       forge_context "$tracker" || refuse "origin does not name a verified $tracker project"
-      forge_resolve --expect "$target_proof" --implicit-write >/dev/null ||
+      verify_origin ||
         refuse "the effective origin destination has not been reconciled"
       project=$repo
       ;;
@@ -4131,8 +4127,7 @@ grant)
     linear) printf '%s' "$want" | jq -e '.workspace | strings | length > 0' >/dev/null ||
       refuse "the config names no Linear workspace" ;;
   esac
-  # The tree whose commit governs the destination: on local the main working tree, which
-  # holds the store (`git worktree list` prints it first, from inside any worktree).
+  # The main tree (listed first) governs local writes even for linked callers.
   case $tracker in
     local)
       # A linked caller can veto publication even when the main store grants it.
@@ -4176,15 +4171,13 @@ grant)
   while [ -n "$store" ] && [ -n "$head" ] && ! pushed "$head"; do
     parent=$(git -C "$gov" log -1 --format=%P "$head") || unread "$head"
     case $parent in '' | *' '*) break ;; esac
-    git -C "$gov" diff-tree --quiet --no-commit-id -r "$head" -- \
-      ":(top)" ":(top,exclude,literal)$store/" > /dev/null
+    outside_store "$head" "$store" "$gov"
     case $? in 0) head=$parent ;; 1) break ;; *) unread "$head" ;; esac
   done
   [ -n "$head" ] || refuse "the tree that governs the write has no commit"
   pushed "$head" || refuse "$head is on no branch of origin"
   revs=$head
   if [ "$tracker" = local ]; then
-    # pr.base falls back to origin's default branch, as the store's own assert reads it.
     base=$(printf '%s' "$working" | jq -er '.pr.base // empty' 2> /dev/null) || base=
     [ -n "$base" ] || base=$(git -C "$gov" symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null | sed 's|^origin/||')
     [ -n "$base" ] || refuse "pr.base does not resolve"
@@ -4192,8 +4185,7 @@ grant)
       refuse "origin/$base is not there to read"
     revs="$revs $tip"
   fi
-  # What the branch is configured to track, whether or not that ref is still there; a detached
-  # HEAD tracks nothing. A branch of origin outside the fetch refspec has no ref here at all.
+  # Recover configured upstreams outside the fetch refspec. Detached HEAD has none.
   branch=$(git -C "$gov" symbolic-ref -q HEAD)
   case $? in 0) ;; 1) branch= ;; *) unread "the branch of HEAD" ;; esac
   if [ -n "$branch" ]; then
@@ -4231,7 +4223,7 @@ grant)
       esac
     [ -n "$evidence" ] || refuse "no config resolves at $rev"
     case $tracker in github|gitlab)
-      forge_resolve --repo "$gov" --revision "$rev" --expect "$target_proof" --implicit-write >/dev/null ||
+      verify_origin --repo "$gov" --revision "$rev" ||
         refuse "the destination at $rev has not been reconciled" ;;
     esac
     printf '%s' "$evidence" | jq -e --arg key "$key" '.committed.work.refine?[$key]? == true' >/dev/null ||
@@ -4244,7 +4236,7 @@ grant)
       [ "$base" = "$rev_base" ] || refuse "pr.base at $rev names another store branch"
     fi
   done
-  [ -z "$native" ] || forge_resolve --expect "$target_proof" --implicit-write >/dev/null ||
+  [ -z "$native" ] || verify_origin ||
     refuse "the effective origin destination changed while checking the grant"
   append_note authorized
   if [ -n "$append_request" ]; then echo false; exit 0; fi
@@ -4258,16 +4250,40 @@ grant)
   fi
   ;;
 
-pending-write)
-  [ $# -eq 2 ] || usage
+pending-write|pending-check)
+  case $verb:$# in
+    pending-write:2) ;;
+    pending-check:3)
+      case $1 in local:?*) ;; *) usage ;; esac
+      case $3 in *[!0-9a-f]*) usage ;; esac
+      case ${#3} in 40 | 64) ;; *) usage ;; esac ;;
+    *) usage ;;
+  esac
   case $1 in github:?* | gitlab:?* | linear:?* | local:?*) ;; *) usage ;; esac
   case $2 in '' | *[!0-9a-f]*) usage ;; esac
   case ${#2} in 40 | 64) ;; *) usage ;; esac
   pending_error() { printf 'work-loop: pending write: %s\n' "$1" >&2; exit 1; }
-  common=$(git rev-parse --path-format=absolute --git-common-dir) || pending_error 'cannot read the Git common directory'
   issue=$(printf '%s' "$1" | git hash-object --stdin) || pending_error 'cannot hash the issue reference'
-  dir="$common/tituskirch-skills/work/refine-proposals/$issue/$2"
   umask 077
+  case $1 in local:*)
+    # The resolver checks live store identity and source exclusion. Never infer ordinary
+    # from an absent selection, a hold or a worker whose binding disappeared.
+    project=$(sh "$(dirname "$0")/resolve-config.sh" --project </dev/null) || exit 1
+    route=$(printf '%s\n' "$project" | jq -ers 'select(length == 1) | .[0] |
+      if . == {mode:"ordinary"} and env.TITUSKIRCH_PROJECT_BINDING == null then .mode
+      elif .mode == "external" and (.issues | strings | startswith("/"))
+        and (.state | strings | startswith("/")) and .state == env.TITUSKIRCH_PROJECT_STATE
+        and (.id | strings | test("^[0-9a-f]{32}\\z")) and .id == env.TITUSKIRCH_PROJECT_BINDING
+        and (env.TITUSKIRCH_PROJECT_TOOL | strings | length > 0) then .mode
+      else empty end') || pending_error 'unconfirmed project or issue store'
+    if [ "$route" = external ]; then
+      exec python3 -I "$TITUSKIRCH_PROJECT_TOOL" pending "$issue" "$2" "${3-}"
+    fi
+    [ "$verb" = pending-write ] && [ "$route" = ordinary ] || pending_error 'no private selection'
+    ;;
+  esac
+  common=$(git rev-parse --path-format=absolute --git-common-dir) || pending_error 'cannot read the Git common directory'
+  dir="$common/tituskirch-skills/work/refine-proposals/$issue/$2"
   mkdir -p "$dir" || pending_error 'cannot create the proposal directory'
   scratch=$(mktemp -d "$dir/.pending.XXXXXXXX") || pending_error 'cannot stage the proposal'
   trap 'rm -rf "$scratch"' EXIT
@@ -4289,7 +4305,6 @@ store-branch)
   shared=$(printf '%s' "$resolved" | jq -r '
     select((.work.tracker? // .issue.tracker?) == "local") | .work.branch? // empty') || exit 1
   case $shared in branch:*) shared=${shared#branch:} ;; *) exit 0 ;; esac
-  # pr.base as the store's own assert reads it, which also answers for one that does not resolve.
   base=$(printf '%s' "$resolved" | jq -er '.pr.base // empty' 2> /dev/null) || base=
   [ -n "$base" ] || base=$(git symbolic-ref --short refs/remotes/origin/HEAD 2> /dev/null | sed 's|^origin/||')
   [ -n "$base" ] && [ "$base" != "$shared" ] || exit 0
@@ -4331,13 +4346,12 @@ append)
     echo "work-loop: $2" >&2
     exit "$1"
   }
-  # Files, not variables: a substitution drops the newlines a text ends with.
+  # Keep trailing newlines on disk.
   { echo && cat; } > "$tmp/block" && last=$(tail -c 1 "$tmp/block") &&
     { [ -z "$last" ] || echo >> "$tmp/block"; } && text=$(cat "$tmp/block") ||
     stop 1 "the block could not be read, nothing written"
   [ -n "$text" ] || { rm -rf "$tmp"; usage; }
-  # Raw bytes, never through git's filters: in a CRLF checkout a filtered hash is of text that
-  # is not on disk.
+  # Hash checkout bytes, including CRLF.
   cp "$f" "$tmp/want" && seen=$(git hash-object --no-filters "$tmp/want") ||
     stop 1 "the issue file could not be read, nothing written"
   if [ $# -eq 3 ]; then
@@ -4348,8 +4362,7 @@ append)
   [ "$seen" = "$read" ] || stop 1 "the issue file moved since it was read, nothing written"
   cat "$tmp/block" >> "$tmp/want" && after=$(git hash-object --no-filters "$tmp/want") ||
     stop 1 "no scratch copy to check the append against, nothing written"
-  # The file is opened for appending and never rewritten, so a line somebody saves after the
-  # comparison stays where they put it.
+  # Append in place to preserve intervening edits.
   cat "$tmp/block" >> "$f" || stop 3 "the append failed and may have left part of the block: report it"
   cmp -s "$tmp/want" "$f"
   case $? in
@@ -4364,23 +4377,21 @@ append)
 unedited)
   main=${1-} f=${2-} after=${3-} before=${4-}
   [ $# -ge 2 ] && [ $# -le 4 ] && [ -n "$main" ] && [ -n "$f" ] || usage
-  # Under the store lock, before the file is written. `before` is left out only where `stale-brief`
-  # named `after`: it has compared the text above the append with HEAD itself.
+  # Under the store lock. Only stale-brief already checked the prefix against HEAD.
   edited() {
     echo "work-loop: $1, so nothing may be written to it: $f" >&2
     exit 1
   }
-  raw() { git -C "$main" hash-object --no-filters "$@"; }
-  rel=$(git -C "$main" ls-files -z --full-name -- ":(literal)$f" | tr -d '\0')
+  rel=$(issue_path | tr -d '\0')
   [ -n "$rel" ] || edited "the issue file is not committed"
-  state=$(git -C "$main" status --porcelain -- ":(top,literal)$rel") || edited "the issue file could not be compared with HEAD"
-  [ -z "$after" ] || [ "$(raw "$f")" = "$after" ] || edited "the issue file moved since the append"
+  state=$(store_git status --porcelain -- ":(top,literal)$rel") || edited "the issue file could not be compared with HEAD"
+  [ -z "$after" ] || [ "$(raw_hash "$f")" = "$after" ] || edited "the issue file moved since the append"
   case $state in
   '') exit 0 ;;
   ' M '*) [ -n "$after" ] || edited "the issue file carries an uncommitted edit" ;;
   *) edited "the issue file carries a staged edit or is gone" ;;
   esac
-  [ -z "$before" ] || [ "$(git -C "$main" cat-file --filters "HEAD:$rel" | raw --stdin)" = "$before" ] ||
+  [ -z "$before" ] || [ "$(store_git cat-file --filters "HEAD:$rel" | raw_hash --stdin)" = "$before" ] ||
     edited "the issue file carried an uncommitted edit before the append"
   ;;
 
@@ -4388,53 +4399,49 @@ unclaim)
   main=${1-} f=${2-} after=${3-} msg=${4-}
   [ $# -eq 4 ] && [ -n "$main" ] && [ -n "$f" ] && [ -n "$after" ] && [ -n "$msg" ] || usage
   config --repo "$main" --check refine --check labels --check write
-  # Under the store lock, on pr.base, after the append and its read-back. $main is the tracker's
-  # tree, $f the issue file, $after its raw hash right after the append's read-back
-  # (`git hash-object --no-filters "$f"`), $msg the commit message.
-  # The commit is HEAD's copy with the claim's state line dropped, built in a scratch index so
-  # nothing else staged rides along; the working copy loses the same line and keeps the append.
-  # A staged copy of the issue, or a working copy that moved, is a maintainer's: either one stops
-  # the release before anything is written, and one that moves while the commit runs is kept.
+  # Under the store lock on pr.base, drop refining separately from HEAD
+  # and the verified working copy. A scratch index excludes staged edits
+  # from the commit. The working copy keeps the append.
   unclaimed=
   new=
-  # NUL-terminated, so a path git would display quoted (`core.quotePath`) is the path itself; literal,
-  # so a store such as `issues[1]/` never matches the `issues1/` beside it.
-  rel=$(git -C "$main" ls-files -z --full-name -- ":(literal)$f" | tr -d '\0')
+  rel=$(issue_path | tr -d '\0')
   tmp=$(mktemp -d) || { echo "no scratch directory, so the claim was not taken back — the issue still carries refining; report it" >&2; exit 1; }
   drop='NR == 1 && /^---\r?$/ { fm = 1; print; next }
     fm && /^---\r?$/ { fm = 0; print; next }
     fm && $0 ~ ("^state:[ \t]*[\"" q "]?refining[\"" q "]?[ \t]*\r?$") { n++; next }
     { print }
     END { exit n != 1 }'
-  # awk ends its last line with a newline; a file that ended without one keeps ending without it.
+  # Undo awk's final newline if the input lacked one.
   unstate() {
     awk -v q="'" "$drop" "$1" > "$2" && last=$(tail -c 1 "$1") &&
       { [ -z "$last" ] || { size=$(wc -c < "$2") && head -c "$((size - 1))" "$2" > "$2.t" && mv "$2.t" "$2"; }; }
   }
-  # The whole index entry: mode, blob, stage and the assume-unchanged / skip-worktree tag.
-  staged() { git -C "$main" ls-files -z -v -s --full-name -- ":(top,literal)$rel" | tr -d '\0'; }
-  # The permission bits as `ls` prints them; the scratch file took them from the working copy.
+  # Require the ordinary stage-zero HEAD entry, flags included, before and after hooks.
+  index_matches() (
+    staged=$(store_git ls-files -z -v -s --full-name -- ":(top,literal)$rel" | tr -d '\0') &&
+      [ "$staged" = "$(printf 'H %s %s 0\t%s' "$mode" "$head" "$rel")" ]
+  )
+  scratch_git() { GIT_INDEX_FILE="$tmp/index" git -C "$main" "$@"; }
   perm() { bits=$(ls -ld "$1") && printf '%.10s' "$bits"; }
   if [ -n "$rel" ] && cp "$f" "$tmp/seen" &&
-    [ "$(git -C "$main" hash-object --no-filters "$tmp/seen")" = "$after" ] &&
-    head=$(git -C "$main" rev-parse "HEAD:$rel") &&
-    mode=$(git -C "$main" ls-tree HEAD -- ":(top,literal)$rel" | cut -d' ' -f1) &&
-    [ "$(staged)" = "$(printf 'H %s %s 0\t%s' "$mode" "$head" "$rel")" ] &&
-    git -C "$main" cat-file blob "$head" > "$tmp/head" &&
+    [ "$(raw_hash "$tmp/seen")" = "$after" ] &&
+    head=$(store_git rev-parse "HEAD:$rel") &&
+    mode=$(store_git ls-tree HEAD -- ":(top,literal)$rel" | cut -d' ' -f1) &&
+    index_matches &&
+    store_git cat-file blob "$head" > "$tmp/head" &&
     unstate "$tmp/head" "$tmp/committed" && unstate "$tmp/seen" "$tmp/working" &&
-    # Beside the issue so the rename stays on one filesystem; a copy of it so its mode carries over.
+    # Preserve mode and rename on the same filesystem.
     new=$(mktemp "$f.XXXXXX") && cp -p "$f" "$new" && cat "$tmp/working" > "$new" &&
-    released=$(git -C "$main" hash-object --no-filters "$new") &&
-    blob=$(git -C "$main" hash-object -w --no-filters "$tmp/committed") &&
-    GIT_INDEX_FILE="$tmp/index" git -C "$main" read-tree HEAD &&
-    GIT_INDEX_FILE="$tmp/index" git -C "$main" update-index --cacheinfo "$mode,$blob,$rel" &&
-    # git can fail after the commit is made, so a failure is settled by what HEAD holds.
-    { GIT_INDEX_FILE="$tmp/index" git -C "$main" commit -q -m "$msg" >&2 ||
-      [ "$(git -C "$main" rev-parse "HEAD:$rel")" = "$blob" ]; }; then
-    # Re-checked after the commit, whose hooks can run for as long as they like.
-    if [ "$(staged)" = "$(printf 'H %s %s 0\t%s' "$mode" "$head" "$rel")" ] &&
-      git -C "$main" update-index --cacheinfo "$mode,$blob,$rel" &&
-      [ "$(git -C "$main" hash-object --no-filters "$f")" = "$after" ] &&
+    released=$(raw_hash "$new") &&
+    blob=$(store_git hash-object -w --no-filters "$tmp/committed") &&
+    scratch_git read-tree HEAD &&
+    scratch_git update-index --cacheinfo "$mode,$blob,$rel" &&
+    # HEAD settles a failure after commit.
+    { scratch_git commit -q -m "$msg" >&2 ||
+      [ "$(store_git rev-parse "HEAD:$rel")" = "$blob" ]; }; then
+    if index_matches &&
+      store_git update-index --cacheinfo "$mode,$blob,$rel" &&
+      [ "$(raw_hash "$f")" = "$after" ] &&
       now=$(perm "$f") && was=$(perm "$new") && [ "$now" = "$was" ] && mv "$new" "$f"; then
       new=
       unclaimed=$released
@@ -4453,7 +4460,6 @@ unclaim)
 stale-brief)
   main=${1-} f=${2-}
   [ $# -eq 2 ] && [ -n "$main" ] && [ -n "$f" ] || usage
-  # $main is the tracker's tree, $f the issue file that carries `state: 'refining'`.
   unread() {
     [ -z "$tmp" ] || rm -rf "$tmp"
     echo "work-loop: the claim could not be judged: $1" >&2
@@ -4464,38 +4470,36 @@ stale-brief)
     printf '%s\n' "$1"
     exit 0
   }
-  # A check that says no leaves the claim to a human; one that could not run (above 1) says nothing.
+  # A mismatch needs human judgment. A failed check gives no verdict.
   holds() {
     "$@"
     case $? in 0) ;; 1) answer human ;; *) unread "$1 failed" ;; esac
   }
-  # One object of the repository into a scratch file. One that is not there is a no.
   object() {
-    id=$(git -C "$main" rev-parse -q --verify "$1")
+    id=$(store_git rev-parse -q --verify "$1")
     case $? in 0) ;; 1) answer human ;; *) unread "$1" ;; esac
-    git -C "$main" cat-file blob "$id" > "$2" || unread "$1"
+    store_git cat-file blob "$id" > "$2" || unread "$1"
   }
   tmp=
   tmp=$(mktemp -d) || unread "no scratch directory"
-  # One copy, judged and hashed, so an edit saved meanwhile is in neither.
-  cp "$f" "$tmp/seen" && seen=$(git -C "$main" hash-object --no-filters "$tmp/seen") || unread "$f"
-  git -C "$main" ls-files -z --full-name -- ":(literal)$f" > "$tmp/rel" && rel=$(tr -d '\0' < "$tmp/rel") ||
-    unread "the path of $f"
+  # Judge and hash the same snapshot.
+  cp "$f" "$tmp/seen" && seen=$(raw_hash "$tmp/seen") || unread "$f"
+  read_path || unread "the path of $f"
   [ -n "$rel" ] || answer human
-  tip=$(git -C "$main" rev-parse --verify HEAD) || unread "the store tip"
+  tip=$(store_git rev-parse --verify HEAD) || unread "the store tip"
   hold=$(local_hold_label "$main") || unread "the hold configuration"
   if [ -n "$hold" ]; then
     object "$tip:$rel" "$tmp/head"
     inspect_hold "$tmp/head"
     case $? in 0) ;; 3) answer held ;; *) answer human ;; esac
-    commits=$(git -C "$main" log --first-parent --format=%H "$tip" -- ":(top,literal)$rel") ||
+    commits=$(store_git log --first-parent --format=%H "$tip" -- ":(top,literal)$rel") ||
       unread "the history of $rel"
     for claim in $commits; do
       hold_edit "$claim^1" "$claim" || break
       claim=
     done
   else
-    claim=$(git -C "$main" log -1 --format=%H "$tip" -- ":(top,literal)$rel") || unread "the history of $rel"
+    claim=$(store_git log -1 --format=%H "$tip" -- ":(top,literal)$rel") || unread "the history of $rel"
   fi
   [ -n "$claim" ] || answer human
   checkout=$claim
@@ -4503,10 +4507,10 @@ stale-brief)
     hold_history "$claim" "$tip" || answer human
     checkout=$tip
   fi
-  day=$(git -C "$main" log -1 --format=%cs "$claim") && [ -n "$day" ] || unread "the date of $claim"
+  day=$(store_git log -1 --format=%cs "$claim") && [ -n "$day" ] || unread "the date of $claim"
   refining="^state:[[:space:]]*[\"']?refining[\"']?[[:space:]]*$(printf '\r')?\$"
   frontmatter='/^---\r?$/ { if (++d == 2) exit } d == 1'
-  # What a claim may replace: no state (absent, empty or null), or awaitingApproval on a second pass.
+  # A claim may replace an empty state or awaitingApproval.
   from='NR == 1 && /^---\r?$/ { fm = 1; next }
     fm && /^---\r?$/ { exit }
     fm && /^state:/ { n++; v = $0; sub(/^state:[ \t]*/, "", v); sub(/[ \t]*\r?$/, "", v)
@@ -4517,13 +4521,10 @@ stale-brief)
     fm && /^---\r?$/ { fm = 0; print; next }
     fm && /^state:/ { next }
     { print }'
-  # Whole blocks only: a dated header, a blank line, entries; a question `- **OQ-<n>** — …` with
-  # options `  - **<letter>** — …`, at least two, one of them `(recommended)` after its letter.
-  # The header picks the grammar: under `Open questions (consensus refine-issue pass, …)` every
-  # question ends `(disputed)`, or `(open on both sides)` and then closes with one `  - Found: …`
-  # line, and recommends nothing, and that marker is not its text; under any other header a
-  # question's last words are its own.
-  # Blocks apart by one blank line; the last line ends the file. CRLF lines read as LF.
+  # Require complete dated blocks through EOF. Questions need two or more
+  # options and one recommendation, except consensus questions, which
+  # forbid recommendations and require a final Found line only when
+  # open on both sides. Only a consensus header activates those markers.
   whole='function done() { return !q || (o >= 2 && (c ? r == 0 && f == (c == 2) : r == 1)) }
     { sub(/\r$/, "") }
     NR == 1 { if ($0 != "") bad = 1; s = 1; next }
@@ -4545,20 +4546,17 @@ stale-brief)
       o++; if ($0 ~ /^  - \*\*[a-z]\*\* \(recommended\)/) r++; next }
     { bad = 1 }
     END { exit bad || s != 3 || !n || !done() }'
-  # One meaning per answer: no `OQ-<n>` on two question entries, no letter on two options of one
-  # question, the claimed body's entries counted with the appended ones. An entry is the question
-  # line with an option before the next question line, so a bullet that only mentions an id is none
-  # and ends none. Code fences and headers are not read on purpose; the two limits that leaves are
-  # stated in refine-issue's recipe for this tracker.
+  # Unique question ids and option letters across the original and append.
+  # Only questions with options count. Headers and fences are ignored
+  # (see the limits in refine-issue).
   unique='{ sub(/\r$/, "") }
     /^- \*\*OQ-[0-9]+\*\* — .*[^ \t]/ { o = 0; match($0, /^- \*\*OQ-[0-9]+\*\*/); id = substr($0, 1, RLENGTH); next }
     id != "" && /^  - \*\*[a-z]\*\*( \(recommended\))? — .*[^ \t]/ { if (!o++ && seen[id]++) bad = 1; if (seen[id, substr($0, 7, 1)]++) bad = 1 }
     END { exit bad }'
-  # The claim is the commit that took the file from a state a claim may replace to refining, touched
-  # no other path and changed nothing else, the file's mode included. Compare the last byte as well
-  # as the files because awk adds a final newline.
-  git -C "$main" diff-tree --no-commit-id -r --name-only -z "$claim" > "$tmp/paths" &&
-    git -C "$main" diff-tree --no-commit-id -r --raw "$claim" > "$tmp/raw" &&
+  # Only the state may change. Check path, mode and the last byte separately
+  # because awk supplies a final newline.
+  store_git diff-tree --no-commit-id -r --name-only -z "$claim" > "$tmp/paths" &&
+    store_git diff-tree --no-commit-id -r --raw "$claim" > "$tmp/raw" &&
     printf '%s\0' "$rel" > "$tmp/path" || unread "what $claim changed"
   holds cmp -s "$tmp/path" "$tmp/paths"
   holds awk '{ exit substr($1, 2) != $2 }' "$tmp/raw"
@@ -4567,7 +4565,7 @@ stale-brief)
   awk "$frontmatter" "$tmp/claimed" > "$tmp/frontmatter" &&
     awk "$nostate" "$tmp/claimed" > "$tmp/claimed.body" && awk "$nostate" "$tmp/before" > "$tmp/before.body" &&
     tail -c 1 "$tmp/claimed" > "$tmp/claimed.last" && tail -c 1 "$tmp/before" > "$tmp/before.last" &&
-    git -C "$main" cat-file --filters "$checkout:$rel" > "$tmp/checkout" && size=$(wc -c < "$tmp/checkout") &&
+    store_git cat-file --filters "$checkout:$rel" > "$tmp/checkout" && size=$(wc -c < "$tmp/checkout") &&
     head -c "$((size))" "$tmp/seen" > "$tmp/kept" && tail -c +"$((size + 1))" "$tmp/seen" > "$tmp/added" &&
     tail -c 1 "$tmp/seen" > "$tmp/last" && echo > "$tmp/newline" || unread "the revision of $claim"
   holds grep -Eq "$refining" "$tmp/frontmatter"

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -39,6 +45,10 @@ function runRecipe(
       encoding: 'utf8',
       env: {
         ...process.env,
+        HOME: scratch,
+        XDG_STATE_HOME: join(scratch, 'xdg'),
+        TITUSKIRCH_PROJECT_STATE: undefined,
+        TITUSKIRCH_PROJECT_BINDING: undefined,
         resolver: join(skill, 'templates/resolve-config.sh')
       }
     }
@@ -47,6 +57,143 @@ function runRecipe(
 
 const read = (cwd: string, owner: string, key: string) =>
   runRecipe(cwd, owner, 'read', 'read_record "$1"', key);
+
+// Ordinary tests never change the selected project between preview and apply.
+// Exercise the printed dispatch across that boundary. The project tool owns
+// locking, main HEAD lookup, token generation and safe file replacement.
+test('both owners use the current external binding and never the checkout writer', () => {
+  const cwd = mkdtempSync(join(scratch, 'source-'));
+  git(cwd, 'init', '-q');
+  const checkout = join(cwd, records);
+  writeFileSync(checkout, 'unreadable checkout records');
+  const config = mkdtempSync(join(scratch, 'custom config-'));
+  const state = mkdtempSync(join(scratch, 'state-'));
+  const selection = join(scratch, 'selection.json');
+  const resolver = join(scratch, 'resolver.sh');
+  const tool = join(scratch, 'project.py');
+  writeFileSync(resolver, '[ "$1" = --project ] && cat "$selection"\n');
+  writeFileSync(
+    tool,
+    `import json, os, sys
+from pathlib import Path
+assert sys.flags.isolated and sys.argv[1:] == ["records"]
+project = json.loads(Path(os.environ["selection"]).read_text())
+request = json.load(sys.stdin)
+assert request.pop("id") == project["id"]
+key = request.pop("key")
+token = project["id"] + "-" + key
+file = Path(project["records"])
+private = json.loads(file.read_text()) if file.exists() else {}
+if request:
+    if request.pop("token") != token:
+        sys.exit("stale preview")
+    private[key] = request.pop("value")
+    assert not request
+    file.write_text(json.dumps(private))
+print(json.dumps(dict(stored={"featuresOffered":"1.0.0", **private},
+                      legacy=project["legacy"], token=token)))
+if project.get("interrupt"):
+    sys.exit("interrupted after replacement")
+`
+  );
+  const run = (owner: string, command: string, lock = false) =>
+    runRecipe(
+      cwd,
+      owner,
+      lock ? 'lock' : 'read',
+      `resolver=$1
+export TITUSKIRCH_PROJECT_TOOL=$2 selection=$3
+${command}`,
+      resolver,
+      tool,
+      selection
+    );
+  const select = (dir: string, legacy = {}, interrupt = false) =>
+    writeFileSync(
+      selection,
+      JSON.stringify({
+        mode: 'external',
+        id: dir === config ? 'custom' : 'tracker',
+        config: dir === config ? join(config, 'custom.yml') : null,
+        state,
+        records: join(dir, records),
+        legacy,
+        interrupt
+      })
+    );
+  const checkLock = () => {
+    const result = run(owners[1], 'with_records_lock touch leaked', true);
+    assert.notEqual(result.status, 0);
+    assert.equal(existsSync(join(cwd, 'leaked')), false);
+  };
+  select(config, { featuresOffered: '2.0.0' });
+  const lookup = 'read_record featuresOffered /unused/snapshot';
+  const conflict = run(owners[0], lookup);
+  assert.notEqual(conflict.status, 0);
+  assert.match(conflict.stderr, /differs/);
+  select(config, { featuresOffered: '1.0.0' });
+  const preview = run(owners[0], lookup);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.deepEqual(JSON.parse(preview.stdout), {
+    source: 'both',
+    value: '1.0.0',
+    token: 'custom-featuresOffered'
+  });
+  checkLock();
+  const token = (owner: string, key: string) => {
+    const result = run(owner, `read_record ${key}`);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).token as string;
+  };
+  const decline = token(owners[0], 'declinedProductSkills');
+  const refusal = run(
+    owners[0],
+    `write_private_record declinedProductSkills "${decline}" '["duxt"]'`
+  );
+  assert.equal(refusal.status, 0, refusal.stderr);
+  const apply = (previewToken: string) =>
+    run(
+      owners[1],
+      `write_private_record syncTemplate "${previewToken}" '{"tag":"v1.2.3"}'`
+    );
+  const before = token(owners[1], 'syncTemplate');
+  select(state);
+  const stale = apply(before);
+  assert.notEqual(stale.status, 0);
+  assert.match(stale.stderr, /stale preview/);
+  assert.equal(existsSync(join(state, records)), false);
+  const afterTransfer = token(owners[1], 'syncTemplate');
+  select(state, {}, true);
+  const interrupted = apply(afterTransfer);
+  assert.notEqual(interrupted.status, 0);
+  assert.match(interrupted.stderr, /interrupted after replacement/);
+  assert.equal(interrupted.stdout, '');
+  select(state);
+  const updated = run(owners[1], 'read_record syncTemplate');
+  assert.equal(updated.status, 0, updated.stderr);
+  assert.deepEqual(JSON.parse(updated.stdout), {
+    source: 'records',
+    value: { tag: 'v1.2.3' },
+    token: 'tracker-syncTemplate'
+  });
+  assert.deepEqual(JSON.parse(readFileSync(join(state, records), 'utf8')), {
+    syncTemplate: { tag: 'v1.2.3' }
+  });
+  assert.deepEqual(JSON.parse(readFileSync(join(config, records), 'utf8')), {
+    declinedProductSkills: ['duxt']
+  });
+  const snapshot = 'read_record declinedProductSkills "$HOME"';
+  writeFileSync(selection, '{"mode":"ordinary"}');
+  assert.notEqual(apply(before).status, 0);
+  assert.equal(run(owners[0], snapshot).status, 0);
+  writeFileSync(selection, '{"mode":"ordinary"} malformed');
+  assert.notEqual(run(owners[0], snapshot).status, 0);
+  writeFileSync(selection, '{"mode":"ordinary"}');
+  writeFileSync(resolver, 'cat "$selection"; exit 1');
+  checkLock();
+  assert.notEqual(run(owners[0], snapshot).status, 0);
+  assert.equal(readFileSync(checkout, 'utf8'), 'unreadable checkout records');
+});
 
 test('a project product refusal can coexist with the scaffold record', () => {
   const cwd = mkdtempSync(join(scratch, 'product-refusal-'));
