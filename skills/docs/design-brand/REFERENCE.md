@@ -1,8 +1,10 @@
 # design-brand — Reference
 
+<!-- worker-preflight: task-v2 -->
+
 ## Config
 
-Agree on two qualified, independently authorized workers and two critique rounds by default. Keep the pair even when one worker would suffice. Ask before changing the round count. Require explicit provider and purpose approval and separate paid consent for API or unknown billing. Sign-in, trust and session settings grant nothing.
+Agree on two qualified workers and two critique rounds by default. Keep the pair and ask before changing the round count.
 
 <skills-config>
 
@@ -50,11 +52,11 @@ For outward actions require a verified grant for this action, target and scope. 
 
 ### Launching
 
-Use **Optional** `implement-issue` for “Launching a worker”. Its Herdr checks apply at every hop. If unavailable, require a trusted coordinator's verified reservation for the whole pair and use the fallback below. Hold before either start if reservation, current checks or support are missing.
+Apply **Launching a worker** in checked **Optional** `implement-issue` at every hop. Require its `task-v2` guard to match this copy. If unavailable, require a trusted coordinator to verify the whole pair's reservation and run the same current preflight with the [guard](templates/worker-guard.py). Hold the pair on missing support or proof.
 
-- Use only `hc`. Require an absolute trusted executable, verified exact checkout trust, supported client, model and effort and the approved billing path. Explain the choices. Report unavailable work unattended. Use `--check launch`. From the coordinating clone check [restrictions](templates/worker-guard.py) privately with `python3 -I "$guard" check PROVIDER MODEL ISSUE RUN` before admission and each start, for the run and attempt IDs. No opt-out, host subagent or substitute.
-- Recheck `hc run --help` and both clients. Via absolute `env` pass `TITUSKIRCH_SKILLS_UNATTENDED` (1 only on explicit instruction, otherwise 0). Use absolute `claude --model <model> --effort <effort> <prompt>` with `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` or `codex --no-daemon --no-alt-screen -m <model> -c model_reasoning_effort="<effort>" <prompt>`. No OpenCode, permission, bypass or profile flags.
-- Require the operator-confirmed coordinator on this core and session. Verify `core.id`, live address and `created_ms` each time. Ignore inherited IDs and report mismatches. Run `"$hc" run --json --bg --parent "$parent"` with scratch cwd, fresh run label, unique short name and client argv. Match returned address, name and parent and the requested run label against `"$hc" get --json "$address"`. On doubt hold dispatch through restarts and keep attempts for reconciliation. Never retry or close uncertain workers.
+- Before admission and each start recheck the original delegation for this run and design through the proven parent. Check restrictions, expiry, revocation and actual billing for both. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap or hold unattended and report the remedy.
+- Require `--check launch`, exact checkout trust, supported absolute executables and private restriction checks in the coordinating clone for run and attempt. Explain client, model and effort. Recheck `hc run --help` and both clients. Require the checked launch table and explicit attendance. No substitutes, permission overrides or profile flags.
+- Verify the operator-confirmed coordinator's `core.id`, live address and `created_ms` each time. Ignore inherited IDs and report mismatches. Use guarded `hc run --json --bg --parent "$parent"` with scratch cwd, fresh run label, unique short name and client argv. Match address, name, parent and run label against `hc get --json "$address"`. On doubt hold dispatch through restarts and keep attempts for reconciliation. Never retry or close uncertain workers.
 - Start both before bounded waits. Read by returned address. Report addresses and failures. Missing, blocked or malformed results stop before writing. Keep the pair throughout. Close only owned, settled workers.
 
 ## Proposal and critique

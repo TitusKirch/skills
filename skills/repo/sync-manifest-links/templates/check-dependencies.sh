@@ -1,11 +1,10 @@
 #!/bin/sh
-# Read installed declarations without running provider code or reading repo config.
+# Inspect only.
 set -eu
 
 [ "$#" -ge 1 ] || { echo 'check-dependencies.sh needs a skill folder' >&2; exit 2; }
-consumer=$1
+consumer=${1%/}
 shift
-consumer=${consumer%/}
 if [ "${1-}" = --shared-helper ]; then
   helper=$2
   shift 2
@@ -89,7 +88,7 @@ $2"
 done
 [ -z "$explicit" ] || [ -n "$optional" ] || usage
 
-# A bundled helper may run with a minimal PATH.
+# Minimal PATH.
 if [ -n "$core_only" ]; then
   awk() { command -p awk "$@"; }
 fi
@@ -103,8 +102,7 @@ entry_name() {
   awk '
     NR == 1 { if ($0 != "---") exit 1; next }
     /^---$/ { closed=1; exit }
-    /^name:[[:space:]]+/ {
-      sub(/^name:[[:space:]]+/, "")
+    sub(/^name:[[:space:]]+/, "") {
       sub(/[[:space:]]+$/, "")
       gsub(/^["\047]|["\047]$/, "")
       name=$0
@@ -122,7 +120,6 @@ provider_file() (
     printf '%s\n' "$file"
     exit 0
   fi
-  # Entry-linked installs carry the same relative paths as their source.
   anchor=${3:-SKILL.md}
   source=$(command -p readlink -f "$1/$anchor") || exit 1
   target=$(command -p readlink -f "$file") || exit 1
@@ -209,7 +206,7 @@ capability() (
     *" $version "*) ;;
     *) fail "$chain" "$wanted, observed $versions" ;;
   esac
-  # A stale sibling can carry a matching declaration and provider.
+  # Matching files can both be old.
   case $runtime/$capability/$version in
     current/resolve-config/3 | current/work-loop/2 | current/worklock/2) ;;
     current/resolve-config/* | current/work-loop/* | current/worklock/*) fail "$chain" "$wanted, incompatible runtime" ;;
@@ -266,7 +263,7 @@ visit() (
     fail "$chain" 'dependency declaration is missing'
   rows=$(manifest "$directory" "$expected") ||
     fail "$chain" 'dependency declaration is missing or malformed'
-  # The resolver-only pilot invokes its shared provider directly.
+  # The pilot calls its resolver directly.
   entries=$(printf '%s\n' "$rows" | awk -F '\t' '
     $1 == "core" && $4 == "shared" { core[$2] = $5 }
     $1 == "core" && $4 == "standalone" { bundled[$2] = $5 }
@@ -381,7 +378,7 @@ if [ -n "$optional" ]; then
   optional_plan=$(optional_branch) || exit "$?"
 fi
 normalize_plan() {
-  awk -F '\t' '
+  awk -F '\t' -v mode="$runtime" '
   $1 == "shared" {
     if ($2 in provider && provider[$2] != $3) {
       printf "%s and %s: conflicting bindings for %s interfaces %s and %s\n", chain[$2], $5, $2, version[$2], $6

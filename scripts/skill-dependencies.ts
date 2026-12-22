@@ -2,6 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Paths, Skill } from './gen-skills.ts';
 import {
+  checksWorkers,
   coreName,
   type Helper,
   selectRuntime,
@@ -178,6 +179,7 @@ export function syncDependencies(
         throw new Error('Missing scripts/check-dependencies.sh');
       checkerSource = selectRuntime(checkerSource, {
         dispatch: shared.length > 0,
+        worker: checksWorkers(rows.join('\n')),
         installer: skill.name === 'tituskirch-skills-setup',
         optional: optional.length > 0
       });
