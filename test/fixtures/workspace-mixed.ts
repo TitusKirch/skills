@@ -92,6 +92,11 @@ export function install(w: World) {
     /# supervisor-lock:begin[\s\S]*?# supervisor-lock:end/
   )?.[0];
   assert.ok(lock);
+  const entryScript = join(w.home, 'enter.sh');
+  writeFileSync(entryScript, lock + '\nprintf "%s" "$supervisor"', {
+    flag: 'wx',
+    mode: 0o600
+  });
   run(busy, 'sh', [
     helper('worklock.sh'),
     'acquire',
@@ -117,19 +122,13 @@ export function install(w: World) {
           run(name, 'python3', ['-I', helper('visit.py'), mode], data, vars)
         ),
       enter: (entry: Visit, read: object, address: string) =>
-        run(
-          name,
-          'sh',
-          ['-c', lock + '\nprintf "%s" "$supervisor"'],
-          undefined,
-          {
-            ...vars,
-            skill,
-            entry_mode: 'workspace',
-            HC_TERMINAL_ID: address,
-            visit: JSON.stringify({ entry, read })
-          }
-        )
+        run(name, 'sh', ['--', entryScript], undefined, {
+          ...vars,
+          skill,
+          entry_mode: 'workspace',
+          HC_TERMINAL_ID: address,
+          visit: JSON.stringify({ entry, read })
+        })
           .split('\n')
           .at(-1),
       task: (op: string, task: string, ...args: string[]) =>

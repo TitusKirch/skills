@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const pinned = 'c2d8341836fbd6c2d14187c4ade9e684d4a129e4';
@@ -11,12 +11,12 @@ const report = 'skills/work/report-loop/REFERENCE.md';
 
 export function fixture(root: string, cwd: string, baseline: boolean) {
   const digest = createHash('sha256');
-  const files = [
+  const helpers = [
     'scripts/work-loop.sh',
     'scripts/worklock.sh',
-    'scripts/resolve-config.sh',
-    supervisor
+    'scripts/resolve-config.sh'
   ];
+  const files = [...helpers, supervisor];
   if (!baseline)
     files.push(
       implementation,
@@ -25,7 +25,10 @@ export function fixture(root: string, cwd: string, baseline: boolean) {
       'test/fixtures/parallel-delivery/scenario.ts',
       'test/parallel-delivery.test.ts'
     );
-  for (const file of files) digest.update(readFileSync(join(root, file)));
+  const sources = new Map(
+    files.map((file) => [file, readFileSync(join(root, file))])
+  );
+  for (const bytes of sources.values()) digest.update(bytes);
   const inputs = digest.digest('hex');
   if (baseline)
     assert.equal(
@@ -80,14 +83,21 @@ esac
     vars: Record<string, string> = {}
   ) =>
     JSON.parse(
-      execFileSync('sh', args, {
+      execFileSync('sh', ['--', ...args], {
         cwd,
         env: { ...env, ...vars },
         input: JSON.stringify(input),
         encoding: 'utf8'
       })
     );
-  const scripts = join(root, 'scripts');
+  // Run the same bytes we hashed, even if the export changes during replay.
+  const scripts = join(cwd, '.git', 'scripts');
+  mkdirSync(scripts);
+  for (const helper of helpers)
+    writeFileSync(join(cwd, '.git', helper), sources.get(helper)!, {
+      flag: 'wx',
+      mode: 0o600
+    });
   const loop = join(scripts, 'work-loop.sh');
   const task = (action: string, ...args: string[]) =>
     shell([loop, 'task', action, 'delivery', ...args]);
@@ -119,6 +129,7 @@ esac
     return owner[1];
   }
 
+  let recipeId = 0;
   function recipe(
     name: string,
     input: object,
@@ -130,19 +141,18 @@ esac
         : ['coordinate-next', 'review-handoff'].includes(name)
           ? supervisor
           : implementation;
-    const ref = readFileSync(join(root, file), 'utf8');
+    const ref = sources.get(file)!.toString('utf8');
     const start = ref.indexOf('# ' + name + ':begin');
     const end = ref.indexOf('# ' + name + ':end');
     assert.ok(start >= 0 && end > start, name);
     // Route the template calls to the corresponding runtime sources in each export.
-    return shell(
-      [
-        '-c',
-        ref.slice(start, end).replaceAll('$skill/templates/', '$scripts/')
-      ],
-      input,
-      { scripts, ...vars }
+    const script = join('.git', `recipe-${++recipeId}.sh`);
+    writeFileSync(
+      join(cwd, script),
+      ref.slice(start, end).replaceAll('$skill/templates/', '$scripts/'),
+      { flag: 'wx', mode: 0o600 }
     );
+    return shell([script], input, { scripts, ...vars });
   }
   function ownerTree(ref: string, revision: string) {
     const location = join(work, 'implement-' + ref);

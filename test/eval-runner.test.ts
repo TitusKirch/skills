@@ -5,7 +5,8 @@
 // without a model — from records shaped like the ones a run writes.
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
@@ -614,23 +615,10 @@ describe('the bundled resolver starts in the layout it is installed in', () => {
 });
 
 describe('a runner that is stopped from outside', () => {
-  it('takes its worlds with it', () => {
-    // A child that builds a world, says where it is, and then waits to be stopped.
-    const out = join(tmpdir(), `stopped-${process.pid}.out`);
-    const child = spawnSync(
-      'sh',
+  it('takes its worlds with it', async () => {
+    const child = spawn(
+      process.execPath,
       [
-        '-c',
-        `"$@" > "$0" & pid=$!
-        for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-          [ -s "$0" ] && break
-          sleep 0.5
-        done
-        kill -TERM $pid
-        wait $pid
-        echo "status=$?"`,
-        out,
-        process.execPath,
         '--input-type=module',
         '-e',
         `import { build } from './scripts/eval-run.ts';
@@ -638,11 +626,20 @@ describe('a runner that is stopped from outside', () => {
           console.log(world.work);
           setTimeout(() => {}, 60000);`
       ],
-      { cwd: ROOT, encoding: 'utf8', timeout: 60_000 }
+      { cwd: ROOT, timeout: 15_000, killSignal: 'SIGKILL' }
     );
-    const work = existsSync(out) ? readFileSync(out, 'utf8').trim() : '';
-    rmSync(out, { force: true });
-    assert.match(child.stdout, /status=143/);
+    let output = '';
+    let errors = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk) => {
+      errors += chunk;
+    });
+    child.stdout.setEncoding('utf8').on('data', (chunk) => {
+      output += chunk;
+      if (output.includes('\n')) child.kill('SIGTERM');
+    });
+    const [exit] = await once(child, 'close');
+    assert.equal(exit, 143, errors);
+    const work = output.trim();
     assert.match(work, /ws-/);
     assert.ok(!existsSync(work), `${work} was left behind`);
   });

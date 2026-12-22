@@ -134,6 +134,8 @@ exec "${jq}" "$@"`
     scriptOf('implement-issue', 'hc-launch') +
     '\n' +
     scriptOf('supervise-workspace', 'workspace-launch');
+  const launchScript = join(w.home, 'launch.sh');
+  writeFileSync(launchScript, recipe, { flag: 'wx', mode: 0o600 });
   const callers = [
     'supervise-workspace',
     'supervise-repo',
@@ -164,9 +166,9 @@ exec "${jq}" "$@"`
     spawnSync(
       'sh',
       [
-        '-ec',
-        recipe,
-        'launch',
+        '-e',
+        '--',
+        launchScript,
         tool,
         mode,
         client,
