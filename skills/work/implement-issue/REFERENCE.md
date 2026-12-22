@@ -541,7 +541,7 @@ Start the returned `worker` for `start: run` or `start: hard`. One `- **agent-de
 
 Every coordinator proves **its own** current terminal before locks, claims, charges and starts. On the intended core, bind the operator's confirmed address for this session to `server status --json` (`core.id`) and `get --json` (`created_ms`) as private JSON `proof` with `core,address,confirmed,created_ms`. Alternatively use the launcher's fresh private receipt below for this exact assignment. If both exist require agreement. Neither `HC_TERMINAL_ID`, a name, cwd, title, screen, listing nor liveness proves identity. Ask on missing proof, or report and hold unattended.
 
-Use hc 0.1.23 or recheck supported fields and flags. Run `hc_prove` before preflight-dependent actions. Scope `HC_TERMINAL_ID="$parent"` to the coordinator's own worklock commands. Never pass the parent in worker argv or environment. After all gates, set `cwd`, `issue`, fresh `run` and unique `name` including issue and run. Set `outlive=yes` only for authorized persistent drivers. Use an absolute, private `dispatch` directory per coordinator across restarts. Serialize `hc_start` calls with the table argv. Hand each worker only its matching private receipt through a trusted channel, independent of task text.
+Use hc 0.1.23 or recheck supported fields and flags. Run `hc_prove` before preflight-dependent actions. Scope `HC_TERMINAL_ID="$parent"` to the coordinator's own worklock commands. Never pass the parent in worker argv or environment. Keep `run` for the drain. After all gates set `cwd`, `issue`, fresh `worker_run` and a unique `name` including issue and worker ID. Set `outlive=yes` only for authorized persistent drivers. Use an absolute, private `dispatch` directory per coordinator across restarts. Serialize `hc_start` calls with the table argv. Hand each worker only its matching private receipt through a trusted channel, independent of task text.
 
 ```sh
 # hc-launch:begin
@@ -569,29 +569,29 @@ hc_identity() {
 
 hc_start() {
   hc_prove || return 1
-  case $run in ''|*[!0-9A-Za-z_-]*) return 1 ;; esac
+  case $worker_run in ''|*[!0-9A-Za-z_-]*) return 1 ;; esac
   case $dispatch in /*) ;; *) return 1 ;; esac
   mkdir "$dispatch/pending" || return 1
-  receipt=$dispatch/start-$run
+  receipt=$dispatch/start-$worker_run
   unset reply address child
   set -- -- "$@"
   if [ "${outlive-no}" = yes ]; then set -- --outlive-parent "$@"; fi
   [ ! -e "$receipt" ] &&
   reply=$("$hc" run --bg --json --parent "$parent" --cwd "$cwd" \
-    --name "$name" --label run="$run" --label issue="$issue" "$@") &&
+    --name "$name" --label run="$worker_run" --label issue="$issue" "$@") &&
   address=$(printf '%s\n' "$reply" | jq -ser '
     select(length==1) | .[0].address | select(test("^t[a-z0-9]+$"))') &&
   child=$("$hc" get --json "$address") &&
   hc_identity &&
   printf '%s\n' "$child" | jq -sec --argjson r "$reply" --arg a "$address" \
-    --argjson p "$proof" --arg n "$name" --arg id "$run" --arg life "${outlive-no}" '
+    --argjson p "$proof" --arg n "$name" --arg id "$worker_run" --arg life "${outlive-no}" '
     select(length==1) | .[0] | select(.address==$a and .name==$n and .labels.run==$id
       and .parent==$p.address and $r.parent==.parent and $r.name==.name
       and .die_with_parent==($life!="yes") and .state=="live"
       and (.created_ms|type)=="number")
     | {address,created_ms,name,core:$p.core,run:$id,launcher:.parent}' >"$receipt" &&
-  rmdir "$dispatch/pending" && cat "$receipt" && return 0
-  echo "Hold $issue $run $name ${address-?}, expected $parent, observed:" >&2
+  cat "$receipt" && rmdir "$dispatch/pending" && return 0
+  echo "Hold $issue $worker_run $name ${address-?}, expected $parent, observed:" >&2
   printf '%s\n' "${reply-}" "${child-}" | jq -c '{address,name,parent}' >&2
   return 1
 }

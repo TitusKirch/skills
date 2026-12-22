@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
+  mkdirSync,
   mkdtempDisposableSync,
   readFileSync,
   writeFileSync
@@ -32,20 +33,21 @@ jq -cn --args '$ARGS.positional' -- "$@" >> calls
 case "$1" in
   server) echo '{"core":{"id":"fixture"}}' ;;
   get)
-    case "$3" in
-      t1|t2|t3|t8) cat "$3" ;;
-      *)
-        case "$fault" in
-          missing) exit 3 ;;
-          malformed) echo '{' ;;
-          double) cat child child ;;
-          foreign) jq '.address="t88"' child ;;
-          null) jq '.parent=null' child ;;
-          wrong) jq '.parent="t8"' child ;;
-          unnamed) jq 'del(.parent)' child ;;
-          old) jq '.labels.run="old"' child ;;
-          *) cat child ;;
-        esac ;;
+    if [ -f "$3" ]; then cat "$3"; exit; fi
+    live="live-$3"
+    if [ -n "$fault" ] && ! jq -e --arg run "$worker_run" '.labels.run==$run' "$live" >/dev/null; then
+      cat "$live"; exit
+    fi
+    case "$fault" in
+      missing) exit 3 ;;
+      malformed) echo '{' ;;
+      double) cat "$live" "$live" ;;
+      foreign) jq '.address="t88"' "$live" ;;
+      null) jq '.parent=null' "$live" ;;
+      wrong) jq '.parent="t8"' "$live" ;;
+      unnamed) jq 'del(.parent)' "$live" ;;
+      old) jq '.labels.run="old"' "$live" ;;
+      *) cat "$live" ;;
     esac ;;
   run)
     shift
@@ -63,15 +65,18 @@ case "$1" in
         *) exit 55 ;;
       esac
     done
-    jq -cn --arg p "$boss" --arg n "$worker" --arg r "$id" --arg d "$dir" --argjson die "$lifetime" \
-      '{address:"t9",parent:$p,name:$n,state:"live",created_ms:90,cwd:$d,
-        labels:{run:$r},die_with_parent:$die}' >child
+    n=2
+    while [ -e "t$n" ] || ! mkdir "id-$n" 2>/dev/null; do n=$((n+1)); [ "$n" -lt 100 ] || exit 1; done
+    live="live-t$n"
+    jq -cn --arg addr "t$n" --argjson born "$((n*10))" --arg p "$boss" --arg n "$worker" --arg r "$id" --arg d "$dir" --argjson die "$lifetime" \
+      '{address:$addr,parent:$p,name:$n,state:"live",created_ms:$born,cwd:$d,
+        labels:{run:$r},die_with_parent:$die}' >"$live"
     case "$fault" in
       lost) exit 1 ;;
-      ambiguous) echo '{}'; cat child ;;
+      ambiguous) echo '{}'; cat "$live" ;;
       bad) echo 'not json' ;;
-      falseParent) jq '.parent=null' child ;;
-      *) jq '{address,parent,name,state}' child ;;
+      falseParent) jq '.parent=null' "$live" ;;
+      *) jq '{address,parent,name,state}' "$live" ;;
     esac ;;
   wait) echo '{"reason":"done"}' ;;
   *) exit 54 ;;
@@ -84,15 +89,6 @@ const root = {
   address: 't1',
   created_ms: 10
 };
-const nested = (address: string, parent: string, run: string) => ({
-  core: root.core,
-  address,
-  created_ms: Number(address.slice(1)) * 10,
-  name: 'assigned-' + run,
-  run,
-  launcher: parent
-});
-
 function harness() {
   const scratch = mkdtempDisposableSync(join(tmpdir(), 'herdr-'));
   const dir = scratch.path;
@@ -100,8 +96,6 @@ function harness() {
   writeFileSync(hc, fake, { mode: 0o700 });
   for (const [address, parent, run] of [
     ['t1', null, 'main'],
-    ['t2', 't1', 'supervisor'],
-    ['t3', 't2', 'queue'],
     ['t8', null, 'other']
   ] as const) {
     writeFileSync(
@@ -132,7 +126,8 @@ function harness() {
         proof: JSON.stringify(proof),
         name: 'review-825-a',
         issue: '825',
-        run: 'review-a',
+        run: 'drain-a',
+        worker_run: 'review-a',
         HC_TERMINAL_ID: 't8',
         fault: '',
         ...vars
@@ -148,7 +143,18 @@ function harness() {
       .map((line): string[] => JSON.parse(line))
       .filter((a) => a[0] === command);
   };
-  return { call, calls, dir, [Symbol.dispose]: () => scratch.remove() };
+  function dispatch(name: string) {
+    const path = join(dir, 'dispatch-' + name);
+    mkdirSync(path, { mode: 0o700 });
+    return path;
+  }
+  return {
+    call,
+    calls,
+    dir,
+    dispatch,
+    [Symbol.dispose]: () => scratch.remove()
+  };
 }
 
 const codex = [
@@ -187,11 +193,7 @@ describe('the Herdr launch in implement-issue', () => {
       { ...root, core: 'other' },
       { ...root, created_ms: 9 },
       { ...root, address: 't8' },
-      { ...root, address: 't99' },
-      { ...nested('t2', 't1', 'supervisor'), name: 'other' },
-      { ...nested('t2', 't8', 'supervisor') },
-      { ...nested('t2', 't1', 'supervisor'), run: 'old' },
-      { ...nested('t2', 't1', 'supervisor'), confirmed: 't1' }
+      { ...root, address: 't99' }
     ]) {
       using h = harness();
       const r = h.call(
@@ -219,30 +221,60 @@ describe('the Herdr launch in implement-issue', () => {
     });
     pass(stale);
     assert.match(stale.stderr, /t99/);
-    const child = JSON.parse(stale.stdout) as {
-      address: string;
-      launcher: string;
-      run: string;
-      name: string;
-    };
-    assert.deepEqual(
-      [child.address, child.launcher, child.run, child.name],
-      ['t9', 't1', 'review-a', 'review-825-a']
-    );
-    // t1 is gone. t2 still has the launcher's private receipt for its own assignment.
+    const child = JSON.parse(stale.stdout);
+    assert.deepEqual(child, {
+      core: root.core,
+      address: 't2',
+      created_ms: 20,
+      launcher: 't1',
+      run: 'review-a',
+      name: 'review-825-a'
+    });
     writeFileSync(join(h.dir, 't1'), '{}');
+    const supervisor = h.dispatch('surviving-supervisor');
+    for (const change of [
+      { core: 'other' },
+      { created_ms: 9 },
+      { name: 'other' },
+      { launcher: 't8' },
+      { run: 'old' },
+      { confirmed: 't1' },
+      { address: 't8' }
+    ]) {
+      const bad = h.call(
+        'hc_prove && touch locked || exit 1\n' + launch(),
+        { ...child, ...change },
+        { dispatch: supervisor }
+      );
+      assert.notEqual(bad.status, 0);
+      assert.ok(!existsSync(join(h.dir, 'locked')));
+    }
+    assert.equal(h.calls('run').length, 1);
+    const second = h.call(launch(claude), child, {
+      dispatch: supervisor,
+      worker_run: 'refill',
+      name: 'refill-825'
+    });
+    pass(second);
+    const queue = JSON.parse(second.stdout);
     pass(
-      h.call(launch(claude), nested('t2', 't1', 'supervisor'), {
-        run: 'refill',
-        name: 'refill-825'
-      })
-    );
-    pass(
-      h.call(launch(), nested('t3', 't2', 'queue'), {
-        run: 'review-b',
+      h.call(launch(), queue, {
+        dispatch: h.dispatch('queue'),
+        worker_run: 'review-b',
         name: 'review-825-b'
       })
     );
+    const wait = reference('work/implement-issue').match(
+      /`([^`\n]*wait --children any[^`\n]*)`/
+    )?.[1];
+    assert.ok(wait);
+    pass(
+      h.call('hc_prove\n' + wait, queue, {
+        dispatch: join(h.dir, 'dispatch-queue'),
+        seconds: '6'
+      })
+    );
+    assert.ok(h.calls('wait')[0]?.includes('t3'));
     assert.deepEqual(h.calls('run').map(parentOf), ['t1', 't2', 't3']);
     assert.ok(h.calls('run')[0]?.includes('--outlive-parent'));
     assert.ok(!h.calls('run')[1]?.includes('--outlive-parent'));
@@ -274,7 +306,12 @@ describe('the Herdr launch in implement-issue', () => {
       using h = harness();
       const r = h.call(launch(), root, { fault });
       assert.notEqual(r.status, 0, fault);
-      assert.ok(existsSync(join(h.dir, 'child')), fault);
+      assert.ok(existsSync(join(h.dir, 'live-t2')), fault);
+      assert.ok(existsSync(join(h.dir, 'pending')), fault);
+      assert.notEqual(
+        h.call(launch(), root, { worker_run: 'again', name: 'new' }).status,
+        0
+      );
       assert.equal(h.calls('run').length, 1);
       assert.equal(h.calls('kill').length + h.calls('rm').length, 0);
       assert.match(r.stderr, /review-825-a/);
@@ -289,8 +326,11 @@ describe('the Herdr launch in implement-issue', () => {
       const wait = text.match(/`([^`\n]*wait --children any[^`\n]*)`/)?.[1];
       assert.ok(wait, skill);
       using h = harness();
+      const first = h.call(launch());
+      pass(first);
       pass(
-        h.call('hc_prove\n' + wait, nested('t2', 't1', 'supervisor'), {
+        h.call('hc_prove\n' + wait, JSON.parse(first.stdout), {
+          dispatch: h.dispatch('wait'),
           seconds: '6'
         })
       );
@@ -311,36 +351,60 @@ describe('the Herdr launch in implement-issue', () => {
     }
   });
 
-  it('uses the same boundary for both clients, single starts, pairs, refills and re-entry', () => {
-    for (const [mode, client] of [
-      ['direct', codex],
-      ['implement-serial', claude],
-      ['implement-parallel', codex],
-      ['review-serial', codex],
-      ['review-parallel', claude],
-      ['refine-serial', claude],
-      ['refine-parallel', codex],
-      ['refine', claude],
-      ['draft', codex],
-      ['cross', claude],
-      ['check', codex],
-      ['refill', codex],
-      ['upkeep', claude],
-      ['escalation', codex],
-      ['design-pair', claude],
-      ['retry', codex],
-      ['resumed', claude]
-    ] as const) {
-      using h = harness();
-      const p = nested('t2', 't1', 'supervisor');
-      pass(h.call(launch(client), p, { run: mode, name: mode + '-825' }));
-      const [args] = h.calls('run');
-      assert.ok(args);
-      assert.equal(parentOf(args), 't2');
-      assert.ok(args.includes('run=' + mode));
-      assert.ok(args.includes(mode + '-825'));
-      assert.deepEqual(args.slice(args.indexOf('--') + 1), client);
-    }
+  it('keeps the same drain through two distinct serial review workers', () => {
+    using h = harness();
+    const wait = reference('work/implement-issue').match(
+      /^sh .+ worker-result --drain .+$/m
+    )?.[0];
+    assert.ok(wait);
+    const templates = join(h.dir, 'templates');
+    mkdirSync(templates);
+    writeFileSync(
+      join(templates, 'work-loop.sh'),
+      'printf "%s " "$@" >> drain-log\n'
+    );
+    const both = h.call(
+      [
+        launch(),
+        wait,
+        'worker_run=review-b\nname=review-825-b',
+        launch(claude),
+        wait
+      ].join('\n'),
+      root,
+      {
+        station: 'review',
+        ref: 'dev',
+        skill: h.dir
+      }
+    );
+    pass(both);
+    assert.deepEqual(
+      h.calls('run').map((args) => args.find((a) => a.startsWith('run='))),
+      ['run=review-a', 'run=review-b']
+    );
+    assert.equal(
+      readFileSync(join(h.dir, 'drain-log'), 'utf8'),
+      'worker-result --drain drain-a t2 review 825 dev worker-result --drain drain-a t3 review 825 dev '
+    );
+    for (const run of ['review-a', 'review-b'])
+      assert.ok(existsSync(join(h.dir, 'start-' + run)));
+  });
+
+  it('retains the unresolved attempt if the launcher cannot deliver the receipt', () => {
+    using h = harness();
+    const first = h.call(launch() + ' </dev/null >&0');
+    assert.notEqual(first.status, 0);
+    assert.match(first.stderr, /Hold 825/);
+    assert.ok(existsSync(join(h.dir, 'pending')));
+    const again = h.call(launch(), root, {
+      worker_run: 'retry-b',
+      name: 'new-worker'
+    });
+    assert.notEqual(again.status, 0);
+    assert.ok(existsSync(join(h.dir, 'pending')));
+    assert.ok(existsSync(join(h.dir, 'live-t2')));
+    assert.equal(h.calls('run').length, 1);
   });
 
   it('never resumes an unproven coordinator or starts a duplicate on lost acknowledgement', () => {
@@ -349,7 +413,8 @@ describe('the Herdr launch in implement-issue', () => {
     assert.notEqual(first.status, 0);
     assert.ok(existsSync(join(h.dir, 'pending')));
     assert.notEqual(
-      h.call(launch(), root, { name: 'new-worker', run: 'other' }).status,
+      h.call(launch(), root, { name: 'new-worker', worker_run: 'other' })
+        .status,
       0
     );
     const later = h.call('hc_prove && ' + launch(), {
@@ -357,7 +422,7 @@ describe('the Herdr launch in implement-issue', () => {
       confirmed: 't8'
     });
     assert.notEqual(later.status, 0);
-    assert.ok(existsSync(join(h.dir, 'child')));
+    assert.ok(existsSync(join(h.dir, 'live-t2')));
     assert.equal(h.calls('run').length, 1);
     assert.equal(
       h.calls('ls').length + h.calls('kill').length + h.calls('rm').length,
@@ -365,15 +430,106 @@ describe('the Herdr launch in implement-issue', () => {
     );
   });
 
-  it('selects by receipt across two coordinators using the same checkout', () => {
+  it('keeps parallel workers live through refills, consensus and authorized retries', () => {
+    for (const [group, phases] of [
+      ['implementation', ['implement', 'implement', 'refill', 'review']],
+      ['review', ['review', 'review', 'escalation']],
+      ['refine', ['draft', 'draft', 'cross', 'cross', 'check', 'check']],
+      ['design', ['design', 'design']],
+      ['maintenance', ['upkeep', 'retry']]
+    ] as const) {
+      using h = harness();
+      const session = h.call(launch());
+      pass(session);
+      const proof = JSON.parse(session.stdout);
+      const dispatch = h.dispatch(group);
+      const survivors = new Map<string, string>();
+      for (const [i, phase] of phases.entries()) {
+        const client = i % 2 === 0 ? codex : claude;
+        const id = phase + '-' + i;
+        const result = h.call(launch(client), proof, {
+          worker_run: id,
+          name: group + '-825-' + id,
+          dispatch
+        });
+        pass(result);
+        const child = JSON.parse(result.stdout);
+        assert.equal(child.launcher, proof.address);
+        assert.equal(child.run, id);
+        assert.equal(child.name, group + '-825-' + id);
+        assert.ok(!survivors.has(child.address));
+        const args = h.calls('run').at(-1)!;
+        assert.deepEqual(args.slice(args.indexOf('--') + 1), client);
+        for (const [address, body] of survivors)
+          assert.equal(
+            readFileSync(join(h.dir, 'live-' + address), 'utf8'),
+            body
+          );
+        survivors.set(
+          child.address,
+          readFileSync(join(h.dir, 'live-' + child.address), 'utf8')
+        );
+      }
+      assert.equal(h.calls('run').length, 1 + phases.length);
+    }
+  });
+
+  it('isolates concurrent coordinator dispatches even in the same checkout', () => {
     using h = harness();
+    const first = h.call(launch());
+    pass(first);
+    const child = h.dispatch('child');
+    const main = h.dispatch('main');
+    const simultaneous = h.call(
+      [
+        '(dispatch="$main"; worker_run=main-b; name=main-b; ' +
+          launch(claude) +
+          ' > main-proof) &',
+        'pid=$!',
+        '(dispatch="$child_dir"; proof="$handoff"; worker_run=queue-a; name=queue-a; ' +
+          launch() +
+          ' > queue-proof)',
+        'wait "$pid"'
+      ].join('\n'),
+      root,
+      { main, child_dir: child, handoff: first.stdout }
+    );
+    pass(simultaneous);
+    const mainResult = JSON.parse(
+      readFileSync(join(h.dir, 'main-proof'), 'utf8')
+    );
+    const queueResult = JSON.parse(
+      readFileSync(join(h.dir, 'queue-proof'), 'utf8')
+    );
+    assert.equal(mainResult.launcher, 't1');
+    assert.equal(queueResult.launcher, 't2');
+    assert.notEqual(mainResult.address, queueResult.address);
+    assert.deepEqual(h.calls('run').map(parentOf).sort(), ['t1', 't1', 't2']);
+    assert.ok(existsSync(join(main, 'start-main-b')));
+    assert.ok(existsSync(join(child, 'start-queue-a')));
+    const stale = h.call(launch(), JSON.parse(first.stdout), {
+      dispatch: child,
+      worker_run: 'queue-b',
+      fault: 'wrong'
+    });
+    assert.notEqual(stale.status, 0);
+    assert.ok(existsSync(join(child, 'pending')));
+    assert.notEqual(
+      h.call(launch(), JSON.parse(first.stdout), {
+        dispatch: child,
+        worker_run: 'queue-c'
+      }).status,
+      0
+    );
     pass(
-      h.call(launch(), nested('t3', 't2', 'queue'), {
-        name: 'q-825',
-        run: 'queue-a'
+      h.call(launch(), root, {
+        dispatch: main,
+        worker_run: 'main-c',
+        name: 'main-c'
       })
     );
-    pass(h.call(launch(claude), root, { name: 'main-825', run: 'main-b' }));
-    assert.deepEqual(h.calls('run').map(parentOf), ['t3', 't1']);
+    assert.deepEqual(h.calls('run').slice(-2).map(parentOf), ['t2', 't1']);
+    assert.equal(h.calls('run').length, 5);
+    assert.equal(h.calls('kill').length + h.calls('rm').length, 0);
   });
 });
