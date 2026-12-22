@@ -100,7 +100,8 @@ test('a cut to the shared hold rule requires paths from readers outside its skil
   const readers = [
     'work/implement-issue-queue',
     'work/review-issue',
-    'work/review-issue-queue'
+    'work/review-issue-queue',
+    'work/supervise-repo'
   ];
   for (const entry of readers)
     declared.paths.push({ ...declared.paths[0]!, id: entry, entry });
@@ -120,7 +121,7 @@ test('a cut to the CI opt-in notice reports the review queue as missing coverage
   const planPath = 'evals/removal/notice.json';
   const sentence =
     'Direct workers and drains announce `verifyCi` and `tituskirch-skills-setup` once for GitHub worktree repos with tiers and a plausible exact-head workflow.';
-  const survivor = 'Proceed on defaults without questions or config writes.';
+  const survivor = 'Workers stay quiet. Keep defaults without config writes.';
   const declared = {
     version: 1,
     rule: 'Report unset opt-ins once per drain.',
@@ -267,7 +268,7 @@ test('ordinary possessives do not create unresolved reference readers', () => {
     ],
     [
       'work/refine-issue-queue/SKILL.md',
-      "its issue's **refine issue** lock",
+      "the issue's entry: its outcome",
       'issue'
     ],
     ['work/review-issue/REFERENCE.md', "the issue's **whole** range", 'issue'],

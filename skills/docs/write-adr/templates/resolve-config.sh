@@ -410,29 +410,35 @@ read_yaml() {
   fi
 }
 
-input=$config
-if [ -n "$commit" ] && [ -n "$config" ]; then
-  umask 077
-  snapshot=$(mktemp) || revision_error "cannot stage a private snapshot"
-  input=$snapshot
-  trap 'rm -f "$snapshot"' EXIT
-  trap 'exit 1' HUP INT TERM
-  project_git cat-file blob "$commit:${config##*:}" >"$input" || revision_error "cannot read $config"
-fi
-
-data=
+input=$config data=
 if [ -n "$config" ]; then
   case ${format:-${config##*.}} in
-    yaml|yml) data=$(read_yaml repo "$config" "$input"); input=/dev/null ;;
-    *) if ! jq -es 'length == 1 and (.[0] | type == "object")' "$input" >/dev/null 2>&1; then
-         echo "resolve-config: $config is not one JSON object" >&2
-         unreadable
-       fi ;;
+    yaml|yml)
+      if [ -n "$commit" ]; then
+        umask 077
+        input=$(mktemp) || revision_error "cannot stage a private snapshot"
+        trap 'rm -f "$input"' EXIT
+        trap 'exit 1' HUP INT TERM
+        project_git cat-file blob "$commit:${config##*:}" >"$input" || revision_error "cannot read $config"
+        data=$(read_yaml repo "$config" "$input")
+        rm -f "$input"
+        trap - EXIT HUP INT TERM
+      else data=$(read_yaml repo "$config" "$input"); fi ;;
+    *)
+      json() {
+        if [ -n "$commit" ]; then
+          project_git cat-file blob "$commit:${config##*:}" || printf '\nfalse\n'
+        else cat -- "$input" || printf '\nfalse\n'; fi
+      }
+      # Validate without serializing until the requested output (jq scalar semantics).
+      if ! data=$(json | jq -Rrse 'select(index("\u0000")==null and (fromjson|type=="object"))' 2>/dev/null); then
+        echo "resolve-config: $config is not one JSON object" >&2
+        unreadable
+      fi ;;
   esac
 fi
 if document_mode; then
-  if [ -n "$data" ]; then printf '%s\n' "$data"
-  elif [ "$mode" = document ]; then jq -c . "$input"; fi
+  if [ -n "$data" ]; then printf '%s\n' "$data" | jq -c .; fi
   exit
 fi
 
@@ -531,7 +537,7 @@ esac
 # Classify retired keys before discarding them. Keep values off argv and
 # diagnostics. Holds are checked at the action boundary, including retries.
 resolve() {
-  printf '%s\n' "${data:-null}" "$facts" | jq -nr --slurpfile json "${input:-/dev/null}" \
+  printf '%s\n' "${data:-null}" "$facts" | jq -nr \
   --arg mode "$mode" --arg checks "$checks" --arg key "$key" --arg default "$default" \
   --argjson attended "$attended" --argjson explicit "$committed_only" '
   def present($p): (try (getpath($p[:-1]) | objects | has($p[-1])) catch false) // false;
@@ -539,7 +545,7 @@ resolve() {
     then to_entries[] | .key as $k | .value | leaves | [$k]+. else [] end;
   def note: (.+"\n") | stderr | empty;
   def stop: ("resolve-config: exit 14 — " + . + ". Stop and report this; never continue on defaults.\n") | halt_error(14);
-  (input // $json[0] // {}) as $raw | input as $facts
+  (input // {}) as $raw | input as $facts
   | def retired:
       . as $c
       | def rule($action;$keys): $keys | split(" ")[] | split(".") as $p

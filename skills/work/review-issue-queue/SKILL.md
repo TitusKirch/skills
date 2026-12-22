@@ -29,7 +29,7 @@ For OpenCode copy [the template](templates/opencode-agent.md) to `.opencode/agen
 - **Required** `review-issue`. Preflight using **Reading the config** in its REFERENCE. Stop on failure before config or locks.
 - **Required** `implement-issue` for reconcile, feedback and artifact binding. The same check validates both.
 - Resolve config with this skill's [`templates/resolve-config.sh`](templates/resolve-config.sh). Follow **Config** and **The forge and its host** in `review-issue`'s REFERENCE using `work.tracker` then `issue.tracker`. Pass the verified identity and any explicit target to workers.
-- Report applicable unset `verifyCi` once per drain, including unattended. Name `tituskirch-skills-setup`. Workers stay quiet. Keep defaults without config writes.
+- Follow **CI opt-in notice** in implement's REFERENCE. Report unset `verifyCi` where applicable once per drain, including unattended. Name `tituskirch-skills-setup`. Workers stay quiet. Keep defaults without config writes.
 - Require a request naming this loop or its work. A generic driver or queue request or a remark about waiting issues yields at most a preview. Explain what the review drain would do and how to request it.
 - Plan-only requests preview the queue and planned reconcile without locks or writes. A live run re-reads state before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
