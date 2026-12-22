@@ -171,7 +171,7 @@ skill fixes the same opening for the summaries it writes on request.
 ## Guardrails
 
 - **`implement-issue` is required**, and checked first (step 1).
-- **Single-flight per scope** — one implement-drain per checkout, one worker per issue, one implement run per tree (separate from the review locks; exclusive within one clone and all its worktrees — across clones only the label/assignee re-read narrows the race, and nothing guarantees it).
+- **Single-flight per scope** — one implement drain per checkout, one claim owner per issue, one writer per tree. Contributors lock separate trees under the owner's claim. Review locks are distinct. Across clones, re-reading labels and assignees only narrows the race.
 - **Reconcile first, select second** — never re-work an issue the sweep is about to reclaim.
 - **Claim-before-work, fresh fetch each iteration** — the worker leases each issue; the loop never snapshots the queue.
 - **The cap is mandatory** — never drain unbounded, and apply it **after** the ordering.

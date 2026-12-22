@@ -73,12 +73,12 @@ and published head. Each stage holds its own issue lock.
 The first issue has six effort starts and attempts, including the two
 contributors, and two review entries. The second has two starts and attempts
 and one review entry. Before claiming, reserve the first owner and both
-contributors in one effort request. Each has a separate launch ID. Reserve
-the pair's capacity together under one auxiliary item. Check each start and
-settle it on its own evidence. The auxiliary reservation ends only with both
-exit proofs. Each executed full check reserves and releases capacity under
-its own ID. Reuse starts no check. The model executes eight checks and the
-candidate executes seven.
+contributors in one effort request. Each has a separate launch ID. Once the
+owner holds the issue claim, reserve the pair's capacity together under one
+auxiliary item. Check each start and settle it on its own evidence. The
+auxiliary reservation ends only with both exit proofs. Each executed full
+check reserves and releases capacity under its own ID. Reuse starts no
+check. The model executes eight checks and the candidate executes seven.
 
 A separate probe caps effort at two starts and rejects the whole batch.
 The task ledger independently rejects a third admission under a two-item
@@ -94,11 +94,21 @@ worker selection, tracker and launch history, verdicts and remote effects.
 It supplies a hypothetical green result and verdict to isolate stale-base
 refusal before the second issue's actual handoff.
 
-Local contributor processes return commits from separate detached Git
-worktrees. Their private records bind assignment, observed exit, checkout,
-base, commit, receipt time and component checks. They supply no ordinary
-issue outcome. Git history, conflicts and the two ledgers are real in a
-disposable repository. Restart reloads private records and checks the
-surviving lock and charges. Helper timestamps use real time. All measured
-intervals use the fixture clock. No model or hosted job runs and no merge
-is submitted.
+Each implementation owner locks its `implement-<ref>` checkout before taking
+the issue lock. Each contributor locks only its detached checkout at
+`part-<ref>-<contributor-run>`. Both paths live under `tituskirch-skills/work/`
+in the absolute Git common directory. Here `<ref>` is the issue number.
+The replay observes all three tree locks at once and checks the same issue
+owner from both contributor checkouts.
+
+The second process's reply is lost. The owner recovers the commit from the
+assigned checkout after observing the process exit. For both contributions
+it verifies the detached HEAD, parent, changed files and component checks.
+The owner keeps both checkouts outside automatic cleanup and rechecks them
+through integration. Private records bind these results to the assignments
+and receipt times. Contributors supply no ordinary issue outcome.
+
+Git history, conflicts and the two ledgers are real in a disposable repository.
+Restart reloads private records and checks the surviving locks and charges.
+Helper timestamps use real time. All measured intervals use the fixture clock.
+No model or hosted job runs and no merge is submitted.

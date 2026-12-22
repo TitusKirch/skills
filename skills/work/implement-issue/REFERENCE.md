@@ -535,7 +535,9 @@ Invoke installed, model-invocable skills. Report the fallback when unavailable o
 
 Only the implementation claim owner integrates, publishes and hands off the issue. Before effort reservation or lease, record task, issue, owner and contributor runs, base and source revisions, parts, owners, interfaces, dependencies, shared sources, generated outputs and consumers. Agree when to exercise the first small end-to-end example. Use one worker if isolation or delegation is unsafe.
 
-Follow **Launching a worker**, **Task effort** and **Rolling admission**. The admission owner reserves all implementation starts together in one initial `effort reserve`, without `parent` or `coordinator`. Give each contributor `extra: true` and a distinct question. An existing solo reservation stays solo. Reconcile refusals before any fallback. Admit the claim owner once. After verifying the lease and authority, use `task reserve` for the whole auxiliary group with stable `item` such as the qualified issue plus `:parts`. Recheck limits, grants, mutexes, parent and reservations at dispatch. Give each a separate tree and bounded source assignment. Contributors return commits, never claim, push or hand off.
+Follow **Launching a worker**, **Task effort** and **Rolling admission**. The admission owner reserves all implementation starts together in one initial `effort reserve`, without `parent` or `coordinator`. Give each contributor `extra: true` and a distinct question. An existing solo reservation stays solo. Reconcile refusals before any fallback. Admit the claim owner once. After verifying the lease and authority, use `task reserve` for the whole auxiliary group with stable `item` such as the qualified issue plus `:parts`. Recheck limits, grants, mutexes, parent and reservations at dispatch. Bound each source assignment. Contributors return commits, never claim, push or hand off.
+
+Resolve `common=$(git rev-parse --path-format=absolute --git-common-dir) || exit`. For each contributor run `git worktree add --detach "$common/tituskirch-skills/work/part-<ref>-<contributor-run>" <base>` with path-safe tracker and run IDs. Verify the owner's live issue claim before each start. The contributor acquires, refreshes and releases only `tree` inside that checkout with its run ID. On a collision or restart, verify the registered path, run, assignment, HEAD and locks before recovery. Never overwrite or reuse another run's checkout. Keep these trees out of automatic cleanup. Retain them through integration and while any work or proof needs recovery.
 
 Use private returns for contributors. `worker-result` and tracker outcomes apply only to units. Check each assignment against the actual task, issue, claim owner, contributor run, part, base and isolated checkout. Witness exit independently. Reopen that checkout, verify the returned commit at HEAD, parent, scope and component checks. Record these facts, UTC receipt, disposition and resulting snapshot privately. After a lost reply recover from the same evidence or hold. Settle each effort separately. Finish the group only with every exit or proven no-start and reconciled work. Keep recoverable commits. A finished patch absent from the verified snapshot is **awaiting integration**. Reconcile on every return, finding, decision, handoff, restart and bounded wake. Consume eligible results before optional starts or another wait. For each deferral name owner and clearing event.
 
@@ -1130,7 +1132,7 @@ printf '%s' "$pages" | sh "$skill/templates/work-loop.sh" partition
 
 - **Claim before work** — take the `implementing` lease.
 - **Fresh fetch each iteration** — a drain re-queries the next eligible issue every loop and never works from a snapshot. [Dependency ordering](#dependency-ordering) plans the sequence, and each issue is still re-checked.
-- **Every worker takes the tree lock, then the issue lock, before the lease** ([the single-flight lock](#the-single-flight-lock)). A direct run never takes or waits on the drain lock: two agents on different issues run at once, each in its own tree, and a direct run and a drain never lease the same issue.
+- **The claim owner takes the tree lock and then the issue lock before the lease** ([the single-flight lock](#the-single-flight-lock)). Direct runs skip the drain lock. Separate issues can proceed in separate trees. Contributors hold only their assigned tree.
 - **Clean-tree assert** between issues: a worker that left the tree dirty halts the drain.
 - **Cross-repo isolation** on a shared Linear team comes from repo scope (`trackers/linear.md`).
 
@@ -1323,7 +1325,7 @@ With `branch:<name>` integrate serially. Admission and locks apply to either str
 
 ### Cleaning up worktrees
 
-Every checkout the loops create, including runner, scratch or recovery trees, uses `git worktree add` at `tituskirch-skills/work/implement-<ref>` or `tituskirch-skills/work/review-<ref>` under the absolute `git rev-parse --git-common-dir`. Use the path-safe tracker ref. Other checkouts may be reused, but are outside cleanup.
+Except for [contributor trees](#integrating-contributions), each new checkout, including runner, scratch and recovery trees, uses `git worktree add` at `tituskirch-skills/work/implement-<ref>` or `tituskirch-skills/work/review-<ref>` under the absolute `git rev-parse --git-common-dir`. Use the path-safe tracker ref. Other checkouts may be reused, but are outside cleanup.
 
 **At startup**, each drain compares its derived paths with `git worktree list --porcelain -z`, even if the queue is empty. Report unregistered directories and keep them. Previews skip cleanup.
 

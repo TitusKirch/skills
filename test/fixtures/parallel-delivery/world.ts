@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const pinned = 'c2d8341836fbd6c2d14187c4ade9e684d4a129e4';
@@ -51,6 +51,11 @@ export function fixture(root: string, cwd: string, baseline: boolean) {
     execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'dev', '--object-format=sha1');
   git('remote', 'add', 'origin', 'https://github.com/acme/shop.git');
+  const work = join(
+    git('rev-parse', '--path-format=absolute', '--git-common-dir'),
+    'tituskirch-skills',
+    'work'
+  );
   writeFileSync(
     join(cwd, 'gh'),
     `#!/bin/sh
@@ -89,11 +94,20 @@ esac
   const effort = (issue: string, action: string, request: object = {}) =>
     shell([loop, 'effort', action, issue], request);
   const worklock = join(scripts, 'worklock.sh');
-  const lock = (action: 'acquire' | 'release', name: string, run: string) =>
-    execFileSync('sh', [worklock, action, name, run], { cwd, env });
-  function holder(name: string) {
+  const lock = (
+    action: 'acquire' | 'release',
+    name: string,
+    run: string,
+    location = cwd,
+    ...args: string[]
+  ) =>
+    execFileSync('sh', [worklock, action, name, run, ...args], {
+      cwd: location,
+      env
+    });
+  function holder(name: string, location = cwd) {
     const result = spawnSync('sh', [worklock, 'judge', name], {
-      cwd,
+      cwd: location,
       env,
       encoding: 'utf8'
     });
@@ -129,43 +143,71 @@ esac
       { scripts, ...vars }
     );
   }
-  function snapshot(source: string, copy: string, ...parents: string[]) {
-    writeFileSync(join(cwd, 'helper'), source);
-    writeFileSync(join(cwd, 'consumer'), copy);
-    git('add', 'helper', 'consumer');
-    return git(
+  function ownerTree(ref: string, revision: string) {
+    const location = join(work, 'implement-' + ref);
+    const branch = 'ai/' + ref + '-change';
+    if (!existsSync(location))
+      git('worktree', 'add', '-q', '-b', branch, location, revision);
+    assert.equal(git('-C', location, 'branch', '--show-current'), branch);
+    assert.equal(git('-C', location, 'rev-parse', 'HEAD'), revision);
+    return location;
+  }
+  function snapshot(
+    location: string,
+    source: string,
+    copy: string,
+    ...parents: string[]
+  ) {
+    const here = (...args: string[]) => git('-C', location, ...args);
+    writeFileSync(join(location, 'helper'), source);
+    writeFileSync(join(location, 'consumer'), copy);
+    here('add', 'helper', 'consumer');
+    return here(
       'commit-tree',
-      git('write-tree'),
+      here('write-tree'),
       '-m',
       source,
       ...parents.flatMap((p) => ['-p', p])
     );
   }
-  const base = snapshot('v', 'v');
+  const base = snapshot(cwd, 'v', 'v');
   git('update-ref', 'refs/heads/dev', base);
   const read = (id: string, file = 'helper') => git('show', id + ':' + file);
   const drift = (id: string) =>
     git('rev-parse', id + ':helper') !== git('rev-parse', id + ':consumer');
   // A local process stands in for a contributor. Its exit and detached HEAD
   // are observable independently of the commit it reports on stdout.
-  function contribute(location: string, source: string, copy: string) {
-    git('worktree', 'add', '-q', '--detach', location, base);
+  function contribute(
+    part: { location: string; id: string; source: string },
+    copy: string,
+    reply: boolean
+  ) {
+    const { location, id, source } = part;
     const result = spawnSync(
       'sh',
       [
         '-ec',
-        `printf %s "$1" >helper
+        `sh "$3" heartbeat tree "$4" >/dev/null
+         printf %s "$1" >helper
          printf %s "$2" >consumer
          git commit -qam "$1"
-         git rev-parse HEAD`,
+         git rev-parse HEAD
+         sh "$3" release tree "$4" >/dev/null`,
         'part',
         source,
-        copy
+        copy,
+        worklock,
+        id
       ],
-      { cwd: location, env, encoding: 'utf8' }
+      {
+        cwd: location,
+        env,
+        encoding: 'utf8',
+        stdio: ['ignore', reply ? 'pipe' : 'ignore', 'pipe']
+      }
     );
     assert.equal(result.status, 0, result.stderr);
-    return { exit: result.status, commit: result.stdout.trim() };
+    return { exit: result.status, commit: result.stdout?.trim() };
   }
 
   const ci = new Set<string>();
@@ -231,6 +273,8 @@ esac
   return {
     inputs,
     git,
+    work,
+    ownerTree,
     task,
     effort,
     lock,

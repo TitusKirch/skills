@@ -29,6 +29,11 @@ const captured = {
 
 const a = 'github:acme/shop#1',
   b = 'github:acme/shop#2';
+function trackerRef(issue: string) {
+  const ref = issue.split('#')[1]!;
+  assert.match(ref, /^[1-9]\d*$/);
+  return ref;
+}
 const needs = { cpu: 1, memory: 1, disk: 1, provider: 1 };
 function budget(now: number) {
   const signal = {
@@ -101,6 +106,8 @@ function replay(root: string, baseline = false) {
   const {
     inputs,
     git,
+    work,
+    ownerTree,
     task,
     effort,
     lock,
@@ -146,7 +153,7 @@ function replay(root: string, baseline = false) {
     run: Worker,
     parts: Worker[] = []
   ) {
-    const ref = issue.split('#')[1]!;
+    const ref = trackerRef(issue);
     const key = run.station + ':' + ref;
     const actions = [run, ...parts];
     const starts = issue === a ? events.starts[0] : events.starts[1];
@@ -166,6 +173,18 @@ function replay(root: string, baseline = false) {
     assert.equal(admitted.state, 'admitted');
     stages++;
     assert.equal(admitted.used, stages);
+    function checkStart(action: Worker) {
+      const checked = effort(issue, 'check', action);
+      assert.equal(checked.decision, 'reserved');
+      assert.deepEqual(checked.entry, { ...action, state: 'reserved' });
+    }
+    checkStart(run);
+    const location =
+      run.station === 'implement' ? ownerTree(ref, revision) : cwd;
+    if (run.station === 'implement')
+      lock('acquire', 'tree', run.id, location, ref);
+    lock('acquire', key, run.id, location);
+    assert.equal(holder(key, location), run.id);
     if (parts.length) {
       const ids = parts.map(({ id }) => id);
       const group = task(
@@ -176,14 +195,9 @@ function replay(root: string, baseline = false) {
       assert.equal(group.state, 'reserved');
       assert.deepEqual(group.admission.workers, ids);
       assert.equal(group.used, admitted.used);
+      parts.forEach(checkStart);
     }
-    for (const action of actions) {
-      const checked = effort(issue, 'check', action);
-      assert.equal(checked.decision, 'reserved');
-      assert.deepEqual(checked.entry, { ...action, state: 'reserved' });
-    }
-    lock('acquire', key, run.id);
-    return { ...run, issue, ref, key };
+    return { ...run, issue, ref, key, location };
   }
   type Stage = ReturnType<typeof startStage>;
   function settle(issue: string, id: string, proof: string) {
@@ -205,7 +219,9 @@ function replay(root: string, baseline = false) {
       });
       assert.equal(fresh.decision, 'reserved');
     }
-    lock('release', key, id);
+    lock('release', key, id, stage.location);
+    if (stage.station === 'implement')
+      lock('release', 'tree', id, stage.location);
     const exit = settle(issue, id, 'fixture exit ' + outcome + ' ' + sha);
     task('finish', id, outcome, JSON.stringify([exit]));
   }
@@ -216,7 +232,7 @@ function replay(root: string, baseline = false) {
     owner: owner.id,
     id,
     part: index ? 'right' : 'left',
-    location: join(cwd, id),
+    location: join(work, `part-${trackerRef(a)}-${id}`),
     base,
     source: index ? 'vb' : 'va'
   }));
@@ -232,15 +248,29 @@ function replay(root: string, baseline = false) {
   assert.equal(late.decision, 'stop');
   assert.match(late.reason, /only its own retry or refinement/);
 
-  function receive(index: number, at: number, copy: string) {
+  // Both part locks must coexist with the owner's tree and shared issue claim.
+  for (const { id, location, owner, base } of assignments) {
+    git('worktree', 'add', '-q', '--detach', location, base);
+    assert.equal(holder(implementing.key, location), owner);
+    lock('acquire', 'tree', id, location, implementing.ref);
+  }
+  assert.equal(holder('tree', implementing.location), owner.id);
+  for (const { id, location } of assignments)
+    assert.equal(holder('tree', location), id);
+
+  function receive(index: number, at: number, copy: string, reply = true) {
     const assignment = assignments[index]!;
-    const { location, source } = assignment;
-    const result = contribute(location, source, copy);
+    const { location } = assignment;
+    const result = contribute(assignment, copy, reply);
+    assert.equal(holder('tree', location), null);
+    assert.equal(result.commit !== undefined, reply);
+    const commit = result.commit ?? git('-C', location, 'rev-parse', 'HEAD');
     return {
       ...assignment,
-      ...result,
+      exit: result.exit,
+      commit,
       receivedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, at)).toISOString(),
-      checks: { source: read(result.commit), drift: drift(result.commit) }
+      checks: { source: read(commit), drift: drift(commit) }
     };
   }
   type Receipt = ReturnType<typeof receive>;
@@ -250,8 +280,12 @@ function replay(root: string, baseline = false) {
     assert.deepEqual(assignment, planned);
     assert.equal(exit, 0);
     assert.ok(Number.isFinite(Date.parse(receivedAt)));
-    assert.equal(git('-C', assignment.location, 'rev-parse', 'HEAD'), commit);
+    const here = (...args: string[]) => git('-C', assignment.location, ...args);
+    assert.equal(here('branch', '--show-current'), '');
+    assert.equal(here('rev-parse', 'HEAD'), commit);
     assert.equal(git('rev-parse', commit + '^'), assignment.base);
+    const files = git('diff', '--name-only', assignment.base, commit);
+    assert.match(files, /^(consumer\n)?helper$/);
     assert.equal(read(commit), assignment.source);
     assert.deepEqual(checks, {
       source: assignment.source,
@@ -327,9 +361,15 @@ function replay(root: string, baseline = false) {
   assert.equal(action, baseline ? 'wait' : 'consume');
   const start = action === 'consume' ? events.first : events.wake;
   let now = start + events.integration[0];
-  const partial = snapshot(read(first), read(first), first);
+  const partial = snapshot(
+    implementing.location,
+    read(first),
+    read(first),
+    first
+  );
   const incorporated = [{ commit: first, snapshot: partial }];
-  const secondReturn = receive(1, events.second, 'vb');
+  // Lose the second reply. Its exit and assigned detached HEAD survive.
+  const secondReturn = receive(1, events.second, 'vb', false);
   const second = secondReturn.commit;
   assert.throws(() => validate({ ...firstReturn, commit: second }));
   const secondExit = settlePart(secondReturn);
@@ -347,6 +387,7 @@ function replay(root: string, baseline = false) {
     [[owner.id]]
   );
   assert.equal(holder(implementing.key), claim);
+  assert.equal(holder('tree', implementing.location), owner.id);
   assert.deepEqual(
     effort(a, 'status').entries.map(
       ({ id, state }: { id: string; state: string }) => [id, state]
@@ -388,7 +429,13 @@ function replay(root: string, baseline = false) {
   }
   assert.deepEqual(commits, [first, second]);
   const combined = read(partial) + read(second).slice(1);
-  const failed = snapshot(combined, read(partial, 'consumer'), partial, second);
+  const failed = snapshot(
+    implementing.location,
+    combined,
+    read(partial, 'consumer'),
+    partial,
+    second
+  );
   function integrated(candidate: string, expected: 'hold' | 'integrated') {
     for (const commit of commits) {
       git('merge-base', '--is-ancestor', commit, candidate);
@@ -408,7 +455,13 @@ function replay(root: string, baseline = false) {
   integrated(failed, 'hold');
   assert.deepEqual(JSON.parse(readFileSync(record, 'utf8')), restored);
   assert.ok(!drift(partial));
-  const head = snapshot(combined, combined, partial, second);
+  const head = snapshot(
+    implementing.location,
+    combined,
+    combined,
+    partial,
+    second
+  );
   integrated(head, 'integrated');
   const eligibleWait = baseline
     ? start - events.first
@@ -505,6 +558,7 @@ function replay(root: string, baseline = false) {
   }
   const initial = binding(head, implementing);
   check(initial, 'vab');
+  restored.returned.forEach(validate);
   restored.incorporated = commits.map((commit) => ({ commit, snapshot: head }));
   writeFileSync(record, JSON.stringify(restored));
   if (!baseline) {
@@ -546,6 +600,7 @@ function replay(root: string, baseline = false) {
   function handoff(stage: Stage, sha: string) {
     assert.equal(stage.station, 'implement');
     assert.equal(holder(stage.key), stage.id);
+    assert.equal(holder('tree', stage.location), stage.id);
     const branch = 'ai/' + stage.ref + '-change';
     git('update-ref', 'refs/heads/' + branch, sha);
     rounds.set(stage.issue, (rounds.get(stage.issue) ?? 0) + 1);
@@ -583,7 +638,7 @@ function replay(root: string, baseline = false) {
   finishStage(firstReview, 'changesRequested', head);
   const rework = startStage(a, head, worker(5));
   now += events.feedback;
-  const fixed = snapshot('vab!', 'vab!', head);
+  const fixed = snapshot(rework.location, 'vab!', 'vab!', head);
   const repaired = binding(fixed, rework);
   check(repaired, 'vab!', initial);
   handoff(rework, fixed);
@@ -597,7 +652,7 @@ function replay(root: string, baseline = false) {
   now = Math.max(now, events.decision);
 
   const secondOwner = startStage(b, base, worker(7));
-  const other = snapshot('vc', 'vc', base);
+  const other = snapshot(secondOwner.location, 'vc', 'vc', base);
   const original = binding(other, secondOwner);
   check(original, 'vc', null, () =>
     git('update-ref', 'refs/heads/dev', fixed, base)
@@ -620,6 +675,7 @@ function replay(root: string, baseline = false) {
   }
   // The competing edits really conflict. Only the next entry takes in the tip.
   const refreshed = snapshot(
+    secondOwner.location,
     read(fixed) + read(other).slice(1),
     'vab!c',
     fixed,
