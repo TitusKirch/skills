@@ -17,7 +17,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { after, test, type TestContext } from 'node:test';
 import { ROOT, bindRuntime, copyStandalone } from './helpers.ts';
 
 const tool = join(
@@ -315,16 +315,37 @@ function status(expected: number, ...args: string[]) {
   return out.report;
 }
 
+const releaseSources = [
+  'skills/work',
+  'skills/repo',
+  'skills/docs',
+  'skills/meta',
+  'cores'
+].flatMap((path) => ['--source', join(ROOT, path)]);
+
+// The release is only read. Every install still gets its own destination,
+// generations and receipts, including the upgrade and the clean rollback.
+const releaseRoot = mkdtempSync(join(tmpdir(), 'installation-release-'));
+after(() => rmSync(releaseRoot, { recursive: true, force: true }));
+
+let exportedRelease: string | undefined;
+
+function standaloneExport() {
+  if (exportedRelease) return exportedRelease;
+  const output = join(releaseRoot, 'standalone');
+  const exported = spawnSync(
+    process.execPath,
+    [join(ROOT, 'scripts/gen-skills.ts'), '--standalone', output],
+    { encoding: 'utf8' }
+  );
+  assert.equal(exported.status, 0, exported.stderr);
+  exportedRelease = output;
+  return output;
+}
+
 test('the release installer activates the shared closure and can replace it with a standalone export', (t) => {
   const root = fixture(t);
   const scope = join(root, 'skills');
-  const roots = [
-    'skills/work',
-    'skills/repo',
-    'skills/docs',
-    'skills/meta',
-    'cores'
-  ].flatMap((path) => ['--source', join(ROOT, path)]);
   const selected = [
     'install',
     '--scope',
@@ -332,7 +353,7 @@ test('the release installer activates the shared closure and can replace it with
     '--skill',
     'review-issue-queue'
   ];
-  status(0, ...selected, ...roots, '--apply');
+  status(0, ...selected, ...releaseSources, '--apply');
   assert.deepEqual(readdirSync(scope).sort(), [
     'implement-issue',
     'review-issue',
@@ -354,13 +375,7 @@ test('the release installer activates the shared closure and can replace it with
   assert.equal(resolved.status, 0, resolved.stderr);
   assert.match(resolved.stdout, /^(true|false)\n$/);
 
-  const standalone = join(root, 'standalone');
-  const exported = spawnSync(
-    process.execPath,
-    [join(ROOT, 'scripts/gen-skills.ts'), '--standalone', standalone],
-    { encoding: 'utf8' }
-  );
-  assert.equal(exported.status, 0, exported.stderr);
+  const standalone = standaloneExport();
   status(0, ...selected, '--source', standalone, '--apply');
   assert.match(status(0, ...active), /verify-run.*standalone/);
   const clean = join(root, 'return');
@@ -388,27 +403,9 @@ test('the release installer activates the shared closure and can replace it with
 test('the installed suite agrees with the exported standalone roster after core removal', (t) => {
   const root = fixture(t);
   const scope = join(root, 'suite');
-  const categories = [
-    'skills/work',
-    'skills/repo',
-    'skills/docs',
-    'skills/meta'
-  ];
-  const sources = [...categories, 'cores'].flatMap((path) => [
-    '--source',
-    join(ROOT, path)
-  ]);
   const install = ['install', '--all', '--scope', scope];
-  status(0, ...install, ...sources, '--apply');
-  const standalone = join(root, 'standalone');
-  const exported = spawnSync(
-    process.execPath,
-    [join(ROOT, 'scripts/gen-skills.ts'), '--standalone', standalone],
-    {
-      encoding: 'utf8'
-    }
-  );
-  assert.equal(exported.status, 0, exported.stderr);
+  status(0, ...install, ...releaseSources, '--apply');
+  const standalone = standaloneExport();
   const config = '{"work":{"tracker":"local"},"pr":{"base":"dev"}}\n';
   write(join(root, '.tituskirch-skills.json'), config);
   const git = (...args: string[]) => {

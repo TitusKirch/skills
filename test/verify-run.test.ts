@@ -8,9 +8,10 @@
 // verdict about the change.
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -20,7 +21,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import {
   bindRuntime,
@@ -46,10 +47,47 @@ const skip =
   !usable &&
   'bubblewrap, prlimit or timeout is missing or not allowed to work here';
 
-/** A repository with one commit: a gate script, an ignore rule, a lockfile. */
-function repo(files: Record<string, string> = {}): string {
+function temporary() {
   const dir = mkdtempSync(join(tmpdir(), 'verify-run-'));
   dirs.push(dir);
+  return dir;
+}
+
+// Build each Git layout only when needed. Every caller gets private files,
+// indexes, hooks and refs, including those of any initialized submodules.
+function copies(build: () => string) {
+  let seed: string | undefined;
+  return () => {
+    seed ??= build();
+    const dir = temporary();
+    cpSync(seed, dir, { recursive: true, verbatimSymlinks: true });
+    return dir;
+  };
+}
+
+function git(dir: string, ...args: string[]) {
+  return execFileSync('git', ['-c', 'tag.gpgsign=false', ...args], {
+    cwd: dir,
+    stdio: 'pipe',
+    encoding: 'utf8'
+  }).trim();
+}
+
+function submodule(dir: string, ...args: string[]) {
+  git(dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', ...args);
+}
+
+const initialized = copies(() => {
+  const dir = temporary();
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.name', 't');
+  git(dir, 'config', 'user.email', 't@example.invalid');
+  return dir;
+});
+
+/** A repository with one commit: a gate script, an ignore rule, a lockfile. */
+function initialRepo(files: Record<string, string> = {}): string {
+  const dir = initialized();
   const all = {
     'gate.js': 'console.log("gate ran on " + process.version);\n',
     '.gitignore': 'ignored.txt\nnode_modules\n',
@@ -60,14 +98,25 @@ function repo(files: Record<string, string> = {}): string {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), body);
   }
-  const git = (...args: string[]) =>
-    spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
-  git('init', '-q', '-b', 'main');
-  git('config', 'user.name', 't');
-  git('config', 'user.email', 't@example.invalid');
-  git('add', '-A');
-  git('commit', '-qm', 'init');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'init');
   return dir;
+}
+
+const plainRepo = copies(initialRepo);
+function repo(files?: Record<string, string>) {
+  return files ? initialRepo(files) : plainRepo();
+}
+
+function commandPaths(...tools: string[]) {
+  return execFileSync(
+    'sh',
+    ['-c', 'for tool do command -v "$tool" || :; done', 'sh', ...tools],
+    { encoding: 'utf8' }
+  )
+    .trim()
+    .split('\n')
+    .filter(Boolean);
 }
 
 function run(
@@ -96,11 +145,7 @@ function run(
   return { status: out.status, stdout, stderr: out.stderr, record };
 }
 
-const head = (dir: string) =>
-  spawnSync('git', ['rev-parse', 'HEAD'], {
-    cwd: dir,
-    encoding: 'utf8'
-  }).stdout.trim();
+const head = (dir: string) => git(dir, 'rev-parse', 'HEAD');
 
 it('shared and standalone runners produce independent evidence for the requested head', () => {
   const dir = repo();
@@ -557,38 +602,45 @@ describe('green, red and "could not run" are three different answers', () => {
     { skip },
     () => {
       const dir = repo();
-      const expecting = (printed: string, version: string) => {
-        const bin = mkdtempSync(join(tmpdir(), 'verify-run-tool-'));
-        dirs.push(bin);
-        for (const [tool, line] of [
-          ['first', 'first 1.0'],
-          ['tool', printed]
-        ] as const) {
-          writeFileSync(join(bin, tool), `#!/bin/sh\necho '${line}'\n`);
-          chmodSync(join(bin, tool), 0o755);
-        }
-        const expect = ['--expect', 'first=first 1', '--expect'];
-        return run(dir, [
+      const expecting = (versions: [string, string][]) => {
+        const bin = temporary();
+        const tools = versions.map(([resolved, expected], index) => {
+          const tool = `tool${index}`;
+          writeFileSync(join(bin, tool), `#!/bin/sh\necho '${resolved}'\n`, {
+            mode: 0o755
+          });
+          return { tool, expected, resolved };
+        });
+        const out = run(dir, [
           '--tool',
           bin,
-          ...expect,
-          `tool=${version}`,
+          ...tools.flatMap(({ tool, expected }) => [
+            '--expect',
+            `${tool}=${expected}`
+          ]),
           '--',
           'true'
         ]);
+        assert.deepEqual(out.record.toolchain, tools, out.stderr);
+        return out;
       };
+      // The runner stops at the first mismatch. Keep those runs separate.
       for (const [printed, version] of [
         ['Python 3.10.12', 'Python 3.10.1'],
         ['v220.1.0', 'v22']
       ] as const) {
-        const out = expecting(printed, version);
+        const out = expecting([
+          ['first 1.0', 'first 1'],
+          [printed, version]
+        ]);
         assert.equal(out.status, 3, `${version} took ${printed}`);
         assert.equal(
           out.record.reason,
-          `wrong toolchain: tool resolves to ${printed} inside the runner, expected ${version}`
+          `wrong toolchain: tool1 resolves to ${printed} inside the runner, expected ${version}`
         );
       }
-      for (const [printed, version] of [
+      const accepted = expecting([
+        ['first 1.0', 'first 1'],
         ['v22.14.0', 'v22.14.0'],
         ['v22.14.0', 'v22.'],
         ['v22.14.0', 'v'],
@@ -597,10 +649,8 @@ describe('green, red and "could not run" are three different answers', () => {
         ['GNU Make 4.4', 'GNU Make 4.4'],
         ['GNU Make 4.4.1', 'GNU Make 4.4'],
         ['rustc 1.100.1 (20ddd0171 2026-11-25)', 'rustc 1.100.1']
-      ] as const) {
-        const out = expecting(printed, version);
-        assert.equal(out.status, 0, `${version} refused ${printed}`);
-      }
+      ]);
+      assert.equal(accepted.status, 0, accepted.stderr);
     }
   );
 
@@ -694,7 +744,7 @@ describe('green, red and "could not run" are three different answers', () => {
     // Everything the script needs except bubblewrap.
     const bin = mkdtempSync(join(tmpdir(), 'verify-run-bin-'));
     dirs.push(bin);
-    for (const tool of [
+    for (const path of commandPaths(
       'sh',
       'git',
       'tar',
@@ -714,12 +764,8 @@ describe('green, red and "could not run" are three different answers', () => {
       'readlink',
       'rm',
       'mkdir'
-    ]) {
-      const real = spawnSync('sh', ['-c', `command -v ${tool}`], {
-        encoding: 'utf8'
-      }).stdout.trim();
-      if (real) symlinkSync(real, join(bin, tool));
-    }
+    ))
+      symlinkSync(path, join(bin, basename(path)));
     const out = run(repo(), ['--', 'true'], { PATH: bin });
     assert.equal(out.status, 3, out.stderr);
     assert.equal(out.record.verdict, 'unavailable');
@@ -727,12 +773,10 @@ describe('green, red and "could not run" are three different answers', () => {
   });
 
   it('a call it cannot read is a usage error, before anything runs', () => {
-    assert.equal(run(repo(), ['--']).status, 2);
-    assert.equal(run(repo(), ['--timeout', 'soon', '--', 'true']).status, 2);
-    assert.equal(
-      run(repo(), ['--deps', 'node_modules', '--', 'true']).status,
-      2
-    );
+    const dir = repo();
+    assert.equal(run(dir, ['--']).status, 2);
+    assert.equal(run(dir, ['--timeout', 'soon', '--', 'true']).status, 2);
+    assert.equal(run(dir, ['--deps', 'node_modules', '--', 'true']).status, 2);
   });
 });
 
@@ -783,14 +827,8 @@ describe('the boundary', () => {
     () => {
       const dir = repo({ '.gitattributes': '*.js filter=marker\n' });
       const ran = join(dir, 'filter-ran');
-      spawnSync(
-        'git',
-        ['config', 'filter.marker.smudge', `sh -c 'touch ${ran}; cat'`],
-        { cwd: dir }
-      );
-      spawnSync('git', ['config', 'filter.marker.required', 'true'], {
-        cwd: dir
-      });
+      git(dir, 'config', 'filter.marker.smudge', `sh -c 'touch ${ran}; cat'`);
+      git(dir, 'config', 'filter.marker.required', 'true');
       const out = run(dir, ['--tool', NODE, '--', 'node', 'gate.js']);
       assert.equal(out.status, 0, out.stderr);
       assert.ok(
@@ -883,18 +921,8 @@ describe('the source', () => {
     () => {
       const dir = repo();
       const lib = repo();
-      const git = (...args: string[]) =>
-        assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
-      git(
-        '-c',
-        'protocol.file.allow=always',
-        'submodule',
-        '--quiet',
-        'add',
-        lib,
-        'vendor/größe'
-      );
-      git('commit', '-qm', 'submodule');
+      submodule(dir, 'add', lib, 'vendor/größe');
+      git(dir, 'commit', '-qm', 'submodule');
       const needs = ['--', 'test', '-f', 'vendor/größe/gate.js'];
       const fails = ['--', 'false'];
       const lacking = (...args: string[]) => {
@@ -916,7 +944,7 @@ describe('the source', () => {
         run(dir, ['--tree', ...fails]).record.reason,
         /submodule/
       );
-      git('submodule', '--quiet', 'deinit', '-f', 'vendor/größe');
+      git(dir, 'submodule', '--quiet', 'deinit', '-f', 'vendor/größe');
       lacking('--tree', ...needs);
       assert.equal(run(dir, ['--tree', '--', 'true']).status, 0);
 
@@ -937,13 +965,8 @@ describe('the source', () => {
         'app/old.js': '\n',
         'tests/main.test.js': 'process.exit(1);\n'
       });
-      const sparse = (...args: string[]) =>
-        assert.equal(
-          spawnSync('git', ['sparse-checkout', ...args], { cwd: dir }).status,
-          0
-        );
-      sparse('init', '--cone');
-      sparse('set', 'app');
+      git(dir, 'sparse-checkout', 'init', '--cone');
+      git(dir, 'sparse-checkout', 'set', 'app');
       assert.ok(!existsSync(join(dir, 'tests')));
       const out = run(dir, ['--tree', '--', 'echo', 'ran']);
       assert.equal(out.status, 3, out.stderr);
@@ -952,7 +975,7 @@ describe('the source', () => {
       assert.doesNotMatch(out.stdout, /ran/);
 
       // With every tracked file selected, a deletion is part of the change as ever.
-      sparse('set', 'app', 'tests');
+      git(dir, 'sparse-checkout', 'set', 'app', 'tests');
       rmSync(join(dir, 'app/old.js'));
       const whole = run(dir, ['--tree', '--', 'ls', 'app', 'tests']);
       assert.equal(whole.status, 0, whole.stderr);
@@ -961,44 +984,33 @@ describe('the source', () => {
     }
   );
 
-  /**
-   * A working tree with a submodule that has one of its own, and a repository it does not track.
-   * Each holds a file tracked although a rule ignores it, a changed, a deleted, an untracked and an ignored file, and a directory that a link
-   * out of the repository has replaced.
-   */
-  const nesting = () => {
-    const git = (cwd: string, ...args: string[]) => {
-      const out = spawnSync(
-        'git',
-        ['-c', 'protocol.file.allow=always', ...args],
-        { cwd, encoding: 'utf8' }
-      );
-      assert.equal(out.status, 0, `git ${args.join(' ')}: ${out.stderr}`);
-    };
-    const outside = mkdtempSync(join(tmpdir(), 'verify-run-'));
-    dirs.push(outside);
-    writeFileSync(join(outside, 'b.txt'), 'outside\n');
-    const files = {
+  // A submodule with a submodule of its own, plus an untracked repository.
+  const nestedRepo = copies(() => {
+    const inner = repo({
       'deep/a.txt': 'old\n',
       'gone.txt': 'x\n',
       'moved/b.txt': 'x\n'
-    };
-    const library = () => {
-      const at = repo(files);
-      writeFileSync(join(at, 'deep/ignored.txt'), 'tracked\n');
-      git(at, 'add', '-f', 'deep/ignored.txt');
-      git(at, 'commit', '-qm', 'tracked all the same');
-      return at;
-    };
-    const inner = library();
-    const lib = library();
-    git(lib, 'submodule', '--quiet', 'add', inner, 'inner');
+    });
+    writeFileSync(join(inner, 'deep/ignored.txt'), 'tracked\n');
+    git(inner, 'add', '-f', 'deep/ignored.txt');
+    git(inner, 'commit', '-qm', 'tracked all the same');
+    const lib = temporary();
+    cpSync(inner, lib, { recursive: true });
+    submodule(lib, 'add', inner, 'inner');
     git(lib, 'commit', '-qm', 'submodule');
     const dir = repo();
-    git(dir, 'submodule', '--quiet', 'add', lib, 'lib');
-    git(dir, 'submodule', '--quiet', 'update', '--init', '--recursive');
+    submodule(dir, 'add', lib, 'lib');
+    submodule(dir, 'update', '--init', '--recursive');
     git(dir, 'commit', '-qm', 'submodule');
     git(dir, 'clone', '-q', inner, 'own');
+    return dir;
+  });
+
+  // Change each checkout independently, including a link to a private outside directory.
+  const nesting = () => {
+    const dir = nestedRepo();
+    const outside = temporary();
+    writeFileSync(join(outside, 'b.txt'), 'outside\n');
     for (const nested of ['lib', 'lib/inner', 'own']) {
       const at = join(dir, nested);
       writeFileSync(join(at, 'deep/a.txt'), 'changed\n');
@@ -1064,11 +1076,8 @@ describe('the source', () => {
       const ran = join(dir, 'own/.git/ran');
       const hook = join(dir, 'own/.git/monitor');
       writeFileSync(hook, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 });
-      for (const args of [
-        ['config', 'core.fsmonitor', hook],
-        ['update-index', '--fsmonitor']
-      ])
-        spawnSync('git', args, { cwd: join(dir, 'own') });
+      git(join(dir, 'own'), 'config', 'core.fsmonitor', hook);
+      git(join(dir, 'own'), 'update-index', '--fsmonitor');
       rmSync(ran, { force: true });
       const out = run(dir, ['--tree', '--', 'test', '-f', 'own/gate.js']);
       assert.equal(out.status, 0, out.stderr);
@@ -1107,15 +1116,13 @@ describe('the source', () => {
     { skip },
     () => {
       const dir = nesting();
-      const git = (...args: string[]) =>
-        assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
       symlinkSync('deep', join(dir, 'vendor'));
-      git('add', 'vendor');
-      git('commit', '-qm', 'link');
+      git(dir, 'add', 'vendor');
+      git(dir, 'commit', '-qm', 'link');
       rmSync(join(dir, 'vendor'));
       mkdirSync(join(dir, 'vendor'));
       writeFileSync(join(dir, 'vendor/plain.txt'), 'x\n');
-      git('clone', '-q', 'own', 'vendor/widget');
+      git(dir, 'clone', '-q', 'own', 'vendor/widget');
       writeFileSync(join(dir, 'vendor/widget/ignored.txt'), 'local\n');
       for (const refs of [[], ['--ref', 'main']]) {
         const list = 'ls -A vendor vendor/widget';
@@ -1297,8 +1304,9 @@ describe('other inputs', () => {
     () => {
       const store = mkdtempSync(join(tmpdir(), 'verify-run-store-'));
       dirs.push(store);
+      const dir = repo();
       writeFileSync(join(store, 'pkg.tgz'), 'artifact');
-      const out = run(repo(), [
+      const out = run(dir, [
         '--input',
         store,
         '--',
@@ -1309,12 +1317,7 @@ describe('other inputs', () => {
       assert.equal(out.status, 0, out.stderr);
       assert.match(out.stdout, /artifact/);
       assert.doesNotMatch(out.stdout, /STORE-WRITABLE/);
-      const missing = run(repo(), [
-        '--input',
-        join(store, 'nope'),
-        '--',
-        'true'
-      ]);
+      const missing = run(dir, ['--input', join(store, 'nope'), '--', 'true']);
       assert.equal(missing.status, 3);
       assert.match(missing.record.reason, /missing input/);
     }
@@ -1322,15 +1325,6 @@ describe('other inputs', () => {
 });
 
 describe('the Git history a gate needs', () => {
-  const git = (dir: string, ...args: string[]) => {
-    const out = spawnSync('git', ['-c', 'tag.gpgsign=false', ...args], {
-      cwd: dir,
-      encoding: 'utf8'
-    });
-    assert.equal(out.status, 0, `git ${args.join(' ')}: ${out.stderr}`);
-    return out.stdout.trim();
-  };
-
   it(
     'a carried ref resolves inside to the commit it names outside, under its full name, with its history',
     { skip },
@@ -1651,16 +1645,7 @@ describe('the Git history a gate needs', () => {
     () => {
       const dir = repo();
       const sub = repo();
-      git(
-        dir,
-        '-c',
-        'protocol.file.allow=always',
-        'submodule',
-        '--quiet',
-        'add',
-        sub,
-        'sub'
-      );
+      submodule(dir, 'add', sub, 'sub');
       git(dir, 'commit', '-qm', 'submodule');
       const out = run(dir, [
         '--tree',
@@ -1714,15 +1699,11 @@ describe('the Git history a gate needs', () => {
 
 describe('the script itself', () => {
   it('parses under the shells a skill may meet', () => {
-    for (const shell of ['sh', 'dash', 'bash', 'busybox']) {
-      const found = spawnSync('sh', ['-c', `command -v ${shell}`], {
-        encoding: 'utf8'
-      }).stdout.trim();
-      if (!found) continue;
-      const args = shell === 'busybox' ? ['sh', '-n', SCRIPT] : ['-n', SCRIPT];
-      const out = spawnSync(found, args, { encoding: 'utf8' });
+    for (const shell of commandPaths('sh', 'dash', 'bash', 'busybox')) {
+      const args =
+        basename(shell) === 'busybox' ? ['sh', '-n', SCRIPT] : ['-n', SCRIPT];
+      const out = spawnSync(shell, args, { encoding: 'utf8' });
       assert.equal(out.status, 0, `${shell}: ${out.stderr}`);
     }
-    chmodSync(SCRIPT, 0o755);
   });
 });

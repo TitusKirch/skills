@@ -17,7 +17,7 @@ import {
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -164,18 +164,26 @@ export interface Sandbox {
 
 /**
  * Build a throwaway repo with `fixture` as its config, plus an isolated copy of
- * `skillPath` (e.g. "work/implement-issue"). Nothing is written inside this repo.
+ * a skill path (e.g. "work/implement-issue") or a pristine sandbox.
  */
 export function sandbox(
   fixture: string | null,
-  skillPath = 'work/implement-issue'
+  source: string | Sandbox = 'work/implement-issue'
 ): Sandbox {
   const base = mkdtempSync(join(tmpdir(), 'tituskirch-skills-test-'));
   const repo = join(base, 'repo');
-  const skill = join(base, 'installed', skillPath.split('/').pop() as string);
-
-  mkdirSync(repo, { recursive: true });
-  execFileSync('git', ['init', '-q'], { cwd: repo });
+  const path = typeof source === 'string' ? source : source.skill;
+  const skill = join(base, 'installed', basename(path));
+  mkdirSync(dirname(skill), { recursive: true });
+  if (typeof source === 'string') {
+    mkdirSync(repo);
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    copyStandalone(source, skill);
+  } else {
+    // Copy an untouched installation and empty repository. Tests edit both.
+    cpSync(source.repo, repo, { recursive: true, verbatimSymlinks: true });
+    cpSync(source.skill, skill, { recursive: true, verbatimSymlinks: true });
+  }
 
   if (fixture) {
     cpSync(
@@ -183,9 +191,6 @@ export function sandbox(
       join(repo, '.tituskirch-skills.json')
     );
   }
-
-  mkdirSync(dirname(skill), { recursive: true });
-  copyStandalone(skillPath, skill);
 
   return {
     repo,

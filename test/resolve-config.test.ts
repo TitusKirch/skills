@@ -18,9 +18,12 @@ import {
   type Sandbox
 } from './helpers.ts';
 
-const boxes: Sandbox[] = [];
+// Materialize the default standalone resolver and initialize Git once. The seed
+// is never handed to a test. Explicit skill paths still get independent installs.
+const seed = sandbox(null);
+const boxes: Sandbox[] = [seed];
 const open = (fixture: string | null, skill?: string) => {
-  const box = sandbox(fixture, skill);
+  const box = sandbox(fixture, skill ?? seed);
   boxes.push(box);
   return box;
 };
@@ -842,23 +845,27 @@ test('colons in comments after YAML list scalars are ignored', () => {
 test('invalid YAML refuses with a redacted diagnostic in every resolver mode', () => {
   const box = open(null);
   const file = join(box.repo, '.tituskirch-skills.yml');
-  const cases = [
+  // All five modes parse the same layer before choosing their output.
+  // Empty inputs must never fall back, and private values must stay redacted.
+  const everyMode = [
     ['# empty', /empty document/],
     ['key: # comment', /implicit empty/],
     ['key # secret-value: value', /:1:1: comment before mapping colon/],
     ['outer:\n  key: 1\n  "key": secret-value', /duplicate key/],
-    ['true: value', /non-string key/],
     ['key:\n\tvalue: secret-value', /tab in indentation/],
     ['key: |\n  secret-value', /block scalar/],
     ['key: >\n  secret-value', /block scalar/],
     ['key: a\n  secret-value', /multi-line scalar/],
-    ['key: [[a]]', /nested.*flow collection/],
     ['key: [a,\n  secret-value]', /flow|multi-line/],
-    ['key: {a: b}', /flow mapping/],
     ['key: &secret-value a', /anchor/],
     ['key: *secret-value', /alias/],
+    ['key: !secret-value a', /tag/]
+  ] as const;
+  const syntax = [
+    ['true: value', /non-string key/],
+    ['key: [[a]]', /nested.*flow collection/],
+    ['key: {a: b}', /flow mapping/],
     ['key:\n  <<: {}', /merge key/],
-    ['key: !secret-value a', /tag/],
     ['%YAML 1.2\n---\nkey: a', /directive/],
     ['key: a\n---\nkey: b', /additional document/],
     ['key: 1e9999', /non-finite number/],
@@ -876,15 +883,16 @@ test('invalid YAML refuses with a redacted diagnostic in every resolver mode', (
       '2026-01-02'
     ].map((value) => [`key: ${value}`, /ambiguous plain scalar/] as const)
   ] as const;
-  for (const [source, reason] of cases) {
+  const modes = [
+    [],
+    ['--explain'],
+    ['--with-provenance'],
+    ['--attended'],
+    ['--get', 'key', '--default', 'fallback']
+  ];
+  function check(source: string, reason: RegExp, probes: string[][]) {
     writeFileSync(file, source);
-    for (const args of [
-      [],
-      ['--explain'],
-      ['--with-provenance'],
-      ['--attended'],
-      ['--get', 'key', '--default', 'fallback']
-    ]) {
+    for (const args of probes) {
       const out = resolve(box, {}, box.resolver, args);
       assert.equal(out.status, 12, out.stderr || source);
       assert.equal(out.stdout, '');
@@ -897,6 +905,8 @@ test('invalid YAML refuses with a redacted diagnostic in every resolver mode', (
       );
     }
   }
+  for (const [source, reason] of everyMode) check(source, reason, modes);
+  for (const [source, reason] of syntax) check(source, reason, [[]]);
 });
 
 test('mixed layers preserve whole agents, profile provenance and private limits', () => {
