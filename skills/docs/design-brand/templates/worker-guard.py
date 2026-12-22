@@ -46,7 +46,7 @@ def load_rules(folder):
     try:
         f = os.open(FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     except FileNotFoundError:
-        # A dangling symlink or an inaccessible path must never look empty.
+        # A dangling link is not absence.
         require(FILE not in os.listdir(folder))
         return []
     with os.fdopen(f, encoding="utf-8") as src:
@@ -120,9 +120,14 @@ def covers(scope, value):
 
 
 def preflight(args):
-    # The coordinator supplies a fresh, private record from its own checks.
-    # No settings, issue text, client output or persisted allowlist is read.
+    # Only the coordinator supplies fresh, private proof.
     p = json.load(sys.stdin, object_pairs_hook=distinct)
+    callers = p["callers"]
+    require(type(callers) is list and callers)
+    for path in callers:
+        require(type(path) is str and os.path.isabs(path) and os.path.isfile(path))
+        with open(path, "rb") as recipe:
+            require(any(line.rstrip(b"\r\n") == b"<!-- worker-preflight: task-v1 -->" for line in recipe))
     task, issue, run, attempt, cwd, hc, use, *argv = args
     require(attempt not in (task, run))
     require(all(token(s) and s != "-" for s in (task, issue, run, attempt, use)))

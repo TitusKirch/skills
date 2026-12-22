@@ -1,5 +1,7 @@
 # design-brand — Reference
 
+<!-- worker-preflight: task-v1 -->
+
 ## Config
 
 Agree on two qualified workers and two critique rounds by default. Keep the pair and ask before changing the round count.

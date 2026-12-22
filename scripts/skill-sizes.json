@@ -36,7 +36,7 @@
     },
     "repo/maintain-repo": {
       "skillMd": 13071,
-      "markdown": 40802
+      "markdown": 40838
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2706,
@@ -120,11 +120,11 @@
     },
     "work/implement-issue": {
       "skillMd": 17564,
-      "markdown": 198602
+      "markdown": 199063
     },
     "work/implement-issue-queue": {
-      "skillMd": 16622,
-      "markdown": 17068
+      "skillMd": 16658,
+      "markdown": 17104
     },
     "work/issue": {
       "skillMd": 7861,
@@ -132,11 +132,11 @@
     },
     "work/refine-issue": {
       "skillMd": 16149,
-      "markdown": 101341
+      "markdown": 101377
     },
     "work/refine-issue-queue": {
-      "skillMd": 19727,
-      "markdown": 20125
+      "skillMd": 19763,
+      "markdown": 20161
     },
     "work/report-loop": {
       "skillMd": 4979,
@@ -147,8 +147,8 @@
       "markdown": 103787
     },
     "work/review-issue-queue": {
-      "skillMd": 14828,
-      "markdown": 15228
+      "skillMd": 14864,
+      "markdown": 15264
     },
     "work/solve-problem": {
       "skillMd": 3408,
@@ -156,7 +156,7 @@
     },
     "work/supervise-repo": {
       "skillMd": 5361,
-      "markdown": 31657
+      "markdown": 31693
     },
     "work/tldr": {
       "skillMd": 6603,
@@ -176,7 +176,7 @@
     },
     "docs/design-brand": {
       "skillMd": 1955,
-      "markdown": 9383
+      "markdown": 9419
     },
     "docs/prune-adrs": {
       "skillMd": 9768,

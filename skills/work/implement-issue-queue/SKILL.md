@@ -14,6 +14,8 @@ disallowed-tools:
 
 # implement-issue-queue
 
+<!-- worker-preflight: task-v1 -->
+
 Drain approved and changes-requested issues through fresh `implement-issue` workers and hand them to `review-issue-queue` in `awaitingReview`. Use a repeating driver for continuous operation.
 
 **Scratch preview.** On an explicit request to preview reclaimable scratch, first run `sh "$skill/templates/work-loop.sh" scratch-preview` from any worktree. Summarize its advisory total, per-run sizes, exclusions and coverage, then stop. This uses Python 3 and local reads before queue setup, tracker access, locks or workers. The estimate needs readable mount identity, run-bound completion evidence and a private runner snapshot matching a locally reachable commit.

@@ -1,5 +1,7 @@
 # refine-issue — Reference
 
+<!-- worker-preflight: task-v1 -->
+
 Run [`templates/work-loop.sh`](templates/work-loop.sh) from the repo. A failed read gives no verdict.
 
 ## Reading this file

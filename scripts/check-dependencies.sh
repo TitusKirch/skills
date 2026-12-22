@@ -440,6 +440,23 @@ fi
 normalize_plan() {
   awk -F '\t' '
   # region installer
+  ($1=="skill" && $2~/^(implement|review|refine)-issue-queue$/) ||
+  ($1=="file" && ($3~/\/worker-guard\.py$/ ||
+    ($3~/\/REFERENCE\.md$/ && $2~/^(implement-issue|refine-issue|supervise-repo|maintain-repo|design-brand)$/))) {
+    marker = $3~/\.py$/ ? "# worker-preflight: task-v1" : "<!-- worker-preflight: task-v1 -->"
+    current=0
+    while ((ok=getline line < $3)>0) {
+      sub(/\r$/, "", line)
+      if (line==marker) {current=1; break}
+    }
+    close($3)
+    if (ok<0 || (launch && current!=generation)) {
+      print $5 ": incompatible worker guard"
+      exit 1
+    }
+    launch=1
+    generation=current
+  }
   ($1 == "shared" || $1 == "standalone") && $2 ~ /^(resolve-config|work-loop|worklock)$/ {
     legacy = $6 < ($2 == "resolve-config" ? 3 : 2)
     if (first && old != legacy) {

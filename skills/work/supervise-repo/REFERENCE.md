@@ -1,5 +1,7 @@
 # supervise-repo — Reference
 
+<!-- worker-preflight: task-v1 -->
+
 Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 ## Config

@@ -14,6 +14,8 @@ disallowed-tools:
 
 # refine-issue-queue
 
+<!-- worker-preflight: task-v1 -->
+
 Delegate each eligible issue to a fresh autonomous `refine-issue` worker. The brief and open
 questions go to `awaitingApproval` for a human. Report issues that could not be recorded.
 A repeating driver can run this drain alongside implementation and review.

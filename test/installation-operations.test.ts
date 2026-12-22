@@ -920,6 +920,101 @@ test('updating a core protects another consumer and reports incomplete activatio
   assert.equal(status(0, 'doctor', '--scope', scope), fixed);
 });
 
+// Setup inspects the bound files with its own checker. Keep every core interface
+// unchanged so an older worker can only be distinguished by its launch contract.
+function beforeTaskPreflight(path: string) {
+  const current = readFileSync(path, 'utf8');
+  const legacy = current.replace(
+    /^(?:<!-- worker-preflight: task-v1 -->|# worker-preflight: task-v1)\n/m,
+    ''
+  );
+  assert.notEqual(legacy, current, path);
+  write(path, legacy);
+}
+
+for (const [layout, worker] of [
+  ['copied', 'implement-issue'],
+  ['linked', 'refine-issue']
+] as const) {
+  const queue = worker + '-queue';
+  for (const legacy of [
+    ['caller'],
+    ['recipe', 'guard'],
+    ['recipe'],
+    ['guard'],
+    ['caller', 'recipe', 'guard']
+  ] as const) {
+    test(`doctor checks ${layout} ${queue} with legacy ${legacy.join(' + ')}`, (t) => {
+      const root = fixture(t);
+      const scope = join(root, 'skills');
+      for (const name of [queue, worker]) {
+        const installed = join(scope, name);
+        if (layout === 'copied') {
+          copyStandalone('work/' + name, installed);
+          continue;
+        }
+        const source = join(root, 'checkout', 'skills/work', name);
+        cpSync(join(ROOT, 'skills/work', name), source, { recursive: true });
+        mkdirSync(installed, { recursive: true });
+        for (const entry of readdirSync(source)) {
+          if (entry !== 'evals')
+            symlinkSync(join(source, entry), join(installed, entry));
+        }
+      }
+      if (layout === 'linked') {
+        const core = 'tituskirch-core';
+        symlinkSync(join(ROOT, 'cores', core), join(scope, core));
+      }
+      const files = {
+        caller: join(scope, queue, 'SKILL.md'),
+        recipe: join(scope, worker, 'REFERENCE.md'),
+        guard: join(scope, worker, 'templates/worker-guard.py')
+      };
+      for (const part of legacy) beforeTaskPreflight(files[part]);
+      const doctor = ['doctor', '--scope', scope, '--skill', queue];
+      if (legacy.length === 3) {
+        assert.match(status(0, ...doctor), /-issue-queue: runnable/);
+      } else {
+        const report = status(1, ...doctor);
+        assert.match(report, /-issue-queue: not runnable/);
+        assert.match(report, /-issue-queue -> .*incompatible worker guard/);
+      }
+    });
+  }
+}
+
+for (const change of ['upgrade', 'downgrade']) {
+  test(`a worker-only ${change} cannot break an installed review queue`, (t) => {
+    const root = fixture(t);
+    const scope = join(root, 'skills');
+    const source = join(root, 'release');
+    const queue = 'review-issue-queue';
+    const worker = 'implement-issue';
+    for (const name of [queue, 'review-issue', worker]) {
+      copyStandalone('work/' + name, join(source, name));
+    }
+    const replacement = join(root, 'replacement');
+    copyStandalone('work/' + worker, join(replacement, worker));
+    const older = change === 'upgrade' ? source : replacement;
+    if (older === source) beforeTaskPreflight(join(source, queue, 'SKILL.md'));
+    beforeTaskPreflight(join(older, worker, 'REFERENCE.md'));
+    beforeTaskPreflight(join(older, worker, 'templates/worker-guard.py'));
+
+    const install = ['install', '--scope', scope, '--apply', '--skill'];
+    status(0, ...install, queue, '--source', source);
+    const doctor = ['doctor', '--scope', scope, '--skill', queue];
+    const healthy = status(0, ...doctor);
+    const active = readlinkSync(join(scope, worker));
+    const report = status(1, ...install, worker, '--source', replacement);
+    assert.match(
+      report,
+      /review-issue-queue -> implement-issue.*incompatible worker guard/
+    );
+    assert.equal(readlinkSync(join(scope, worker)), active);
+    assert.equal(status(0, ...doctor), healthy);
+  });
+}
+
 test('a current queue cannot activate with a self-consistent legacy standalone worker', (t) => {
   const root = fixture(t);
   const scope = join(root, 'skills');

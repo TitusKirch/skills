@@ -3,22 +3,25 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempDisposableSync,
   readFileSync,
+  realpathSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { copyStandalone, ROOT } from './helpers.ts';
 
 const reference = (skill: string) =>
   readFileSync(join(ROOT, 'skills', skill, 'REFERENCE.md'), 'utf8');
 
-function recipe() {
-  const match = reference('work/implement-issue').match(
+const worker = join(ROOT, 'skills/work/implement-issue');
+function recipe(file: string) {
+  const match = readFileSync(file, 'utf8').match(
     /^# hc-launch:begin\n([\s\S]*?)^# hc-launch:end$/gm
   );
   assert.equal(match?.length, 1, 'one executable, marked hc launch recipe');
@@ -103,7 +106,8 @@ const authorization = {
   current: true,
   until: null
 };
-function harness() {
+function harness(providerDir = worker) {
+  const guidance = join(providerDir, 'REFERENCE.md');
   const scratch = mkdtempDisposableSync(join(tmpdir(), 'herdr-'));
   const dir = scratch.path;
   const hc = join(dir, 'checked hc');
@@ -130,18 +134,16 @@ function harness() {
   function call(
     script: string,
     proof: unknown = root,
-    vars: Record<string, string> = {}
+    vars: Record<string, string> = {},
+    callers: string[] = []
   ) {
-    return spawnSync('sh', ['-ec', recipe() + '\n' + script], {
+    return spawnSync('sh', ['-ec', recipe(guidance) + '\n' + script], {
       cwd: dir,
       encoding: 'utf8',
       env: {
         PATH: process.env.PATH,
         hc,
-        guard: join(
-          ROOT,
-          'skills/work/implement-issue/templates/worker-guard.py'
-        ),
+        guard: join(providerDir, 'templates/worker-guard.py'),
         cwd: dir,
         client_dir: dir,
         worker_use: 'review',
@@ -156,6 +158,7 @@ function harness() {
               effort: 'high',
               use: vars.worker_use ?? 'review',
               authorization,
+              callers: [...callers, guidance],
               checkout: dir,
               client: join(dir, provider),
               env: join(dir, 'env'),
@@ -276,6 +279,7 @@ describe('the Herdr launch in implement-issue', () => {
     for (const missing of [
       'hc',
       'authorization',
+      'callers',
       'refusal',
       'expired',
       'other_task',
@@ -305,6 +309,7 @@ describe('the Herdr launch in implement-issue', () => {
         effort: 'high',
         use: 'review',
         authorization,
+        callers: [join(worker, 'REFERENCE.md')],
         checkout: h.dir,
         client: join(h.dir, 'codex'),
         env: join(h.dir, 'env'),
@@ -362,6 +367,77 @@ describe('the Herdr launch in implement-issue', () => {
       assert.equal(h.calls('run').length, 0, missing);
     }
   });
+
+  for (const layout of ['standalone', 'shared']) {
+    it(`holds a legacy queue between a current supervisor and worker at admission and start (${layout})`, () => {
+      using install = mkdtempDisposableSync(join(tmpdir(), 'nested launch '));
+      const add = (name: string) => {
+        const path = join(install.path, name);
+        if (layout === 'standalone') copyStandalone('work/' + name, path);
+        else cpSync(join(ROOT, 'skills/work', name), path, { recursive: true });
+        return path;
+      };
+      if (layout === 'shared')
+        cpSync(
+          join(ROOT, 'cores/tituskirch-core'),
+          join(install.path, 'tituskirch-core'),
+          { recursive: true }
+        );
+      const supervisor = add('supervise-repo');
+      const queue = join(add('implement-issue-queue'), 'SKILL.md');
+      const provider = add('implement-issue');
+      const callers = [join(supervisor, 'REFERENCE.md'), queue];
+      const binding = [
+        join(supervisor, 'templates/check-dependencies.sh'),
+        supervisor,
+        '--optional',
+        'implement-issue-queue'
+      ];
+      const current = readFileSync(queue, 'utf8');
+      const legacy = current.replace(
+        /^<!-- worker-preflight: task-v1 -->\r?\n/m,
+        ''
+      );
+      using h = harness(provider);
+      const call = (script: string) =>
+        h.call(script, root, { worker_use: 'implement' }, callers);
+      // A first binding can pin an old caller alongside an intact new recipe and guard.
+      writeFileSync(queue, legacy);
+      const bound = execFileSync('sh', binding, { encoding: 'utf8' });
+      for (const path of [
+        ...callers,
+        join(provider, 'REFERENCE.md'),
+        join(provider, 'templates/worker-guard.py')
+      ])
+        assert.ok(bound.includes('\t' + realpathSync(path) + '\t'), path);
+      const held = call(admit());
+      assert.equal(held.status, 1, held.stderr);
+      assert.match(held.stderr, /Hold:/);
+      assert.ok(!existsSync(join(h.dir, 'claimed')));
+      assert.ok(!existsSync(join(h.dir, 'charged')));
+      assert.equal(h.calls('run').length, 0);
+
+      writeFileSync(queue, current);
+      const pinned = execFileSync('sh', binding, { encoding: 'utf8' });
+      pass(call(launch(codex, 'hc_preflight')));
+      writeFileSync(queue, legacy);
+      const start = call(launch());
+      assert.equal(start.status, 1, start.stderr);
+      assert.match(start.stderr, /Hold:/);
+      assert.ok(!existsSync(join(h.dir, 'pending')));
+      assert.equal(h.calls('run').length, 0);
+
+      // Even if the marker survives a replacement, pinned checksums must still hold.
+      writeFileSync(queue, current + '\nChanged.\n');
+      const changed = spawnSync(
+        'sh',
+        [...binding, '--recheck', pinned.trimEnd()],
+        { encoding: 'utf8' }
+      );
+      assert.equal(changed.status, 1, changed.stderr);
+      assert.match(changed.stderr, /validated provider changed/);
+    });
+  }
 
   it('holds a third issue before charging and stops a revoked retry without blocking covered work', () => {
     using h = harness();
@@ -690,6 +766,16 @@ describe('the Herdr launch in implement-issue', () => {
   });
 
   it('reuses one task across arrivals, nested retries, consensus and resumed reviews on either included client', () => {
+    const callers: Record<string, string[]> = {
+      implement: ['work/implement-issue-queue/SKILL.md'],
+      review: ['work/review-issue-queue/SKILL.md'],
+      refine: [
+        'work/refine-issue-queue/SKILL.md',
+        'work/refine-issue/REFERENCE.md'
+      ],
+      design: ['docs/design-brand/REFERENCE.md'],
+      maintenance: ['repo/maintain-repo/REFERENCE.md']
+    };
     const backlog = [
       ['implement', '823', 'implement'],
       ['implement', '824', 'implement'],
@@ -724,15 +810,20 @@ describe('the Herdr launch in implement-issue', () => {
         const client = clientArgs(i % 2 === 0 ? codex : claude);
         const id = phase + '-' + i;
         // A fresh shell reconstructs the decision and rechecks the parent.
-        const result = h.call(launch(client), proof, {
-          TITUSKIRCH_SKILLS_UNATTENDED: attendance,
-          issue,
-          run: 'drain-' + use,
-          worker_use: use,
-          worker_run: id,
-          name: group + '-' + issue + '-' + id,
-          dispatch
-        });
+        const result = h.call(
+          launch(client),
+          proof,
+          {
+            TITUSKIRCH_SKILLS_UNATTENDED: attendance,
+            issue,
+            run: 'drain-' + use,
+            worker_use: use,
+            worker_run: id,
+            name: group + '-' + issue + '-' + id,
+            dispatch
+          },
+          callers[use]!.map((path) => join(ROOT, 'skills', path))
+        );
         pass(result);
         const child = JSON.parse(result.stdout);
         assert.equal(child.launcher, proof.address);
@@ -742,6 +833,7 @@ describe('the Herdr launch in implement-issue', () => {
         assert.ok(!survivors.has(child.address));
         const args = h.calls('run').at(-1)!;
         assert.ok(!args.join(' ').includes(authorization.run));
+        assert.ok(!args.join(' ').includes(join(ROOT, 'skills')));
         assert.deepEqual(
           args.slice(args.indexOf('--') + 1),
           argv(h.dir, client)

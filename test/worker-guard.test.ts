@@ -142,7 +142,9 @@ describe('worker restrictions', () => {
       current: true,
       until: Math.floor(Date.now() / 1000) + 3600
     };
+    const reference = join(ROOT, 'skills/work/implement-issue/REFERENCE.md');
     const plan = {
+      callers: [reference],
       provider: 'codex',
       model: task[1],
       effort: 'high',
@@ -200,6 +202,26 @@ describe('worker restrictions', () => {
     check(true);
     check(true, {}, [run, issue, run, 'retry']);
     check(true, { billing: 'local' });
+
+    // A readable relative path would otherwise silently bind to the checkout.
+    const queue = join(r.cwd, 'SKILL.md');
+    const marker = '<!-- worker-preflight: task-v1 -->';
+    writeFileSync(queue, '# Queue\r\n' + marker + '\r\n');
+    check(true, { callers: [queue, reference] });
+    for (const callers of [
+      undefined,
+      [],
+      reference,
+      [null],
+      ['SKILL.md'],
+      [r.cwd],
+      [join(r.cwd, 'missing')]
+    ])
+      check(false, { callers });
+    writeFileSync(queue, 'Example: ' + marker + '\n' + marker + ' suffix\n');
+    check(false, { callers: [queue, reference] });
+    check(false, { callers: [reference, queue] });
+
     const old = { authorization: { provider: plan.provider, use } };
     check(false, old);
     check(false, old, ids.slice(1));

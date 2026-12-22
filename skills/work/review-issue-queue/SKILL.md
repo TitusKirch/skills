@@ -14,6 +14,8 @@ disallowed-tools:
 
 # review-issue-queue
 
+<!-- worker-preflight: task-v1 -->
+
 Delegate `awaitingReview` issues to fresh `review-issue` workers for `accepted`, `changes-requested`, `escalated` or `blocked` verdicts. The implementation loop takes rework. A repeating driver can run both loops.
 
 With resolved `work: false`, report the opt-out and stop before locking or building the queue. Check required workers first.
