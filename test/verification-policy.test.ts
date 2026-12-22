@@ -461,3 +461,50 @@ test('the required Gate rejects missing or skipped shard results', (t) => {
     );
   }
 });
+
+test('work-loop pages include the landing suite when its tests change', (t) => {
+  const { base, write, commit, select } = history(t);
+  write('docs/2.ai-work-loop/1.run-the-ai-work-loop.md', '# Work loop');
+  assert.equal(
+    select(base, commit())?.verify ?? '',
+    'pnpm check && node --test test/line-endings.test.ts test/skill-statements.test.ts'
+  );
+
+  write('test/work-loop-landing.test.ts', '// Landing example');
+  const landing = select(base, commit());
+  assert.match(landing?.verify ?? '', /test\/work-loop-landing\.test\.ts/);
+
+  write('test/helpers.ts', 'Changed test infrastructure');
+  assert.equal(select(base, commit()), null);
+});
+
+test('decision and supervision edits run both recipe suites until runtime changes', (t) => {
+  const { base, write, commit, select } = history(t);
+  for (const path of [
+    'README.md',
+    'skills/work/README.md',
+    'skills/work/decide/SKILL.md',
+    'skills/work/supervise-repo/REFERENCE.md',
+    'skills/work/supervise-repo/evals/evals.json',
+    'scripts/skill-sizes.json',
+    'test/decide-recipes.test.ts',
+    'test/supervise-repo-recipes.test.ts'
+  ])
+    write(path, 'Updated');
+  const guidance = select(base, commit());
+  assert.equal(
+    guidance?.verify,
+    'pnpm check && pnpm skills:check && pnpm typecheck && pnpm test:work-guidance'
+  );
+  const tests = scripts['test:work-guidance']?.split(' ') ?? [];
+  for (const name of [
+    'decide-recipes',
+    'supervise-repo-recipes',
+    'eval-inventory',
+    'skill-sizes'
+  ])
+    assert.ok(tests.includes(`test/${name}.test.ts`), name);
+
+  write('scripts/work-loop.sh', 'Changed runtime');
+  assert.equal(select(base, commit()), null);
+});
