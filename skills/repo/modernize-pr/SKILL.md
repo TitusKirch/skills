@@ -14,9 +14,11 @@ allowed-tools:
 
 ### 1. Identify one open request
 
-Resolve the forge, host, operator and config using [the reference](REFERENCE.md#config). Accept one explicitly named number, IID or URL in this repository. Without a target, list open candidates with author and head SHA and stop. Drafts and forks qualify at any age. A closed or merged target stops. No handoff is needed.
+Resolve [config](REFERENCE.md#config) and operator. Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before reads. Use only `gh` for GitHub.
 
-Dependency-bot requests belong to `merge-deps`. A request uniquely bound to the work loop belongs to `review-issue`. Name its owner and stop. If binding is ambiguous, name the candidates and stop. [Scope and reads](REFERENCE.md#scope) gives the binding and read recipes.
+Accept one named number, IID or URL here. Without one, list open candidates with author and head SHA and stop. Include drafts and forks of any age. Stop on closed or merged targets. No handoff needed.
+
+Name the owner and stop for dependency bots (`merge-deps`) or unique work-loop bindings (`review-issue`). On ambiguity name candidates and stop. Follow [Scope and reads](REFERENCE.md#scope).
 
 ### 2. Establish what the request and base do
 

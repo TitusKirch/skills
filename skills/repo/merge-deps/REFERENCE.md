@@ -318,13 +318,51 @@ even on an empty queue. Detection can deduplicate checks for a head. Removal req
 
 ## The forge and its host
 
-Verify the operation's remote with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep the authenticated result as `destination`. Bind `provider`, `host`, `repository`, `qualified` (host and full path), `webUrl`, `remote` and GitLab's encoded `project` from it. Show forks using `fork`.
+For GitHub reads, searches, writes and verification use **only `gh`**, directly or via shipped scripts, including in workers. No connector or account fallback. Explain conflicting requests and stop that operation. Outside actions inherit no approval and cannot count as completion. Public pages and static downloads supply no operational proof. Keep Git transport. Linear tools serve Linear records only.
 
-Resolve base, head and push separately where they differ. Add `--role push` for pushes and `--single-url` where required. Keep the operation's remote rule and stricter checks. Pass `--provider` for a native tracker or provider-specific operation. Linear and local need forge evidence only for code-host operations.
+Start with `sh "$skill/templates/resolve-config.sh" --forge --remote "$remote" ${forge_target:+--target "$forge_target"}`. Keep JSON `destination`. Bind `provider`, `host`, `repository`, `qualified`, `webUrl`, `remote` and encoded `project` from it. Show `fork`. Resolve differing base/head/push separately (`--role push` for pushes). Honor required remotes and `--single-url`. Pin `--provider` for native trackers or provider-specific work. Ask for a remote, qualified path or URL on gaps or ambiguity, stop unattended. If SSH and web hosts differ, verify an explicit web target. Reserve `--no-remote` for explicit remote-free operations. Pass selection to workers and before work-loop.sh verbs as `--forge-target`.
 
-Report missing or ambiguous evidence. Ask the operator for a remote, qualified repository or URL, or stop unattended. An SSH endpoint with a different web address needs a verified explicit web target. Use `--no-remote` only for explicit operations needing no remote. Carry the selection into rechecks and worker hand-offs. For `work-loop.sh` pass it before the verb as `--forge-target`.
+Use `gh … --repo "$qualified"`, `glab … --repo "$webUrl"` or API `--hostname "$host"` with bound path or verified IDs. On GitHub bind the initial host and effective account ID, even with several logins. Check against any requested or delegated identity and ownership rules.
 
-Use `gh … --repo "$qualified"` or `glab … --repo "$webUrl"`. API calls use `--hostname "$host"` and the bound path or verified IDs. Preview the provider, host, full path, remote and resource before each write or approved batch, including source and target roles. Repeat the resolver call with `--expect "$destination"` before mutation and after confirmation or a wait. Add `--implicit-write` for a target derived from operation data. Stop on changed evidence or a conflicting active legacy value for an implicit write. Keep permission and confirmation checks. Read uncertain writes back at the original destination.
+```sh
+actor() (
+  u=$(gh api --hostname "$host" user) || exit 1
+  printf '%s\n' "$u" | jq -ces --arg host "$host" '
+    select(length==1) | .[] | select((.id|numbers)>0 and (.id|floor)==.id and (.login|strings|length)>0) | {$host,id,login}'
+)
+bound=$(actor) || exit 1
+```
+
+Preview login, provider, host, full paths, roles, remotes, resource and operation. Carry bindings through hand-offs. Before each mutation or bounded approved batch and after confirmation, wait, retry or hand-off repeat resolution with `--expect "$destination"` (add `--implicit-write` for derived targets). Require success and recheck GitHub live. Set `approved=yes` only for this authorized write or batch. Stop at preview for dry runs.
+
+```sh
+same_github() (
+  repo=$(gh api --hostname "$host" "repos/$repository") &&
+  printf '%s\n' "$repo" | jq -es --argjson d "$destination" '
+    length==1 and (.[0] | .id==$d.id and .full_name==$d.repository and .html_url==$d.webUrl)' >/dev/null &&
+  now=$(actor) && [ "$now" = "$bound" ]
+)
+same_github && [ "$approved" = yes ] || exit 1
+```
+
+Unknown, conflicting or changed evidence stops affected writes for operator correction and a new preview. Identify an environment token by variable name only. Capture errors privately and redact reports. Never expose tokens, log in, switch or change credentials. Report remedies (install gh, authenticate if logged out or 401, request access on 403, check path/access on 404 absent or hidden, wait on rate 403/429 and show reset if known, check network for unknown state). Continue independent work. Keep optional reads and polling/retry limits.
+
+Verify each write by direct reads at the original destination as the bound account. On uncertainty check returned ID first, else exhaust pages including closed items. For issues match author, title and exact body. Without an ID, require one number for the submitted file.
+
+```sh
+same_github || exit 1
+pages=$(gh api --hostname "$host" --paginate "repos/$repository/issues?state=all") || exit 1
+printf '%s\n' "$pages" | jq -es --argjson a "$bound" --argjson d "$destination" --arg t "$title" --rawfile b "$file" '
+  select(length>0 and all(type=="array")) | add
+  | select(length==(unique_by(.number)|length) and all(
+      (.number|type=="number" and .>0 and floor==.) and .html_url==($d.webUrl+(if .pull_request then "/pull/" else "/issues/" end)+(.number|tostring)) and
+      (if .pull_request then .pull_request.html_url==.html_url else
+        (.user.id|type=="number" and .>0) and (.title|type=="string") and has("body") and (.body==null or (.body|type=="string")) end)))
+  | map(select(.pull_request==null and .user.id==$a.id and .title==$t and .body==$b))
+  | select(length==1) | .[].number | numbers | select(.>0)' || exit 1
+```
+
+Match PR repositories, base, head, SHA and ownership. Match comments/reviews by target, author, marker or exact content and applicable head. Reuse one verified match. Check each intended effect (edits, transitions, relations, merges, deletions, releases, CI). Queued means pending. Deletion requires readable repo. Preserve confirmed work. Stop on ambiguity, incomplete reads or uncertain absence. Report unknown effects and hold dependent work. No rollback or batch replay. Repeat only proven missing, still authorized effects after revision checks. Keep stricter rules, locks and approval checks.
 
 </skills-forge>
 
@@ -502,20 +540,44 @@ gh pr view --repo "$qualified" "$n" --json state,mergedAt,mergeCommit,mergeState
 # Unattended and MERGED only: is the source branch still the head this run assessed? Only
 # `standing` earns a deletion command in the report; every other answer is reported without one.
 # branch-cleanup-github:begin
+# Keep stderr private to the verified operator. Only a ref 404 warrants a source check.
+cleanup_read() (
+  set +x
+  unset GH_DEBUG DEBUG
+  command -v gh >/dev/null || { echo 'Install missing gh' >&2; exit 1; }
+  { error=$(gh api --hostname "$host" "$@" 2>&1 >&3) && exit 0; } 3>&1
+  case $1 in
+    repos/*/git/ref/heads/*)
+      case $error in
+        *"(HTTP "*")"*"(HTTP "*) ;;
+        *"gh: "*" (HTTP 404)") exit 44 ;;
+      esac ;;
+  esac
+  [ -n "${skill-}" ] && printf '%s\n' "$error" | sh "$skill/templates/resolve-config.sh" --gh-error >&2 2>/dev/null ||
+    echo 'gh CLI: unknown state, check network' >&2
+  exit 1
+)
 # The request's own head repository is the source: the read-back and the deletion both go there.
-pr=$(gh api --hostname "$host" "repos/$repository/pulls/$n") || pr=
+pr=$(cleanup_read "repos/$repository/pulls/$n") || pr=
 branch=$(printf '%s' "$pr" | jq -r '.head.ref // empty' 2>/dev/null)
 src=$(printf '%s' "$pr" | jq -r '.head.repo.full_name // empty' 2>/dev/null)
 url=$(printf '%s' "$pr" | jq -r '.head.repo.clone_url // empty' 2>/dev/null)
-command=
-if [ -z "$branch" ] || [ -z "$src" ] || [ -z "$url" ]; then
-  cleanup=unreadable
-elif now=$(gh api --hostname "$host" "repos/$src/git/ref/heads/$branch" --jq '.object.sha' 2>&1); then
-  if [ "$now" = "$assessed_head" ]; then cleanup=standing; else cleanup="moved to $now"; fi
-else
-  # gh writes a response's status as "(HTTP 404)". A failed connection has no status, and no
-  # ref or repository name can hold the space that phrase needs.
-  case $now in *"(HTTP 404)"*) cleanup=gone ;; *) cleanup=unreadable ;; esac
+command= cleanup=unreadable
+if [ -n "$branch" ] && [ -n "$src" ] && [ -n "$url" ]; then
+  if now=$(cleanup_read "repos/$src/git/ref/heads/$branch" --jq '.object.sha'); then
+    if ! printf '%s' "$now" | jq -Rse 'length == 40 and test("^[0-9a-f]{40}$")' >/dev/null 2>&1; then
+      echo 'Invalid ref, verify head' >&2
+    elif [ "$now" = "$assessed_head" ]; then cleanup=standing
+    else cleanup="moved to $now"; fi
+  elif [ "$?" = 44 ]; then
+    if source=$(cleanup_read "repos/$src"); then
+      if printf '%s\n' "$source" | jq -es --argjson pr "$pr" '
+         $pr.head.repo as $r | length==1 and ($r.id|type)=="number" and
+         (.[0] | .id==$r.id and .full_name==$r.full_name and .clone_url==$r.clone_url)' >/dev/null 2>&1
+      then cleanup=gone
+      else echo '404 absent or hidden, check path and access' >&2; fi
+    fi
+  fi
 fi
 # standing → the report's command: a deletion pushed to the source repository under a lease on
 # the assessed SHA. Git refuses it ("stale info") once the branch points anywhere else.
@@ -543,6 +605,7 @@ Only `triage-security` can refresh its consolidated count. Keep `snapshot` from 
 ```bash
 # advisories:begin
 advisories=$(
+  set +x
   set -o pipefail
   unset GH_DEBUG DEBUG
   count=
@@ -561,8 +624,16 @@ advisories=$(
       | {reused: .dependabot, no_pr, no_fix}' 2>/dev/null
     then exit 0; fi
   fi
-  gh api --hostname "$host" --method GET --paginate --slurp \
-    "repos/$repository/dependabot/alerts?state=open&per_page=100" 2>/dev/null |
+  # Reserve stderr for private remedies. Only the response goes to jq.
+  command -v gh >/dev/null || { echo 'Install missing gh' >&2; exit 1; }
+  {
+    error=$(gh api --hostname "$host" --method GET --paginate --slurp \
+      "repos/$repository/dependabot/alerts?state=open&per_page=100" 2>&1 >&3) || {
+      [ -n "${skill-}" ] && printf '%s\n' "$error" | sh "$skill/templates/resolve-config.sh" --gh-error >&2 2>/dev/null ||
+        echo 'gh CLI: unknown state, check network' >&2
+      exit 1
+    }
+  } 3>&1 |
     jq -sce --arg count "$count" '
       select(length == 1) | .[0] |
       select(type == "array" and length > 0 and all(.[]; type == "array")
@@ -689,7 +760,7 @@ fi
 - **`--remove-source-branch` is `--delete-branch`'s counterpart**, and `remove_source_branch_after_merge` on the project may already do it — passing it anyway is harmless and keeps the close-out this skill's.
 - **Unattended, neither flag is passed.** The committed `mergeDeps.merge` is a standing approval for the merge into that base and for nothing else; a ref deletion is a human's however it is reached ([Attended or not](#attended-or-not)). The run leaves the source branch and reports it under **Branch cleanup**. A deletion the forge makes on its own — GitHub's _Automatically delete head branches_, a merge request created with `force_remove_source_branch` — is a setting a human chose on the forge, not this run's flag. So the run **reads the branch back after the merge** (the recipes above) and offers a deletion command **only** where the branch still points at the head it assessed; a branch the forge already deleted, one that moved past that head, or one it could not read is listed with what was found and **no** command, since deleting it would remove a ref nobody here assessed — or nothing at all.
 - **The offered command is bound to the assessed head, not to the name.** It is `git push --force-with-lease=refs/heads/<branch>:<assessed SHA> <source repository> :refs/heads/<branch>`, built by the recipes with every argument shell-quoted: a deletion pushed to the request's **source** repository (`head.repo.clone_url` on GitHub, the source project's `http_url_to_repo` on GitLab) under a lease on the full SHA this run assessed. The bot may reuse the branch name between the report and the human running the command; git then refuses the push as `stale info` and the new tip stays. A forge API delete names only the branch, so it would delete whatever tip the branch holds by then.
-- **The read-back takes its status from the response, never from the error text.** On GitLab that is the status line `glab api --include` prints: a failed connection prints no status line, only a diagnostic carrying the request URL, and a project id such as `40442` puts `404` into it. Only a `404` whose body is `404 Branch Not Found` is `gone`; a `404` for the project, any other status and no response at all are `unreadable`. On GitHub `gh` writes a response's status as `(HTTP 404)`, which no failed connection prints and no ref or repository name can contain.
+- **The read-back takes its status from the response, never from the error text.** On GitLab that is the status line `glab api --include` prints: a failed connection prints no status line, only a diagnostic carrying the request URL, and a project id such as `40442` puts `404` into it. Only a `404` whose body is `404 Branch Not Found` is `gone`; a `404` for the project, any other status and no response at all are `unreadable`. On GitHub a ref `(HTTP 404)` requires a fresh read of the same source repository as the bound account. An inaccessible or changed source leaves deletion unconfirmed.
 
 **Hand back a stale or conflicted MR — Renovate's checkbox, never GitLab's rebase:**
 

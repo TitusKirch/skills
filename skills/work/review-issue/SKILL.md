@@ -14,7 +14,9 @@ allowed-tools:
 
 Independently review **one** pushed issue. Resume by label, record the verdict and route configured hints on acceptance.
 
-**Opted out?** Where the resolved config has `work: false`, stop before any action and say the work skills are off.
+Report `work: false` and stop before acting.
+
+Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before any forge call. Use only `gh` for GitHub, including linked PRs, CI and landing. Keep Linear tools on Linear records. Pass bindings to workers.
 
 <skills-outcome>
 

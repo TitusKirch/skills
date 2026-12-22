@@ -1,6 +1,6 @@
 # Tracker — GitHub (`gh`)
 
-The **GitHub** branch of `report-loop` — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`. Every call goes to the verified repository and host.
+Apply [step 1](../SKILL.md#1-load-config--resolve-tracker) first. Use only `gh` at the verified repository and host.
 
 **Every read follows the same three rules**: capture the response into a variable so a failed request shows, run the filter in a **local** `jq` (`gh api` has no `--arg`, so a label never becomes filter text), and accept only page arrays — `gh` prints an error body on stdout, which must never be read as zero events. A read that fails makes that issue **unreadable** for the metrics that rest on it (**Coverage** in `REFERENCE.md`).
 

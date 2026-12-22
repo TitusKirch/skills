@@ -13,13 +13,13 @@ allowed-tools:
 
 # optimize-ci
 
-Start with available evidence, repository verification and branch rules. Read [config](REFERENCE.md#config) before experiments. Use [product routing](REFERENCE.md#product-routing) to interpret existing callers and reporting or handle explicit setup and migration requests.
+Before forge reads apply [The forge and its host](REFERENCE.md#the-forge-and-its-host). Use only `gh` for GitHub workflows, runs and other GitHub evidence. Read [config](REFERENCE.md#config), verification and branch rules before experiments. Use [product routing](REFERENCE.md#product-routing) for existing callers, reports and requested setup or migration.
 
 ## 1. Define success
 
 - Set workflow, event, platforms, target, reliability, cache conditions and runner-minute and concurrency limits before experiments. Inventory required statuses, reusable workflows and actual commands, tests, builds, artifacts, permissions, cache trust, coverage thresholds and the local gate.
 - Measure **gate latency** to required-gate completion, **workflow elapsed** from creation through queueing, setup and cleanup, and **summed job time** across runners.
-- Confirm pushes, runs and capacity. Resolve the [forge and host](REFERENCE.md#the-forge-and-its-host) before forge calls. If unavailable, use local, recorded or independent provider evidence and name outstanding validation.
+- Confirm pushes, runs and capacity. If forge access fails, use local, recorded or independent provider evidence within its scope. Flag missing live validation.
 
 ## 2. Find the critical path
 

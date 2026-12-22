@@ -2,16 +2,28 @@
 
 Resolve via [`templates/resolve-config.sh`](templates/resolve-config.sh). Show sources. Treat detected URLs as candidates only. Resolve conflicts before use and hold uncertain links. Use a confirmed or explicitly configured `docs.url` for homepage and documentation, with the repo page as fallback for homepage alone. `links.chat` supplies chat where set. Keep documentation-only and chat fields as found without their setting.
 
-Preserve the operator’s explicit web target in `forge_target` when supplied.
+Keep `forge_target` for an explicit web target. Set `forge_provider` when known. For GitHub use only `gh`. Match `manifest_account` (`host/id`) from a request, delegation or prior preview, or bind the initial identity. Show login and destination. Redact diagnostics and tokens. Never change credentials. Repeat after waits, retries, confirmation or handoff and before applying, comparing the original destination and account. Any conflict or drift needs a new preview.
 
 ```sh
 # manifest-origin:begin
-destination=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin ${forge_target:+--target "$forge_target"}) &&
-  printf '%s\n' "$destination" | jq -er .webUrl
+destination=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin \
+  ${forge_provider:+--provider "$forge_provider"} ${forge_target:+--target "$forge_target"}) || exit 1
+provider=$(printf '%s\n' "$destination" | jq -er .provider) || exit 1
+if [ "$provider" = github ]; then
+  host=$(printf '%s\n' "$destination" | jq -er .host) || exit 1
+  user=$(gh api --hostname "$host" user) || exit 1
+  identity=$(printf '%s\n' "$user" | jq -ers 'select(length==1) | .[] |
+    select((.login|strings|length)>0 and (.id|numbers)>0 and .id==(.id|floor)) | .id') || exit 1
+  [ "${manifest_account:-$host/$identity}" = "$host/$identity" ] || exit 1
+  manifest_account=$host/$identity
+else
+  [ -z "${manifest_account:-}" ] && [ "$provider" = gitlab ] || exit 1
+fi
+printf '%s\n' "$destination" | jq -er .webUrl
 # manifest-origin:end
 ```
 
-If verification fails, keep fields that need forge evidence and continue with supplied metadata.
+On failure report the cause and remedy. Keep fields needing forge evidence and continue with supplied metadata.
 
 Use `work.tracker`, then `issue.tracker`. Use `/issues` on GitHub and `/-/issues` on GitLab when the resolved repo is the tracker project. Retain issue links for Linear, local or an unresolved tracker project. To derive changelog links, inspect `origin/HEAD` locally for root `CHANGELOG.md`. Use `/blob/<branch>/CHANGELOG.md` on GitHub or `/-/blob/<branch>/CHANGELOG.md` on GitLab. An absent file uses `/releases` or `/-/releases`. Report an unknown default ref and retain the field. Build links even before their targets are live and never probe them.
 

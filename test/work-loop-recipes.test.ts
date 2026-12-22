@@ -1833,7 +1833,9 @@ describe('review-issue reads CI against what was expected, never the first green
     assert.equal(missing.ci, 'missing');
     assert.deepEqual(missing.missingWorkflows, ['release']);
 
-    const unreadable = poll('exit 1', ['CI']);
+    const unreadable = poll("echo 'PRIVATE (HTTP 403)' >&2; exit 1", ['CI']);
+    assert.match(unreadable.log, /403, request permission/);
+    assert.doesNotMatch(unreadable.log, /PRIVATE/);
     assert.equal(unreadable.ci, 'unreadable');
     assert.equal(unreadable.evidence, 'checks-unreadable');
     assert.equal(poll('echo \'[{"bucket":"unknown"}]\'', []).ci, 'unreadable');
@@ -5153,6 +5155,7 @@ function routeHint(
   forge: {
     state?: string;
     lookup?: string;
+    collection?: object;
     issues?: unknown[];
     afterIssues?: unknown[];
     description?: string;
@@ -5170,10 +5173,15 @@ function routeHint(
     const put = (file: string, body: unknown) =>
       writeFileSync(join(dir, file), JSON.stringify(body));
     put('issues.json', forge.issues ?? []);
-    put('desc.json', {
-      state: forge.state ?? 'open',
-      body: forge.description ?? ''
-    });
+    put(
+      'desc.json',
+      forge.collection ?? {
+        number: 95,
+        html_url: 'https://github.com/o/r/issues/95',
+        state: forge.state ?? 'open',
+        body: forge.description ?? ''
+      }
+    );
     initRepo(dir);
     configured(dir, {});
     put(
@@ -5210,7 +5218,7 @@ case "$2" in
   */comments*) f=comments ;;
   *) f=desc; ${forge.lookup ?? ':'} ;;
 esac
-jq -r "$q" "$d/$f.json"
+jq -r "\${q:-.}" "$d/$f.json"
 `
     );
     const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
@@ -5234,6 +5242,7 @@ jq -r "$q" "$d/$f.json"
     return {
       status: out.status,
       said: out.stdout.trim(),
+      diagnostic: out.stderr,
       calls,
       // Anything that would take an issue or a comment back.
       tookBack: /issue close|issue edit|-X (DELETE|PATCH)/.test(calls)
@@ -5245,17 +5254,36 @@ jq -r "$q" "$d/$f.json"
 
 const carrying = (number: number) => ({
   number,
+  state: 'open',
+  html_url: `https://github.com/o/r/issues/${number}`,
   body: `docs/terse-errors — style · low — terse\n\nFrom #42 at abc\n\nHint id: docs/terse-errors`
 });
 const entry = (ticked: boolean, note = 'terse') =>
   `- [${ticked ? 'x' : ' '}] \`docs/terse-errors\` — style · low — ${note} · from #42 at abc`;
 const comment = (id: number, at: string, body: string) => ({
+  html_url: `https://github.com/o/r/issues/95#issuecomment-${id}`,
   id,
   created_at: at,
   body
 });
 
 describe('a hint whose destination holds it more than once is routed, never held back', () => {
+  it('holds a redirected follow-up issue even in the middle of other results', () => {
+    const foreign = {
+      ...carrying(214),
+      html_url: 'https://github.com/o/r/issues/999'
+    };
+    for (const issues of [
+      [foreign],
+      [carrying(210), foreign],
+      [carrying(210), carrying(210)]
+    ]) {
+      const result = routeHint('hint-issue', { issues });
+      assert.equal(result.status, 1);
+      assert.doesNotMatch(result.calls, /issue create/);
+    }
+  });
+
   it('two open follow-up issues on the first look: both named, nothing created or closed, exit 0', () => {
     const r = routeHint('hint-issue', {
       issues: [carrying(214), carrying(210)]
@@ -5343,19 +5371,112 @@ describe('a hint whose destination holds it more than once is routed, never held
     );
   });
 
-  it('a closed collection, a pull request and a missing issue are no collection; a failed read is neither', () => {
+  it('a closed collection or a pull request is unusable, but a 404 or failed read stays uncertain', () => {
     const gone = `echo 'gh: Not Found (HTTP 404)' >&2; exit 1`;
     const down = `echo 'HTTP 502' >&2; exit 1`;
     for (const [forge, status] of [
       [{ state: 'closed' }, 3],
-      [{ lookup: `echo 'a pull request'; exit 0` }, 3],
-      [{ lookup: gone }, 3],
+      [
+        {
+          collection: {
+            number: 95,
+            state: 'open',
+            html_url: 'https://github.com/o/r/pull/95',
+            pull_request: { html_url: 'https://github.com/o/r/pull/95' }
+          }
+        },
+        3
+      ],
+      [{ lookup: gone }, 1],
       [{ lookup: down }, 1]
     ] as const) {
       const r = routeHint('hint-collect', forge);
       assert.equal(r.status, status, JSON.stringify(forge));
       assert.doesNotMatch(r.calls, /issue comment/);
     }
+  });
+
+  it('distinguishes redacted collection failures and never treats a partial reply as replacement authority', () => {
+    for (const [failure, remedy] of [
+      [
+        'Resource not accessible by integration (HTTP 403)',
+        /403, request permission/
+      ],
+      ['Bad credentials (HTTP 401)', /401, authenticate/],
+      [
+        'You have exceeded a secondary rate limit. (HTTP 403)',
+        /rate limited, wait/
+      ],
+      ['HTTP 429\\nX-RateLimit-Reset: 1893456000', /wait for reset 1893456000/],
+      [
+        'HTTP 403\\nX-RateLimit-Remaining: 0\\nX-RateLimit-Reset: 1893456001',
+        /wait for reset 1893456001/
+      ],
+      ['Not Found (HTTP 404)', /404 absent or hidden/],
+      ['Gone (HTTP 410)', /410 absent or hidden/],
+      [
+        'Get "https://example.org/org/unauthenticated": timeout',
+        /unknown state, check network/
+      ]
+    ] as const) {
+      const r = routeHint('hint-collect', {
+        lookup: `printf 'PRIVATE %b\\n' '${failure}' >&2; exit 1`
+      });
+      assert.equal(r.status, 1);
+      assert.match(r.diagnostic, remedy);
+      assert.doesNotMatch(r.diagnostic + r.said, /PRIVATE|example\.org/);
+      assert.doesNotMatch(r.calls, /issue comment/);
+    }
+    for (const lookup of [
+      'exit 0',
+      'echo null; exit 0',
+      'echo PRIVATE; exit 0',
+      "printf 'open\\nclosed\\n'; exit 0"
+    ]) {
+      const r = routeHint('hint-collect', { lookup });
+      assert.equal(r.status, 1);
+      assert.match(r.diagnostic, /unknown state/);
+      assert.doesNotMatch(r.diagnostic + r.said, /PRIVATE/);
+      assert.doesNotMatch(r.calls, /issue comment/);
+    }
+  });
+
+  it('refuses redirected or incomplete collection identities on either read', () => {
+    const link = 'https://github.com/o/r/issues/95';
+    const issue = { number: 95, state: 'open', html_url: link, body: null };
+    const url = 'https://github.com/o/r/pull/95';
+    for (const change of [
+      { number: 113, state: 'closed' },
+      { html_url: 'https://github.com/other/r/issues/95' },
+      { html_url: 'https://github.com/other/r/issues/95', state: 'closed' },
+      { pull_request: {} },
+      { pull_request: { html_url: url } },
+      { html_url: url, pull_request: {} },
+      { state: 'a pull request' },
+      { number: null },
+      { state: undefined }
+    ]) {
+      const r = routeHint('hint-collect', {
+        collection: { ...issue, ...change }
+      });
+      assert.equal(r.status, 1, JSON.stringify(change));
+      assert.doesNotMatch(r.calls, /issue comment/);
+    }
+    const misplaced = routeHint('hint-collect', {
+      comments: [
+        {
+          ...comment(4, '2026-01-01T00:00:00Z', 'other'),
+          html_url: link + '#issuecomment-99'
+        }
+      ]
+    });
+    assert.equal(misplaced.status, 1);
+    assert.doesNotMatch(misplaced.calls, /issue comment/);
+    const duplicate = routeHint('hint-collect', {
+      lookup: `cat "$d/desc.json" "$d/desc.json";exit 0`
+    });
+    assert.equal(duplicate.status, 1);
+    assert.doesNotMatch(duplicate.calls, /issue comment/);
   });
 
   it('a collection that is no issue number is none, whatever the forge would answer to it', () => {
@@ -6812,6 +6933,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     `if [ -e "$0.${what}" ]; then echo '${JSON.stringify(rows)}'; else echo '[]'; fi | page`;
   const empty: Record<string, string> = {
     ...forge('gh', [
+      ['api --hostname github.com user', [{ id: 7, login: 'octo' }]],
       [
         'issue create',
         'touch "$0.issue"; echo https://github.com/o/r/issues/300'
@@ -6820,17 +6942,45 @@ describe('a printed helper command runs from the repository being worked on', ()
         'issue comment',
         'touch "$0.entry"; echo https://github.com/o/r/issues/95#issuecomment-999'
       ],
-      [
-        'issues?state=open',
-        wrote('issue', [{ number: 300, body: 'Hint id: docs/terse-errors' }])
-      ],
+      ['issues?state=open', wrote('issue', [carrying(300)])],
       [
         'issues/95/comments',
         wrote('entry', [
-          { id: 999, created_at: sha, body: '- [ ] `docs/terse-errors` — x' }
+          {
+            id: 999,
+            html_url: 'https://github.com/o/r/issues/95#issuecomment-999',
+            created_at: '2026-01-01T00:00:00Z',
+            body: '- [ ] `docs/terse-errors` — x'
+          }
         ])
       ],
-      ['issues/95', [{ state: 'open', body: '' }]],
+      [
+        'issues/95',
+        [
+          {
+            number: 95,
+            html_url: 'https://github.com/o/r/issues/95',
+            state: 'open',
+            body: ''
+          }
+        ]
+      ],
+      [
+        'repos/o/r/pulls/7',
+        [
+          {
+            head: {
+              ref: 'patch',
+              repo: {
+                id: 1,
+                full_name: 'o/r',
+                clone_url: 'https://github.com/o/r.git'
+              }
+            }
+          }
+        ]
+      ],
+      ['repos/o/r/git/ref/heads/patch', [{ object: { sha } }]],
       ['repo view', [{ defaultBranchRef: { name: 'dev' } }]],
       ['pr view', [{ state: 'OPEN', headRefOid: sha, isDraft: true }]],
       ['pr ready', ':'],
@@ -6977,6 +7127,7 @@ sh "$skill/templates/work-loop.sh" task admit "$task" i implement "$issue" brief
               `skill="$1" ${VARS}
 main="$2" f="$3" snapshot="$3" block=Decided runner="$4"
 provider=github head_qualified=github.com/o/r endpoints=https://github.com/o/r.git
+host=github.com repository=o/r qualified=github.com/o/r n=7 assessed_head=${sha}
 read_commit=$(git rev-parse HEAD)
 governing=$read_commit
 read=$(git hash-object --no-filters "$snapshot")

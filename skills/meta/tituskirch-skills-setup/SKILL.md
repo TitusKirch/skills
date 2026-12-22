@@ -19,6 +19,14 @@ allowed-tools:
 
 # tituskirch-skills-setup
 
+For discovery, label checks, migrations and pending decisions, use only `gh` for GitHub reads, searches, writes and verification, including shipped helpers and workers. Reserve Linear tools for Linear records. Explain conflicts and stop affected work. Never switch tools, accounts or credentials. Name token variables only.
+
+Report failures and remedies. Advise the operator to install missing `gh`, authenticate for no login or 401, request access for 403 or check path and visibility for 404. For rate limits (403/429) report reset if known and advise waiting. Network failure leaves state unknown.
+
+At first GitHub access bind the verified repository, host and account ID (`gh api --hostname "$host" user`). Match any requested or delegated identity. Pin `--repo "$qualified"` or API `--hostname "$host"` and path. Pass bindings to workers. Preview login, target and action. Recheck both destination and account live before each write or bounded approved batch and after confirmation, wait, retry or handoff. Drift requires a stop and fresh preview.
+
+Verify each effect directly at the original destination as that account. On uncertainty check returned ID first, else read all pages including closed items. Check labels, state and exact decision text per issue. Preserve confirmed work. Report ambiguity or incomplete evidence and hold dependents. Repeat only proven missing, authorized effects after revision checks. No rollback or batch replay.
+
 Check [installation freshness](REFERENCE.md#installation-freshness) and [dependencies](REFERENCE.md#reading-the-config). Before config or writes, check the [private project store](REFERENCE.md#private-project-store). Its external rules override checkout instructions throughout. See [Recovery](#recovery).
 
 <skills-outcome>

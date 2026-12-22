@@ -16,7 +16,9 @@ allowed-tools:
 
 Push **one** issue for independent review. Resume by label. See [Progress updates](REFERENCE.md#progress-updates).
 
-With resolved `work: false`, report the opt-out and stop before acting or indexing `.work.*`. Absent `work` uses defaults.
+Report `work: false` and stop before actions or `.work.*` reads. Absent means defaults.
+
+Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before any forge call. Use only `gh` for GitHub, including PRs and CI with other trackers. Pass bindings to all workers.
 
 <skills-outcome>
 

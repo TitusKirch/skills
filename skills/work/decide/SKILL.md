@@ -20,6 +20,14 @@ Invoke manually for named decisions. Form dependent questions after their prereq
 
 ### 1. Collect the decisions
 
+Even without `refine-issue`, use only `gh` for GitHub reads, searches, writes and verification, including shipped helpers and workers. Reserve Linear tools for Linear records. Explain conflicts and stop affected work. Never switch tools, accounts or credentials. Name token variables only.
+
+Report failures and remedies. Advise the operator to install missing `gh`, authenticate for no login or 401, request access for 403 or check path and visibility for 404. For rate limits (403/429) report reset if known and advise waiting. Network failure leaves state unknown.
+
+At first GitHub access bind the verified repository, host and account ID (`gh api --hostname "$host" user`). Match any requested or delegated identity. Pin `--repo "$qualified"` or API `--hostname "$host"` and path. Pass bindings to workers. Preview login, target and action. Recheck both destination and account live before each write or bounded approved batch and after confirmation, wait, retry or handoff. Drift requires a stop and fresh preview.
+
+Verify each effect directly at the original destination as that account. On uncertainty check returned ID first, else read all pages including closed items. Check each answer against the intended issue revision and text. Apply **The forge and its host** in `issue` to related reads when delegating. Preserve confirmed work. Report ambiguity or incomplete evidence and hold dependents. Repeat only proven missing, authorized effects after revision checks. No rollback or batch replay.
+
 Take the choices named by the caller. Before any tracker access follow step 2 and [private storage rules](REFERENCE.md#config). Check [author authority](REFERENCE.md#author-authority) and [reuse confirmed decisions](REFERENCE.md#reusing-a-confirmed-decision) before asking or exporting. Report an empty list.
 
 After step 2, [resume from the named plan or parent issue](REFERENCE.md#resuming-a-plan) and refresh its evidence read-only. Report the outcome, decisions and sources, open or deferred questions, next and other eligible decisions, and independently scoped implementation. Report the refreshed state even when no questions remain.

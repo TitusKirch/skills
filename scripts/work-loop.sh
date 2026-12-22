@@ -3778,6 +3778,7 @@ ci)
   checks=$(gh pr checks "$pr" --repo "$pr_repo" --json name,workflow,event,bucket,link,startedAt 2>"$log") || check_status=$?
   if [ "$check_status" -eq 1 ] && [ -z "$checks" ] && grep -q '^no checks reported' "$log"; then checks='[]'; fi
   case $check_status in 0 | 1 | 8) ;; *) checks= ;; esac
+  [ -n "$checks" ] || sh "$forge_resolver" --gh-error <"$log" >&2
   rm -f "$log"
   # The rows that concern this pull request, each with its run id. A run for another event on the
   # same commit — a push run, a schedule — is another context and says nothing about it. A row
@@ -3919,15 +3920,21 @@ hint-issue)
   config --check review --check write --check labels
   tracker_context github || exit 1
 # hint-followup-issue:begin
-# Page all open issues via REST, excluding PRs. Match a whole body line.
+# Require complete pages on the bound repository. Match the exact id line.
 carrying() {
-  raw=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate \
-    --jq '.[] | select(.pull_request == null) | {number, body: (.body // "")}') || return 1
-  printf '%s\n' "$raw" | jq -s -c --arg want "Hint id: $id" '
-    map(select(.body | split("\n") | map(rtrimstr("\r")) | any(. == $want)))
+  raw=$(gh api "repos/$repo/issues?state=open&per_page=100" --hostname "$host" --paginate) || return 1
+  printf '%s\n' "$raw" | jq -sc --arg url "$web_url" --arg want "Hint id: $id" '
+    if length==0 or any(.[];type!="array") then error("missing pages") else add end |
+    if length!=(unique_by(.number)|length) or any(.[];
+      (.number|type!="number" or .<=0 or floor!=.) or .state!="open" or
+      .html_url!=($url+(if .pull_request then "/pull/" else "/issues/" end)+(.number|tostring)) or
+      (if .pull_request then .pull_request.html_url!=.html_url
+       else (has("body")|not) or (.body!=null and (.body|type!="string")) end))
+    then error("verify issue identity") else . end |
+    map(select(.pull_request==null and ((.body // "")|split("\n")|any(rtrimstr("\r")==$want))))
     | sort_by(.number) | .[] | {number}'
 }
-# Report every duplicate for human reconciliation. Delivery succeeded.
+# Report every duplicate, leave resolution to the owner.
 duplicate() {
   echo "duplicate $(printf '%s\n' "$found" | jq -s -r 'map("#\(.number)") | join(" ")')"
   exit 0
@@ -3944,9 +3951,9 @@ url=$(gh issue create --repo "$pr_repo" --title "$title" \
   --body "$(printf '%s\n\nFrom #%s at %s\n\nHint id: %s\n' "$text" "$n" "$sha" "$id")" \
   ${triage:+--label "$triage"}) || exit 1
 mine=${url##*/}
-# Re-read after competing creates. Require our own issue among the matches.
+[ "$url" = "$web_url/issues/$mine" ] || exit 1
+# Read back our issue and report concurrent duplicates.
 found=$(carrying) || exit 1
-# jq -e is no test here: jq 1.6 exits 0 on empty input, so the answer is compared as text.
 seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; (.number | tostring) == $mine)')
 [ "$seen" = true ] || { echo "inconclusive $id: #$mine is not in the second look" >&2; exit 1; }
 [ "$(printf '%s\n' "$found" | jq -s length)" = 1 ] || duplicate
@@ -3960,39 +3967,54 @@ hint-collect)
   # One entry is one line.
   [ "$(printf '%s\n' "$text" | wc -l)" -eq 1 ] || usage
 # hint-followup-collect:begin
-# Exit 3 for missing or unusable collections, 1 for inconclusive reads.
-# Validate the number before constructing the API path.
+# Exit 3 needs a known unusable collection. Keep invalid IDs out of API paths.
 case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue number" >&2; exit 3 ;; esac
 config --check review --check write
 tracker_context github || exit 1
-log=$(mktemp) || exit 1
-state=$(gh api "repos/$repo/issues/$c" --hostname "$host" --jq 'if .pull_request then "a pull request" else .state end' 2>"$log") ||
-  state="unread $(cat "$log")"
-rm -f "$log"
+collection() {
+  log=$(mktemp) || return 1
+  data=$(GH_DEBUG= gh api "repos/$repo/issues/$c" --hostname "$host" 2>"$log") || {
+    echo "collection #$c unreadable" >&2
+    sh "$forge_resolver" --gh-error <"$log" >&2
+    rm -f "$log"
+    return 1
+  }
+  rm -f "$log"
+  printf '%s' "$data" | jq -ecs --arg c "$c" --arg url "$web_url" '
+    select(length==1) | .[] |
+    select(.number==($c|tonumber) and (.state=="open" or .state=="closed")) |
+    if .pull_request==null then select(.html_url==$url+"/issues/"+$c and has("body"))
+    else select(.html_url==$url+"/pull/"+$c and .pull_request.html_url==.html_url)
+      | .state="a pull request" end | {state,body}' 2>/dev/null ||
+    { echo "collection #$c unknown state, verify the reply" >&2; return 1; }
+}
+item=$(collection) || exit 1
+state=$(printf '%s' "$item" | jq -er .state) || exit 1
 case $state in
 open) ;;
-unread*'(HTTP 404)'* | unread*'(HTTP 410)'*) echo "collection #$c unusable: not an issue" >&2; exit 3 ;;
-unread*) echo "collection #$c: $state" >&2; exit 1 ;;
-*) echo "collection #$c unusable: $state" >&2; exit 3 ;;
+closed | 'a pull request') echo "collection #$c unusable: $state" >&2; exit 3 ;;
+*) exit 1 ;;
 esac
 entry=$(printf -- '- [ ] `%s` — %s · from #%s at %s' "$id" "$text" "$n" "$sha")
-# Count checkbox lines individually, description first, then all comments
-# oldest first. Discard partial reads.
+# Require all pages of comments for the bound issue, including an explicit empty page.
 holding() {
-  desc=$(gh api "repos/$repo/issues/$c" --hostname "$host" --jq '.body // ""') || return 1
-  raw=$(gh api "repos/$repo/issues/$c/comments?per_page=100" --hostname "$host" --paginate \
-    --jq '.[] | {id, created_at, body: (.body // "")}') || return 1
-  printf '%s\n' "$raw" | jq -s -c --arg id "$id" --arg desc "$desc" '
+  desc=$(printf '%s' "$item" | jq -er 'select(.state=="open")|if .body==null then "" else .body|strings end') || return 1
+  raw=$(gh api "repos/$repo/issues/$c/comments?per_page=100" --hostname "$host" --paginate) || return 1
+  printf '%s\n' "$raw" | jq -sc --arg id "$id" --arg desc "$desc" --arg url "$web_url/issues/$c" '
     def entries: split("\n") | map(rtrimstr("\r")) | to_entries
       | map(select(.value as $l | ["- [ ] `\($id)`", "- [x] `\($id)`", "- [X] `\($id)`"]
                                   | any(. as $h | $l | startswith($h)))
             | {line: (.key + 1), checked: (.value | startswith("- [ ]") | not)});
+    if length==0 or any(.[];type!="array") then error("missing pages") else add end |
+    if length==(unique_by(.id)|length) and all(.[];
+      (.id|type)=="number" and .id>0 and (.id|floor)==.id and .html_url==$url+"#issuecomment-"+(.id|tostring) and
+      (.created_at|type)=="string" and (.body|type)=="string")
+    then . else error("verify collection comments") end |
     ($desc | entries | map({where: "description", line, checked}))
     + (sort_by(.created_at, .id)
        | map(.id as $cid | .body | entries | map({where: "comment", id: $cid, line, checked})) | add // [])
     | .[]'
 }
-# Include line numbers for comments with multiple matches.
 places() {
   printf '%s\n' "$found" | jq -s -r '. as $all | map(. as $e
     | (if .where == "description" then "description line \(.line)"
@@ -4000,7 +4022,7 @@ places() {
                                  then " line \(.line)" else "" end) end)
       + (if .checked then " checked" else " unchecked" end)) | join(", ")'
 }
-# As for issues, report duplicates without editing or blocking delivery.
+# Name duplicate entries without altering them.
 duplicate() {
   echo "duplicate #$c: $(places)"
   exit 0
@@ -4015,7 +4037,10 @@ esac
 forge_write "comment on issue #$c" || exit 1
 url=$(gh issue comment "$c" --repo "$pr_repo" --body "$entry") || exit 1
 mine=${url##*issuecomment-}
-# Require our own comment on re-read, even if another review added this id.
+[ "$url" = "$web_url/issues/$c#issuecomment-$mine" ] || exit 1
+item=$(collection) || exit 1
+# A concurrent review may have added the same id meanwhile. A second look that failed, or that
+# does not show this run's own comment, settles nothing; one that shows a second entry is a duplicate.
 found=$(holding) || exit 1
 seen=$(printf '%s\n' "$found" | jq -s --arg mine "$mine" 'any(.[]; .where == "comment" and (.id | tostring) == $mine)')
 [ "$seen" = true ] || { echo "inconclusive $id: comment $mine on #$c is not in the second look" >&2; exit 1; }

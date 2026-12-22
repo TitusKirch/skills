@@ -41,7 +41,7 @@ Read the repo's own files, never a guess ([the baseline](REFERENCE.md#the-baseli
 - **The stack** — `package.json` and `pnpm-lock.yaml` at the root. Any other ecosystem file the gate would need (`composer.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, a `package-lock.json` / `yarn.lock` / `bun.lock`) → **unsupported**: name it, say the baseline is Node/pnpm, stop.
 - **The Node pin** — `.node-version`, `.nvmrc`, `.tool-versions` (`nodejs`), then `engines.node`, the first that answers. It has to be **exact** (`26.11.1`); `26`, `lts/*` or `>=24` is a range, and a range is a **missing pin** — reported, never resolved to whatever is newest.
 - **The pnpm pin** — `packageManager` in `package.json`, `pnpm@<exact>`. Absent or not exact → missing pin, same stop.
-- **The forge CLI** — verify the code repository with the resolver’s `--forge`. Use `gh` for GitHub or `glab` for GitLab. Report missing evidence before proposing a forge CLI.
+- Verify the code repository with `--forge`. For GitHub, including the CLI release, use only `gh` at the verified host and repository. Bind the effective account ID with `gh api --hostname "$host" user`. Honor requested or delegated identity. On conflict or failure explain the remedy and skip that lookup. Never switch tools or accounts. Verify the CLI release repository separately with `--forge --provider github --no-remote --target github.com/cli/cli`. For GitLab use `glab`. Report missing evidence before proposing a CLI.
 
 Any stop here writes nothing and names what would let the run go on — the pin to add, the stack the baseline lacks.
 

@@ -1,6 +1,6 @@
 # Tracker — GitHub (`gh`)
 
-Use for the resolved GitHub tracker. Follow the shared rules in `REFERENCE.md`.
+First apply [The forge and its host](../REFERENCE.md#the-forge-and-its-host). Use only `gh`.
 
 - **Lifecycle** — labels are case-insensitive. Read `gh issue view --repo "$qualified" <n> --json number,state,labels,assignees`. Use one `gh api --hostname "$host" -X PATCH "repos/$repository/issues/<n>" --input <json-file>` for labels and any [lease assignment](../REFERENCE.md#lease-assignee). Preserve unrelated labels and assignees. Read back those fields and check all event pages for intervening assignments. Separate events alone cannot prove a common write on recovery.
 - **Dependencies** — GraphQL `blockedBy` / `parent` (**Dependency ordering** in `REFERENCE.md`).

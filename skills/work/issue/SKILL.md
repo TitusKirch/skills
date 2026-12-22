@@ -24,11 +24,13 @@ allowed-tools:
 
 # issue
 
-Draft from the request and session. Preview changes and write only after confirmation. Stop on resolved `issue: false`.
+Draft from the request and session. Require preview and confirmation. Stop on resolved `issue: false`.
 
 ## Workflow
 
 ### 1. Load config
+
+Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before native discovery or forge calls. Use only `gh` for GitHub, including searches and verification. Keep Linear tools on Linear records.
 
 Follow [Reading the config](REFERENCE.md#reading-the-config) before any action. No file and `{}` use the same defaults. Use [setup](REFERENCE.md#setup) only on request.
 
@@ -62,12 +64,12 @@ Resolve [membership, prerequisites and work order](REFERENCE.md#relations) from 
 
 ### 6. Present the plan (always, before any write)
 
-[Preview](REFERENCE.md#plan-output) tracker, action, template path and rationale, full draft, metadata and relations for every item. Flag gaps, guesses and possible duplicates.
+Show [one preview](REFERENCE.md#plan-output) with tracker, destination, GitHub login if applicable, action, template path and selection reason, title, body, labels, priority, state, team, relations and all bulk items. Flag guesses, gaps and possible duplicates.
 
 ### 7. Execute — or stop
 
-- **Plan-only triggers** ("nur den Plan", "don't create", "dry run", "just show me", "nicht erstellen") → print the exact `gh` command / MCP call and **stop**.
-- **Unattended** → stop at the plan. **Otherwise** confirm, recheck destination, scope, revision and `--check write`, execute in order and report each issue URL or ID. For single and bulk creates, follow [Relations](REFERENCE.md#relations) for link writes, hand-off labels and reporting.
+- **Plan-only triggers** ("nur den Plan", "don't create", "dry run", "just show me", "nicht erstellen") → print the exact tracker command or call and **stop**.
+- **Unattended** → stop at the plan. **Otherwise** confirm, recheck destination, GitHub account where applicable, scope, revision and `--check write`, execute in order and report each issue URL or ID. For single and bulk creates, follow [Relations](REFERENCE.md#relations) for link writes, hand-off labels and reporting.
 
 <skills-plan>
 
