@@ -77,7 +77,7 @@ def read(path):
 
 def decode(raw, ext):
     if ext == "json":
-        load(raw)  # jq would silently discard duplicate keys.
+        load(raw)  # Check the source before conversion, including non-finite numbers.
     with tempfile.NamedTemporaryFile() as tmp:
         tmp.write(raw)
         tmp.flush()

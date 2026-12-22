@@ -66,12 +66,15 @@ scan() {
 }
 same() { jq -ne --slurpfile first "$1" --slurpfile second "$2" '$first == $second' >/dev/null 2>&1; }
 decode() {
-  sh "$resolver" --document --format "$2" "$1" >"$3" 2>"$scratch/error" ||
-    die "$4 is refused by the resolver"
   if [ "$2" = json ]; then
+    # Keep syntax errors distinct from ambiguous keys without showing the input.
+    jq -se 'length == 1 and (.[0] | type == "object")' "$1" >/dev/null 2>&1 ||
+      die "$4 is refused by the resolver"
     python3 "$templates/migrate.py" --check-json <"$1" 2>"$scratch/error" ||
       die "check Python and duplicate or invalid keys at $4"
   fi
+  sh "$resolver" --document --format "$2" "$1" >"$3" 2>"$scratch/error" ||
+    die "$4 is refused by the resolver"
 }
 effective() {
   sh "$resolver" --with-provenance --repo "$repo" >"$1" 2>"$scratch/error"
