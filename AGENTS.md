@@ -14,7 +14,9 @@ Files named here are the source of truth — read them, don't trust a summary.
 
 | Command                   | Note                                                                                                                                                                             |
 | :------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm verify`             | Full gate for direct or shared-branch pushes, dependency verification and work without equivalent PR evidence. CI runs all four checks.                                          |
+| `pnpm verify`             | The gate, in seconds. CI runs it on the merge candidate.                                                                                                                         |
+| `pnpm verify:full`        | Adds the files listed as slow in `test/run.ts`. CI runs it on `dev` after the merge and on PRs to `main`.                                                                        |
+| `pnpm evals:check`        | The eval harness without a model, optionally for one `<skill> [<case>]`. Outside `verify`.                                                                                       |
 | `pnpm check` / `:fix`     | Lint + format only — part of the gate, not the gate.                                                                                                                             |
 | `pnpm skills:sync`        | Regenerates every derived artifact. **Run after touching any skill**; `pnpm skills:check` fails on drift.                                                                        |
 | `pnpm typecheck`          | `tsc --noEmit` with `erasableSyntaxOnly` — an enum fails here.                                                                                                                   |
@@ -23,17 +25,13 @@ Files named here are the source of truth — read them, don't trust a summary.
 | `pnpm skills:conformance` | `skills-ref` spec check in Docker — outside `verify`, its own workflow.                                                                                                          |
 | `pnpm containers:audit`   | Optional Docker + Trivy image scan — exit 0 clean, 1 advisories, 2 could not run.                                                                                                |
 
-For a bound same-repo PR, use the committed `verifyTiers` and `verifyCi` policy.
-Select from the complete merge-base diff, including deletions and both sides of
-renames. Run the selected commands and record the tests run, checks omitted and
-why. Run the full gate for empty, unreadable, uncovered or ambiguous diffs,
-verification policy or infrastructure changes, and whenever the brief requires
-broader checks. Install from the lockfile in the isolated verification checkout.
+Run `pnpm verify` before every push. If you changed a script, also run its own slow test files (`node --test test/<name>.test.ts`). A review runs `pnpm verify` too, never `verify:full`, and reads `CI / Gate` for the exact head.
 
-Independent review precedes acceptance. A ready PR needs a green `CI / Gate`
-and successful verification for its exact reviewed head and current integration
-candidate. Revalidate after an update. A push run, stale run, canceled run, failed
-run, missing result or skipped required job cannot count as a pass.
+Independent review precedes acceptance. A ready PR needs a green `CI / Gate` for its reviewed head. A stale, canceled, skipped or missing run cannot count as a pass.
+
+If a run on `dev` fails after a merge, fix or revert before anything else lands.
+
+**A new test or eval case must answer:** which realistic failure gets through without it, and why does no other test catch it? Never assert that a skill contains a sentence. About five eval cases per skill, more only with a reason.
 
 **Never hand-edit a generated artifact:** the root `README.md` skills table, each `skills/<category>/README.md`, `.claude-plugin/plugin.json`, `skills.sh.json`'s groupings, every mirrored block (`<skills-config>`, `<skills-authority>`, `<skills-verify>`, `<skills-worklock>`, `<skills-plan>`, `<skills-tldr>`, `<skills-forge>`, `<skills-decision>`, `<skills-result>`), every `dependencies.tsv`, and every `templates/check-dependencies.sh` / `templates/resolve-config.sh` / `templates/worklock.sh` / `templates/verify-run.sh` / `templates/work-loop.sh` / `templates/brand.py`. Edit the source — `scripts/*-block.md`, the marked skill call site, `scripts/check-dependencies.sh`, `scripts/resolve-config.sh`, `scripts/worklock.sh`, `scripts/verify-run.sh`, `scripts/work-loop.sh`, `scripts/brand.py`, or the skill's frontmatter — then sync. Which skills carry which block is pinned in `test/isolation.test.ts`; a new category needs an entry in `CATEGORIES` in `scripts/gen-skills.ts`.
 
@@ -54,10 +52,9 @@ run, missing result or skipped required job cannot count as a pass.
 
 `.github/workflows/` is authoritative.
 
-- **A push straight to `dev` is checked only after it lands** (`push: dev`). Run the full local gate before publishing a direct push. Rapid pushes cancel the older run.
+- **`CI / Gate` is the only required check on PRs to `dev`.** `verify:full`, CodeQL, conformance, OpenCode and the eval harness run on `dev` after the merge. Conformance, OpenCode and evals only run when their `paths:` match.
+- **An unlisted test file over the limit in `test/run.ts` fails CI.** Make it faster before listing it as slow.
 - **PR workflows skip drafts on the job**, so a draft reports `skipping` rows, not an empty list — a `skipping` row is never a pass. Each needs `ready_for_review` in its trigger `types`, or un-drafting runs nothing.
-- **CodeQL has no `paths:` filter** — it analyses every non-draft PR, Markdown-only ones included.
-- **The conformance workflow runs only on PRs touching `skills/**`** or its own script — never on a push.
 
 ## Adding a skill
 

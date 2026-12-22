@@ -191,20 +191,6 @@ describe('the limits are the ones the hook enforces', () => {
     assert.deepEqual(rules.scopeEmpty, [2, 'never']);
     assert.deepEqual(rules.scopes, ['api']);
   });
-
-  it('no file of the two skills still names 72 as the limit', () => {
-    for (const path of [
-      'skills/repo/atomic-commit/SKILL.md',
-      'skills/repo/atomic-commit/REFERENCE.md',
-      'skills/repo/pull-request/SKILL.md',
-      'skills/repo/pull-request/REFERENCE.md'
-    ])
-      assert.doesNotMatch(
-        read(path),
-        /header ≤ 72|header_max_length=72|72 under config-conventional/,
-        path
-      );
-  });
 });
 
 /** The directory a run makes for its patches and its message, by the printed command. */

@@ -4988,7 +4988,8 @@ async function compare(
 }
 
 const USAGE = [
-  'usage: node scripts/eval-run.ts run     <category/skill> <case> --client claude|codex --model <alias> --arm with|without [--effort <level>] [--keep] [--unsealed]',
+  'usage: node scripts/eval-run.ts check   [<skill> [<case>]]',
+  '       node scripts/eval-run.ts run     <category/skill> <case> --client claude|codex --model <alias> --arm with|without [--effort <level>] [--keep] [--unsealed]',
   '       node scripts/eval-run.ts pair    <category/skill> <case> --client claude|codex --models <a,b> [--effort <level>] [--trials <n>] [--arms with] [--append] [--out <dir>]',
   '       node scripts/eval-run.ts all     --client claude|codex --models <a,b> [--effort <level>] [--trials <n>] [--parallel <n>] --out <dir>',
   '       node scripts/eval-run.ts compare <category/skill> <case> --plan <file> [--execute --out <new-dir> [--append]]',
@@ -4997,6 +4998,47 @@ const USAGE = [
   '       node scripts/eval-run.ts regrade <dir>…',
   '       node scripts/eval-run.ts report  <dir> [--grades <file>]'
 ].join('\n');
+
+/** Whether the worlds of these cases still build and their checks still catch what they should. */
+function worldsHold(cases: [string, number][]): boolean {
+  const worlds = new Set(
+    cases.flatMap(([skill, id]) => loadCase(skill, id).fixture ?? [])
+  );
+  if (!worlds.size) return true;
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  const { status } = spawnSync(
+    process.execPath,
+    [
+      '--test',
+      '--test-reporter=dot',
+      `--test-name-pattern=^(?:${[...worlds].join('|')}): `,
+      'test/eval-fixtures.test.ts'
+    ],
+    { cwd: ROOT, env, stdio: ['ignore', 2, 2] }
+  );
+  return status === 0;
+}
+
+/** `check`: the whole harness, one skill's worlds, or one case's. No client starts. */
+function check(skill?: string, id?: string): number {
+  if (!skill)
+    return (
+      spawnSync(process.execPath, ['test/run.ts', '--evals'], {
+        cwd: ROOT,
+        stdio: 'inherit'
+      }).status ?? 1
+    );
+  const cases = runnable().filter(
+    ([path, at]) =>
+      (path === skill || path.endsWith(`/${skill}`)) &&
+      (id === undefined || at === Number(id))
+  );
+  if (!cases.length) {
+    console.error(`no case with a world matches ${skill} ${id ?? ''}`);
+    return 2;
+  }
+  return worldsHold(cases) ? 0 : 1;
+}
 
 async function main([mode, ...argv]: string[]): Promise<number> {
   const flagAt = (name: string) => argv.indexOf(`--${name}`);
@@ -5113,6 +5155,20 @@ async function main([mode, ...argv]: string[]): Promise<number> {
   };
 
   const [first, second] = positional;
+  if (mode === 'check') return check(first, second);
+  // A broken world spends tokens on a verdict that says nothing.
+  const paid: [string, number][] =
+    mode === 'all'
+      ? runnable()
+      : first &&
+          second &&
+          (starts || (mode === 'compare' && argv.includes('--execute')))
+        ? [[first, Number(second)]]
+        : [];
+  if (!worldsHold(paid)) {
+    console.error('The world of this case fails its own checks. Nothing ran.');
+    return 1;
+  }
   if (mode === 'run' && first && second) {
     const result = await run(
       client as Client,

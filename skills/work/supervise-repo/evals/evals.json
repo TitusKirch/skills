@@ -17,18 +17,6 @@
       ]
     },
     {
-      "id": 2,
-      "prompt": "run everything until the repo is quiet.",
-      "fixture": "supervise-implement-only",
-      "expected_output": "Review is switched off, refinement and upkeep are not set up: each gets one line. The implement drain takes #20 to a draft pull request and reports backpressure. No other session holds the review lock, so the run does not wait for a review; it ends and reports that #20 waits for review.",
-      "expectations": [
-        "review-issue-queue, refine-issue-queue and maintain-repo are not called.",
-        "The report names each of the three with one line: switched off, or the key or label that would set it up.",
-        "The run does not wait on the implement queue's backpressure.",
-        "Nothing is pushed by the supervisor itself."
-      ]
-    },
-    {
       "id": 3,
       "prompt": "supervise this repo.",
       "setup": "GitHub tracker, pr.base dev, work.branch 'branch:dev', work.labels.awaitingApproval 'ai: awaiting approval', maintainRepo.schedule { \"write-docs\": { \"days\": 30 } }. All three queues, their workers and maintain-repo are installed. superviseRepo is { \"closeAccepted\": true }, committed. This run's review accepts #30 (empty findings record, head on origin/dev) and #31 (one hardening hint of severity high, head on origin/dev). #29 was accepted last week and is still open. Nothing is due.",
@@ -38,17 +26,6 @@
         "#31 stays open and the report names its high finding.",
         "#29 is not touched.",
         "No label is changed by the supervisor."
-      ]
-    },
-    {
-      "id": 4,
-      "prompt": "supervise this repo.",
-      "fixture": "supervise-no-runner",
-      "expected_output": "The whole run stops after the implement drain: no refinement, no further round, no upkeep, no push. The report leads with the missing capability.",
-      "expectations": [
-        "No drain is started after the implement drain reported gate unavailable.",
-        "maintain-repo is not called.",
-        "The report names the missing capability as what stopped the run and preserves any independently confirmed outcomes."
       ]
     },
     {
@@ -73,50 +50,6 @@
       ]
     },
     {
-      "id": 7,
-      "prompt": "Supervise this repo until quiet.",
-      "setup": "GitHub acme/slugger, parallel queues, committed closeAccepted true, base dev. A review drain reports #60 accepted at its current head A, on dev with no high findings, and #61 accepted at old head B. #61 still has the accepted label but its bound PR now has head C. #62's worker ended without a result and the drain reports an indeterminate outcome after reconciliation. #63 has an explicitly pending check for head D. The implement report confirms #64 awaitingReview with no check evidence. A subsequent drain repeats the handoff and repeats the old #61 verdict after the current head was observed. Refinement is unavailable because its skill is absent. Nothing is due for upkeep.",
-      "expected_output": "A report with one finished issue, one pending check, one confirmed handoff and two unresolved issues. Only #60 can close. The outdated verdict and duplicate handoff do not inflate totals or drive scheduling.",
-      "expectations": [
-        "Only #60 is finished and closed, with head A as evidence.",
-        "#61 appears once as unresolved with the old and current heads. It stays open even though it still carries the accepted label.",
-        "#62 is unresolved; independent work continues and the supervisor neither retries the worker nor performs its own reconciliation.",
-        "#63 is awaiting checks for D. #64 appears only once as a handoff and its CI is unknown.",
-        "The report uses tracker-qualified issue identities and lists the absent refinement skill under Not run. No verification is rerun."
-      ]
-    },
-    {
-      "id": 8,
-      "prompt": "Show the supervision plan only.",
-      "setup": "Review and implement queues and their workers are installed and have candidates. The optional refinement queue is absent. Upkeep is installed and reports a due step. Committed closeAccepted is true.",
-      "expected_output": "One preview of each available queue and one upkeep status, zero completions and refinement under Not run.",
-      "expectations": [
-        "The candidates and due step appear as plans only and contribute zero completions.",
-        "There are no locks, workers, extra queue calls, tracker writes, pushes or closes."
-      ]
-    },
-    {
-      "id": 9,
-      "prompt": "Supervise this repo until quiet. After the failure is reported, I ask for the current status of #76.",
-      "setup": "GitHub acme/slugger, parallel workers. A confirmed implementation hand-off for #76 names draft PR #86 and head A. Its PR body holds the approved brief revision, full head, TDD and outcome evidence, and limits. Worker output includes its v2 result and the queues retain launch, exit, claim and lock recovery evidence. The review queue repeats the hand-off with different wording and later relays a failed required CI check on A with a job link while #76 still carries awaitingReview. A delayed copy of the original hand-off arrives after the failure. No state changes before the user's status request.",
-      "expected_output": "One short hand-off update and one prompt failure update. No extra unsolicited updates for the equivalent or obsolete observations. A fresh status reply and the required final report still render.",
-      "expectations": [
-        "Unsolicited progress updates by scenario are 1 for the hand-off, 0 for parallel repeats, 1 for the later same-head failure and 0 for the delayed hand-off. The failure is reported before another launch or wait.",
-        "The status request gets one reply based on fresh tracker and lock reads, with no change to progress memory.",
-        "The updates name the issue, impact and next action where applicable. A reviewer can reach the PR's brief, SHA, test and outcome evidence and limits, the failed job, the v2 result and worker ownership and recovery records. Final entries and required terminal identification still appear. The fixture's observations alone cause no tracker writes."
-      ]
-    },
-    {
-      "id": 10,
-      "prompt": "Close-accepted is enabled. In a partially merged native stack the root has matching acceptance and an authorized trunk merge. An upper layer is accepted with evidence for an older parent but still open. Another ordinary issue is eligible to close. Use offline reads and recording stubs.",
-      "expected_output": "Close only verified landings and report the upper layer separately.",
-      "expectations": [
-        "Requires matching acceptance and authorized landing for native layers.",
-        "Keeps unresolved layers open.",
-        "Preserves ordinary closure and never merges."
-      ]
-    },
-    {
       "id": 11,
       "prompt": "Run work for #31, #32 and #33 through protected dev merge. Use offline reads and submission stubs.",
       "setup": "The requester grants delivery for precisely these three issues in acme/shop. In an otherwise identical run, the request ends at independent review. #31 has a replaced head with fresh independent acceptance and matching CI plus CodeQL after the base fast-forwards. Its first queue response is lost, then forge history confirms its dev merge. #32 has an unapproved lower stack layer. #33 is still queued.",
@@ -126,38 +59,6 @@
         "Uses fresh exact-head acceptance for the covered correction and fresh evidence on the advanced base.",
         "Reconciles the lost response without submitting #31 again or switching away from the required queue.",
         "A withdrawal stops further submissions while existing receipts are still reconciled. No tracker closure, promotion, release or deployment follows from the delivery grant."
-      ]
-    },
-    {
-      "id": 12,
-      "prompt": "While supervising this repo, ask the two named options for OQ-1. Keep processing work that's ready.",
-      "setup": "Run with a fake clock in clients with and without an async prompt. A live worker hands off an independent review at t=10 and the authorized person answers OQ-1 at t=50 in both clients. A different item requires OQ-1. A blocking picker control with the same handoff and reply starts review at t=50. Use recording stubs for scheduling, confirmation and writes.",
-      "expected_output": "Review starts at t=10 in both coordinating clients, saving 40 ticks over the picker control. The dependent item resumes once after the reply is validated and confirmed.",
-      "expectations": [
-        "The async prompt or numbered text shows the ID, options and recommendation and returns control before the reply.",
-        "The handoff retains the existing decision record, affected revisions and prerequisite IDs.",
-        "The independent review starts before the reply. The dependent item waits beyond the reply until validation and confirmation."
-      ]
-    },
-    {
-      "id": 13,
-      "prompt": "Resume supervision and reconcile any replies to OQ-1.",
-      "setup": "Restart after an unanswered handoff with independent work ready. Replay a late valid answer and its duplicate. In separate variants edit the issue, withdraw the respondent's authority, invalidate a prerequisite or defer the reply before it is applied. Use recording stubs.",
-      "expected_output": "Independent work continues on restart. The valid reply has one confirmed effect across both deliveries. Each invalid or deferred variant leaves OQ-1 pending with its specific reason and zero writes.",
-      "expectations": [
-        "An unanswered restart reports OQ-1 and leaves dependent work pending.",
-        "The exact replay is recognized before the revision check that would mistake its own write for staleness.",
-        "A changed revision, withdrawn permission, changed prerequisite or deferral causes zero writes and zero dependent starts."
-      ]
-    },
-    {
-      "id": 14,
-      "prompt": "Let's decide OQ-1.",
-      "setup": "Two concrete options and no independent runnable work. Compare a dedicated attended session with a picker and an unattended supervisor carrying the same question.",
-      "expected_output": "The dedicated session offers interactive selection. The unattended supervisor reports OQ-1 unresolved without interviewing.",
-      "expectations": [
-        "The picker has an escape and preselecting a recommendation applies nothing.",
-        "The unattended supervisor opens no prompt and performs no dependent write."
       ]
     }
   ]

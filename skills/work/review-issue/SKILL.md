@@ -109,7 +109,7 @@ When [`reviewing` is on](REFERENCE.md#the-reviewing-lease), lease regular review
 - **Red**, or a gate the repo gives no way to run → a review finding, never a pass. A **red forge check** is [attributed](REFERENCE.md#attributing-a-red-check) first; only a change-caused one counts against the change.
 - **Unavailable** — no runner can be made here, an input is missing, the toolchain inside is another one → no verdict: the issue goes back to `awaitingReview`, and the run ends as **`gate unavailable`** with the reason.
 
-Apply [full-gate capacity](REFERENCE.md#full-gate-capacity) to every full run. Under `branch:<name>`, take the branch gate late, after reviewing the diff, and keep it through the verdict.
+Under `branch:<name>`, take the branch gate late, after reviewing the diff, and keep it through the verdict.
 
 ### 6. Review — adversarially
 

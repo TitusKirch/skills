@@ -85,8 +85,6 @@ Start a fresh `review-issue` worker per issue, using the configured launcher, mo
 
 At dispatch recheck eligibility, holds, approval, head, history and allowance. Use implement's **Task effort**, **Launching a worker** and **Worker usage records**. Reconcile admissions, reservations and verdicts before retry. Apply review's **Effort stop**.
 
-On a capacity deferral, record the returned claim and intervals, exclude the issue this drain and continue. If only capacity deferrals remain, report backpressure and wait at least `work.loop.wait` before a new drain.
-
 **Confirm unit results against the tracker.** Under `hc`, use `templates/work-loop.sh worker-result` (**Launching a worker** in `implement-issue`'s REFERENCE). A null head conflicts with an authorized verdict naming a head. Reconcile indeterminate results in step 2 without relaunching on that basis. A witnessed exit without a result permits immediate reap by worker id and return of a verified `reviewing` lease. `gateUnavailable` and `error` stop even without tracker confirmation.
 
 **Heartbeat the drain lock each iteration** and release it explicitly at step 6 (**The single-flight lock** in `review-issue`'s REFERENCE).

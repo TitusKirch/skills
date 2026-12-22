@@ -23,6 +23,9 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { boundByPermissions, ROOT } from './helpers.ts';
 
+// A terminal of the machine running the tests would otherwise be recorded in their locks.
+delete process.env.HC_TERMINAL_ID;
+
 const SCRIPT = join(ROOT, 'scripts', 'worklock.sh');
 const HOUR = 3600;
 

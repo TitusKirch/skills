@@ -32,7 +32,9 @@ The maintainer pages on [tituskirch-skills.duxt.page](https://tituskirch-skills.
 
 ## Checks
 
-`pnpm verify` is the whole gate — `check` + `skills:check` + `typecheck` + `test` — and CI runs the same tasks. `pnpm check:fix` applies the linters' fixes. The checks outside the gate (`pnpm skills:conformance`, `pnpm containers:audit` and the optional probes inside `pnpm test`) are on the [Development](https://tituskirch-skills.duxt.page/contributing/development#run-the-checks-outside-the-gate) page.
+`pnpm verify` is the gate — `check` + `skills:check` + `typecheck` + `test` — and CI runs the same command. `pnpm verify:full` adds the slow tests, which CI runs after the merge. Changed a script? Run its own slow test file before the PR. `pnpm check:fix` applies the linters' fixes. The checks outside the gate (`pnpm skills:conformance`, `pnpm containers:audit` and the optional probes inside `pnpm test:full`) are on the [Development](https://tituskirch-skills.duxt.page/contributing/development#run-the-checks-outside-the-gate) page.
+
+A new test has to answer one question: which realistic failure gets through without it, and why does no other test catch it? The same goes for an eval case. A skill needs about five, more only with a reason.
 
 ## Branching, commits, releases
 

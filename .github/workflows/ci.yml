@@ -6,8 +6,8 @@ on:
     branches: [main, dev]
     types: [opened, synchronize, reopened, ready_for_review]
 
-# Every ready PR needs CI / Gate. Keep strict required checks on dev and main
-# so a base-only update also requires verification of the new merge candidate.
+# One job on the merge candidate. Strict required checks on dev and main make a base-only
+# update run it again. The slow tests run after the merge (ci-push.yml), and here for main.
 permissions:
   contents: read
 
@@ -16,103 +16,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
-    name: CI / Checks (shard ${{ matrix.shard }})
+  gate:
+    name: CI / Gate
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard:
-          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
-      # Full history supplies the target branch for parent verification and
-      # the release branch for the promotion test.
+      # Full history: the size baseline and the promotion test read the target branches.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # No pnpm action and no store cache: on a cold runner both cost more than they save.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
-          cache: pnpm
-      - name: Verify exact head
+          package-manager-cache: false
+      - name: Install the pinned pnpm and the dependencies
+        run: |
+          # Its own folder: tests put a stand-in for pnpm on PATH, and Node's folder comes first.
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" --ignore-scripts --no-audit --no-fund \
+            "$(jq -er .packageManager package.json)"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pnpm/bin/pnpm" install --frozen-lockfile
+      - name: Verify the merge candidate
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PR_TARGET: ${{ github.event.pull_request.base.ref }}
-          CI_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          GATE: ${{ github.base_ref == 'main' && 'verify:full' || 'verify' }}
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$PR_HEAD"
-          parents=$(git show -s --format=%P "$GITHUB_SHA")
-          read -r candidate_base candidate_head extra_parent <<< "$parents"
-          test "$candidate_head" = "$PR_HEAD"
-          test -z "$extra_parent"
-          if [[ "$(git cat-file -t "$candidate_base")" != commit ]] ||
-            ! git merge-base --is-ancestor "$candidate_base" "refs/remotes/origin/$PR_TARGET"; then
-            echo "Candidate first parent $candidate_base is not a readable commit of $PR_TARGET" >&2
-            exit 1
-          fi
-          head_tree=$(git rev-parse "$PR_HEAD^{tree}")
-          candidate_tree=$(git rev-parse "$GITHUB_SHA^{tree}")
-
-          verify_shard() {
-            pnpm install --frozen-lockfile
-            if [[ "$CI_TEST_SHARD" == 1/* ]]; then
-              if [[ "$1" == head ]]; then
-                pnpm check
-                # Only identical trees can share the candidate's registry result.
-                if [[ "$head_tree" != "$candidate_tree" ]]; then
-                  node scripts/gen-skills.ts --check-tree
-                fi
-                pnpm typecheck
-                pnpm test
-              else
-                pnpm verify
-              fi
-            else
-              pnpm test
-            fi
-          }
-
-          checkout_candidate() {
-            git checkout --detach "$GITHUB_SHA"
-            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          }
-
-          verify_shard head
-          # Equal trees can still have different history for the promotion test.
-          if [[ "$head_tree" != "$candidate_tree" ]] ||
-            ! git merge-base --is-ancestor "$candidate_base" "$PR_HEAD"; then
-            checkout_candidate
-            verify_shard candidate
-          elif [[ "$CI_TEST_SHARD" == 1/* ]]; then
-            checkout_candidate
-            pnpm skills:check
-          fi
-
-  gate:
-    name: CI / Gate
-    needs: checks
-    if: ${{ !cancelled() && github.event.pull_request.draft == false }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - name: Verify exact head
-        env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          SHARDS_RESULT: ${{ needs.checks.result }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$PR_HEAD"
-          test "$SHARDS_RESULT" = success
+          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+          pnpm "$GATE"

@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { test } from 'node:test';
 import { batch, execute, type Recording, type Decision } from './ci-replay.ts';
 import { ROOT } from './helpers.ts';
-import { partitionTests } from './shard.ts';
 
-const test = partitionTests();
 const fixtures = join(ROOT, 'evals', 'fixtures');
 const recordings = join(ROOT, 'test', 'fixtures', 'ci-evidence');
 const replay = join(recordings, 'replay.jq');
@@ -79,7 +78,8 @@ for (const [id, item] of readJsonLines<Recording>(
 ).entries()) {
   if (group.cases.size === limit) group = batch(events);
   const selected = group;
-  if (test(item.name, () => selected.check(id))) selected.cases.set(id, item);
+  selected.cases.set(id, item);
+  test(item.name, () => selected.check(id));
 }
 
 const reviewPolling = readFileSync(

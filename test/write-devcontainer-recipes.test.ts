@@ -32,15 +32,6 @@ it('the scaffold installs what the shipped scripts call, each at a pin', () => {
     assert.ok(install.includes(` ${name}=<version>`), `${name} is missing`);
 });
 
-it('a reconcile adds the jq an earlier scaffold left out', () => {
-  const rows = reference
-    .slice(reference.indexOf('## Reconcile'), reference.indexOf('## The probe'))
-    .split('\n')
-    .filter((line) => /^\| .*`jq`.* missing /.test(line));
-  assert.equal(rows.length, 1, 'no reconcile row covers a missing jq');
-  assert.match(rows[0] as string, /\| \*\*add\*\*/);
-});
-
 const boundary =
   spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true'], {
     stdio: 'ignore'

@@ -1,96 +1,104 @@
+// Which tests run when.
+//
+//   node test/run.ts           every test file that is neither slow nor part of the eval harness
+//   node test/run.ts --full    the same, plus the slow files
+//   node test/run.ts --evals   the eval harness: fixture worlds, graders and the runner itself
+//
+// A new test file runs by default. It moves to SLOW only with a reason: it has to start many
+// programs, and the pull request check has 30 seconds. In CI an unlisted file over LIMIT_MS
+// fails the run.
+// Arguments after the mode go to `node --test`, for example `--test-name-pattern=…`.
+
 import { spawnSync } from 'node:child_process';
 import { globSync, mkdtempDisposableSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
-import { readShard } from './shard.ts';
 
-const pattern = 'test/*.test.ts';
-const setupInventory = 'test/setup-inventory.test.ts';
-const flags = process.argv.slice(2);
-const shard = process.env.CI_TEST_SHARD;
-// Start the suites with the longest cases before ordinary test files.
-const partitioned = [
-  'test/eval-comparison.test.ts',
-  'test/eval-fixtures.test.ts',
-  'test/link-destinations.test.ts',
-  'test/prune-adrs.test.ts',
-  'test/ci-evidence.test.ts',
-  'test/maintain-schedule.test.ts',
-  'test/refine-issue-recipes.test.ts',
-  'test/work-loop-recipes.test.ts'
-];
+// Several times what the slowest unlisted file needs, because hosted runners differ that much.
+const LIMIT_MS = 10_000;
 
-function runCli(files: string[], defaults: string[] = []): number {
-  const result = spawnSync(
+const SLOW: Record<string, string> = {
+  'address-review-recipes': 'replays review threads against a stub forge',
+  'build-brand': 'renders wordmarks and favicons',
+  'conformance-execution':
+    'drives the validator script through stub containers',
+  'convert-config': 'converts every retired config shape through the resolver',
+  farm: 'starts nested test runs',
+  'handoff-recipes': 'hands work over between real branches',
+  'installation-operations': 'installs, links and repairs whole skill suites',
+  'link-destinations': 'links every skill into real client folders',
+  'maintain-schedule': 'installs and removes timers for every scheduler',
+  'merge-deps-recipes': 'assesses dependency requests in fixture repositories',
+  'optional-probes': 'starts a nested run with every optional client',
+  'prune-adrs': 'rewrites references across generated ADR logs',
+  'prune-branches-recipes': 'classifies branches in real repositories',
+  'refine-issue-recipes': 'runs the refinement recipes for every tracker',
+  'release-recipes': 'builds repositories with releases to walk',
+  'resolve-config': 'resolves hundreds of layered configs in fresh shells',
+  'rolling-admission': 'replays whole drains through the scheduler',
+  'shared-config-pilot': 'exports and rolls back complete installations',
+  'shared-work-helpers': 'exports and rolls back complete installations',
+  'skill-dependencies': 'syncs broken copies of the suite',
+  'skill-sizes': 'measures suites across several repository histories',
+  'supervise-repo-recipes': 'replays supervision passes and merges',
+  'task-allowance': 'replays drains that compete for one allowance',
+  'triage-inbox-recipes': 'commits issue files and pages an inbox',
+  'update-deps-recipes': 'runs stub package managers over fixture projects',
+  'verify-run': 'starts sandboxed gates and cuts them off',
+  'work-loop-effort': 'races shells for the last reservation',
+  'work-loop-landing': 'lands work across real remotes',
+  'work-loop-recipes': 'runs every work-loop command in fresh shells',
+  worklock: 'waits for locks to be contended and to expire',
+  'worktree-cleanup': 'removes linked worktrees in every state'
+};
+
+const nameOf = (file: string) => basename(file, '.test.ts');
+const isEval = (name: string) =>
+  name.startsWith('eval-') || name === 'ci-evidence';
+
+const args = process.argv.slice(2);
+const mode = ['--full', '--evals'].includes(args[0] ?? '') ? args.shift() : '';
+
+const all = globSync('test/*.test.ts').sort();
+for (const name of Object.keys(SLOW))
+  if (!all.some((file) => nameOf(file) === name))
+    throw new Error(`test/run.ts lists ${name}, which does not exist`);
+
+const files = all.filter((file) => {
+  const name = nameOf(file);
+  if (isEval(name)) return mode === '--evals';
+  return mode === '--full' || (mode === '' && !(name in SLOW));
+});
+
+// Many tests start short-lived Node processes against the same source.
+using cache = mkdtempDisposableSync(join(tmpdir(), 'skills-test-cache-'));
+process.env.NODE_COMPILE_CACHE = cache.path;
+
+if (args.length) {
+  const { status, error } = spawnSync(
     process.execPath,
-    ['--test', ...defaults, ...flags, ...files],
+    ['--test', ...args, ...files],
     { stdio: 'inherit' }
   );
-  if (result.error) throw result.error;
-  if (result.signal) console.error(`Test runner ended with ${result.signal}`);
-  return result.status ?? 1;
-}
-
-if (shard === undefined) {
-  delete process.env.CI_TEST_CASE_SHARD;
-  delete process.env.CI_TEST_CASE_FILES;
-  // Give local test descendants a cache owned by this invocation.
-  delete process.env.NODE_COMPILE_CACHE;
-  let cache: ReturnType<typeof mkdtempDisposableSync> | undefined;
-  if (process.env.NODE_DISABLE_COMPILE_CACHE === undefined) {
-    try {
-      cache = mkdtempDisposableSync(join(tmpdir(), 'skills-test-cache-'));
-      process.env.NODE_COMPILE_CACHE = cache.path;
-    } catch {
-      // If the cache cannot be created, the tests can still run uncached.
-    }
-  }
-  try {
-    if (flags.length) {
-      process.exitCode = runCli([pattern]);
-    } else {
-      process.exitCode = runCli([setupInventory]);
-      if (process.exitCode === 0) {
-        const remaining = globSync(pattern).filter(
-          (file) => file !== setupInventory
-        );
-        if (remaining.length) process.exitCode = runCli(remaining);
-      }
-    }
-  } finally {
-    try {
-      cache?.remove();
-    } catch {
-      // Cache cleanup must not mask the test result.
-    }
-  }
+  if (error) throw error;
+  process.exitCode = status ?? 1;
 } else {
-  const { index, total } = readShard(shard);
-  const files = globSync(pattern).sort();
-  const ordinary = files.filter((file) => !partitioned.includes(file));
-  const selected = [
-    ...partitioned.filter((file) => files.includes(file)),
-    ...ordinary.filter((_, position) => position % total === index)
-  ];
-  if (!selected.length)
-    throw new Error(`No test files selected for shard ${shard}`);
-  // Fixtures start many short-lived Node processes against the same source.
-  using cache = mkdtempDisposableSync(join(tmpdir(), 'skills-test-cache-'));
-  process.env.NODE_COMPILE_CACHE ??= cache.path;
-  process.env.CI_TEST_CASE_SHARD = shard;
-  process.env.CI_TEST_CASE_FILES = partitioned.join('\n');
-  const concurrency = availableParallelism();
-  if (flags.length) {
-    process.exitCode = runCli(selected, [`--test-concurrency=${concurrency}`]);
-  } else {
-    // The CLI sorts paths. The API starts files in the order they are supplied.
-    const tests = run({ files: selected, concurrency });
-    tests.on('test:summary', ({ success }) => {
-      if (!success) process.exitCode = 1;
-    });
-    await pipeline(tests, spec(), process.stdout, { end: false });
+  const late: string[] = [];
+  const tests = run({ files, concurrency: availableParallelism() });
+  tests.on('test:summary', ({ success, file, duration_ms }) => {
+    if (!success) process.exitCode = 1;
+    if (file && mode === '' && duration_ms > LIMIT_MS)
+      late.push(`${nameOf(file)} took ${Math.round(duration_ms)} ms`);
+  });
+  await pipeline(tests, spec(), process.stdout, { end: false });
+  if (late.length) {
+    console.error(
+      `Over the ${LIMIT_MS} ms limit for an ordinary test file: ${late.join(', ')}. ` +
+        'Make it faster, or list it in SLOW in test/run.ts with a reason.'
+    );
+    if (process.env.CI) process.exitCode = 1;
   }
 }

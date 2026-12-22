@@ -9,7 +9,7 @@ Check for required `implement-issue` before config or any write. Follow [SKILL.m
 - Steps 1–2: [Config](#config), [Reading the config](#reading-the-config), the tracker recipe and [forge and host](#the-forge-and-its-host). For queues, read implement's **Launching a worker**.
 - Steps 3–4: implement's **Lifecycle state machine**, **The hold**, [lock](#the-single-flight-lock), [lease](#the-reviewing-lease), [assignee](#lease-assignee) and [claim proof](#a-worker-seen-to-end). Recheck state and assignee on resume.
 - Step 5: [Author authority](#author-authority) and [approved outcome](#assessing-the-approved-outcome). Bind the [diff](#fetching-the-diff) or [shared range](#review-after-land-branchname), using the [attached PR recipe](trackers/linear.md#binding-an-attached-github-pr) on Linear. Check [confirmation](#a-confirmation-round) or [changed brief](#a-decided-block-after-the-push) where applicable.
-- Steps 5–7: [gate](#verifying-the-pushed-head), [tier](#sizing-the-gate-to-the-change), [capacity](#full-gate-capacity), [blocking](#what-blocks), [round count](#round-count), [limits](#round-limits) and [escalation](#escalation-to-escalated). Follow [request closure](#a-request-no-longer-open) and [late CI](#a-late-ci-result) where applicable.
+- Steps 5–7: [gate](#verifying-the-pushed-head), [tier](#sizing-the-gate-to-the-change), [blocking](#what-blocks), [round count](#round-count), [limits](#round-limits) and [escalation](#escalation-to-escalated). Follow [request closure](#a-request-no-longer-open) and [late CI](#a-late-ci-result) where applicable.
 - Step 7: [feedback](#feedback-recipes), [assignee](#lease-assignee), [readiness and CI](#marking-ready-then-waiting-for-ci), [hint routing](#where-hints-go), [cleanup](#cleaning-up-a-runner-checkout) and [unit result](#unit-result).
 
 For recovery use implement's **Reconcile** and the worker-exit proof above. Local tracker writes follow implement's local recipe.
@@ -903,10 +903,6 @@ On drain startup, find the authorized verdict in issue and bound PR history or t
 For a bound request, `sh "$skill/templates/work-loop.sh" tier origin/<base> <head sha>` returns the first `verifyTiers` entry covering the merge-base diff, including deletions, both sides of renames and submodules. Each entry has `name`, Git glob `paths` and `verify`. Config changes, empty or unreadable diffs, missing tiers, unbound requests and shared branches use the full gate. Keep the runner, snapshot and install.
 
 Without `verifyCi`, keep the existing tier then full-local sequence before acceptance. With it, pass `--ci` to `tier`; a missing result or unproven applicability means run the full local gate. Name the tier or fallback reason and its result in the verdict.
-
-### Full-gate capacity
-
-Use implement's **Full local gate capacity** for each full review check. With capacity on, use `--branch <name> --launcher` for a shared branch. Wait for a pending push before joining FIFO. Once admitted, take the branch gate, then fetch and bind the exact tip in the trusted launcher. Exec the same helper with `full-gate run -- "$runner" "$@"` through the validated binding. Keep the branch gate through verdict or exit. With capacity off, time the usual branch lock waits. Deferral returns the claim to `awaitingReview` as `skipped`. Record phases per implement's **Outcome evidence**.
 
 ### Substituting CI for the full local gate
 

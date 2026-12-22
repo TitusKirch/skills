@@ -118,7 +118,9 @@ describe('the workflow is scoped the way CodeQL is scoped', () => {
   const workflow = read(WORKFLOW);
 
   test('it triggers on skill changes rather than on every pull request', () => {
-    const paths = /^ {4}paths:\n((?: {6}- .*\n)+)/m.exec(workflow)?.[1];
+    const paths = /^ {4}paths:(?: &paths)?\n((?: {6}- .*\n)+)/m.exec(
+      workflow
+    )?.[1];
     assert.ok(paths, `${WORKFLOW} should carry a paths: filter`);
     assert.match(paths, /'skills\/\*\*'/);
     // A gate that cannot re-check itself is a gate one commit can silently disarm.

@@ -1883,59 +1883,6 @@ describe('private layers', () => {
     });
   });
 
-  test('full-gate capacity comes only from the global base', () => {
-    const box = open('minimal.json');
-    const fullGate = { slots: 2, wait: 180 };
-    writeGlobal(box, { fullGate });
-    assert.deepEqual(parse(resolve(box).stdout).fullGate, fullGate);
-
-    writeLocal(box, { fullGate: false });
-    assert.equal(resolve(box).status, 13);
-    writeLocal(box, {});
-    writeGlobal(box, { fullGate, profiles: { unused: { fullGate: false } } });
-    assert.equal(resolve(box).status, 13);
-
-    writeGlobal(box, { fullGate: { slots: 0, wait: 1 } });
-    assert.equal(resolve(box).status, 12);
-    for (const pressure of [true, false]) {
-      writeGlobal(box, { fullGate: { ...fullGate, pressure } });
-      assert.deepEqual(parse(resolve(box).stdout).fullGate, {
-        ...fullGate,
-        pressure
-      });
-    }
-    writeGlobal(box, { fullGate: { ...fullGate, pressure: 'auto' } });
-    assert.equal(resolve(box).status, 12);
-    const measured = { capacity: 'measured', wait: 180 };
-    for (const setting of [measured, { ...measured, slots: 3 }]) {
-      writeGlobal(box, { fullGate: setting });
-      assert.deepEqual(parse(resolve(box).stdout).fullGate, setting);
-    }
-    for (const setting of [
-      { ...measured, slots: null },
-      { ...measured, slots: 0 },
-      { ...measured, wait: -1 },
-      { ...measured, wait: 1.5 },
-      { ...measured, pressure: false },
-      { ...measured, pressure: true },
-      { ...measured, other: 1 },
-      { ...fullGate, capacity: 'fixed' },
-      { capacity: 'measured' },
-      { wait: 1 }
-    ]) {
-      writeGlobal(box, { fullGate: setting });
-      assert.equal(resolve(box).status, 12, JSON.stringify(setting));
-    }
-    writeGlobal(box, { fullGate: false });
-    assert.equal(parse(resolve(box).stdout).fullGate, false);
-
-    writeFileSync(
-      join(box.repo, '.tituskirch-skills.json'),
-      JSON.stringify({ fullGate })
-    );
-    assert.equal(resolve(box).status, 13);
-  });
-
   test('later layers win: global, then repo, then repo-local', () => {
     const box = open('minimal.json');
     writeGlobal(box, { work: { concurrency: 2 }, attended: false });

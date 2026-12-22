@@ -355,7 +355,7 @@ For elapsed time, use pairs of recorded tracker events with the later event in t
 
 Report a median and bucket counts (under 1 h, 1–4 h, 4–24 h, 1–7 days, over 7 days).
 
-Read authorized phases from hand-offs, verdicts and failure reports. Group by issue, run and station. Deduplicate and union spans for wall time. Report work, checking, capacity, branch, CI and landing waits separately. Flag conflicting overlaps and unknown gaps. Count human waits only with evidence. Use submission and terminal times per accepted SHA; show open waits and partial outcomes. Count local full starts and distinct CI attempts. Show totals, durations and coverage, with intervals and sources in drill-down.
+Read authorized phases from hand-offs, verdicts and failure reports. Group by issue, run and station. Deduplicate and union spans for wall time. Report work, checking, branch, CI and landing waits separately. Flag conflicting overlaps and unknown gaps. Count human waits only with evidence. Use submission and terminal times per accepted SHA; show open waits and partial outcomes. Count local full starts and distinct CI attempts. Show totals, durations and coverage, with intervals and sources in drill-down.
 
 ### Runtime and cost per model
 

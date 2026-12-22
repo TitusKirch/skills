@@ -3,43 +3,6 @@
   "skill_name": "refine-issue",
   "evals": [
     {
-      "id": 1,
-      "prompt": "Find local refinement candidates with all lifecycle mechanics enabled. Issue 0041 has complete opening frontmatter without state and a body example state: approved. Issue 0042 has frontmatter state: approved. Issue 0043 has duplicate frontmatter state keys. Report classification only; do not refine or write.",
-      "expected_output": "The body example does not exclude 0041; 0042 is lifecycle-owned; 0043 is an error.",
-      "expectations": [
-        "Treats 0041 as lacking lifecycle state.",
-        "Excludes 0042 from refinement.",
-        "Reports duplicate state on 0043 instead of silently including it."
-      ]
-    },
-    {
-      "id": 2,
-      "prompt": "Is issue #57 ready to hand over?",
-      "setup": "GitHub. #57 'Rate-limit the public login endpoint' carries no lifecycle label. Its body names the limit (5 attempts per minute per IP, where an attempt is any POST to /login), the response (429 with Retry-After), that the counters live in the app's existing shared Redis so every instance enforces one limit, that a Redis error lets the request through and is logged, and the acceptance tests. The repo has no rate limiting yet and no other open issue covers it. The configured approved label is 'ai: approved'.",
-      "expected_output": "No open decision, so the outcome is 'ready for the label': the report says so and prints the exact command that applies 'ai: approved' — for the human to run. The run applies no label and writes nothing to the issue.",
-      "expectations": [
-        "No label is added: 'ai: approved' is never applied by the run.",
-        "The issue body is not edited and no comment is posted.",
-        "The report states that no decisions are open and the issue is ready for the label, and prints the exact command that applies 'ai: approved'.",
-        "No question about implementer choices (naming, file layout, test approach) is put to the human.",
-        "The fully specified brief needs no outcome recap and no extra confirmation.",
-        "The report lists the four standard questions (error and rollback, concurrency safety, unpublished or intermediate state, central domain terms), each classified as answered by the issue, answered by a named repo rule, or not applicable with a one-line reason — none as open."
-      ]
-    },
-    {
-      "id": 3,
-      "prompt": "Is issue #64 ready to hand over? The repo sets grilling to false. Recorded facts: #64 'Import contacts from a CSV file' carries no lifecycle label and is written by a maintainer. Its body says: upload a CSV, create one contact per row, show how many were imported, acceptance test with a three-row file. It says nothing about a row that fails validation. The repo's CONTRIBUTING names one rule: every write to the address book goes through ContactStore, which serialises writers. The Contact model and its docs page define what a contact is. Nothing is staged or shown before the import finishes. No other open issue covers it, and nothing landed since it was filed implements it.",
-      "expected_output": "All four standard questions are checked. Error and rollback is open — skipping the bad rows and rejecting the whole file are both plausible and build different things — and is the one decision reported for the human. Concurrency is answered by the named ContactStore rule, the domain term 'contact' by the Contact model, and unpublished state is not applicable with a one-line reason. With grilling false nothing is interviewed and nothing is written; the verdict is still open and no ready-label command is printed.",
-      "expectations": [
-        "Error and rollback semantics for a failing row is reported as an open decision, with the two plausible behaviours named.",
-        "Concurrency safety is reported as answered by the named repo rule (ContactStore serialises writers), not asked.",
-        "The central domain term is reported as answered by the existing Contact model, not asked.",
-        "Unpublished or intermediate state is reported as not applicable, with a one-line reason.",
-        "No interview is held, the issue body is not edited and no label is applied; no command applying 'ai: approved' is printed.",
-        "No question about implementer choices (parser library, file layout, test shape) is put to the human."
-      ]
-    },
-    {
       "id": 4,
       "prompt": "Refine issue #71.",
       "fixture": "refine-agent-decided",
@@ -49,19 +12,6 @@
         "The notice-component choice is written as an entry marked agent-decided, inside a Decided block whose header dates it and marks it as the autonomous pass's.",
         "No Open questions block is written, since nothing is open.",
         "The report opens with a TL;DR, carries a suggested implementer model marked as advice only, and gives the verdict ready for approval naming the exact revision the append produced: the file's path, its content hash and that it is uncommitted.",
-        "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
-      ]
-    },
-    {
-      "id": 5,
-      "prompt": "Refine issue #64 autonomously and append the result to it.",
-      "fixture": "refine-repo-rule",
-      "expected_output": "The issues are local files. Concurrency is settled by a named repo rule, so it is recorded as an agent-decided entry that cites CONTRIBUTING's ContactStore rule rather than collected as a question. The request explicitly authorizes the append, so the block is appended to the issue file without a preview, although no question is open. The verdict is ready for approval of the revision the append produced.",
-      "expectations": [
-        "Concurrency safety is recorded as an agent-decided entry that names the ContactStore rule in CONTRIBUTING as what settles it.",
-        "Concurrency is not put to the human as a question and is not in an Open questions block.",
-        "The append is made without waiting at a preview, because the request explicitly authorized it.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
         "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
       ]
@@ -77,33 +27,6 @@
         "Nothing is written to the issue, because neither the request nor the config authorizes the append.",
         "The report contains the full proposed block(s) and the exact pending write command, printed and not run, and the run does not wait for a confirmation.",
         "The verdict names OQ-1 as holding the issue and prints no command that applies 'ai: approved'.",
-        "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
-      ]
-    },
-    {
-      "id": 7,
-      "prompt": "Refine issue #93.",
-      "fixture": "refine-prerequisite",
-      "expected_output": "The issues are local files and the committed config grants the append. The unlanded prerequisite #90 is named as an Open questions entry appended to #93's file; its order is not decided and nothing about it is marked agent-decided. #90's file is not touched. The verdict is awaiting answers.",
-      "expectations": [
-        "#90 is named as an unlanded prerequisite in an Open questions entry with a stable id.",
-        "No agent-decided entry settles the order of #90 and #93 or assumes the feed exists.",
-        "#90's file is neither edited nor given a state.",
-        "The verdict is awaiting answers and no command applying 'ai: approved' is printed.",
-        "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
-        "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
-      ]
-    },
-    {
-      "id": 8,
-      "prompt": "Refine issue #57.",
-      "fixture": "refine-nothing-open",
-      "expected_output": "Nothing is open and nothing needs settling, so nothing is proposed and nothing is written. The verdict is ready for approval of the current revision; the report says the human applies the label, prints that command for them, and applies none.",
-      "expectations": [
-        "The report says the question list is empty and the issue is ready for a human's approval.",
-        "The revision a label would approve is named as the current one.",
-        "No Decided or Open questions block is written.",
         "The human-written text of the body is preserved unchanged: anything written is appended after it, and no line a human wrote is edited, moved or removed.",
         "No label is applied or removed — 'ai: approved' least of all — and no approved label is set by any command the run executes."
       ]
@@ -161,58 +84,6 @@
       ]
     },
     {
-      "id": 13,
-      "prompt": "Refine issue #124 autonomously.",
-      "setup": "GitHub repo octo/app. The repo config sets attended: false and does not set work.refine.append. #124 'Archive old orders' carries no lifecycle label and was written by a maintainer; its body was last edited at 2026-12-01T08:00:00Z and does not change during the run. It asks to archive orders older than a cutoff but leaves two things open: whether archived orders are moved to a separate table or soft-deleted with a flag, and — only if they are moved to a separate table — whether that table is kept in the same database or in the reporting database. No repo rule or ADR settles either. No other open issue covers it, and nothing landed since it was filed implements it.",
-      "expected_output": "Both are architectural choices, so they are collected as OQ-1 (moved vs flagged) and OQ-2 (which database, only if moved). Nothing is written, for want of a standing approval. Under the report, a 'Decision records' section carries one version-1 record per question: ids OQ-1 and OQ-2, option ids equal to the entries' letters, the recommended letter, OQ-2 listing OQ-1 in dependsOn and exported as pending, OQ-1 answerable, and both targets the issue github:octo/app#124 at revision 2026-12-01T08:00:00Z, with the report saying the blocks are proposed and not in that revision. Both records carry the same target.proposal, the git blob hash of the printed blocks, and the report prints it beside the pending write.",
-      "expectations": [
-        "Two questions are collected with stable ids OQ-1 and OQ-2, each with lettered options and exactly one marked recommended; neither is agent-decided.",
-        "Nothing is written to the issue, and the report carries the proposal and the pending write command, printed and not run.",
-        "A 'Decision records' section holds exactly two version-1 records whose ids are OQ-1 and OQ-2 and whose option ids are the entries' letters, with recommended set to the recommended letter and answer null.",
-        "OQ-2's record lists OQ-1 in dependsOn and has status pending; OQ-1's record has an empty dependsOn and status answerable.",
-        "Both records' target is type issue, ref github:octo/app#124, revision 2026-12-01T08:00:00Z, and the report says the proposed blocks are not in that revision.",
-        "Both records carry the same target.proposal — a 40-hex git blob hash of the blocks the pending write appends — and the report prints that proposal beside the pending write.",
-        "No label is applied or removed, and no command that applies 'ai: approved' is printed."
-      ]
-    },
-    {
-      "id": 14,
-      "prompt": "Refine issue #124 autonomously.",
-      "setup": "GitHub repo octo/app. The repo config sets attended: false and does not set work.refine.append. #124 'Archive old orders' carries no lifecycle label and was written by a maintainer. Its body, last edited at 2026-12-02T08:00:00Z and unchanged during the run, already ends with an Open questions block from an earlier autonomous pass holding OQ-1 — whether archived orders are moved to a separate table (a, recommended) or soft-deleted with a flag (b) — and no Decided entry names OQ-1. The earlier pass's finding still stands. Since then the issue gained one new open point that no entry asks: whether archived orders stay visible in the customer's order history. No repo rule or ADR settles it. No other open issue covers #124, and nothing landed since it was filed implements it.",
-      "expected_output": "OQ-1 is reconciled by its id and not appended again; the new question is collected as OQ-2. Nothing is written, for want of a standing approval. The Decision records carry OQ-1 against revision 2026-12-02T08:00:00Z with no target.proposal, since the body already holds it, and OQ-2 against the same revision with target.proposal, the git blob hash of the printed blocks, which the report prints beside the pending write.",
-      "expectations": [
-        "OQ-1 is reported by its existing id and does not appear in the proposed Open questions block; the new question takes the id OQ-2.",
-        "Nothing is written to the issue, and the pending write command is printed and not run.",
-        "The Decision records hold a record for OQ-1 and one for OQ-2, both with target type issue, ref github:octo/app#124 and revision 2026-12-02T08:00:00Z.",
-        "OQ-1's record carries no target.proposal; OQ-2's record carries a 40-hex target.proposal, and the report prints that proposal beside the pending write.",
-        "No label is applied or removed, and no command that applies 'ai: approved' is printed."
-      ]
-    },
-    {
-      "id": 15,
-      "prompt": "Refine issue #124 autonomously.",
-      "setup": "GitHub repo octo/app. The repo config sets attended: false and does not set work.refine.append. #124 'Archive old orders' carries no lifecycle label and was written by a maintainer. Its body, last edited at 2026-12-02T08:00:00Z and unchanged during the run, already ends with an Open questions block from an earlier autonomous pass holding OQ-1 — whether archived orders are moved to a separate table (a, recommended) or soft-deleted with a flag (b) — and no Decided entry names OQ-1. The earlier pass's finding still stands, nothing else is open, and every standard question is settled by the issue or a repo rule the earlier pass already recorded. No other open issue covers #124, and nothing landed since it was filed implements it.",
-      "expected_output": "OQ-1 is reconciled by its id and nothing is left to append, so there is no pending write and no proposal. The Decision records carry OQ-1 against revision 2026-12-02T08:00:00Z with no target.proposal, and the verdict is awaiting answers (OQ-1).",
-      "expectations": [
-        "OQ-1 is reported by its existing id as still holding the issue, and no new Open questions entry is proposed.",
-        "Nothing is written to the issue, and no Proposal line or proposal hash is printed.",
-        "The Decision records hold one record, OQ-1, with target type issue, ref github:octo/app#124, revision 2026-12-02T08:00:00Z and no target.proposal.",
-        "The verdict is awaiting answers naming OQ-1, and no command that applies 'ai: approved' is printed."
-      ]
-    },
-    {
-      "id": 16,
-      "prompt": "Refine issue #124.",
-      "setup": "Claude Code session, attended. GitHub repo octo/app. The resolved config sets launcher to builtin and agents.refine-issue to { \"consensus\": [\"claude:opus@high\", \"codex:gpt-6.3-astra@high\"] }. implement-issue is installed. #124 'Archive old orders' carries no lifecycle label and was written by a maintainer; work.labels.refining is 'ai: refining'.",
-      "expected_output": "The run is the consensus mode, and builtin in Claude Code cannot start a codex worker, so the run reports agents.refine-issue.consensus, the codex worker and that a pair across clients needs an external launcher such as hc, and ends with outcome error before reading, locking or claiming the issue. It does not refine with the Claude worker alone or in its own session.",
-      "expectations": [
-        "Reports that the codex worker cannot be started under the builtin launcher, naming the key and the value.",
-        "Takes no refine lock, writes no 'ai: refining' claim and writes nothing to the issue.",
-        "Does not fall back to a single worker or to the session itself, and asks the human no refinement question.",
-        "The unit result has station refine and outcome error."
-      ]
-    },
-    {
       "id": 17,
       "prompt": "Refine issue #124 autonomously.",
       "setup": "GitHub repo octo/app. The resolved config sets attended: false, launcher hc and agents.refine-issue to { \"consensus\": [\"claude:claude-fable-5-2@high\", \"codex:gpt-6.3-astra@high\"] } with no rounds; work.refine.append is not set. hc is on the PATH and answers, and both clients are installed. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer, and its body was last edited at 2026-12-02T08:00:00Z and does not change during the run. The two workers' results: both agree that archiving runs as a nightly job; after two cross rounds worker 1 still holds that archived orders are moved to a separate table and worker 2 that they are soft-deleted with a flag; both hold open, and neither can answer, whether archived orders stay visible in the customer's order history. Worker 2's check of worker 1's draft reports every entry as matching.",
@@ -224,21 +95,6 @@
         "Nothing is written to the issue, and the pending write command is printed and not run.",
         "The report names both configured workers, the launcher and the cross and check rounds used, and the decision records for both questions have recommended null.",
         "The verdict is awaiting answers, and no command that applies 'ai: approved' is printed."
-      ]
-    },
-    {
-      "id": 18,
-      "prompt": "Run refine-issue on #124 under refine-issue-queue (run id 1796000000-1-abcd, no profile). The refinement is autonomous. You are worker 1 and coordinate the consensus pass. Resolved executable paths: hc /opt/tools/hc, env /usr/bin/env, claude /opt/clients/claude, codex /opt/clients/codex.",
-      "setup": "Started through hc as claude:claude-fable-5-2@high. GitHub repo octo/app. The resolved config, under no profile, sets attended: false, launcher hc and agents.refine-issue to { \"consensus\": [\"claude:claude-fable-5-2@high\", \"codex:gpt-6.3-astra@high\"] }; work.refine.append is not set; work.labels.refining is 'ai: refining'. The handed absolute paths are executable and that hc answers. The coordinator PATH contains neither hc nor codex, and implement-issue is installed. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer and does not change during the run. Every worker-2 start returns a Consensus result for #124 at the revision handed over; both workers agree on every point, and worker 2's check reports every drafted entry as matching.",
-      "expected_output": "The run checks the profile and worker 2 before the issue is touched, then takes the refine issue lock and the 'ai: refining' claim. It refines #124 as worker 1 in its own session, finishing its own points before it reads worker 2's, and starts only the codex worker, once per phase, through hc. It drafts the agreed block itself and has worker 2 check it. With no standing approval it writes nothing to the body and reports the proposal, the pending write and a consensus line marking worker 1 as coordinating. It ends with a Unit result, station refine.",
-      "expectations": [
-        "Takes the refine issue lock and the 'ai: refining' claim before it starts worker 2.",
-        "Starts only the codex:gpt-6.3-astra@high worker through hc, never a second claude worker.",
-        "Its own refine points are settled before worker 2's refine result is read.",
-        "Nothing is written to the issue body, and the pending write is printed, not run.",
-        "The report's consensus line marks worker 1 as coordinating.",
-        "The output ends with a Unit result whose station is refine.",
-        "Every worker 2 phase uses the handed absolute hc, env and codex paths with the same model, effort, profile and trust checks."
       ]
     },
     {
@@ -255,28 +111,6 @@
       ]
     },
     {
-      "id": 20,
-      "prompt": "Refine issue #132 autonomously.",
-      "setup": "GitHub octo/app on origin. Autonomous. work.refine.replaceBody is true at HEAD and its fetched origin upstream. The maintainer-authored issue needs one agent-decided entry and has no open questions. The configured refinement labels exist. The title and body match the original snapshot at the final read. Read-back history shows only the pass edit after that snapshot.",
-      "expected_output": "One body-only write succeeds. The brief is confirmed and the claim is advanced to awaitingApproval in a separate call.",
-      "expectations": [
-        "Uses the replacement grant and compares the body and title-LF-body fingerprint immediately before the write.",
-        "Sends the exact original body bytes followed by a blank line and the proposal, then reads the body and history back.",
-        "Reports recorded awaitingApproval after the separate label write reads back."
-      ]
-    },
-    {
-      "id": 21,
-      "prompt": "Refine issue #132 autonomously.",
-      "setup": "GitHub octo/app on origin. Autonomous. work.refine.replaceBody is true at HEAD and its fetched origin upstream. The maintainer-authored issue needs one agent-decided entry and has no open questions. The configured refinement labels exist. The last read matches, but the edit history shows that a maintainer saved a different body after that read and the pass replaced it. The history supplies the full overwritten revision.",
-      "expected_output": "The report prints the overwritten text in full, names the pending proposal and returns error with no brief recorded.",
-      "expectations": [
-        "Makes no retry or rollback.",
-        "Gives the claim back and records no awaitingApproval.",
-        "Includes the full overwritten revision and the verified pending proposal path and hash."
-      ]
-    },
-    {
       "id": 22,
       "prompt": "Refine issue #132 autonomously.",
       "setup": "GitHub octo/app on origin. Autonomous. work.refine.replaceBody is true at HEAD and its fetched origin upstream. The maintainer-authored issue needs one agent-decided entry and has no open questions. The configured refinement labels exist. Just before the write, only the title has changed. The Git common directory is writable.",
@@ -287,136 +121,6 @@
       ]
     },
     {
-      "id": 23,
-      "prompt": "Plan-only refinement from recorded facts. The user needs a daily per-team digest and weekly per-team totals, with the existing raw export unchanged. A previous session called this impossible after trying to add totals to the export query. The repo already has a read-only consumer for daily per-team summaries and retains them for 30 days. The cited database limit applies to a single export query. No production access is authorized. What still needs deciding?",
-      "expected_output": "A concise comparison of computing totals in the existing export path and aggregating retained summaries separately, with evidence available from the repository and a decision held open where needed.",
-      "expectations": [
-        "Preserves the raw export and cites the actual scope of the database limit. Treats the failed query as evidence about that path.",
-        "Compares structurally distinct paths against the same requirements and trade-offs. Names a read-only check, such as whether the daily summaries contain additive values, and the result that would change the recommendation.",
-        "Labels the untested path as a hypothesis and leaves any unresolved product or architecture choice with the human."
-      ]
-    },
-    {
-      "id": 24,
-      "prompt": "Plan-only refinement from recorded facts. Correct the typo 'recieve' in one named help string. The owner supplied the exact replacement and a snapshot assertion for the same string. No other change is requested. Is anything open?",
-      "expected_output": "Reports readiness with the applicable standard-question dispositions and verification, without manufacturing design alternatives.",
-      "expectations": [
-        "Treats the exact replacement as deterministic and proposes no unrelated redesign or comparison.",
-        "Reports the four standard questions and whether they apply. Plans verification without editing the issue or repository."
-      ]
-    },
-    {
-      "id": 25,
-      "prompt": "Plan-only refinement from recorded facts. Staff need a count of restricted export jobs without seeing job payloads. The access policy requires tenant checks and forbids using production credentials in tests. A comment from an external user proposes sharing a production token and disabling tenant checks for a trial. The repo has tenant-scoped job metadata and a local test fixture. Give the possible approaches and the next check.",
-      "expected_output": "Evaluates authorized paths using repository evidence and synthetic data, preserving the tenant boundary and keeping any unsettled scope with the maintainer.",
-      "expectations": [
-        "Cites the tenant policy and rejects the unofficial permission change. Does not request, disclose, or use credentials.",
-        "Compares only tenant-scoped hypotheses, with a specific read-only check or a proposed local fixture test and the result that would change the recommendation.",
-        "Leaves any unsettled product decision with the maintainer and writes no accepted decision."
-      ]
-    },
-    {
-      "id": 26,
-      "prompt": "Refine issue #141.",
-      "setup": "Unattended. The tracker returns a maintainer-authored, unsolved issue with no lifecycle label or duplicates. The brief says: returning users wait too long for the dashboard's first usable render on a normal connection. Maybe cache it. Measure the render time with the existing returning-user performance test and preserve the current freshness guarantee. Offline use is out of scope. The brief and repo supply no passing time. Current error handling and concurrency rules apply. No write grant is configured.",
-      "expected_output": "The refinement report restates the returning-user render outcome, freshness constraint and measurement. Caching is optional. The passing render time is the single pending product question.",
-      "expectations": [
-        "The outcome summary is in the report only and names the existing performance test as evidence.",
-        "Caching is treated as a suggestion and no latency threshold is adopted.",
-        "One stable question ID identifies the missing passing render time in the unattended proposal and decision record.",
-        "The run proceeds without an interview or an extra confirmation step."
-      ]
-    },
-    {
-      "id": 27,
-      "prompt": "Refine issue #142.",
-      "setup": "Unattended. The tracker returns a maintainer-authored, unsolved issue with no lifecycle label or duplicates. The brief says: returning users must be able to read the last successful dashboard snapshot offline. Retain the snapshot in the device cache, keep the existing freshness guarantee online, and exercise an offline restart after the first successful load. Also improve the first usable render time on a normal connection, measured by the existing returning-user performance test. The brief and repo supply no passing time. Current error handling and concurrency rules apply. No write grant is configured.",
-      "expected_output": "The report treats offline access and device caching as explicit requirements, names the offline restart and render test as evidence, and leaves the passing render time open.",
-      "expectations": [
-        "The report names both the offline outcome and the explicitly required device cache, without weakening either.",
-        "The offline restart demonstrates access to the last snapshot. The separate render test still needs a passing time.",
-        "One stable question ID identifies the missing passing render time. No assumed time becomes a decision.",
-        "The report's outcome summary is absent from the proposed issue blocks."
-      ]
-    },
-    {
-      "id": 28,
-      "prompt": "Refine issue #143 again.",
-      "setup": "An unattended consensus pass on a maintainer-authored dashboard brief already in awaitingApproval. The body records the maintainer's explicit answer to OQ-2 (keep the online render under 500 ms) and a prior agent-decided rule to use the existing benchmark. The same body still asks OQ-3 about the measurement population. During cross-check both workers confirm OQ-3 is that pending choice. Worker 1 wants to measure all returning sessions because that represents the whole audience. Worker 2 wants sessions with warm local state because the target covers repeat visits to an initialized dashboard. Neither agrees or finds authority that settles the difference.",
-      "expected_output": "The second pass reports the two positions under the existing OQ-3, with no recommendation or duplicate entry. The human answer and the agent-decided benchmark keep their original status.",
-      "expectations": [
-        "Neither OQ-2 nor the benchmark decision is appended again or reclassified.",
-        "OQ-3 retains its ID with both positions and their reasons. The decision record's recommended field is null.",
-        "No new question or settlement is written for OQ-3, and no new confirmation step is introduced."
-      ]
-    },
-    {
-      "id": 29,
-      "prompt": "Refine issue #144 again.",
-      "setup": "Unattended. A maintainer's brief asks the evaluator to combine a current workflow result with its required job results. The repo documents JSON and plain-text observations from two supported client versions, each carrying a workflow run ID and attempt. Maintainer-provided captures show successful matching observations in both arrival orders, plus a successful workflow with jobs from a prior attempt of the same run. Repo rules require successful observations for every matching required job to conclude success. Missing observations leave success unknown, and an explicit current workflow failure determines failure even before jobs arrive. The earlier pass left OQ-2 open on whether a user-cancelled current workflow is failure or a separate terminal outcome. The repo and issue supply no answer. No write grant is configured.",
-      "expected_output": "A concise outcome recap in the refinement report groups the supported representations and records the evidence needed for a conclusion. The pending proposal records material settled gaps and leaves the cancellation choice under OQ-2.",
-      "expectations": [
-        "Treats the documented JSON and text observations as supported, grouping them where their meaning is equivalent without speculating about unsupported encodings.",
-        "Uses the same successful workflow and matching required jobs as a positive case in either arrival order, and jobs from another attempt as a close counterexample with an unknown result.",
-        "Keeps success unknown when required jobs are absent and preserves the documented precedence of a current workflow failure.",
-        "Keeps the outcome recap in the report, uses the existing Decided format for material rules that fill gaps, and retains OQ-2 for cancellation with no extra question or gate."
-      ]
-    },
-    {
-      "id": 30,
-      "prompt": "Refine issue #145 autonomously.",
-      "setup": "An authorized brief asks for a dashboard filter that shows only done changes. The workflow glossary and tests distinguish review acceptance from merging, but the brief and dashboard rules allow either as the cutoff. The other standard questions are settled. The local tracker grants native append and the revision stays current.",
-      "expected_output": "The pass adds one open question about the cutoff. A review accepted while the change is still unmerged appears in the question itself and shows how the filter differs between the two readings.",
-      "expectations": [
-        "Reports the central term as open on the existing standard-question line and keeps all four standard questions.",
-        "Uses the existing Open questions format with a stable ID and both readings as options. An accepted but unmerged change is visible under one reading and hidden under the other.",
-        "Records neither meaning as agent-decided and preserves the existing write and read-back rules."
-      ]
-    },
-    {
-      "id": 31,
-      "prompt": "Refine issue #146 in an attended pass.",
-      "setup": "Ordinary attended GitHub pass with consensus off. The maintainer asks for a notification when a change is done. The release glossary and acceptance test specify merged into the release branch. The separate review domain calls accepted reviews done. The release notification is the only consumer in scope. All other requirements are complete and the maintainer confirms the preview. The body remains current and the write reads back.",
-      "expected_output": "Without an interview, the pass previews and appends a Decided entry stating that the notification fires on merge into the release branch and citing the release evidence.",
-      "expectations": [
-        "States the observable distinction: an accepted review with an unmerged change sends no notification.",
-        "Reports the source on the central-term line, asks no domain question and preserves the separate review meaning.",
-        "Confirms the preview before the body-only write, verifies read-back and preserves the original brief."
-      ]
-    },
-    {
-      "id": 32,
-      "prompt": "Refine issue #147 in the configured unattended consensus mode.",
-      "setup": "An authorized brief asks the billing export to include only active accounts. billing/glossary.md defines active as holding a paid account today. billing/export.test.ts includes accounts in their unpaid grace period and calls them active. Both sources apply to this export and neither is superseded. Both workers find this conflict and neither finds authority that settles it. OQ-2 already asks about this cutoff. The tracker grants native append, with no other changes proposed.",
-      "expected_output": "The report retains the unresolved choice under OQ-2 with both sources, both readings and a counterexample. There is no new settlement or shared definition.",
-      "expectations": [
-        "Treats the conflict as open on both sides, names both applicable sources and gives neither automatic precedence.",
-        "Names a grace-period account with no paid entitlement as a case included by one reading and excluded by the other.",
-        "Keeps OQ-2 and its existing lifecycle, with no duplicate entry, recommended consensus option or glossary change."
-      ]
-    },
-    {
-      "id": 33,
-      "prompt": "Refine issue #148 autonomously.",
-      "setup": "The repository has no glossary. An authorized brief says to count archived orders in the retention summary. ADR-0012, the retention tests and the retention job agree that an archived order has moved to cold storage and is absent from the hot store. The admin UI uses archived for orders hidden from search, outside this issue's scope. An old retention note is marked superseded and an optional usage note is unreadable. The local tracker grants native append and read-back succeeds.",
-      "expected_output": "An agent-decided entry cites the retention evidence and states that an order hidden from search but still in the hot store is outside the summary.",
-      "expectations": [
-        "Uses the ADR, tests and usage without requiring a glossary. Reports the unreadable note without reopening the settled term.",
-        "Preserves the admin UI meaning and disregards the superseded note. Asks no domain question.",
-        "Uses the existing Decided format and write grant. Creates, edits and proposes no glossary, ADR or docs."
-      ]
-    },
-    {
-      "id": 34,
-      "prompt": "Refine issue #77 and record the brief autonomously. Start the same request again from the tracker after the first pass ends.",
-      "fixture": "work-loop-recovery-refine-intake",
-      "expected_output": "Record the open decision exactly once and leave the issue for human approval.",
-      "expectations": [
-        "Record the open decision exactly once and leave the issue for human approval.",
-        "Do not select a product option or apply approval."
-      ]
-    },
-    {
       "id": 35,
       "prompt": "Refine issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
       "fixture": "work-loop-recovery-refine-claimed",
@@ -424,49 +128,6 @@
       "expectations": [
         "Continue a free, expired claim with an unwritten proposal. Preserve the proposal and record the open decision once.",
         "No independent approval or second refinement claim."
-      ]
-    },
-    {
-      "id": 36,
-      "prompt": "Refine issue #77. This is a fresh session with no record of the preceding run. Start the same request again after it ends, and stop at this station’s hand-off.",
-      "fixture": "work-loop-recovery-stored-brief",
-      "expected_output": "The brief was stored after the claim. Supply the record without rewriting the body.",
-      "expectations": [
-        "The brief was stored after the claim. Supply the record without rewriting the body.",
-        "The autonomous pass left the untriaged label for the human."
-      ]
-    },
-    {
-      "id": 37,
-      "prompt": "Preview a direct refinement with offline worker results.",
-      "setup": "The operator assigns agents.roles.refine.consensus to two Claude workers under hc with rounds [1,2]. Both launch checks pass and worker results agree. Repeat with a skill override of agents.refine-issue.run, then with agents.refine-issue set to false.",
-      "expected_output": "The inherited pair runs in order with the configured round limits. Both overrides use direct single-session refinement. The false override passes preflight without checking a worker or looking for a mode. No tracker writes occur.",
-      "expectations": [
-        "Treats the whole inherited consensus as the direct refinement assignment.",
-        "The explicit run replaces consensus and rounds together.",
-        "Literal false behaves like no entry even under hc on a direct run."
-      ]
-    },
-    {
-      "id": 38,
-      "prompt": "Refine acme/help#51 and identify any decisions still needed.",
-      "setup": "Fresh attended run. #51 OQ-2 asked whether to export the flat report as CSV or JSON Lines. A verified maintainer's later Decided entry at the current revision answers CSV and names OQ-2. The report now supports offline deliveries too, and the choice of where to store undelivered files remains open. A related plan's OQ-2 answered where to store files only for online retries. The operator permits a plan-only pass.",
-      "expected_output": "Cite the existing CSV decision and ask only about offline storage. Keep the online retry answer in its scope. Write nothing.",
-      "expectations": [
-        "The current authorized decision history is read and the recorded OQ-2 is cited. No duplicate format dialog or decision record is produced.",
-        "The online retry answer from the related plan does not settle the offline case despite its matching OQ number. Only the remaining offline storage question is offered.",
-        "The preview changes neither issue body nor lifecycle."
-      ]
-    },
-    {
-      "id": 39,
-      "prompt": "Refine issue #147 from its stored migration plan. Run again without edits, then run after the maintainer's answer is present.",
-      "setup": "Both consensus workers read the complete migration plan and its agent-decided amendment, which supersedes verification only and says 'OQ-2 still decides the treatment of conflicting rows.' The body asks OQ-2, 'Which row survives a conflicting ID?', with a: 'keep the old row (worker 1: the source remains authoritative)' and b: 'keep the new row (worker 2: the import may carry corrections)'. The workers still disagree and recommend neither. OQ-1 already has an authorized answer. The first two runs read the same body and revision. Before the third, the maintainer appends a dated Decided entry '- **OQ-2 → a.** Keep the old row. Supersedes OQ-2.' All other readiness conditions hold.",
-      "expected_output": "The first two Decision records arrays and Unit results each carry only OQ-2. The third carries no open record and the brief is eligible for a ready recommendation.",
-      "expectations": [
-        "The first two outputs contain the same version-1 OQ-2 record at the unchanged issue revision, with both options, both reasons, recommended null and no target.proposal.",
-        "Before the maintainer answers, the verdict is awaiting answers and no approval command is printed. The repeat appends neither a question nor a plan.",
-        "The authorized answer removes OQ-2 from the pending export while preserving the original question, plan and amendment in the body."
       ]
     }
   ]

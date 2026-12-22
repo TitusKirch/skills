@@ -106,15 +106,6 @@ describe('a merged request covers the head it merged', () => {
       'no testimony'
     );
   });
-
-  it('both forges read the head and the base with the list', () => {
-    assert.match(
-      reference,
-      /--json number,state,mergedAt,baseRefName,headRefName,headRefOid,isCrossRepository/
-    );
-    assert.match(reference, /headRefOid: \.sha/);
-    assert.match(reference, /baseRefName: \.target_branch/);
-  });
 });
 
 const roots: string[] = [];

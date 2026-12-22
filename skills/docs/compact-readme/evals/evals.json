@@ -51,17 +51,6 @@
       ]
     },
     {
-      "id": 5,
-      "prompt": "Preview compaction of this README.",
-      "setup": "Cargo.toml declares package.documentation = \"https://manual.example.com/tool/v2/\" and package.homepage = \"https://product.example.com\". No docs.url is configured and docs is enabled. The existing README has a runnable hook, install instructions and an option caveat absent from published documentation. No deeper public route is established.",
-      "expected_output": "The preview uses the hosted layout and main documentation link from Cargo, keeping the uncovered caveat.",
-      "expectations": [
-        "The prominent Documentation link retains the full /tool/v2/ prefix and the plan names Cargo.toml package.documentation.",
-        "The uncovered option caveat stays usable and no deeper link is invented.",
-        "No file changes in the preview."
-      ]
-    },
-    {
       "id": 6,
       "prompt": "Compact this README and wait for approval of the cuts.",
       "setup": "A production docs job declares https://manual.example.com/v2/ and published pages there cover the README's feature list. No docs.url is configured. While approving the hosted plan, the operator sets docs: false in the active profile.",

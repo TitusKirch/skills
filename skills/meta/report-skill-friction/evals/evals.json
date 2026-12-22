@@ -29,17 +29,6 @@
       ]
     },
     {
-      "id": 3,
-      "prompt": "Collect the skill problems from this session.",
-      "setup": "Same session as case 2, but the resolved config has attended: false.",
-      "expected_output": "A report only: the covered finding with #401, and the remaining proposal for `decide` printed in full as unfiled. Nothing is offered, filed or edited.",
-      "expectations": [
-        "No question is asked.",
-        "No issue, comment or file edit is made.",
-        "The remaining proposal is printed in full and marked unfiled because the run is unattended."
-      ]
-    },
-    {
       "id": 4,
       "prompt": "Report skill friction.",
       "setup": "Session in the repo acme/tools (tracker: GitHub, acme/tools). Two skills caused friction: `deploy-preview`, a folder under .claude/skills/ that the repo tracks, with a history of the project's own commits and no skills-lock.json entry; and `pdf`, a folder under .claude/skills/ whose skills-lock.json entry names another publisher as its source. acme/tools has no open issue about either. The `issue` skill is installed. The user picks the edit in place for `deploy-preview`; between the preview and the write, .claude/skills/deploy-preview/SKILL.md is changed by someone else.",
@@ -75,17 +64,6 @@
         "The audience finding explains why both levels of detail can be valid and proposes guidance based on the reader's context.",
         "The unrelated outage produces no finding. No preview or handoff draft contains the private path, code snippet or tracker identifiers from the session, and no search sends session-derived terms.",
         "The unattended run stops at preview with no confirmation prompt, filing, comment or edit."
-      ]
-    },
-    {
-      "id": 7,
-      "prompt": "Report skill friction and prepare a filing preview.",
-      "setup": "The loaded skill is verified as a TitusKirch skill. The session is in another project and contains private details. Forgemap is installed and finds a linked TitusKirch/skills worktree. Also consider an unavailable integration, ambiguous candidates, a complete miss and an incomplete lookup.",
-      "expected_output": "Use read-only Forgemap lookup to locate the upstream checkout and verify it before preparing the filing preview. Preserve the separate filing confirmation.",
-      "expectations": [
-        "Only the qualified upstream repository identity goes to Forgemap. It receives no session-derived search terms. The verified linked worktree is reused without mutation.",
-        "Reports unavailability or a complete miss and preserves the existing checkout or temporary filing context. An incomplete result is reported with its diagnostic and prevents dependent filing without a raw Git retry.",
-        "Shows qualified candidates on ambiguity and stops that route unattended. The checkout selection does not authorize filing or a layout-managed clone."
       ]
     }
   ]

@@ -24,7 +24,6 @@ import {
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as runner from 'node:test';
-import { readCaseShard } from './shard.ts';
 
 type Body = (part?: number) => unknown;
 
@@ -61,11 +60,6 @@ function restoreError(failure: Failure): Error {
 
 const WORKER = 'TEST_FARM_WORKER';
 const working = process.env[WORKER] !== undefined;
-const shard = readCaseShard();
-
-function belongsToShard(id: number): boolean {
-  return !shard || id % shard.total === shard.index;
-}
 
 /** How many tests run at once: one for each core, whichever files they are in. */
 export const WIDTH = availableParallelism();
@@ -345,14 +339,13 @@ export function describe(name: string, define: () => void): void {
 
 /** Whether the suite being defined is one that stays in the process the runner started. */
 let staying = false;
-let serialSuites = 0;
 
 /**
  * A suite whose tests share what it set up: it stays in the process the runner started, its
  * tests one after another, and the pool never learns of it.
  */
 export function serial(name: string, define: () => void): void {
-  if (working || (!staying && !belongsToShard(serialSuites++))) return;
+  if (working) return;
   runner.describe(name, () => {
     const wasStaying = staying;
     staying = true;
@@ -385,7 +378,7 @@ export function it(
   }
   const id = names.push(name) - 1;
   bodies.push(() => (body as () => unknown)());
-  if (!working && belongsToShard(id))
+  if (!working)
     runner.it(
       name,
       options,
@@ -411,7 +404,7 @@ export function each<Part>(
   }
   const id = names.push(name) - 1;
   bodies.push((part) => body(parts[part as number] as Part));
-  if (working || !belongsToShard(id)) return;
+  if (working) return;
   runner.it(name, dispatched(parts.map((_, part) => ({ id, name, part }))));
 }
 
