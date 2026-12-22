@@ -7,7 +7,7 @@ date: '2026-11-23'
 
 # ADR-0031 — Keep rationale as repo memory
 
-> **Superseded by** [ADR-0044](/adr/0044-keep-a-skills-rationale-in-its-own-design-file)
+> **Superseded by** [ADR-0037](/adr/0037-keep-a-skills-rationale-in-its-own-design-file)
 
 Supersedes [ADR-0014](/adr/0014-let-rationale-travel-with-the-skill).
 

@@ -7,7 +7,7 @@ date: '2026-08-02'
 
 # ADR-0027 — Leave reasoning effort to the caller
 
-> **Partly superseded by** [ADR-0058](/adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config): that no skill pins effort stands; that the config has no key for a worker's effort does not.
+> **Partly superseded by** [ADR-0051](/adr/0051-let-the-operator-choose-a-workers-model-and-effort-in-the-config): that no skill pins effort stands; that the config has no key for a worker's effort does not.
 
 ## Context
 
@@ -15,7 +15,7 @@ The two work loops want different reasoning effort. Implementing is agentic codi
 
 Claude Code defines `effort` as a `SKILL.md` frontmatter field, and [ADR-0007](/adr/0007-permit-claude-code-frontmatter-extensions) already prices it in the **optimisation only** tier — a conformant client that ignores it loses tuning, not capability. The [extension matrix](https://github.com/TitusKirch/skills/blob/main/skills/meta/validate-skills/REFERENCE.md#the-extension-matrix) already lists it, so this repo's own conformance gate would not call it malformed. The field is therefore **permitted**; whether it is **earned** here is what this record settles.
 
-Where a pin would reach, and so where any later pin belongs, is [ADR-0046](/adr/0046-pin-effort-on-the-unit-skills-never-the-queues).
+Where a pin would reach, and so where any later pin belongs, is [ADR-0039](/adr/0039-pin-effort-on-the-unit-skills-never-the-queues).
 
 ## Decision
 
@@ -24,7 +24,7 @@ Where a pin would reach, and so where any later pin belongs, is [ADR-0046](/adr/
 Three things decide it:
 
 - **The two invocation paths cannot be told apart.** `work-implement` is invoked both by a drain and directly by a human (`/work-implement 42`), out of one file, and frontmatter overrides the session level unconditionally. There is no conditional form of the field, so a pin buys the unattended case by taking the attended one away — it overrides a human's own `/effort` on every direct invocation.
-- **The only override that outranks a pin is session-global.** `CLAUDE_CODE_EFFORT_LEVEL` outranks frontmatter; `/effort`, `--effort` and settings do not ([`work-implement`'s REFERENCE](https://github.com/TitusKirch/skills/blob/main/skills/work/work-implement/REFERENCE.md#worker-effort) quotes the client's own statement of the order). So a consumer who disagrees with either pin answers with one number for the whole session, which flattens the implement/review split the pin existed to create. The escape hatch destroys the feature, which makes a pin all-or-nothing for every consumer of a published skill.
+- **The only override that outranks a pin is session-global.** `CLAUDE_CODE_EFFORT_LEVEL` outranks frontmatter; `/effort`, `--effort` and settings do not ([`work-implement`'s REFERENCE](https://github.com/TitusKirch/skills/blob/3c53efdc1c8e6db46bf86ab06636ce47e75056ff/skills/work/work-implement/REFERENCE.md#worker-effort) quotes the client's own statement of the order). So a consumer who disagrees with either pin answers with one number for the whole session, which flattens the implement/review split the pin existed to create. The escape hatch destroys the feature, which makes a pin all-or-nothing for every consumer of a published skill.
 - **Effort is priced by whoever pays for the run.** Everything a consuming repo tunes here lives in `.tituskirch-skills.json`; effort has no key there and should not get one, because it is a budget and model-availability decision belonging to the caller rather than a property of the repo. `cap` and `concurrency` are the precedent in the same shape — split because "how much the queue should shrink" and "what the machine can stand" are different questions — and effort is the third: what the budget can stand.
 
 And what a pin would encode is an assertion, not a measurement. Nothing here has measured that implementing needs more effort than reviewing; it is inferred from what each loop does. Prose can say _recommended_ where frontmatter can only say _is_.

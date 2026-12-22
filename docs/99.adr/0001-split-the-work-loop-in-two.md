@@ -7,6 +7,8 @@ date: '2026-07-22'
 
 # ADR-0001 — Split the AI work loop into implement and review
 
+> **Partly superseded by** [ADR-0072](/adr/0072-separate-review-acceptance-from-delivery-authority). The independent reviewer needs the approved scope and the reviewed revision as well as the lifecycle label.
+
 ## Context
 
 A single agent that implements a change and then judges it is judging its own reasoning. It has the whole implementation in context — every assumption it made while writing the code is still loaded, and re-reading them produces agreement rather than scrutiny. The failure is not laziness; it is that the reviewer and the author share a mind.
@@ -25,6 +27,8 @@ The label-only handover is what makes the two loops processes rather than phases
 
 Review costs a second full context — the reviewer re-reads what the implementer already knew. That is the price of the property being bought.
 
-The label vocabulary becomes load-bearing. Seven states now carry meaning that four skills must agree on, and a relabel by hand mid-flight can strand an issue. The lifecycle is documented once, in `docs/1.concepts/2.ai-work-lifecycle.md`, because no single skill owns it.
+The label vocabulary becomes load-bearing.
 
-Detailed mechanics — the state machine, leasing, the round cap, escalation — live in `skills/work/work-implement/DESIGN.md` and the two skills' own `REFERENCE.md` files, which travel with the installed skills. This record covers only why the split exists.
+See [the issue lifecycle](/ai-work-loop/run-the-ai-work-loop).
+
+See [the two loops](https://github.com/TitusKirch/skills/blob/main/skills/work/implement-issue/DESIGN.md#four-skills-two-loops).

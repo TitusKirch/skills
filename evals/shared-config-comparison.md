@@ -1,6 +1,6 @@
 # Shared config pilot comparison
 
-**Recommendation: adjust.** Keep standalone as the default. The opt-in pilot reduces the payload of a three-consumer installation. Matched task input, elapsed time and correctness are still unmeasured, so the expansion gates in [ADR-0061](../docs/99.adr/0061-pilot-a-shared-core-for-standalone-skills.md) remain open.
+**Recommendation: adjust.** Keep standalone as the default. The opt-in pilot reduces the payload of a three-consumer installation. Matched task input, elapsed time and correctness are still unmeasured, so the expansion gates in [ADR-0054](../docs/99.adr/0054-pilot-a-shared-core-for-standalone-skills.md) remain open.
 
 The measured distribution is the generated standalone tree and the opt-in export from the same source, `00a7a104caade82ce3b529b3dad5cc45055fc6ae`. The export is the pilot landed in [#692](https://github.com/TitusKirch/skills/pull/692). The runner builds both arms from the checkout it records. [Issue #585](https://github.com/TitusKirch/skills/issues/585)
 

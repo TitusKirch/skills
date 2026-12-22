@@ -9,7 +9,7 @@ date: '2026-08-02'
 
 > **Partly superseded by** [ADR-0029](/adr/0029-reproduce-the-author-guarantee-from-a-configured-identity): GitLab as a driver and the host ladder stand; `merge-deps` staying GitHub-only does not.
 
-> The destination configuration and host ladder were superseded by [ADR-0068](/adr/0068-verify-the-code-destination-per-operation). Provider support and independent tracker selection still apply.
+> The destination configuration and host ladder were superseded by [ADR-0061](/adr/0061-verify-the-code-destination-per-operation). Provider support and independent tracker selection still apply.
 
 ## Context
 
@@ -35,7 +35,7 @@ A second gap surfaced alongside it and is **not** GitLab-specific: the skills as
 
 **Vocabulary follows the forge, and triggers do not** — [`scripts/forge-block.md`](https://github.com/TitusKirch/skills/blob/main/scripts/forge-block.md#the-forge-and-its-host) states both halves. That split is stated in the skills rather than left to taste.
 
-**Two API differences are traps rather than details, and both are written down where they bite** — the AND-ed `--label` in [`work-implement`'s selection query](https://github.com/TitusKirch/skills/blob/main/skills/work/work-implement/REFERENCE.md#selection-query), the missing `--body-file` in [`pull-request`'s REFERENCE](https://github.com/TitusKirch/skills/blob/main/skills/repo/pull-request/REFERENCE.md).
+**Two API differences are traps rather than details, and both are written down where they bite** — the AND-ed `--label` in [`work-implement`'s selection query](https://github.com/TitusKirch/skills/blob/main/skills/work/implement-issue/REFERENCE.md#selection-query), the missing `--body-file` in [`pull-request`'s REFERENCE](https://github.com/TitusKirch/skills/blob/main/skills/repo/pull-request/REFERENCE.md).
 
 **A fourth tracker is a fourth thing to keep in step**, the cost [ADR-0023](/adr/0023-back-the-local-tracker-with-committed-files) already accepted for the third. The mirrored block is what keeps the _host_ half from multiplying with it: one source, drift-checked, rather than five wordings of the same ladder.
 

@@ -7,7 +7,7 @@ date: '2026-11-24'
 
 # ADR-0009 — Enforce the AGENTS.md mirror in the gate
 
-> **Superseded by** [ADR-0049](/adr/0049-keep-one-instruction-file-agents-md)
+> **Superseded by** [ADR-0042](/adr/0042-keep-one-instruction-file-agents-md)
 
 ## Context
 
