@@ -1134,6 +1134,226 @@ class Project:
             hints["followUp"] = {k: v for k, v in hints["followUp"].items() if v in (False, "list")}
         return cfg
 
+    def drained(self):
+        pending = {}
+
+        def scan(folder, deep=False):
+            need(folder.resolve() == folder)
+            if not present(folder):
+                return
+            for item in folder.iterdir():
+                name = item.name
+                need(not name.endswith((".lock", ".lease")) and folder.name != "leases",
+                     "drain locks and leases first")
+                if deep or name in ("gate", "push", "implement", "review", "refine",
+                                    "leases", "refine-proposals", "drafts", "pending"):
+                    need(not item.is_symlink())
+                    if item.is_dir():
+                        scan(item, True)
+                    else:
+                        pending[str(item)] = digest(read(item))
+
+        linked = self.common / "worktrees"
+        need(linked.resolve() == linked)
+        for admin in [self.common, *(linked.iterdir() if present(linked) else ())]:
+            need(admin.resolve() == admin)
+            for name in ("implement", "review", "refine", "tree", "store",
+                         "tituskirch-work-review-queue", "tituskirch-skills-records"):
+                need(not present(admin / (name + ".lock")), "drain outstanding locks")
+            scan(admin / "tituskirch-skills/work")
+        refs = git("for-each-ref", "refs/tituskirch-skills/pending/")
+        if refs:
+            pending["refs"] = digest(refs)
+        return pending
+
+    def repo_copy(self, path, files, tracker):
+        # Compare literal paths against both trees. A missing tracked issue must
+        # not disappear just because it is absent from the directory listing.
+        need(self.main and self.main in path.parents and path.resolve() == path)
+        rel = str(path.relative_to(self.main))
+        expected = {str(f.relative_to(self.main)): raw for f, raw in files.items()}
+        for tree in (["ls-tree", "-rz", "HEAD"], ["ls-files", "-sz"]):
+            seen = set()
+            for row in git("-C", str(self.main), "--literal-pathspecs", *tree, "--",
+                           *([rel] if tracker else expected)).split(b"\0")[:-1]:
+                fields, name = row.decode().split("\t", 1)
+                if tracker and not name.endswith(".md"):
+                    continue
+                mode, a, b = fields.split()
+                need(mode.startswith("100") and (a == "blob" or b == "0") and
+                     name in expected and read(self.main / name) == expected[name] ==
+                     git("cat-file", "blob", b if a == "blob" else a), "verify committed copy")
+                seen.add(name)
+            need(seen == expected.keys(), "missing or extra issue or config")
+
+    def transfer_plan(self, req):
+        domain, action = req["domain"], req["action"]
+        tracker = domain == "issues"
+        moving, returning = action == "migrate", action == "return"
+        need(domain in ("issues", "config") and action in ("migrate", "stage", "return"))
+        source, target = location(req["source"]), location(req["target"])
+        need(returning == ("repo" in req))
+        repo = location(req["repo"]) if returning else None
+        records = req.get("records", False)
+        need(type(records) is bool and not (tracker and records))
+        old = self.data or {}
+        need("writing" not in old and not present(self.pending), "recover interrupted operation")
+        active = old.get(domain)
+        committed = self.committed()
+        if returning and not tracker and active:
+            # The separately approved commit can introduce the very alternative
+            # that ordinarily holds resolution. Verify that exact copy below.
+            self.data = {**old, "committed": seal(committed)}
+        self.resolve({"inspect": True})
+        self.data = old or None
+        if active:
+            need(str(source) == active["path"])
+        else:
+            need(moving and self.main)
+        local = None
+        store = old.get("issues")
+        if (not store or (tracker and returning)) and self.main:
+            local = self.repo_dir()
+            need(self.main in local.parents and local.resolve() == local and
+                 all(separate(local, r) for r in self.roots if r != self.main))
+        if not active or returning:
+            inside = repo or source
+            need(self.main and inside == (local if tracker else self.main / committed["name"]),
+                 "use the supported main-tree location")
+        folder = target if tracker else target.parent
+        need(target == self.outside(target) and separate(self.root, target) and
+             separate(source, target) and ".git" not in target.parts)
+        safe(folder, True)
+        other = old.get("config" if tracker else "issues")
+        if other:
+            need(separate(Path(other["path"]), target))
+        pending = self.drained()
+        directory = Path(store["path"]) if store else local
+        payload = {}
+        numbers = []
+        if directory and (tracker or present(directory)):
+            safe(directory, True)
+            for f in sorted(directory.iterdir()):
+                if not f.name.endswith(".md"):
+                    need(not f.name.endswith((".lock", ".lease")), "drain tracker first")
+                    if f.name not in (OWNER, JOURNAL, ".git"):
+                        need(not f.is_symlink() and f.is_file(), "reconcile extra store directory")
+                        pending[str(f)] = digest(read(f))
+                    continue
+                match = re.fullmatch(r"([0-9]{4,})-[a-zA-Z0-9_.-]+\.md", f.name)
+                need(match and int(match[1]) not in numbers, "invalid or duplicate issue")
+                n = int(match[1])
+                raw = read(f)
+                need(issue(raw, n)["state"] not in ("implementing", "refining"), "live lease")
+                numbers.append(n)
+                payload[f.name] = raw
+        if tracker:
+            need(store or payload, "missing committed tracker")
+        else:
+            if local:
+                self.repo_copy(local, {local / k: v for k, v in payload.items()}, True)
+            name = ".tituskirch-skills.records.json"
+            need(name not in (source.name, target.name) and source.suffix == target.suffix and
+                 source.suffix in (".json", ".yaml", ".yml") and
+                 (not returning or repo.suffix == source.suffix))
+            payload = {target.name: read(source)}
+            if records:
+                need(separate(self.root, folder / name) and self.outside(folder / name) == folder / name)
+                payload[name] = read(source.parent / name)
+        if not active or returning:
+            copies = {(inside / k if tracker else inside if k == target.name else inside.parent / k): v
+                      for k, v in payload.items()}
+            self.repo_copy(inside, copies, tracker)
+            if returning and tracker:
+                safe(repo, True)
+                need({p.name for p in repo.iterdir() if p.name.endswith(".md")} == set(payload))
+        evidence, preserved = req.get("evidence"), req.get("preserved")
+        need(isinstance(evidence, str) and evidence.strip() and
+             (not pending or isinstance(preserved, str) and preserved.strip()),
+             "document drain and separate preservation of drafts and proposals")
+        head = git("-C", str(self.main), "rev-parse", "HEAD").decode().strip() if self.main else None
+        origin = dict(revision=head if not active else seal(active), history="unknown",
+                      checkpoint=store["checkpoint"] if tracker and store else None,
+                      hashes={k: digest(v) for k, v in payload.items()})
+        plan = dict(domain=domain, source=str(source), target=str(target), origin=origin,
+                    clone=self.identity, prior=seal(old), folder=stamp(folder), inode=stamp(source))
+        receipt = self.root / ("transfer-" + seal(plan) + ".json")
+        intent = decode(read(receipt, True)) if present(receipt) else None
+        if intent:
+            need(intent["plan"] == plan and intent["action"] == ("migrate" if moving else "stage"))
+        if returning:
+            need(intent and "staged" in intent, "stage and verify an outside copy first")
+        if tracker and moving and intent:
+            log = dict(store=intent["store"], entries=[], origin=origin)
+            payload = {OWNER: encode(dict(store=log["store"], binding=intent["id"])) + b"\n",
+                       JOURNAL: encode(log) + b"\n", **payload}
+        found = ({p.name for p in folder.iterdir() if p.name != ".git"} if tracker else
+                 {k for k in payload if present(folder / k)})
+        collisions = sorted(found - (set(payload) if intent else set()))
+        if intent:
+            for k in found & set(payload):
+                need(read(folder / k, k == JOURNAL) == payload[k], "staged copy changed")
+            if "staged" in intent:
+                need(intent["staged"] == {k: stamp(folder / k) for k in payload})
+        info = dict(**plan, action=action, repo=req.get("repo"), head=head, committed=committed,
+                    collisions=collisions, renew=numbers if tracker else [], pending=pending,
+                    evidence=evidence, preserved=preserved)
+        if not tracker:
+            info["config"] = payload[target.name].decode()
+            info["records"] = records
+            if not records and present(source.parent / name):
+                info["retainedRecords"] = digest(read(source.parent / name))
+        return info, receipt, intent, folder, payload, plan
+
+    def transfer(self, req, preview):
+        info, receipt, intent, folder, payload, plan = self.transfer_plan(req)
+        token = seal(info)
+        if preview:
+            return dict(info, token=token)
+        need(req.get("operator") is True and req.get("token") == token and not info["collisions"],
+             "confirm a fresh transfer preview with no collisions")
+        old = self.data or {}
+        tracker = info["domain"] == "issues"
+        action = info["action"]
+        if not intent:
+            save(receipt, dict(plan=plan, prior=old, preview=info, action=action,
+                               id=secrets.token_hex(16) if tracker or not old else old["id"],
+                               store=secrets.token_hex(16)), True)
+            return self.transfer(req, False)
+        for k, raw in payload.items():
+            dest = folder / k
+            if not present(dest):
+                need(action != "return" and self.outside(dest) == dest and
+                     stamp(folder) == info["folder"])
+                atomic(dest, raw, True)
+        need(self.transfer_plan(req)[0] == info and all(read(folder / k) == raw
+             for k, raw in payload.items()), "transfer changed, recheck copies")
+        if action == "stage":
+            intent["staged"] = {k: stamp(folder / k) for k in payload}
+            save(receipt, intent)
+            return {"staged": info["target"]}
+        obj = dict(v=1, id=intent["id"], clone=self.identity, config=old.get("config"),
+                   issues=None, committed=seal(info["committed"]))
+        if not tracker:
+            obj.update(old)
+            obj.update(config=None, committed=seal(info["committed"]))
+        if action == "migrate":
+            item = self.target(info["target"], tracker)
+            if tracker:
+                log = decode(payload[JOURNAL])
+                item.update(store=log["store"], count=0, checkpoint=seal(log))
+            else:
+                item.update(hash=info["origin"]["hashes"][Path(info["target"]).name])
+            obj[info["domain"]] = item
+        self.data = obj
+        result = self.resolve({})
+        need((decode(read(self.path, True)) if present(self.path) else {}) == old,
+             "binding changed during transfer")
+        need(self.drained() == {k: v for k, v in info["pending"].items()
+                                if k == "refs" or self.common in Path(k).parents})
+        save(self.path, obj, not old)
+        return result
+
     def run(self, cmd, req):
         here = Path(__file__).parent
         subprocess.run(["sh", here / "check-dependencies.sh", here.parent, "--core-only=4"],
@@ -1161,6 +1381,10 @@ class Project:
             return self.records(req)
         if cmd in ("link-plan", "link", "linkage", "reconcile"):
             return self.link_work(cmd, req)
+        if cmd in ("transfer-preview", "transfer"):
+            if cmd == "transfer" and not hasattr(self, "lock_fd"):
+                self.lock(True)
+            return self.transfer(req, cmd == "transfer-preview")
         return self.store(cmd, req)
 
 

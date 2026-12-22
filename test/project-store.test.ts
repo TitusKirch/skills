@@ -1693,3 +1693,281 @@ describe('project resolver bridge', () => {
     assert.equal(p.git(p.source, 'status', '--porcelain'), '');
   });
 });
+
+describe('external transfer', () => {
+  const ordinary = '.tituskirch-skills.json';
+  const records = '.tituskirch-skills.records.json';
+  const filename = '0042-item.md';
+  const raw =
+    "---\r\nnumber: 42\r\ntitle: 'Plan'\r\nstate: approved\r\n---\r\nbytes";
+  const evidence = 'Loops stopped, drafts and pending work reconciled';
+  const confirm = (p: Box, request: object) => ({
+    ...request,
+    operator: true,
+    token: p.run('transfer-preview', request).token
+  });
+  const commit = (p: Box) => {
+    p.git(p.source, 'add', '.');
+    p.git(p.source, 'commit', '-qm', 'separate approved change');
+  };
+  const migration = (p: Box) => ({
+    domain: 'issues',
+    action: 'migrate',
+    source: join(p.source, '.agents/issues'),
+    target: p.issues,
+    evidence
+  });
+
+  it('resumes fresh migration at durable boundaries and switches only after readback', () => {
+    using p = fixture();
+    const req = migration(p);
+    mkdirSync(req.source, { recursive: true });
+    mkdirSync(req.target, { recursive: true });
+    const file = join(req.source, filename);
+    writeFileSync(file, raw);
+    p.hold('transfer-preview', req);
+    commit(p);
+    const head = p.git(p.source, 'rev-parse', 'HEAD');
+    const linked = join(p.home, 'linked');
+    p.git(p.source, 'worktree', 'add', '--detach', '-q', linked);
+    const info = p.run('transfer-preview', req, linked);
+    assert.deepEqual(info.renew, [42]);
+    assert.equal(info.origin.revision, head);
+    const go = { ...req, token: info.token, operator: true };
+    p.hold('transfer', { ...go, operator: false });
+    p.hold('transfer', { ...go, evidence: 'changed' });
+    for (let n = 0; n < 4; n++) {
+      interrupt(p, 1, 'transfer', go);
+      assert.equal(p.run('status', {}, linked).mode, 'unconfirmed');
+    }
+    const copy = join(req.target, filename);
+    writeFileSync(copy, 'outside edit');
+    p.hold('transfer', go);
+    assert.equal(readFileSync(copy, 'utf8'), 'outside edit');
+    writeFileSync(copy, raw);
+    interrupt(p, 1, 'transfer', go);
+    assert.equal(p.run('resolve', {}, linked).issues, req.target);
+    p.hold('transfer', go);
+    const log = p.run('history');
+    assert.deepEqual(log.origin, info.origin);
+    assert.deepEqual(log.entries, []);
+    assert.equal(
+      p.run('read', { number: 42 }).hash,
+      log.origin.hashes[filename]
+    );
+    assert.equal(readFileSync(file, 'utf8'), raw);
+    assert.equal(p.git(p.source, 'rev-parse', 'HEAD'), head);
+    assert.equal(p.git(p.source, 'status', '--porcelain'), '');
+  });
+
+  it('holds common and linked locks, active leases, proposals, drafts and interrupted writes', () => {
+    using p = fixture();
+    const meta = bound(p);
+    const req = {
+      ...migration(p),
+      source: p.issues,
+      target: join(p.home, 'new')
+    };
+    mkdirSync(req.target);
+    const linked = join(p.home, 'linked');
+    p.git(p.source, 'worktree', 'add', '--detach', '-q', linked);
+    const admin = p.git(linked, 'rev-parse', '--absolute-git-dir');
+    const tree = join(admin, 'tituskirch-skills/work/tree.lock');
+    const go = confirm(p, req);
+    const alias = join(p.home, 'redirected');
+    symlinkSync(linked, alias);
+    for (const target of [linked, alias, join(p.source, '.git'), req.source])
+      p.hold('transfer-preview', { ...req, target });
+    mkdirSync(tree, { recursive: true });
+    p.hold('transfer', go);
+    renameSync(tree, tree + '-released');
+    const lease = join(admin, 'tituskirch-skills/work/leases/42');
+    mkdirSync(lease, { recursive: true });
+    p.hold('transfer-preview', { ...req, preserved: 'separate copy' });
+    renameSync(lease, tree + '-old');
+    const path = join(p.issues, filename);
+    for (const state of ['refining', 'implementing']) {
+      writeFileSync(path, raw.replace('approved', state));
+      p.hold('transfer-preview', req);
+    }
+    writeFileSync(path, raw);
+    const draft = join(p.issues, '.draft');
+    writeFileSync(draft, 'private');
+    p.hold('transfer-preview', req);
+    const keep = { ...req, preserved: 'separate private archive' };
+    const prior = confirm(p, keep);
+    const proposal = join(
+      p.source,
+      '.git/tituskirch-skills/work/refine-proposals'
+    );
+    mkdirSync(proposal, { recursive: true });
+    writeFileSync(join(proposal, 'pending'), 'more');
+    p.hold('transfer', prior);
+    const next = confirm(p, keep);
+    {
+      using _ = acquire(p);
+      p.hold('transfer', next);
+      interrupt(p, 1, 'create', { ...meta, ...example });
+    }
+    p.hold('transfer-preview', keep);
+    assert.equal(existsSync(join(req.target, '.tkstack-owner')), false);
+    assert.equal(readFileSync(draft, 'utf8'), 'private');
+  });
+
+  it('never merges stores or carries authority and keeps the original journal', () => {
+    using p = fixture();
+    const meta = bound(p);
+    {
+      using _ = acquire(p);
+      p.run('create', { ...meta, ...example });
+    }
+    const req = {
+      ...migration(p),
+      source: p.issues,
+      target: join(p.home, 'private store')
+    };
+    const state = join(p.run('resolve').state, 'binding.json');
+    const prior = JSON.parse(readFileSync(state, 'utf8'));
+    const rights = { authority: [1], grants: [2], links: [3] };
+    writeFileSync(state, JSON.stringify({ ...prior, ...rights }));
+    const journal = join(p.issues, '.tkstack-journal');
+    const before = readFileSync(journal);
+    mkdirSync(req.target);
+    const collision = join(req.target, filename);
+    writeFileSync(collision, raw);
+    assert.deepEqual(p.run('transfer-preview', req).collisions, [filename]);
+    p.hold('transfer', confirm(p, req));
+    assert.equal(readFileSync(collision, 'utf8'), raw);
+    renameSync(collision, join(p.home, 'saved'));
+    const move = confirm(p, req);
+    interrupt(p, 2, 'transfer', move);
+    assert.equal(p.run('resolve').issues, p.issues);
+    const after = p.run('transfer', move);
+    assert.equal(after.issues, req.target);
+    assert.equal(p.run('history').origin.checkpoint, prior.issues.checkpoint);
+    assert.deepEqual(readFileSync(journal), before);
+    const current = JSON.parse(readFileSync(state, 'utf8'));
+    for (const key of Object.keys(rights)) assert.equal(key in current, false);
+    assert.equal(p.run('list').issues[0].number, 1);
+  });
+
+  it('requires a separate verified stage and exact committed tracker before returning', () => {
+    using p = fixture();
+    bound(p);
+    writeFileSync(join(p.issues, filename), raw);
+    const target = join(p.home, 'for return');
+    mkdirSync(target);
+    const req = { ...migration(p), source: p.issues, action: 'stage', target };
+    const repo = migration(p).source;
+    const back = { ...req, action: 'return', repo };
+    mkdirSync(repo, { recursive: true });
+    const path = join(repo, filename);
+    writeFileSync(path, raw);
+    commit(p);
+    p.hold('transfer-preview', back);
+    const stage = confirm(p, req);
+    interrupt(p, 2, 'transfer', stage);
+    p.hold('transfer-preview', back);
+    assert.equal(p.run('transfer', stage).staged, target);
+    assert.equal(p.run('resolve').issues, p.issues);
+    p.hold('transfer-preview', { ...back, repo: target });
+    writeFileSync(path, raw + 'different');
+    commit(p);
+    writeFileSync(path, raw);
+    p.hold('transfer-preview', back);
+    commit(p);
+    const go = confirm(p, back);
+    writeFileSync(join(target, filename), 'lost');
+    p.hold('transfer', go);
+    writeFileSync(join(target, filename), raw);
+    assert.equal(p.run('transfer', go).mode, 'ordinary');
+    assert.equal(readFileSync(join(p.issues, filename), 'utf8'), raw);
+    assert.equal(readFileSync(path, 'utf8'), raw);
+    assert.equal(p.git(p.source, 'status', '--porcelain'), '');
+  });
+
+  it('keeps records opt-in and checks committed leases even for a config-only move', () => {
+    using p = fixture();
+    const source = join(p.source, ordinary);
+    writeFileSync(source, '{}');
+    writeFileSync(join(p.source, records), '{}');
+    const directory = migration(p).source;
+    mkdirSync(directory, { recursive: true });
+    const issue = join(directory, filename);
+    writeFileSync(issue, raw.replace('approved', 'implementing'));
+    commit(p);
+    mkdirSync(p.sibling);
+    const req = {
+      domain: 'config',
+      action: 'migrate',
+      source,
+      target: p.config,
+      evidence
+    };
+    writeFileSync(issue, raw);
+    p.hold('transfer-preview', req);
+    commit(p);
+    const go = confirm(p, req);
+    p.hold('transfer', { ...go, records: true });
+    assert.equal(p.run('transfer', go).config, p.config);
+    assert.equal(existsSync(join(p.sibling, records)), false);
+    assert.equal(readFileSync(join(p.source, records), 'utf8'), '{}');
+    assert.equal(p.run('resolve').issues, null);
+  });
+
+  it('moves config and optional records independently while preserving the active tracker', () => {
+    using p = fixture();
+    bound(p);
+    const source = join(p.source, ordinary);
+    const target = join(p.sibling, 'private.json');
+    const localRecords = join(p.source, records);
+    const externalRecords = join(p.sibling, records);
+    writeFileSync(source, '{}\n');
+    writeFileSync(localRecords, '{}\n');
+    commit(p);
+    const state = join(p.run('resolve').state, 'binding.json');
+    const prior = JSON.parse(readFileSync(state, 'utf8'));
+    prior.grants = ['private'];
+    writeFileSync(state, JSON.stringify(prior));
+    const req = {
+      domain: 'config',
+      action: 'migrate',
+      source,
+      target,
+      records: true,
+      evidence
+    };
+    writeFileSync(externalRecords, 'occupied');
+    p.hold('transfer', confirm(p, req));
+    assert.equal(existsSync(target), false);
+    renameSync(externalRecords, externalRecords + '.saved');
+    const go = confirm(p, req);
+    interrupt(p, 2, 'transfer', go);
+    assert.equal(p.run('resolve').config, null);
+    assert.equal(p.run('transfer', go).config, target);
+    assert.equal(readFileSync(externalRecords, 'utf8'), '{}\n');
+    writeFileSync(target, '{"language":"en"}\n');
+    p.choose({ config: target, issues: p.issues });
+    const folder = join(p.home, 'out');
+    mkdirSync(folder);
+    const stage = {
+      ...req,
+      action: 'stage',
+      source: target,
+      target: join(folder, 'config.json')
+    };
+    p.run('transfer', confirm(p, stage));
+    const back = { ...stage, action: 'return', repo: source };
+    p.hold('transfer-preview', back);
+    cpSync(stage.target, source);
+    commit(p);
+    const result = p.run('transfer', confirm(p, back));
+    assert.equal(result.config, null);
+    assert.equal(result.issues, p.issues);
+    const current = JSON.parse(readFileSync(state, 'utf8'));
+    assert.deepEqual(current.issues, prior.issues);
+    assert.deepEqual(current.grants, prior.grants);
+    assert.equal(readFileSync(localRecords, 'utf8'), '{}\n');
+    assert.equal(readFileSync(source, 'utf8'), readFileSync(target, 'utf8'));
+  });
+});
