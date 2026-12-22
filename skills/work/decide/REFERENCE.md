@@ -96,6 +96,19 @@ revision and grant checks.
 
 A question is eligible when every genuine prerequisite is settled. In a single session, order prerequisites first, their dependent choices when ready, then independent choices in caller order. On resume, prefer eligible prerequisites that constrain later choices, then use source order. Derive and report the first eligible decision and all others alongside it. Put independent questions in the same round, up to four. Report missing prerequisites and cycles and leave their dependents pending. When an answer removes a question, report that it became moot.
 
+## Question format
+
+Before asking, identify which items need the answer and which authorized work this session can advance, including live workers due to hand off. Use the coordinating rows when independent work can progress.
+
+| Situation                            | Format                | While unanswered     |
+| ------------------------------------ | --------------------- | -------------------- |
+| Unattended                           | Report unresolved IDs | Leave them pending   |
+| Dedicated decision session           | Select dialog         | Wait for the round   |
+| Coordinating, async prompt available | Async prompt          | Return to scheduling |
+| Coordinating, no async prompt        | Numbered text         | Return to scheduling |
+
+Use numbered text if the dedicated client lacks a picker and prose for open-ended choices. In a coordinating session post text as a progress message and keep working. Show the ID, question, options and recommendation. Carry the decision record and affected items and revisions in the existing handoff. Bind the attributable reply to that handoff and recover it from existing evidence on restart. If it cannot be verified, report the pending ID and the gap. Route the reply through step 7. Use the same format rule for its confirmation.
+
 ## Forming the options
 
 An option is a **decision stated as taken**, not a label for a debate:
@@ -117,8 +130,6 @@ Ask it **in prose**, or leave it open. Both are outcomes, neither is a degradati
 - **An open-ended value** — a name, a threshold, a budget, a date. The answer space is not a set.
 - **A continuum** — "how strict", "how much". Cutting it into three named points invents a granularity the decision does not have.
 - **A question whose honest options are unknown to the run.** Where the alternatives would have to be guessed, the guess is what gets picked — a fabricated option is indistinguishable from a considered one once it is on screen, and it is picked with the same confidence.
-
-The failure this rule prevents is specific: pressing every decision into a picker makes the skill **look** like it worked while producing a decision nobody actually made. The status quo — the question printed as prose — is better than that, which is why the fallback is written into the workflow rather than left to judgement.
 
 ## Where the answers go
 

@@ -68,6 +68,8 @@ Own one authorized task, including its work set, endpoint, dispatch, cancellatio
 
 Where parallel work has shared capacity and the client supports individual completion events, call the existing queues under [Rounds](REFERENCE.md#rounds). Review, implement, refine is the priority among eligible starts. Otherwise run serial rounds in that order and report the reason. Keep the existing [failure stops](REFERENCE.md#what-a-failure-stops) and route decisions to the operator.
 
+For a named decision, [keep scheduling the work it leaves runnable](REFERENCE.md#pending-decisions).
+
 Settle active work before closing or upkeep. On a user stop or whole-run failure, follow the stop through the [report](REFERENCE.md#the-report).
 
 ### 4. Close accepted issues — only where the repo says so
