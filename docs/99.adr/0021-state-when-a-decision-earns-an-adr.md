@@ -7,7 +7,7 @@ date: '2026-07-31'
 
 # ADR-0021 — State when a decision earns an ADR
 
-> **Partly superseded by** [ADR-0041](/adr/0041-give-adrs-their-own-skill-and-a-size-budget): its threshold stands, its rule that size is a permission rather than a ceiling does not.
+> **Partly superseded by** [ADR-0034](/adr/0034-give-adrs-their-own-skill-and-a-size-budget): its threshold stands, its rule that size is a permission rather than a ceiling does not.
 
 ## Context
 

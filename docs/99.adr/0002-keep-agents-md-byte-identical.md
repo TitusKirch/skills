@@ -7,7 +7,7 @@ date: '2026-11-24'
 
 # ADR-0002 — Keep CLAUDE.md and AGENTS.md byte-identical
 
-> **Superseded by** [ADR-0049](/adr/0049-keep-one-instruction-file-agents-md)
+> **Superseded by** [ADR-0042](/adr/0042-keep-one-instruction-file-agents-md)
 
 ## Context
 

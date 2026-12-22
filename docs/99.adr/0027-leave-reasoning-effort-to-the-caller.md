@@ -7,7 +7,7 @@ date: '2026-08-02'
 
 # ADR-0027 — Leave reasoning effort to the caller
 
-> **Partly superseded by** [ADR-0058](/adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config): that no skill pins effort stands; that the config has no key for a worker's effort does not.
+> **Partly superseded by** [ADR-0051](/adr/0051-let-the-operator-choose-a-workers-model-and-effort-in-the-config): that no skill pins effort stands; that the config has no key for a worker's effort does not.
 
 ## Context
 
@@ -15,7 +15,7 @@ The two work loops want different reasoning effort. Implementing is agentic codi
 
 Claude Code defines `effort` as a `SKILL.md` frontmatter field, and [ADR-0007](/adr/0007-permit-claude-code-frontmatter-extensions) already prices it in the **optimisation only** tier — a conformant client that ignores it loses tuning, not capability. The [extension matrix](https://github.com/TitusKirch/skills/blob/main/skills/meta/validate-skills/REFERENCE.md#the-extension-matrix) already lists it, so this repo's own conformance gate would not call it malformed. The field is therefore **permitted**; whether it is **earned** here is what this record settles.
 
-Where a pin would reach, and so where any later pin belongs, is [ADR-0046](/adr/0046-pin-effort-on-the-unit-skills-never-the-queues).
+Where a pin would reach, and so where any later pin belongs, is [ADR-0039](/adr/0039-pin-effort-on-the-unit-skills-never-the-queues).
 
 ## Decision
 

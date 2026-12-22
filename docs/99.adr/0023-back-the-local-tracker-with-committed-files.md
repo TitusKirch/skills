@@ -7,7 +7,7 @@ date: '2026-07-31'
 
 # ADR-0023 — Back the local tracker with committed issue files
 
-> **Partly superseded by** [ADR-0073](/adr/0073-keep-an-external-tracker-separate-from-source-history). An external tracker uses a locked journal for changes. Lock ownership stays the same.
+> **Partly superseded by** [ADR-0066](/adr/0066-keep-an-external-tracker-separate-from-source-history). An external tracker uses a locked journal for changes. Lock ownership stays the same.
 
 ## Context
 
@@ -44,7 +44,7 @@ A third `tracker` value, `local`, on both `issue.tracker` and `work.tracker`, ba
 
 ## Consequences
 
-Which copy of the files is the store, and what keeps two drains apart on it, is [ADR-0045](/adr/0045-keep-the-local-tracker-in-one-tree-without-a-review-lease).
+Which copy of the files is the store, and what keeps two drains apart on it, is [ADR-0038](/adr/0038-keep-the-local-tracker-in-one-tree-without-a-review-lease).
 
 The file is versioned: `git log` on the issue is a real transition history, which neither existing driver gives without an API call.
 

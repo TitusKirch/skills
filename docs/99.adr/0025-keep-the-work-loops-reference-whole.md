@@ -7,7 +7,7 @@ date: '2026-08-02'
 
 # ADR-0025 — Keep the work loop's reference whole
 
-> **Partly superseded by** [ADR-0060](/adr/0060-let-the-work-loops-references-lose-repetition): the one named entry point and the ownership rules stand; the rejection of deleting content to shrink a reference does not.
+> **Partly superseded by** [ADR-0053](/adr/0053-let-the-work-loops-references-lose-repetition): the one named entry point and the ownership rules stand; the rejection of deleting content to shrink a reference does not.
 
 ## Context
 

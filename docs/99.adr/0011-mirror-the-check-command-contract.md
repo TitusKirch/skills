@@ -7,7 +7,7 @@ date: '2026-07-27'
 
 # ADR-0011 — Mirror the check-command contract
 
-> **Partly superseded by** [ADR-0063](/adr/0063-use-project-verification-for-dependency-requests). Dependency requests use the full project check. The shared verification contract stands.
+> **Partly superseded by** [ADR-0056](/adr/0056-use-project-verification-for-dependency-requests). Dependency requests use the full project check. The shared verification contract stands.
 
 ## Context
 

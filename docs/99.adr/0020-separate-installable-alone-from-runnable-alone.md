@@ -9,11 +9,11 @@ date: '2026-07-31'
 
 Partly supersedes [ADR-0003](/adr/0003-mirror-shared-content-into-each-skill): mirroring stands as the rule for shared content; a skill that declares and checks a required sibling may assume that sibling's REFERENCE instead — a narrowing, not a reversal.
 
-> **Partly superseded by** [ADR-0040](/adr/0040-lock-the-issue-and-the-tree-not-the-loop): the declared, checked sibling dependency stands; the single-flight lock being the queue's mechanic alone does not — every implement worker now takes its own issue and tree locks, a review worker the issue lock alone.
+> **Partly superseded by** [ADR-0033](/adr/0033-lock-the-issue-and-the-tree-not-the-loop): the declared, checked sibling dependency stands; the single-flight lock being the queue's mechanic alone does not — every implement worker now takes its own issue and tree locks, a review worker the issue lock alone.
 
-> **Partly superseded by** [ADR-0061](/adr/0061-pilot-a-shared-core-for-standalone-skills). Extend the installable-alone and runnable-alone distinction to the pilot’s runtime dependency. The rules for declared, checked sibling calls still apply.
+> **Partly superseded by** [ADR-0054](/adr/0054-pilot-a-shared-core-for-standalone-skills). Extend the installable-alone and runnable-alone distinction to the pilot’s runtime dependency. The rules for declared, checked sibling calls still apply.
 
-> **Partly superseded by** [ADR-0070](/adr/0070-serve-shared-guidance-from-the-core). Extend the core dependency to declared guidance. Required siblings still own their workflows.
+> **Partly superseded by** [ADR-0063](/adr/0063-serve-shared-guidance-from-the-core). Extend the core dependency to declared guidance. Required siblings still own their workflows.
 
 ## Context
 

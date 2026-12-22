@@ -188,7 +188,7 @@ describe('what the repo says about itself is what its files hold', () => {
 
 describe('no skill pre-approves a command headed by a shell', () => {
   // The shipped scripts are run as `sh <skill>/templates/….sh`. A rule that covered that
-  // call would be headed by `sh` and match the same file name anywhere (ADR-0043); the
+  // call would be headed by `sh` and match the same file name anywhere (ADR-0036); the
   // one who runs unattended grants the scripts by their installed path instead.
   it('in its allowed-tools', () => {
     for (const category of ['repo', 'work', 'docs', 'meta'])

@@ -7,7 +7,7 @@ date: '2026-07-22'
 
 # ADR-0001 — Split the AI work loop into implement and review
 
-> **Partly superseded by** [ADR-0079](/adr/0079-separate-review-acceptance-from-delivery-authority). The independent reviewer needs the approved scope and the reviewed revision as well as the lifecycle label.
+> **Partly superseded by** [ADR-0072](/adr/0072-separate-review-acceptance-from-delivery-authority). The independent reviewer needs the approved scope and the reviewed revision as well as the lifecycle label.
 
 ## Context
 
