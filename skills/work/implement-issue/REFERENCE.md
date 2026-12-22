@@ -660,7 +660,9 @@ The two states before `approved` exist only where they are on ([Config](#config)
 ### Tracker mapping preview
 
 Capture the resolved config and `--explain` result for each side as `{config, explain}` under
-`current` and `proposed`. Use the same `provider` and profile. Save the output of
+`current` and `proposed`. If both reads succeed with empty output, use
+`{"config":{},"explain":{"profile":null,"keys":[]}}`. Stop on failed or incomplete reads.
+Use the same `provider` and profile. Save the output of
 `sh "$skill/templates/work-loop.sh" mappings` as `defaults`. The preview reports the mapping and
 its config-layer source. Explicit `false` preserves disabled-mechanic fallbacks.
 
@@ -669,8 +671,9 @@ Run `jq -sc -f templates/lifecycle-preview.jq preview.json` using the
 `evidence.labels`, and normalized open `evidence.issues` with `id`, `labels` and `prerequisitesLanded`.
 Supply `createdAt` on server issues, `state` and optional `priority` on parsed local frontmatter, and `priority` and `status`
 on Linear. For Linear include workflow state names as `evidence.states` and verified identifying
-values for `scope.workspace` and `scope.team` as arrays. Capture every page and parse local
-frontmatter before marking the evidence complete.
+values for `scope.workspace` and `scope.team` as arrays. Both snapshots must resolve to the
+same verified workspace and team. Include all pages and configured forge priority labels.
+Parse local frontmatter before marking the evidence complete.
 
 The preview exits nonzero on unresolved evidence or a newly eligible issue. Compare candidate order and
 planned transition targets. The preview has no tracker client and grants no claim or write

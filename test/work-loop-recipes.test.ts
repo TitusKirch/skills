@@ -4952,6 +4952,59 @@ describe('read-only lifecycle mapping preview', () => {
     );
   });
 
+  it('requires catalog evidence for observed optional and configured priority labels', () => {
+    const missing = { labels: labels.filter((label) => label !== 'ai: hold') };
+    const held = [issue(1, ['ai: approved', 'AI: HOLD'])];
+    const config = input();
+    const bad = compare('github', held, config, config, missing).current;
+    assert.deepEqual(bad.candidates, []);
+    assert.deepEqual(bad.plannedWrites, []);
+    assert.match(bad.diagnostics.join(' '), /hold/);
+    const ordinary = [issue(1, ['ai: approved'])];
+    assert.deepEqual(
+      compare('github', ordinary, config, config, missing).current.candidates,
+      [1]
+    );
+    const priority = input({ work: { priorityLabels: ['expedite'] } });
+    for (const provider of ['github', 'gitlab']) {
+      const proposed = compare(provider, ordinary, config, priority).proposed;
+      assert.match(proposed.diagnostics.join(' '), /priority/);
+      assert.deepEqual(proposed.candidates, []);
+      assert.deepEqual(proposed.plannedWrites, []);
+    }
+  });
+
+  it('separates local lifecycle fields from markers sharing their names', () => {
+    const config = { work: { labels: { hold: 'approved' } } };
+    const held = workLoop(
+      config,
+      ['local-hold', '.', 'issue.md'],
+      '',
+      {},
+      (dir) =>
+        writeFileSync(
+          join(dir, 'issue.md'),
+          '---\nstate: approved\nlabels: [approved]\n---\n'
+        )
+    );
+    assert.equal(held.status, 3, held.stderr);
+    const rows = [
+      issue(1, ['approved'], { state: 'approved' }),
+      issue(2, [], { state: 'approved' })
+    ];
+    const result = compare('local', rows, input(config)).current;
+    assert.deepEqual(result.diagnostics, []);
+    assert.deepEqual(result.candidates, [2]);
+    assert.equal(result.decisions[0].decision, 'held');
+    const conflicting = input({
+      work: { labels: { hold: 'pause', needsTriage: 'pause' } }
+    });
+    assert.match(
+      compare('local', rows, conflicting).current.diagnostics.join(' '),
+      /conflicting/
+    );
+  });
+
   it('plans the effective authority-stop label when escalation is disabled', () => {
     for (const blocked of [undefined, 'custom stopped', false]) {
       const config = {
@@ -5025,7 +5078,7 @@ describe('read-only lifecycle mapping preview', () => {
         linear: {
           workspace: 'workspace',
           team: 'ENG',
-          statuses: ['Todo'],
+          statuses: ['Todo', 'Accepted'],
           states: { accepted: 'Accepted', done: 'Done' }
         }
       }
@@ -5049,6 +5102,77 @@ describe('read-only lifecycle mapping preview', () => {
     ];
     const scope = { workspace: ['workspace'], team: ['ENG'] };
     const catalog = { scope, states: ['Todo', 'Accepted', 'Done', 'Other'] };
+    const linear = (change: object) =>
+      input({
+        work: {
+          ...configured.config.work,
+          linear: { ...configured.config.work.linear, ...change }
+        }
+      });
+
+    it('does not compare different Linear scopes against one team catalog', () => {
+      for (const change of [{ team: 'OPS' }, { workspace: 'other' }]) {
+        const result = compare('linear', rows, configured, linear(change), {
+          ...catalog,
+          scope: { workspace: ['workspace', 'other'], team: ['ENG', 'OPS'] }
+        });
+        assert.match(result.proposed.diagnostics.join(' '), /workspace|team/);
+        assert.deepEqual(result.proposed.candidates, []);
+        assert.deepEqual(result.proposed.plannedWrites, []);
+      }
+      const inherited = input({
+        issue: { linear: { team: 'ENG' } },
+        work: { labels: { repo: 'repo: here' }, linear: { statuses: ['Todo'] } }
+      });
+      const same = compare('linear', rows, inherited, configured, catalog);
+      assert.deepEqual(same.current.candidates, ['ENG-1']);
+      assert.deepEqual(same.proposed.candidates, ['ENG-1']);
+    });
+
+    it('requires only mapped startable and handback states in allowed statuses', () => {
+      for (const key of ['ready', 'changesRequested', 'accepted']) {
+        const result = compare(
+          'linear',
+          rows,
+          configured,
+          linear({ states: { [key]: 'Other' } }),
+          catalog
+        );
+        assert.match(result.proposed.diagnostics.join(' '), /statuses/);
+        assert.deepEqual(result.proposed.plannedWrites, []);
+      }
+      const working = linear({ states: { working: 'Other' } });
+      assert.deepEqual(
+        compare('linear', rows, working, working, catalog).current.candidates,
+        ['ENG-1']
+      );
+    });
+
+    it('prevents premature shipping at each mapped step before acceptance', () => {
+      for (const key of [
+        'working',
+        'ready',
+        'reviewRequested',
+        'changesRequested',
+        'needsHuman'
+      ]) {
+        const mapping = linear({
+          states: { [key]: 'Done', done: 'Done' },
+          statuses: ['Todo', 'Done']
+        });
+        const target = compare(
+          'linear',
+          rows,
+          configured,
+          mapping,
+          catalog
+        ).proposed;
+        assert.match(target.diagnostics.join(' '), /shipped/, key);
+        assert.deepEqual(target.candidates, []);
+        assert.deepEqual(target.plannedWrites, []);
+      }
+    });
+
     it('binds workspace, team and repo and plans acceptance separately from shipping', () => {
       const result = compare('linear', rows, configured, configured, catalog);
       assert.deepEqual(result.current.candidates, ['ENG-1']);

@@ -102,15 +102,21 @@ def assess($e):
       | .shipped |= resolve($e.states; $p)
       | .statuses.missing = [.statuses.value[]? | select(count_in($e.states; .; $p) != 1)]
     end) as $r
-  | [$r.labels[].effective | select(. != null)] as $mapped
+  | [$r.labels | to_entries[] | .key as $k | select($p != "local" or (markers | index($k)))
+     | .value.effective // empty] as $mapped
   | $r + {diagnostics: [
       ([$r.labels[], $r.states[]?, $r.statuses, $r.priority, $r.shipped]
        | if any(.[]; .source.layer == "unverified") then "missing config provenance" else empty end),
       ($r.labels, ($r.states // {}), {shipped: $r.shipped} | to_entries[]
        | select(.value.resolution | IN("missing","ambiguous")) | "missing or ambiguous mapping \(.key)"),
       (if any($mapped[]; count_in($mapped; .; $p) > 1) then "conflicting lifecycle or marker mappings" else empty end),
-      (if $r.shipped.effective != null and $r.states.accepted.effective == $r.shipped.effective
-       then "accepted maps to the shipped state" else empty end),
+      ($r.labels | to_entries[] | select(.value.resolution == "optionalMissing")
+       | select(count_in([$e.issues[].labels[]? | select(type == "string")]; .value.value; $p) > 0)
+       | "incomplete catalog for \(.key)"),
+      ($r.priority | select(($p | IN("github","gitlab")) and .source.layer != "default")
+       | .value[] | select(count_in($e.labels; .; $p) != 1) | "missing or ambiguous priority \(.)"),
+      ($r.states // {} | to_entries[] | select(.value.effective != null and .value.effective == $r.shipped.effective)
+       | "\(.key) maps to the shipped state"),
       (if ([$r.labels.approved.effective,$r.labels.changesRequested.effective] | all(. == null))
        then "both implementation inputs are off" else empty end),
       (if $p == "linear" and
@@ -119,6 +125,8 @@ def assess($e):
             else count_in($e.scope.workspace; $r.workspace; $p) != 1 end) or
            count_in($e.scope.team; $r.team; $p) != 1 or
            ($r.statuses.value | strings | not) or ($r.statuses.value | length) == 0 or
+           any((ready_keys + ["accepted"])[]; $r.states[.].effective as $s |
+               $s != null and ($r.statuses.value | index($s)) == null) or
            ($r.statuses.missing | length) > 0 or $r.labels.repo.value == null)
        then "unverified Linear workspace, team, repo scope or allowed statuses" else empty end)],
     candidates: [], decisions: [],
@@ -149,7 +157,11 @@ if length != 1 then error("expected one preview document") else first end
        (.current.provider != "local" and ($e.labels | strings | not)) or
        (.current.provider == "linear" and ($e.states | strings | not)))
   then error("incomplete or mismatched provider/profile evidence") else . end
-| {current: (.current | assess($e)), proposed: (.proposed | assess($e))}
+| def scope: [.workspace // $e.scope.workspace[0], .team];
+  if $provider == "linear" and (.current | scope) != (.proposed | scope)
+  then {current, proposed} | map_values(. + {diagnostics:["different Linear workspace or team"],
+      decisions:[], candidates:[], plannedWrites:[]})
+  else {current: (.current | assess($e)), proposed: (.proposed | assess($e))} end
 | . + {newlyEligible: (.proposed.candidates - .current.candidates),
        eligibilityChanged: ((.proposed.candidates | sort) != (.current.candidates | sort)),
        orderChanged: (.proposed.candidates != .current.candidates),

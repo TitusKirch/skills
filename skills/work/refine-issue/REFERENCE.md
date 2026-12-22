@@ -27,12 +27,12 @@ Verify native trackers with `--forge --remote origin --provider "$tracker" ${for
 
 `work.*` and `issue.*` in the repo-root `.tituskirch-skills.json`, plus root keys. Each setting is **config → default**, read as [Reading the config](#reading-the-config) says.
 
-See **Config** and **Lifecycle state machine** in `implement-issue`'s REFERENCE. For refinement,
-use the approved mapping for the readiness recommendation, the triage marker for queue intake,
-`refining` for the claim and `awaitingApproval` for the completed brief. Where `refining`
-is off, the refine lock guards the pass. Where `awaitingApproval` is off, report the handoff.
-Apply the repo filter in Linear candidate and duplicate queries. The stale window applies to
-both the refine lock and the claim.
+Stop on `work: false`. Resolve `work.tracker` from `issue.tracker` if unset.
+Run `sh "$skill/templates/work-loop.sh" mappings resolved` for label settings. Use `approved`
+for the readiness recommendation, `needsTriage` for intake, `refining` for the claim and
+`awaitingApproval` for the completed brief. Without `refining` the refine lock guards the pass.
+Without `awaitingApproval` report the handoff. `work.lock.staleAfter` (14400 seconds by default)
+covers the lock and the claim.
 
 - `work.refine.append` and `work.refine.replaceBody` default to false. See
   [the grant](#the-write-and-its-approval).

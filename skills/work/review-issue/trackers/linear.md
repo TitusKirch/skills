@@ -18,7 +18,7 @@ Update the immutable issue `id` in one `save_issue`. Include `assignee` to fill 
 | `accepted`          | `states.accepted`, never `states.done` (**Accepted is not shipped** in `REFERENCE.md`) |
 | `blocked`           | none                                                                                   |
 
-An unmapped step writes the label and leaves the workflow state alone. Before a verdict, resolve explicit state mappings to unique team state ids, including `states.done`. Stop if any required match is missing or ambiguous or if `states.accepted` resolves to the shipped state.
+An unmapped step writes the label and leaves the workflow state alone. Before a verdict, resolve explicit state mappings to unique team state ids, including `states.done`. Stop on missing or ambiguous matches or any lifecycle mapping to the shipped state id.
 
 ## Binding an attached GitHub PR
 
