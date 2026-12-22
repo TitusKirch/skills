@@ -119,6 +119,32 @@ def apply(common, folder, cmd, args):
     return {"revoked": args[0]}
 
 
+def project_env(p):
+    fields = ("state", "binding", "tool")
+    names = ["TITUSKIRCH_PROJECT_" + k.upper() for k in fields]
+    if "project" not in p and not any(k in os.environ for k in names):
+        return []
+    values = [os.environ[k] for k in names]
+    require(p["project"] == dict(zip(fields, values)))
+    state, binding, tool = values
+    require(re.fullmatch("[0-9a-f]{32}", binding) and tool.endswith("/templates/project-store.py"))
+    # Both ends verify the installed helper and resolve the binding independently.
+    owners = (0, os.geteuid())
+    for path in (state, tool):
+        require(os.path.isabs(path) and path.isprintable() and os.path.realpath(path) == path)
+        while path != "/":
+            path = os.path.dirname(path)
+            s = os.lstat(path)
+            require(s.st_uid in owners and (not s.st_mode & 0o022 or s.st_mode & stat.S_ISVTX))
+    s = os.lstat(state)
+    require(stat.S_ISDIR(s.st_mode) and s.st_uid == os.geteuid() and
+            stat.S_IMODE(s.st_mode) == 0o700)
+    t = os.lstat(tool)
+    require(stat.S_ISREG(t.st_mode) and t.st_nlink == 1 and t.st_uid in owners and
+            not t.st_mode & 0o022 and t.st_mode & 0o400 and os.access(tool, os.R_OK))
+    return [k + "=" + v for k, v in zip(names, values)]
+
+
 def covers(scope, value):
     return isinstance(scope, list) and value in scope and "-" not in scope and all(map(token, scope))
 
@@ -164,6 +190,7 @@ def preflight(args):
     signal = os.getenv("TITUSKIRCH_SKILLS_UNATTENDED", "0")
     require(signal in ("0", "1") and "TITUSKIRCH_SKILLS_PROFILE" not in os.environ)
     expected = [env, "TITUSKIRCH_SKILLS_UNATTENDED=" + signal]
+    expected.extend(project_env(p))
     if provider == "codex":
         expected.extend([client, "--no-daemon", "--no-alt-screen", "-m", model, "-c",
                          "model_reasoning_effort=" + json.dumps(effort)])

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Validate without loading providers or config.
 set -eu
 
 usage() {
@@ -95,7 +94,7 @@ while [ "$#" -gt 0 ]; do
     --provider-index) inventory=1; shift; continue ;;
     # endregion installer
     --core-only | --core-only=4)
-      # Bundled helpers may lack awk on PATH.
+      # PATH may lack awk.
       awk() { command -p awk "$@"; }
       core_only=1; shift; continue ;;
   esac
@@ -144,7 +143,6 @@ provider_file() (
   [ -f "$file" ] && [ -r "$file" ] || exit 1
   parent=$(physical_dir "${file%/*}") || exit 1
   if [ "$parent/${file##*/}" != "$file" ] || [ -L "$file" ]; then
-    # Keep source-relative paths through links.
     source=$(real_path "$1/${3:-SKILL.md}") || exit 1
     file=$(real_path "$file") || exit 1
     [ "$file" = "${source%/*}/$2" ] || exit 1
@@ -197,7 +195,7 @@ capability() (
     ' "$index") ||
       mismatch "capability index is missing, malformed or ambiguous"
     case $binding/$key in
-      shared/work-loop | shared/worklock | shared/verify-run)
+      shared/work-loop|shared/worklock|shared/verify-run)
         [ "$entry" = "$key.sh" ] && grep -Fxq "resolve-config${tab}resolve-config.sh" "$index" ||
           reject 'shared helpers must adjoin the resolver' ;;
     esac
@@ -228,7 +226,6 @@ capability() (
     *" $version "*) ;;
     *) mismatch "observed $versions" ;;
   esac
-  # Stale providers can match their manifests.
   [ "$version" = "$current" ] || mismatch "incompatible runtime"
   record "$binding" "$key" "$file" "$chain" "$version"
 )
@@ -283,20 +280,20 @@ visit() (
   declaration=$(provider_file "$directory" dependencies.tsv) ||
     reject 'dependency declaration is missing'
   rows=$(manifest "$directory" "$expected") || reject 'dependency declaration is missing or malformed'
-  # The pilot calls the shared resolver directly.
+  # Pilot reads the core directly.
   entries=$(printf '%s\n' "$rows" | awk -F '\t' '
     $4 == "shared" { core[$2] = $5 }
     $4 == "standalone" { bundled[$2] = $5 }
     $1 == "file" { files[$2] = 1 }
     END {
-      split("resolve-config work-loop worklock verify-run", names, " ")
-      shared = core[names[2]] || core[names[3]] || core[names[4]] ||
-        (core[names[1]] && "templates/resolve-config.sh" in files)
-      for (i = 1; i <= 4; i++) {
-        name = names[i]
-        if (core[name] && core[name] != core[names[1]]) exit 1
-        path = "templates/" name ".sh"
-        print name, path, (path in files), (core[name] && shared), (!shared && bundled[name] == path)
+      split("resolve-config work-loop worklock verify-run", keys, " ")
+      shared = core[keys[2]] || core[keys[3]] || core[keys[4]] ||
+        (core[keys[1]] && "templates/resolve-config.sh" in files)
+      for (i=1; i<=4; i++) {
+        k = keys[i]
+        if (core[k] && core[k] != core[keys[1]]) exit 1
+        path = "templates/" k ".sh"
+        print k, path, (path in files), (core[k] && shared), (!shared && bundled[k] == path)
       }
     }') || fail "$chain -> resolve-config" 'shared helpers must use the same provider as the resolver'
   checker=$directory/templates/check-dependencies.sh
@@ -394,9 +391,9 @@ EOF
 )
 
 consumer=$(physical_dir "$consumer") || fail 'consumer' 'incomplete installation'
+runtime=current
 # region installer
 # Inspect older installs without activating them.
-runtime=current
 if [ -z "$core_only" ] && [ ! "$0" -ef "$consumer/templates/check-dependencies.sh" ]; then
   runtime=inspect
 fi

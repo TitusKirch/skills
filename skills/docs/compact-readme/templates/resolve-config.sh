@@ -423,7 +423,9 @@ project() (
     root=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-skills/projects
     if [ -d "$root" ]; then
       key=$(python3 -I -c 'import hashlib,os,sys; print(hashlib.sha256(os.fsencode(os.path.realpath(sys.argv[1]))).hexdigest())' "$common") || return 1
-      [ ! -e "$root/$key" ] && [ ! -L "$root/$key" ] || return 1
+      for pin in "$root/$key" "$root/$key.selected"; do
+        [ ! -e "$pin" ] && [ ! -L "$pin" ] || return 1
+      done
     fi
     [ "$main" = "$common" ] || { [ ! -e "$main.tkstack" ] && [ ! -L "$main.tkstack" ]; } || return 1
     return 0
