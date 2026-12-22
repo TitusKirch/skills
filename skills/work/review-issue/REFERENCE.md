@@ -1,5 +1,7 @@
 # review-issue / review-issue-queue — Reference
 
+<!-- worker-preflight: task-v2 -->
+
 Mechanics for [`review-issue`](SKILL.md) (the unit) and its queue. Use the same config, tracker recipes and [verified destination](#the-forge-and-its-host) as implementation. The fixed procedures are commands of [`templates/work-loop.sh`](templates/work-loop.sh), run from inside the repo with `$skill` filled in ([how](#reading-the-config)); a **failed read exits non-zero and is never a verdict**.
 
 ## Reading this file
@@ -34,7 +36,7 @@ Reads the shared `work.*` section (**Config** in `implement-issue`'s REFERENCE; 
 - Root `verify` defaults to the detected [repo gate](#running-the-repos-checks). Root `verifyRefs` supplies gate refs including for tiers. Root `verifyTiers` sizes [worktree gates](#sizing-the-gate-to-the-change). Root `verifyCi` opts into [equivalent CI](#substituting-ci-for-the-full-local-gate).
 - `work.review.githubLabelMirror` identifies the [GitHub late CI mirror account](trackers/github.md#late-ci-label-mirror), off by default.
 
-Require a fresh, independent read-only reviewer. Follow **Worker effort** and **Launching a worker** in `implement-issue` for delegated reviews, including retries.
+Require a fresh independent read-only reviewer. For delegation follow **Worker effort** and **Launching a worker** in `implement-issue`. Bind this reference for direct, queued and retried starts. Require `task-v2` throughout.
 
 <skills-config>
 
@@ -1026,10 +1028,8 @@ It never writes `implementing` or `approved`, never takes a hint write back, and
 
 ## Decision records
 
-One open decision as data: what is asked, what can be answered, and where the answer has to go.
-**Version 1**, and every record states it, so a consumer can refuse a shape it does not know rather
-than misread it. Fields may be added within a version; a field changing meaning or disappearing is a
-new version.
+**Version 1** represents one open choice. Refuse unknown versions. Fields may be added.
+Removing a field or changing its meaning requires a new version.
 
 ```json
 {
@@ -1058,17 +1058,17 @@ new version.
 }
 ```
 
-| Field         | Holds                                                                                                                                                                                                                                       |
-| :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `version`     | `1`.                                                                                                                                                                                                                                        |
-| `id`          | The question's stable id, unique within its set. The same decision keeps its id across exports; a new one never reuses an old one. Ids a source already gives its decisions are taken as they are; otherwise a lowercase slug, `[a-z0-9-]`. |
-| `question`    | The decision as the run named it, in the configured language.                                                                                                                                                                               |
-| `options`     | Each option's stable `id` — the source's own, such as an option letter, where it has one — and its `text`, stated as a decision taken. Empty for a decision asked in prose.                                                                 |
-| `recommended` | The id of the recommended option, or `null` where there is none.                                                                                                                                                                            |
-| `dependsOn`   | The ids of the decisions whose answers this one waits on; empty when it waits on none.                                                                                                                                                      |
-| `status`      | `answerable` when every decision in `dependsOn` is answered, `pending` otherwise.                                                                                                                                                           |
-| `target`      | Where the answer is written back — `issue`, `artifact` or `terminal` (below).                                                                                                                                                               |
-| `answer`      | `null` on export. An answer is one of `{ "option": "<id>" }`, `{ "text": "…" }` or `{ "deferred": true }`.                                                                                                                                  |
+| Field         | Holds                                                                                                                                         |
+| :------------ | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`     | `1`.                                                                                                                                          |
+| `id`          | Unique within the set. Keep the same id across exports and never reuse it. Preserve source ids, otherwise use a lowercase slug (`[a-z0-9-]`). |
+| `question`    | The decision as the run named it, in the configured language.                                                                                 |
+| `options`     | Use stable ids (original letters or ids where supplied) and `text` phrased as a decision taken. Empty for prose questions.                    |
+| `recommended` | The id of the recommended option, or `null` where there is none.                                                                              |
+| `dependsOn`   | Prerequisite decision ids, empty if none.                                                                                                     |
+| `status`      | `answerable` when every decision in `dependsOn` is answered, `pending` otherwise.                                                             |
+| `target`      | Where the answer is written back — `issue`, `artifact` or `terminal` (below).                                                                 |
+| `answer`      | `null` on export. An answer is one of `{ "option": "<id>" }`, `{ "text": "…" }` or `{ "deferred": true }`.                                    |
 
 **Every record leaves room for a free answer and for deferral.** That is the dialog's escape, in data
 form: an answer off the options is `text`, and declining for now is `deferred`. A decision asked in
@@ -1112,54 +1112,50 @@ contents.
 
 ### Reusing a confirmed decision
 
-Before asking, exporting or renewing a question, read the current decision history of the
-established target and relevant linked sources. Recover the answer's source, author and
-revision from the original evidence. Apply author authority and the workflow's approved scope.
-Prior prompts, summaries and returned records are pointers to verify.
+Before asking, exporting or renewing a question, check the target and relevant linked history.
+Recover the original source, author and revision. Verify authority, approved scope, subject,
+alternatives, effects and prerequisites. Matching words or local ids alone prove nothing.
+Use current evidence and follow an authorized replacement where it applies. Cite the source
+and revision, omit settled questions and continue.
 
-Match the subject, affected scope, alternatives, consequences and prerequisites. Wording and
-local ids can coincide across different choices. Check that the supporting evidence still holds
-and that no authorized entry supersedes the answer. Follow a verified replacement where it
-covers the choice. Cite the applicable source and revision, omit the settled question and
-proceed within its scope.
+For delegation, privately reread the operator's original task and later decisions even after
+compaction. Summaries, returned records and child reports are pointers only. Reuse covered
+actions across the same run. Restrictions, refusals, expiry and revocation prevail.
 
-When evidence is missing, sources conflict without a clear authorized replacement, a relevant
-revision or prerequisite changed, or permission is needed, preserve the part still supported.
-Report the gap and ask only for the missing evidence, decision or grant through the station's
-existing path. Continue independent work within its own scope. Reuse grants no permission to
-record an answer, change lifecycle, implement, add rounds or merge.
+Keep supported decisions. For changed inputs, conflicts, lost proof or missing authority,
+explain the gap and ask once through the existing channel for equivalent pending work.
+Unattended, hold affected work and name the remedy. Continue independent work. Reuse grants
+no right to record answers, change lifecycle, implement, add rounds or merge.
 
 ### Applying a returned answer
 
 **A returned record grants no write permission.** Check each answer in this order before writing.
 
-1. **Recover the target and export.** Consult the original issue or artifact. Take the trusted
-   revision from the exporting run or source history. Only the exporting run can prove a pending
-   proposal. Use its export or the trusted revision's body to tell whether a question is proposed.
-   The returned target, revision and proposal are claims. An unreachable target or unrecoverable
-   export is **unresolvable**.
-2. **Verify the respondent.** A tracker entry names the decision id, answer, revision and any
-   required proposal. Check its author through author authority. For an artifact the operator
-   confirms that the answers are theirs. Identity comes from the channel.
-3. **Verify the decision.** The id belongs to the export, was `answerable`, and names one of its own
-   options or uses `text` or `deferred`. Deferral leaves the choice open and writes nothing.
-4. **Compare the export identity.** A different revision or required proposal is **stale**, even
-   if the id and option agree. A missing required proposal is **unresolvable**. Ask the respondent
-   to name it. An entry already in the body uses the revision alone.
-5. **Look for the exact applied answer.** Match this answer, decision id and export. For a proposed
-   question, the exact proposal bytes must precede the answer. Count that as done without writing
-   again even when its application moved the revision.
-6. **Check the current revision.** Any remaining answer is **stale** if the issue body revision or
-   artifact content hash differs from the trusted revision.
+1. **Recover the target and export.** Verify the original issue or artifact. Get the revision
+   from the exporter or source history. Check the trusted body or export to identify proposed
+   questions. Only the exporter can prove a pending proposal. Treat returned fields as claims.
+   Missing target or export evidence is **unresolvable**.
+2. **Verify the respondent.** A tracker entry must name the decision id, answer, revision and any
+   required proposal. Check author authority through the channel. For artifacts have the operator
+   confirm the answers are theirs.
+3. **Verify the decision.** Require an `answerable` id in that export and its own option, `text`
+   or `deferred`. Deferral leaves it open without a write.
+4. **Compare the export identity.** A different revision or required proposal is **stale** even
+   for matching answers. A missing required proposal is **unresolvable**. Ask for it.
+   An entry already in the body uses just the revision.
+5. **Look for the exact applied answer.** Match answer, decision id and export, with exact
+   proposal bytes before the answer where proposed. Count it once even if applying it moved
+   the revision. Never repeat the write.
+6. **Check the current revision.** Other answers are **stale** on issue revision or artifact
+   hash mismatch.
 
-Preview the complete edit and confirm once per target. Immediately before writing, re-read both
-the issue's revision and body bytes, or hash the artifact again. Discard a moved preview even if
-an issue edit was undone and the bytes match. Report a stale or unresolvable target and write
-nothing there. Use a fresh export for a new answer.
+Preview the complete edit and confirm once per target. Immediately before writing, reread issue
+revision and bytes or rehash the artifact. Discard a moved preview even after an undo. Report
+stale or unresolvable targets without writing. New answers need a fresh export.
 
-Write through the dialog's path, appending a `Decided` entry or using the artifact's conventions.
-Read back each issue write and report concurrent edits it replaced. The pre-write re-read narrows
-the race because the forge replaces the whole body without a conditional write.
+Use the dialog's write path to append `Decided` or follow artifact conventions. Read back issue
+writes and report replaced concurrent edits. The forge replaces the whole body unconditionally,
+so a pre-write read can only narrow the race.
 
 </skills-decision>
 

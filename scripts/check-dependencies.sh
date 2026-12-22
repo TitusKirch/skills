@@ -427,7 +427,27 @@ if [ -n "$optional" ]; then
   extra=$(optional_branch) || exit
 fi
 normalize_plan() {
-  awk -F '\t' '
+  awk -F '\t' -v mode="$runtime" '
+  # region worker
+  ($1=="skill" && $2~/^(implement|review|refine)-issue-queue$/) ||
+  ($1=="file" && ($3~/\/worker-guard\.py$/ ||
+    ($3~/\/REFERENCE\.md$/ && $2~/^((implement|review|refine)-issue|supervise-repo|maintain-repo|design-brand)$/))) {
+    marker = $3~/\.py$/ ? "# worker-preflight: task-v2" : "<!-- worker-preflight: task-v2 -->"
+    current=0
+    while ((ok=getline line < $3)>0) {
+      sub(/\r$/, "", line)
+      if(line==marker){current=1;break}
+      if(line~/^(#|<!--) worker-preflight:/){ok=-1;break}
+    }
+    close($3)
+    if (ok<0 || (!current && mode=="current") || (launch && current!=protocol)) {
+      print $5 ": incompatible worker guard"
+      exit 1
+    }
+    launch=1
+    protocol=current
+  }
+  # endregion worker
   # region installer
   ($1 == "shared" || $1 == "standalone") && $2 ~ /^(resolve-config|work-loop|worklock)$/ {
     # Work helpers lag by one. Resolvers 1 and 2 coexist.

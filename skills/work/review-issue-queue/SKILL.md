@@ -14,6 +14,8 @@ disallowed-tools:
 
 # review-issue-queue
 
+<!-- worker-preflight: task-v2 -->
+
 Delegate `awaitingReview` issues to fresh `review-issue` workers for `accepted`, `changes-requested`, `escalated` or `blocked` verdicts. The implementation loop takes rework. A repeating driver can run both loops.
 
 With resolved `work: false`, report the opt-out and stop before locking or building the queue. Check required workers first.
@@ -33,8 +35,7 @@ For ordinary in-repo setup only, OpenCode users copy [the template](templates/op
 - Follow **CI opt-in notice** in implement's REFERENCE. Report unset `verifyCi` where applicable once per drain, including unattended. Name `tituskirch-skills-setup`. Workers stay quiet. Keep defaults without config writes.
 - Require an explicit loop or work request. Otherwise explain how to request it and preview at most. Preview queue and reconciliation without locks or writes. Re-read before acting.
 - Set `run=$(sh "$skill/templates/worklock.sh" id) || exit` once per live drain. Retain the drain ID on resume.
-- Apply **Launching a worker** in implement's REFERENCE before locks, claims, charges and each start, retry or resume. Verify direct parent and live hc, assignment, arguments, capability, exact checkout trust, operator authorization for provider and use, separate paid or unknown billing approval and private restrictions. Explain client, model and effort by risk and availability. Never inherit consent or substitute. Hold affected starts and report remedies. Continue independent work.
-- Use checked `implement-issue` template `worker-guard.py` as `$guard` in the coordinating clone. Show `python3 "$guard" status` privately. Recheck `python3 "$guard" check "$provider" "$model" "$issue" "$run"` with canonical issue and drain ID. Denial or unreadable state blocks dispatch. Only direct operator instructions permit changes. Exclude records from receipts and publication.
+- Require `task-v2` and apply **Launching a worker** in implement's REFERENCE before locks, claims, charges and each start, retry or resume. Recheck billing, restrictions and the original delegation for `$task_run`, issue and `review` via the proven parent when nested. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require explicit API or unknown billing approval. Ask once per equivalent gap when attended. Hold only affected work and report the remedy. Keep evidence private.
 - Run `acquire review "$run"`. Held (10) or orphaned (11) stops this drain and reports its owner. The review drain lock leaves implementation drains and direct reviews independent. See **The single-flight lock** in review's REFERENCE.
 
 ### 2. Reconcile — close out out-of-band actions, reclaim stale review leases
@@ -78,7 +79,7 @@ Preview with `task limits`. Announce limits and begin or continue the authorized
 
 Reconcile all occupancy. Fit aggregate demand to fresh CPU, memory, disk and provider measurements, preserving hard limits and isolated gates. Missing metrics allow one start only from reconciled idle. Use atomic `task admit` even for one worker and `task reserve` for checks. Start once only on `admitted` or `reserved` respectively.
 
-Use implement’s guarded `hc run --bg --parent "$parent"` with a fresh `$worker_run` per worker. Verify the immediate parent on readback. Uncertainty freezes dispatch and retains charges, locks and work. The drain reconciles and settles with `task finish` and every member's exit or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
+Use `hc_start` with a fresh `$worker_run`. Verify the direct parent on readback. On uncertainty freeze dispatch and retain charges, locks and work. Reconcile before `task finish` with every member's exit or no-start proof. Retry failures only with authorization and new material evidence tied to the failed reservation. Keep effort and spending limits.
 
 On continuation, dispatch only authorized handoffs and heads. Recheck handoff, published head, verdict, hold and ownership under the drain lock. Use normal admission. The worker rechecks under its issue lock.
 

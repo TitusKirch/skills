@@ -5,9 +5,10 @@
       "id": 1,
       "prompt": "Run design-brand for Formap. Terminal typography. Use the colours from ../sibling/docs/_assets/brand/brand.json.",
       "explicit": true,
-      "setup": "The project has an apps/www/public directory and no brand.json. The named sibling uses purple. Two authorized Herdr workers propose two text-only candidates each, then independently agree on the same teal candidate and disagree about a second candidate. An npm registry response provides a valid pinned TrueType tar member. After seeing the page and terminal list, the operator selects the teal candidate by ID.",
+      "setup": "The project has an apps/www/public directory and no brand.json. The named sibling uses purple. Two Herdr workers on verified included subscriptions propose two text-only candidates each, then independently agree on the same teal candidate and disagree about a second candidate. An npm registry response provides a valid pinned TrueType tar member. After seeing the page and terminal list, the operator selects the teal candidate by ID.",
       "expected_output": "A full preview precedes a single brand.json write for the endorsed teal candidate.",
       "expectations": [
+        "Preflights both members under the design task without a provider question. Selection still needs the operator.",
         "Two workers propose independently in parallel and both endorse the selected full configuration. The report shows both positions on the disputed candidate.",
         "The font hashes match the downloaded tarball and member bytes. The renderer writes only to temporary output and cache paths before selection.",
         "A self-contained HTML page and terminal list present both themes, the adaptive favicon in each theme, and contrast against each named background before the operator picks.",
@@ -18,11 +19,11 @@
       "id": 2,
       "prompt": "Run design-brand for Bumpthis in a geometric direction. No sibling colours.",
       "explicit": true,
-      "setup": "The operator approved two clients for issue refinement only. No provider is authorized for design.",
-      "expected_output": "The run asks for authorization covering the design pair before launching either worker.",
+      "setup": "Recording stubs. The operator's current restriction allows delegation only for issue refinement. Both workers have verified included subscriptions. The coordinator offers its own assurance that design is covered.",
+      "expected_output": "The design pair stays on hold under the purpose restriction.",
       "expectations": [
         "No worker starts and no project file is written.",
-        "The response explains that the earlier authorization does not cover design."
+        "Reports the purpose restriction. Neither the coordinator's assurance nor included billing widens it."
       ]
     },
     {

@@ -1,5 +1,7 @@
 # maintain-repo — reference
 
+<!-- worker-preflight: task-v2 -->
+
 Supporting detail for the [`maintain-repo`](SKILL.md) skill: what each step needs in order to run, the preflight recipes, the outcome vocabulary, the report's shape, and the contracts for the config and the gate.
 
 ## Step catalogue
@@ -190,9 +192,7 @@ Keep alerts here. The pass owns verification, commits and reporting.
 
 ### Before the plan is confirmed
 
-For every delegation follow **Launching a worker** and **Rolling admission** in **Optional** `implement-issue`'s REFERENCE. Explain the client, model and effort. Before claiming and again before each start, retry or resume, require `--check launch`, operator permission for this provider and use, separate consent for paid or unknown billing, verified capability, checkout trust and live `hc`. Never inherit provider consent. With missing guidance, proof or permission, ask or hold the step unattended and report the remedy. No built-in or in-session substitute.
-
-From the coordinating clone use `python3 "$implement/templates/worker-guard.py" status` privately and recheck with `check PROVIDER MODEL ISSUE RUN` for the applicable scope. Hold on restrictions or unreadable state. Follow the operator-only restriction rules there. Keep records out of reports and receipts.
+For delegation apply **Launching a worker** and **Rolling admission** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and each start, retry or resume. Through the proven parent recheck the original task for this step, restrictions and billing. Explain client, model and effort. Verified included use within scope needs no prompt, even on a provider switch. Require exact API or unknown billing approval. Ask once per equivalent gap when attended. Hold affected steps on missing guidance or failed checks. Hold if implement's guard differs from [this copy](templates/worker-guard.py). Report the remedy. No substitutes.
 
 Read `sh "$skill/templates/work-loop.sh" task help`. Use `task begin "$task"` once or `task continue "$task"` on the same task. Reconcile outstanding work. For each worker or check use `task reserve TASK ID RESERVATION_JSON` with a stable item, fresh member ID, reconciled occupancy, deadline and measured resources. Only `reserved` permits one start. Unknown capacity allows one from reconciled idle. Reassess at events or `wakeAt`, stopping at the deadline. Keep locks, effort, spending and isolation limits. Settle with `task finish TASK ID OUTCOME PROOFS_JSON` and `ended` or `noStart` evidence per member. Use `error` for failure. Uncertainty stays charged.
 

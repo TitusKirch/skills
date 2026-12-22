@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Deny new worker starts for this clone. Nothing here authorizes a launch."""
+# worker-preflight: task-v2
+"""Clone restrictions. Never grants permission."""
 import datetime as dt
 import fcntl
 import json
@@ -32,9 +33,12 @@ def distinct(pairs):
     return obj
 
 
+def token(s):
+    return isinstance(s, str) and s and s.isprintable() and s == s.strip()
+
+
 def check_tokens(values):
-    require(len(values) == 4 and all(isinstance(s, str) and s and
-            s.isprintable() and s == s.strip() for s in values))
+    require(len(values) == 4 and all(map(token, values)))
     require(values[0] in ("-", "codex", "claude") and values[:2] != ["-", "-"])
 
 
@@ -42,7 +46,7 @@ def load_rules(folder):
     try:
         f = os.open(FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     except FileNotFoundError:
-        # A dangling symlink or an inaccessible path must never look empty.
+        # A dangling link is not absence.
         require(FILE not in os.listdir(folder))
         return []
     with os.fdopen(f, encoding="utf-8") as src:
@@ -77,6 +81,14 @@ def save(folder, rules):
 
 
 def apply(common, folder, cmd, args):
+    runs, until = (), None
+    if cmd == "preflight":
+        cmd = "check"
+        args, runs, until = preflight(args)
+    if cmd == "check":
+        # Legacy callers skip preflight.
+        for path in {__file__, os.path.realpath(__file__)}:
+            check_recipe(os.path.join(os.path.dirname(os.path.dirname(path)), "REFERENCE.md"))
     fcntl.flock(folder, fcntl.LOCK_EX)
     now = int(time.time())
     rules = [r for r in load_rules(folder) if r["until"] is None or now < r["until"]]
@@ -85,8 +97,10 @@ def apply(common, folder, cmd, args):
     if cmd == "check":
         check_tokens(args)
         require("-" not in args[:2])
+        require(until is None or (type(until) is int and now < until))
         for r in rules:
-            if all(r[k] in ("-", v) for k, v in zip(FIELDS, args)):
+            if r["run"] in ("-", args[3], *runs) and all(
+                    r[k] in ("-", v) for k, v in zip(FIELDS, args[:3])):
                 sys.exit("Hold: operator restriction applies. Inspect private status.")
         return {"restricted": False}
     require(args and args.pop() == "--operator")
@@ -131,21 +145,44 @@ def project_env(p):
     return [k + "=" + v for k, v in zip(names, values)]
 
 
+def covers(scope, value):
+    return isinstance(scope, list) and value in scope and "-" not in scope and all(map(token, scope))
+
+
+def check_recipe(path):
+    require(type(path) is str and os.path.isabs(path) and os.path.isfile(path))
+    with open(path, "rb") as src:
+        prefixes = (b"<!-- worker-preflight:", b"# worker-preflight:")
+        marker = next((s for s in src if s.startswith(prefixes)), b"")
+        if marker.rstrip(b"\r\n") != b"<!-- worker-preflight: task-v2 -->":
+            sys.exit("Hold: incompatible worker recipe.")
+
+
 def preflight(args):
-    # The coordinator supplies a fresh, private record from its own checks.
-    # No settings, issue text, client output or persisted allowlist is read.
+    # Private proof from coordinator.
     p = json.load(sys.stdin, object_pairs_hook=distinct)
-    issue, run, attempt, cwd, hc, use, *argv = args
-    require(all((issue, run, attempt, use)) and isinstance(p, dict))
+    callers = p["callers"]
+    require(type(callers) is list and callers)
+    for path in callers:
+        check_recipe(path)
+    task, issue, run, attempt, cwd, hc, use, *argv = args
+    require(attempt not in (task, run))
+    require(all(token(s) and s != "-" for s in (task, issue, run, attempt, use)))
+    a = p["authorization"]
+    require(set(a) == {"run", "issues", "uses", "current", "until"})
+    require(a["current"] is True and a["run"] == task and p["use"] == use)
+    require(a["issues"] == "backlog" or covers(a["issues"], issue))
+    require(covers(a["uses"], use))
     provider, model, effort = p["provider"], p["model"], p["effort"]
-    require(isinstance(effort, str) and effort and provider in ("codex", "claude"))
-    require(p["authorization"] == {"provider": provider, "use": use} and p["use"] == use)
+    require(token(effort))
     require(p["hc"] == hc and p["checkout"] == cwd and os.path.isabs(cwd) and os.path.isdir(cwd))
     require(all(p[k] is True for k in ("trust", "capability", "effortSupported")))
-    require(p["billing"] in ("subscription", "local") or
-            (p["billing"] in ("api", "unknown") and p["paidConsent"] is True))
+    billing = p["billing"]
+    require((billing in ("subscription", "local") and p["billingVerified"] is True) or
+            (billing in ("api", "unknown") and
+             p["paidConsent"] == dict(provider=provider, use=use, billing=billing)))
     if use == "review":
-        require(p["fresh"] is True and p["readOnly"] is True)
+        require(p["fresh"] is True and p["readOnly"] is True and p["independent"] is True)
     client, env = p["client"], p["env"]
     for path in (client, env, hc):
         require(os.path.isabs(path) and os.path.isfile(path) and os.access(path, os.X_OK))
@@ -161,7 +198,7 @@ def preflight(args):
         expected.extend(["CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1", client,
                          "--model", model, "--effort", effort])
     require(argv[:-1] == expected and argv[-1] and not argv[-1].startswith("-"))
-    return [provider, model, issue, run], attempt
+    return [provider, model, issue, run], (task, attempt), a["until"]
 
 
 def main():
@@ -180,12 +217,7 @@ def main():
     folder = os.open(STORE, directory, dir_fd=base)
     s = os.fstat(folder)
     require(s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o700)
-    cmd, args = sys.argv[1], sys.argv[2:]
-    if cmd == "preflight":
-        args, attempt = preflight(args)
-        apply(common, folder, "check", args[:3] + [attempt])
-        cmd = "check"
-    print(json.dumps(apply(common, folder, cmd, args)))
+    print(json.dumps(apply(common, folder, sys.argv[1], sys.argv[2:])))
 
 
 if __name__ == "__main__":

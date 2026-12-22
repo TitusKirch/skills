@@ -18,12 +18,25 @@ export const helperSources = {
 } as const;
 export type Helper = keyof typeof helperSources;
 
+// Bind launch protocols in standalone and shared checkers alike, including
+// optional providers. The installer inspects every skill in the selected scope.
+export function checksWorkers(manifest: string) {
+  return /^(?:skill|required|optional|candidate)\t(?:[^\t\n]+\t)?(?:(?:implement|review|refine)-issue(?:-queue)?|maintain-repo|supervise-repo|design-brand|tituskirch-skills-setup)(?:\t|$)/m.test(
+    manifest
+  );
+}
+
 export function selectRuntime(
   source: string,
-  sections: { dispatch: boolean; installer?: boolean; optional?: boolean }
+  sections: {
+    dispatch: boolean;
+    installer?: boolean;
+    worker?: boolean;
+    optional?: boolean;
+  }
 ) {
   const runtime = source.replace(
-    /^[ \t]*# region (dispatch|installer|optional)\n([\s\S]*?)^[ \t]*# endregion \1\n/gm,
+    /^[ \t]*# region (dispatch|installer|worker|optional)\n([\s\S]*?)^[ \t]*# endregion \1\n/gm,
     (_, section: keyof typeof sections, body: string) =>
       sections[section] ? body : ''
   );
@@ -87,6 +100,7 @@ export function copyStandaloneSkill(
         readFileSync(join(paths.root, 'scripts/check-dependencies.sh'), 'utf8'),
         {
           dispatch: false,
+          worker: checksWorkers(rows),
           optional: /^optional\t/m.test(rows)
         }
       )
