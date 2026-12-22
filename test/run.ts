@@ -17,7 +17,8 @@ import { pipeline } from 'node:stream/promises';
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
 
-const LIMIT_MS = 5000;
+// Several times what the slowest unlisted file needs, because hosted runners differ that much.
+const LIMIT_MS = 10_000;
 
 const SLOW: Record<string, string> = {
   'address-review-recipes': 'replays review threads against a stub forge',
@@ -31,6 +32,7 @@ const SLOW: Record<string, string> = {
   'link-destinations': 'links every skill into real client folders',
   'maintain-schedule': 'installs and removes timers for every scheduler',
   'merge-deps-recipes': 'assesses dependency requests in fixture repositories',
+  'optional-probes': 'starts a nested run with every optional client',
   'prune-adrs': 'rewrites references across generated ADR logs',
   'prune-branches-recipes': 'classifies branches in real repositories',
   'refine-issue-recipes': 'runs the refinement recipes for every tracker',
