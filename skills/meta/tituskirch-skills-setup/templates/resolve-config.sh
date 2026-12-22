@@ -431,8 +431,13 @@ if [ -n "$config" ]; then
         else cat -- "$input" || printf '\nfalse\n'; fi
       }
       # Validate without serializing until the requested output (jq scalar semantics).
-      if ! data=$(json | jq -Rrse 'select(index("\u0000")==null and (fromjson|type=="object"))' 2>/dev/null); then
-        echo "resolve-config: $config is not one JSON object" >&2
+      # Streaming preserves every key. A close event identifies the container
+      # above its last child, including repeated objects with disjoint keys.
+      if ! data=$(json | jq -Rrse 'select(index("\u0000")==null and (fromjson|type=="object"))' 2>/dev/null) ||
+         ! printf '%s\n' "$data" | jq --stream -se '
+           map(if length==1 then .[0][:-1] else .[0] end)
+           | length == (unique | length)' >/dev/null 2>&1; then
+        echo "resolve-config: $config is not one JSON object with unique keys" >&2
         unreadable
       fi ;;
   esac

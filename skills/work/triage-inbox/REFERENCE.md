@@ -201,7 +201,14 @@ Reuse the issue catalog for about three days or until `--refresh`. Require the c
 1. **outside the lifecycle** — exclude the resolved canonical labels in `$lifecycle`. Disabled keys contribute nothing. Neither `needs triage` nor `ai: hold` excludes an issue from advisory triage. Local uses frontmatter state.
 2. **not yet covered at its current revision** — with posting approved, no [earlier assessment](#finding-the-earlier-assessment) by this run's account bound to it; without, no `reported` line for it in [the ledger](#the-ledger). A `held` line whose cause still stands, or an `unwritable` one, covers it either way.
 
-For live batches use `task begin` or resume with `task continue` and reconcile outstanding work. Open a `task drain` for `triageInbox`. Take the smallest remaining allowance across ten per drain, explicit `triageInbox.cap` per task and `taskAllowance`. Use `task admit TASK ID triageInbox ITEM REVISION DRAIN` once per assessment and start only on `admitted`. Settle with `task finish`. Preview only reads limits and eligibility.
+Preview only reads limits and eligibility. For a live batch use `task begin "$task"` once. On resume use `task continue "$task"` and reconcile outstanding work. Assign one stable `drain` ID to this walk and keep it across interruptions. Pass it directly to each admission with a unique assessment ID, qualified item and revision. The smallest remaining allowance wins across ten per drain, `triageInbox.cap` per task and `taskAllowance`.
+
+```sh
+# triage admission
+sh "$skill/templates/work-loop.sh" task admit "$task" "$attempt" triageInbox "$item" "$revision" "$drain"
+```
+
+Start only on `admitted`. Reconcile a replay without starting twice. After the assessment settle with `task finish "$task" "$attempt"`.
 
 Walk from the saved page to the last page, then wrap. A live walk stopped by the cap saves its page. Preview preserves the cursor. At zero, exit 4 on the first eligible item without emitting it. Report eligible work left and incomplete inventory.
 

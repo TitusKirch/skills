@@ -5313,6 +5313,30 @@ describe('read-only lifecycle mapping preview', () => {
     assert.deepEqual(compare('gitlab', issues).current.candidates, [2, 4]);
   });
 
+  it('compares proposed label changes with the provider’s own equality', () => {
+    const previous = input({ work: { labels: { approved: 'AI: APPROVED' } } });
+    const github = compare(
+      'github',
+      [issue(1, ['ai: approved'])],
+      previous,
+      input()
+    );
+    assert.deepEqual(github.proposed.diagnostics, []);
+    assert.deepEqual(github.transitions, []);
+    assert.deepEqual(github.current.candidates, [1]);
+    assert.deepEqual(github.proposed.candidates, [1]);
+    const gitlab = compare(
+      'gitlab',
+      [issue(1, ['AI: APPROVED'])],
+      previous,
+      input(),
+      { labels: [...labels, 'AI: APPROVED'] }
+    );
+    assert.deepEqual(gitlab.transitions, [
+      { id: 1, key: 'approved', from: 'AI: APPROVED', to: 'ai: approved' }
+    ]);
+  });
+
   it('preserves prefixed priorities without relabeling and breaks ties by age', () => {
     const rows = [
       'low',
@@ -5371,10 +5395,10 @@ describe('read-only lifecycle mapping preview', () => {
     ]);
     assert.deepEqual(result.newlyEligible, [1]);
     assert.deepEqual(result.current.labels.approved.source, { layer: 'repo' });
-    assert.deepEqual(
-      compare('github', [migrated], custom, input()).transitions,
-      []
-    );
+    const reread = compare('github', [migrated], custom, input());
+    assert.deepEqual(reread.transitions, []);
+    assert.deepEqual(reread.newlyEligible, [1]);
+    assert.deepEqual(reread.proposed.diagnostics, []);
     for (const evidence of [
       { leases: ['worker'] },
       { leases: null },

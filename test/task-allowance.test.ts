@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempDisposableSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
@@ -12,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { promisify } from 'node:util';
-import { forgeIdentity, ROOT } from './helpers.ts';
+import { checkoutRuntime, forgeIdentity, ROOT } from './helpers.ts';
 
 const resolver = join(ROOT, 'scripts/resolve-config.sh');
 
@@ -543,6 +544,45 @@ function commitConfig(dir: string) {
   );
   return git('rev-parse', 'HEAD');
 }
+
+test('the printed triage admission keeps one ordinary ten-item drain across a resume', async () => {
+  const skill = join(ROOT, 'skills/work/triage-inbox');
+  const recipe = readFileSync(join(skill, 'REFERENCE.md'), 'utf8')
+    .split('# triage admission\n')[1]!
+    .split('\n```')[0]!;
+  assert.ok(recipe);
+  await inClone((dir) => {
+    readTask(dir, 'begin', 't');
+    const admit = (n: number) =>
+      JSON.parse(
+        execFileSync('sh', ['-ec', recipe], {
+          cwd: dir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            ...checkoutRuntime(skill),
+            skill,
+            task: 't',
+            attempt: 'a' + n,
+            item: 'local:' + n,
+            revision: 'r',
+            drain: 'batch-one'
+          }
+        })
+      ).state;
+    for (let n = 1; n <= 10; n++) {
+      assert.equal(admit(n), 'admitted');
+      if (n === 4) {
+        readTask(dir, 'continue', 't');
+        assert.equal(admit(n), 'outstanding');
+      }
+      readTask(dir, 'finish', 't', 'a' + n);
+    }
+    assert.equal(admit(4), 'finished');
+    assert.equal(admit(11), 'drainLimit');
+    assert.equal(readTask(dir, 'continue', 't').used, 10);
+  });
+});
 
 for (const [section, stage] of [
   ['work', 'implement'],

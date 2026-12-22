@@ -114,7 +114,7 @@ def preflight(args):
     provider, model, effort = p["provider"], p["model"], p["effort"]
     require(isinstance(effort, str) and effort and provider in ("codex", "claude"))
     require(p["authorization"] == {"provider": provider, "use": use} and p["use"] == use)
-    require(p["hc"] == hc and p["checkout"] == cwd and os.path.isdir(cwd))
+    require(p["hc"] == hc and p["checkout"] == cwd and os.path.isabs(cwd) and os.path.isdir(cwd))
     require(all(p[k] is True for k in ("trust", "capability", "effortSupported")))
     require(p["billing"] in ("subscription", "local") or
             (p["billing"] in ("api", "unknown") and p["paidConsent"] is True))

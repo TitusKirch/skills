@@ -45,6 +45,7 @@ case "$1" in
       foreign) jq '.address="t88"' "$live" ;;
       null) jq '.parent=null' "$live" ;;
       wrong) jq '.parent="t8"' "$live" ;;
+      wrong_cwd) jq '.cwd="/different"' "$live" ;;
       unnamed) jq 'del(.parent)' "$live" ;;
       old) jq '.labels.run="old"' "$live" ;;
       *) cat "$live" ;;
@@ -262,6 +263,7 @@ describe('the Herdr launch in implement-issue', () => {
       'hc',
       'authorization',
       'wrong_use',
+      'relative',
       'trust',
       'checkout',
       'capability',
@@ -299,6 +301,7 @@ describe('the Herdr launch in implement-issue', () => {
       if (missing === 'hc') vars.hc = '/absent';
       else if (missing === 'wrong_use')
         plan.authorization = { provider: 'codex', use: 'implement' };
+      else if (missing === 'relative') plan.checkout = vars.cwd = '.';
       else if (missing === 'missing_billing') delete plan.billing;
       else if (missing === 'paid' || missing === 'unknown')
         plan.billing = missing === 'paid' ? 'api' : 'unknown';
@@ -452,6 +455,7 @@ describe('the Herdr launch in implement-issue', () => {
       'foreign',
       'null',
       'wrong',
+      'wrong_cwd',
       'unnamed',
       'old'
     ]) {

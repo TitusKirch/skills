@@ -19,7 +19,7 @@ Drains also use [Queue state](#queue-state), [Cap and concurrency](#cap-and-conc
 
 The tracker holds the queue and lifecycle state. Stateless workers read tracker and Git state fresh so retries build on kept work idempotently.
 
-Name states by config key (`awaitingReview`, `changesRequested`). Repos can set label strings under `work.labels.<key>`.
+Name states by config key (`awaitingReview`, `changesRequested`). Use canonical names and preserve supported opt-outs under `work.labels`.
 
 Implement owns `{approved | changesRequested} → implementing → awaitingReview`. A different agent runs `awaitingReview → reviewing → {accepted | changesRequested | escalated | blocked}` (see `review-issue`'s REFERENCE). Both leases narrow races across clones on server trackers. `reviewing` is opt-in.
 
@@ -582,9 +582,9 @@ hc_start() {
   child=$("$hc" get --json "$address") &&
   hc_identity &&
   printf '%s\n' "$child" | jq -sec --argjson r "$reply" --arg a "$address" \
-    --argjson p "$proof" --arg n "$name" --arg id "$worker_run" --arg i "$issue" --arg life "${outlive-no}" '
+    --argjson p "$proof" --arg d "$cwd" --arg n "$name" --arg id "$worker_run" --arg i "$issue" --arg life "${outlive-no}" '
     select(length==1) | .[0] | select(.address==$a and .address==$r.address and .labels.issue==$i
-      and .name==$n and .labels.run==$id
+      and .cwd==$d and .name==$n and .labels.run==$id
       and .parent==$p.address and $r.parent==.parent and $r.name==.name
       and .die_with_parent==($life!="yes") and .state=="live"
       and (.created_ms|type)=="number")
@@ -711,12 +711,15 @@ for server issues, `state` and optional `priority` for parsed local files, `prio
 for `evidence.scope.workspace` and `evidence.scope.team`. Keep the same scope on both sides.
 
 Stop on diagnostics. Review the order, opt-outs, planned writes and newly eligible issues.
-A nonzero exit holds the migration. Resolve ambiguous names and missing targets first.
-Require explicit approval for any expanded eligibility and each `transitions` row
-(`id`, `key`, `from`, `to`). The preview grants nothing. Use guarded tracker writes only
-for confirmed changes, preserving priority, other labels and comments. Never alter PR labels.
-Before each write and after any interruption reread, regenerate and reconfirm the remaining
-plan. Verify readback and no pending transitions before retiring keys. On rollback restore
+A nonzero exit holds the migration for review. Resolve diagnostics first. Exit 1 solely
+for `newlyEligible` can persist after a successful relabel because the old mapping no
+longer selects those issues. Proceed in that case only after explicit approval of the
+exact expansion on fresh issue revisions. An empty transition list alone proves nothing.
+Require approval for each `transitions` row (`id`, `key`, `from`, `to`). The preview grants
+nothing. Use guarded tracker writes only for confirmed changes, preserving priority, other
+labels and comments. Never alter PR labels. Before each write and after any interruption
+reread, regenerate and reconfirm the remaining plan. Retire keys only after readback matches
+the approved scope with no diagnostics or pending transitions. On rollback restore
 equivalent settings and reverse live changes only with separate authorization.
 
 <a id="terminal-done"></a>
@@ -1111,7 +1114,7 @@ After witnessing that worker end without a unit result, the drain does this once
 1. **Reap what names the worker**: `reap <loop>:<ref> <worker run>` and, on a shared branch, its `push:` or `gate:` record. Issue lock `foreign` (12) leaves the replacement and ends recovery. Exit 2 stops recovery and reports the failed step, including an owner read that leaves the lock in place. Tree, store and drain locks keep the window.
 2. **Reconcile under the issue lock.** Re-read the issue, claim history and artifact. Bypass the age and assignee guards only if the reaped `claim=` identifies the same current claim and there is no later lifecycle transition. A replacement during the worker's lifetime also invalidates the proof. With no proof or a mismatch, use the ordinary guard.
 
-**Only an exit the drain itself observed counts**: under `hc` the exit status or signal the launcher reports for that worker; under `builtin` a return only where the host guarantees the named worker ended, never an asynchronous handle. Silence, a wait for input, a timeout, a failed lookup, a malformed or conflicting result, a reported `error` and the exit of a consensus pass's second worker do not, and no later drain inherits one: the window stays. A required read, write or read-back that fails stops that issue's recovery, unretried in this run. Unpublished work is kept. **The report names**, per issue, the exit observed, each reaped record's owner and the confirmed tracker state — or the failed step, what became of the lock, the last confirmed state, and after a failed read-back that the current one is unknown.
+**Count only the exit status or signal the drain itself observed through `hc` for that worker.** Silence, a wait for input, a timeout, a failed lookup, a malformed or conflicting result, a reported `error` and the exit of a consensus pass's second worker do not, and no later drain inherits one: the window stays. A required read, write or read-back that fails stops that issue's recovery, unretried in this run. Unpublished work is kept. **The report names**, per issue, the exit observed, each reaped record's owner and the confirmed tracker state — or the failed step, what became of the lock, the last confirmed state, and after a failed read-back that the current one is unknown.
 
 **The locks are exclusive within one clone**, its main working tree and all linked worktrees, and one clone per repository coordinates:
 

@@ -764,6 +764,29 @@ exit $status
       assert.match(run.stderr, /is not one JSON object/);
     });
 
+  test('rejects duplicate JSON keys before reading permissions or limits', () => {
+    const box = open(null);
+    const file = join(box.repo, '.tituskirch-skills.json');
+    for (const raw of [
+      '{"work":{"refine":{"replaceBody":false,"replace\\u0042ody":true}}}',
+      '{"work":false,"work":{"cap":4}}',
+      '{"work":{"cap":1},"work":{"tracker":"github"}}',
+      '{"links":[{"key":{},"key":[]}]}'
+    ]) {
+      writeFileSync(file, raw);
+      snapshot(box);
+      for (const mode of ['--grant-evidence', '--task-limits', '--document']) {
+        const run = resolve(box, {}, box.resolver, [mode]);
+        assert.equal(run.status, 12, mode + run.stderr);
+        assert.equal(run.stdout, '');
+        assert.match(run.stderr, /unique keys/);
+      }
+    }
+    writeFileSync(file, '{"a":[{"key":1},{"key":2}],"b":{"key":1}}');
+    snapshot(box);
+    assert.equal(resolve(box, {}, box.resolver, ['--document']).status, 0);
+  });
+
   test('one object still resolves, whatever whitespace surrounds it', () => {
     const box = open(null);
     writeFileSync(
