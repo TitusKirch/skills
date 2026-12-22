@@ -2488,9 +2488,11 @@ describe('importing beside a log that renders under the same route', () => {
   });
 
   test('a localized site route keeps its locale where that tree has the new record', () => {
-    for (const [route, flags] of [
-      ['/adr/', []],
-      ['/decisions/', ['--route=/decisions/']]
+    for (const [route, flags, target] of [
+      ['/adr/', [], '/adr/'],
+      ['/decisions/', ['--route=/decisions/'], '/adr/'],
+      ['/v2/adr/', ['--route=/v2/adr/'], '/v2/adr/'],
+      ['/v2/decisions/', ['--route=/v2/decisions/'], '/v2/adr/']
     ] as const) {
       const dir = repo({
         'docs/adr/0001-cache.md': '# 1. Cache\n',
@@ -2513,8 +2515,8 @@ describe('importing beside a log that renders under the same route', () => {
       assert.equal(out.status, 0, out.stdout + out.stderr);
       assert.equal(
         read(dir, 'README.md'),
-        '[en](/adr/0002-cache-reads) [de](/de-DE/adr/0002-cache-reads/)\n' +
-          '[de](https://book.invalid/de-DE/adr/0002-cache-reads)\n'
+        `[en](${target}0002-cache-reads) [de](/de-DE${target}0002-cache-reads/)\n` +
+          `[de](https://book.invalid/de-DE${target}0002-cache-reads)\n`
       );
     }
   });

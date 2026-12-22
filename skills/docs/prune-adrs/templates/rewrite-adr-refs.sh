@@ -233,7 +233,7 @@ for f in docs/99.adr/[0-9]*-*.md docs/*/99.adr/[0-9]*-*.md; do
   if [ -f "$f" ]; then printf '%s\n' "$f"; fi
 done > "$work/landed"
 : > "$work/house"
-if [ "$log" != docs/99.adr ] && [ "$route" = /adr/ ] && [ -n "$map" ] && {
+if [ "$log" != docs/99.adr ] && [ "${route%/adr/}" != "$route" ] && [ -n "$map" ] && {
   case "$log" in docs/*/docs/*) false ;; docs/*) ;; *) false ;; esac ||
   awk -F '\t' '$2 == "move" && $3 ~ /^(\.\/)?docs\/([^\/]+\/)?99\.adr\// { n = 1 } END { exit !n }' "$map"; }; then
   cat "$work/landed" > "$work/house"
@@ -488,7 +488,7 @@ function move_destination(k, path, ts,   target, locale, prefix, house, nextloca
         return URLPREFIX locale HOUSEROUTE house ts
       return ""
     }
-    prefix = locale substr(ROUTE, 1, lastslash(substr(ROUTE, 1, length(ROUTE) - 1)))
+    prefix = locale ROUTEBASE
     if (substr(target, 1, length(prefix)) != prefix) return ""
     nextlocale = substr(target, length(prefix) + 1)
     sub(/\/.*/, "", nextlocale)
@@ -624,7 +624,8 @@ function delrow(line,   id) { # an index row of a removed record
   return (id in REMOVED)
 }
 BEGIN {
-  FS = "\t"; HOUSEROUTE = LOG == "docs/99.adr" ? ROUTE : "/adr/"
+  FS = "\t"; ROUTEBASE = substr(ROUTE, 1, lastslash(substr(ROUTE, 1, length(ROUTE) - 1)))
+  HOUSEROUTE = LOG == "docs/99.adr" ? ROUTE : ROUTEBASE "adr/"
   DEF = "^([ \t>]|[-*+][ \t]|[0-9]+[.)][ \t])*\\[[^]^][^]]*\\]:[ \t]*" # never a footnote, [^x]:
   while ((getline l < LANDEDLIST) > 0) LANDED[l] = 1
   while ((getline l < HOUSELIST) > 0) { # docs/99.adr/… or docs/<locale>/99.adr/…
