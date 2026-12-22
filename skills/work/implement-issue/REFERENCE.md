@@ -446,13 +446,13 @@ Direct workers and drains announce `verifyCi` and `tituskirch-skills-setup` once
 
 ### Full local gate capacity
 
-Start with global base `"fullGate": {"slots": 2, "wait": 300}`. Share config and `XDG_RUNTIME_DIR` across repos. Unset or `false` keeps the usual runner. Wrap full gates, fallbacks and retries (Unix, Python 3):
+For optional Linux host sizing, set global base `"fullGate": {"capacity": "measured", "wait": 300}`. Add positive `slots` for a hard ceiling. Omit `capacity` for fixed slots. Share config, helper version and `XDG_RUNTIME_DIR` across repos. Unset or `false` keeps the usual runner. Wrap full gates, fallbacks and retries (Unix, Python 3):
 
 ```sh
 sh "$skill/templates/work-loop.sh" full-gate implement <run> <ref> -- "$runner" "$@"
 ```
 
-FIFO admission heartbeats the locks and holds capacity through runner exit. `full-gate status` reports occupancy, ceiling and admission reasons. Optional `fullGate.pressure: true` adapts to host pressure. Pass `--tree-run <drain run>` before `--` for drain-owned trees only. Review waits for pending pushes before FIFO admission, then takes the branch gate. Setup, focused checks, pushes and equivalent CI bypass capacity.
+FIFO admission heartbeats the locks and holds capacity through runner exit. `full-gate status` reports occupancy, ceiling and admission reasons. Only fixed slots accept `fullGate.pressure: true`. Measured mode already accounts for pressure. Pass `--tree-run <drain run>` before `--` for drain-owned trees only. Review waits for pending pushes before FIFO admission, then takes the branch gate. Setup, focused checks, pushes and equivalent CI bypass capacity.
 
 On `full-gate: deferred`, save edits with `keep-pending <ref> <run>` and keep commits as for a changed brief. For local, check the store is clean before saving and hold its lock through claim return. Return the claim with lease cleanup and the approval check, then unlock. Report `skipped`, phases and saved location. Exclude the issue for this drain. If preservation fails, report why and stop that tree's drain. Other exits follow normal gate rules.
 

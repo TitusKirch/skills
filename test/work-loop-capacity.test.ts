@@ -826,3 +826,191 @@ test('sequential workers heartbeat the owner of the checkout they use', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('measured admission accounts for demand, host limits, recovery and comparable completions', (t) => {
+  const { dir } = capacityFixture(t);
+  const gate = readFileSync(join(ROOT, 'scripts/work-loop.sh'), 'utf8')
+    .split("<<'PY_GATE'\n")[1]!
+    .split('\ntry:\n    if station == "run":')[0]!;
+  // Run the production functions with a simulated monotonic clock. No live queue.
+  const cases = `
+root = Path.cwd()
+policy = dict(capacity="measured", wait=30)
+state = load_state(root, 1)
+def done(t, cpu=1, rss=100, code=0, level=1, key="light"):
+    feedback(state, key, level, t, [cpu/2, cpu, rss, 1, code])
+def request(t, active=(), key="light", free=900, cpu=6, pressure="normal", unknown=0, idle=6):
+    counts = dict(pressure=pressure, unknown=unknown)
+    state["updated"] = t
+    decide(state, t, counts, (cpu, 1000, free), key, active, True, idle)
+    return counts
+
+assert request(1)["ceiling"] == 1
+assert request(2, free=99)["ceiling"] == 0
+assert request(2, free=100)["ceiling"] == 1
+assert request(2, unknown=1)["ceiling"] == 0
+assert request(2, pressure="telemetry-unavailable")["ceiling"] == 1
+done(3)
+light = [1,100]
+assert need(state, "light", 4) == light
+assert request(4,[light])["ceiling"] == 1
+assert request(13,[light])["ceiling"] == 1
+assert request(14,[light])["ceiling"] == 2
+assert request(15,[light,light])["ceiling"] == 2
+assert request(16,[light], pressure="pressured")["ceiling"] == 1
+assert request(17,[light])["ceiling"] == 1
+assert request(28,[light])["ceiling"] == 1
+done(29)
+assert request(30,[light])["ceiling"] == 2
+assert request(31,[None])["ceiling"] == 1
+assert request(32,[light], key="heavy")["reason"] == "fallback"
+done(33,4,500,key="heavy")
+assert request(34,[[4,500]],"heavy")["reason"] == "headroom"
+assert request(34,[], "heavy", free=200)["ceiling"] == 1
+assert request(34,[light],idle=.5)["reason"] == "headroom"
+assert request(34,[light],cpu=1.5)["ceiling"] == 1
+policy["slots"]=1
+request(35,[light])
+done(36)
+assert request(47,[light])["ceiling"] == 1
+done(48,3,200,code=1)
+done(49,1,100,code=1)
+assert need(state,"light",50) == [3,200]
+for i in range(5): done(51+i)
+assert need(state,"light",56) == light
+assert need(state,"light",4000) is None
+state = load_state(root,1)
+state["busy"]=1
+done(12)
+done(23)
+state.update(trial=23,limit=2,completed=0)
+done(27,level=2)
+done(31,level=2)
+assert state["limit"]==2 and not state["trial"]
+state.update(trial=31,limit=3,completed=0)
+done(41,level=3)
+done(51,level=3)
+assert state["limit"]==2
+save_state(root,state,52)
+assert load_state(root,53)==state
+assert not load_state(root,4000)["profiles"]
+state["boot"]="old"
+save_state(root,state,52)
+assert not load_state(root,53)["profiles"]
+(root/"measured").write_text("bad")
+assert load_state(root,53)["limit"]==1
+
+# Test real reservation accounting and both admission paths under deterministic limits.
+host = lambda: (6,1000,900)
+host_pressure = lambda: "normal"
+idle_cpu = lambda *_: 6
+policy.pop("slots")
+now = time.monotonic()
+state = load_state(root,now)
+ticket = root / "wait-1"
+ticket.write_text("test")
+key = digest(["test",6,1000])
+done(now-12,key=key)
+state["since"] = now-11
+save_state(root,state,now)
+running = root / "active-1"
+running.write_text('"reserved"\\n\\n' + json.dumps([key,1,light]))
+before = (root/"measured").read_bytes()
+assert assess(root,[ticket],[running])[0]["ceiling"]==1
+assert before == (root/"measured").read_bytes()
+next_check, charge = assess(root,[ticket],[running],True)
+assert next_check["ceiling"]==2 and charge[2]==light
+running.write_text("bad")
+assert assess(root,[ticket],[running],True)[0]["ceiling"]==0
+host = lambda: (6,1000,50)
+def unavailable(*args):
+    raise OSError()
+save_state = unavailable
+assert assess(root,[ticket],[],True)[0]["ceiling"]==0
+host = unavailable
+assert assess(root,[ticket],[],True)[0]["ceiling"]==1
+
+# Cross-worktree identity, config change isolation and daemon fallback.
+lock = Path(sys.argv[1]).with_name("worklock.sh")
+os.environ["XDG_CONFIG_HOME"] = str(root/"sandbox")
+subprocess.run(["git","init","-q"],check=True)
+settings = root / ".tituskirch-skills.json"
+settings.write_text('{"verify":"make check"}')
+profile = suite()
+assert profile and profile == suite()
+settings.write_text('{"verify":"make other"}')
+assert suite() != profile
+settings.write_text('{"verify":"docker run test"}')
+assert suite() is None
+bench = __import__("runpy").run_path(str(lock.with_name("benchmark-full-gate.py")))
+rows = [dict(kind=k, mode=m, perHour=100, jobs=[dict(kind="heavy",wait=10)])
+        for k in ("light","heavy","mixed") for m in bench["MODES"]]
+rows[-1].update(perHour=110, jobs=[dict(kind="heavy",wait=11)])
+assert bench["report"](rows)["mixed"]["rateOK"]
+assert bench["report"](rows)["mixed"]["waitOK"]
+rows[-1].update(perHour=109, jobs=[dict(kind="heavy",wait=12)])
+assert not bench["report"](rows)["mixed"]["rateOK"]
+assert not bench["report"](rows)["mixed"]["waitOK"]
+`;
+  execFileSync(
+    'python3',
+    [
+      '-',
+      join(ROOT, 'scripts/work-loop.sh'),
+      'status',
+      '',
+      '',
+      '',
+      '',
+      '',
+      JSON.stringify({ capacity: 'measured', wait: 30 })
+    ],
+    { cwd: dir, input: gate + cases }
+  );
+});
+
+test(
+  'measured full checks preserve exit codes, protect profiles and keep status observational',
+  { timeout: 30000 },
+  async (t) => {
+    const { dir, config, start, status } = capacityFixture(t);
+    writeFileSync(
+      join(config, 'tituskirch-skills/config.yaml'),
+      'verify: python3 check.py\nfullGate:\n  capacity: measured\n  wait: 12\n'
+    );
+    simulateHost(dir);
+    const profile = join(
+      dir,
+      'tituskirch-full-gate-' + process.getuid!(),
+      'measured'
+    );
+    const first = start(
+      'review',
+      81,
+      "echo running; read -r line; python3 -c 'sum(range(5000000))'; sleep .4"
+    );
+    await first.ready;
+    assert.match(first.log(), /full-gate: admitted/);
+    const second = start('review', 82, 'echo failure; exit 17', 17);
+    await second.ready;
+    const snapshot = status();
+    assert.equal(snapshot.queued, 1);
+    assert.equal(snapshot.ceiling, 1);
+    assert.equal(snapshot.pressure, 'telemetry-unavailable');
+    first.child.stdin.end('release\n');
+    assert.equal((await first.done)[0], 0);
+    assert.equal((await second.done)[0], 17);
+    assert.equal(status().active, 0);
+    if (existsSync(profile)) {
+      const saved = readFileSync(profile, 'utf8');
+      assert.doesNotMatch(saved, /check\.py|python3|running|failure/);
+      status();
+      assert.equal(readFileSync(profile, 'utf8'), saved);
+    }
+    writeFileSync(
+      join(config, 'tituskirch-skills/config.yaml'),
+      'fullGate:\n  slots: 2\n  wait: 12\n'
+    );
+    assert.equal(status().ceiling, 2);
+  }
+);

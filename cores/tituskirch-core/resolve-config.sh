@@ -1,76 +1,12 @@
 #!/bin/sh
 # skill-capability: resolve-config 1 2
-# Resolve global, committed and local settings, with the selected profile applied last.
-#
-# Usage: sh resolve-config.sh [--explain | --with-provenance | --document | --attended | --get KEY [--default VALUE]]
-#                             [--repo DIR] [--revision REV | [--format json|yaml|yml] CONFIG]
-#
-# Without a mode it prints the resolved config, or nothing where no config file exists.
-#
-# --get KEY prints one key of it, named by its dotted path: a string as it is, an array one
-# entry per line, anything else as JSON. `false` is a value. An absent or null key prints
-# VALUE, and nothing without one; so does every key where no config file exists.
-#
-# --attended prints `false` where the config says `attended: false`, else `true`.
-#
-# --repo DIR names the checkout whose repo-local file and git context apply when the
-# config is read from a revision or a snapshot.
-# --revision REV reads the repository layer at that commit. If absent, only
-# layered resolution can return settings.
-# --format names a snapshot's source format when its path does not carry the extension.
-# --document reads only the source mapping for editing, without resolving settings.
-# --comment-lines reads the line numbers of YAML comments in a document snapshot.
-# --replace-layer LAYER with --format and a snapshot previews one substituted layer.
-#
-# Each stem accepts .json, .yaml or .yml:
-#   global  ${XDG_CONFIG_HOME:-$HOME/.config}/tituskirch-skills/config
-#   repo    committed config at the root, or the given path
-#   local   untracked .tituskirch-skills.local at the main worktree root
-# Local accepts only $schema and keys marked x-privateLayer or x-repoLocalLayer.
-# Private keys merge as leaves. For agents, each skill or role entry is a leaf and
-# explicit skill settings win. A non-object in committed config blocks private
-# values below it, so a committed `work: false` stays off.
-#
-# Profiles are defined in any layer and merge by name in layer order. The name
-# comes from TITUSKIRCH_SKILLS_PROFILE, else "ci" when CI holds a truthy value,
-# else the repo-local defaultProfile, else the global one. An unset name, or a
-# detected "ci" or a private default the layers do not define, yields the base
-# config. A name set explicitly but not defined is an error: a launcher still
-# naming a renamed profile must stop, not run on the base config.
-#
-# --explain prints, instead of the config, which profile was selected, what selected
-# it (env, ci, local or global) and, per leaf key of the result, the layer and
-# profile that set it, plus sourcePath for inherited workers — never a value.
-# --with-provenance adds the resolved config. --committed-only excludes private
-# values without changing profile selection. --grant-evidence includes the
-# profiled repo and global values from the same resolution for the grant check.
-# --task-limits reads the strictest explicit batch ceilings across applicable layers.
-#
-# Exit codes — each non-zero one prints nothing on stdout and says on stderr what it means:
-#   0  resolved, or there is no config file and no profile named explicitly
-#   1  could not read a requested Git revision
-#   2  a usage error
-#  10  a config file exists and jq, which reads it, is not installed
-#  11  TITUSKIRCH_SKILLS_PROFILE names a profile no config file defines
-#  12  conflicting config files or an unreadable or unsupported document;
-#      or a repo-local verifyRefs does not match the schema
-#  13  a private layer sets a forbidden or removed key, or the repo-local
-#      file is tracked by git
-#  14  the committed config sets a renamed work.labels key, or keys an agents or
-#      maintainRepo.schedule entry by a renamed skill, in its base or in any
-#      profile; or a private layer keys an agents entry so; the message names
-#      the replacement or migration. Removed release endpoints and unsupported or
-#      conflicting integration settings also exit 14.
-#  15  installed resolver capability is missing or incompatible
-#  16  forge destination unavailable, conflicting or changed
-#
-# 10 rather than a low number because a shell reports its own failures there:
-# `sh missing-file.sh` exits 2, so a mistyped path would otherwise be
-# indistinguishable from a missing jq.
-#
-# The merge is jq's `*`: objects merge recursively at any depth, arrays and
-# scalars are replaced rather than concatenated, and an explicit null sets null
-# rather than deleting a key.
+# Merge global, committed and main-worktree local settings, then the
+# selected profile. See docs/2.ai-work-loop for usage and layer rules.
+# --get prints raw strings, array entries per line, otherwise JSON.
+# Only absent and null values use --default. --explain omits values.
+# An undefined explicit profile stops resolution. Implicit choices
+# (CI, local default, global default) may fall back to the base.
+# Objects merge recursively. Arrays, scalars and null replace.
 set -e
 
 # The keys the schema marks "x-privateLayer": test/resolve-config.test.ts holds the two equal.
@@ -622,11 +558,7 @@ for pair in "repo:$config" "global:$global" "local:$localfile"; do
   stop "$code" "the config uses removed release endpoints."
 done
 
-# Every key path a private file sets that the designation does not cover. A leaf is any
-# value that is not a non-empty object or array, so an empty object counts: merged over
-# `false` it would switch a disabled section back on. An array is walked by index, so
-# whatever it holds under a designated key is a path of its own and refused. The list is
-# JSON, so a key with an empty name is still a refused path, shown as "".
+# Check empty containers too. An empty object could re-enable a disabled section.
 if [ -n "$localfile" ]; then
   layer=local file=$localfile
   refused=$(layer_jq -c --argjson keys "$PRIVATE_KEYS" --argjson localKeys "$LOCAL_KEYS" '
@@ -706,10 +638,14 @@ for pair in "global:$global" "repo:$config" "local:$localfile"; do
       def positive: type == "number" and . > 0 and . == floor;
       if has("fullGate") | not then true
       else .fullGate | . == false or
-        (type == "object" and (del(.pressure) | keys == ["slots", "wait"]) and
-          (.slots | positive) and (.wait | positive) and
-          ((has("pressure") | not) or (.pressure | type == "boolean"))) end')
-    [ "$valid" = true ] || stop 12 "fullGate requires false or positive integer slots and wait with optional boolean pressure."
+        (type == "object" and (.wait | positive) and
+          if has("capacity") then .capacity == "measured" and
+            (del(.slots) | keys == ["capacity","wait"]) and
+            ((has("slots") | not) or (.slots | positive))
+          else (del(.pressure) | keys == ["slots","wait"]) and
+            (.slots | positive) and ((has("pressure") | not) or (.pressure | type == "boolean"))
+          end) end')
+    [ "$valid" = true ] || stop 12 "fullGate requires false or positive wait with slots and optional pressure, or capacity measured with optional slots."
   fi
   renamed=$(layer_jq -r --argjson m "$RENAMED_LABEL_KEYS" '
     [ {at: "work.labels", v: (objects | .work | objects | .labels | objects)},

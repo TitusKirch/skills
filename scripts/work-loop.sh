@@ -3621,16 +3621,343 @@ def occupancy(queued, active, ceiling, pressure):
     return counts
 
 
+# Measured admission. All shared updates hold queue, sampling never does.
+import hashlib
+import math
+import re
+import tempfile
+
+measured = policy and policy.get("capacity") == "measured"
+errors = (OSError, ValueError, TypeError, LookupError, ArithmeticError, RecursionError, AttributeError)
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value).encode()).hexdigest()
+
+
+def suite():
+    try:
+        common = subprocess.check_output(["git", "rev-parse", "--git-common-dir"], text=True).strip()
+        repo = Path(common).stat()
+        verify = subprocess.check_output(["sh", lock.with_name("resolve-config.sh"), "--get", "verify"])
+        # No local process-tree estimate for work delegated to a daemon.
+        if verify.strip() and not re.search(rb"\b(docker|podman|kubectl|ssh|nerdctl)\b", verify):
+            return digest([repo.st_dev, repo.st_ino, verify.hex()])
+    except (*errors, subprocess.SubprocessError):
+        pass
+
+
+def host():
+    cpu = len(os.sched_getaffinity(0))
+    info = {line.split()[0]: int(line.split()[1]) * 1024
+            for line in Path("/proc/meminfo").read_text().splitlines()}
+    total, free = info["MemTotal:"], info["MemAvailable:"]
+    # Include every visible cgroup v2 ancestor, including a container root.
+    base = Path("/sys/fs/cgroup")
+    group = Path("/proc/self/cgroup").read_text().strip()
+    if not group.startswith("0::/") or "\n" in group or ".." in group.split("/"):
+        raise ValueError()
+    path = base / group[4:]
+    if not path.is_dir() or not (base / "cgroup.controllers").exists():
+        raise ValueError()
+    while True:
+        try:
+            quota, period = (path / "cpu.max").read_text().split()
+            if quota != "max":
+                cpu = min(cpu, int(quota) / int(period))
+        except FileNotFoundError:
+            pass
+        try:
+            limit = (path / "memory.max").read_text().strip()
+        except FileNotFoundError:
+            limit = "max"
+        if limit != "max":
+            total = min(total, int(limit))
+            free = min(free, max(0, int(limit) - int((path / "memory.current").read_text())))
+        if path == base:
+            break
+        path = path.parent
+    if not (cpu > 0 and total > 0 and 0 <= free <= total):
+        raise ValueError()
+    return cpu, total, free
+
+
+def idle_cpu(state, now):
+    allowed = os.sched_getaffinity(0)
+    idle = sum(int(line.split()[4]) for line in Path("/proc/stat").read_text().splitlines()
+               if line.startswith("cpu") and line[3].isdigit() and int(line.split()[0][3:]) in allowed)
+    last, ticks = state["cpu"]
+    if idle <= 0 or last > now:
+        raise ValueError()
+    if now - last >= .2:
+        state["cpu"] = [now, idle]
+        state["idle"] = ((idle - ticks) / os.sysconf("SC_CLK_TCK") / (now - last)
+                         if last and now - last <= 5 and idle >= ticks else None)
+    return state["idle"]
+
+
+def snapshot(pid):
+    ticks = rss = 0
+    todo, seen = [pid], set()
+    while todo:
+        current = todo.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        path = Path("/proc") / str(current)
+        try:
+            fields = (path / "stat").read_text().rsplit(")", 1)[1].split()
+            ticks += sum(map(int, fields[11:15]))
+            rss += int(fields[21])
+            for task in (path / "task").iterdir():
+                try:
+                    todo.extend(map(int, (task / "children").read_text().split()))
+                except (FileNotFoundError, ProcessLookupError):
+                    pass
+        except (FileNotFoundError, ProcessLookupError):
+            if current == pid:
+                raise
+    return ticks / os.sysconf("SC_CLK_TCK"), rss * os.sysconf("SC_PAGE_SIZE")
+
+
+def load_state(root, now):
+    boot = digest(Path("/proc/sys/kernel/random/boot_id").read_text())
+    empty = dict(version=1, boot=boot, updated=now, limit=1, since=0,
+                 completed=0, trial=0, profiles={}, history=[], busy=0, cpu=[0, 0], idle=None)
+    try:
+        file = root / "measured"
+        if file.stat().st_size > 262144:
+            return empty
+        state = json.loads(file.read_text())
+        if (state.keys() == empty.keys() and state["version"] == 1 and state["boot"] == boot
+                and 0 <= now - state["updated"] < 3600 and type(state["limit"]) is int
+                and state["limit"] > 0 and 0 <= state["since"] <= now
+                and 0 <= state["trial"] <= now and 0 <= state["busy"] <= now
+                and type(state["completed"]) is int and state["completed"] >= 0
+                and isinstance(state["profiles"], dict) and len(state["profiles"]) <= 64
+                and all(len(rows) <= 6 for rows in state["profiles"].values())
+                and isinstance(state["history"], list) and len(state["history"]) <= 48
+                and all(len(r) == 4 and type(r[0]) is str and type(r[1]) is int and r[1] > 0
+                        and 0 < r[2] < 86400 and r[3] in (0, 1) for r in state["history"])
+                and all(len(row) == 6 and all(math.isfinite(x) and x >= 0 for x in row[:-1])
+                        and type(row[5]) is int for rows in state["profiles"].values()
+                        for row in rows)):
+            return state
+    except errors:
+        pass
+    return empty
+
+
+def save_state(root, state, now):
+    state["updated"] = now
+    dest = root / "measured"
+    try:
+        with tempfile.NamedTemporaryFile(dir=root, delete=False, mode="w") as f:
+            json.dump(state, f, allow_nan=False)
+        os.replace(f.name, dest)
+    except errors:
+        dest.unlink(missing_ok=True)
+        if "f" in locals():
+            Path(f.name).unlink(missing_ok=True)
+        raise
+
+
+def need(state, key, now):
+    rows = state["profiles"].get(key, [])
+    rows = [r for r in rows if 0 <= now - r[0] < 3600]
+    if not any(r[5] == 0 for r in rows):
+        return
+    high = max(r[2] for r in rows)
+    peak = max(r[3] for r in rows)
+    if math.isfinite(high) and high >= 1 and peak > 0:
+        return [high, peak]
+
+
+def feedback(state, key, level, now, sample):
+    # Bound history by successes. A failed attempt can only raise the estimate.
+    profiles = state["profiles"]
+    rows = profiles.pop(key, [])
+    if sample[-1]:
+        for row in rows:
+            sample[1:3] = map(max, sample[1:3], row[2:4])
+        rows = [r for r in rows if not r[5]]
+    elif sum(not r[5] for r in rows) >= 5:
+        rows.pop(next(i for i, r in enumerate(rows) if not r[5]))
+        if rows and rows[0][5]:
+            rows.pop(0)
+    profiles[key] = rows + [[now, *sample]]
+    if len(profiles) > 64:
+        del profiles[next(iter(profiles))]
+
+    # Count completions over non-overlapping elapsed intervals, including
+    # waiting and failed work. Never count an overlapping second twice.
+    elapsed = max(.001, now - (state["busy"] or now))
+    state["busy"] = now
+    history = state["history"]
+    history.append([key, level, elapsed, int(sample[-1] == 0)])
+    del history[:-48]
+    if sample[-1]:
+        state.update(limit=1, completed=0, trial=0, since=0)
+        return
+    if state["limit"] != level:
+        return
+    state["completed"] += 1
+
+    def rate(rows):
+        return 3600 * sum(r[3] for r in rows) / sum(r[2] for r in rows)
+    if not state["trial"]:
+        if level > 1:
+            same = [r for r in history if r[1] == level and r[0] == key]
+            if len(same) >= 6 and rate(same[-3:]) < .90 * rate(same[-6:-3]):
+                state.update(limit=level - 1, completed=0, since=0)
+        return
+    # Compare identical suite mixes only. An inconclusive trial expires.
+    old = [r for r in history if r[1] == level - 1][-4:]
+    new = [r for r in history if r[1] == level][-min(4, state["completed"]):]
+    n = min(len(old), len(new))
+    if n >= 2 and sorted(r[0] for r in old[-n:]) == sorted(r[0] for r in new[-n:]):
+        if rate(new[-n:]) > rate(old[-n:]) * 1.02:
+            state["trial"] = 0
+            return
+    elif state["completed"] < 4:
+        return
+    state.update(limit=level - 1, trial=0, completed=0, since=0)
+
+
+def supervise(child, reservation):
+    started = previous = time.monotonic()
+    ticks = high = peak = 0
+    try:
+        key, level = reservation
+        while True:
+            used, rss = snapshot(child.pid)
+            now = time.monotonic()
+            if now - previous >= .1:
+                high = max(high, (used - ticks) / (now - previous))
+                previous, ticks = now, used
+            peak = max(peak, rss)
+            try:
+                code = child.wait(timeout=.25)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        duration = time.monotonic() - started
+        sample = [used / duration, max(1, high), peak, duration, code]
+        if not peak or not high:
+            sample = None
+    except errors:
+        code = child.wait()
+        sample = None
+    try:
+        root = capacity_root()
+        with (root / "queue").open("a") as guard, exclusive(guard):
+            now = time.monotonic()
+            state = load_state(root, now)
+            if sample and key:
+                feedback(state, key, level, now, sample)
+            else:
+                state["profiles"].pop(key, None)
+                state.update(limit=1, completed=0, trial=0, since=0)
+            save_state(root, state, now)
+    except (*errors, RuntimeError):
+        say("full-gate: sample unavailable")
+    return code
+
+
+def decide(state, now, counts, machine, key, active, commit, idle=None):
+    cpu, total, free = machine
+    limit = min(state["limit"], policy.get("slots", state["limit"]))
+    request = need(state, key, now)
+    healthy = counts["pressure"] == "normal" and cpu > 0
+    low = total and free < total * .1
+    bound = min(policy.get("slots", max(1, int(cpu))), max(1, int(cpu)))
+    # Reserve the peak even before a child becomes visible. Never backfill.
+    available = [cpu, free - total * .1]
+    for charge in active:
+        if charge:
+            available = [a - b for a, b in zip(available, charge)]
+    if idle is not None:
+        available[0] = min(available[0], idle)
+    reason = "available"
+    if counts["unknown"]:
+        reason = "unknown"
+    elif low:
+        reason = "low-memory"
+    elif not healthy or (not request and counts.get("queued", 1)) or not all(active):
+        reason = "fallback"
+    elif active and request and any(a < b for a, b in zip(available, request)):
+        reason = "headroom"
+    if reason != "available":
+        limit = max(1, min(limit, len(active))) if reason == "headroom" else 1
+        state.update(since=0, completed=0, trial=0)
+    else:
+        limit = min(limit, bound)
+        if not state["since"] or now - state["updated"] > 5:
+            state["since"] = now
+        if (commit and len(active) == limit and limit < bound and not state["trial"]
+                and idle is not None and now - state["since"] >= 10 and state["completed"]):
+            limit += 1
+            state.update(trial=now, since=now, completed=0)
+            reason = "trial"
+    counts.update(change="lower" if limit < state["limit"] else "raise" if limit > state["limit"] else "hold")
+    state["limit"] = limit
+    if reason in ("low-memory", "unknown"):
+        limit = 0
+    elif len(active) >= limit and reason == "available":
+        reason = "capacity"
+    counts.update(reason=reason, ceiling=limit, slots=policy.get("slots"),
+                  active=len(active), need=request, learned=bool(request),
+                  headroom=available, idle=max(0, bound - len(active)) if len(active) >= limit else 0)
+
+
+def assess(root, queue, used, commit=False):
+    if not measured:
+        return occupancy(queue, used, *admission(root)), None
+    counts = occupancy(queue, used, 1, host_pressure())
+    now = time.monotonic()
+    machine = (0, 0, 0)
+    try:
+        machine = host()
+        state = load_state(root, now)
+        raw_key = queue[0].read_text() if queue else None
+        key = digest([raw_key, *machine[:2]]) if raw_key else None
+        charges = []
+        for path in used:
+            try:
+                charges.append(json.loads(path.read_bytes().splitlines()[2])[2])
+            except errors:
+                charges.append(None)
+        if commit and not used:
+            state["busy"] = max(began, state["busy"])
+        idle = idle_cpu(state, now)
+        if used and idle is None:
+            counts["pressure"] = "telemetry-unavailable"
+        decide(state, now, counts, machine, key, charges, commit, idle)
+        if commit:
+            save_state(root, state, now)
+        return counts, [key, counts["ceiling"], counts["need"]]
+    except errors:
+        counts["pressure"] = "telemetry-unavailable"
+        if commit:
+            try:
+                (root / "measured").unlink(missing_ok=True)
+            except OSError:
+                pass
+        decide(dict(limit=1, profiles={}), now, counts, machine, None, [None] * len(used), False)
+        return counts, [None, 1, None]
+
+
 def status():
     root = capacity_root()
     with (root / "queue").open("a") as guard, exclusive(guard):
-        counts = occupancy(live(root, "wait"), live(root, "active"), *admission(root))
+        counts, _ = assess(root, live(root, "wait"), live(root, "active"))
     print(json.dumps(counts))
 
 
 @contextmanager
 def capacity():
     root = capacity_root()
+    request = suite() if measured else None
     with (root / "queue").open("a") as guard:
         owner = None
         try:
@@ -3647,15 +3974,22 @@ def capacity():
                             raise Deferred("admission deadline expired")
                         queue = live(root, "wait")
                         used = live(root, "active")
-                        ceiling, pressure = admission(root)
-                        if queue[0] == ticket and len(used) < ceiling:
+                        first = queue[0] == ticket
+                        counts, record = assess(root, queue, used, first)
+                        if not first:
+                            counts["reason"] = "fifo"
+                        if first and len(used) < counts["ceiling"]:
                             active = ticket.with_name(ticket.name.replace("wait-", "active-", 1))
-                            os.pwrite(owner.fileno(), reserved, 0)
+                            data = reserved
+                            if measured:
+                                data += b"\n" + json.dumps(record).encode() + b"\n"
+                                say(f"full-gate: admitted {json.dumps(counts)}")
+                            os.ftruncate(owner.fileno(), 0)
+                            os.pwrite(owner.fileno(), data, 0)
                             ticket.rename(active)
                             break
                         now = time.monotonic()
                         if now - last_notice >= 5:
-                            counts = occupancy(queue, used, ceiling, pressure)
                             say(f"full-gate: waiting {now - began:.1f}s"
                                 f" (position {queue.index(ticket) + 1}; {json.dumps(counts)})")
                             last_notice = now
@@ -3684,6 +4018,8 @@ def run_reserved():
     # region dispatch
     recheck_runtime()
     # endregion dispatch
+    # Read the charge from the owner's locked ticket, including late-bound launches.
+    metadata = os.pread(fd, 512, len(reserved)).strip()
     # Keep a supervisor alive even if the runner closes its inherited descriptor.
     with subprocess.Popen(command, stdin=3, pass_fds=(fd,)) as child:
         with phase("checking"):
@@ -3692,9 +4028,10 @@ def run_reserved():
                 identity = Path(f"/proc/{child.pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
             except (OSError, IndexError):
                 identity = None
-            os.pwrite(fd, f"{json.dumps([child.pid, identity])}\n{started}\n".encode(), 0)
+            info = f"{json.dumps([child.pid, identity])}\n{started}\n".encode()
+            os.pwrite(fd, info + metadata + b"\n", 0)
             say(f"Full local gate {run} {station} started {started}")
-            code = child.wait()
+            code = supervise(child, json.loads(metadata)[:2]) if metadata else child.wait()
             say(f"Full local gate {run} {station} exit {code}")
             return exit_code(code)
 
@@ -3744,7 +4081,7 @@ def execute(fd):
                 _, _, started = os.pread(fd, 128, 0).partition(b"\n")
                 if started:
                     say(f"Full local gate {run} {station} exit {code}")
-                    say(f"Verification phase {run} {station} checking {started.decode().strip()} {utc()}")
+                    say(f"Verification phase {run} {station} checking {started.splitlines()[0].decode()} {utc()}")
             raise
 
 

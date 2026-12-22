@@ -1906,6 +1906,26 @@ describe('private layers', () => {
     }
     writeGlobal(box, { fullGate: { ...fullGate, pressure: 'auto' } });
     assert.equal(resolve(box).status, 12);
+    const measured = { capacity: 'measured', wait: 180 };
+    for (const setting of [measured, { ...measured, slots: 3 }]) {
+      writeGlobal(box, { fullGate: setting });
+      assert.deepEqual(parse(resolve(box).stdout).fullGate, setting);
+    }
+    for (const setting of [
+      { ...measured, slots: null },
+      { ...measured, slots: 0 },
+      { ...measured, wait: -1 },
+      { ...measured, wait: 1.5 },
+      { ...measured, pressure: false },
+      { ...measured, pressure: true },
+      { ...measured, other: 1 },
+      { ...fullGate, capacity: 'fixed' },
+      { capacity: 'measured' },
+      { wait: 1 }
+    ]) {
+      writeGlobal(box, { fullGate: setting });
+      assert.equal(resolve(box).status, 12, JSON.stringify(setting));
+    }
     writeGlobal(box, { fullGate: false });
     assert.equal(parse(resolve(box).stdout).fullGate, false);
 
