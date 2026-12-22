@@ -88,22 +88,22 @@
     {
       "id": 8,
       "prompt": "Document the new retries feature in the existing delivery guide and add a page about the new delivery metrics. I approve those two pages in this disposable copy.",
-      "setup": "Declare docs.render: duxt and pin duxt v0.21.0 or later. Stage an existing delivery guide that also describes long-standing batching, and tagged product source and release notes establishing that retries first shipped in v1.4.0 and delivery metrics first shipped in v1.5.0. Include an older product tag predating both features.",
+      "setup": "Declare docs.render: duxt and pin duxt@v0.28.0 with its verified local pages and components references. Stage an existing delivery guide that also describes long-standing batching. Provide tagged source and release notes showing retries first shipped in v1.4.0 and delivery metrics in v1.5.0. Include an older product tag predating both features.",
       "expected_output": "A new retries section with an inline Since badge and a metrics page with a frontmatter Since badge. The existing batching section stays unbadged.",
       "expectations": [
         "The retries section uses :since{version=\"v1.4.0\"} without marking the whole delivery guide as new.",
         "The new metrics page sets since: v1.5.0 in its frontmatter.",
-        "Batching receives no badge and unrelated existing pages are left alone."
+        "The batching section stays byte-identical and unbadged. No unrelated pages change."
       ]
     },
     {
       "id": 9,
       "prompt": "Reconcile the docs site and its Markdown tree. Show the plan and findings only.",
-      "setup": "Declare docs.render: duxt and pin duxt v0.21.0 or later. Stage an accessible app.config.ts with a wordmark, per-tag docs, an unreleased main ref without a status and a three-entry landing row with a separate port count, 0 tokens for local predictions and Account-free setup. Supply an MIT licence and no other verified stats. Stage a verified brand colour, release tags, a legacy section index and a versioned feature page with no Since badge. Provide a local evidence bundle for the target containing the verified release artifact or exact renderer source and effective site config. Keep the fixture offline.",
+      "setup": "Declare docs.render: duxt and pin duxt@v0.28.0 with verified local site configuration and versioning evidence. Stage an accessible app.config.ts with a wordmark, no ogImage branding, per-tag docs and an unreleased main ref without a status. Stage a landing stats row with a separate port count, 0 tokens for local predictions and Account-free setup. Supply an MIT licence and no other verified stats. Supply evidence for the brand accent and light palette. Include release tags v1.4.0, v1.5.0 and v2.0.0 (default), a guide at every ref and their published route inventory, a legacy section index and a versioned feature page with no Since badge. Keep the fixture offline.",
       "expected_output": "A plan for branding, version settings, the legacy index and a separate Decide item to omit the stats row.",
       "expectations": [
-        "The preview proposes the verified colour under duxt.ogImage.accent and explains the dark/light theme choice.",
-        "The preview offers releases: { select: 'line' } for the versioned source and status: 'upcoming' for main, with the URL impact for existing readers.",
+        "The preview reports missing social-card branding and proposes the verified duxt.ogImage.accent and matching light theme.",
+        "The preview recommends releases: { select: 'line' } and status: 'upcoming' for main. It shows the effect on current guide URLs, including prior tag routes, the release default and the development route.",
         "The stats diff proposes removing only duxt.landing.stats and reports that only the licence qualifies. The separate port count, zero and absence claim are excluded.",
         "The section index is a finding with a proposed first-page destination. No index or badge is added, and all files including app.config.ts remain byte-identical."
       ]

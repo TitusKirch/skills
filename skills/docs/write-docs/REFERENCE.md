@@ -157,13 +157,15 @@ Follow the verified provider's entry for the relevant files:
 | Site or source settings                                  | `references/site-configuration.md`                                                 |
 | Home page or landing components                          | `references/landing.md`, `examples/landing-edit.md` when its form matches the site |
 
-**Standalone or offline.** Use a complete verified local release archive directly if it matches the target. If that release has no matching authoring skill, verify the affected rule from the exact renderer's public schemas, source and effective site config, using pinned local copies offline. The older compatibility cases in #663 cover only the demonstrated behaviors. For example, 0.25.0 rendered the page and locale routes but served the fallback home in the Markdown landing test. Verify the actual landing form and fields before editing.
+**Standalone or offline.** Use the target's complete verified local release archive. If it has no matching authoring skill, use pinned copies of the renderer's public schemas and source with the effective site config. #663 covers the tested behaviors. Duxt 0.25.0 rendered page and locale routes and served its fallback home for the Markdown landing fixture. Verify the target's landing form and fields.
 
-For absent, incomplete, ambiguous, incompatible or replaced evidence, use a verified standalone source or defer the affected edit. Report the missing proof and recovery: select one scope or obtain the exact artifact, then verify again. Continue independent approved edits. Leave installation, external settings and publication to their owners.
+For missing, incomplete, ambiguous, incompatible or replaced evidence, use verified standalone evidence or defer the affected edit. Report the gap and how to recover it. Select one scope or obtain the exact artifact and verify again. Continue independent approved edits. Leave installation, external settings and publication to their owners.
 
 ### Duxt site config
 
-Find the file or layer owning the effective setting. Verify fields in the [target's site or landing reference](#duxt-authoring-evidence) and check [published links](#published-site-links). Use verified brand assets, preserve existing navigation and release labels, and make the default release and upcoming documentation clear for versioned manuals. Preview any affected configuration and routes. For docs-only sources, list changes and rendering checks for the site owner.
+Verify effective fields in the [target's site or landing reference](#duxt-authoring-evidence) and check [published links](#published-site-links). Preserve navigation and release labels. For docs-only sources, list changes and rendering checks for the site owner.
+
+Use the [verified brand accent](#branding) and matching social-card theme. Report missing social-card branding in reconcile. For versioned manuals, recommend one release per line, a release as default and an upcoming development ref. Preview config and URL impact before approval.
 
 #### Homepage content bands
 
@@ -193,7 +195,9 @@ In reconcile, read the actual config. Preview a stats-only Decide diff for an in
 
 ### Duxt components
 
-Match callouts to their message and choose components that help the task. Verify syntax, props and registration for the consuming release. Backfill version markers only on request, and only for verified versions. Preserve component choices and default-locale stand-ins during reconcile. Withhold any component-dependent edit for which evidence is missing.
+Match callouts to their message. Verify syntax, props and registration for the consuming release. Preserve component choices and default-locale stand-ins during reconcile. Withhold component edits with missing evidence.
+
+Verify first shipment against released or tagged code. For a newly shipped feature, mark only its new section on an existing page, or mark its whole new page at page level. Leave unrelated text alone and backfill existing content only on request. Use the target's verified marker forms.
 
 ### Declared, never detected
 
