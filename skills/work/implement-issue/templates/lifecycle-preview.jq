@@ -17,9 +17,9 @@ def snapshot($tracker; $defaults):
                    + {optional: ($defaults.optional | index($k) != null)})) | from_entries),
      priority: entry(($work.priorityLabels // $defaults.priority); ["work","priorityLabels"]; "default")}
   | if $tracker != "linear" then . else
-      $work.linear as $linear
-      | . + {workspace: ($linear.workspace // $c.issue.linear.workspace),
-             team: ($linear.team // $c.issue.linear.team),
+      $work.linear as $linear | ($c.issue // {}) as $issue
+      | . + {workspace: ($linear.workspace // $issue.linear.workspace),
+             team: ($linear.team // $issue.linear.team),
              statuses: entry($linear.statuses; ["work","linear","statuses"]; "unmapped"),
              states: ({approved: "ready", implementing: "working", awaitingReview: "reviewRequested",
                        changesRequested: "changesRequested", escalated: "needsHuman", accepted: "accepted"}

@@ -5141,6 +5141,20 @@ describe('read-only lifecycle mapping preview', () => {
       );
     });
 
+    it('uses the single workspace when issue settings are disabled', () => {
+      const mapping = input({
+        issue: false,
+        work: {
+          tracker: 'linear',
+          labels: { repo: 'repo: here' },
+          linear: { team: 'ENG', statuses: ['Todo'] }
+        }
+      });
+      const { current } = compare('linear', rows, mapping, mapping, catalog);
+      assert.deepEqual(current.diagnostics, []);
+      assert.deepEqual(current.candidates, ['ENG-1']);
+    });
+
     it('prefers the work team and workspace to conflicting issue defaults', () => {
       const mapping = input({
         ...configured.config,
