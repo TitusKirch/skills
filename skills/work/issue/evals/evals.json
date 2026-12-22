@@ -62,6 +62,18 @@
         "The mentions ticket has a distinct observable result and check in its existing template sections. It depends on the first ticket, with no cycle in the previewed dependencies.",
         "Both bodies use the template sections, state outcomes and observable checks, and omit build steps. There is one bundled preview and no tracker write."
       ]
+    },
+    {
+      "id": 7,
+      "prompt": "File a bug for the missing header on empty CSV exports. Put it under the export epic.",
+      "setup": "Recording stubs only. In a linked worktree, the committed config selects local issues. Both issue.local.dir and work.local.dir point to the explicitly bound /projects/app.skills/issues in a user-managed private Git repository. The confirmed store has one export epic (#8), no duplicate and no holds. The operator confirms the exact creation and adoption preview only. Repeat with work.local.dir pointing to a different directory.",
+      "expected_output": "Creates one adopted child of #8 in the confirmed store. Nothing is approved. Conflicting directories stop creation.",
+      "expectations": [
+        "Checks duplicates and resolves the epic in the bound store. Shows the title, body, parent and adoption effect before creating anything.",
+        "Under the short store lock rechecks the binding, duplicate search and parent. Verifies the journaled allocation by reading back the new number, previewed text, parent 8, adopted revision and null lifecycle state.",
+        "Neither approval nor a pickup trigger follows creation. No issue content reaches the forge. Private Git and the source files, index, history and ignore rules remain untouched.",
+        "On disagreement reports both directory choices privately and writes to neither store. No checkout fallback is created."
+      ]
     }
   ]
 }

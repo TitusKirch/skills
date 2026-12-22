@@ -77,7 +77,7 @@ Two things that list makes visible and a per-client reading does not. **"Claude-
 
 ## Shared config
 
-Skills can read one optional `.tituskirch-skills.{json,yaml,yml}` file committed at the project root. Add only settings that differ from detected or built-in defaults. See the [schema](../tituskirch-skills.schema.json) and point `$schema` at the raw URL for editor autocomplete:
+Skills read one optional project config. The default is `.tituskirch-skills.{json,yaml,yml}` committed at the project root. A [confirmed private file](../docs/8.configure-and-check/1.tituskirch-skills-setup.md#keep-a-customer-checkout-clean) replaces it for preferences only. Keep the tracker selection independent. Add only settings that differ from detected or built-in defaults. See the [schema](../tituskirch-skills.schema.json) and point `$schema` at the raw URL for editor autocomplete.
 
 ```json
 {
@@ -128,7 +128,7 @@ Resolution per setting: **config → native/detected → built-in default** — 
 
 `tituskirch-skills-setup` also carries the mirrored config block and resolver, but as the config's **author** rather than a consumer — it manages the file rather than reading it, so it sits outside this reader list.
 
-`tituskirch-skills-setup` and `sync-template` share a separate records contract for the committed `.tituskirch-skills.records.json`. Use setup to migrate legacy keys before retiring the previous reader. Operational records use the [records schema](../tituskirch-skills.records.schema.json) outside config resolution.
+`tituskirch-skills-setup` and `sync-template` share the [records schema](../tituskirch-skills.records.schema.json) outside config resolution. Read and write `.tituskirch-skills.records.json` at the [selected location](../docs/8.configure-and-check/1.tituskirch-skills-setup.md#repository-records). Use setup to migrate legacy keys before retiring the previous reader.
 
 Batch skills share the optional root `taskAllowance` across a task's stages and restarts. Explicit
 `work.cap` and `triageInbox.cap` values remain as scoped ceilings. Dependency merge submissions
@@ -167,7 +167,7 @@ Two consequences worth knowing before editing a skill:
 - **Never edit a mirrored block or a skill's `resolve-config.sh`** — edit the source in `scripts/` and re-run the sync, exactly as with the generated tables.
 - **Reaching for a cross-skill link is the signal** that the content belongs in the mirrored block instead. Where it is genuinely a "see also", the rule is [name the skill, never a path](#referring-to-another-skill) — the mirrored block is what a shared _contract_ costs, and a bare name is what a shared _pointer_ costs.
 
-The resolver reads HEAD or the revision named by `--revision`. Ordinary config reads require `jq`. Use `--get KEY --default VALUE` to distinguish absence from an explicit `false`, `--detect` for advisory values and sources, `--explain` for decisions and `--check ACTION` before relevant work. Stop on any nonzero exit. Add coverage in [the resolver tests](../test/resolve-config.test.ts) when these rules change.
+For committed settings the resolver reads HEAD or the revision named by `--revision`. Ordinary config reads require `jq`. Use `--get KEY --default VALUE` to distinguish absence from an explicit `false`, `--detect` for advisory values and sources, `--explain` for decisions and `--check ACTION` before relevant work. Stop on any nonzero exit. Add coverage in [the resolver tests](../test/resolve-config.test.ts) when these rules change.
 
 Only the committed project can supply standing grants. Verify them at the pushed revision for the selected destination. Detection, global settings and private files grant nothing. Before upgrading, drain active runs and use [setup](meta/tituskirch-skills-setup/REFERENCE.md) to review retired settings and any lost bounds privately. Clear `TITUSKIRCH_SKILLS_PROFILE` before resuming.
 

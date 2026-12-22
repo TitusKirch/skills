@@ -1,5 +1,5 @@
 #!/bin/sh
-# Validate bindings without loading providers or config.
+# Validate without loading providers or config.
 set -eu
 
 usage() {
@@ -106,10 +106,8 @@ $2" ;;
 done
 [ -z "$explicit" ] || [ -n "$optional" ] || usage
 
-# A bundled helper may run with a minimal PATH.
-if [ -n "$core_only" ]; then
-  awk() { command -p awk "$@"; }
-fi
+# Bundled helpers may lack awk on PATH.
+if [ -n "$core_only" ]; then awk() { command -p awk "$@"; }; fi
 
 present() { [ -e "$1" ] || [ -L "$1" ]; }
 reject() { fail "$chain" "$1"; }
@@ -122,13 +120,12 @@ schema='
 
 entry_name() {
   awk "$schema"'
-    NR == 1 { if ($0 != "---") exit 1; next }
+    NR==1 { if ($0!="---") exit 1; next }
     /^---$/ { closed=1; exit }
     sub(/^name:[[:space:]]+/, "") {
       sub(/[[:space:]]+$/, "")
       gsub(/^["\047]|["\047]$/, "")
-      name=$0
-      count++
+      name=$0; count++
     }
     END { if (!closed || count != 1 || !skill(name)) exit 1; print name }
   ' "$1/SKILL.md" 2>/dev/null
@@ -144,7 +141,7 @@ provider_file() (
   [ -f "$file" ] && [ -r "$file" ] || exit 1
   parent=$(physical_dir "${file%/*}") || exit 1
   if [ "$parent/${file##*/}" != "$file" ] || [ -L "$file" ]; then
-    # Linked entries must keep their source-relative paths.
+    # Keep source-relative paths through links.
     source=$(real_path "$1/${3:-SKILL.md}") || exit 1
     file=$(real_path "$file") || exit 1
     [ "$file" = "${source%/*}/$2" ] || exit 1
@@ -177,7 +174,6 @@ manifest() {
 
 index_file() { provider_file "$directory" capabilities.tsv capabilities.tsv; }
 
-# Reads a core row or an inventory key.
 capability() (
   index=
   chain="$chain -> $key"
@@ -191,9 +187,8 @@ capability() (
     index=$(index_file) || mismatch "capability index is missing"
     entry=$(awk -F '\t' -v name="$key" "$schema"'
       $1 == name {
-        if (NF != 2 || !file($2)) exit 1
-        print $2
-        count++
+        if (NF!=2 || !file($2)) exit 1
+        print $2; count++
       }
       END { if (count != 1) exit 1 }
     ' "$index") ||
@@ -291,7 +286,7 @@ visit() (
   declaration=$(provider_file "$directory" dependencies.tsv) ||
     reject 'dependency declaration is missing'
   rows=$(manifest "$directory" "$expected") || reject 'dependency declaration is missing or malformed'
-  # The resolver-only pilot invokes its shared provider directly.
+  # The pilot calls the shared resolver directly.
   entries=$(printf '%s\n' "$rows" | awk -F '\t' '
     $1 == "core" && $4 == "shared" { core[$2] = $5 }
     $1 == "core" && $4 == "standalone" { bundled[$2] = $5 }

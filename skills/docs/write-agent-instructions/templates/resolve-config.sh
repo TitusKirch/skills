@@ -1,5 +1,5 @@
 #!/bin/sh
-# skill-capability: resolve-config 3
+# skill-capability: resolve-config 4
 # Effective settings come only from the selected commit. Detection is
 # advisory. Raw file decoding is reserved for setup and migration.
 set -e
@@ -8,7 +8,7 @@ REPO_STEM=.tituskirch-skills
 
 usage() {
   echo "resolve-config: $1" >&2
-  echo "usage: sh resolve-config.sh [--detect | --explain | --with-provenance | --task-limits | --grant-evidence | --document | --comment-lines | --attended | --get KEY [--default VALUE]] [--check ACTION] [--repo DIR] [--committed-only] [--revision REV | --format json|yaml|yml] [CONFIG]" >&2
+  echo "usage: sh resolve-config.sh [--project | --detect | --explain | --with-provenance | --task-limits | --grant-evidence | --document | --comment-lines | --attended | --get KEY [--default VALUE]] [--check ACTION] [--repo DIR] [--committed-only] [--revision REV | --format json|yaml|yml] [CONFIG]" >&2
   echo "       sh resolve-config.sh --forge [--remote NAME] [--target HOST/REPO|URL|REMOTE] [--role fetch|push] [--provider github|gitlab] [--single-url] [--no-remote] [--expect JSON]" >&2
   exit 2
 }
@@ -27,7 +27,7 @@ case ${resolver_dir##*/} in
     if [ ! -r "$resolver_dir/check-dependencies.sh" ]; then
       stop 15 "the installed resolve-config capability is incomplete. Restore the standalone skill."
     fi
-    sh "$resolver_dir/check-dependencies.sh" "$resolver_dir/.." --core-only=3 ||
+    sh "$resolver_dir/check-dependencies.sh" "$resolver_dir/.." --core-only=4 ||
       stop 15 "the installed resolve-config capability could not be validated."
     ;;
 esac
@@ -42,7 +42,7 @@ only() {
 }
 while :; do
   case ${1:-} in
-  --detect | --explain | --with-provenance | --grant-evidence | --task-limits | --document | --comment-lines | --attended | --forge)
+  --project | --detect | --explain | --with-provenance | --grant-evidence | --task-limits | --document | --comment-lines | --attended | --forge)
     only "${1#--}"
     shift
     ;;
@@ -117,6 +117,9 @@ fi
 [ -z "$format" ] || [ -n "${1:-}" ] || usage "--format goes with an explicit config path"
 
 document_mode() { [ "$mode" = document ] || [ "$mode" = comment-lines ]; }
+if [ "$mode" = project ]; then
+  [ -z "$revision$checks$*" ] && [ "$committed_only" = false ] || usage "use --project with --repo only"
+fi
 if document_mode; then
   [ "$#" -le 1 ] && [ -z "$checks" ] && [ "$committed_only" = false ] || usage "decode one document only"
 else
@@ -411,6 +414,34 @@ read_yaml() {
 }
 
 input=$config data=
+# Only the trusted launch may supply the setup helper. A sibling is data.
+project() (
+  tool=${TITUSKIRCH_PROJECT_TOOL-}
+  if [ -z "$tool${TITUSKIRCH_PROJECT_STATE-}${TITUSKIRCH_PROJECT_BINDING-}" ]; then
+    common=$(project_git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+    main=$(project_git worktree list --porcelain -z | jq -Rrse 'split("\u0000")[0]|select(startswith("worktree "))|.[9:]') || return 1
+    root=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-skills/projects
+    if [ -d "$root" ]; then
+      key=$(python3 -I -c 'import hashlib,os,sys; print(hashlib.sha256(os.fsencode(os.path.realpath(sys.argv[1]))).hexdigest())' "$common") || return 1
+      [ ! -e "$root/$key" ] && [ ! -L "$root/$key" ] || return 1
+    fi
+    [ "$main" = "$common" ] || { [ ! -e "$main.tkstack" ] && [ ! -L "$main.tkstack" ]; } || return 1
+    return 0
+  fi
+  case $tool in /*/templates/project-store.py) ;; *) return 1 ;; esac
+  cd -- "$dir" || return 1
+  python3 -I "$tool" settings "$mode" "$checks" </dev/null
+)
+layer=repo
+if ! document_mode && [ "$mode" != forge ] && [ "$committed_only" = false ]; then
+  selected=$(project) || stop 15 "check the private selection with tituskirch-skills-setup and pass its verified tool."
+  if [ "$mode" = project ]; then
+    [ -n "$selected" ] || selected='{"mode":"ordinary"}'
+    printf '%s\n' "$selected"
+    exit
+  fi
+  if [ -n "$selected" ]; then config=; data=$selected; layer=external; fi
+fi
 if [ -n "$config" ]; then
   case ${format:-${config##*.}} in
     yaml|yml)
@@ -543,7 +574,7 @@ esac
 # diagnostics. Holds are checked at the action boundary, including retries.
 resolve() {
   printf '%s\n' "${data:-null}" "$facts" | jq -nr \
-  --arg mode "$mode" --arg checks "$checks" --arg key "$key" --arg default "$default" \
+  --arg mode "$mode" --arg layer "$layer" --arg checks "$checks" --arg key "$key" --arg default "$default" \
   --argjson attended "$attended" --argjson explicit "$committed_only" '
   def present($p): (try (getpath($p[:-1]) | objects | has($p[-1])) catch false) // false;
   def leaves: if type=="object" and length>0
@@ -588,6 +619,8 @@ resolve() {
       ($r.path|join(".")) as $name
       | if $r.action=="" then .notices+=[$name] else .holds[$r.action]+=[$name] end)) as $migration
   | ($checks | split(" ") | map(select(length>0))) as $actions
+  | if ($actions | index("write") or index("all")) and ([$raw.issue.local.dir?,$raw.work.local.dir?]|map(select(.!=null))|unique|length>1)
+    then "conflicting local tracker directories" | stop else . end
   | ($migration.notices[] | "resolve-config: retired \(.) ignored; reconcile with tituskirch-skills-setup" | note),
     ($migration.holds | to_entries[] | .key as $a
       | ("HOLD \($a) for \(.value|join(", ")); reconcile with tituskirch-skills-setup")
@@ -613,7 +646,7 @@ resolve() {
           | select($repo[$p[0]]!=false)
           | if ($k | IN("verify","docs.url","pr.base","language","work.branch"))
               and ($repo|present($p)) and ($repo|getpath($p))!=null
-            then .value={value:($repo|getpath($p)),source:"repo"} elif $explicit then empty else . end)) as $resolved
+            then .value={value:($repo|getpath($p)),source:$layer} elif $explicit then empty else . end)) as $resolved
         | ($migration + {unresolved:[$resolved|to_entries[] | select(.value=={}) | .key]}) as $info
         | (reduce ($resolved|to_entries[] | select(.value!={} and (.key|IN("toolchain","forge")|not))) as $r
             ($repo;setpath($r.key|split(".");$r.value.value))) as $settings
@@ -622,14 +655,14 @@ resolve() {
         | (if $inherit then $settings|.work.tracker=.issue.tracker else $settings end) as $out
         | if $mode=="detect" then $info+{values:($resolved|map_values(.value)),sources:($resolved|map_values(.source))}
           elif $mode=="config" then $out
-          elif $mode=="grant-evidence" then {config:$out,committed:$repo}
+          elif $mode=="grant-evidence" then {config:$out,committed:(if $layer=="repo" then $repo else {} end)}
           elif $mode=="get" then
             (try ($out|getpath($key|split("."))) catch null)
             | if .==null then $default | select(.!="")
               else (if type=="array" then .[] else . end) | if type=="string" then . else tojson end end
           else $info + {keys:[$out|leaves|select(length>0) as $p
-              | ($resolved[$p|join(".")].source // "repo") as $source
-              | {path:$p,layer:(if $source=="default" or $source=="repo" then $source else "detected" end)}
+              | ($resolved[$p|join(".")].source // $layer) as $source
+              | {path:$p,layer:(if $source=="default" or $source==$layer then $source else "detected" end)}
               + (if $inherit and $p==["work","tracker"] then {sourcePath:["issue","tracker"]} else {} end)]}
             + (if $mode=="with-provenance" then {config:$out} else {} end)
           end
