@@ -114,7 +114,7 @@ manifest() {
   ' "$1/dependencies.tsv" 2>/dev/null
 }
 
-index_file() { provider_file "$directory" capabilities.tsv capabilities.tsv; }
+index_file() { provider_file "$dir" capabilities.tsv capabilities.tsv; }
 
 capability() (
   index=
@@ -124,7 +124,7 @@ capability() (
   if [ "$binding" != standalone ]; then
     if [ "$binding" = shared ]; then
       wanted="$wanted from $entry"
-      directory=$(provider "$entry" "$chain ($wanted)") || exit
+      dir=$(provider "$entry" "$chain ($wanted)") || exit
     fi
     index=$(index_file) || mismatch "capability index is missing"
     entry=$(awk -F '\t' -v name="$key" "$schema"'
@@ -142,7 +142,7 @@ capability() (
     esac
     record file "$key" "$index" "$chain" || exit
   fi
-  file=$(provider_file "$directory" "$entry" "${index:+capabilities.tsv}") ||
+  file=$(provider_file "$dir" "$entry" "${index:+capabilities.tsv}") ||
     mismatch "capability entry is missing"
   versions=$(awk -v name="$key" '
     $1 == "#" && $2 == "skill-capability:" && $3 == name {
@@ -195,10 +195,10 @@ provider() (
 $substitutes
 EOF
     present "$candidate" || continue
-    directory=$(physical_dir "$candidate") || reject 'incomplete installation'
-    : "${found:=$directory}"
-    if [ "$found" != "$directory" ]; then
-      same_entries "$found" "$directory" && same_entries "$directory" "$found" ||
+    dir=$(physical_dir "$candidate") || reject 'incomplete installation'
+    : "${found:=$dir}"
+    if [ "$found" != "$dir" ]; then
+      same_entries "$found" "$dir" && same_entries "$dir" "$found" ||
         reject 'ambiguous installation'
     fi
   done << EOF
@@ -209,14 +209,14 @@ EOF
 )
 
 visit() (
-  directory=$1
+  dir=$1
   expected=$2
   chain=$3
   case $4 in *"|$expected|"*) reject 'required cycle' ;; esac
-  skill_entry "$directory" "$expected"
-  declaration=$(provider_file "$directory" dependencies.tsv) ||
+  skill_entry "$dir" "$expected"
+  declaration=$(provider_file "$dir" dependencies.tsv) ||
     reject 'dependency declaration is missing'
-  rows=$(manifest "$directory" "$expected") || reject 'dependency declaration is missing or malformed'
+  rows=$(manifest "$dir" "$expected") || reject 'dependency declaration is missing or malformed'
   # Pilot reads the core directly.
   entries=$(printf '%s\n' "$rows" | awk -F '\t' '
     $4 == "shared" { core[$2] = $5 }
@@ -233,13 +233,13 @@ visit() (
         print k, path, (path in files), (core[k] && shared), (!shared && bundled[k] == path)
       }
     }') || fail "$chain -> resolve-config" 'shared helpers must use the same provider as the resolver'
-  checker=$directory/templates/check-dependencies.sh
+  checker=$dir/templates/check-dependencies.sh
   incompatible() { fail "$chain -> $key" "$1 is missing or incompatible"; }
   dispatch() {
     command -p grep -Fxq 'exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"' "$installed" 2>/dev/null
   }
   while IFS=' ' read -r key path declared bound bundled; do
-    installed=$directory/$path
+    installed=$dir/$path
     if [ "$bound" = 1 ]; then
       [ "$declared" = 1 ] && dispatch || incompatible 'shared helper entry'
       [ "$key" != resolve-config ] || grep -Fxq 'if [ "${1-}" = --shared-helper ]; then' "$checker" 2>/dev/null ||
@@ -272,7 +272,7 @@ EOF
         esac
         ;;
       file/)
-        file=$(provider_file "$directory" "$key") ||
+        file=$(provider_file "$dir" "$key") ||
           reject "incomplete installation, $key is missing"
         record file "$expected" "$file" "$chain" || exit
         ;;
@@ -309,15 +309,15 @@ EOF
   case $candidate in '' | false | null) return 0 ;; esac
   printf '%s\n' "$candidate" | awk "$schema"'!skill($0) { exit 1 } END { if (NR != 1) exit 1 }' ||
     reject 'optional skill selection is malformed'
-  directory=$(provider "$candidate" "$chain") || exit
-  skill_entry "$directory" "$candidate"
-  if awk 'NR > 1 && /^---$/ { exit } /^disable-model-invocation:[[:space:]]*true/ { found=1 } END { exit !found }' "$directory/SKILL.md"; then
+  dir=$(provider "$candidate" "$chain") || exit
+  skill_entry "$dir" "$candidate"
+  if awk 'NR > 1 && /^---$/ { exit } /^disable-model-invocation:[[:space:]]*true/ { found=1 } END { exit !found }' "$dir/SKILL.md"; then
     reject 'skill disables model invocation'
   fi
   if [ "$candidate" = "$default" ] && [ "$source" = sibling ] ||
-     present "$directory/dependencies.tsv" ||
+     present "$dir/dependencies.tsv" ||
      printf '%s\n' "$declaration" | grep -Fxq "candidate$tab$candidate"; then
-    visit "$directory" "$candidate" "$chain" '|'
+    visit "$dir" "$candidate" "$chain" '|'
   else
     record skill "$candidate" "$skill_file" "$chain"
   fi
@@ -332,7 +332,7 @@ if [ -z "$core_only" ] && [ ! "$0" -ef "$consumer/templates/check-dependencies.s
   runtime=inspect
 fi
 if [ -n "$inventory" ]; then
-  directory=$consumer
+  dir=$consumer
   chain=${consumer##*/}
   binding=inventory
   version=any

@@ -1,6 +1,6 @@
 #!/bin/sh
 # skill-capability: resolve-config 4
-# Detection is advisory. Raw decoding is setup-only. Private settings need a confirmed binding.
+# Detection is advisory. Private settings require confirmation.
 set -e
 
 REPO_STEM=.tituskirch-skills
