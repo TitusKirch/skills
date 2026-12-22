@@ -619,7 +619,7 @@ resolve() {
       ($r.path|join(".")) as $name
       | if $r.action=="" then .notices+=[$name] else .holds[$r.action]+=[$name] end)) as $migration
   | ($checks | split(" ") | map(select(length>0))) as $actions
-  | if ($actions | index("write") or index("all")) and ([$raw.issue.local.dir?,$raw.work.local.dir?]|map(select(.!=null))|unique|length>1)
+  | if ($actions | index("write") or index("all")) and ([($raw.issue,$raw.work)|objects|.local.dir?]|map(select(.!=null))|unique|length>1)
     then "conflicting local tracker directories" | stop else . end
   | ($migration.notices[] | "resolve-config: retired \(.) ignored; reconcile with tituskirch-skills-setup" | note),
     ($migration.holds | to_entries[] | .key as $a
