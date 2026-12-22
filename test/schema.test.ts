@@ -1420,6 +1420,7 @@ describe('maintainRepo.schedule: opt-in per step, whole days', () => {
       {
         maintainRepo: {
           schedule: {
+            'triage-security': { days: 7 },
             'merge-deps': { days: 1 },
             'update-deps': { days: 7 },
             'sync-manifest-links': { days: 30 },

@@ -1075,7 +1075,7 @@
           "default": false,
           "x-feature": {
             "id": "maintenance-schedule",
-            "summary": "maintain-repo remembers when each step of the maintenance pass last ran and can report and run only the steps that are due: weekly for the dependencies and every 30 days for the rest, or on intervals you set per step.",
+            "summary": "maintain-repo checks when each step is due. Default intervals are 7 days for GitHub alert reports and dependency steps and 30 days for other applicable steps. Choose a map to schedule specific steps.",
             "recommend": "no",
             "since": "0.31.0"
           },
@@ -1091,9 +1091,10 @@
               }
             }
           },
-          "description": "Opt-in schedule of the maintenance pass. true → the default one: merge-deps and update-deps every 7 days, every other step every 30 days where the repo has the file or folder it maintains. An object → only the steps it names, keyed by the step's skill name, each with its interval. false → the recorded decline of the feature, which schedules nothing exactly like an absent or empty schedule. Only a scheduled step takes part in the status, the due-only run and the model-free check (templates/schedule.sh); any other is never due. A scheduled step is due on first use in a clone, when its interval has elapsed since its last completed run, or when a committed change to one of its relevant paths landed on the maintenance base (pr.base) since that run. merge-deps and update-deps are driven by outside events — bot requests, registry releases — and are due by interval only. The relevant paths are fixed per step in the skill's step catalogue. Absent, empty or false → the check reports that no schedule is configured and asks for no run. The ordinary pass ignores this key. Default: false.",
+          "description": "Opt-in maintenance schedule. True schedules triage-security, merge-deps and update-deps every 7 days by interval only. Other applicable steps run every 30 days or on relevant committed path changes on pr.base. A map schedules only the named steps, each with a whole number of days. Scheduled steps are due on first use in the clone. False, absent or empty schedules nothing. Ordinary passes ignore this setting.",
           "propertyNames": {
             "enum": [
+              "triage-security",
               "merge-deps",
               "update-deps",
               "tituskirch-skills-setup",

@@ -315,6 +315,7 @@ const PLAN_CARRIERS = [
   'repo/review-external-pr',
   'repo/sync-manifest-links',
   'repo/sync-template',
+  'repo/triage-security',
   'repo/unslop',
   'repo/update-deps',
   'repo/write-devcontainer',
@@ -366,6 +367,7 @@ const TLDR_CARRIERS = [
   'repo/review-external-pr',
   'repo/sync-manifest-links',
   'repo/sync-template',
+  'repo/triage-security',
   'repo/unslop',
   'repo/update-deps',
   'repo/write-devcontainer',
@@ -490,7 +492,7 @@ describe('the generated config block is self-contained', () => {
   test('it is present in the skills that read config, and nowhere else by accident', () => {
     assert.equal(
       withConfigBlock.length,
-      43,
+      44,
       `found: ${withConfigBlock.join(', ')}`
     );
   });
@@ -813,6 +815,10 @@ const authorityClass: Record<
     reads: 'an issue body and its comments'
   },
   // REDUCED — reads third-party text with no author to check.
+  'repo/triage-security': {
+    tier: 'reduced',
+    reads: 'existing alert metadata and linked work as evidence only'
+  },
   'repo/explain-why': {
     tier: 'reduced',
     reads:

@@ -334,7 +334,12 @@ test('offline refusal probe catches reversed repair and a private value in a dia
     t.skip('strace is missing or cannot trace a child process');
     return;
   }
-  for (const skill of ['repo/atomic-commit', 'work/issue', 'docs/write-docs']) {
+  for (const skill of [
+    'repo/atomic-commit',
+    'work/issue',
+    'repo/triage-security',
+    'docs/write-docs'
+  ]) {
     cpSync(join(ROOT, 'skills', skill), join(dir, 'skills', skill), {
       recursive: true
     });

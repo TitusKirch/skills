@@ -8,7 +8,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 - **[atomic-commit](./atomic-commit/SKILL.md)** — Commits session work as atomic Conventional Commits (or just plans).
 - **[create-verification-skill](./create-verification-skill/SKILL.md)** — Validate user journeys and save them in a project-local verification skill.
 - **[explain-why](./explain-why/SKILL.md)** — Traces why a repository decision was made and which constraints still apply, with citations.
-- **[maintain-repo](./maintain-repo/SKILL.md)** — Runs the maintenance skills as one ordered pass — dependencies, config, manifest links, instructions, README, docs — gated per step.
+- **[maintain-repo](./maintain-repo/SKILL.md)** — Reports GitHub alerts and runs upkeep in order, checking each change before committing.
 - **[maintain-verification-skill](./maintain-verification-skill/SKILL.md)** — Audit project verification journeys for drift and repair confirmed stale guidance.
 - **[merge-deps](./merge-deps/SKILL.md)** — Triages a repo's open dependency-bot requests, verifying each on its own branch before merging.
 - **[modernize-pr](./modernize-pr/SKILL.md)** — Reassesses an open pull request against today's base and updates an eligible head only with explicit approval.
@@ -22,6 +22,7 @@ Commits, pull requests, releases, dependency updates and whole upkeep passes —
 - **[review-external-pr](./review-external-pr/SKILL.md)** — Reviews a contributor's pull request read-only first, and runs its checks only on a head that passed and was cleared for testing.
 - **[sync-manifest-links](./sync-manifest-links/SKILL.md)** — Keeps package manifest links current across workspaces.
 - **[sync-template](./sync-template/SKILL.md)** — Carries scaffold template changes into a repo generated from it — git merges, the skill judges apply, skip or keep per change.
+- **[triage-security](./triage-security/SKILL.md)** — Groups existing GitHub alerts and reports coverage, prior work and next steps.
 - **[unslop](./unslop/SKILL.md)** — Find newly introduced duplication and low-value prose in the current diff.
 - **[update-deps](./update-deps/SKILL.md)** — Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.
 - **[verify-behavior](./verify-behavior/SKILL.md)** — Verify a user-visible claim on a specific revision, environment or artifact.

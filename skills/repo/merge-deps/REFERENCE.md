@@ -417,22 +417,11 @@ fi
 
 ## The two bases
 
-The single most important fact about a Dependabot queue: **it is not all on one base.**
+Check each request against its own base. Dependabot version updates honor `target-branch`. [Security updates](https://github.com/dependabot/dependabot-core/issues/2767) target the default branch. With `target-branch: dev` and `main` as default, inspect `baseRefName` per PR. A workflow limited to `main` can leave a version PR with a shorter list of checks.
 
-- **Version updates** honour `target-branch` in `.github/dependabot.yml`. Where a repo sets `target-branch: dev`, they arrive on `dev`.
-- **Security updates do not honour `target-branch`.** They are raised against the repo's **default branch** — see [dependabot-core#2767](https://github.com/dependabot/dependabot-core/issues/2767) and GitHub's options reference, which caveats option after option with "unless `target-branch` defines updates to a non-default branch".
+Renovate uses the same base rules for `vulnerabilityAlerts` and version updates. Its `baseBranches` can span several branches. Read `target_branch` per MR. A source branch pipeline provides no MR verdict where jobs require `merge_request_event` or limit `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`.
 
-So a repo with `target-branch: dev` and a `main` default gets version-update PRs on `dev` and security-update PRs on `main`, from the same bot, in the same queue. **Read `baseRefName` per PR.** Any rule that assumes one base is wrong for half the queue.
-
-This is why [assessment](#assessment-checklist) resolves checks **per PR against its own base**, and it is why "the repo's CI" is not a single answer:
-
-> A workflow gated on `on.pull_request.branches: [main]` runs for the security PR and **not** for the version PR. Two PRs from the same bot, one verified by CI and one not verified at all — and the unverified one shows a check list that is merely _shorter_, not obviously empty. That is the trap.
-
-**Corollary worth reporting:** a repo whose version updates land on a base its checks ignore has a **CI gap**, not a skill problem. The project gate still runs there and its verdict is reported — but it is this run's own verdict and does **not** stand in for the checks that never ran: the request is held as `unknown`, and the report [names the gap](SKILL.md#6-report). Extending the workflow to that base is the fix.
-
-**On GitLab the split has a different cause and the same rule.** Renovate has no security-versus-version base divide — `vulnerabilityAlerts` MRs go to the same base as everything else — but `baseBranches` lets a repo point Renovate at several branches at once, and a queue spread across them looks identical from the outside. So the rule does not change: **read `target_branch` per MR**, never once per run.
-
-**And the check-coverage trap is if anything sharper there.** A GitLab job runs for a merge request only where its `rules:` admit `$CI_PIPELINE_SOURCE == "merge_request_event"`, and a repo whose `.gitlab-ci.yml` says nothing about merge requests produces **no MR pipeline at all** — the MR shows the source branch's own branch pipeline, which never saw the target branch. Jobs narrowed with `$CI_MERGE_REQUEST_TARGET_BRANCH_NAME` reproduce GitHub's `branches:` gate exactly. Either way the verdict is the same one: **a pipeline that did not run is `unknown`, never green.**
+On both forges incomplete [check coverage](#assessment-checklist) means `unknown`. Hold the request even if the local gate passed. [Report the CI gap](SKILL.md#6-report) and recommend extending coverage.
 
 ## forge / git recipes
 
@@ -558,12 +547,50 @@ fi
 gh pr comment --repo "$qualified" "$n" --body "@dependabot rebase"   # on conflict, and after every merge (see below)
 ```
 
-**Open alerts, and which have no PR:**
+#### Open alerts
+
+Only `triage-security` can refresh its consolidated count. Keep `snapshot` from this run, even if unknown. Use `{}` after a merge, wait, scope or access change until the reader reruns. Set `binding` from fresh GitHub metadata `{host,id,ref,head}` (numeric project ID, default ref, full head). Without triage, unset both. Never cache results or use them to authorize a merge.
 
 ```bash
-gh api --hostname "$host" "repos/$repository/dependabot/alerts" --paginate \
-  --jq '.[] | select(.state=="open") | {number, pkg: .dependency.package.name, sev: .security_advisory.severity, fix: .security_vulnerability.first_patched_version}'
+# advisories:begin
+advisories=$(
+  set -o pipefail
+  unset GH_DEBUG DEBUG
+  count=
+  if [ -n "${snapshot-}" ]; then
+    [ -n "${binding-}" ] || exit 1
+    proof=$(printf '%s\n' "$binding" | jq -er --arg host "$host" '
+      select(.host == $host and (.id | type == "number" and . > 0) and
+        (.ref | startswith("refs/heads/")) and (.head | test("^[a-f0-9]{40}$")))
+      | .host, .id, .ref, .head' 2>/dev/null | sha256sum 2>/dev/null) || exit 1
+    count=$(printf '%s\n' "$snapshot" | jq -se --arg proof "${proof%% *}" '
+      select(length == 1) | .[0] | select(.binding == $proof) | .dependabot
+      | select(type == "number" and . >= 0 and . == floor)' 2>/dev/null) || exit 1
+    if printf '%s\n' "$snapshot" | jq -ce '
+      select(([.no_pr, .no_fix] | all(type == "number" and . >= 0 and . == floor))
+        and .no_pr <= .dependabot and .no_fix <= .dependabot)
+      | {reused: .dependabot, no_pr, no_fix}' 2>/dev/null
+    then exit 0; fi
+  fi
+  gh api --hostname "$host" --method GET --paginate --slurp \
+    "repos/$repository/dependabot/alerts?state=open&per_page=100" 2>/dev/null |
+    jq -sce --arg count "$count" '
+      select(length == 1) | .[0] |
+      select(type == "array" and length > 0 and all(.[]; type == "array")
+        and (length == 1 or all(.[]; length > 0)))
+      | add | select(all(.[]; .state == "open" and (.number | type == "number" and . > 0 and . == floor)))
+      | select(length == (unique_by(.number) | length) and ($count == "" or length == ($count | tonumber)))
+      | map({number, pkg: (.dependency.package.name |
+          if type == "string" and test("^[@a-zA-Z0-9_./+-]{1,120}$") then . else "unknown" end),
+          fix: (.security_vulnerability |
+            if has("first_patched_version") and .first_patched_version == null then null
+            else .first_patched_version.identifier |
+            if type == "string" and test("^[0-9][a-zA-Z0-9.+_-]{0,80}$") then . else "unknown" end end)})' 2>/dev/null
+) || advisories=unknown
+# advisories:end
 ```
+
+Keep details in memory and private. When triage runs, the fallback supplies PR leads only. Preserve all reader counts, including unknowns. Verify package scope and fixed versions independently. On disagreement or gaps, mark PR coverage unknown. Report missing fixes separately.
 
 ### GitLab — `glab`
 

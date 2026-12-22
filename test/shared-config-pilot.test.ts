@@ -198,7 +198,7 @@ function install(source: string, target: string, linked: boolean) {
 }
 
 for (const layout of ['individual copy', 'full copy', 'full link']) {
-  test(`all three consumers validate the core and roll back with ${layout} installs`, (t) => {
+  test(`the original consumers validate the core and roll back with ${layout} installs`, (t) => {
     const box = sandbox(null);
     t.after(box.cleanup);
     layers(box);
@@ -350,6 +350,21 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
     }
   });
 }
+
+test('triage-security reads attendance through the shared resolver without installing issue', (t) => {
+  const box = sandbox(null, 'repo/triage-security');
+  t.after(box.cleanup);
+  layers(box);
+  const output = join(dirname(box.xdg), 'pilot');
+  exportPilot(output);
+  const shared = join(output, 'triage-security');
+  rmSync(join(output, 'issue'), { recursive: true });
+  const probe = 'printf "%s" "$attended"';
+  const expected = readConfig(box, box.skill, probe);
+  assert.deepEqual(expected, { status: 0, stdout: 'false', stderr: '' });
+  assert.deepEqual(readConfig(box, shared, probe), expected);
+  assert.ok(!existsSync(join(shared, 'templates/resolve-config.sh')));
+});
 
 test('the installed recipes keep resolver modes, provenance and read failures', (t) => {
   const box = sandbox(null, 'work/issue');
