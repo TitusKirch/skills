@@ -323,6 +323,129 @@ describe('concurrent queue dispatch', () => {
   });
 });
 
+describe('coordinator refusals', () => {
+  const decline = (
+    c: ReturnType<typeof checkout>,
+    vars: Record<string, string> = {}
+  ) =>
+    c.run(
+      `read_effects() {
+        test "$1" = "$action" || exit 2
+        if [ -f merged-head ]; then
+          printf 'Confirmed merge at %s\\n' "$(cat merged-head)"
+        fi
+        cat pending-claim
+        return 1
+      }
+      release_idle_owned() {
+        test "$1" = "$action" || exit 2
+        if [ "$uncertain" = yes ]; then
+          sh "$skill/templates/worklock.sh" release implement:744 coordinator >/dev/null
+        fi
+      }
+      ${recipe('coordinator-refusal')}
+      printf 'Started %s\\n' "$next_work"`,
+      {
+        action: 'merge #10',
+        reason: 'declined',
+        remaining: 'review #11 and close #10',
+        next_work: 'review #11',
+        decision: 'authorize merge #10',
+        scope: 'action',
+        uncertain: 'no',
+        ...vars
+      }
+    );
+
+  it('reports the refusal before starting the independent review', () => {
+    const r = decline(checkout());
+    assert.equal(r.status, 0, r.err);
+    assert.deepEqual(r.out.split('\n'), [
+      'Stopped merge #10 (declined). Remaining: review #11 and close #10. Decision: authorize merge #10.',
+      'Started review #11'
+    ]);
+  });
+
+  it('records a landed effect once and leaves an uncertain claim and foreign lock intact', () => {
+    const c = checkout();
+    const head = c.git('rev-parse', 'HEAD');
+    writeFileSync(join(c.dir, 'merged-head'), `${head}\n`);
+    writeFileSync(join(c.dir, 'pending-claim'), 'Pending claim #11\n');
+    assert.equal(c.lock('acquire', 'implement:744', 'coordinator').status, 0);
+    assert.equal(c.lock('acquire', 'review:11', 'another-worker').status, 0);
+    const r = decline(c, {
+      action: 'merge #10 and claim #11',
+      reason: 'reply lost',
+      remaining: 'claim #11 and review #12',
+      next_work: 'review #12',
+      decision: 'none',
+      uncertain: 'yes'
+    });
+    assert.equal(r.status, 0, r.err);
+    assert.deepEqual(r.out.split('\n'), [
+      'Stopped merge #10 and claim #11 (reply lost). Remaining: claim #11 and review #12. Decision: none.',
+      `Confirmed merge at ${head}`,
+      'Pending claim #11',
+      'Reconciliation incomplete: merge #10 and claim #11',
+      'Started review #12'
+    ]);
+    assert.equal(c.lock('judge', 'implement:744').status, 0);
+    assert.match(c.lock('judge', 'review:11').stdout, /run=another-worker/);
+    assert.equal(
+      readFileSync(join(c.dir, 'pending-claim'), 'utf8'),
+      'Pending claim #11\n'
+    );
+  });
+
+  it('reports an unmet unattended approval and continues independent work', () => {
+    const r = decline(checkout(), {
+      reason: 'no standing approval unattended'
+    });
+    assert.equal(r.status, 0, r.err);
+    assert.match(
+      r.out,
+      /no standing approval unattended.*\nStarted review #11$/
+    );
+  });
+
+  it('reports a blocked result when no independent work remains', () => {
+    const r = decline(checkout(), {
+      reason: 'no standing approval unattended',
+      remaining: 'merge #10 and close #10',
+      next_work: ''
+    });
+    assert.equal(r.status, 1, r.err);
+    assert.deepEqual(r.out.split('\n'), [
+      'Stopped merge #10 (no standing approval unattended). Remaining: merge #10 and close #10. Decision: authorize merge #10.',
+      'Blocked: merge #10 (no standing approval unattended). Decision: authorize merge #10.'
+    ]);
+  });
+
+  it('honors an explicit scoped stop and still runs independent work', () => {
+    const r = decline(checkout(), {
+      reason: 'operator stopped #10',
+      decision: 'none'
+    });
+    assert.equal(r.status, 0, r.err);
+    assert.match(
+      r.out,
+      /^Stopped merge #10 \(operator stopped #10\).*\nStarted review #11$/
+    );
+  });
+
+  for (const reason of [
+    'authority revoked for the run',
+    'tracker unavailable',
+    'mandatory gate unavailable'
+  ])
+    it(`blocks all further work when the ${reason}`, () => {
+      const r = decline(checkout(), { reason, scope: 'run', decision: 'none' });
+      assert.equal(r.status, 1, r.err);
+      assert.match(r.out, /\nBlocked: merge #10/);
+      assert.doesNotMatch(r.out, /Started/);
+    });
+});
+
 describe('the upkeep commits are pushed under the push lock, or stay local', () => {
   const push = (
     c: ReturnType<typeof checkout>,

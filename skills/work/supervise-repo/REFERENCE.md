@@ -64,7 +64,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 
 ## Installation freshness
 
-Resolve and recheck **Optional** `tituskirch-skills-setup` through the registry. Run its freshness check with the loaded supervisor and known worker `SKILL.md` paths as `--loaded` arguments. Reuse each notice across rounds and workers on the same copy and revision. Missing evidence or tooling is unknown. Continue valid runs.
+Resolve and recheck **Optional** `tituskirch-skills-setup` through the registry. Pass loaded supervisor and known worker `SKILL.md` paths as `--loaded`. Reuse notices per copy and revision. Report missing evidence or tooling as unknown and continue valid runs.
 
 ## Rounds
 
@@ -122,7 +122,7 @@ printf '%s\n' "$said"
 
 ### The upkeep holds the tree lock
 
-`maintain-repo` takes no lock. Take one run id, `run=$(sh "$skill/templates/worklock.sh" id)`. Before calling it, run `sh "$skill/templates/worklock.sh" acquire tree "$run" upkeep` in the checkout it edits:
+Before upkeep, mint `run=$(sh "$skill/templates/worklock.sh" id)` and run `sh "$skill/templates/worklock.sh" acquire tree "$run" upkeep` in its checkout.
 
 - **`0`** → pass the lock's run id. `heartbeat tree "$run" upkeep` before every step. Stop on `12`.
 - **`10`** → wait as above, then acquire again. **`11`** → no upkeep in this run; report the lock.
@@ -130,15 +130,35 @@ printf '%s\n' "$said"
 
 ## What a failure stops
 
-- An unclear result, approval wait or silence past `work.lock.staleAfter` stops the issue. The queue reconciles the indeterminate attempt before any restart.
-- A missing skill, launcher or worker stops its loop. A red upkeep gate, declined commit or unfinished step stops upkeep. Publish earlier upkeep commits only under [the push rules](#pushing-the-upkeep-commits).
-- `gate unavailable`, broken config or a hard tracker, Git or remote failure stops the whole run, including further launches, closing, upkeep and pushes. An ordinary push refusal leaves its commits local and follows the normal exit.
+- Unclear results, approval waits or stale workers stop their issue pending queue reconciliation.
+- Missing skills, launchers or workers stop their loop. Red gates, declined commits or unfinished steps stop upkeep. [Publish](#pushing-the-upkeep-commits) eligible earlier commits.
+- A refusal, missing approval or scoped stop parks the action and its dependents across rounds. Keep refused pushes local.
+- Revocation stops its named scope. An unavailable gate, broken config or hard tracker, Git or remote failure stops the whole run.
+
+Check authority and dependencies before dispatch. Separate calls by permission. Report refusals immediately. Use `scope=run` for a whole-run stop and empty `next_work` when no independent work is eligible.
+
+```sh
+# coordinator-refusal:begin
+printf 'Stopped %s (%s). Remaining: %s. Decision: %s.\n' \
+  "$action" "$reason" "${remaining:-none}" "$decision"
+if [ "$uncertain" = yes ]; then
+  read_effects "$action" || printf 'Reconciliation incomplete: %s\n' "$action"
+fi
+release_idle_owned "$action" || printf 'Cleanup unresolved: %s\n' "$action"
+if [ "$scope" = run ] || [ -z "$next_work" ]; then
+  printf 'Blocked: %s (%s). Decision: %s.\n' "$action" "$reason" "$decision"
+  exit 1
+fi
+# coordinator-refusal:end
+```
+
+`read_effects` uses permitted reads of the exact PR, head, tracker record or worker. Record confirmed effects once and keep uncertainty pending. `release_idle_owned` follows cleanup rules for this action’s proven idle resources. Report unresolved effects and cleanup. Start eligible independent work promptly. Never retry a refusal through another command.
 
 ## Pushing the upkeep commits
 
-`maintain-repo` commits and never pushes; the push is this skill's. Its approval, attended or not, is what the repo committed — `work.branch: branch:<pr.base>` sends agents' commits straight to that branch, `maintainRepo.schedule` runs the upkeep — and the request that started this run.
+The supervisor owns the upkeep push. Require approval in the request and committed `work.branch: branch:<pr.base>` and `maintainRepo.schedule`, regardless of attendance.
 
-**Only after a green gate.** `maintain-repo` commits a step only once its gate was green on exactly that tree, so the push ends at **the newest commit of the pass** — also where a later step stopped on red. A pass that stopped **because of a commit** — one that took part of the changes, or one the pass did not make — leaves a tree no gate has seen: push nothing and report it.
+**Only after a green gate.** Push through the pass's newest commit with an exact-tree green gate, even if a later step failed verification. If a partial or foreign commit stopped the pass, keep it local and report it.
 
 ```sh
 # upkeep-push:begin
@@ -189,11 +209,11 @@ echo "pushed $head"
 
 ## Protected delivery
 
-Use the [bounded dev procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#bounded-delivery-through-dev) with the verified destination and task grant. Revalidate it before each submission and on resume. Reconcile outstanding attempts even after a stop. Report merge commits, queued entries and blockers separately. The grant conveys no tracker closure authority.
+Follow the [bounded dev procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#bounded-delivery-through-dev) with a verified destination and task grant. Recheck before each submission and on resume. Reconcile outstanding attempts after a stop. Report merge commits, queued entries and blockers separately. Closure needs separate authority.
 
 ### Bounded task decision
 
-Run this recipe with the fresh [snapshot](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#offline-decision-snapshot) on stdin and `loop=$skill/templates/work-loop.sh`. It evaluates evidence without contacting the forge. Use the existing protected submission and reconciliation procedures for any action.
+Pass the fresh [snapshot](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#offline-decision-snapshot) on stdin and set `loop=$skill/templates/work-loop.sh`. This decision runs offline. Follow protected submission and reconciliation for writes.
 
 ```sh
 # bounded-landing:begin
@@ -324,7 +344,7 @@ if close_approval; then echo true; else echo false; fi
 
 An open pull request, a base that cannot be read, and an unset `pr.base` all leave the issue open.
 
-**3. The accepting verdict records no finding of severity `high`.** It is the newest verdict on the issue or on its bound pull request by an author with authority. Binding, authority and the record's shape are **Binding the pushed artifact** in `implement-issue`'s REFERENCE, and **Author authority** and **The findings record** in `review-issue`'s. A hint counts like a blocker here: severity is the impact, not whether it blocked.
+**3. Require an accepting verdict with no `high` findings.** Use the newest authorized verdict on the issue or bound PR. Binding, authority and the record's shape are **Binding the pushed artifact** in `implement-issue`'s REFERENCE, and **Author authority** and **The findings record** in `review-issue`'s. Count hints by severity too.
 
 ````sh
 # close-verdict:begin
@@ -353,24 +373,24 @@ printf '%s' "$body" | jq -Rsr --arg head "$head" '
 # close-verdict:end
 ````
 
-An authorized merge reconciled as accepted supplies ordinary acceptance evidence. For native layers, run `stack-check landing` with the verdict's binding via the checked **Optional** `implement-issue` provider's work-loop script. Recheck in step 4. Keep issues open and report unavailable providers or failed proofs.
+An authorized merge reconciled as accepted proves ordinary acceptance. For native layers, run `stack-check landing` on the verdict binding via the checked **Optional** `implement-issue` work-loop. Recheck at closure. Report failed proofs or missing providers and leave the issue open.
 
 **4. Re-read, then close.** Require open, `accepted`, matching artifact and authorized landing. Run `gh issue close --repo "$qualified" "$n"` or `glab issue close --repo "$webUrl" "$iid"` on the resolved host, or Linear's `save_issue` with the mapped done state. Report a missing mapping. Local acceptance is terminal. Preserve labels and comments. Read closure back with `gh issue view --repo "$qualified" "$n" --json state` or `glab issue view --repo "$webUrl" "$iid" --output json`. Report failures and stop on tracker outage.
 
 ## Progress updates
 
-Before each launch or wait, report changed queue/worker evidence, blockers, decisions, impact and next action by issue. Include the relevant PR, revision or proposal. Deduplicate proven repeats across observers and rounds, even out of order. Report uncertainty, conflicts, stalls and resolutions. On restart or status request read tracker and locks afresh; status leaves progress memory intact.
+Before launch or wait, report changed evidence, blockers, decisions, impact and next action by issue, with PR, revision or proposal. Deduplicate proven repeats across observers and rounds, including out-of-order signals. Report uncertainty, conflicts, stalls and resolutions. Refresh tracker and locks on restart or status. Preserve progress memory on status.
 
 ## The report
 
-Lead with **TL;DR** totals by outcome. Keep one entry per tracker-qualified issue with station, outcome, reason and proof pointer. Use obsolete reports as context and mark unsupported outcomes unknown. Queues reconcile indeterminate workers. Use read-only tracker and Git evidence for reports and closing. Keep launch and exit identification and full verification, outcome, tracker, decision, unit result, ownership and recovery records.
+Lead with **TL;DR** totals. Give each qualified issue one station, outcome, reason and proof pointer. Treat obsolete reports as context and unsupported outcomes as unknown. Queues reconcile indeterminate workers. Use read-only tracker and Git evidence. Keep launch, exit, verification, outcome, tracker, decision, unit result, ownership and recovery records.
 
-- **Finished** — acceptances from this run still matching tracker state and revision. Confirm the full head against the bound PR, latest issue commit or authorized merge into base. Give close status and any reason for staying open. Report upkeep and its publication separately.
-- **Other confirmed outcomes** — handoffs, returns and other supported transitions. An `awaitingReview` handoff leaves CI unknown unless the queue supplied check evidence for that head.
-- **Awaiting checks** — explicit pending checks for the current revision, with the check and head where available.
+- **Finished** — this run’s acceptances still matching tracker state and full head on the bound PR, latest issue commit or authorized base merge. Give closure status and any reason for staying open. Report upkeep and publication separately.
+- **Other confirmed outcomes** — handoffs, returns and other proven transitions. Handoff CI stays unknown without exact-head queue evidence.
+- **Awaiting checks** — pending checks for the current head.
 - **Skipped or held** — skips, holds, withholds and deferrals with reasons.
-- **Unresolved** — stale, failed or indeterminate results, with the gap, mismatch or worker terminal where known.
-- **Needs you** — blocker and escalation reasons, decisions, briefs to approve and full pending proposals. Include held merges and majors, local upkeep commits and orphaned lock removal commands. For unchanged older proposals give the date and direct `refine-issue` route to print them again. Count each issue in one outcome.
-- **Not run** — one line per omitted part with its reason. Previews and unavailable optional queues contribute zero completions.
+- **Unresolved** — stale, failed or indeterminate results with the evidence gap and any known worker terminal.
+- **Needs you** — blockers, escalations, decisions, briefs and full proposals. Include held merges and majors, local upkeep commits and orphaned lock removal commands. For unchanged older proposals give the date and `refine-issue` route.
+- **Not run** — omitted parts and reasons. Previews and unavailable queues yield zero completions.
 
-Report elapsed time from approval to the confirmed requested endpoint where timestamps exist, with review and merge waits, outstanding waits and operator interventions. Use tracker transitions and exact revision evidence for completion.
+Use tracker transitions and exact revisions for approval-to-confirmed-endpoint timing, including review and merge waits, pending waits and interventions.

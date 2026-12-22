@@ -66,7 +66,7 @@ Use [protected delivery](REFERENCE.md#protected-delivery) to capture an explicit
 
 Own one authorized task, including its work set, endpoint, dispatch, cancellation, recovery and report. Carry its ID, forge target, limits and evidence through all queues, corrections, upkeep and restarts (`task help` in [`templates/work-loop.sh`](templates/work-loop.sh)).
 
-Where parallel work has shared capacity and the client supports individual completion events, call the existing queues under [Rounds](REFERENCE.md#rounds). Review, implement, refine is the priority among eligible starts. Otherwise run serial rounds in that order and report the reason. Keep the existing [failure stops](REFERENCE.md#what-a-failure-stops) and route decisions to the operator.
+With shared parallel capacity and individual completion events, call the queues under [Rounds](REFERENCE.md#rounds). Review, implement, refine is the priority among eligible starts. Otherwise run serial rounds in that order and report the reason. Apply [failure rules](REFERENCE.md#what-a-failure-stops) to every action and route decisions to the operator.
 
 For a named decision, [keep scheduling the work it leaves runnable](REFERENCE.md#pending-decisions).
 

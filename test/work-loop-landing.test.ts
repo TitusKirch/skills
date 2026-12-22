@@ -4,9 +4,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { checkoutRuntime, ROOT } from './helpers.ts';
 
 const sha = (digit: number) => String(digit).repeat(40);
+const epoch = 1767225600;
 const target = {
   host: 'github.com',
   repo: 'acme/shop',
@@ -43,7 +44,7 @@ function fixture() {
   };
 }
 
-function run(mode: string, input: object, cwd = ROOT) {
+function run(mode: string, input: object, cwd = ROOT, admissionAt?: number) {
   const loop = join(ROOT, 'scripts/work-loop.sh');
   const args =
     mode === 'task' ? ['-c', boundedLandingRecipe()] : [loop, 'landing', mode];
@@ -51,23 +52,31 @@ function run(mode: string, input: object, cwd = ROOT) {
     cwd,
     input: JSON.stringify(input),
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${cwd}:${process.env.PATH}`, loop }
+    env: {
+      ...process.env,
+      PATH: `${cwd}:${process.env.PATH}`,
+      loop,
+      FIXTURE_ADMISSION_AT: new Date(
+        (admissionAt ?? epoch) * 1000
+      ).toISOString()
+    }
   });
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 }
 
 function boundedLandingRecipe() {
+  return recipe('supervise-repo', 'bounded-landing');
+}
+
+function recipe(skill: string, name: string) {
   const reference = readFileSync(
-    join(ROOT, 'skills/work/supervise-repo/REFERENCE.md'),
+    join(ROOT, 'skills/work', skill, 'REFERENCE.md'),
     'utf8'
   );
-  const start = reference.indexOf('# bounded-landing:begin');
-  const end = reference.indexOf('# bounded-landing:end');
-  assert.ok(
-    start !== -1 && end > start,
-    'the bounded landing recipe lost its markers'
-  );
+  const start = reference.indexOf(`# ${name}:begin`);
+  const end = reference.indexOf(`# ${name}:end`);
+  assert.ok(start !== -1 && end > start, `Missing ${name} recipe markers`);
   return reference.slice(start, end);
 }
 
@@ -93,30 +102,35 @@ esac
 [ "$*" = 'api --hostname github.com --method POST graphql --input -' ] || exit 99
 request=$(cat)
 pr=$(printf '%s\n' "$request" | jq -r '.variables.pr // (.variables.input.pullRequestId | sub("^PR_"; "") | tonumber)')
+tip="${options.tip ?? sha(9)}"
+first="${options.head ?? sha(1)}"
+if [ -f "$(dirname "$0")/refs" ]; then read -r tip first < "$(dirname "$0")/refs"; fi
 case "$pr" in
-  51) head="${options.head ?? sha(1)}"; branch=ai/31-change ;;
+  51) head="$first"; branch=ai/31-change ;;
   52) head="${sha(2)}"; branch=ai/32-change ;;
   *) exit 99 ;;
 esac
 if printf '%s\n' "$request" | jq -e --argjson pr "$pr" '
   .variables == {owner:"acme",repo:"shop",trunk:"dev",ref:"refs/heads/dev",pr:$pr}' >/dev/null; then
-  jq -nc --arg pr "PR_$pr" --arg head "$head" --arg branch "$branch" '{data:{repository:{
-    databaseId:19,ref:{target:{oid:"${options.tip ?? sha(9)}"}},mergeQueue:{id:"MQ_dev"},
+  jq -nc --arg pr "PR_$pr" --arg head "$head" --arg branch "$branch" --arg tip "$tip" '{data:{repository:{
+    databaseId:19,ref:{target:{oid:$tip}},mergeQueue:{id:"MQ_dev"},
     pullRequest:{id:$pr,state:"OPEN",isDraft:false,mergeable:"MERGEABLE",headRefName:$branch,headRefOid:$head,baseRefName:"dev",
       headRepository:{databaseId:19},stack:null,mergeQueueEntry:null,autoMergeRequest:null}
   }}}'
   exit $?
 fi
 printf '%s\n' "$pr" >> "$(dirname "$0")/mutations"
-printf '%s\n' "$request" | jq -ce --arg id "PR_$pr" --arg head "$head" --arg pr "$pr" '
+receipt=$(printf '%s\n' "$request" | jq -ce --arg id "PR_$pr" --arg head "$head" --arg pr "$pr" --arg at "$FIXTURE_ADMISSION_AT" '
   select(.variables.input == {pullRequestId:$id, expectedHeadOid:$head})
   | select(.query | contains("enqueuePullRequest"))
   | if $pr == "${options.refuse ?? ''}" then
       {data:{enqueuePullRequest:null},errors:[{type:"UNPROCESSABLE",path:["enqueuePullRequest"],message:"A required check failed"}]}
     else {data:{enqueuePullRequest:{mergeQueueEntry:{
-      id:("entry-"+$pr),enqueuedAt:"2026-01-01T00:00:00Z",headCommit:{oid:$head},
+      id:("entry-"+$pr),enqueuedAt:$at,headCommit:{oid:$head},
       mergeQueue:{id:"MQ_dev"},pullRequest:{id:$id}
-    }}}} end' || exit $?
+    }}}} end') || exit $?
+printf '%s\n' "$receipt" > "$(dirname "$0")/entry-$pr"
+printf '%s\n' "$receipt"
 [ "$pr" != "${options.refuse ?? ''}" ]
 `,
       { mode: 0o700 }
@@ -130,8 +144,14 @@ printf '%s\n' "$request" | jq -ce --arg id "PR_$pr" --arg head "$head" --arg pr 
 }
 
 function git(cwd: string, ...args: string[]) {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const date = '2026-01-01T00:00:00Z';
+  const result = spawnSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }
+  });
   assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
 }
 
 function taskFixture() {
@@ -835,4 +855,643 @@ test('continues independent PRs after a refusal and preserves admitted and merge
     },
     { refuse: 51 }
   );
+});
+
+type ReviewRound = {
+  head: string;
+  handoff: number;
+  start: number;
+  verdict: number;
+  finding?: string;
+};
+
+const supervisor = join(ROOT, 'skills/work/supervise-repo');
+
+function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
+  return withForge((cwd, mutations) => {
+    const runRecipe = (script: string, vars: Record<string, string>) => {
+      const result = spawnSync('sh', ['-c', script], {
+        cwd,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ...checkoutRuntime(supervisor),
+          XDG_CONFIG_HOME: join(cwd, 'empty-config'),
+          skill: supervisor,
+          ...vars
+        }
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    const task = (...args: string[]) => {
+      const result = spawnSync(
+        'sh',
+        [
+          join(ROOT, 'scripts/work-loop.sh'),
+          'task',
+          args[0]!,
+          'demo',
+          ...args.slice(1)
+        ],
+        {
+          cwd,
+          encoding: 'utf8',
+          env: { ...process.env, XDG_CONFIG_HOME: join(cwd, 'empty-config') }
+        }
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    const ref = (issue: number) => `github:acme/shop#${issue}`;
+    const admit = (
+      id: string,
+      stage: string,
+      issue: number,
+      revision: string
+    ) => task('admit', id, stage, ref(issue), revision, 'demo-drain');
+    const complete = (
+      id: string,
+      stage: string,
+      issue: number,
+      revision: string
+    ) => {
+      assert.equal(admit(id, stage, issue, revision).state, 'admitted');
+      task('finish', id);
+    };
+
+    git(cwd, 'symbolic-ref', 'HEAD', 'refs/heads/dev');
+    git(cwd, 'config', 'user.name', 'Delivery fixture');
+    git(cwd, 'config', 'user.email', 'fixture@example.invalid');
+    git(cwd, 'config', 'commit.gpgsign', 'false');
+    writeFileSync(join(cwd, 'guide.txt'), 'Retain the heading.\n');
+    git(cwd, 'add', 'guide.txt');
+    git(cwd, 'commit', '-qm', 'Fixture dev');
+    const tip = git(cwd, 'rev-parse', 'dev');
+    git(cwd, 'switch', '-qc', 'ai/31-change');
+    writeFileSync(
+      join(cwd, 'guide.txt'),
+      'Retain the heading.\nUse the active filter.\n'
+    );
+    git(cwd, 'commit', '-qam', 'Document the active filter');
+    const firstHead = git(cwd, 'rev-parse', 'HEAD');
+    git(cwd, 'switch', '-q', 'dev');
+    writeFileSync(join(cwd, 'refs'), `${tip} ${firstHead}\n`);
+
+    const issues = mixed ? [31, 32, 33, 34] : [31];
+    const snapshot = taskFixture();
+    const grant = { ...snapshot.grant, issues, tip };
+    const rounds = new Map<number, ReviewRound[]>();
+    const approvals = new Map([
+      [31, 0],
+      [32, 0]
+    ]);
+    const questions = new Set<string>();
+    const decisions = new Map<string, number>();
+    const checkedHeads = new Map<number, string>();
+    const started: number[] = [];
+    const landed = new Set<number>();
+    const decisionKey = 'export heading';
+    const scheduled = (
+      candidates: {
+        issue: number;
+        stage: string;
+        wait?: { reason: string; until: string };
+      }[],
+      recovery: { ref: string; state: string }[] = []
+    ) =>
+      runRecipe(recipe('supervise-repo', 'coordinate-next'), {
+        admission: JSON.stringify({
+          candidates: candidates.map(({ issue, ...entry }) => ({
+            ref: ref(issue),
+            ...entry
+          })),
+          attempts: recovery,
+          concurrency: 3,
+          stopped: null,
+          scope: issues.map(ref),
+          cap: 12
+        })
+      });
+    const children = () =>
+      [33, 34].map((issue) => ({
+        issue,
+        stage: 'implement',
+        wait: !decisions.has(decisionKey)
+          ? { reason: 'shared choice', until: 'maintainer decision' }
+          : issue === 34 && !landed.has(31)
+            ? { reason: 'prerequisite #31', until: 'confirmed dev merge' }
+            : undefined
+      }));
+    const askForSharedDecision = () => {
+      for (const candidate of children()) {
+        if (candidate.wait?.reason === 'shared choice')
+          questions.add(decisionKey);
+      }
+    };
+    const readChecks = (issue: number, tick: number, head: string) => ({
+      tick,
+      head,
+      checks: snapshot.protection.required
+        .filter((name) => issue !== 33 || tick < 22 || name !== 'CodeQL')
+        .map((name) => ({ name, result: 'success', sha: head }))
+    });
+    const checkEvidence: {
+      review?: ReturnType<typeof readChecks>;
+      delivery?: ReturnType<typeof readChecks>;
+    } = {};
+    const review = (issue: number, round: ReviewRound) => {
+      const findings = round.finding
+        ? [
+            {
+              kind: 'requirement',
+              severity: 'high',
+              blocking: true,
+              id: round.finding
+            }
+          ]
+        : [];
+      const record = JSON.stringify({ version: 1, findings });
+      const verdict = round.finding ? 'changes requested' : 'accepted';
+      const body = [
+        `AI review — ${verdict} (head ${round.head})`,
+        '',
+        '### Findings record',
+        '',
+        '```json',
+        record,
+        '```'
+      ].join('\n');
+      const read = runRecipe(recipe('report-loop', 'verdict-findings'), {
+        body
+      });
+      assert.equal(read.record, 'used');
+      assert.deepEqual(
+        read.findings.map(({ id }: { id: string }) => id),
+        round.finding ? [round.finding] : []
+      );
+      rounds.set(issue, [...(rounds.get(issue) ?? []), round]);
+      if (read.findings.length === 0) {
+        const observed = readChecks(issue, round.verdict, round.head);
+        assert.deepEqual(
+          observed.checks,
+          snapshot.protection.required.map((name) => ({
+            name,
+            result: 'success',
+            sha: round.head
+          }))
+        );
+        if (issue === 33) checkEvidence.review = observed;
+        checkedHeads.set(issue, round.head);
+      }
+    };
+
+    const members = (tick: number, liveTip: string) =>
+      issues.flatMap((issue) => {
+        const head = checkedHeads.get(issue);
+        if (head === undefined) return [];
+        const reviewed = rounds.get(issue)!.at(-1)!;
+        const member = snapshot.members[0]!;
+        const observed = readChecks(issue, tick, head);
+        if (issue === 33) checkEvidence.delivery = observed;
+        return [
+          {
+            ...member,
+            ...layer(issue, issue + 20, issue - 30),
+            sha: head,
+            verdict: {
+              ...member.verdict,
+              id: `review-${issue}-${reviewed.verdict}`,
+              sha: head,
+              at: epoch + reviewed.verdict
+            },
+            checks: observed.checks,
+            integration: { ...member.integration, tip: liveTip, head }
+          }
+        ];
+      });
+    type Attempt = {
+      issue: number;
+      pr: number;
+      sha: string;
+      queue: string;
+      startedAt: number;
+      observedAt: number;
+      active?: boolean;
+      admission?: { id: string; at: number };
+      merge?: { oid: string; at: number };
+    };
+    const attempts: Attempt[] = [];
+    const confirmedScopes = new Map<number, ReturnType<typeof run>>();
+    const reconcile = (attempt: Attempt, tick: number) =>
+      run(
+        'reconcile',
+        {
+          confirmed: confirmedScopes.get(attempt.issue),
+          attempts: [attempt],
+          now: epoch + tick
+        },
+        cwd
+      ).records[0];
+    const decide = (tick: number) => {
+      const liveTip = git(cwd, 'rev-parse', 'dev');
+      git(cwd, 'merge-base', '--is-ancestor', tip, liveTip);
+      const journal = attempts.map((attempt) => ({
+        ...reconcile(attempt, tick),
+        issue: attempt.issue
+      }));
+      const eligible = mergeAuthorized ? members(tick, liveTip) : [];
+      const decision = run(
+        'task',
+        {
+          ...snapshot,
+          tip: liveTip,
+          advancedFrom: liveTip === tip ? null : tip,
+          members: eligible,
+          journal,
+          grant: mergeAuthorized ? grant : null
+        },
+        cwd
+      );
+      for (const { issue, pr, sha, active, merge } of attempts) {
+        const expected = merge
+          ? { outcome: 'merged', merge: merge.oid }
+          : active
+            ? { outcome: 'queued' }
+            : { outcome: 'blocked', reason: 'reconcile prior submission' };
+        assert.deepEqual(
+          decision.records.find(
+            (row: { issue: number }) => row.issue === issue
+          ),
+          { issue, pr, sha, ...expected },
+          `bounded decision for prior attempt #${issue} at tick ${tick}`
+        );
+      }
+      return { decision, journal, eligible };
+    };
+    const submit = (issue: number, tick: number) => {
+      const { decision, eligible } = decide(tick);
+      if (!mergeAuthorized) {
+        assert.deepEqual(decision, { action: 'acceptance-only', records: [] });
+        return;
+      }
+      assert.equal(
+        decision.records.find((row: { issue: number }) => row.issue === issue)
+          .outcome,
+        'enqueue'
+      );
+      const member = eligible.find((row) => row.issue === issue)!;
+      const input = {
+        ...snapshot,
+        tip,
+        protection: snapshot.protection,
+        members: [member],
+        requests: [member.pr],
+        candidate: { tip, protected: true }
+      };
+      const confirmed = run('preview', input, cwd);
+      assert.equal(confirmed.action, 'confirm', confirmed.reason);
+      const now = epoch + tick;
+      const result = run(
+        'submit',
+        {
+          ...input,
+          confirmed: confirmed.scope,
+          pr: member.pr,
+          attempts: [],
+          clear: true,
+          now
+        },
+        cwd,
+        now + 1
+      );
+      assert.equal(result.outcome, 'queued', result.reason);
+      confirmedScopes.set(issue, confirmed.scope);
+      // A receipt that was lost before recording is still a started attempt.
+      attempts.push({
+        issue,
+        pr: member.pr,
+        sha: member.sha,
+        queue: result.queue,
+        startedAt: result.startedAt,
+        observedAt: now
+      });
+    };
+    const recoverAdmission = (issue: number, tick: number) => {
+      const attempt = attempts.find((row) => row.issue === issue)!;
+      attempt.observedAt = epoch + tick;
+      const { journal } = decide(tick);
+      assert.equal(
+        journal.find((row) => row.issue === issue)?.outcome,
+        'unknown'
+      );
+      const observed = JSON.parse(
+        readFileSync(join(cwd, `entry-${attempt.pr}`), 'utf8')
+      );
+      const entry = observed.data.enqueuePullRequest.mergeQueueEntry;
+      assert.equal(entry.headCommit.oid, attempt.sha);
+      assert.equal(entry.mergeQueue.id, attempt.queue);
+      attempt.admission = {
+        id: entry.id,
+        at: Date.parse(entry.enqueuedAt) / 1000
+      };
+      attempt.active = true;
+      assert.equal(reconcile(attempt, tick).outcome, 'queued');
+    };
+
+    task('begin', '12');
+    complete('fix-31', 'implement', 31, 'approved');
+    started.push(31);
+    if (mixed) {
+      askForSharedDecision();
+      const next = scheduled([
+        { issue: 32, stage: 'implement' },
+        ...children(),
+        { issue: 35, stage: 'implement' }
+      ]);
+      assert.equal(next.start, ref(32));
+      assert.deepEqual(
+        next.waiting.map(({ ref }: { ref: string }) => ref),
+        [ref(33), ref(34), ref(35)]
+      );
+      assert.equal(next.waiting[2].reason, 'outside this drain');
+      complete('fix-32', 'implement', 32, 'approved');
+      started.push(32);
+    }
+
+    complete('review-31', 'review', 31, firstHead);
+    review(31, { head: firstHead, handoff: 4, start: 6, verdict: 10 });
+    if (mixed) {
+      decisions.set(decisionKey, 10);
+      approvals.set(33, 10);
+      approvals.set(34, 10);
+      const oldHead = sha(8);
+      complete('review-32a', 'review', 32, oldHead);
+      review(32, {
+        head: oldHead,
+        handoff: 5,
+        start: 7,
+        verdict: 11,
+        finding: 'export/heading'
+      });
+    }
+    submit(31, 12);
+    if (mixed) {
+      complete('correct-32', 'implement', 32, 'changes-requested');
+      assert.equal(scheduled(children()).start, ref(33));
+      assert.equal(
+        admit('fix-33', 'implement', 33, 'approved').state,
+        'admitted'
+      );
+      started.push(33);
+      assert.equal(admit('review-32b', 'review', 32, sha(2)).state, 'admitted');
+      const resumed = task('continue');
+      assert.deepEqual(
+        resumed.outstanding.map(({ id }: { id: string }) => id).sort(),
+        ['fix-33', 'review-32b']
+      );
+      const duplicate = admit('duplicate-33', 'implement', 33, 'approved');
+      assert.equal(duplicate.state, 'outstanding');
+      assert.equal(duplicate.used, resumed.used);
+      assert.equal(
+        scheduled(children(), [
+          { ref: ref(33), state: 'starting' },
+          { ref: ref(32), state: 'live' }
+        ]).start,
+        null
+      );
+      assert.equal(decisions.get(decisionKey), 10);
+      askForSharedDecision();
+      task('finish', 'fix-33'); // Read-back completed the original handoff.
+      assert.equal(
+        admit('duplicate-32', 'review', 32, sha(2)).state,
+        'outstanding'
+      );
+      if (mergeAuthorized) recoverAdmission(31, 16);
+      complete('review-33', 'review', 33, sha(3));
+      review(33, { head: sha(3), handoff: 14, start: 16, verdict: 20 });
+      task('finish', 'review-32b');
+      review(32, { head: sha(2), handoff: 15, start: 17, verdict: 21 });
+      assert.notEqual(rounds.get(32)![0]!.head, checkedHeads.get(32));
+      submit(32, 22);
+      assert.match(
+        scheduled([children()[1]!]).waiting[0].reason,
+        /prerequisite/
+      );
+    }
+
+    let mergeCommit: string | null = null;
+    const pendingHandoffs = new Map<number, number>();
+    if (mergeAuthorized) {
+      if (!mixed) recoverAdmission(31, 16);
+      if (mixed) recoverAdmission(32, 24);
+      git(
+        cwd,
+        'merge',
+        '--no-ff',
+        '-qm',
+        'Land fixture pull request 51',
+        firstHead
+      );
+      mergeCommit = git(cwd, 'rev-parse', 'refs/heads/dev');
+      git(cwd, 'merge-base', '--is-ancestor', firstHead, mergeCommit);
+      const first = attempts[0]!;
+      first.observedAt = epoch + 30;
+      first.active = false;
+      first.merge = { oid: mergeCommit, at: epoch + 30 };
+      assert.equal(reconcile(first, 30).merge, mergeCommit);
+      landed.add(31);
+      if (mixed) {
+        assert.equal(scheduled([children()[1]!]).start, ref(34));
+        complete('fix-34', 'implement', 34, 'approved');
+        started.push(34);
+        pendingHandoffs.set(34, 34);
+      }
+    }
+    const end = mixed ? 36 : 30;
+    const { decision: outcome, journal: delivery } = decide(end);
+    if (mergeAuthorized) {
+      assert.deepEqual(
+        outcome.records
+          .slice(0, mixed ? 3 : 1)
+          .map(({ outcome }: { outcome: string }) => outcome),
+        mixed ? ['merged', 'queued', 'blocked'] : ['merged']
+      );
+      if (mixed)
+        assert.match(
+          outcome.records[2].reason,
+          /missing, stale or failed required checks/
+        );
+    } else {
+      assert.deepEqual(outcome, { action: 'acceptance-only', records: [] });
+      assert.equal(git(cwd, 'rev-parse', 'dev'), tip);
+    }
+    assert.deepEqual(
+      mutations(),
+      mergeAuthorized ? (mixed ? ['51', '52'] : ['51']) : []
+    );
+    assert.equal(git(cwd, 'branch', '--list', 'main'), '');
+    assert.equal(git(cwd, 'tag', '--list'), '');
+    assert.deepEqual(task('continue').outstanding, []);
+
+    const summary = issues.map((issue) => {
+      const approved = approvals.get(issue)!;
+      const reviewed = rounds.get(issue) ?? [];
+      const accepted = checkedHeads.has(issue)
+        ? reviewed.at(-1)!.verdict
+        : null;
+      const record = delivery.find((row) => row.issue === issue);
+      const pendingHandoff = pendingHandoffs.get(issue);
+      return {
+        issue,
+        approvalToAcceptance: accepted === null ? null : accepted - approved,
+        handoffWaits: reviewed.map((round) => round.start - round.handoff),
+        reviewTimes: reviewed.map((round) => round.verdict - round.start),
+        corrections: reviewed.filter((round) => round.finding).length,
+        approvalToDev:
+          record?.outcome === 'merged'
+            ? record.terminalAt - epoch - approved
+            : null,
+        acceptanceToSubmission: record
+          ? record.startedAt - record.acceptedAt
+          : null,
+        queueWait: record
+          ? { ticks: record.queueSeconds, open: record.outcome === 'queued' }
+          : null,
+        prerequisiteWait:
+          issue === 34
+            ? {
+                ticks: (landed.has(31) ? 30 : end) - approved,
+                open: !landed.has(31)
+              }
+            : null,
+        openHandoffWait:
+          pendingHandoff === undefined ? null : end - pendingHandoff
+      };
+    });
+    return {
+      summary,
+      acceptedHeads: Object.fromEntries(checkedHeads),
+      checkEvidence,
+      questions: questions.size,
+      mergeCommit,
+      started
+    };
+  });
+}
+
+test('replays the same small fix through acceptance or a verified fixture dev merge', (t) => {
+  const acceptance = deliveryReplay(false, false);
+  const delivery = deliveryReplay(true, false);
+  assert.deepEqual(acceptance.acceptedHeads, delivery.acceptedHeads);
+  assert.deepEqual(acceptance.summary, [
+    {
+      issue: 31,
+      approvalToAcceptance: 10,
+      handoffWaits: [2],
+      reviewTimes: [4],
+      corrections: 0,
+      approvalToDev: null,
+      acceptanceToSubmission: null,
+      queueWait: null,
+      prerequisiteWait: null,
+      openHandoffWait: null
+    }
+  ]);
+  assert.deepEqual(delivery.summary, [
+    {
+      ...acceptance.summary[0],
+      approvalToDev: 30,
+      acceptanceToSubmission: 2,
+      queueWait: { ticks: 17, open: false }
+    }
+  ]);
+  t.diagnostic(JSON.stringify({ acceptance, delivery }));
+});
+
+test('replays a mixed batch with independent work, restart and protected delivery', (t) => {
+  const acceptance = deliveryReplay(false, true);
+  const delivery = deliveryReplay(true, true);
+  assert.deepEqual(acceptance.acceptedHeads, delivery.acceptedHeads);
+  assert.deepEqual(acceptance.checkEvidence, {
+    review: {
+      tick: 20,
+      head: sha(3),
+      checks: ['CI / Gate', 'CodeQL'].map((name) => ({
+        name,
+        result: 'success',
+        sha: sha(3)
+      }))
+    }
+  });
+  assert.deepEqual(delivery.checkEvidence, {
+    ...acceptance.checkEvidence,
+    delivery: {
+      tick: 36,
+      head: sha(3),
+      checks: [{ name: 'CI / Gate', result: 'success', sha: sha(3) }]
+    }
+  });
+  assert.deepEqual(acceptance.started, [31, 32, 33]);
+  assert.deepEqual(delivery.started, [31, 32, 33, 34]);
+  const reviewEvidence = ({
+    issue,
+    approvalToAcceptance,
+    handoffWaits,
+    reviewTimes,
+    corrections
+  }: (typeof delivery.summary)[number]) => ({
+    issue,
+    approvalToAcceptance,
+    handoffWaits,
+    reviewTimes,
+    corrections
+  });
+  assert.deepEqual(
+    acceptance.summary.map(reviewEvidence),
+    delivery.summary.map(reviewEvidence)
+  );
+  assert.deepEqual(delivery.summary.map(reviewEvidence), [
+    {
+      issue: 31,
+      approvalToAcceptance: 10,
+      handoffWaits: [2],
+      reviewTimes: [4],
+      corrections: 0
+    },
+    {
+      issue: 32,
+      approvalToAcceptance: 21,
+      handoffWaits: [2, 2],
+      reviewTimes: [4, 4],
+      corrections: 1
+    },
+    {
+      issue: 33,
+      approvalToAcceptance: 10,
+      handoffWaits: [2],
+      reviewTimes: [4],
+      corrections: 0
+    },
+    {
+      issue: 34,
+      approvalToAcceptance: null,
+      handoffWaits: [],
+      reviewTimes: [],
+      corrections: 0
+    }
+  ]);
+  assert.equal(acceptance.questions, 1);
+  assert.equal(delivery.questions, 1);
+  assert.deepEqual(delivery.summary[1]?.queueWait, { ticks: 13, open: true });
+  assert.deepEqual(acceptance.summary[3]?.prerequisiteWait, {
+    ticks: 26,
+    open: true
+  });
+  assert.deepEqual(delivery.summary[3]?.prerequisiteWait, {
+    ticks: 20,
+    open: false
+  });
+  assert.equal(delivery.summary[3]?.openHandoffWait, 2);
+  t.diagnostic(JSON.stringify({ acceptance, delivery }));
 });
