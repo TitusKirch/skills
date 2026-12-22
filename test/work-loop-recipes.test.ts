@@ -432,13 +432,13 @@ describe('external local pending proposals', () => {
     }
   });
 
-  it('legacy append allows a scratch file after refusal but holds external local.dir through aliases', () => {
+  it('legacy append accepts in-tree drafts after refusal and verifies both target and local.dir', () => {
     const { base, append } = fixture(true);
     try {
       const source = join(base, 'source');
       const issues = join(base, 'issues');
       const file = join(issues, '0042-unbound.md');
-      const draft = join(base, 'draft.md');
+      const draft = join(source, 'draft.md');
       writeFileSync(file, bytes);
       writeFileSync(draft, bytes);
       const done = append(draft);
@@ -451,6 +451,21 @@ describe('external local pending proposals', () => {
       rmSync(alias);
       symlinkSync(issues, join(source, 'tracker'));
       configured(source, {});
+      const metadata = join(source, '.git', 'draft.md');
+      writeFileSync(metadata, bytes);
+      for (const target of [
+        file,
+        '../issues/0042-unbound.md',
+        'tracker/0042-unbound.md',
+        metadata
+      ]) {
+        const denied = append(target);
+        assert.equal(denied.status, 1, target);
+        assert.equal(denied.stdout, '');
+        assert.equal(readFileSync(file, 'utf8'), bytes);
+        assert.equal(readFileSync(metadata, 'utf8'), bytes);
+      }
+      writeFileSync(draft, bytes);
       const linked = join(base, 'linked');
       const added = spawnSync(
         'git',
@@ -465,6 +480,8 @@ describe('external local pending proposals', () => {
       ] as const) {
         configured(source, { [section]: { tracker: 'local', local: { dir } } });
         for (const cwd of [source, linked]) {
+          assert.equal(append(draft, cwd).status, 1);
+          assert.equal(readFileSync(draft, 'utf8'), bytes);
           const result = append(file, cwd);
           assert.equal(result.status, 1, result.stderr);
           assert.equal(result.stdout, '');

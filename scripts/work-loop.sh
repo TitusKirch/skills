@@ -103,6 +103,24 @@ label() {
 }
 
 # Committed local tracker. Resolve literal paths without Git's display quoting.
+ordinary_path() (
+  dir=$1
+  case $dir in "$main"/*) dir=${dir#"$main"/} ;; /*) exit 1 ;; esac
+  store=$main
+  while :; do
+    part=${dir%%/*}
+    case $part in ..|.[gG][iI][tT]) exit 1 ;; esac
+    store=$store/$part
+    [ ! -L "$store" ] || exit 1
+    case $dir in */*) dir=${dir#*/} ;; *) break ;; esac
+  done
+)
+ordinary_file() {
+  case $f in /*) ;; *) f=$PWD/$f ;; esac
+  ordinary_path "$f" &&
+    [ "$(git -C "${f%/*}" rev-parse --show-toplevel)" = "$main" ] &&
+    [ -n "$(find "$f" -prune -type f -links 1 -print)" ]
+}
 ordinary_store() {
   main=$(git worktree list --porcelain -z | jq -Rrse 'split("\u0000")|select(.[1]!="bare")|.[0][9:]') || exit 1
   for tree in . "$main"; do
@@ -111,15 +129,7 @@ ordinary_store() {
     config --repo "$tree" --check write "$@"
     dir=$(printf '%s\n' "$project" "$resolved" | jq -ers 'select(length==2 and .[0].mode=="ordinary")|.[1]|
       (.work.local.dir? // .issue.local.dir? // ".agents/issues")|strings|select(length>0 and (test("[[:cntrl:]]")|not))') || exit 1
-    case $dir in "$main"/*) dir=${dir#"$main"/} ;; /*) exit 1 ;; esac
-    store=$main
-    while :; do
-      part=${dir%%/*}
-      case $part in ..|.git) exit 1 ;; esac
-      store=$store/$part
-      [ ! -L "$store" ] || exit 1
-      case $dir in */*) dir=${dir#*/} ;; *) break ;; esac
-    done
+    ordinary_path "$dir" || exit 1
     [ "$tree" -ef "$main" ] && break
   done
 }
@@ -4398,8 +4408,7 @@ append)
     stop 1 "cannot read block"
   [ -n "$text" ] || usage
   ordinary_store --check refine --check labels
-  case $f in /*) ;; *) f=$PWD/$f ;; esac
-  [ -n "$(find "$f" -prune -type f -links 1 -print)" ] &&
+  ordinary_file &&
     cp "$f" "$tmp/want" && seen=$(git hash-object --no-filters "$tmp/want") ||
     stop 1 "cannot read a unique issue file"
   if [ $# = 3 ]; then
@@ -4445,7 +4454,7 @@ unclaim)
   f=${2-} after=${3-} msg=${4-}
   [ $# -eq 4 ] && [ -n "$1" ] && [ -n "$f" ] && [ -n "$after" ] && [ -n "$msg" ] || usage
   ordinary_store --check refine --check labels
-  [ "$main" -ef "$1" ] || exit 1
+  [ "$main" -ef "$1" ] && ordinary_file || exit 1
   # Drop refining separately from HEAD and the working copy. A scratch
   # index keeps the append and staged edits out of the commit.
   unclaimed=
