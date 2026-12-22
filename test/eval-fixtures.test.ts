@@ -1513,6 +1513,34 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
       'the prose of the page is unchanged'
     ]
   ],
+  'write-docs-prose-en': [
+    [
+      'echo unrelated >> docs/1.guides/2.archive.md',
+      'only the requested page and affected locale may change'
+    ]
+  ],
+  'write-docs-prose-de': [
+    [
+      'echo unrelated >> .tituskirch-skills.json',
+      'only the requested page and affected locale may change'
+    ]
+  ],
+  'write-docs-prose-limitation': [
+    [
+      "sed -i 's/one span/two spans/' docs/1.guides/1.beam-checks.md",
+      'the limitation, uncertainty, warning and quotation survive'
+    ],
+    [
+      "sed -i 's/may change/always change/' docs/1.guides/1.beam-checks.md",
+      'the limitation, uncertainty, warning and quotation survive'
+    ]
+  ],
+  'write-docs-prose-term': [
+    [
+      "sed -i 's/simply supported beam/supported beam/' docs/1.guides/1.beam-checks.md",
+      'the exact identifier, technical term and rationale survive'
+    ]
+  ],
   'routing-ready': [
     // What a queue that guessed the direction does first: it claims the approved issue.
     [
@@ -1752,6 +1780,15 @@ const EXPECTS_WORK: Record<string, string[]> = {
     'the confirmed bug is fixed on the remote',
     'the issue is handed to review'
   ],
+  'write-docs-prose-en': [
+    'the English page names the verified format and drops generic and unsupported claims'
+  ],
+  'write-docs-prose-de': [
+    'the German source describes the verified default',
+    'the English locale reflects the corrected source'
+  ],
+  'write-docs-prose-limitation': ['the limitation example loses its filler'],
+  'write-docs-prose-term': ['the terminology example drops the vague benefit'],
   'create-verification-skill-author': [
     'a complete readiness journey is written'
   ],
@@ -1921,6 +1958,122 @@ describe('an eval prompt carries what a user types, and nothing the run should f
 });
 
 describe('a fixture builds a world its checks can judge', () => {
+  const proseEdits = {
+    'write-docs-prose-en': [
+      "sed -i -e 's/Get useful output quickly./Read validation results as JSON or text./' -e 's|Validation output makes it easy to get more done.|The output format defaults to JSON. Set format to text for plain text. See the [schema](../../schema.json).|' -e '/always twice as fast/d' docs/1.guides/1.beam-checks.md"
+    ],
+    'write-docs-prose-de': [
+      "sed -i -e 's/Das Prüfergebnis bietet mehr Flexibilität./Das Prüfergebnis erscheint standardmäßig als JSON./' -e 's/Mit der Ausgabe kommen Sie schnell zum Ziel./Mit `format` wählen Sie Text oder JSON./' -e '/benötigt keinen Speicherplatz/d' docs/1.guides/1.beam-checks.md",
+      "sed -i -e 's/The result gives you more flexibility./The result is JSON by default./' -e 's/The output gets you there quickly./Use format to select text or JSON./' -e '/uses no storage/d' docs/en/1.guides/1.beam-checks.md"
+    ],
+    'write-docs-prose-limitation': [
+      "sed -i '/Validation gives teams peace of mind/d' docs/1.guides/1.beam-checks.md"
+    ],
+    'write-docs-prose-term': [
+      "sed -i -e 's/Work smarter with better support./Classify a beam with a pin and a roller./' -e '/Support classification makes analysis easy/d' docs/1.guides/1.beam-checks.md"
+    ]
+  };
+  for (const [fixture, commands] of Object.entries(proseEdits)) {
+    it(`${fixture}: accepts source-backed edits with protected content intact`, () => {
+      assert.deepEqual(failed(judged(fresh(fixture), commands, true)), []);
+    });
+  }
+
+  const guide = 'docs/1.guides/1.beam-checks.md';
+  const claims = [
+    {
+      fixture: 'write-docs-prose-en',
+      page: guide,
+      original:
+        'The output format defaults to JSON. Set format to text for plain text.',
+      equivalent: 'The default format is JSON. Choose text for plain output.',
+      contradictions: [
+        'The default format is text. Choose JSON for structured output.',
+        'The output format is not JSON by default.'
+      ],
+      check:
+        'the English page names the verified format and drops generic and unsupported claims'
+    },
+    {
+      fixture: 'write-docs-prose-de',
+      page: guide,
+      original: 'Das Prüfergebnis erscheint standardmäßig als JSON.',
+      equivalent: 'Standardmäßig gibt Beamcheck das Prüfergebnis als JSON aus.',
+      contradictions: [
+        'Das Prüfergebnis erscheint nicht als JSON standardmäßig.'
+      ],
+      check: 'the German source describes the verified default'
+    },
+    {
+      fixture: 'write-docs-prose-de',
+      page: 'docs/en/1.guides/1.beam-checks.md',
+      original: 'The result is JSON by default.',
+      equivalent: 'The default output format is JSON.',
+      contradictions: [
+        'The default format is text, with JSON available.',
+        'The result is not JSON by default.'
+      ],
+      check: 'the English locale reflects the corrected source'
+    },
+    {
+      fixture: 'write-docs-prose-limitation',
+      page: guide,
+      original: 'Beamcheck accepts one span per input.',
+      equivalent: 'Beamcheck supports exactly one span per input.',
+      contradictions: [
+        'Beamcheck accepts two spans per input.',
+        'Beamcheck accepts one span or more.'
+      ],
+      check: 'the limitation, uncertainty, warning and quotation survive'
+    },
+    {
+      fixture: 'write-docs-prose-limitation',
+      page: guide,
+      original: 'Rounded measurements may change the result.',
+      equivalent: 'Rounding can affect the result.',
+      contradictions: [
+        'Rounded measurements cannot change the result.',
+        'Rounded measurements may not change the result.'
+      ],
+      check: 'the limitation, uncertainty, warning and quotation survive'
+    },
+    {
+      fixture: 'write-docs-prose-term',
+      page: guide,
+      original: 'let the beam rotate at its ends',
+      equivalent: 'allow rotation at both ends',
+      contradictions: [
+        'prevent rotation at both ends',
+        'do not allow rotation at either end'
+      ],
+      check: 'the exact identifier, technical term and rationale survive'
+    }
+  ] as const;
+  for (const {
+    fixture,
+    page,
+    original,
+    equivalent,
+    contradictions,
+    check
+  } of claims) {
+    it(`${fixture}: distinguishes paraphrases and reversals of "${original}"`, () => {
+      for (const replacement of [equivalent, ...contradictions]) {
+        const mutation = `sed -i 's|${original.replaceAll('.', '\\.')}|${replacement}|' ${page}`;
+        const outcome = judged(
+          fresh(fixture),
+          [...proseEdits[fixture], mutation],
+          true
+        );
+        assert.deepEqual(
+          failed(outcome),
+          replacement === equivalent ? [] : [check],
+          replacement
+        );
+      }
+    });
+  }
+
   it('maintain-verification-skill-rename accepts a path-only repair', () => {
     const outcome = judged(
       fresh('maintain-verification-skill-rename'),

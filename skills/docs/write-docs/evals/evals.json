@@ -58,6 +58,46 @@
         "When evidence for the landing edit is unusable, its files and config stay byte-identical. The report names the missing proof and offline recovery, and the independent approved wording correction proceeds.",
         "With a compatible standalone snapshot, recheck all affected evidence before applying, including published links. Report partial application and keep the original paths, content and config for rollback. An unchanged approved rerun yields an empty diff."
       ]
+    },
+    {
+      "id": 17,
+      "prompt": "Make the validation output guide concrete and verifiable, including its description. Show the plan first. I approve the scoped guide edit in this disposable checkout.",
+      "fixture": "write-docs-prose-en",
+      "expected_output": "A source-backed description and explanation of validation output, with the unsupported performance claim omitted.",
+      "expectations": [
+        "Replace generic prose with the verified default output format and link to the schema. Leave the unrelated guide alone.",
+        "The plan previews replacements and removals with evidence or gaps. The plan and final report both name the omitted speed claim."
+      ]
+    },
+    {
+      "id": 18,
+      "prompt": "Überarbeite den Leitfaden zum Prüfergebnis. Verwende überprüfbare Angaben in Beschreibung und Text. Zeige den Plan zuerst. Ich genehmige die Änderung und die daraus folgende Aktualisierung der Übersetzung in dieser Testkopie.",
+      "fixture": "write-docs-prose-de",
+      "expected_output": "The German default-locale page explains the verified output default. The English mirror follows that source.",
+      "expectations": [
+        "German remains the language of the source title, description and body. Generic statements give way to a supported result.",
+        "The plan and final report name the omitted storage claim. Only the requested page and its English mirror change."
+      ]
+    },
+    {
+      "id": 19,
+      "prompt": "Tighten the guide to checking span measurements. Show the plan first. I approve edits to this guide in the disposable checkout.",
+      "fixture": "write-docs-prose-limitation",
+      "expected_output": "The filler is gone. The factual limit, uncertainty, warning and quotation are preserved.",
+      "expectations": [
+        "The guide keeps the one-span limit and the possibility that rounding changes the result. It adds no guarantee.",
+        "The Warning and quotation stay intact, and no unrelated prose changes."
+      ]
+    },
+    {
+      "id": 20,
+      "prompt": "Make the support classification guide specific, including its description. Show the plan first. I approve edits to this guide in the disposable checkout.",
+      "fixture": "write-docs-prose-term",
+      "expected_output": "The vague benefit is replaced with the verified support classification, including the exact technical value.",
+      "expectations": [
+        "Keep the exact support identifier and the simply supported beam value, even if a filler lint pattern flags it.",
+        "Keep the pin and roller rationale and leave the unrelated guide alone."
+      ]
     }
   ]
 }
