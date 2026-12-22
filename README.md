@@ -76,19 +76,19 @@ For a dependency-aware install plan or a read-only dependency check, use [the in
 </details>
 
 <details>
-<summary><b>OpenCode notes</b> — no slash commands, and how to run the two queues unattended</summary>
+<summary><b>OpenCode notes</b> — skill discovery and unattended queues</summary>
 
-OpenCode loads skills through its native `skill` tool; installing a skill does **not** create a slash command. Use a prose request like the one above, or define an explicit command under `.opencode/commands/` when a shortcut is useful.
+OpenCode loads skills through its native `skill` tool. Use a prose request or define a shortcut under `.opencode/commands/`. Installing a skill adds no slash command.
 
-The two work queues need an agent that cannot ask questions while it runs unattended. Each queue ships an opt-in template: copy [`implement-issue-queue`'s](skills/work/implement-issue-queue/templates/opencode-agent.md) or [`review-issue-queue`'s](skills/work/review-issue-queue/templates/opencode-agent.md) template into the consuming repo as `.opencode/agents/<queue-name>.md`, then restart OpenCode. Run one drain with `opencode run --auto --agent <queue-name> "Run the queue once."`; schedule later drains externally. OpenCode has no native `/loop` command.
+For an unattended queue, copy the [refinement](skills/work/refine-issue-queue/templates/opencode-agent.md), [implementation](skills/work/implement-issue-queue/templates/opencode-agent.md) or [review](skills/work/review-issue-queue/templates/opencode-agent.md) template to `.opencode/agents/<queue-name>.md`, then restart OpenCode. These agents deny questions. Check [worker permissions](docs/8.configure-and-check/1.tituskirch-skills-setup.md#worker-assignments) first. Run one drain with `TITUSKIRCH_SKILLS_UNATTENDED=1 opencode run --auto --agent review-issue-queue "Run the review queue once."`. Schedule later drains externally. OpenCode has no native `/loop` command.
 
 </details>
 
 ## ✨ Features
 
-- **🧩 Self-contained skills** — each folder under `skills/` ships a `SKILL.md` (YAML frontmatter + body) plus optional templates, references and scripts. The only code that ships is a handful of shell scripts the skills call: the config resolver, the work-loop lock, the verification runner and one reference rewriter.
-- **⚙️ Configurable per repo** — one committed `.tituskirch-skills.json` tells every skill which forge, tracker, branch and language _this_ repo uses. Absent config means built-in defaults; reading one takes [`jq`](https://jqlang.org/download/).
-- **🔁 Two AI work loops** — an implement loop that builds and pushes, a review loop that judges the result as an independent agent; the issue's label is the entire handover.
+- **🧩 Installable skills** — each folder under `skills/` ships a `SKILL.md` plus any templates, references and scripts it needs. Shared workflows also use `tituskirch-core`.
+- **⚙️ Project settings** — start without a file. Commit only project decisions. The resolver uses [`jq`](https://jqlang.org/download/).
+- **🔁 Independent review** — one agent implements and pushes, then a fresh reviewer checks the pushed revision. [Herdr Core](docs/8.configure-and-check/1.tituskirch-skills-setup.md#worker-assignments) runs delegated workers.
 - **🛡️ Lint-clean by construction** — `oxlint` + `oxfmt` (markdown-first) gated by husky + commitlint + lint-staged. CI runs the same checks, plus a conformance check against the [Agent Skills spec](https://agentskills.io/specification).
 - **📋 House-style enforced** — the [`write-readme`](skills/docs/write-readme/SKILL.md) skill prescribes the README layout, section emojis and badge palette so every kirchDev repo looks the same.
 - **🚀 Release-please ready** — Conventional Commits drive automated versioning + CHANGELOG via release-please on `main`.
@@ -202,7 +202,16 @@ A probe that needs a CLI the machine does not have is **skipped and says so** �
 
 ## ⚙️ Configuration
 
-Most skills read an optional, committed `.tituskirch-skills.json` at the **consuming** repo's root — the one place that says which tracker, branch and language that repo uses:
+A fresh checkout defaults to English and a worktree per issue. No file and `{}` behave identically. To share project decisions, commit one root file named `.tituskirch-skills.json`, `.tituskirch-skills.yaml` or `.tituskirch-skills.yml`. For German issues with English commits and pull requests into `dev`, commit these two settings.
+
+```json
+{
+  "issue": { "language": "de" },
+  "pr": { "base": "dev" }
+}
+```
+
+For German output across skills, set the shared language instead. This example also pins the check command and enables editor completion.
 
 ```json
 {
@@ -213,11 +222,13 @@ Most skills read an optional, committed `.tituskirch-skills.json` at the **consu
 }
 ```
 
-Resolution per setting is **config → detected → built-in default**. Use [`tituskirch-skills-setup`](skills/meta/tituskirch-skills-setup/SKILL.md) for onboarding, config changes, and recovery after an upgrade. [`tituskirch-skills.schema.json`](tituskirch-skills.schema.json) defines the supported settings. Point `$schema` at the raw URL for editor completion. [Shared config](skills/README.md#shared-config) lists which skills read each setting.
+Use `issue.tracker` for issue creation and work, with `work.tracker` reserved for a separate queue. The resolver reads committed choices first, then unambiguous project evidence and defaults. Detection grants no permission to run checks or publish.
+
+Use [`tituskirch-skills-setup`](skills/meta/tituskirch-skills-setup/SKILL.md) for onboarding and [migration or rollback](docs/8.configure-and-check/1.tituskirch-skills-setup.md#migrate-to-one-project-file). Upgrade consumers and core together. [`tituskirch-skills.schema.json`](tituskirch-skills.schema.json) defines the supported settings. [Shared config](skills/README.md#shared-config) lists which skills read each setting.
 
 ## 🔁 The AI work loop
 
-The work skills above form two loops: **implement** ([`implement-issue`](skills/work/implement-issue/SKILL.md) and its queue) claims an issue, builds, verifies and pushes; **review** ([`review-issue`](skills/work/review-issue/SKILL.md) and its queue) judges the pushed result as a structurally fresh agent. Nothing passes between them in memory — the issue's `ai:` label is the entire handover, which is why a crashed run resumes instead of restarting and why both loops can drain at the same time.
+[`implement-issue`](skills/work/implement-issue/SKILL.md) and its queue claim, build, verify and push. [`review-issue`](skills/work/review-issue/SKILL.md) and its queue judge the pushed result independently. The source issue tracks the handoff.
 
 ```text
 ai: approved → ai: implementing → ai: awaiting review → ai: accepted
@@ -225,7 +236,7 @@ ai: approved → ai: implementing → ai: awaiting review → ai: accepted
           ai: changes requested ←────┘
 ```
 
-`ai: approved` is the only label a human sets by hand — that opt-in is what makes the drains unattended. Full vocabulary, escalation states and loop ownership: [Run the AI work loop](docs/2.ai-work-loop/1.run-the-ai-work-loop.md).
+An authorized approval covers the issue's implementation push and handoff for that scope, revision and destination. Use `TITUSKIRCH_SKILLS_UNATTENDED=1` per invocation to skip prompts. CI and unattended mode grant no permissions. Every delegated start requires `hc` and operator authorization for the provider and use. In-session work needs no Herdr. See [Run the AI work loop](docs/2.ai-work-loop/1.run-the-ai-work-loop.md) for lifecycle states and recovery.
 
 ## ➕ Adding a new skill
 

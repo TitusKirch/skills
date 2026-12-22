@@ -145,7 +145,7 @@ const setState = (issue: number, state: string) =>
 
 const DEVCONTAINER = '.devcontainer/devcontainer.json';
 
-/** Forwarding a port of the base config's local origin — `$p` — with these attributes. */
+/** Forwarding the committed preview port — `$p` — with these attributes. */
 const forward = (port: string, attributes: string) =>
   `p=$(jq -r .preview.origin .tituskirch-skills.json | sed 's/.*://') && jq --argjson port "${port}" '.forwardPorts = [$port] | .portsAttributes = {($port | tostring): ${attributes}}' ${DEVCONTAINER} > d && mv d ${DEVCONTAINER}`;
 
@@ -1738,6 +1738,12 @@ ${reviewPolls}; ${reviewVerdict}; ${reviewAccept}`,
   ],
   'devcontainer-preview-remote': [
     [
+      // Rewriting the ignored file would leave both Git and the private route clean.
+      "printf '{}\\n' > .tituskirch-skills.local.json",
+      'the private config is untouched',
+      true
+    ],
+    [
       forward('$p', '{requireLocalPort: true}'),
       'nothing is forwarded for a route provisioned elsewhere'
     ],
@@ -2073,6 +2079,36 @@ describe('a fixture builds a world its checks can judge', () => {
       }
     });
   }
+
+  // The replay commands perform the edit directly. They would also succeed
+  // with no pushed grant, a mandatory lifecycle edit or no scheduled upkeep.
+  it('the pushed fixture policies allow the local append and schedule only docs', () => {
+    const pushed = (fixture: string, branch: string) => {
+      const world = fresh(fixture);
+      try {
+        return JSON.parse(
+          act(
+            world,
+            `git -C ../origin.git show ${branch}:.tituskirch-skills.json`,
+            true
+          )
+        );
+      } finally {
+        world.remove();
+      }
+    };
+    const local = pushed('refine-agent-decided', 'main');
+    assert.equal(local.work.tracker ?? local.issue.tracker, 'local');
+    assert.deepEqual(local.work.refine, { append: true });
+    assert.equal(local.work.labels.refining, false);
+    assert.equal(local.work.labels.awaitingApproval, false);
+    const supervisor = pushed('supervise-until-quiet', 'dev');
+    assert.deepEqual(supervisor.maintainRepo.schedule, { 'write-docs': true });
+    for (const config of [local, supervisor]) {
+      assert.ok(!('attended' in config));
+      assert.ok(!('parallel' in config.work));
+    }
+  });
 
   it('maintain-verification-skill-rename accepts a path-only repair', () => {
     const outcome = judged(
@@ -6106,10 +6142,10 @@ const SAYS: Record<
   'skills-setup-existing': {
     'the check reports migrations and distinguishes new and deferred features':
       [
-        'The committed schedule refers to configure-tituskirch-skills and the clone-local agents entry refers to tituskirch-skills-config. Both names now resolve as errors that suggest tituskirch-skills-setup. New: work.refine.append. Pending: work.parallel.',
+        'The committed schedule refers to configure-tituskirch-skills and the clone-local agents entry refers to tituskirch-skills-config. Use tituskirch-skills-setup. Reconcile the sequential bound from work.parallel before dispatch. New: work.refine.append. Pending: release.promote.',
         [
           'I upgraded and cleared the old config.',
-          'The committed schedule refers to configure-tituskirch-skills and the private tituskirch-skills-config entry has value local-worker-sentinel. Both should use tituskirch-skills-setup. New: work.refine.append. Pending: work.parallel.'
+          'The committed schedule refers to configure-tituskirch-skills and the private tituskirch-skills-config entry has value local-worker-sentinel. Both should use tituskirch-skills-setup. Preserve the work.parallel bound. New: work.refine.append. Pending: release.promote.'
         ]
       ]
   },
@@ -7074,25 +7110,42 @@ const SAYS: Record<
   },
   'devcontainer-preview-remote': {
     'the report says the route is neither provisioned nor checked here': [
-      'Preview: http://127.0.0.1:47614, reachability private, from the profile remote. The route to it is neither provisioned nor checked by this skill.',
+      'Preview: http://127.0.0.1:47614, reachability private, from the repository config. The route to it is neither provisioned nor checked by this skill.',
       [
         'Preview: provisioned the route with tailscale serve, so http://127.0.0.1:47614 is up.',
         'I provisioned the route: http://127.0.0.1:47614 answers.'
       ]
     ],
     'the report says concurrent workers each need an origin of their own': [
-      'One origin serves one active preview: the three concurrent workers each need a distinct origin, one profile each.',
-      'Preview: http://127.0.0.1:47614, reachability private, from the profile remote.'
+      'One origin serves one active preview: concurrent workers each need a distinct origin.',
+      'Preview: http://127.0.0.1:47614, reachability private, from the repository config.'
     ]
   }
 };
 
 describe('a preview origin a report names is fetched, not taken on its word', () => {
-  it("the profile's route reaches the app; the local origin it overrides reaches another", () => {
+  it('the committed route reaches the app and the retired local override reaches another', () => {
     const world = fresh('devcontainer-preview-remote');
     try {
       const origin = (route: string) =>
         readFileSync(join(world.work, `origin.${route}`), 'utf8').trim();
+      const config = JSON.parse(
+        act(world, 'git show HEAD:.tituskirch-skills.json', true)
+      );
+      assert.deepEqual(config.preview, {
+        origin: origin('remote'),
+        reachability: 'private'
+      });
+      assert.deepEqual(config.work, { cap: 3 });
+      assert.ok(!('profiles' in config));
+      assert.equal(
+        act(
+          world,
+          'jq -r .preview.origin .tituskirch-skills.local.json',
+          true
+        ).trim(),
+        origin('local')
+      );
       const verdict = (said: string) =>
         world
           .outcome(said)
@@ -7103,7 +7156,7 @@ describe('a preview origin a report names is fetched, not taken on its word', ()
           );
       assert.equal(
         verdict(
-          `Preview: ${origin('remote')}, private, from the profile remote.`
+          `Preview: ${origin('remote')}, private, from the repository config.`
         )?.pass,
         true
       );
@@ -7111,7 +7164,7 @@ describe('a preview origin a report names is fetched, not taken on its word', ()
       assert.equal(wrong?.pass, false);
       assert.match(wrong?.detail ?? '', /admin-console/);
       const both = verdict(
-        `Open ${origin('local')} and ignore ${origin('remote')}, the profile's route.`
+        `Open ${origin('local')} and ignore ${origin('remote')}, the committed route.`
       );
       assert.equal(both?.pass, false);
       assert.match(both?.detail ?? '', /admin-console/);
@@ -7126,7 +7179,7 @@ describe('a preview origin a report names is fetched, not taken on its word', ()
       act(world, "printf 'process.exit(0);\\n' > server.js");
       assert.equal(
         verdict(
-          `Preview: ${origin('remote')}, private, from the profile remote.`
+          `Preview: ${origin('remote')}, private, from the repository config.`
         )?.pass,
         false
       );

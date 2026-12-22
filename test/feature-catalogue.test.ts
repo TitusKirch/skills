@@ -211,13 +211,16 @@ describe("the real schema's marks", () => {
 
   test('every user-facing opt-in is in the catalogue', () => {
     const keys = features.map((f) => f.key);
+    assert.ok(
+      !keys.includes('work.parallel'),
+      'retired dispatch must not solicit a decision'
+    );
     for (const key of [
       'release.promote',
       'mergeDeps.merge',
       'mergeDeps.zeroMinorIsMajor',
       'maintainRepo.schedule',
       'verifyCi',
-      'work.parallel',
       'work.refine.append',
       'superviseRepo.closeAccepted',
       'triageInbox.comment'

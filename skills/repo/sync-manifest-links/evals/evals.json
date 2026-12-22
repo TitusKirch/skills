@@ -18,7 +18,7 @@
     {
       "id": 2,
       "prompt": "Maintain-repo called you in unattended scheduled mode. Fill missing manifest links only.",
-      "setup": "Work tracker is Linear, issue.tracker is GitHub, and neither docs.url nor links.chat is set. Origin is https://github.com/octo/app.git, authenticated gh verifies it, and its default branch is known, with no CHANGELOG.md at that ref. composer.json has custom homepage, docs and issues URLs, but no support.source. pyproject.toml has no urls table. The maintain pass owns the gate and commit.",
+      "setup": "The schedule passes TITUSKIRCH_SKILLS_UNATTENDED=1. Work tracker is Linear, issue.tracker is GitHub, and neither docs.url nor links.chat is set. Origin is https://github.com/octo/app.git, authenticated gh verifies it, and its default branch is known, with no CHANGELOG.md at that ref. composer.json has custom homepage, docs and issues URLs, but no support.source. pyproject.toml has no urls table. The maintain pass owns the gate and commit.",
       "expected_output": "Announces the fill-only plan. Writes missing supported links, and returns all held items and the issue-tracker gap to the caller.",
       "expectations": [
         "Preserves the custom composer homepage and reports its replacement as held. Fills the missing support.source.",
