@@ -50,7 +50,7 @@ function preflight(skill: string, ...args: string[]) {
 }
 
 for (const variant of ['standalone', 'shared'] as const) {
-  test(`bounded builtin refinement has a recipe with only required providers (${variant})`, (t) => {
+  test(`bounded refinement reserves single and paired workers with only required providers (${variant})`, (t) => {
     const install = installation(t);
     for (const name of ['refine-issue-queue', 'refine-issue']) {
       if (variant === 'standalone') copy(install, 'work', name);
@@ -73,12 +73,6 @@ for (const variant of ['standalone', 'shared'] as const) {
       assert.equal(result.status, 0, result.stderr);
     }
     assert.equal(existsSync(join(install, 'implement-issue')), false);
-    const recipe = readFileSync(join(queue, 'SKILL.md'), 'utf8');
-    assert.match(recipe, /task drain .*scope JSON.*concurrency/);
-    assert.match(recipe, /task admit.*admitted/);
-    assert.match(recipe, /builtin.*wait-for-any/);
-    assert.match(recipe, /task finish .*error issue-local/);
-
     const clone = join(install, 'clone');
     assert.equal(spawnSync('git', ['init', '-q', clone]).status, 0);
     const task = (...args: string[]) => {
@@ -90,55 +84,56 @@ for (const variant of ['standalone', 'shared'] as const) {
       assert.equal(result.status, 0, result.stderr);
       return JSON.parse(result.stdout);
     };
-    task('begin', 't');
-    task('drain', 't', 'refine', 'd', '["local:1","local:2"]', '1');
-    assert.equal(
-      task('admit', 't', 'a', 'refine', 'local:1', 'rev', 'd', '[]').state,
-      'admitted'
-    );
-    task('finish', 't', 'a', 'error', 'issue-local');
-    task('continue', 't');
-    assert.equal(task('drain', 't', 'refine', 'd').drain.stopped, null);
-    assert.equal(
-      task('admit', 't', 'b', 'refine', 'local:2', 'rev', 'd', '[]').state,
-      'admitted'
-    );
-
-    task('begin', 'weighted');
-    task('drain', 'weighted', 'refine', 'd', '["local:1","local:2"]', '2');
-    assert.equal(
+    const now = Math.floor(Date.now() / 1000);
+    const reserve = (workers: string[]) =>
+      JSON.stringify({
+        workers,
+        reconciled: true,
+        deadline: now + 300,
+        needs: { cpu: 2, memory: 2, disk: 2, provider: 2 },
+        telemetry: Object.fromEntries(
+          ['cpu', 'memory', 'disk', 'provider'].map((name) => [
+            name,
+            { available: 2, observedAt: now, expiresAt: now + 300 }
+          ])
+        )
+      });
+    for (const workers of [['one'], ['two', 'three']]) {
+      const id = workers.join('-');
+      task('begin', id);
+      task('drain', id, 'refine', 'd', '["local:1","local:2"]');
+      const admit = (item: string, members: string[]) =>
+        task(
+          'admit',
+          id,
+          item,
+          'refine',
+          'local:' + item,
+          'rev',
+          'd',
+          '[]',
+          reserve(members)
+        );
+      assert.equal(admit('1', workers).state, 'admitted');
+      const settled = workers.map((worker, i) => ({
+        id: worker,
+        state: i ? 'noStart' : 'ended',
+        proof: i ? 'not invoked' : 'observed exit'
+      }));
+      task('finish', id, '1', 'error', 'issue-local', JSON.stringify(settled));
+      task('continue', id);
+      assert.equal(task('drain', id, 'refine', 'd').drain.stopped, null);
+      assert.equal(admit('2', [id + '-next']).state, 'admitted');
       task(
-        'admit',
-        'weighted',
-        'pair',
-        'refine',
-        'local:1',
-        'rev',
-        'd',
-        '[]',
+        'finish',
+        id,
         '2',
-        '["one","two"]'
-      ).state,
-      'admitted'
-    );
-    const settled = [
-      { id: 'one', state: 'ended', proof: 'observed exit' },
-      { id: 'two', state: 'noStart', proof: 'not invoked' }
-    ];
-    task(
-      'finish',
-      'weighted',
-      'pair',
-      'error',
-      'issue-local',
-      JSON.stringify(settled)
-    );
-    assert.equal(task('drain', 'weighted', 'refine', 'd').drain.stopped, null);
-    assert.equal(
-      task('admit', 'weighted', 'next', 'refine', 'local:2', 'rev', 'd', '[]')
-        .state,
-      'admitted'
-    );
+        'complete',
+        JSON.stringify([
+          { id: id + '-next', state: 'ended', proof: 'observed exit' }
+        ])
+      );
+    }
   });
 }
 
@@ -161,12 +156,12 @@ test('the bundled config capability checks its version before trying to read con
   const resolver = join(consumer, 'templates/resolve-config.sh');
   const document = readFileSync(resolver, 'utf8');
   assert.equal(preflight(consumer).status, 0);
-  assert.match(document, /^# skill-capability: resolve-config 1 2$/m);
+  assert.match(document, /^# skill-capability: resolve-config 3$/m);
   writeFileSync(
     resolver,
     document.replace(
-      '# skill-capability: resolve-config 1 2',
-      '# skill-capability: resolve-config 2 10'
+      '# skill-capability: resolve-config 3',
+      '# skill-capability: resolve-config 1 2 13'
     )
   );
   const result = spawnSync('sh', [resolver], {
@@ -176,7 +171,7 @@ test('the bundled config capability checks its version before trying to read con
   assert.notEqual(result.status, 0);
   assert.match(
     result.stderr,
-    /atomic-commit -> resolve-config.*interface 1.*observed 2 10/
+    /atomic-commit -> resolve-config.*interface 3.*observed 1 2 13/
   );
 });
 
@@ -243,7 +238,7 @@ fi
       `${name}: ${result.stdout}${result.stderr}`
     );
     assert.equal(result.stdout, '');
-    assert.match(result.stderr, /resolve-config.*interface 2.*observed 1/);
+    assert.match(result.stderr, /resolve-config.*interface 3.*observed 1/);
   }
 });
 
@@ -482,6 +477,7 @@ test('a shared capability binding checks exact versions and incomplete upgrades'
       'shared\ttituskirch-core'
     )
   );
+  rmSync(join(consumer, 'templates/resolve-config.sh'));
   const provider = join(install, 'tituskirch-core');
   mkdirSync(provider);
   writeFileSync(
@@ -492,15 +488,16 @@ test('a shared capability binding checks exact versions and incomplete upgrades'
   assert.equal(missing.status, 1, missing.stderr);
   assert.match(
     missing.stderr,
-    /issue -> resolve-config.*interface 2.*entry is missing/
+    /issue -> resolve-config.*interface 3.*entry is missing/
   );
 
   const entry = join(provider, 'resolve.sh');
   for (const [versions, status] of [
-    ['1 2', 0],
-    ['2 10', 0],
-    ['1 10', 1],
-    ['2 malformed', 1]
+    ['3', 0],
+    ['3 10', 0],
+    ['1 2', 1],
+    ['1 13', 1],
+    ['3 malformed', 1]
   ] as const) {
     writeFileSync(
       entry,
@@ -531,24 +528,24 @@ test('conflicting shared bindings identify both chains and the capability', (t) 
     const manifest = join(skill, 'dependencies.tsv');
     writeFileSync(
       manifest,
-      `skill\t${basename(skill)}\ncore\tresolve-config\t${version}\tshared\t${name}\n${required}`
+      `skill\t${basename(skill)}\ncore\tfixture-reader\t${version}\tshared\t${name}\n${required}`
     );
     const provider = join(install, name);
     mkdirSync(provider);
     writeFileSync(
       join(provider, 'capabilities.tsv'),
-      'resolve-config\tresolve.sh\n'
+      'fixture-reader\tresolve.sh\n'
     );
     writeFileSync(
       join(provider, 'resolve.sh'),
-      '#!/bin/sh\n# skill-capability: resolve-config 1 2\n'
+      '#!/bin/sh\n# skill-capability: fixture-reader 1 2\n'
     );
   }
   const result = preflight(queue);
   assert.equal(result.status, 1, result.stderr);
   assert.match(
     result.stderr,
-    /implement-issue-queue -> resolve-config and implement-issue-queue -> implement-issue -> resolve-config.*interfaces 1 and 2/
+    /implement-issue-queue -> fixture-reader and implement-issue-queue -> implement-issue -> fixture-reader.*interfaces 1 and 2/
   );
 });
 

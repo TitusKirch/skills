@@ -44,7 +44,7 @@ Fetch [all open issues at the destination](REFERENCE.md#the-destination) without
 
 ### 5. Preview, then ask per proposal
 
-Show each proposal in full (destination, title, body, relations), alongside covered and report-only findings. With root `attended: false`, end here with the report.
+Show each proposal in full (destination, title, body, relations), alongside covered and report-only findings. If `--attended` returns `false`, end here with the report.
 
 Offer each eligible action. Pass only the anonymised proposal and relations to **Optional** `issue` in [the destination context](REFERENCE.md#the-destination). Check its exact draft against step 3 and show it. If filing is unavailable, show the full unfiled proposal and continue independent actions.
 

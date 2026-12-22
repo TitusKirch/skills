@@ -547,6 +547,45 @@ test('requires a new confirmation when the selected remote changes after preview
   });
 });
 
+test('a committed write hold after confirmation stops the enqueue before mutation', () => {
+  const snapshot = fixture();
+  withForge((cwd, mutations) => {
+    const confirmed = run('preview', snapshot, cwd).scope;
+    writeFileSync(join(cwd, '.tituskirch-skills.json'), '{"attended":false}');
+    git(cwd, 'add', '.tituskirch-skills.json');
+    git(
+      cwd,
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@example.invalid',
+      'commit',
+      '-qm',
+      'hold'
+    );
+    const result = spawnSync(
+      'sh',
+      [join(ROOT, 'scripts/work-loop.sh'), 'landing', 'submit'],
+      {
+        cwd,
+        encoding: 'utf8',
+        input: JSON.stringify({
+          ...snapshot,
+          confirmed,
+          pr: 51,
+          attempts: [],
+          clear: true,
+          now: epoch
+        }),
+        env: { ...process.env, PATH: `${cwd}:${process.env.PATH}` }
+      }
+    );
+    assert.equal(result.status, 14, result.stderr);
+    assert.match(result.stderr, /attended/);
+    assert.deepEqual(mutations(), []);
+  });
+});
+
 test('submits the confirmed independent PR with its head guard and records admission', () => {
   const snapshot = fixture();
   withForge((path) => {
@@ -884,7 +923,22 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
       assert.equal(result.status, 0, result.stderr);
       return JSON.parse(result.stdout);
     };
+    const now = Math.floor(Date.now() / 1000);
+    const signal = { available: 3, observedAt: now, expiresAt: now + 600 };
+    const needs = { cpu: 1, memory: 1, disk: 1, provider: 1 };
+    const budget = {
+      reconciled: true,
+      deadline: now + 600,
+      telemetry: { cpu: signal, memory: signal, disk: signal, provider: signal }
+    };
     const task = (...args: string[]) => {
+      if (args[0] === 'finish')
+        args.push(
+          'complete',
+          JSON.stringify([
+            { id: args[1], state: 'ended', proof: 'witnessed exit' }
+          ])
+        );
       const result = spawnSync(
         'sh',
         [
@@ -909,7 +963,17 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
       stage: string,
       issue: number,
       revision: string
-    ) => task('admit', id, stage, ref(issue), revision, 'demo-drain');
+    ) =>
+      task(
+        'admit',
+        id,
+        stage,
+        ref(issue),
+        revision,
+        'demo-drain',
+        '[]',
+        JSON.stringify({ ...budget, workers: [id], needs })
+      );
     const complete = (
       id: string,
       stage: string,
@@ -964,10 +1028,12 @@ function deliveryReplay(mergeAuthorized: boolean, mixed: boolean) {
         admission: JSON.stringify({
           candidates: candidates.map(({ issue, ...entry }) => ({
             ref: ref(issue),
+            needs,
             ...entry
           })),
-          attempts: recovery,
-          concurrency: 3,
+          attempts: recovery.map((r) => ({ ...r, needs })),
+          now,
+          ...budget,
           stopped: null,
           scope: issues.map(ref),
           cap: 12

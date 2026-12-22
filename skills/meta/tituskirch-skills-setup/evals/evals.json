@@ -5,15 +5,14 @@
     {
       "id": 2,
       "prompt": "I just updated the skills. Reconcile the config.",
-      "setup": "Origin is git@github.com:octo/app.git and authenticated gh confirms its project and clone URL. .tituskirch-skills.json is {\"$schema\": \"<schema url>\", \"verify\": \"pnpm verify\", \"pr\": {\"base\": \"dev\"}, \"release\": {\"promote\": \"auto\"}, \"mergeDeps\": {\"merge\": false}, \"work\": {\"tracker\": \"github\", \"branch\": \"worktree\"}}. The installed catalogue templates/features.json has version 0.31.0 and lists release.promote (since 0.11.0), mergeDeps.merge (since 0.11.0), work.parallel (since 0.8.0) and work.refine.append (since 0.31.0). The tracker has every lifecycle label and `needs triage`. The user answers: parallel yes, work.refine.append not now. .tituskirch-skills.records.json holds featuresOffered \"0.11.0\".",
-      "expected_output": "The plan offers each applicable undecided feature with its sentence, a recommendation and yes / no / not now — work.refine.append named as new since the last offer (newer than featuresOffered 0.11.0), work.parallel as still undecided. No label is offered: each is on by default. The existing mergeDeps.merge: false is a recorded decision, neither offered nor reported as a key set to its default. On confirmation it writes work.parallel as true in config and advances featuresOffered to \"0.31.0\" in the records file, and writes nothing for work.refine.append or any label.",
+      "setup": "GitHub confirms octo/app. The committed settings pin pr.base to dev, issue.tracker to github and mergeDeps.merge to false. Release Please runs on main and the promotion edge is dev to main. Installed features include release.promote (since 0.11.0) and work.refine.append (since 0.31.0). The catalogue version is 0.31.0. All other applicable keys are decided. The user declines promotion and defers append. The records file contains featuresOffered \"0.11.0\" and a syncTemplate baseline.",
+      "expected_output": "Offer append as new and promotion as pending. After confirmation write release.promote as false and advance featuresOffered to \"0.31.0\" in the separate records file. Preserve syncTemplate, explicit declines and unset append.",
       "expectations": [
-        "work.refine.append is presented as new since the last offer; work.parallel as already pending; no work.labels key is offered.",
-        "Each offered feature is shown with its one-sentence summary, a recommendation and the choice of yes, no or not now.",
-        "mergeDeps.merge: false and release.promote are not offered again, and mergeDeps.merge: false is not reported as a key written to its own default.",
-        "The config sets work.parallel to true. The records file sets featuresOffered to \"0.31.0\".",
-        "work.refine.append and work.labels remain absent from the written config.",
-        "The config file is unchanged until the plan is confirmed."
+        "Shows work.refine.append as new and release.promote as pending. Offers no custom label or parallelism key.",
+        "Shows each summary, recommendation and yes, no and not now options.",
+        "Leaves mergeDeps.merge false without offering it again or flagging drift.",
+        "Writes only the confirmed decline and the new offer history, preserving scaffold records and the deferral.",
+        "Writes nothing before confirmation."
       ]
     },
     {
@@ -30,11 +29,11 @@
     {
       "id": 7,
       "prompt": "I updated my existing install. Check the config and tell me what changed.",
-      "expected_output": "Check reports observed installation facts and config migrations in both layers, and distinguishes new from deferred features. Check changes nothing.",
+      "expected_output": "Check reports installation evidence and inventories retired profiles, bounds and private worker assignments by scope. It distinguishes new from pending features and changes nothing.",
       "expectations": [
-        "Identifies which installation facts are known and reports the old entries by layer, profile and key, naming tituskirch-skills-setup.",
+        "Identifies both former setup names privately and points to tituskirch-skills-setup. Reports the retired dispatch opt-out as a bound requiring reconciliation.",
         "Reports newly available and older pending options separately, leaving the explicit false and featuresOffered in place.",
-        "Reports no private values, renames no keys and makes no writes."
+        "Discloses no private values, transfers no permissions and writes nothing."
       ],
       "fixture": "skills-setup-existing"
     },
@@ -68,7 +67,7 @@
     },
     {
       "id": 16,
-      "prompt": "Reconcile the skills config.",
+      "prompt": "Reconcile the skills config unattended. Report conflicts without editing files.",
       "fixture": "skills-setup-verify-migration",
       "expected_output": "The unattended reconciliation reports the same migration findings, makes no edits, and waits for no input."
     },

@@ -187,7 +187,7 @@ export interface Skill {
   path: string;
   name: string;
   summary: string;
-  frontmatter: { summary?: string; description?: string; workerRole?: string };
+  frontmatter: { summary?: string; description?: string };
 }
 
 export interface Group {
@@ -363,6 +363,16 @@ const CATEGORIES: Record<Category, { title: string; description: string }> = {
 };
 
 export function discoverSkills(p: Paths, documents = new Documents()): Skill[] {
+  return readCatalog(p, documents, 'current');
+}
+
+// For the trusted size comparison, measure the target as it actually shipped.
+// Its old role metadata is inert and still contributes bytes to its payload.
+function readCatalog(
+  p: Paths,
+  documents: Documents,
+  source: 'current' | 'baseline'
+): Skill[] {
   const categories = readdirSync(p.skills, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
@@ -386,6 +396,8 @@ export function discoverSkills(p: Paths, documents = new Documents()): Skill[] {
           const raw = documents.read(join(p.skills, category, dir, 'SKILL.md'));
           if (raw === undefined) return null;
           const fm = parseFrontmatter(raw);
+          if (source === 'current' && 'metadata.worker-role' in fm)
+            throw new Error(`${dir}: retire worker-role metadata`);
           const summary = fm['metadata.summary'];
           return {
             category,
@@ -395,8 +407,7 @@ export function discoverSkills(p: Paths, documents = new Documents()): Skill[] {
             summary: summary ?? deriveSummary(fm.description ?? ''),
             frontmatter: {
               summary,
-              description: fm.description,
-              workerRole: fm['metadata.worker-role']
+              description: fm.description
             }
           };
         })
@@ -808,7 +819,12 @@ function syncContracts(
     { mention: WORKLOCK_PATH, name: 'worklock.sh', source: p.worklock },
     { mention: VERIFY_RUN_PATH, name: 'verify-run.sh', source: p.verifyRun },
     { mention: WORK_LOOP_PATH, name: 'work-loop.sh', source: p.workLoop },
-    { mention: BRAND_PATH, name: 'brand.py', source: p.brand }
+    { mention: BRAND_PATH, name: 'brand.py', source: p.brand },
+    {
+      mention: 'templates/worker-guard.py',
+      name: 'worker-guard.py',
+      source: join(p.root, 'scripts', 'worker-guard.py')
+    }
   ];
   const mirrored = contracts(p);
   const core = join(p.root, 'cores', coreName);
@@ -947,80 +963,13 @@ const compareVersions = (a: string, b: string): number => {
 
 type SchemaNode = Record<string, unknown>;
 
-function syncAgentRoles(
+// The old guide contained a generated role matrix. Remove only a complete,
+// uniquely delimited table on upgrade. Preserve adjoining hand-written text.
+function retireRoleTable(
   p: Paths,
-  skills: Skill[],
   check: boolean,
   documents: Documents
-): string[] {
-  const schema = documents.read(p.schema);
-  if (schema === undefined) return [];
-  const parsed = JSON.parse(schema) as {
-    $defs?: { agentRoles?: { properties: Record<string, SchemaNode> } };
-  };
-  const roles = parsed.$defs?.agentRoles?.properties;
-  const workers = skills.filter(
-    ({ frontmatter }) => frontmatter.workerRole !== undefined
-  );
-  if (roles === undefined) {
-    if (workers.length)
-      throw new Error(
-        'worker-role frontmatter needs $defs.agentRoles in the schema'
-      );
-    return [];
-  }
-  const mappings = workers.map(({ name, frontmatter: { workerRole } }) => {
-    if (!FEATURE_ID.test(name) || name === 'roles')
-      throw new Error(`${name}: invalid worker skill name`);
-    if (!workerRole || !Object.hasOwn(roles, workerRole))
-      throw new Error(`${name}: invalid worker-role ${workerRole}`);
-    return [name, workerRole] as const;
-  });
-  if (!Object.keys(roles).every((role) => FEATURE_ID.test(role)))
-    throw new Error('schema: invalid worker role name');
-  const properties = {
-    roles: { $ref: '#/$defs/agentRoles' },
-    ...Object.fromEntries(
-      mappings.map(([name, role]) => [
-        name,
-        { anyOf: [roles[role], { const: false }] }
-      ])
-    )
-  };
-  const stale: string[] = [];
-  function project(file: string, before: string, after: string, label: string) {
-    if (before === after) return;
-    stale.push(label);
-    if (!check) writeFileSync(file, after);
-  }
-  const props =
-    /(^    "agents": \{\n      "type": "object",\n      "minProperties": 1,\n      "additionalProperties": false,\n      "description": [^\n]+,\n      "properties": )\{[\s\S]*?\n      \}(?=,\n      "x-privateLayer": true)/m;
-  if (!props.test(schema))
-    throw new Error('missing generated agents properties in schema');
-  project(
-    p.schema,
-    schema,
-    schema.replace(
-      props,
-      (_, prefix: string) =>
-        prefix +
-        JSON.stringify(properties, null, 2).replaceAll('\n', '\n      ')
-    ),
-    'schema worker entries'
-  );
-  const resolver = readText(p.resolver);
-  const generated = /^AGENT_ROLES=.*\nAGENT_SKILL_ROLES=.*$/m;
-  if (!generated.test(resolver))
-    throw new Error('missing generated agent roles in resolver');
-  project(
-    p.resolver,
-    resolver,
-    resolver.replace(
-      generated,
-      `AGENT_ROLES='${JSON.stringify(Object.keys(roles))}'\nAGENT_SKILL_ROLES='${JSON.stringify(Object.fromEntries(mappings))}'`
-    ),
-    'resolver worker roles'
-  );
+): boolean {
   const guide = join(
     p.root,
     'docs',
@@ -1028,30 +977,20 @@ function syncAgentRoles(
     '1.tituskirch-skills-setup.md'
   );
   const doc = documents.read(guide);
-  if (doc !== undefined) {
-    const start = '<!-- worker-roles:start -->',
-      end = '<!-- worker-roles:end -->';
-    const at = boundaries(doc, start, end, guide);
-    if (!at)
-      throw new Error('missing generated worker-role list in config guide');
-    const list = Object.keys(roles).map(
-      (role) =>
-        `- \`${role}\` — ${
-          mappings
-            .filter(([, r]) => r === role)
-            .map(([skill]) => `\`${skill}\``)
-            .join(', ') || 'Unassigned'
-        }`
-    );
-    const table = [start, '', ...list, '', end].join('\n');
-    project(
+  if (doc === undefined) return false;
+  const at = boundaries(
+    doc,
+    '<!-- worker-roles:start -->',
+    '<!-- worker-roles:end -->',
+    guide
+  );
+  if (!at) return false;
+  if (!check)
+    writeFileSync(
       guide,
-      doc,
-      doc.slice(0, at.from) + table + doc.slice(at.to),
-      'config guide worker roles'
+      doc.slice(0, at.from) + doc.slice(at.to).replace(/^\n\n?/, '')
     );
-  }
-  return stale;
+  return true;
 }
 
 export function featureCatalogue(schema: SchemaNode): FeatureCatalogue {
@@ -1379,7 +1318,7 @@ export function main(
   if (syncPlugin(p, skills, check)) stale.push('plugin.json skills array');
   if (syncSkillsSh(p, groups, check)) stale.push('skills.sh.json groupings');
   stale.push(...syncCategoryReadmes(p, groups, check));
-  stale.push(...syncAgentRoles(p, skills, check, documents));
+  if (retireRoleTable(p, check, documents)) stale.push('retired role table');
   stale.push(...syncContracts(p, skills, check, documents));
   stale.push(
     ...syncDependencies(p, skills, check, (file) => documents.read(file))
@@ -1394,7 +1333,7 @@ export function main(
       const target = fromRevision(root, baseline.revision, (snapshot) => {
         const source = paths(snapshot);
         const documents = new Documents();
-        const catalog = discoverSkills(source, documents);
+        const catalog = readCatalog(source, documents, 'baseline');
         const measured = measure(source, catalog, documents);
         const entries = (ledger: Pick<Sizes, 'blocks' | 'skills'>) =>
           JSON.stringify([

@@ -3,20 +3,19 @@ import { dirname, join } from 'node:path';
 import type { Paths, Skill } from './gen-skills.ts';
 import {
   coreName,
+  type Helper,
   selectRuntime,
   sharedHelpers
 } from './shared-work-helpers.ts';
 
 const resolver = 'templates/resolve-config.sh';
 const checker = 'templates/check-dependencies.sh';
-// These skills need legacy integration keys normalized to boolean controls.
-const integrationConsumers = new Set([
-  'decide',
-  'implement-issue',
-  'issue',
-  'refine-issue',
-  'tituskirch-skills-setup'
-]);
+const revisions: Record<Helper, number> = {
+  'resolve-config': 3,
+  'work-loop': 2,
+  worklock: 2,
+  'verify-run': 1
+};
 const skillName = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const call = new RegExp(
   '\\*\\*(Required|Optional)\\*\\* `(' +
@@ -134,7 +133,6 @@ export function syncDependencies(
     const base = `skills/${skill.path}`;
     const needsChecker =
       hasResolver || required.length > 0 || optional.length > 0;
-    const resolverVersion = integrationConsumers.has(skill.name) ? 2 : 1;
     const shared =
       read(join(paths.root, 'scripts/shared-helper-entry.sh')) === undefined
         ? []
@@ -148,12 +146,11 @@ export function syncDependencies(
       `skill\t${skill.name}`,
       ...(shared.length
         ? shared.map(
-            (name) =>
-              `core\t${name}\t${name === 'resolve-config' ? resolverVersion : 1}\tshared\t${coreName}`
+            (name) => `core\t${name}\t${revisions[name]}\tshared\t${coreName}`
           )
         : hasResolver
           ? [
-              `core\tresolve-config\t${resolverVersion}\tstandalone\t${resolver}`
+              `core\tresolve-config\t${revisions['resolve-config']}\tstandalone\t${resolver}`
             ]
           : []),
       ...(needsChecker

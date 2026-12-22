@@ -18,7 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { after, test, type TestContext } from 'node:test';
-import { ROOT, bindRuntime, copyStandalone } from './helpers.ts';
+import { ROOT, bindRuntime, copyStandalone, landRegistry } from './helpers.ts';
 
 const tool = join(
   ROOT,
@@ -404,8 +404,6 @@ test('the installed suite agrees with the exported standalone roster after core 
   const root = fixture(t);
   const scope = join(root, 'suite');
   const install = ['install', '--all', '--scope', scope];
-  status(0, ...install, ...releaseSources, '--apply');
-  const standalone = standaloneExport();
   const config = '{"work":{"tracker":"local"},"pr":{"base":"dev"}}\n';
   write(join(root, '.tituskirch-skills.json'), config);
   const git = (...args: string[]) => {
@@ -413,6 +411,9 @@ test('the installed suite agrees with the exported standalone roster after core 
     assert.equal(result.status, 0, result.stderr);
   };
   git('init', '-q');
+  landRegistry(root);
+  status(0, ...install, ...releaseSources, '--apply');
+  const standalone = standaloneExport();
   const roster = readdirSync(scope).flatMap((name) => {
     if (name === 'tituskirch-core' || name.startsWith('.')) return [];
     const helpers = [
@@ -439,7 +440,7 @@ test('the installed suite agrees with the exported standalone roster after core 
       };
       const inputs: Record<string, [string[], number]> = {
         'resolve-config': [['--get', 'pr.base'], 0],
-        'work-loop': [['limits'], 0],
+        'work-loop': [['task', 'limits'], 0],
         worklock: [['judge', 'tree'], 0],
         'verify-run': [[], 2]
       };
@@ -459,6 +460,7 @@ test('the installed suite agrees with the exported standalone roster after core 
           expected,
           `${name}/${key}: ${result.stderr}`
         );
+        if (key === 'resolve-config') assert.equal(result.stdout, 'dev\n');
         return [result.stdout, result.stderr];
       });
     });
@@ -916,6 +918,49 @@ test('updating a core protects another consumer and reports incomplete activatio
   assert.match(fixed, /app.*runnable/);
   assert.match(fixed, /independent.*runnable/);
   assert.equal(status(0, 'doctor', '--scope', scope), fixed);
+});
+
+test('a current queue cannot activate with a self-consistent legacy standalone worker', (t) => {
+  const root = fixture(t);
+  const scope = join(root, 'skills');
+  const source = join(root, 'release');
+  copyStandalone(
+    'work/implement-issue-queue',
+    join(source, 'implement-issue-queue')
+  );
+  const worker = join(source, 'implement-issue');
+  copyStandalone('work/implement-issue', worker);
+  const manifest = join(worker, 'dependencies.tsv');
+  write(
+    manifest,
+    readFileSync(manifest, 'utf8')
+      .replace('resolve-config\t3', 'resolve-config\t2')
+      .replace('work-loop\t2', 'work-loop\t1')
+      .replace('worklock\t2', 'worklock\t1')
+  );
+  for (const helper of ['resolve-config', 'work-loop', 'worklock']) {
+    const version = helper === 'resolve-config' ? '1 2' : '1';
+    write(
+      join(worker, 'templates', helper + '.sh'),
+      `# skill-capability: ${helper} ${version}\nexit 99\n`
+    );
+  }
+  const report = status(
+    1,
+    'install',
+    '--scope',
+    scope,
+    '--skill',
+    'implement-issue-queue',
+    '--source',
+    source,
+    '--apply'
+  );
+  assert.match(
+    report,
+    /implement-issue-queue.*implement-issue.*incompatible runtime/
+  );
+  assert.equal(existsSync(scope), false);
 });
 
 test('suite installs all supplied skills and the release core without external integrations', (t) => {

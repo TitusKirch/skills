@@ -5,7 +5,7 @@ work=$1
 repo_init "$work/repo"
 slugger_app "$work/repo"
 cd "$work/repo"
-jq '.work.labels = {needsTriage: "needs triage", awaitingApproval: "ai: awaiting approval", refining: "ai: refining"}' \
+jq 'del(.work.parallel)' \
   .tituskirch-skills.json > config.tmp
 mv config.tmp .tituskirch-skills.json
 commit "$work/repo" 'chore: initial'

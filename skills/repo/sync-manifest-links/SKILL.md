@@ -1,7 +1,6 @@
 ---
 name: sync-manifest-links
 metadata:
-  worker-role: routine
   summary: Keeps package manifest links current across workspaces.
 description: Reconciles project, docs, issues, source, chat and changelog URLs in repo-owned package manifests. Use when package links drift or hosted docs move, standalone or under maintain-repo. Plans changes and confirms them before writing.
 allowed-tools:
@@ -44,7 +43,7 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
 3. **Apply the confirmed plan.** Use the caller's tree lock if supplied, else take one with [`templates/worklock.sh`](templates/worklock.sh) `id` and `acquire tree <run> manifest-links`. Stop if held or unreadable. Require a successful `heartbeat tree <run>` before writes and release your own lock on every exit. Immediately before applying, recheck tree cleanliness and compare the raw contents of every target and the inputs used to derive the plan. A change invalidates confirmation. Stop the write and show the revised plan for confirmation. Use format-aware edits and validate the resulting manifests, preserving unrelated values and syntax. A partial failure stops the step with affected paths and the readable, uncommitted diff.
 4. **Gate and report.** Under `maintain-repo`, return the diff and holds for its gate and commit. Standalone, verify in the runner and commit locally via **Optional** `atomic-commit`. A red or unavailable gate or missing committer leaves the diff uncommitted. Report why.
 
-**Unattended** (`attended: false`), announce and fill missing links. Apply the same limit on an explicit fill-only request. Hold replacements of set URLs, including inherited values. Return the held items for the schedule log. Hold the whole step if it cannot enforce the limit.
+**Unattended** (`--attended` returns `false`), announce and fill missing links. Apply the same limit on an explicit fill-only request. Hold replacements of set URLs, including inherited values. Return the held items for the schedule log. Hold the whole step if it cannot enforce the limit.
 
 <skills-plan>
 

@@ -244,16 +244,16 @@ function moveReference(document: string, name: string) {
     '[Read the workflow reference pointers](templates/shared-guidance.md#workflow-reference).\n';
   const unattended =
     name === 'refine-issue-queue'
-      ? /^\*\*OpenCode unattended\.\*\* [^\n]+(?:\n[^\n]+)*\n\nSet `attended: false` for unattended drains[^\n]*(?:\n[^\n]+)*/m.exec(
+      ? /^\*\*OpenCode unattended\.\*\* [^\n]+(?:\n[^\n]+)*(?=\n\n## Workflow\n)/m.exec(
           document
         )?.[0]
       : undefined;
   if (name === 'refine-issue-queue' && !unattended)
-    throw new Error(`${name}: expected the unattended profile pointer`);
+    throw new Error(`${name}: expected the unattended setup pointer`);
   if (unattended)
     document = document.replace(
       unattended,
-      'Unattended runs require `attended: false`. OpenCode also requires effective `question: deny`. [Unattended setup](templates/shared-guidance.md#unattended-runs).'
+      '[Unattended](templates/shared-guidance.md#unattended-runs) requires `TITUSKIRCH_SKILLS_UNATTENDED=1`. OpenCode must deny questions and tasks.'
     );
   return {
     document,

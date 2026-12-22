@@ -256,21 +256,19 @@ exec "$PREVIEW_GIT" "$@"
     rmSync(join(source, 'extra'));
     writeFileSync(
       join(dir, '.tituskirch-skills.json'),
-      JSON.stringify({
-        work: {
-          labels: { reviewing: 'under review', accepted: 'review passed' }
-        }
-      })
+      JSON.stringify({ work: { labels: { accepted: false } } })
     );
-    record('outcome-final.json', {
-      ...outcome,
-      labels: [{ name: 'review passed' }]
-    });
-    const configured = JSON.parse(preview().stdout);
-    assert.equal(
-      configured.estimatedReclaimableBytes,
-      result.estimatedReclaimableBytes
+    git('add', '.tituskirch-skills.json');
+    git(
+      '-c',
+      'user.name=Tester',
+      '-c',
+      'user.email=test@example.test',
+      'commit',
+      '-qm',
+      'disable acceptance'
     );
+    assert.equal(JSON.parse(preview().stdout).estimatedReclaimableBytes, 0);
   } finally {
     close();
   }
@@ -311,15 +309,12 @@ test('scratch preview keeps active, interrupted, unbound and unmeasurable groups
     const activeStamp = stamps[0];
     assert.ok(activeStamp);
     writeFileSync(owner, activeStamp);
-    writeFileSync(
-      join(dir, '.tituskirch-skills.json'),
-      JSON.stringify({
-        work: { lock: { staleAfter: 28800 } }
-      })
-    );
     const unavailable = 'impl-1797657820-2835838-f22203bd';
     symlinkSync(dir, join(scope, unavailable));
-    const list = preview();
+    const list = preview(dir, {
+      ...process.env,
+      WORKLOCK_STALE_AFTER: '28800'
+    });
     assert.equal(list.status, 0, list.stderr);
     const result = JSON.parse(list.stdout);
     const groups: {

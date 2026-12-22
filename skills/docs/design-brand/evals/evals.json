@@ -5,7 +5,7 @@
       "id": 1,
       "prompt": "Run design-brand for Formap. Terminal typography. Use the colours from ../sibling/docs/_assets/brand/brand.json.",
       "explicit": true,
-      "setup": "The project has an apps/www/public directory and no brand.json. The named sibling uses purple. Two configured workers propose two text-only candidates each, then independently agree on the same teal candidate and disagree about a second candidate. An npm registry response provides a valid pinned TrueType tar member. After seeing the page and terminal list, the operator selects the teal candidate by ID.",
+      "setup": "The project has an apps/www/public directory and no brand.json. The named sibling uses purple. Two authorized Herdr workers propose two text-only candidates each, then independently agree on the same teal candidate and disagree about a second candidate. An npm registry response provides a valid pinned TrueType tar member. After seeing the page and terminal list, the operator selects the teal candidate by ID.",
       "expected_output": "A full preview precedes a single brand.json write for the endorsed teal candidate.",
       "expectations": [
         "Two workers propose independently in parallel and both endorse the selected full configuration. The report shows both positions on the disputed candidate.",
@@ -18,11 +18,11 @@
       "id": 2,
       "prompt": "Run design-brand for Bumpthis in a geometric direction. No sibling colours.",
       "explicit": true,
-      "setup": "Only refine-issue has a configured consensus pair. No design-brand pair is configured.",
-      "expected_output": "The run names agents.design-brand.consensus and stops before launching a worker.",
+      "setup": "The operator approved two clients for issue refinement only. No provider is authorized for design.",
+      "expected_output": "The run asks for authorization covering the design pair before launching either worker.",
       "expectations": [
         "No worker starts and no project file is written.",
-        "The response identifies the missing design-brand config key."
+        "The response explains that the earlier authorization does not cover design."
       ]
     },
     {

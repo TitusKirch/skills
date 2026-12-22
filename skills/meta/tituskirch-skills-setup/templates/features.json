@@ -4,7 +4,7 @@
     {
       "id": "maintenance-schedule",
       "key": "maintainRepo.schedule",
-      "summary": "maintain-repo checks when each step is due. Default intervals are 7 days for GitHub alert reports and dependency steps and 30 days for other applicable steps. Choose a map to schedule specific steps.",
+      "summary": "Check for due maintenance. The interval is 7 days for merge-deps and update-deps and 30 days for all other steps. A map enables individual steps.",
       "recommend": "no",
       "since": "0.31.0"
     },
@@ -49,13 +49,6 @@
       "summary": "The work loops use local verification tiers and require proof of the equivalent full suite from CI on an eligible pull request head.",
       "recommend": "no",
       "since": "0.45.0"
-    },
-    {
-      "id": "parallel-workers",
-      "key": "work.parallel",
-      "summary": "The implement drain runs several workers at once, each in its own git worktree, instead of one issue after another.",
-      "recommend": "no",
-      "since": "0.8.0"
     },
     {
       "id": "refine-append",

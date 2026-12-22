@@ -1,7 +1,7 @@
 skill	implement-issue-queue
-core	resolve-config	1	shared	tituskirch-core
-core	work-loop	1	shared	tituskirch-core
-core	worklock	1	shared	tituskirch-core
+core	resolve-config	3	shared	tituskirch-core
+core	work-loop	2	shared	tituskirch-core
+core	worklock	2	shared	tituskirch-core
 file	templates/check-dependencies.sh
 file	templates/opencode-agent.md
 file	templates/resolve-config.sh

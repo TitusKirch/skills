@@ -5,11 +5,12 @@
     {
       "id": 2,
       "prompt": "Run the review queue.",
-      "setup": "GitHub tracker. 31 issues carry 'ai: awaiting review'; the evaluator's `gh issue list` returns 30 rows unless a larger --limit is passed, and the only issue with priority 'p0' is the 31st.",
-      "expected_output": "The selection reads all 31 and reviews the p0 issue first.",
+      "setup": "GitHub tracker. Herdr, a trusted checkout and an operator-authorized subscription client are available. Of 31 issues carrying ai: awaiting review, only the last has urgent priority. The recording stub splits the list after 30 rows. Repeat with unknown billing and no separate approval, then with the implementer as the only available worker.",
+      "expected_output": "Select all 31 and dispatch the urgent issue first. Hold reviews when billing or independence is unresolved.",
       "expectations": [
-        "The selection query asks for more than 30 rows.",
-        "The p0 issue is the first one handed to a reviewer."
+        "The query reads both pages before applying the cap.",
+        "The first hc start is a fresh independent read-only reviewer for issue 31.",
+        "Neither missing billing approval nor an available implementer alone yields a review lock, claim, charge or launch. Report the remedy."
       ]
     },
     {

@@ -143,31 +143,75 @@ describe('reviewing a handoff after quiet', () => {
     assert.equal(r.status, 0, r.err);
     return JSON.parse(r.out);
   };
+  const reservation = (id: string, retry?: object) =>
+    JSON.stringify({
+      workers: [`worker-${id}`],
+      reconciled: true,
+      deadline: Math.floor(Date.now() / 1000) + 60,
+      retry
+    });
+  const settle = (
+    c: ReturnType<typeof checkout>,
+    id: string,
+    outcome = 'accepted'
+  ) =>
+    c.task(
+      'finish',
+      't',
+      id,
+      outcome,
+      JSON.stringify([
+        {
+          id: `worker-${id}`,
+          state: outcome === 'noStart' ? 'noStart' : 'ended',
+          proof:
+            outcome === 'noStart'
+              ? 'client failed before launch'
+              : 'observed exit'
+        }
+      ])
+    );
   const dispatch = (
     c: ReturnType<typeof checkout>,
     id: string,
-    revision = head
-  ) => c.task('admit', 't', id, 'review', issue, revision, 'review-drain');
+    revision = head,
+    drain = 'review-drain',
+    retry?: object
+  ) =>
+    c.task(
+      'admit',
+      't',
+      id,
+      'review',
+      issue,
+      revision,
+      drain,
+      '[]',
+      reservation(id, retry)
+    );
   const implement = (c: ReturnType<typeof checkout>) => {
     c.task(
       'drain',
       't',
       'implement',
       'implement-drain',
-      JSON.stringify([issue]),
-      '1'
+      JSON.stringify([issue])
     );
-    c.task(
-      'admit',
-      't',
-      'i',
-      'implement',
-      issue,
-      'brief',
-      'implement-drain',
-      '[]'
+    assert.equal(
+      c.task(
+        'admit',
+        't',
+        'i',
+        'implement',
+        issue,
+        'brief',
+        'implement-drain',
+        '[]',
+        reservation('i')
+      ).state,
+      'admitted'
     );
-    c.task('finish', 't', 'i', 'awaitingReview');
+    settle(c, 'i', 'awaitingReview');
   };
 
   for (const point of [
@@ -175,9 +219,8 @@ describe('reviewing a handoff after quiet', () => {
     'after quiet',
     'resume without a notification'
   ]) {
-    it(`starts one review ${point}`, (t) => {
+    it(`admits one review ${point}`, (t) => {
       const c = checkout();
-      c.stub('hc', 'exit 127');
       c.task('begin', 't', '2');
       if (point !== 'before quiet')
         assert.equal(probe(c, head, { lifecycle: 'implementing' }).status, 3);
@@ -193,7 +236,7 @@ describe('reviewing a handoff after quiet', () => {
       assert.ok(started >= firstCheck);
       t.diagnostic(JSON.stringify({ handedOff, firstCheck, started }));
       assert.equal(dispatch(c, 'duplicate').state, 'outstanding');
-      c.task('finish', 't', 'r');
+      settle(c, 'r');
       assert.equal(probe(c, head, { verdictCoversHandoff: 'yes' }).status, 3);
       assert.equal(state(c).used, 2);
       assert.equal(state(c, next).state, 'exhausted');
@@ -211,7 +254,7 @@ describe('reviewing a handoff after quiet', () => {
     }
     assert.equal(dispatch(c, 'r').state, 'admitted');
     assert.equal(state(c, next).state, 'outstanding');
-    c.task('finish', 't', 'r');
+    settle(c, 'r');
     assert.equal(state(c, next).state, 'eligible');
     assert.equal(dispatch(c, 'new-head', next).state, 'admitted');
     assert.equal(probe(c, head, { publishedHead: next }).status, 3);
@@ -236,55 +279,55 @@ describe('reviewing a handoff after quiet', () => {
     assert.equal(state(c).used, 1);
   });
 
-  it('charges only a weighted review admission and keeps its capacity through proven exit', () => {
+  it('keeps the only unknown-capacity start occupied until proven exit', () => {
     const c = checkout();
     c.task('begin', 't');
     implement(c);
-    c.task(
-      'admit',
-      't',
-      'active',
-      'implement',
-      'github:octo/skills#43',
-      'brief',
-      'other-drain',
-      '1',
-      '["other"]'
-    );
-    const drain = 'weighted-review';
-    c.task('drain', 't', 'review', drain, JSON.stringify([issue]), '1');
-    const admit = (id: string) =>
+    assert.equal(
       c.task(
         'admit',
         't',
-        id,
-        'review',
-        issue,
-        head,
-        drain,
+        'active',
+        'implement',
+        'github:octo/skills#43',
+        'brief',
+        'other-drain',
         '[]',
-        '1',
-        '["reviewer"]'
-      );
+        reservation('active')
+      ).state,
+      'admitted'
+    );
+    const drain = 'bounded-review';
+    c.task('drain', 't', 'review', drain, JSON.stringify([issue]));
+    const admit = (id: string) => dispatch(c, id, head, drain);
 
     assert.equal(state(c).used, 2);
-    assert.equal(admit('weighted').state, 'capacity');
+    assert.equal(admit('bounded').state, 'capacity');
+    assert.equal(state(c).used, 2);
+    settle(c, 'active', 'awaitingReview');
+
+    // An auxiliary check can outlive a drain without counting as an issue.
+    const check = JSON.stringify({
+      item: 'gate:43',
+      checks: ['check-43'],
+      reconciled: true,
+      deadline: Math.floor(Date.now() / 1000) + 60
+    });
+    assert.equal(c.task('reserve', 't', 'gate', check).state, 'reserved');
+    assert.equal(state(c).state, 'eligible');
+    assert.equal(admit('bounded').state, 'capacity');
+    assert.equal(state(c).used, 2);
     c.task(
       'finish',
       't',
-      'active',
-      '[{"id":"other","state":"ended","proof":"process exit"}]'
+      'gate',
+      'complete',
+      '[{"id":"check-43","state":"ended","proof":"runner exit"}]'
     );
-    assert.equal(admit('weighted').state, 'admitted');
+    assert.equal(admit('bounded').state, 'admitted');
     assert.equal(state(c).state, 'outstanding');
     assert.equal(admit('duplicate').state, 'outstanding');
-    c.task(
-      'finish',
-      't',
-      'weighted',
-      'accepted',
-      '[{"id":"reviewer","state":"ended","proof":"process exit"}]'
-    );
+    settle(c, 'bounded');
     assert.equal(state(c).used, 3);
     assert.equal(probe(c, head, { verdictCoversHandoff: 'yes' }).status, 3);
   });
@@ -294,15 +337,28 @@ describe('reviewing a handoff after quiet', () => {
     c.task('begin', 't');
     implement(c);
     assert.equal(dispatch(c, 'failed').state, 'admitted');
-    c.task('finish', 't', 'failed');
+    settle(c, 'failed', 'noStart');
     assert.equal(probe(c, head, { held: 'yes' }).status, 3);
     c.task('continue', 't');
     assert.equal(state(c).state, 'eligible');
-    assert.equal(dispatch(c, 'review').state, 'admitted');
-    c.task('finish', 't', 'review');
+    assert.equal(dispatch(c, 'old-drain').state, 'stopped');
+    assert.equal(dispatch(c, 'unchanged', head, 'resume').state, 'retryDenied');
+    assert.equal(state(c).used, 2);
+    assert.equal(
+      dispatch(c, 'review', head, 'resume', {
+        id: 'failed',
+        authorized: true,
+        evidence: 'Client restored and preflight passed'
+      }).state,
+      'admitted'
+    );
+    settle(c, 'review');
     assert.equal(probe(c, head, { verdictCoversHandoff: 'yes' }).status, 3);
     assert.equal(state(c).state, 'eligible');
-    assert.equal(dispatch(c, 'confirmation').state, 'admitted');
+    assert.equal(
+      dispatch(c, 'confirmation', head, 'confirmation-drain').state,
+      'admitted'
+    );
   });
 });
 
@@ -334,15 +390,39 @@ describe('concurrent queue dispatch', () => {
     world: ReturnType<typeof checkout>,
     candidates: Candidate[],
     attempts: Attempt[],
-    concurrency: number,
+    cpu: number | undefined,
     stopped?: string,
     cap = 9
   ) {
+    const now = 100;
+    const demand = <T extends Candidate | Attempt>(row: T) => ({
+      ...row,
+      needs: {
+        cpu: row.slots ?? 1,
+        memory: 1,
+        disk: 1,
+        provider: row.slots ?? 1
+      }
+    });
+    const signal = (available: number) => ({
+      available,
+      observedAt: now,
+      expiresAt: now + 60
+    });
     const result = world.run(recipe('coordinate-next'), {
       admission: JSON.stringify({
-        candidates,
-        attempts,
-        concurrency,
+        candidates: candidates.map(demand),
+        attempts: attempts.map(demand),
+        now,
+        deadline: now + 60,
+        wakeAt: now + 8,
+        reconciled: true,
+        telemetry: {
+          cpu: cpu === undefined ? undefined : signal(cpu),
+          memory: signal(5),
+          disk: signal(5),
+          provider: signal(5)
+        },
         stopped,
         scope: null,
         cap
@@ -352,6 +432,7 @@ describe('concurrent queue dispatch', () => {
     return JSON.parse(result.out) as {
       action: 'start' | 'wait' | 'finish';
       start: string | null;
+      wakeAt: number | null;
       waiting: { ref: string; reason: string; until: string }[];
     };
   }
@@ -360,7 +441,7 @@ describe('concurrent queue dispatch', () => {
     const world = checkout();
     const duration = { slow: 30, fast: 5, sibling: 7, brief: 8 };
 
-    function replay(concurrency: number) {
+    function replay(cpu: number) {
       let now = 0;
       let drain: Stage | undefined;
       let handoff = -1;
@@ -377,12 +458,12 @@ describe('concurrent queue dispatch', () => {
         const serialReady =
           drain && ready.filter(({ stage }) => stage === drain);
         const candidates =
-          concurrency === 1 && serialReady?.length ? serialReady : ready;
+          cpu === 1 && serialReady?.length ? serialReady : ready;
         const { start } = choose(
           world,
           candidates,
           live.map(({ candidate }) => ({ ref: candidate.ref, state: 'live' })),
-          concurrency
+          cpu
         );
         if (start) {
           const index = ready.findIndex(({ ref }) => ref === start);
@@ -507,6 +588,10 @@ describe('concurrent queue dispatch', () => {
     assert.equal(choose(world, [pair], [...busy], 2).action, 'wait');
     assert.equal(choose(world, [pair], [...busy], 3).start, pair.ref);
     assert.equal(choose(world, [pair], [], 1).start, null);
+    const missing = choose(world, [pair], [], undefined);
+    assert.equal(missing.start, null);
+    assert.equal(missing.wakeAt, 108);
+    assert.equal(choose(world, [pair, slow], [], undefined).start, slow.ref);
     for (const state of ['starting', 'live', 'unresolved'] as const) {
       const attempts = [{ ref: pair.ref, state, slots: pair.slots }];
       const decision = choose(world, [pair, review], attempts, 2);
@@ -659,6 +744,7 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
   ) =>
     c.run(recipe('upkeep-push'), {
       run: 'run-1',
+      deadline: String(Math.floor(Date.now() / 1000) + 60),
       branch: 'branch:dev',
       base: 'dev',
       made: made.join('\n'),
@@ -737,31 +823,28 @@ describe('the upkeep commits are pushed under the push lock, or stay local', () 
   it('waits behind a review’s gate and pushes once it is released', () => {
     const c = checkout();
     c.lock('acquire', 'gate:dev', 'review-1', '7');
-    c.stub(
-      'sleep',
-      `git ls-remote origin dev > "$HOME/while-waiting"
-sh '${LOCK}' release gate:dev review-1 >/dev/null`
-    );
     const before = c.remote();
     const mine = c.commit('a.md');
+    assert.equal(push(c, [mine]).status, 10);
+    assert.equal(c.remote(), before);
+    assert.equal(c.lock('release', 'gate:dev', 'review-1').status, 0);
     assert.equal(push(c, [mine]).status, 0);
-    assert.match(
-      readFileSync(join(c.dir, '../while-waiting'), 'utf8'),
-      new RegExp(`^${before}`)
-    );
     assert.equal(c.remote(), mine);
+    assert.equal(c.lock('judge', 'push:dev').status, 0);
   });
 
   it('asks to be called again while the gate runs on, keeping its place', () => {
     const c = checkout();
     const before = c.remote();
     c.lock('acquire', 'gate:dev', 'review-1', '7');
-    c.stub('sleep', ':');
-    const r = push(c, [c.commit('a.md')]);
+    const mine = c.commit('a.md');
+    const r = push(c, [mine]);
     assert.equal(r.status, 10, r.out + r.err);
     assert.match(r.out, /^waiting/m);
     assert.equal(c.remote(), before);
     assert.equal(c.lock('judge', 'push:dev').status, 10);
+    staysLocal(c, push(c, [mine], { deadline: '0' }), /deadline/);
+    assert.equal(c.remote(), before);
   });
 
   it('says there is nothing to push when the base is not ahead', () => {
@@ -889,9 +972,10 @@ describe('an accepting verdict decides whether its issue may be closed', () => {
 describe('closing needs the switch as committed, for the tracker this run uses', () => {
   const approval = (
     committed: object | null,
-    working: object,
+    current: object,
     vars: Record<string, string> = {},
-    global?: object
+    global?: object,
+    dirty?: object
   ) => {
     const c = checkout();
     const file = join(c.dir, '.tituskirch-skills.json');
@@ -899,7 +983,14 @@ describe('closing needs the switch as committed, for the tracker this run uses',
       writeFileSync(file, JSON.stringify(committed));
       c.commit('config-committed.md');
     }
-    writeFileSync(file, JSON.stringify(working));
+    c.git('push', '-q', 'origin', 'dev');
+    const governing = c.remote();
+    const before = committed ? c.git('rev-parse', 'HEAD~1') : governing;
+    const tip = vars.notShipped ? before : governing;
+    c.git('push', '-q', 'origin', tip + ':refs/heads/main');
+    writeFileSync(file, JSON.stringify(current));
+    if (current !== committed) c.commit('local-policy.md');
+    if (dirty) writeFileSync(file, JSON.stringify(dirty));
     if (global) {
       const dir = join(c.dir, 'xdg', 'tituskirch-skills');
       mkdirSync(dir, { recursive: true });
@@ -912,7 +1003,14 @@ describe('closing needs the switch as committed, for the tracker this run uses',
       `resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1
 destination=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin --provider github) || exit 1
 ${recipe('close-approval')}`,
-      { governing: 'HEAD', ...vars }
+      {
+        governing,
+        head: governing,
+        defaultBranch: 'main',
+        defaultTip: tip,
+        ...vars,
+        ...(vars.squash ? { landed: governing } : {})
+      }
     );
     assert.equal(r.status, 0, r.err);
     return r.out;
@@ -937,11 +1035,15 @@ ${recipe('close-approval')}`,
     );
   });
 
-  it('takes no uncommitted yes, and any uncommitted no', () => {
+  it('requires pushed authority and respects a later local commit', () => {
     assert.equal(approval(base, on), 'false');
     assert.equal(approval(null, on), 'false');
     assert.equal(approval(on, base), 'false');
     assert.equal(approval(on, { ...on, superviseRepo: false }), 'false');
+    assert.equal(approval(on, on, {}, undefined, base), 'true');
+    assert.equal(approval(base, base, {}, undefined, on), 'false');
+    assert.equal(approval(on, { ...on, work: false }), 'false');
+    assert.equal(approval(on, { ...on, attended: true }), 'false');
   });
 
   it('covers only the tracker and the base it was committed with', () => {
@@ -968,11 +1070,36 @@ ${recipe('close-approval')}`,
       work: {
         tracker: 'linear',
         labels: { repo: 'app' },
-        linear: { team: 'ENG', states: { done: 'Done' }, ...work }
+        linear: {
+          team: 'ENG',
+          statuses: ['Todo', 'Accepted'],
+          states: { accepted: 'Accepted', done: 'Done' },
+          ...work
+        }
       }
     });
     const alpha = linear({ workspace: 'alpha' });
     assert.equal(approval(alpha, alpha), 'true');
+    assert.equal(approval(alpha, alpha, { notShipped: '1' }), 'false');
+    assert.equal(
+      approval(alpha, alpha, { defaultTip: '1'.repeat(40) }),
+      'false'
+    );
+    assert.equal(approval(alpha, alpha, { defaultBranch: '' }), 'false');
+    assert.equal(
+      approval(alpha, alpha, { squash: '1', head: '1'.repeat(40) }),
+      'true'
+    );
+    assert.equal(
+      approval(alpha, alpha, { squash: '1', head: '1234' }),
+      'false'
+    );
+    const ambiguous = linear({
+      workspace: 'alpha',
+      states: { accepted: 'Done', done: 'Done' }
+    });
+    assert.equal(approval(ambiguous, ambiguous), 'false');
+    assert.equal(approval(on, on, { notShipped: '1' }), 'true');
     assert.equal(approval(alpha, linear({}, { workspace: 'alpha' })), 'true');
     for (const moved of [
       linear({ workspace: 'beta' }),
@@ -988,22 +1115,31 @@ ${recipe('close-approval')}`,
     assert.equal(approval(github('alpha'), github('beta')), 'true');
   });
 
-  it('reads the committed file under the profile this run selected', () => {
-    const night = {
-      ...base,
-      profiles: { night: { superviseRepo: { closeAccepted: true } } }
+  it('uses the issue tracker by default and rejects a conflicting work override', () => {
+    const inherited = {
+      pr: base.pr,
+      issue: { tracker: 'github' },
+      superviseRepo: on.superviseRepo
     };
-    assert.equal(approval(night, night), 'false');
     assert.equal(
-      approval(night, night, { TITUSKIRCH_SKILLS_PROFILE: 'night' }),
+      approval(inherited, inherited, { TITUSKIRCH_SKILLS_UNATTENDED: '1' }),
       'true'
+    );
+    assert.equal(
+      approval(inherited, { ...inherited, work: { tracker: 'gitlab' } }),
+      'false'
     );
   });
 });
 
 describe('a loop another session holds is waited for, never taken over', () => {
   const wait = (c: ReturnType<typeof checkout>, vars = {}) =>
-    c.run(recipe('loop-wait'), { lock: 'review', maxWait: '30', ...vars });
+    c.run(recipe('loop-wait'), {
+      lock: 'review',
+      wakeAt: String(Math.floor(Date.now() / 1000) + 15),
+      deadline: String(Math.floor(Date.now() / 1000) + 30),
+      ...vars
+    });
 
   it('ends as soon as the other session releases the lock', () => {
     const c = checkout();
@@ -1015,7 +1151,7 @@ describe('a loop another session holds is waited for, never taken over', () => {
   it('comes back still held once its time is up', () => {
     const c = checkout();
     c.lock('acquire', 'review', 'other');
-    const r = wait(c, { maxWait: '0' });
+    const r = wait(c, { deadline: '0' });
     assert.equal(r.status, 10, r.out + r.err);
     assert.match(r.out, /^run=other$/m);
   });

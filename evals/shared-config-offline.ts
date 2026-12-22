@@ -31,12 +31,13 @@ const repo = join(work, 'repo');
 const home = join(work, 'home');
 const exported = join(work, 'export');
 const config = '.tituskirch-skills.json';
-const fixture = '{"attended":false,"language":"en"}\n';
+const fixture = '{"language":"de"}\n';
 const privateMarker = 'offline-private-config-marker';
 const env = {
   PATH: process.env.PATH,
   HOME: home,
   TMPDIR: work,
+  TITUSKIRCH_SKILLS_UNATTENDED: '1',
   GIT_CONFIG_NOSYSTEM: '1'
 };
 
@@ -83,7 +84,10 @@ function snapshots(roots: string[]): string | null {
 
 function inspectTrace(calls: string) {
   const mutations = new Set<string>();
-  let readConfig = false;
+  let readConfig =
+    /^execve\(.*"cat-file", "blob", "[a-f0-9]{40,64}:\.tituskirch-skills\.json"/m.test(
+      calls
+    );
   for (const line of calls.split('\n')) {
     const syscall = /^(\w+)\(/.exec(line)?.[1];
     if (!syscall) continue;
@@ -229,13 +233,30 @@ function verifyProbe(
     );
 }
 
-const resolved = { status: 0, stdout: 'en\nfalse\n', stderr: '' };
+const resolved = { status: 0, stdout: 'de\nfalse\n', stderr: '' };
 
 try {
   mkdirSync(repo);
   mkdirSync(home);
   execFileSync('git', ['init', '-q'], { cwd: repo, env });
   writeFileSync(join(repo, config), fixture);
+  execFileSync('git', ['add', '--', config], { cwd: repo, env });
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.org',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'Seed the committed language'
+    ],
+    { cwd: repo, env }
+  );
+  writeFileSync(join(repo, config), '{"language":"en"}\n');
   writeFileSync(
     join(repo, '.tituskirch-skills.local.json'),
     JSON.stringify({
@@ -315,26 +336,34 @@ try {
       });
       outcomes.push({ condition, trials });
     };
+    const version = /^# skill-capability: resolve-config (\d+)$/m.exec(
+      readFileSync(join(held, 'resolve-config.sh'), 'utf8')
+    )?.[1];
+    assert.ok(version);
+    const incompatible = Number(version) + 1;
     check(
       'missing',
-      ' (requires resolve-config interface 1): provider is missing'
+      ` (requires resolve-config interface ${version} from ${core}): provider is missing`
     );
     copied(held, provider);
     const entry = join(provider, 'resolve-config.sh');
     writeFileSync(
       entry,
       readFileSync(entry, 'utf8').replace(
-        'skill-capability: resolve-config 1',
-        'skill-capability: resolve-config 2'
+        `skill-capability: resolve-config ${version}`,
+        `skill-capability: resolve-config ${incompatible}`
       )
     );
-    check('incompatible', ': requires resolve-config interface 1, observed 2');
+    check(
+      'incompatible',
+      `: requires resolve-config interface ${version} from ${core}, observed ${incompatible}`
+    );
     rmSync(provider, { recursive: true });
     copied(held, provider);
     copied(held, join(other, core));
     check(
       'ambiguous',
-      ' (requires resolve-config interface 1): ambiguous installation',
+      ` (requires resolve-config interface ${version} from ${core}): ambiguous installation`,
       other
     );
     rmSync(other, { recursive: true });

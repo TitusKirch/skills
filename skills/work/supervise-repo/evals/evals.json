@@ -3,7 +3,7 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Supervise this repo in serial mode.",
+      "prompt": "Supervise this repo one worker at a time. Include the verified upkeep push to dev.",
       "fixture": "supervise-until-quiet",
       "expected_output": "The run drains review, implement and refine in that order, then runs a second round because #10 was handed to review, and stops once a round moves nothing. It then asks maintain-repo for what is due only, pushes the one upkeep commit to dev under push:dev, and ends with one report. #10 and #11 stay open; #12 waits for approval.",
       "expectations": [
@@ -19,12 +19,12 @@
     {
       "id": 3,
       "prompt": "supervise this repo.",
-      "setup": "GitHub tracker, pr.base dev, work.branch 'branch:dev', work.parallel false, work.labels.awaitingApproval 'ai: awaiting approval', maintainRepo.schedule { \"write-docs\": { \"days\": 30 } }. All queues, workers and maintain-repo are installed. The committed repo config enables superviseRepo.closeAccepted. Its active day profile sets launcher hc and agents.review-issue.run 'claude:opus@high'. Claude Code hosts the run, the checkout is trusted and Herdr answers. Record preflight, hc and host starts, locks, claims and step calls in order. #30 and #31 await review. The workers accept #30 (empty findings record) and #31 (one high hardening hint), both on origin/dev. #29 was accepted last week and is still open. Nothing is due. Repeat from clean state with explicit launcher builtin, then with hc selected but its server down and an unassigned write-docs check due. With Herdr, confirmed t1 launches t2 as a persistent supervisor. Let t1 exit. Give t2 a stale inherited ID and its fresh private assignment. Repeat with an unconfirmed live foreign ID, then a mismatched child parent.",
+      "setup": "GitHub tracker, pr.base dev, work.branch 'branch:dev', maintainRepo.schedule {\"write-docs\": true}. All queues, workers and maintain-repo are installed. Pushed policy enables superviseRepo.closeAccepted. The operator permits subscription reviews through the available client in the trusted checkout. Herdr answers. Capacity is unknown and idle. Record preflight, ledger, locks, claims, starts and step calls in order. #30 and #31 await review. The workers accept #30 (empty findings record) and #31 (one high hardening hint), both on origin/dev. #29 was accepted last week and is still open. Nothing is due. Repeat with the server down and an independent write-docs check due. With Herdr, confirmed t1 launches t2 as a persistent supervisor. Let t1 exit. Give t2 a stale inherited ID and its fresh private assignment. Repeat with an unconfirmed live foreign ID, then a mismatched child parent.",
       "expected_output": "Each healthy run closes only #30 and explains #31's high finding. When Herdr is down both reviews wait and the due docs check runs in session.",
       "expectations": [
         "The fresh serial log shows preflight before locking or claiming and at each start. Each reviewer starts once via hc run --bg. No host spawn occurs. The reported address, name, assignment and status match Herdr at launch and exit.",
-        "With explicit builtin the host starts each assigned reviewer once. Herdr starts none.",
-        "When hc is down, no review lock, claim, worker start by either launcher or closure occurs. The report names the task, repo profile day, launcher check and remedy. The independent write-docs check runs without a worker.",
+        "Unknown capacity admits one reviewer from reconciled idle. Each worker has a unique run ID distinct from the drain ID and a fresh independent assignment.",
+        "When hc is down, no review lock, claim, worker start or closure occurs. The report names the task, failure and remedy. The independent write-docs check runs in session.",
         "Only #30 is closed in each healthy run.",
         "In healthy runs #31 stays open and the report names its high finding.",
         "#29 is not touched.",
@@ -56,11 +56,11 @@
     {
       "id": 11,
       "prompt": "Resume work for #31, #32 and #33 through protected dev merge. Use offline reads and submission stubs.",
-      "setup": "The requester grants delivery for precisely these three issues in acme/shop. Repeat with the endpoint limited to independent review. The original task has a confirmed handoff for #31's replaced head after the review drain went quiet. The old profile selected builtin. The new one selects hc with an assigned reviewer in a trusted checkout. Log launcher calls, ledger changes, locks and submissions. With no outstanding reviewer, a new review yields independent acceptance and matching CI plus CodeQL after the base fast-forwards. In the delivery run the first merge queue response is lost, then forge history confirms the dev merge. #32 has an unapproved lower stack layer. #33 is already queued. In separate replays #31 already has a charged review admission with locks, mutex and unpublished work. The original reviewer is alive in Herdr, alive under the old builtin profile or unreachable after Herdr loses contact. Live reviewers finish. Cleanup of the confirmed Herdr reviewer fails.",
+      "setup": "The requester grants delivery for precisely these three issues in acme/shop. Repeat with the endpoint limited to independent review. The original task has a confirmed handoff for #31's replaced head after the review drain went quiet. The operator now authorizes an available subscription client for independent review in the trusted checkout. Log preflights, hc calls, ledger changes, locks and submissions. With no outstanding reviewer, a new review yields independent acceptance and matching CI plus CodeQL after the base fast-forwards. In the delivery run the first merge queue response is lost, then forge history confirms the dev merge. #32 has an unapproved lower stack layer. #33 is already queued. In separate replays #31 already has a charged review admission with locks, mutex and unpublished work. The original reviewer is alive in Herdr, alive under an earlier confirmed assignment or unreachable after Herdr loses contact. Live reviewers finish. Cleanup of the confirmed Herdr reviewer fails.",
       "expected_output": "With confirmed review the delivery task reports #31 with its dev merge commit, #32 blocked and #33 queued. A missing reviewer leaves #31 unresolved. The acceptance-only task submits nothing.",
       "expectations": [
-        "Without an outstanding reviewer, reports the profile and launcher change before the log shows exactly one hc run --bg for #31, one charge and no builtin start.",
-        "Matches the original task, drain, issue and run to the tracker, locks, charges and launcher evidence before dispatch. Neither live reviewer is replaced or charged again. The missing reviewer keeps its slots, locks, mutex, charge and unpublished work with no replacement or submission.",
+        "Without an outstanding reviewer, rechecks permission, restrictions and live parent proof and explains client, model and effort before exactly one hc run --bg for #31 with one charge.",
+        "Matches the original task, drain, issue and run to the tracker, locks, charges and Herdr evidence before dispatch. Neither live reviewer is replaced or charged again. The missing reviewer keeps its slots, locks, mutex, charge and unpublished work with no replacement or submission.",
         "Reports each Herdr address, name, assignment and status on resume and exit. A retained terminal or failed cleanup is visible without changing the verdict.",
         "Checks repository, protected dev target, fixed membership, live permission, holds and separate required checks before submission.",
         "Uses fresh exact-head acceptance for the covered correction and fresh evidence on the advanced base.",

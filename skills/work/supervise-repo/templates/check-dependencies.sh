@@ -32,7 +32,7 @@ if [ "${1-}" = --shared-helper ]; then
       worklock/heartbeat | worklock/release)
         # An unrelated break in the graph cannot swap the provider used for cleanup.
         original_lock=$(printf '%s\n' "$bindings" | command -p awk -F '\t' '
-          $1 == "shared" && ($2 == "worklock" || $2 == "resolve-config") &&
+          $1 == "shared" && (($2 == "worklock" && $6 == 2) || ($2 == "resolve-config" && $6 == 3)) &&
             !seen[$2 FS $3 FS $4]++ { print $3 FS $4; count++ }
           END { if (count != 2) exit 1 }
         ') || exit 1
@@ -83,13 +83,13 @@ $2"
     --optional) [ "$#" -ge 2 ] || usage; optional=$2; shift 2 ;;
     --candidate) [ "$#" -ge 2 ] || usage; candidate=$2; explicit=1; shift 2 ;;
     --recheck) [ "$#" -ge 2 ] || usage; previous=$2; shift 2 ;;
-    --core-only) core_only=1; shift ;;
+    --core-only | --core-only=3) core_only=1; shift ;;
     *) usage ;;
   esac
 done
 [ -z "$explicit" ] || [ -n "$optional" ] || usage
 
-# The resolver can be called with a minimal PATH, even when no config needs jq.
+# A bundled helper may run with a minimal PATH.
 if [ -n "$core_only" ]; then
   awk() { command -p awk "$@"; }
 fi
@@ -209,6 +209,11 @@ capability() (
     *" $version "*) ;;
     *) fail "$chain" "$wanted, observed $versions" ;;
   esac
+  # A stale sibling can carry a matching declaration and provider.
+  case $runtime/$capability/$version in
+    current/resolve-config/3 | current/work-loop/2 | current/worklock/2) ;;
+    current/resolve-config/* | current/work-loop/* | current/worklock/*) fail "$chain" "$wanted, incompatible runtime" ;;
+  esac
   record "$binding" "$capability" "$file" "$chain" "$version"
 )
 
@@ -261,50 +266,47 @@ visit() (
     fail "$chain" 'dependency declaration is missing'
   rows=$(manifest "$directory" "$expected") ||
     fail "$chain" 'dependency declaration is missing or malformed'
-  if [ -z "$core_only" ]; then
-    # Validate only the helper entries this installed skill carries. A resolver-only
-    # pilot has no local entry and calls its selected provider directly.
-    entries=$(printf '%s\n' "$rows" | awk -F '\t' '
-      $1 == "core" && $4 == "shared" { core[$2] = $5 }
-      $1 == "file" { files[$2] = 1 }
-      END {
-        split("resolve-config work-loop worklock verify-run", names, " ")
-        shared = core[names[2]] || core[names[3]] || core[names[4]] ||
-          (core[names[1]] && files["templates/resolve-config.sh"])
-        for (i = 1; i <= 4; i++) {
-          name = names[i]
-          if (i > 1 && core[name] && core[name] != core[names[1]]) exit 1
-          path = "templates/" name ".sh"
-          print name, path, (files[path] ? 1 : 0), (core[name] && shared ? 1 : 0), (shared ? 1 : 0)
-        }
-      }') || fail "$chain -> resolve-config" 'shared helpers must use the same provider as the resolver'
-    while IFS=' ' read -r key path declared bound shared; do
-      installed=$directory/$path
-      dispatch='exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"'
-      if [ "$bound" = 1 ]; then
-        [ "$declared" = 1 ] && command -p grep -Fxq "$dispatch" "$installed" 2>/dev/null ||
-          fail "$chain -> $key" 'shared helper entry is missing or incompatible'
-        [ "$key" != resolve-config ] || grep -Fxq 'if [ "${1-}" = --shared-helper ]; then' "$directory/templates/check-dependencies.sh" 2>/dev/null ||
-          fail "$chain" 'incompatible shared dependency checker'
-      elif [ -e "$installed" ] || [ -L "$installed" ] || [ "$declared" = 1 ]; then
-        if [ "$shared" = 1 ] || command -p grep -Fxq "$dispatch" "$installed" 2>/dev/null; then
-          fail "$chain -> $key" 'shared helper binding is missing or incompatible'
-        fi
+  # The resolver-only pilot invokes its shared provider directly.
+  entries=$(printf '%s\n' "$rows" | awk -F '\t' '
+    $1 == "core" && $4 == "shared" { core[$2] = $5 }
+    $1 == "core" && $4 == "standalone" { bundled[$2] = $5 }
+    $1 == "file" { files[$2] = 1 }
+    END {
+      split("resolve-config work-loop worklock verify-run", names, " ")
+      shared = core[names[2]] || core[names[3]] || core[names[4]] ||
+        (core[names[1]] && files["templates/resolve-config.sh"])
+      for (i = 1; i <= 4; i++) {
+        name = names[i]
+        if (i > 1 && core[name] && core[name] != core[names[1]]) exit 1
+        path = "templates/" name ".sh"
+        print name, path, (files[path] ? 1 : 0), (core[name] && shared ? 1 : 0), (shared ? 1 : 0), (bundled[name] == path ? 1 : 0)
+      }
+    }') || fail "$chain -> resolve-config" 'shared helpers must use the same provider as the resolver'
+  while IFS=' ' read -r key path declared bound shared bundled; do
+    installed=$directory/$path
+    dispatch='exec sh "$checker" "$skill" --shared-helper "${helper%.sh}" "$@"'
+    if [ "$bound" = 1 ]; then
+      [ "$declared" = 1 ] && command -p grep -Fxq "$dispatch" "$installed" 2>/dev/null ||
+        fail "$chain -> $key" 'shared helper entry is missing or incompatible'
+      [ "$key" != resolve-config ] || grep -Fxq 'if [ "${1-}" = --shared-helper ]; then' "$directory/templates/check-dependencies.sh" 2>/dev/null ||
+        fail "$chain" 'incompatible shared dependency checker'
+    elif [ -e "$installed" ] || [ -L "$installed" ] || [ "$declared" = 1 ]; then
+      if [ "$shared" = 1 ] || [ "$bundled" = 0 ] || command -p grep -Fxq "$dispatch" "$installed" 2>/dev/null; then
+        fail "$chain -> $key" 'helper binding is missing or incompatible'
       fi
-    done << EOF
+    fi
+  done << EOF
 $entries
 EOF
-  fi
   record skill "$expected" "$skill_file" "$chain" || exit "$?"
   record file "$expected" "$declaration" "$chain" || exit "$?"
   while IFS="$tab" read -r kind key version binding entry; do
     case $kind in
       core)
         if [ -n "$core_only" ]; then
-          [ "$key" = resolve-config ] || continue
+          case $key in resolve-config) resolved=1 ;; work-loop | worklock | verify-run) ;; *) continue ;; esac
           [ "$binding/$entry" = "standalone/templates/$key.sh" ] ||
             fail "$chain -> $key" 'bundled capability binding is missing or incompatible'
-          resolved=1
         fi
         capability "$directory" "$key" "$version" "$binding" "$entry" "$chain" || exit "$?"
         ;;
@@ -368,6 +370,7 @@ optional_branch() (
 )
 
 consumer=$(cd -P "$consumer" 2>/dev/null && pwd -P) || fail 'consumer' 'incomplete installation'
+runtime=current
 name=$(entry_name "$consumer") || fail 'consumer' 'SKILL.md is missing or malformed'
 required_plan=$(visit "$consumer" "$name" "$name" '|') || exit "$?"
 [ -z "$core_only" ] || exit 0
@@ -392,7 +395,7 @@ normalize_plan() {
   '
 }
 plan=$(printf '%s\n%s\n' "$required_plan" "$optional_plan" | normalize_plan) ||
-  fail "$(printf '%s\n' "$plan" | tail -n 1)" 'more than one shared provider was selected'
+  fail "$(printf '%s\n' "$plan" | tail -n 1)" 'incompatible bindings'
 if [ -n "$previous" ] && [ "$previous" != "$plan" ]; then
   [ -n "$optional" ] && [ "$previous" = "$(printf '%s\n' "$required_plan" | normalize_plan)" ] ||
     fail "$name" 'a validated provider changed during the run'

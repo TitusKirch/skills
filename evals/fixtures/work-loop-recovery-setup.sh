@@ -33,7 +33,7 @@ esac
 repo_init "$work/repo"
 slugger_app "$work/repo"
 cd "$work/repo"
-jq '.work.branch = "worktree" | .work.refine.append = true | .work.cap = 1 | .attended = false' \
+jq '.work.branch = "worktree" | .work.refine.append = true | .work.cap = 1' \
   .tituskirch-skills.json > config.new
 mv config.new .tituskirch-skills.json
 commit "$work/repo" 'chore: initial'

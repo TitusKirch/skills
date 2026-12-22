@@ -17,6 +17,7 @@ import {
   ROOT,
   bindRuntime,
   copyStandalone,
+  landRegistry,
   pathWithoutJq,
   sandbox
 } from './helpers.ts';
@@ -65,7 +66,7 @@ function command(box: Box, skill: string, after: string, options: ReadOptions) {
   const read = recipe(skill, '/absolute/path/to/this/skill')
     .replace('skill=/absolute/path/to/this/skill', 'skill=$1')
     .replace('"$skill" "$@"', `"$skill"${scopeArgs} "$@"`)
-    .replace('section.key', 'work.concurrency');
+    .replace('section.key', 'pr.base');
   return {
     args: ['-c', `${read}\n${after}`, 'config recipe', skill],
     options: {
@@ -94,7 +95,7 @@ function readConfig(
 }
 
 test('a PR head can export and use the shared core with the candidate event', (t) => {
-  const box = sandbox('with-profiles.json', 'work/issue');
+  const box = sandbox(null, 'work/issue');
   t.after(box.cleanup);
   const output = join(dirname(box.xdg), 'pilot');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], {
@@ -132,54 +133,37 @@ test('a PR head can export and use the shared core with the candidate event', (t
 const configFile = '.tituskirch-skills.yaml';
 const localFile = '.tituskirch-skills.local.json';
 const configured = `language: de
-work:
-  concurrency: 3
-  priorityLabels: []
+pr:
+  base: dev
 commit:
   scopes: false
   scopeVocab: [api, web app]
 issue:
   tracker: local
-  github:
-    template: legacy.md
+  template: null
 docs:
-  preset: cli
-profiles:
-  batch:
-    docs:
-      preset: infra
-      locales: [fr]
-    issue:
-      template: null
-    grilling: false
-  disabled:
-    commit: false
-    issue: false
-    docs: false
+  locales: [fr]
+grilling: false
 `;
 
-function layers(box: Box) {
+function projectSettings(box: Box) {
+  writeFileSync(join(box.repo, configFile), configured);
+  landRegistry(box.repo);
   const global = join(box.xdg, 'tituskirch-skills');
   mkdirSync(global, { recursive: true });
   writeFileSync(
     join(global, 'config.json'),
-    '{"work":{"concurrency":2},"attended":true}'
+    '{"language":"en","attended":false}'
   );
-  writeFileSync(join(box.repo, configFile), configured);
   writeFileSync(
     join(box.repo, localFile),
-    JSON.stringify({
-      work: { concurrency: 5 },
-      defaultProfile: 'batch',
-      profiles: { batch: { attended: false, work: { concurrency: 7 } } }
-    })
+    '{"pr":{"base":"personal"},"defaultProfile":"batch","profiles":{"batch":{"attended":false}}}'
   );
 }
 
 function decisions(skill: string, consumer: (typeof consumers)[number]) {
   const settings = recipe(skill, '# $resolved comes from the resolver');
-  const interview =
-    consumer.key === 'issue' ? recipe(skill, 'and .grilling != false') : '';
+  const interview = consumer.key === 'issue' ? recipe(skill, 'engine=$(') : '';
   return `${settings}\n${interview}\nprintf '<%s>\\n' "$value" "$attended" ${consumer.fields}`;
 }
 
@@ -201,7 +185,7 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
   test(`the original consumers validate the core and roll back with ${layout} installs`, (t) => {
     const box = sandbox(null);
     t.after(box.cleanup);
-    layers(box);
+    projectSettings(box);
     const base = dirname(box.xdg);
     const output = join(base, 'pilot');
     exportPilot(output);
@@ -238,7 +222,7 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
       const pilot = join(installed, consumer.name);
       const declaration = join(pilot, 'dependencies.tsv');
       if (!full) install(join(output, consumer.name), pilot, linked);
-      const version = consumer.key === 'issue' ? 2 : 1;
+      const version = 3;
       assert.ok(
         readFileSync(declaration, 'utf8')
           .split('\n')
@@ -262,7 +246,7 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
         join(installedCore, 'capabilities.tsv')
       );
       const entry = join(installedCore, 'resolve-config.sh');
-      const oldVersion = version === 2 ? 1 : 2;
+      const oldVersion = '1 2';
       writeFileSync(
         entry,
         `#!/bin/sh\n# skill-capability: resolve-config ${oldVersion}\nprintf "provider executed\\n"\n`
@@ -288,7 +272,7 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
         status: 0,
         stderr: '',
         stdout:
-          '<7>\n<false>\n' +
+          '<dev>\n<true>\n' +
           {
             commit: '<de>\n<false>\n',
             issue: '<local>\n<>\n<>\n',
@@ -298,11 +282,12 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
       assert.deepEqual(readConfig(box, pilot, probe, args), expected);
 
       if (layout === 'individual copy') {
-        for (const profile of ['disabled', 'typo', 'ci']) {
-          const env: Record<string, string> =
-            profile === 'ci'
-              ? { CI: 'true' }
-              : { TITUSKIRCH_SKILLS_PROFILE: profile };
+        const invocations: Record<string, string>[] = [
+          { TITUSKIRCH_SKILLS_PROFILE: 'batch' },
+          { CI: 'true' },
+          { TITUSKIRCH_SKILLS_UNATTENDED: '1' }
+        ];
+        for (const env of invocations) {
           const baseline = readConfig(
             box,
             standalone,
@@ -313,22 +298,16 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
             readConfig(box, pilot, probe, { scopes, env }),
             baseline
           );
-          if (profile === 'disabled') {
-            assert.equal(
-              baseline.stdout,
-              `${consumer.name} is disabled by ${consumer.key}: false.\n`
-            );
-          } else if (profile === 'typo') {
+          if (env.TITUSKIRCH_SKILLS_PROFILE) {
             assert.equal(baseline.status, 11);
             assert.equal(baseline.stdout, '');
-            assert.match(baseline.stderr, /names no profile 'typo'/);
+            assert.match(baseline.stderr, /unset TITUSKIRCH_SKILLS_PROFILE/);
           } else {
-            assert.match(baseline.stdout, /^<5>\n<true>\n/);
-            if (consumer.key === 'issue')
-              assert.match(baseline.stdout, /<legacy\.md>\n<grilling>\n$/);
-            if (consumer.key === 'docs')
-              assert.equal(baseline.stdout, '<5>\n<true>\n<de>\n<>\n');
-            assert.match(baseline.stderr, /no profile named 'ci'/);
+            assert.equal(baseline.status, 0, baseline.stderr);
+            assert.match(
+              baseline.stdout,
+              env.CI ? /^<dev>\n<true>\n/ : /^<dev>\n<false>\n/
+            );
           }
         }
       }
@@ -354,15 +333,16 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
 test('triage-security reads attendance through the shared resolver without installing issue', (t) => {
   const box = sandbox(null, 'repo/triage-security');
   t.after(box.cleanup);
-  layers(box);
+  projectSettings(box);
   const output = join(dirname(box.xdg), 'pilot');
   exportPilot(output);
   const shared = join(output, 'triage-security');
   rmSync(join(output, 'issue'), { recursive: true });
   const probe = 'printf "%s" "$attended"';
-  const expected = readConfig(box, box.skill, probe);
+  const options = { env: { TITUSKIRCH_SKILLS_UNATTENDED: '1' } };
+  const expected = readConfig(box, box.skill, probe, options);
   assert.deepEqual(expected, { status: 0, stdout: 'false', stderr: '' });
-  assert.deepEqual(readConfig(box, shared, probe), expected);
+  assert.deepEqual(readConfig(box, shared, probe, options), expected);
   assert.ok(!existsSync(join(shared, 'templates/resolve-config.sh')));
 });
 
@@ -382,24 +362,27 @@ test('the installed recipes keep resolver modes, provenance and read failures', 
     assert.deepEqual(readConfig(box, shared, probe), baseline);
     return baseline;
   };
-  assert.deepEqual(compare('printf "%s\\n" "$resolved" "$value" "$attended"'), {
-    status: 0,
-    stdout: '{}\nthe default\ntrue\n',
-    stderr: ''
+  const defaults = compare('printf "%s" "$resolved"');
+  assert.equal(defaults.status, 0, defaults.stderr);
+  assert.deepEqual(JSON.parse(defaults.stdout), {
+    language: 'en',
+    work: { branch: 'worktree' }
   });
-  layers(box);
+  assert.equal(
+    compare('printf "%s %s" "$value" "$attended"').stdout,
+    'the default true'
+  );
+  projectSettings(box);
   const detailed = compare('read_config --with-provenance --repo "$PWD"');
   assert.equal(detailed.status, 0, detailed.stderr);
   const trace = JSON.parse(detailed.stdout);
-  assert.equal(trace.selectedBy, 'local');
   assert.deepEqual(
     trace.keys.find(
-      ({ path }: { path: string[] }) => path.join('.') === 'work.concurrency'
+      ({ path }: { path: string[] }) => path.join('.') === 'pr.base'
     ),
     {
-      path: ['work', 'concurrency'],
-      layer: 'local',
-      profile: 'batch'
+      path: ['pr', 'base'],
+      layer: 'repo'
     }
   );
   assert.equal(trace.config.commit.scopes, false);
@@ -428,14 +411,7 @@ test('the installed recipes keep resolver modes, provenance and read failures', 
     stdout: 'api\nweb app\n',
     stderr: ''
   });
-  assert.deepEqual(
-    compare('read_config --get work.priorityLabels --default auto'),
-    {
-      status: 0,
-      stdout: '',
-      stderr: ''
-    }
-  );
+  assert.equal(compare('read_config --get work.tracker').stdout, 'local\n');
   for (const args of [
     '--get',
     '--get work.branch --default',
@@ -450,55 +426,31 @@ test('the installed recipes keep resolver modes, provenance and read failures', 
   }
 
   writeFileSync(join(box.repo, localFile), '{"issue":false}');
-  const privateOverride = compare('printf "decision reached\\n"');
-  assert.equal(privateOverride.status, 13);
-  assert.equal(privateOverride.stdout, '');
-  assert.match(privateOverride.stderr, /local config .* may not set issue/);
+  assert.equal(compare('read_config --get issue.tracker').stdout, 'local\n');
+  writeFileSync(join(box.repo, configFile), 'issue: false\n');
+  assert.equal(compare('read_config --get issue.tracker').stdout, 'local\n');
+  landRegistry(box.repo);
+  assert.equal(compare('read_config --get issue').stdout, 'false\n');
 });
 
-test('the installed shared recipe preserves resolver results without jq', (t) => {
+test('both installed recipes stop before decisions when jq is unavailable', (t) => {
   const box = sandbox(null, 'work/issue');
   t.after(box.cleanup);
   const output = join(dirname(box.xdg), 'pilot');
   exportPilot(output);
-  const shared = join(output, 'issue');
-  const configuredRepo = join(dirname(box.repo), 'configured');
-  mkdirSync(configuredRepo);
-  writeFileSync(join(configuredRepo, configFile), configured);
-  const options = {
-    env: { PATH: pathWithoutJq(box), CONFIGURED_REPO: configuredRepo }
-  };
-  const compare = (args: string) => {
-    const baseline = readConfig(
-      box,
-      box.skill,
-      `sh "$skill/templates/resolve-config.sh" ${args}`,
-      options
-    );
+  const options = { env: { PATH: pathWithoutJq(box) } };
+  const probe = 'printf "decision reached\\n"';
+  for (const configured of [false, true]) {
+    if (configured) projectSettings(box);
+    const baseline = readConfig(box, box.skill, probe, options);
     assert.deepEqual(
-      readConfig(box, shared, `read_config ${args}`, options),
-      baseline,
-      args
+      readConfig(box, join(output, 'issue'), probe, options),
+      baseline
     );
-    return baseline;
-  };
-
-  assert.deepEqual(compare(''), { status: 0, stdout: '', stderr: '' });
-  assert.deepEqual(compare('--get work.branch --default worktree'), {
-    status: 0,
-    stdout: 'worktree\n',
-    stderr: ''
-  });
-
-  // Keep the recipe's initial reads config-free so each explicit CLI mode runs.
-  for (const mode of ['', '--explain', '--get verify', '--attended']) {
-    const missing = compare(`--repo "$CONFIGURED_REPO" ${mode}`);
-    assert.equal(missing.status, 10, mode);
-    assert.equal(missing.stdout, '', mode);
-    assert.match(missing.stderr, /jq is not installed/, mode);
+    assert.equal(baseline.status, 10, baseline.stderr);
+    assert.equal(baseline.stdout, '');
+    assert.match(baseline.stderr, /jq is not installed/);
   }
-  writeFileSync(join(box.repo, configFile), configured);
-  assert.equal(compare('').status, 10);
 });
 
 test('local holds bind both helpers only when implement-issue is installed', (t) => {
@@ -631,7 +583,7 @@ test('a shared consumer detects a changed binding and competing providers', (t) 
   assert.match(incomplete.stderr, /capability entry is missing/);
 });
 
-test('concurrent consumers resolve only the repository and profile of their invocation', async (t) => {
+test('concurrent consumers isolate repository settings and invocation attendance', async (t) => {
   const a = sandbox(null, 'repo/atomic-commit');
   const b = sandbox(null, 'docs/write-docs');
   t.after(() => {
@@ -640,19 +592,20 @@ test('concurrent consumers resolve only the repository and profile of their invo
   });
   const output = join(dirname(a.xdg), 'pilot');
   exportPilot(output);
-  writeFileSync(
-    join(a.repo, configFile),
-    'profiles:\n  a:\n    commit:\n      language: de\n'
-  );
-  writeFileSync(
-    join(b.repo, configFile),
-    'profiles:\n  b:\n    docs:\n      language: en\n'
-  );
-  const run = (box: Box, name: string, profile: string) =>
+  writeFileSync(join(a.repo, configFile), 'commit:\n  language: de\n');
+  writeFileSync(join(b.repo, configFile), 'docs:\n  language: en\n');
+  landRegistry(a.repo);
+  landRegistry(b.repo);
+  const run = (box: Box, name: string, unattended: string) =>
     new Promise<string>((resolve, reject) => {
-      const cmd = command(box, join(output, name), 'printf "%s" "$resolved"', {
-        env: { TITUSKIRCH_SKILLS_PROFILE: profile }
-      });
+      const cmd = command(
+        box,
+        join(output, name),
+        'printf "[%s,%s]" "$resolved" "$attended"',
+        {
+          env: { TITUSKIRCH_SKILLS_UNATTENDED: unattended }
+        }
+      );
       const child = spawn('sh', cmd.args, cmd.options);
       let stdout = '';
       let stderr = '';
@@ -669,9 +622,16 @@ test('concurrent consumers resolve only the repository and profile of their invo
       });
     });
   const [commit, docs] = await Promise.all([
-    run(a, 'atomic-commit', 'a'),
-    run(b, 'write-docs', 'b')
+    run(a, 'atomic-commit', '1'),
+    run(b, 'write-docs', '0')
   ]);
-  assert.deepEqual(JSON.parse(commit), { commit: { language: 'de' } });
-  assert.deepEqual(JSON.parse(docs), { docs: { language: 'en' } });
+  const defaults = { language: 'en', work: { branch: 'worktree' } };
+  assert.deepEqual(JSON.parse(commit), [
+    { ...defaults, commit: { language: 'de' } },
+    false
+  ]);
+  assert.deepEqual(JSON.parse(docs), [
+    { ...defaults, docs: { language: 'en' } },
+    true
+  ]);
 });

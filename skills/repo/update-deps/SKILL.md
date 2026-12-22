@@ -1,7 +1,6 @@
 ---
 name: update-deps
 metadata:
-  worker-role: dependencies
   summary: Updates dependencies, Java builds and project-local skills across mixed monorepos, honouring gates and pins.
 description: Updates a repo's dependencies locally with its own tooling — Node, PHP, Rust, Go, Java, containers, GitHub Actions, GitLab CI and project-local skills, monorepos included; minor by default, patch or major only when asked, release-age gates and pins honoured, advisories reported. To work through PRs a dependency bot already opened, use merge-deps; to ship a release, use release. Invoke manually only — plans first, never commits, pushes, opens a PR or merges. Use when the user wants to upgrade packages, runtimes, image tags, action refs or CI tools, check outdated packages or advisories, or says "update the deps", "upgrade everything", "Abhängigkeiten aktualisieren", "Pakete updaten".
 allowed-tools:
@@ -117,7 +116,7 @@ Run the advisory check **every time** — even on a `patch` run, even when nothi
 
 Check coverage against the inventory: Turbo/Nx task success does not prove an omitted nested build was checked. Add the affected member/build checks when the root gate omits them; report missing coverage. For Java and local skills, follow their ecosystem verification rules.
 
-Run the repo's own check command — the root `verify` key in `.tituskirch-skills.json`, else the repo's detected check/test/build — **inside a runner**, never natively: [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record ([how](REFERENCE.md#separate-verification-from-operator-authority)). A package update is exactly the change whose install hooks and tests should not run with the operator's credentials. Green → report. **Unavailable → say "gate unavailable" with the reason**: the update is in the tree and **unverified**, which is not green and not red. **Red → say so plainly and leave the tree as it is**; do not revert packages one by one unless asked. A failed verify after a bump is information, and the diff is the evidence.
+Run the repo's own check command — the authorized, resolved `verify` — **inside a runner**, never natively: [`templates/verify-run.sh`](templates/verify-run.sh) with `--tree`, or one that yields the same record ([how](REFERENCE.md#separate-verification-from-operator-authority)). A package update is exactly the change whose install hooks and tests should not run with the operator's credentials. Green → report. **Unavailable → say "gate unavailable" with the reason**: the update is in the tree and **unverified**, which is not green and not red. **Red → say so plainly and leave the tree as it is**; do not revert packages one by one unless asked. A failed verify after a bump is information, and the diff is the evidence.
 
 ### 7. Report
 

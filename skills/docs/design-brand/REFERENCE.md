@@ -2,28 +2,13 @@
 
 ## Config
 
-Resolve `launcher`, `attended` and effective `agents.design-brand` with `--with-provenance`.
-
-```json
-{
-  "launcher": "hc",
-  "agents": {
-    "roles": {
-      "design": {
-        "consensus": ["claude:opus@high", "codex:gpt-6.3-astra@high"]
-      }
-    }
-  }
-}
-```
-
-Before launch require an object with just `consensus` (two supported `client:model@effort` workers) and optional positive integer `rounds` (default 2). Absence or own `false` leaves the pair missing. Report missing or invalid settings with their source.
+Agree on two qualified, independently authorized workers and two critique rounds by default. Keep the pair even when one worker would suffice. Ask before changing the round count. Require explicit provider and purpose approval and separate paid consent for API or unknown billing. Sign-in, trust and session settings grant nothing.
 
 <skills-config>
 
 ### Reading the config
 
-Root config `.tituskirch-skills.{json,yaml,yml}` is optional. [The resolver](templates/resolve-config.sh) applies one file per layer using the [shared schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Validate before reading or writing:
+[The resolver](templates/resolve-config.sh) reads one optional root `.tituskirch-skills.{json,yaml,yml}` at HEAD. Use the [schema](https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json). Recheck the binding before reads and writes.
 
 - **Shared work helpers** in `dependencies.tsv`: export `TITUSKIRCH_RUNTIME_SCOPES` with any additional registry roots, one absolute path per line. Set `TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/resolve-config.sh" --bind) || exit` and export it with the scopes across commands. Report state left by a failed recheck.
 - **Standalone**: save bindings from `sh "$skill/templates/check-dependencies.sh" "$skill"` (add `--scope <root>` as needed). Stop on failure. Run `--recheck "$bindings"` before using paths.
@@ -44,39 +29,32 @@ attended=$(sh "$skill/templates/resolve-config.sh" --attended) || exit
 
 - **Non-zero exit** stops dependent work. Report the diagnostic.
 - **`--get`** preserves `false`, defaults only on absent or null, and prints array entries line by line.
-- **`--explain`** gives layers, profiles and `selectedBy`. Report global keys used and standing approval sources. Omit private values.
-- **`--revision REV`** pins the repo layer. `--committed-only` reads just that layer under the selected profile. Layered reads can use private settings alone. `--repo DIR` sets clone context.
-- **`--document`** decodes one file by extension or `--format json|yaml|yml`. Capture its output.
+- `--detect` reports values, sources and unresolved choices. Respect explicit refusals. Treat detection as advice. Ask only about material uncertainty. Missing verification cannot pass.
+- `--explain` shows sources and holds. Use `--repo DIR` for clone context, `--revision REV` to pin a commit and `--committed-only` for its explicit decisions. Only setup decodes legacy files with `--document`.
+- Before acting, repeat `--check ACTION` for each relevant hold scope (`work`, `launch`, `review`, `refine`, `labels`, `maintenance`, `release`, `merge`, `triage`, `verify`, `prune`, `docs` and `write` for mutations). Report any stop. Resolve retired decisions with setup.
 
 ### Attended or not
 
-**`attended: false` says nobody is at the terminal.** It changes what a skill does where it would **stop for an answer**, and it holds back **every action that leaves the machine**, whether or not its step asked. Nothing else changes, and an attended run changes nothing at all. A profile sets it, never the base config, which local sessions read too: `{ "profiles": { "unattended": { "attended": false } } }`, launched as `TITUSKIRCH_SKILLS_PROFILE=unattended`.
+Use `TITUSKIRCH_SKILLS_UNATTENDED=1` only on explicit instruction. Pass it to workers, retries and continuations. CI grants nothing. Unset `TITUSKIRCH_SKILLS_PROFILE` and reconcile old settings before resuming.
 
-Wherever a skill acts "only after confirmation", unattended that means:
+Without an operator, report questions and skip unapproved actions. Unattended, announce the plan before proceeding on this entire allowlist within requested scope only.
 
-| The step would …                              | Unattended, the skill                                                                                  |
-| :-------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| hold an interview — a grilling pass, a dialog | skips every interview and reports the open questions instead                                           |
-| confirm a local write on the list below       | **announces** the plan, then proceeds                                                                  |
-| confirm anything else, or an outward action   | **skips** that step unless a standing approval covers it, finishes what does not depend on it, reports |
+- Scoped working-tree edits Git can restore and dependency-file updates.
+- Staging and committing the named changes after showing the plan.
 
-**Announce and proceed — the whole list**, each only where the requested operation covers it: **scoped working-tree edits git can restore**, **dependency-file updates**, and **staging and committing the named changes once the plan was shown**. A preview-only or plan-only request still stops at the plan.
+A preview stops at the plan. Ref deletion, destructive changes, history rewrites, foreign staged or shared work, ambiguous scope and tracker writes (including local files) are outside that list.
 
-**Still a human's, never announced past:** ref deletion, destructive changes, history rewrites, foreign staged or shared work, an ambiguous scope, and **every tracker write** — an issue, a comment, a label, a state, a `local` tracker's issue file included.
-
-**Unattended outward actions require standing approval for the actual action, target and scope.** The `approved` label covers that issue's implementation push and hand-off. For config-based approval, verify the action and destination in the governing pushed repo config with `--committed-only`. Only refinement grants can also come from the global layer, within their explicit scope. Merging into the default branch and releasing always require a human.
-
-**Without one, the action is skipped, and nothing is queued or written to an inbox.** The report names the target, the planned action and the approval it would need. An issue moves to `escalated` (`blocked` where that label is off) only where the skill's workflow already has authority to write that state.
+For outward actions require a verified grant for this action, target and scope. Check standing grants only in the governing pushed commit. Revalidate each item approval against destination and revision before its push and handoff. No personal grant transfers. Default-branch merges and releases always require a human. Report skips without queuing writes. Escalate only with independent authority.
 
 </skills-config>
 
 ### Launching
 
-Use **Optional** `implement-issue` for “Launching a worker”. If unavailable, use this standalone recipe.
+Use **Optional** `implement-issue` for “Launching a worker”. Its Herdr checks apply at every hop. If unavailable, require a trusted coordinator's verified reservation for the whole pair and use the fallback below. Hold before either start if reservation, current checks or support are missing.
 
-- **`builtin`** uses the host's local spawn. Claude Code's Agent tool can carry `sonnet`, `opus`, `haiku` or `fable` and the Claude effort levels below. OpenCode's task tool cannot pass the model and effort. A host without a spawn that honours the entry must stop.
-- `hc` needs trusted executable paths and confirmed local checkout. Check `hc run --help` and both clients. Use `claude --model <model> --effort <effort> <prompt>` (2.1.337, low/medium/high/xhigh/max) or `codex --no-daemon -m <model> -c model_reasoning_effort="<effort>" <prompt>` (0.173.0, check `codex debug models`). Recheck changed versions. Omit unset effort. No OpenCode, permission, bypass or profile flags.
-- Before either start require the operator-confirmed coordinator address on this core and session. Recheck `core.id`, live address and `created_ms` each time. Ignore inherited IDs and report mismatches. Run `"$hc" run --bg --parent "$parent"` with scratch cwd, fresh run label, unique name and client argv. Match returned address, name, run and parent with `"$hc" get --json "$address"`. On doubt stop dispatch and keep both attempts for reconciliation. Never retry or close uncertain workers.
+- Use only `hc`. Require an absolute trusted executable, verified exact checkout trust, supported client, model and effort and the approved billing path. Explain the choices. Report unavailable work unattended. Use `--check launch`. From the coordinating clone check [restrictions](templates/worker-guard.py) privately with `python3 -I "$guard" check PROVIDER MODEL ISSUE RUN` before admission and each start, for the run and attempt IDs. No opt-out, host subagent or substitute.
+- Recheck `hc run --help` and both clients. Via absolute `env` pass `TITUSKIRCH_SKILLS_UNATTENDED` (1 only on explicit instruction, otherwise 0). Use absolute `claude --model <model> --effort <effort> <prompt>` with `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` or `codex --no-daemon --no-alt-screen -m <model> -c model_reasoning_effort="<effort>" <prompt>`. No OpenCode, permission, bypass or profile flags.
+- Require the operator-confirmed coordinator on this core and session. Verify `core.id`, live address and `created_ms` each time. Ignore inherited IDs and report mismatches. Run `"$hc" run --json --bg --parent "$parent"` with scratch cwd, fresh run label, unique short name and client argv. Match returned address, name and parent and the requested run label against `"$hc" get --json "$address"`. On doubt hold dispatch through restarts and keep attempts for reconciliation. Never retry or close uncertain workers.
 - Start both before bounded waits. Read by returned address. Report addresses and failures. Missing, blocked or malformed results stop before writing. Keep the pair throughout. Close only owned, settled workers.
 
 ## Proposal and critique

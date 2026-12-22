@@ -30,9 +30,9 @@ Its one principle, and the limit of what it promises:
 
 ### 1. Config
 
-Resolve `.tituskirch-skills.json` through [`templates/resolve-config.sh`](templates/resolve-config.sh), never by reading the raw file ([REFERENCE.md](REFERENCE.md#reading-the-config) states how). This skill owns no section; it reads the root `language`, `verify`, `verifyRefs`, `attended` and `preview`, and `work.parallel`, `work.cap` and `work.concurrency` ([keys](REFERENCE.md#config)).
+Use [the config resolver](REFERENCE.md#reading-the-config) for `language`, `verify`, `verifyRefs` and `preview` ([keys](REFERENCE.md#config)).
 
-**Nobody at the terminal → plan only.** Under `attended: false` the run detects, resolves and presents, and writes nothing: every write here needs a person's yes, and a selection step 4 would have to ask is reported as an open decision instead ([plan only](REFERENCE.md#unattended-plan-only)).
+**Plan only** if `--attended` returns `false` or confirmation is unavailable. Report open selections and write nothing ([plan only](REFERENCE.md#unattended-plan-only)).
 
 ### 2. Detect the stack and its pins — before anything is planned
 
@@ -60,7 +60,7 @@ Several configurations are several decisions somebody made; never pick one. Unat
 ### 4. Settle the selections
 
 - **Worker CLIs.** Which of **Claude Code**, **Codex** and **OpenCode** the container carries is the repo's choice. In reconcile mode an existing devcontainer that already installs some of them is that choice — carry it forward. Otherwise it is **unknown, so ask** (one multi-select question). Repo signals — an `AGENTS.md`, a `.claude/`, an `opencode.json` — may make one option the recommended one, never the answer. Unattended, nothing is asked: report the selection as the open decision and stop before writing.
-- **The preview route.** Where a client reaches the running app is the resolved `preview` — the origin and its reachability the selected profile declares, never `localhost` assumed. `local` forwards the origin's port and requires that same local port; `private` and `public` forward nothing and name the origin, because the route to it is provisioned elsewhere, under its own authorization; absent declares no route ([the preview route](REFERENCE.md#the-preview-route)). Concurrent workers sharing one origin are named — where the implement queue's effective concurrency is above `1` — since one origin serves one active preview.
+- **The preview route.** Use the committed `preview`. For `local` forward the exact origin port. For `private` or `public` name the origin and forward nothing. Provisioning needs separate authorization. Assume no route when absent. Explain why concurrent previews need distinct origins ([the preview route](REFERENCE.md#the-preview-route)).
 - **Secrets.** Clients **log in inside the container**, and the login lives on a named volume, never on a bind of the host home ([logins and secrets](REFERENCE.md#logins-and-secrets)). Forwarding a token instead is opt-in per variable, by name — `GH_TOKEN`, `ANTHROPIC_API_KEY` — and the plan lists each one forwarded. **Nothing is copied from the host home**, and no environment is forwarded wholesale.
 
 ### 5. Resolve every pin, then present the plan
@@ -101,7 +101,7 @@ The report is written in the repo's output language ([Config](REFERENCE.md#confi
 - **TL;DR** — mode, files written or edited, the gate verdict with its reason, and any decision still open. Under a `private` or `public` preview also this sentence, in the report's language: "The route to `<origin>` is neither provisioned nor checked here." **Leading the report** below binds the form.
 - **Pins** — every pin written, with where its value came from (the repo's file, or the registry at this run's time).
 - **Kept** — in reconcile mode, what was left as found, including any least-privilege finding the operator chose to keep.
-- **Preview** — the origin, its reachability, the profile it came from and what the configuration does for it.
+- **Preview** — the origin, its reachability, its source and what the configuration does for it.
 - **Not in the container** — host home, SSH agent, daemon socket; egress unrestricted unless the operator restricts it; the editor's own forwarding (a copied `.gitconfig`, a forwarded credential helper or SSH agent) is a setting of that editor, not of this file, and is named so the operator can turn it off.
 - **Gate** — the probe's verdict and the record line `verify-run.sh` printed, quoted. A green without its record is a claim.
 - **Follow-up** — `update-deps` does not yet read `.devcontainer/`, so these pins are bumped by rerunning this skill.

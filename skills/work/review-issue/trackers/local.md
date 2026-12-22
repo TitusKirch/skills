@@ -6,7 +6,7 @@ The **local files** branch of `review-issue` — reached when `work.tracker` (fa
 
 - **Parse, check and update one snapshot in the same invocation**, and preserve the body byte for byte. A body `state:` line satisfies neither selection nor the guard; a malformed or duplicate state aborts without changing the file.
 - **Every write runs under the store lock**. Assert the branch and run `sh "$skill/templates/work-loop.sh" unedited "$main" "$f"`. An edit aborts the write. Read state and hold from one snapshot as in **Writing a transition** in `implement-issue`'s `trackers/local.md`; that includes reclaim and out-of-band advance. Preserve the hold when completing your own lease. Commit only the issue file and release the lock before reading the diff or running the gate.
-- **Assert first that the main tree is on `pr.base`, and stop loudly where it is not**: under `work.branch: worktree` with `parallel: false` the implement drain checks issue branches out in place, and a verdict written then lands on someone else's PR branch. Retry once that drain is back on `pr.base`, or run the checkout under `branch:<name>` (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
+- **Assert first that the main tree is on `pr.base`, and stop loudly where it is not**: a serial implement drain can check an issue branch out in place, and a verdict written then lands on someone else's PR branch. Retry once that drain is back on `pr.base`, or run the checkout under `branch:<name>` (**Which tree is the tracker** in `implement-issue`'s `trackers/local.md`).
 
 **Leave `labels.reviewing` off here**: a second clone never sees the lease (**The `reviewing` lease** in `REFERENCE.md`).
 

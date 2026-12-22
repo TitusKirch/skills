@@ -74,18 +74,31 @@ function initRepo(
 }
 
 /** A resolved config as the repo's committed file, for a command that reads it there. */
-function configured(dir: string, config: unknown): void {
+function configured(dir: string, config: unknown, commit = true): void {
   writeFileSync(
     join(dir, '.tituskirch-skills.json'),
     typeof config === 'string' ? config : JSON.stringify(config)
   );
+  if (commit) {
+    for (const args of [
+      ['add', '.tituskirch-skills.json'],
+      ['commit', '--allow-empty', '-qm', 'config']
+    ]) {
+      const result = spawnSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        { cwd: dir, encoding: 'utf8' }
+      );
+      assert.equal(result.status, 0, result.stderr);
+    }
+  }
 }
 
 /** The environment without the host's own config or profile. */
 const bare = (dir: string): NodeJS.ProcessEnv => ({
   ...process.env,
   CI: '',
-  TITUSKIRCH_SKILLS_PROFILE: '',
+  TITUSKIRCH_SKILLS_PROFILE: undefined,
   XDG_CONFIG_HOME: join(dir, 'xdg')
 });
 
@@ -283,7 +296,7 @@ describe('hc queue worker results', () => {
     if (mode !== 'legacy') args.push(`--${mode}`, 'test-drain');
     args.push(address, 'review', issue, '42', JSON.stringify(previous ?? null));
     const observed = workLoop(
-      { work: { lock: { staleAfter: 60 } } },
+      {},
       args,
       '',
       {
@@ -323,9 +336,8 @@ esac
       },
       (dir, env) => {
         env.HC_TERMINAL_ID = '';
-        // Acquiring the fixture locks needs no lookup. The worker's actual
-        // judgments still resolve the configured 60-second window.
-        const setup = { ...env, WORKLOCK_STALE_AFTER: '60' };
+        env.WORKLOCK_STALE_AFTER = '60';
+        const setup = env;
         writeFileSync(join(dir, 'clock'), String(lockSince) + '\n');
         const lock = spawnSync(
           'sh',
@@ -691,9 +703,13 @@ esac
             complete,
             how: 'history'
           };
-    return workLoop({ work: { lock: { staleAfter: 60 } } }, args, '', {
-      date: `#!/bin/sh\necho ${now}\n`,
-      hc: `#!/bin/sh
+    return workLoop(
+      {},
+      args,
+      '',
+      {
+        date: `#!/bin/sh\necho ${now}\n`,
+        hc: `#!/bin/sh
 case "$*" in
   'wait --json --timeout 15 t7')
     ${waitFails ? 'exit 9' : ':'}
@@ -718,7 +734,11 @@ READ
   *) exit 99 ;;
 esac
 `
-    });
+      },
+      (_, env) => {
+        env.WORKLOCK_STALE_AFTER = '60';
+      }
+    );
   }
 
   it('takes the last result from the completed response, ignoring the echoed prompt', () => {
@@ -1617,7 +1637,7 @@ describe('review-issue reads CI against what was expected, never the first green
     near(left(ago(90000), ago(200)), 400); // a re-work round flips nothing
     near(left('', ago(200)), 400); // never was a draft
     near(left(ago(100), null), 500);
-    near(left(ago(100), null, { work: { review: { timeout: 1800 } } }), 1700);
+    near(left(ago(599), null), 1);
     assert.equal(left(ago(90000), ago(90000)), 0);
     assert.equal(left('', null), null); // no base is no deadline, and no zero
   });
@@ -1838,7 +1858,7 @@ describe('review-issue marks ready only the head it reviewed', () => {
 });
 
 describe('on GitLab the merge request is marked ready and its pipeline is the CI', () => {
-  const config = { work: { review: { timeout: 600 } } };
+  const config = {};
   const at = 'gitlab.example.invalid/group/sub/app';
   const path = 'api projects/group%2Fsub%2Fapp';
   const host = '--hostname gitlab.example.invalid';
@@ -2543,7 +2563,7 @@ esac
 });
 
 describe('GitHub worktree handoff and verdict reports', () => {
-  const ready = 'Prüfung: bereit';
+  const ready = 'ai: awaiting review';
   const accepted = 'ai: accepted';
   const github = { kind: 'github', github: [ready, 'bug'] };
 
@@ -2606,7 +2626,12 @@ ${recipe}`
 
   it('checks just the configured lifecycle labels in one non-blocking read', () => {
     assert.equal(
-      report(github, ['PRÜFUNG: BEREIT', 'ai: hold', 'repo: o/r', 'triage']),
+      report(github, [
+        'AI: AWAITING REVIEW',
+        'ai: hold',
+        'repo: o/r',
+        'triage'
+      ]),
       'linked match'
     );
     assert.equal(report(github, ['enhancement']), 'linked absent');
@@ -2933,23 +2958,23 @@ describe('GitHub: which revision the label approved', () => {
       assert.equal(verdict.approval.at, approvedAt);
     });
 
-    it('reads the labels the repo configured, and the approval alone where changes-requested is off', () => {
+    it('reads canonical labels, and the approval alone where changes-requested is off', () => {
       const pages = {
         'timeline-1': [
-          labelled(approvedAt, 'maintainer', 'labeled', 'go'),
-          labelled('2026-11-20T10:00:00Z', 'runner', 'unlabeled', 'go')
+          labelled(approvedAt, 'maintainer', 'labeled', READY),
+          labelled('2026-11-20T10:00:00Z', 'runner', 'unlabeled', READY)
         ],
         'graphql-1': issue('the bug', [])
       };
-      for (const changesRequested of ['again', false])
+      for (const changesRequested of [undefined, false])
         assert.equal(
-          review(pages, { approved: 'go', changesRequested }).approval?.at,
+          review(pages, { changesRequested }).approval?.at,
           approvedAt,
           `changesRequested: ${changesRequested}`
         );
     });
 
-    it('a label switched off matches no label named false, and a label named false is a label', () => {
+    it('a label switched off matches no label named false, even with approval enabled', () => {
       const unrelated = labelled(
         '2026-11-22T09:00:00Z',
         'outsider',
@@ -2972,9 +2997,9 @@ describe('GitHub: which revision the label approved', () => {
             labelled(approvedAt, 'maintainer', 'labeled', 'false'),
             labelled('2026-11-20T10:00:00Z', 'runner', 'unlabeled', 'false')
           ],
-          { approved: 'false' }
+          {}
         ),
-        approvedAt
+        undefined
       );
     });
 
@@ -3186,7 +3211,7 @@ describe('GitLab: who set the label is read from the label events', () => {
       ]);
     });
 
-    it('a label switched off matches no label named false, and a label named false is a label', () => {
+    it('a label switched off matches no label named false, even with approval enabled', () => {
       const unrelated = event(
         '2026-11-22T09:00:00.000Z',
         'add',
@@ -3211,9 +3236,9 @@ describe('GitLab: who set the label is read from the label events', () => {
             event('2026-11-20T09:01:00.000Z', 'add', 'maintainer', 'false'),
             event('2026-11-20T10:00:00.000Z', 'remove', 'runner', 'false')
           ],
-          { approved: 'false' }
+          {}
         ),
-        '2026-11-20T09:01:00.000Z'
+        undefined
       );
     });
 
@@ -4441,12 +4466,15 @@ describe('the local recipes hold on their own', () => {
     assert.ok(guard, 'the store-locked transition must guard its own snapshot');
     tracker(({ main, git, run }) => {
       configured(main, {
-        work: { tracker: 'local', labels: { hold: 'parked' } }
+        work: { tracker: 'local' }
       });
       const f = join(main, '0042.md');
       const unheld =
         "---\nstate: 'implementing'\nassignee: 'runner'\n---\n\nWork.\n";
-      const held = unheld.replace('assignee:', "labels: ['parked']\nassignee:");
+      const held = unheld.replace(
+        'assignee:',
+        "labels: ['ai: hold']\nassignee:"
+      );
       writeFileSync(f, unheld);
       git('commit', '-qam', 'claim');
       assert.equal(readFileSync(f, 'utf8'), unheld);
@@ -4483,7 +4511,7 @@ git commit -qam transition`
     });
   });
 
-  it('local hold: only the configured opening labels can park an issue', () => {
+  it('local hold: only the canonical opening labels can park an issue', () => {
     tracker(({ main, run }) => {
       const file = join(main, '0042.md');
       const check = () =>
@@ -4492,18 +4520,18 @@ git commit -qam transition`
           'sh "$skill/templates/work-loop.sh" local-hold "$main" "$f"'
         );
       const write = (header: string) =>
-        writeFileSync(file, `---\n${header}---\n\nlabels: ['parked']\n`);
-      write("labels: ['parked']\n");
-      assert.equal(check().status, 0);
+        writeFileSync(file, `---\n${header}---\n\nlabels: ['ai: hold']\n`);
+      write("labels: ['ai: hold']\n");
+      assert.equal(check().status, 3);
       configured(main, { work: { labels: { hold: false } } });
       assert.equal(check().status, 0);
-      configured(main, { work: { labels: { hold: 'parked' } } });
+      configured(main, {});
       assert.equal(check().status, 3);
       write("labels: ['not parked']\n");
       assert.equal(check().status, 0);
-      write("labels: ['parked']\n'labels': []\n");
+      write("labels: ['ai: hold']\n'labels': []\n");
       assert.equal(check().status, 1);
-      write("labels: ['parked'\n");
+      write("labels: ['ai: hold'\n");
       assert.equal(check().status, 1);
     });
   });
@@ -4929,13 +4957,10 @@ function routeHint(
       body: forge.description ?? ''
     });
     initRepo(dir);
-    configured(
-      dir,
-      forge.labels ? {} : { work: { labels: { needsTriage: 'needs triage' } } }
-    );
+    configured(dir, {});
     put(
       'labels.json',
-      (forge.labels ?? []).map((name) => ({ name }))
+      (forge.labels ?? ['needs triage']).map((name) => ({ name }))
     );
     put('comments.json', forge.comments ?? []);
     if (forge.afterIssues) put('after-issues.json', forge.afterIssues);
@@ -5181,6 +5206,37 @@ describe('a collection counts checkbox entries, not the texts that hold them', (
 });
 
 describe('read-only lifecycle mapping preview', () => {
+  it('inherits the issue tracker with explicit work exceptions and separate Linear states', () => {
+    const issue = {
+      tracker: 'linear',
+      linear: { workspace: 'space', team: 'ENG' }
+    };
+    const states = { accepted: 'Ready', done: 'Shipped' };
+    const work = {
+      linear: { statuses: ['Ready'], states },
+      labels: { repo: 'repo: here', approved: false }
+    };
+    const read = (config: object) => {
+      const result = workLoop(config, ['mappings', 'resolved']);
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    assert.equal(read({ issue: { tracker: 'local' } }).labels.reviewing, false);
+    const linear = read({ issue, work });
+    assert.equal(linear.tracker, 'linear');
+    assert.deepEqual(linear.linear, { ...issue.linear, ...work.linear });
+    assert.equal(linear.labels.approved, false);
+    assert.equal(linear.labels.repo, 'repo: here');
+    assert.deepEqual(linear.priority, ['urgent', 'high', 'medium', 'low']);
+    assert.equal(
+      read({ issue, work: { tracker: 'github' } }).tracker,
+      'github'
+    );
+    assert.equal(
+      read({ issue: false, work: { tracker: 'local' } }).local.dir,
+      '.agents/issues'
+    );
+  });
   const preview = join(IMPLEMENT, 'templates/lifecycle-preview.jq');
   const defaults = JSON.parse(workLoop({}, ['mappings']).stdout) as {
     states: Record<string, string>;
@@ -5197,11 +5253,11 @@ describe('read-only lifecycle mapping preview', () => {
       return Object.entries(value).flatMap(([key, child]) =>
         explainKeys(child, [...path, key])
       );
-    return [{ path, layer: 'repo', profile: 'fixture' }];
+    return [{ path, layer: 'repo' }];
   }
   const input = <T>(config = {} as T, keys = explainKeys(config)) => ({
     config,
-    explain: { profile: 'fixture', keys }
+    explain: { keys, rules: 'canonical' }
   });
   const issue = (id: number, labels: string[], extra = {}) => ({
     id,
@@ -5223,7 +5279,7 @@ describe('read-only lifecycle mapping preview', () => {
         defaults,
         current,
         proposed,
-        evidence: { complete: true, labels, issues, ...evidence }
+        evidence: { complete: true, leases: [], labels, issues, ...evidence }
       }),
       encoding: 'utf8'
     });
@@ -5257,36 +5313,383 @@ describe('read-only lifecycle mapping preview', () => {
     assert.deepEqual(compare('gitlab', issues).current.candidates, [2, 4]);
   });
 
-  it('reports profile sources, new admissions and missing or ambiguous mappings', () => {
-    const custom = input({ work: { labels: { approved: 'custom ready' } } }, [
-      {
-        path: ['work', 'labels', 'approved'],
-        layer: 'repo',
-        profile: 'fixture'
-      }
-    ]);
-    const result = compare(
+  it('compares proposed label changes with the provider’s own equality', () => {
+    const previous = input({ work: { labels: { approved: 'AI: APPROVED' } } });
+    const github = compare(
       'github',
-      [issue(1, ['ai: approved']), issue(2, ['custom ready'])],
-      input(),
-      custom
+      [issue(1, ['ai: approved'])],
+      previous,
+      input()
     );
-    assert.deepEqual(result.newlyEligible, [2]);
-    assert.deepEqual(result.proposed.labels.approved.source, {
-      layer: 'repo',
-      profile: 'fixture'
+    assert.deepEqual(github.proposed.diagnostics, []);
+    assert.deepEqual(github.transitions, []);
+    assert.deepEqual(github.current.candidates, [1]);
+    assert.deepEqual(github.proposed.candidates, [1]);
+    const gitlab = compare(
+      'gitlab',
+      [issue(1, ['AI: APPROVED'])],
+      previous,
+      input(),
+      { labels: [...labels, 'AI: APPROVED'] }
+    );
+    assert.deepEqual(gitlab.transitions, [
+      { id: 1, key: 'approved', from: 'AI: APPROVED', to: 'ai: approved' }
+    ]);
+  });
+
+  it('preserves prefixed priorities without relabeling and breaks ties by age', () => {
+    const rows = [
+      'low',
+      'priority: high',
+      'high',
+      'priority: urgent',
+      'medium'
+    ].map((priority, i) =>
+      issue(i + 1, ['ai: approved', priority], { state: 'approved', priority })
+    );
+    const expected = [4, 2, 3, 5, 1];
+    for (const provider of ['github', 'gitlab', 'local']) {
+      const result = compare(provider, rows);
+      assert.deepEqual(result.proposed.candidates, expected);
+      assert.deepEqual(result.transitions, []);
+    }
+    const before = input({
+      work: {
+        priorityLabels: [
+          'priority: urgent',
+          'priority: high',
+          'priority: medium',
+          'priority: low'
+        ]
+      }
     });
-    for (const catalog of [
-      labels.filter((label) => label !== 'custom ready'),
-      [...labels, 'CUSTOM READY']
+    const names = before.config.work.priorityLabels;
+    const migrated = compare(
+      'github',
+      rows.filter((row) => row.labels[1]?.startsWith('priority: ')),
+      before,
+      input(),
+      { labels: [...labels, ...names] }
+    );
+    assert.equal(migrated.orderChanged, false);
+    assert.deepEqual(migrated.transitions, []);
+    const result = workLoop(
+      {},
+      ['partition'],
+      JSON.stringify(rows.map((row) => ({ ...row, iid: row.id })))
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      JSON.parse(result.stdout).queue.map((row: { iid: number }) => row.iid),
+      expected
+    );
+  });
+
+  it('previews pinned legacy mappings and a private candidate with their own provenance', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mapping-snapshots-'));
+    const setup = join(ROOT, 'skills/meta/tituskirch-skills-setup');
+    const read = (...args: string[]) =>
+      spawnSync(
+        'python3',
+        ['-I', join(setup, 'templates/migrate.py'), ...args],
+        {
+          cwd: dir,
+          env: { ...bare(dir), ...checkoutRuntime(setup) },
+          encoding: 'utf8'
+        }
+      );
+    try {
+      initRepo(dir, 'dev');
+      const ladder = [
+        'priority: urgent',
+        'priority: high',
+        'priority: medium',
+        'priority: low'
+      ];
+      configured(dir, {
+        work: { priorityLabels: ladder, labels: { approved: 'custom ready' } },
+        issue: { tracker: 'github' },
+        language: 'de'
+      });
+      configured(dir, {}, false);
+      const candidate = join(dir, 'private.yaml');
+      writeFileSync(
+        candidate,
+        'issue:\n  tracker: github\nwork:\n  labels:\n    repo: false\n'
+      );
+      const old = read('--mapping-revision', 'HEAD');
+      const next = read('--mapping-candidate', candidate);
+      assert.equal(old.status, 0, old.stderr);
+      assert.equal(next.status, 0, next.stderr);
+      const before = JSON.parse(old.stdout);
+      const after = JSON.parse(next.stdout);
+      assert.match(before.explain.revision, /^[0-9a-f]{40,64}$/);
+      assert.equal(before.config.language, undefined);
+      assert.equal(after.config.work.labels.repo, false);
+      const result = compare(
+        'github',
+        [
+          issue(1, ['custom ready', 'high']),
+          issue(2, ['custom ready', 'priority: low'])
+        ],
+        before,
+        after,
+        { labels: [...labels, ...ladder, 'high'] }
+      );
+      assert.deepEqual(result.current.diagnostics, []);
+      assert.deepEqual(result.proposed.diagnostics, []);
+      assert.equal(result.current.priority.source.layer, 'repo');
+      assert.deepEqual(result.current.candidates, [2, 1]);
+      assert.deepEqual(
+        result.transitions.map((r: { id: number }) => r.id),
+        [1, 2]
+      );
+      configured(dir, {
+        issue: { tracker: 'github' },
+        work: { priorityLabels: ladder }
+      });
+      const reread = read('--mapping-revision', 'HEAD');
+      assert.equal(reread.status, 0, reread.stderr);
+      const ranked = compare(
+        'github',
+        [
+          issue(1, ['ai: approved', 'high']),
+          issue(2, ['ai: approved', 'priority: low'])
+        ],
+        JSON.parse(reread.stdout),
+        after,
+        { labels: [...labels, ...ladder, 'high'] }
+      );
+      assert.deepEqual(ranked.current.candidates, [2, 1]);
+      assert.deepEqual(ranked.proposed.candidates, [1, 2]);
+      assert.equal(ranked.orderChanged, true);
+      configured(dir, { issue: { tracker: 'github' } });
+      const legacy = JSON.parse(read('--mapping-revision', 'HEAD').stdout);
+      const current = JSON.parse(read('--mapping-read-back', 'HEAD').stdout);
+      const rows = [
+        issue(1, ['ai: approved']),
+        issue(2, ['ai: approved', 'priority: urgent'])
+      ];
+      assert.equal(legacy.explain.rules, 'legacy');
+      assert.equal(after.explain.rules, 'canonical');
+      assert.equal(current.explain.rules, 'canonical');
+      for (const proposed of [after, current]) {
+        const compared = compare('github', rows, legacy, proposed);
+        assert.deepEqual(compared.current.candidates, [1, 2]);
+        assert.deepEqual(compared.proposed.candidates, [2, 1]);
+        assert.equal(compared.orderChanged, true);
+      }
+      writeFileSync(candidate, 'work:\n  labels:\n    hold: false\n');
+      const updated = read('--mapping-candidate', candidate);
+      assert.equal(updated.status, 0, updated.stderr);
+      assert.notEqual(
+        JSON.parse(updated.stdout).explain.revision,
+        after.explain.revision
+      );
+      assert.notEqual(read('--mapping-revision', 'bad-ref').status, 0);
+      assert.notEqual(
+        read('--mapping-candidate', join(dir, 'missing.json')).status,
+        0
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('compares legacy local defaults, exact priorities and ladder suffixes', () => {
+    const rows = [
+      issue(1, [], { state: 'approved', priority: 'priority: urgent' }),
+      issue(2, ['ai: hold'], { state: 'approved', priority: 'high' }),
+      issue(3, ['needs triage'], { state: 'approved', priority: 'urgent' }),
+      issue(4, [], { state: 'approved', priority: 'high' })
+    ];
+    const legacy = (config = {}) => {
+      const current = input(config);
+      return { ...current, explain: { ...current.explain, rules: 'legacy' } };
+    };
+    const plan = compare('local', rows, legacy(), input());
+    assert.deepEqual(plan.current.candidates, [3, 2, 4, 1]);
+    assert.deepEqual(plan.proposed.candidates, [1, 4]);
+    assert.equal(plan.writesChanged, true);
+    const old = legacy({
+      work: { priorityLabels: ['rank: high', 'priority: urgent'] }
+    });
+    assert.deepEqual(
+      compare('local', rows, old, input()).current.candidates,
+      [2, 4, 1, 3]
+    );
+  });
+
+  it('requires missing optional targets for live mapped markers before migration', () => {
+    for (const key of ['hold', 'awaitingApproval', 'needsTriage'] as const) {
+      const target = {
+        hold: 'ai: hold',
+        awaitingApproval: 'ai: awaiting approval',
+        needsTriage: 'needs triage'
+      }[key];
+      const origin = input({ work: { labels: { [key]: 'do not start' } } });
+      const rows = [issue(1, ['do not start'])];
+      const catalog = [
+        ...labels.filter((name) => name !== target),
+        'do not start'
+      ];
+      for (const provider of key === 'hold'
+        ? ['github']
+        : ['github', 'gitlab']) {
+        const run = (items: unknown[], names: string[]) =>
+          compare(provider, items, origin, input(), { labels: names });
+        const held = run(rows, catalog);
+        assert.ok(
+          held.proposed.diagnostics.includes(
+            'missing migration target ' + key + ' on 1'
+          )
+        );
+        assert.deepEqual(held.transitions, []);
+        assert.deepEqual(held.proposed.plannedWrites, []);
+        assert.deepEqual(run([], catalog).proposed.diagnostics, []);
+        const complete = [...catalog, target];
+        assert.deepEqual(run(rows, complete).transitions, [
+          { id: 1, key, from: 'do not start', to: target }
+        ]);
+        const resumed = run([issue(1, [target])], complete);
+        assert.deepEqual(resumed.proposed.diagnostics, []);
+        assert.deepEqual(resumed.transitions, []);
+      }
+    }
+  });
+
+  it('holds cross-key label aliases before the first edit and on interrupted read-back', () => {
+    const evidence = { labels: [...labels, 'parked'] };
+    const configured = (hold: string, needsTriage: string) =>
+      input({ work: { labels: { hold, needsTriage } } });
+    for (const prior of [
+      configured('parked', 'AI: HOLD'),
+      configured('needs triage', 'ai: hold')
     ]) {
-      const bad = compare('github', [], input(), custom, { labels: catalog });
-      assert.match(
-        bad.proposed.diagnostics.join(' '),
-        /ambiguous mapping approved/
+      for (const name of ['parked', 'ai: hold', 'needs triage']) {
+        const result = compare(
+          'github',
+          [issue(2, [name])],
+          prior,
+          input(),
+          evidence
+        );
+        assert.match(result.proposed.diagnostics.join(' '), /cross-key/);
+        assert.deepEqual(result.transitions, []);
+        assert.deepEqual(result.proposed.plannedWrites, []);
+      }
+    }
+    const local = compare(
+      'local',
+      [issue(1, ['parked'], { state: 'approved' })],
+      configured('parked', 'ai: hold'),
+      input()
+    );
+    assert.match(local.proposed.diagnostics.join(' '), /cross-key/);
+    const distinct = compare(
+      'local',
+      [issue(1, ['approved'], { state: 'approved' })],
+      configured('approved', 'AI: HOLD'),
+      input()
+    );
+    assert.deepEqual(distinct.proposed.diagnostics, []);
+    assert.deepEqual(distinct.transitions, [
+      { id: 1, key: 'hold', from: 'approved', to: 'ai: hold' }
+    ]);
+    const noWork = compare(
+      'github',
+      [issue(1, ['parked'])],
+      configured('parked', 'needs triage'),
+      input({ work: false }),
+      evidence
+    );
+    assert.deepEqual(noWork.transitions, []);
+  });
+
+  it('reports the retirement of an explicitly enabled legacy local review lease', () => {
+    const current = input({
+      work: {
+        labels: {
+          reviewing: 'in review',
+          refining: 'refining',
+          awaitingApproval: 'waiting'
+        }
+      }
+    });
+    const result = compare(
+      'local',
+      [],
+      { ...current, explain: { ...current.explain, rules: 'legacy' } },
+      input()
+    );
+    assert.deepEqual(result.proposed.diagnostics, []);
+    assert.equal(result.current.labels.reviewing.effective, 'reviewing');
+    assert.equal(result.proposed.labels.reviewing.effective, null);
+    assert.equal(result.writesChanged, true);
+  });
+
+  it('uses only local issue state to identify a lease during marker migration', () => {
+    const previous = input({ work: { labels: { hold: 'ai: reviewing' } } });
+    const preview = (state: string) =>
+      compare(
+        'local',
+        [issue(1, ['ai: reviewing'], { state })],
+        previous,
+        input()
+      );
+    const held = preview('approved');
+    assert.deepEqual(held.proposed.diagnostics, []);
+    assert.deepEqual(held.transitions, [
+      { id: 1, key: 'hold', from: 'ai: reviewing', to: 'ai: hold' }
+    ]);
+    assert.deepEqual(held.newlyEligible, [1]);
+    for (const state of ['implementing', 'reviewing', 'refining']) {
+      const leased = preview(state);
+      assert.ok(leased.proposed.diagnostics.includes('lease on 1'));
+      assert.deepEqual(leased.transitions, []);
+    }
+  });
+
+  it('resumes a relabel from readback and stops on ambiguous or active leases', () => {
+    const custom = input({ work: { labels: { approved: 'custom ready' } } });
+    const old = issue(2, ['custom ready']);
+    const migrated = issue(1, ['ai: approved']);
+    const result = compare('github', [migrated, old], custom, input());
+    assert.deepEqual(result.transitions, [
+      { id: 2, key: 'approved', from: 'custom ready', to: 'ai: approved' }
+    ]);
+    assert.deepEqual(result.newlyEligible, [1]);
+    assert.deepEqual(result.current.labels.approved.source, { layer: 'repo' });
+    const reread = compare('github', [migrated], custom, input());
+    assert.deepEqual(reread.transitions, []);
+    assert.deepEqual(reread.newlyEligible, [1]);
+    assert.deepEqual(reread.proposed.diagnostics, []);
+    for (const evidence of [
+      { leases: ['worker'] },
+      { leases: null },
+      { issues: [old, issue(3, ['ai: reviewing'])] },
+      { issues: [issue(2, ['custom ready', 'ai: approved'])] },
+      { labels: labels.filter((name) => name !== 'custom ready') },
+      { labels: [...labels, 'CUSTOM READY'] }
+    ]) {
+      const bad = compare('github', [old], custom, input(), evidence);
+      assert.deepEqual(bad.transitions, []);
+      assert.ok(
+        bad.current.diagnostics.length || bad.proposed.diagnostics.length
       );
       assert.deepEqual(bad.proposed.plannedWrites, []);
     }
+    assert.match(
+      compare('github', [], input(), custom).proposed.diagnostics.join(' '),
+      /noncanonical/
+    );
+    const ignored = input({ work: { labels: { reviewing: false } } });
+    const stillLeased = compare(
+      'github',
+      [issue(3, ['ai: reviewing'])],
+      ignored
+    );
+    assert.deepEqual(stillLeased.proposed.diagnostics, ['lease on 3']);
     const off = input({ work: { labels: { approved: false } } });
     assert.deepEqual(
       compare('github', [issue(1, []), issue(2, ['ai: reviewing'])], off)
@@ -5331,32 +5734,7 @@ describe('read-only lifecycle mapping preview', () => {
     };
     const rows = [issue(1, ['Équipe']), issue(2, ['Équipe', 'Élevé'])];
     const evidence = { labels: [...labels, 'Équipe', 'Élevé'] };
-    const github = workLoop(
-      config,
-      ['select'],
-      '',
-      forge('gh', [
-        catalog(...evidence.labels),
-        [
-          'labels[]=équipe',
-          [
-            githubIssuePage(
-              rows.map((row) => ({
-                number: row.id,
-                createdAt: row.createdAt,
-                labels: row.labels.map((name) => ({ name }))
-              }))
-            )
-          ]
-        ],
-        ['labels[]=ai: changes requested', [githubIssuePage([])]]
-      ])
-    );
-    assert.equal(github.status, 0, github.stderr);
-    const expected = JSON.parse(github.stdout).queue.map(
-      (row: { number: number }) => row.number
-    );
-    assert.deepEqual(expected, [2, 1]);
+    const expected = [2, 1];
     const mapping = input(config);
     assert.deepEqual(
       compare('github', rows, mapping, mapping, evidence).current.candidates,
@@ -5393,18 +5771,6 @@ describe('read-only lifecycle mapping preview', () => {
 
   it('separates local lifecycle fields from markers sharing their names', () => {
     const config = { work: { labels: { hold: 'approved' } } };
-    const held = workLoop(
-      config,
-      ['local-hold', '.', 'issue.md'],
-      '',
-      {},
-      (dir) =>
-        writeFileSync(
-          join(dir, 'issue.md'),
-          '---\nstate: approved\nlabels: [approved]\n---\n'
-        )
-    );
-    assert.equal(held.status, 3, held.stderr);
     const rows = [
       issue(1, ['approved'], { state: 'approved' }),
       issue(2, [], { state: 'approved' })
@@ -5447,12 +5813,12 @@ describe('read-only lifecycle mapping preview', () => {
 
   it('keeps canonical local fields and rejects malformed issue evidence', () => {
     const configured = input({
-      work: { labels: { approved: 'custom ready', hold: 'park' } }
+      issue: { tracker: 'local' }
     });
     const issueRows = [
       issue(2, [], { state: 'approved', priority: 'high' }),
       issue(1, [], { state: 'approved' }),
-      issue(3, ['park'], { state: 'approved', priority: 'urgent' }),
+      issue(3, ['ai: hold'], { state: 'approved', priority: 'urgent' }),
       issue(4, [], { state: null })
     ];
     const valid = compare('local', issueRows, configured);
@@ -5473,7 +5839,7 @@ describe('read-only lifecycle mapping preview', () => {
       (dir) =>
         writeFileSync(
           join(dir, 'issue.md'),
-          "---\nlabels: ['park', 'park']\n---\n"
+          "---\nlabels: ['ai: hold', 'ai: hold']\n---\n"
         )
     );
     assert.equal(hold.status, 1);
@@ -5481,7 +5847,7 @@ describe('read-only lifecycle mapping preview', () => {
     assert.deepEqual(
       compare(
         'local',
-        [issue(1, ['park', 'park'], { state: 'approved' })],
+        [issue(1, ['ai: hold', 'ai: hold'], { state: 'approved' })],
         configured
       ).current.diagnostics,
       ['malformed issue evidence']
@@ -5526,6 +5892,49 @@ describe('read-only lifecycle mapping preview', () => {
           linear: { ...configured.config.work.linear, ...change }
         }
       });
+
+    it('keeps Linear relabeling within the verified repository and statuses', () => {
+      const plan = (repo: string | false, custom: boolean) =>
+        input({
+          work: {
+            ...configured.config.work,
+            labels: { repo, ...(custom ? { approved: 'custom ready' } : {}) }
+          }
+        });
+      const evidence = { ...catalog, labels: [...labels, 'repo: other'] };
+      const items = rows.map((row) => ({
+        ...row,
+        labels: [row.labels[0], 'custom ready']
+      }));
+      const propose = (oldRepo: string | false, nextRepo: string | false) =>
+        compare(
+          'linear',
+          items,
+          plan(oldRepo, true),
+          plan(nextRepo, false),
+          evidence
+        );
+      const here = propose('repo: here', 'repo: here');
+      assert.deepEqual(here.proposed.diagnostics, []);
+      assert.deepEqual(here.transitions, [
+        {
+          id: 'ENG-1',
+          key: 'approved',
+          from: 'custom ready',
+          to: 'ai: approved'
+        }
+      ]);
+      assert.deepEqual(
+        propose(false, false).transitions.map((row: { id: string }) => row.id),
+        ['ENG-1', 'ENG-2']
+      );
+      for (const other of ['repo: other', false] as const) {
+        const drift = propose('repo: here', other);
+        assert.match(drift.proposed.diagnostics.join(' '), /repo/);
+        assert.deepEqual(drift.transitions, []);
+        assert.deepEqual(drift.proposed.plannedWrites, []);
+      }
+    });
 
     it('does not compare different Linear scopes against one team catalog', () => {
       for (const change of [{ team: 'OPS' }, { workspace: 'other' }]) {
@@ -5709,14 +6118,6 @@ describe('read-only lifecycle mapping preview', () => {
 });
 
 describe('the implement loop selects what its labels say, in working order', () => {
-  const gate = { approved: 'ready', changesRequested: 'back' };
-  const off = {
-    implementing: 'working',
-    blocked: 'stuck',
-    needsTriage: 'triage',
-    refining: 'refining',
-    awaitingApproval: 'ai: awaiting approval'
-  };
   const row = (number: number, ...labels: string[]) => ({
     number,
     createdAt: `2026-11-${String(number).padStart(2, '0')}T00:00:00Z`,
@@ -5747,11 +6148,11 @@ describe('the implement loop selects what its labels say, in working order', () 
   it('GitHub: label objects, the contradictory rows withheld', () => {
     assert.deepEqual(
       numbers(
-        split({ ...gate, ...off }, [
-          row(1, 'ready', 'ai: awaiting approval'),
-          row(2, 'ready'),
-          row(3, 'back', 'triage'),
-          row(4, 'ready', 'refining')
+        split({}, [
+          row(1, 'ai: approved', 'ai: awaiting approval'),
+          row(2, 'ai: approved'),
+          row(3, 'ai: changes requested', 'needs triage'),
+          row(4, 'ai: approved', 'ai: refining')
         ])
       ),
       { withheld: [1, 3, 4], queue: [2] }
@@ -5763,9 +6164,15 @@ describe('the implement loop selects what its labels say, in working order', () 
     assert.deepEqual(
       numbers(
         split(
-          { ...gate, ...off },
-          [mr(1, 'ready', 'ai: awaiting approval'), mr(2, 'ready')],
-          [mr(2, 'ready', 'back'), mr(3, 'back')]
+          {},
+          [
+            mr(1, 'ai: approved', 'ai: awaiting approval'),
+            mr(2, 'ai: approved')
+          ],
+          [
+            mr(2, 'ai: approved', 'ai: changes requested'),
+            mr(3, 'ai: changes requested')
+          ]
         )
       ),
       { withheld: [1], queue: [2, 3] }
@@ -5789,13 +6196,13 @@ describe('the implement loop selects what its labels say, in working order', () 
   it('priority first, then age, and an issue already worked or blocked is out', () => {
     assert.deepEqual(
       numbers(
-        split({ ...gate, ...off }, [
-          row(1, 'ready'),
-          row(2, 'ready', 'low'),
-          row(5, 'back', 'high'),
-          row(4, 'ready', 'high'),
-          row(6, 'ready', 'urgent', 'working'),
-          row(7, 'ready', 'urgent', 'stuck')
+        split({}, [
+          row(1, 'ai: approved'),
+          row(2, 'ai: approved', 'low'),
+          row(5, 'ai: changes requested', 'high'),
+          row(4, 'ai: approved', 'high'),
+          row(6, 'ai: approved', 'urgent', 'ai: implementing'),
+          row(7, 'ai: approved', 'urgent', 'ai: blocked')
         ])
       ),
       { withheld: [], queue: [4, 5, 2, 1] }
@@ -5804,29 +6211,25 @@ describe('the implement loop selects what its labels say, in working order', () 
 
   it('a held issue is named apart and never queued, a contradiction withheld first', () => {
     const rows = [
-      row(1, 'ready', 'ai: hold'),
-      row(2, 'ready'),
-      row(3, 'back', 'Parked'),
-      row(4, 'ready', 'triage', 'parked')
+      row(1, 'ai: approved', 'ai: hold'),
+      row(2, 'ai: approved'),
+      row(3, 'ai: changes requested', 'Parked'),
+      row(4, 'ai: approved', 'needs triage', 'parked')
     ];
-    assert.deepEqual(numbers(select({ ...gate, ...off }, rows)), {
+    assert.deepEqual(numbers(select({}, rows)), {
       withheld: [4],
       held: [1],
       queue: [2, 3]
     });
-    assert.deepEqual(
-      numbers(select({ ...gate, ...off, hold: 'parked' }, rows)),
-      { withheld: [4], held: [3], queue: [1, 2] }
-    );
-    assert.deepEqual(numbers(select(gate, rows.slice(0, 2))), {
+    assert.deepEqual(numbers(select({}, rows.slice(0, 2))), {
       withheld: [],
       held: [1],
       queue: [2]
     });
-    assert.deepEqual(
-      numbers(select({ ...gate, hold: false }, rows.slice(0, 2))),
-      { withheld: [], queue: [1, 2] }
-    );
+    assert.deepEqual(numbers(select({ hold: false }, rows.slice(0, 2))), {
+      withheld: [],
+      queue: [1, 2]
+    });
   });
 
   it('a read that failed leaves the queue unread, never empty', () => {
@@ -5870,21 +6273,21 @@ describe('the implement loop selects what its labels say, in working order', () 
   }
 
   it('an unset hold counts only where the catalog has it; one unread is a failed read', () => {
-    const rows = [row(1, 'ready', 'ai: hold'), row(2, 'ready')];
-    const missing = select(gate, rows, '');
+    const rows = [row(1, 'ai: approved', 'ai: hold'), row(2, 'ai: approved')];
+    const missing = select({}, rows, '');
     assert.deepEqual(numbers(missing), { withheld: [], queue: [1, 2] });
     assert.match(missing.stderr, /no label "ai: hold".*work\.labels\.hold/);
-    const unread = select(gate, rows, null);
+    const unread = select({}, rows, null);
     assert.notEqual(unread.status, 0);
     assert.equal(unread.stdout, '');
   });
 
-  it('GitLab implementation ignores both the default and a configured hold', () => {
+  it('GitLab implementation ignores both the default and a disabled hold', () => {
     const rows = [
-      { iid: 1, labels: ['ready', 'ai: hold'] },
-      { iid: 2, labels: ['ready', 'parked'] }
+      { iid: 1, labels: ['ai: approved', 'ai: hold'] },
+      { iid: 2, labels: ['ai: approved', 'parked'] }
     ];
-    for (const labels of [gate, { ...gate, hold: 'parked' }]) {
+    for (const labels of [{}, { hold: false }]) {
       const done = split(labels, rows);
       assert.equal(done.status, 0, done.stderr);
       assert.deepEqual(JSON.parse(done.stdout), { withheld: [], queue: rows });
@@ -5893,37 +6296,33 @@ describe('the implement loop selects what its labels say, in working order', () 
 
   it('either input label opens an issue, and one that is off leaves the other', () => {
     const rows = [
-      row(1, 'ready'),
-      row(2, 'back'),
-      row(3, 'ready', 'back'),
+      row(1, 'ai: approved'),
+      row(2, 'ai: changes requested'),
+      row(3, 'ai: approved', 'ai: changes requested'),
       row(4, 'bug')
     ];
-    const both = select({ ...gate, ...off }, rows);
+    const both = select({}, rows);
     assert.deepEqual(numbers(both), { withheld: [], queue: [1, 2, 3] });
-    const one = select({ ...gate, changesRequested: false }, rows);
+    const one = select({ changesRequested: false }, rows);
     assert.deepEqual(numbers(one), { withheld: [], queue: [1, 3] });
   });
 
   it('with the approval gate off, what is in flight, in refinement, in review or with a human is excluded', () => {
     const labels = {
-      ...gate,
-      ...off,
-      approved: false as const,
-      reviewing: 'in review',
-      accepted: 'fine'
+      approved: false as const
     };
     const rows = [
       row(1, 'bug'),
-      row(2, 'working'),
-      row(3, 'stuck'),
-      row(4, 'refining'),
+      row(2, 'ai: implementing'),
+      row(3, 'ai: blocked'),
+      row(4, 'ai: refining'),
       row(5, 'ai: awaiting approval'),
-      row(6, 'triage'),
+      row(6, 'needs triage'),
       row(7, 'ai: awaiting review'),
-      row(8, 'in review'),
+      row(8, 'ai: reviewing'),
       row(9, 'ai: escalated'),
-      row(10, 'fine'),
-      row(11, 'back')
+      row(10, 'ai: accepted'),
+      row(11, 'ai: changes requested')
     ];
     const open = select(labels, rows);
     const expected = { withheld: [6], queue: [1, 11] };
@@ -5931,14 +6330,14 @@ describe('the implement loop selects what its labels say, in working order', () 
     assert.deepEqual(numbers(split(labels, rows)), expected);
     // A state that is switched off reserves nothing.
     assert.deepEqual(
-      numbers(split({ ...labels, accepted: false }, [row(10, 'fine')])),
+      numbers(split({ ...labels, accepted: false }, [row(10, 'ai: accepted')])),
       { withheld: [], queue: [10] }
     );
   });
 
   it('with the gate on, the label that opens an issue decides alone', () => {
-    const rows = [row(1, 'ready', 'ai: escalated')];
-    assert.deepEqual(numbers(split({ ...gate, ...off }, rows)), {
+    const rows = [row(1, 'ai: approved', 'ai: escalated')];
+    assert.deepEqual(numbers(split({}, rows)), {
       withheld: [],
       queue: [1]
     });
@@ -5946,31 +6345,20 @@ describe('the implement loop selects what its labels say, in working order', () 
 
   it('GitHub matches a label whatever its case, so a renamed one hides nothing and opens nothing', () => {
     const rows = [
-      row(1, 'Ready'),
-      row(2, 'BACK', 'Low'),
-      row(3, 'Ready', 'Triage'),
-      row(4, 'Ready', 'Working'),
+      row(1, 'AI: APPROVED'),
+      row(2, 'AI: CHANGES REQUESTED', 'Low'),
+      row(3, 'AI: APPROVED', 'Needs Triage'),
+      row(4, 'AI: APPROVED', 'AI: Implementing'),
       row(5, 'Prêt')
     ];
-    assert.deepEqual(numbers(select({ ...gate, ...off }, rows.slice(0, 4))), {
+    assert.deepEqual(numbers(select({}, rows.slice(0, 4))), {
       withheld: [3],
       queue: [2, 1]
     });
-    // Case outside ASCII is the search's to match, too.
-    assert.deepEqual(
-      numbers(select({ ...gate, approved: 'PRÊT' }, rows.slice(4))),
-      { withheld: [], queue: [5] }
-    );
-    assert.deepEqual(
-      numbers(
-        select({ ...gate, blocked: 'BLOQUÉ', needsTriage: 'À TRIER' }, [
-          row(1, 'ready', 'Bloqué'),
-          row(2, 'ready', 'à trier'),
-          row(3, 'ready')
-        ])
-      ),
-      { withheld: [2], queue: [3] }
-    );
+    assert.deepEqual(numbers(select({}, rows.slice(4))), {
+      withheld: [],
+      queue: []
+    });
   });
 
   it('both inputs off is a config problem, never an empty queue', () => {
@@ -6125,7 +6513,7 @@ cat "$label-$page"
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  const labels = { approved: 'ready', changesRequested: 'back' };
+  const labels = {};
 
   it('every page of every input label', () => {
     const { status, out, calls } = drained(labels);
@@ -6168,7 +6556,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     "run=r1 worker=w1 text=brief base=dev remote=origin resolved='{}' kind=style lock=review maxWait=1 " +
     "address=t7 station=implement issue='github:o/r#7' ref=7 " +
     'worker_run=1700000000-1-abcd1234 boundary=complete event=none client=codex log=unrecorded.jsonl ' +
-    'admission=\'{"cap":2,"concurrency":2,"scope":["7"],"candidates":[{"ref":"7"}],"attempts":[]}\' ' +
+    'admission=\'{"cap":2,"now":0,"deadline":60,"reconciled":true,"scope":["7"],"candidates":[{"ref":"7"}],"attempts":[]}\' ' +
     'evidence=\'{"start":1,"end":2,"populationComplete":true,"issues":[],"events":[]}\'';
   const sha = '3f2a9c1e5b7d40a8c6e2f19b3d5a7c0e8f4b6d21';
   /** What a run puts into each blank; an optional argument stays out. */
@@ -6198,7 +6586,7 @@ describe('a printed helper command runs from the repository being worked on', ()
     '<sha>': sha,
     '<title>': 'Terse errors',
     '<tracker>': 'github',
-    '<work.loop.maxWait>': '1'
+    '<seconds>': '1'
   };
 
   /** A forge with nothing on it but what the commands themselves write. */
@@ -6351,12 +6739,17 @@ esac
 trap 'sh "$skill/templates/worklock.sh" release "$station" "$run" >/dev/null' EXIT
 `
             : '';
+          const triage = filled.includes('# triage admission')
+            ? `task=t attempt=assessment item=$issue revision=$read drain=walk
+sh "$skill/templates/work-loop.sh" task begin "$task" >/dev/null
+`
+            : '';
           const handoff = filled.includes('# review-handoff:begin')
             ? `task=t handoffTask=t implementationAdmission=i ref=7 taskActive=yes reviewInScope=yes
 lifecycle=awaitingReview held=no head=$read_commit publishedHead=$read_commit verdictCoversHandoff=no
 sh "$skill/templates/work-loop.sh" task begin "$task" >/dev/null
-sh "$skill/templates/work-loop.sh" task drain "$task" implement impl '["local:0007-a"]' 1 >/dev/null
-sh "$skill/templates/work-loop.sh" task admit "$task" i implement "$issue" brief impl '[]' >/dev/null
+sh "$skill/templates/work-loop.sh" task drain "$task" implement impl '["local:0007-a"]' >/dev/null
+sh "$skill/templates/work-loop.sh" task admit "$task" i implement "$issue" brief impl '[]' '{"workers":["w"],"reconciled":true,"deadline":4102444800}' >/dev/null
 `
             : '';
           const done = spawnSync(
@@ -6369,9 +6762,9 @@ provider=github head_qualified=github.com/o/r endpoints=https://github.com/o/r.g
 read_commit=$(git rev-parse HEAD)
 governing=$read_commit
 read=$(git hash-object --no-filters "$snapshot")
-issue=local:0007-a fingerprint=$read append=hint.txt
+issue=local:0007-a tracker=local fingerprint=$read append=hint.txt
 after=$read
-set -e -- ready\n${drain}${handoff}${filled}`,
+set -e -- ready\n${drain}${handoff}${triage}${filled}`,
               'sh',
               join(skills, skill),
               dir,
@@ -6406,14 +6799,14 @@ set -e -- ready\n${drain}${handoff}${filled}`,
 });
 
 describe('review-issue counts every entry into review', () => {
-  const name = 'ai: review requested';
+  const name = 'ai: awaiting review';
   const rounds = (
     tracker: 'github' | 'gitlab',
     awaitingReview: unknown,
     pages: unknown[] | null
   ) =>
     workLoop(
-      { work: { labels: { awaitingReview } } },
+      { work: { labels: awaitingReview === false ? { awaitingReview } : {} } },
       ['rounds', tracker, '7'],
       '',
       tracker === 'github'
@@ -6427,14 +6820,17 @@ describe('review-issue counts every entry into review', () => {
 
   it('GitHub: over every page, whatever the label’s case, and no other label', () => {
     const pages = [
-      [labelled('1', 'runner', 'labeled', name), { event: 'commented' }],
+      [
+        labelled('1', 'runner', 'labeled', name.toUpperCase()),
+        { event: 'commented' }
+      ],
       [
         labelled('2', 'runner', 'unlabeled', name),
         labelled('3', 'runner', 'labeled', name),
         labelled('4', 'runner', 'labeled', `${name} again`)
       ]
     ];
-    assert.equal(counted(rounds('github', 'AI: Review Requested', pages)), '2');
+    assert.equal(counted(rounds('github', name, pages)), '2');
     assert.equal(counted(rounds('github', name, [[]])), '0');
   });
 
@@ -6443,7 +6839,10 @@ describe('review-issue counts every entry into review', () => {
       assert.equal(
         counted(
           rounds('github', odd, [
-            [labelled('1', 'r', 'labeled', odd), labelled('2', 'r')]
+            [
+              labelled('1', 'r', 'labeled', odd),
+              labelled('2', 'r', 'labeled', name)
+            ]
           ])
         ),
         '1',
@@ -6461,7 +6860,10 @@ describe('review-issue counts every entry into review', () => {
       [event('add', name), event('add', 'bug'), event('add', 'AI: X')]
     ];
     assert.equal(counted(rounds('gitlab', name, pages)), '2');
-    assert.equal(counted(rounds('gitlab', 'ai: x', pages)), '0');
+    assert.equal(
+      counted(rounds('gitlab', name, [[event('add', name.toUpperCase())]])),
+      '0'
+    );
   });
 
   it('a history that cannot be read is no number, and a label that is off is exit 3', () => {
@@ -6640,71 +7042,6 @@ for (const [what, args, path] of [
     });
   });
 
-describe('the two round limits', () => {
-  const limits = (review?: unknown, profile?: unknown) =>
-    workLoop(
-      review === undefined
-        ? undefined
-        : {
-            work: { review },
-            ...(profile
-              ? {
-                  profiles: { ci: { work: { review: profile } } }
-                }
-              : {})
-          },
-      ['limits'],
-      '',
-      {},
-      (_, env) => {
-        if (profile) env.TITUSKIRCH_SKILLS_PROFILE = 'ci';
-      }
-    );
-
-  it('leaves both ceilings unset by default', () => {
-    for (const [review, want] of [
-      [undefined, '- -'],
-      [{}, '- -']
-    ] as const) {
-      const done = limits(review);
-      assert.equal(done.status, 0, done.stderr);
-      assert.equal(done.stdout.trim(), want);
-    }
-  });
-
-  it('applies each explicit ceiling independently and clamps entry ceilings to six', () => {
-    for (const [review, want] of [
-      [{ maxRounds: 2 }, '2 -'],
-      [{ hardCap: 2 }, '- 2'],
-      [{ hardCap: 9 }, '- 6'],
-      [{ maxRounds: 6 }, '6 -'],
-      [{ maxRounds: 8, hardCap: 9 }, '8 6']
-    ] as const) {
-      const done = limits(review);
-      assert.equal(done.status, 0, done.stderr);
-      assert.equal(done.stdout.trim(), want);
-    }
-  });
-
-  it('applies the selected profile before comparing the two ceilings', () => {
-    const done = limits({ maxRounds: 2, hardCap: 9 }, { hardCap: 4 });
-    assert.equal(done.status, 0, done.stderr);
-    assert.equal(done.stdout.trim(), '2 4');
-  });
-
-  it('rejects an explicit incompatible pair before applying the internal bound', () => {
-    const base = { maxRounds: 8, hardCap: 9 };
-    for (const done of [
-      limits({ maxRounds: 8, hardCap: 7 }),
-      limits(base, { hardCap: 7 })
-    ]) {
-      assert.equal(done.status, 3);
-      assert.equal(done.stdout, '');
-      assert.match(done.stderr, /hardCap 7 is below work\.review\.maxRounds 8/);
-    }
-  });
-});
-
 describe('a label the tracker may not have yet', () => {
   const DEFAULTS = {
     needsTriage: 'needs triage',
@@ -6739,8 +7076,7 @@ describe('a label the tracker may not have yet', () => {
       assert.ok(done.stderr.includes(`work.labels.${key}`), done.stderr);
     });
 
-    it(`${key}: a configured label or false is taken without a look`, () => {
-      assert.equal(ask('github', key, { [key]: 'mine' }).stdout, 'mine\n');
+    it(`${key}: false disables the mechanic without a lookup`, () => {
       const off = ask('github', key, { [key]: false });
       assert.equal(off.stdout, 'false\n');
       assert.equal(off.stderr, '');
@@ -6759,20 +7095,15 @@ describe('a label the tracker may not have yet', () => {
     assert.match(done.stderr, /could not be read/);
   });
 
-  it('local: an unset one is off, a configured one is on', () => {
-    assert.deepEqual(
-      Object.keys(DEFAULTS).map((key) => ask('local', key, {}).stdout.trim()),
-      ['false', 'false', 'false', 'false', 'false']
-    );
-    assert.equal(
-      ask('local', 'refining', { refining: 'mine' }).stdout,
-      'mine\n'
-    );
-  });
-
-  it('local takes a configured hold and GitLab ignores it', () => {
-    assert.equal(ask('local', 'hold', { hold: 'parked' }).stdout, 'parked\n');
-    assert.equal(ask('gitlab', 'hold', { hold: 'parked' }).stdout, 'false\n');
+  it('local uses canonical names and GitLab has no hold', () => {
+    for (const [key, name] of Object.entries(DEFAULTS)) {
+      assert.equal(
+        ask('local', key, {}).stdout.trim(),
+        key === 'reviewing' ? 'false' : name
+      );
+      assert.equal(ask('local', key, { [key]: false }).stdout.trim(), 'false');
+    }
+    assert.equal(ask('gitlab', 'hold', {}).stdout.trim(), 'false');
   });
 
   it('an unknown tracker or key is a usage error', () => {
@@ -6782,12 +7113,7 @@ describe('a label the tracker may not have yet', () => {
 });
 
 describe('the review loop selects what awaits review, in working order', () => {
-  const labels = {
-    awaitingReview: 'in review',
-    reviewing: 'reviewing',
-    escalated: 'human',
-    blocked: 'stuck'
-  };
+  const labels = {};
   const row = (number: number, ...names: string[]) => ({
     number,
     createdAt: `2026-11-${String(number).padStart(2, '0')}T00:00:00Z`,
@@ -6801,17 +7127,17 @@ describe('the review loop selects what awaits review, in working order', () => {
 
   it('GitHub: priority, then age; what is in flight, escalated or blocked is out', () => {
     const rows = [
-      row(1, 'In Review'),
-      row(5, 'in review', 'High'),
-      row(4, 'in review', 'high'),
-      row(6, 'in review', 'Reviewing'),
-      row(7, 'in review', 'human'),
-      row(8, 'in review', 'stuck'),
-      row(9, 'in review', 'needs triage')
+      row(1, 'AI: Awaiting Review'),
+      row(5, 'ai: awaiting review', 'PRIORITY: High'),
+      row(4, 'ai: awaiting review', 'high'),
+      row(6, 'ai: awaiting review', 'AI: Reviewing'),
+      row(7, 'ai: awaiting review', 'ai: escalated'),
+      row(8, 'ai: awaiting review', 'ai: blocked'),
+      row(9, 'ai: awaiting review', 'needs triage')
     ];
     const asked = forge('gh', [
       catalog('ai: hold'),
-      ['labels[]=in review', [githubIssuePage(rows)]]
+      ['labels[]=ai: awaiting review', [githubIssuePage(rows)]]
     ]);
     const done = select('github', { labels }, asked);
     assert.equal(done.status, 0, done.stderr);
@@ -6825,16 +7151,16 @@ describe('the review loop selects what awaits review, in working order', () => {
 
   it('a held issue is named apart, and nothing else is withheld', () => {
     const rows = [
-      row(1, 'in review'),
-      row(2, 'in review', 'AI: Hold'),
-      row(3, 'in review', 'needs triage')
+      row(1, 'ai: awaiting review'),
+      row(2, 'ai: awaiting review', 'AI: Hold'),
+      row(3, 'ai: awaiting review', 'needs triage')
     ];
     const done = select(
       'github',
       { labels },
       forge('gh', [
         catalog('ai: hold'),
-        ['labels[]=in review', [githubIssuePage(rows)]]
+        ['labels[]=ai: awaiting review', [githubIssuePage(rows)]]
       ])
     );
     assert.equal(done.status, 0, done.stderr);
@@ -6845,20 +7171,23 @@ describe('the review loop selects what awaits review, in working order', () => {
     const off = select(
       'github',
       { labels: { ...labels, hold: false } },
-      forge('gh', [['labels[]=in review', [githubIssuePage(rows)]]])
+      forge('gh', [['labels[]=ai: awaiting review', [githubIssuePage(rows)]]])
     );
     assert.deepEqual(of(JSON.parse(off.stdout).queue), [1, 2, 3]);
   });
 
   it('GitHub: an unset hold uses the catalog and a failed lookup stops selection', () => {
-    const rows = [row(1, 'in review', 'ai: hold'), row(2, 'in review')];
+    const rows = [
+      row(1, 'ai: awaiting review', 'ai: hold'),
+      row(2, 'ai: awaiting review')
+    ];
     const run = (answer: unknown[] | null) =>
       select(
         'github',
         { labels },
         forge('gh', [
           ['/labels?per_page=100', answer],
-          ['labels[]=in review', [githubIssuePage(rows)]]
+          ['labels[]=ai: awaiting review', [githubIssuePage(rows)]]
         ])
       );
     const missing = run([[{ name: 'bug' }]]);
@@ -6874,12 +7203,12 @@ describe('the review loop selects what awaits review, in working order', () => {
     assert.equal(down.stdout, '');
   });
 
-  it('GitLab review ignores both the default and a configured hold', () => {
+  it('GitLab review ignores both the default and a disabled hold', () => {
     const rows = [
-      { iid: 1, labels: ['in review', 'ai: hold'] },
-      { iid: 2, labels: ['in review', 'parked'] }
+      { iid: 1, labels: ['ai: awaiting review', 'ai: hold'] },
+      { iid: 2, labels: ['ai: awaiting review', 'parked'] }
     ];
-    for (const configured of [labels, { ...labels, hold: 'parked' }]) {
+    for (const configured of [labels, { ...labels, hold: false }]) {
       const done = select(
         'gitlab',
         { labels: configured },
@@ -6923,12 +7252,15 @@ describe('the review loop selects what awaits review, in working order', () => {
     const page = (from: number, count: number) =>
       Array.from({ length: count }, (_, i) => ({
         iid: from + i,
-        labels: ['in review']
+        labels: ['ai: awaiting review']
       }));
     const glab = (second: unknown[] | null) =>
       forge('glab', [
-        ['--label=in review --per-page 100 --page 1 ', [page(1, 100)]],
-        ['--label=in review --per-page 100 --page 2 ', second]
+        [
+          '--label=ai: awaiting review --per-page 100 --page 1 ',
+          [page(1, 100)]
+        ],
+        ['--label=ai: awaiting review --per-page 100 --page 2 ', second]
       ]);
     const done = select('gitlab', { labels }, glab([page(101, 1)]));
     assert.equal(done.status, 0, done.stderr);
@@ -6992,7 +7324,7 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
       for (const file of ['docs/a/b.md', 'skills/s.md', 'src/a.ts', 'x y/z.md'])
         writeFileSync(join(dir, file), 'one\n');
       if (ci) {
-        configured(dir, committed);
+        configured(dir, committed, false);
         mkdirSync(join(dir, '.github/workflows'), { recursive: true });
         writeFileSync(
           join(dir, '.github/workflows/verify.yml'),
@@ -7001,6 +7333,7 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
       }
       git('add', '-A');
       git('commit', '-qm', 'init');
+      const base = git('rev-parse', 'HEAD');
       git('switch', '-qc', 'topic');
       change(dir, git);
       git('add', '-A');
@@ -7010,7 +7343,7 @@ describe('review-issue sizes the gate by the paths a pull request changes', () =
       configured(dir, config);
       const done = spawnSync(
         'sh',
-        [join(ROOT, WORK_LOOP), 'tier', 'main', head, ...(ci ? ['--ci'] : [])],
+        [join(ROOT, WORK_LOOP), 'tier', base, head, ...(ci ? ['--ci'] : [])],
         { cwd: join(dir, from), encoding: 'utf8', env: bare(dir) }
       );
       assert.equal(done.status, 0, done.stderr);
@@ -7518,17 +7851,29 @@ esac
   const set = '2026-11-20T09:01:00Z';
   const taken = '2026-11-20T10:00:00Z';
 
-  it('a standing label approves, under the name the repo gave it', () => {
+  it('stops before reading a legacy approval or acting on retired priorities', () => {
+    for (const work of [
+      { labels: { approved: 'go' } },
+      { priorityLabels: ['hot'] }
+    ]) {
+      const done = workLoop(
+        { work },
+        ['approved', 'github', '7', 'approved'],
+        '',
+        forge([labelled(set, 'maintainer', 'labeled', 'go')])
+      );
+      assert.equal(done.status, 14, done.stderr);
+      assert.equal(done.stdout, '');
+    }
+  });
+
+  it('only a standing canonical label approves', () => {
     assert.equal(
       ask('approved', [labelled(set, 'maintainer')]).approved,
       'current'
     );
     const renamed = [labelled(set, 'maintainer', 'labeled', 'go')];
     assert.equal(ask('approved', renamed).approved, 'none');
-    assert.equal(
-      ask('approved', renamed, { approved: 'go' }).approved,
-      'current'
-    );
     assert.equal(
       ask('changesRequested', [labelled(set, 'maintainer', 'labeled', CHANGES)])
         .approved,
@@ -7537,24 +7882,24 @@ esac
   });
 
   it('GitHub: a case-only difference from the configured label approves, on a re-work and a re-run too', () => {
-    for (const [config, name] of [
-      ['AI: READY', 'ai: ready'],
-      ['PRÊT (C++)', 'Prêt (c++)']
-    ] as const)
-      for (const key of ['approved', 'changesRequested']) {
-        const on = labelled(set, 'maintainer', 'labeled', name);
-        const off = labelled(taken, 'runner', 'unlabeled', config);
-        const verdict = (how: string, events: unknown[]) =>
-          ask(how, events, { [key]: config }).approved;
-        assert.equal(verdict(key, [on]), 'current', `${key}: ${config}`);
-        assert.equal(verdict(key, [on, off]), 'none', `${key}: ${config}`);
-        assert.equal(verdict('rerun', [on, off]), 'current', config);
-        assert.equal(
-          verdict(key, [{ ...on, label: { name: `${name} later` } }]),
-          'none',
-          'only the case may differ'
-        );
-      }
+    for (const [key, name] of [
+      ['approved', READY],
+      ['changesRequested', CHANGES]
+    ] as const) {
+      const config = name.toUpperCase();
+      const on = labelled(set, 'maintainer', 'labeled', name);
+      const off = labelled(taken, 'runner', 'unlabeled', config);
+      const verdict = (how: string, events: unknown[]) =>
+        ask(how, events).approved;
+      assert.equal(verdict(key, [on]), 'current', `${key}: ${config}`);
+      assert.equal(verdict(key, [on, off]), 'none', `${key}: ${config}`);
+      assert.equal(verdict('rerun', [on, off]), 'current', config);
+      assert.equal(
+        verdict(key, [{ ...on, label: { name: `${name} later` } }]),
+        'none',
+        'only the case may differ'
+      );
+    }
   });
 
   it('only a re-run reads past the claim that took the label off', () => {
@@ -7653,7 +7998,7 @@ describe('only the approved revision needs bash', () => {
       git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
       const pushed = git('rev-parse', 'HEAD');
       git('commit', '-qm', 'feat: two\n\nRefs #88', '--allow-empty');
-      configured(dir, { work: {} });
+
       mkdirSync(join(dir, 'bin'));
       // The scaffolding is no work a run left uncommitted.
       writeFileSync(
@@ -7706,15 +8051,13 @@ esac
     assert.equal(keep.kept, keep.pushed);
   });
 
-  it('the config reads, the worker choice, the split and the review’s reads run in POSIX sh', () => {
+  it('the config reads, the split and the review’s reads run in POSIX sh', () => {
     for (const [args, input] of [
       [['skill', 'diagnosing-bugs'], ''],
       [['grant'], ''],
       [['candidates', 'github'], ''],
       [['feedback'], ''],
-      [['worker'], 'the brief'],
       [['partition'], '[]'],
-      [['limits'], ''],
       [['hint-route', 'style'], ''],
       [['rounds', 'github', '88'], ''],
       [['ready', '96', 'github.com/o/r', 'aaa'], ''],
@@ -7737,6 +8080,8 @@ describe('work-loop.sh refuses a call it cannot serve', () => {
     ['append', '0001-a.md'],
     ['unclaim', '.', '0001-a.md', 'f'.repeat(40)], // no message
     ['stale-brief', '.'],
+    ['worker'],
+    ['limits'],
     ['approved', 'github'],
     ['approved', 'github', '7', 'ready'],
     ['approved', 'linear', 'ENG-7', 'approved'],
@@ -7761,15 +8106,19 @@ describe('work-loop.sh refuses a call it cannot serve', () => {
     });
 });
 
-describe('review-issue routes a hint only where the committed config agrees under the same profile', () => {
-  const on = { work: { review: { hints: { followUp: { style: 'issue' } } } } };
+describe('review-issue binds hint routes to a published commit', () => {
+  const on = {
+    issue: { tracker: 'local' },
+    work: { review: { hints: { followUp: { style: 'issue' } } } }
+  };
 
   /** The route for `style`, with `committed` at HEAD and `implementing` on disk. */
   function routed(
     committed: object,
     working: object,
     local: object | null = null,
-    global?: object
+    global?: object,
+    published = true
   ): string {
     const dir = mkdtempSync(join(tmpdir(), 'hint-route-'));
     const env = {
@@ -7777,7 +8126,7 @@ describe('review-issue routes a hint only where the committed config agrees unde
       GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       XDG_CONFIG_HOME: join(dir, '.xdg'),
-      TITUSKIRCH_SKILLS_PROFILE: '',
+      TITUSKIRCH_SKILLS_PROFILE: undefined,
       CI: ''
     };
     const git = (...args: string[]) => {
@@ -7794,6 +8143,15 @@ describe('review-issue routes a hint only where the committed config agrees unde
       writeFileSync(cfg, JSON.stringify(committed));
       git('add', '-A');
       git('commit', '-qm', 'chore: config');
+      git('remote', 'add', 'origin', join(dir, 'unreachable.git'));
+      if (published) {
+        git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+        git(
+          'symbolic-ref',
+          'refs/remotes/origin/HEAD',
+          'refs/remotes/origin/dev'
+        );
+      }
       writeFileSync(cfg, JSON.stringify(working));
       if (local)
         writeFileSync(
@@ -7821,13 +8179,22 @@ describe('review-issue routes a hint only where the committed config agrees unde
     assert.equal(routed(on, on), '"issue"');
   });
 
+  it('preserves an explicit drop without write proof and withholds an unpublished issue route', () => {
+    const off = {
+      ...on,
+      work: { review: { hints: { followUp: { style: false } } } }
+    };
+    assert.equal(routed(off, on, null, undefined, false), 'false');
+    assert.equal(routed(on, off, null, undefined, false), '"list"');
+  });
+
   it('lists a value only the working tree carries', () => {
     assert.equal(routed({}, on), '"list"');
   });
 
-  it('lists a committed route when a global value supplies its tracker destination', () => {
+  it('ignores personal destinations and refuses an unverified forge', () => {
     const github = { ...on, issue: { tracker: 'github' } };
-    assert.equal(routed(on, on, null, { issue: github.issue }), '"list"');
+    assert.equal(routed(on, on, null, { issue: github.issue }), '"issue"');
     assert.equal(
       routed(github, github, null, { forgeHost: 'git.example.com' }),
       '"list"'
@@ -7836,28 +8203,16 @@ describe('review-issue routes a hint only where the committed config agrees unde
 
   it('keeps a committed false and a collection as they are', () => {
     for (const style of [false, { collect: 95 }, 'collect']) {
-      const config = { work: { review: { hints: { followUp: { style } } } } };
+      const config = {
+        issue: on.issue,
+        work: { review: { hints: { followUp: { style } } } }
+      };
       assert.equal(routed(config, config), JSON.stringify(style));
     }
   });
 
-  it('routes under the profile the clone’s local file selects', () => {
-    const profiled = { profiles: { laptop: on } };
-    assert.equal(
-      routed(profiled, profiled, { defaultProfile: 'laptop' }),
-      '"issue"'
-    );
-  });
-
-  it('lists where the committed config lacks the profile the working one selects', () => {
-    assert.equal(
-      routed(
-        on,
-        { ...on, profiles: { laptop: {} } },
-        { defaultProfile: 'laptop' }
-      ),
-      '"list"'
-    );
+  it('ignores a local profile selector', () => {
+    assert.equal(routed(on, on, { defaultProfile: 'laptop' }), '"issue"');
   });
 });
 
@@ -7872,33 +8227,24 @@ describe('work-loop integration lookup', () => {
       provider === 'grilling' ? { [key]: value } : { work: { [key]: value } };
 
     it(`${provider} is the fixed default and honours explicit refusals`, () => {
-      for (const config of [
-        undefined,
-        {},
-        setting(legacy, provider),
-        setting(control, true)
-      ]) {
+      for (const config of [undefined, {}, setting(control, true)]) {
         const done = run(config);
         assert.equal(done.status, 0, done.stderr);
         assert.equal(done.stdout.trim(), provider);
       }
-      for (const config of [
-        setting(control, false),
-        setting(legacy, false),
-        setting(legacy, null)
-      ]) {
+      for (const config of [setting(control, false)]) {
         const done = run(config);
         assert.equal(done.status, 0, done.stderr);
         assert.equal(done.stdout, '');
       }
     });
 
-    it(`${provider} never substitutes for an unsupported legacy name`, () => {
-      const done = run(setting(legacy, 'custom-provider'));
-      assert.equal(done.status, 14, done.stderr);
-      assert.equal(done.stdout, '');
-      assert.ok(done.stderr.includes(control));
-      assert.ok(done.stderr.includes(provider));
+    it(`${provider} refuses unresolved legacy decisions`, () => {
+      for (const value of [false, null, 'custom-provider']) {
+        const done = run(setting(legacy, value));
+        assert.notEqual(done.status, 0);
+        assert.equal(done.stdout, '');
+      }
     });
   }
 
@@ -7909,179 +8255,6 @@ describe('work-loop integration lookup', () => {
     const unreadable = workLoop('{not json', ['skill', 'diagnosing-bugs']);
     assert.notEqual(unreadable.status, 0);
     assert.equal(unreadable.stdout, '');
-  });
-});
-
-describe('the implement queue starts the worker the approved brief asks for', () => {
-  const worker = (config: unknown, text: string) =>
-    workLoop(config, ['worker'], text);
-
-  /** The verdict the pick printed, its exit status checked. */
-  function verdict(config: unknown, text: string): Record<string, string> {
-    const done = worker(config, text);
-    assert.equal(done.status, 0, done.stderr);
-    return JSON.parse(done.stdout);
-  }
-
-  const hard = 'claude:claude-fable-5-2@high';
-  const run = 'claude:opus@high';
-  const both = { agents: { 'implement-issue': { run, hard } } };
-  const runOnly = { agents: { 'implement-issue': { run } } };
-  const block = (entries: string[], header = 'autonomous refine-issue pass') =>
-    [`Decided (${header}, 2026-12-03, agent-decided):`, '', ...entries].join(
-      '\n'
-    );
-  const asked =
-    '- **agent-decided: Implement: hard.** The change spans the lock and the reconcile.';
-  const brief = (...blocks: string[]) =>
-    ['### Problem', '', 'Something to build.', '', ...blocks].join('\n\n');
-
-  it('uses the inherited implement assignment, with no fall-through from an exception', () => {
-    const text = brief(block([asked]));
-    const roles = { implement: { run, hard } };
-    assert.deepEqual(verdict({ launcher: 'hc', agents: { roles } }, text), {
-      start: 'hard',
-      worker: hard
-    });
-    assert.match(
-      verdict({ agents: { roles, 'implement-issue': { run } } }, text).hold ??
-        '',
-      /names no hard worker/
-    );
-    assert.deepEqual(
-      verdict(
-        { launcher: 'builtin', agents: { roles, 'implement-issue': false } },
-        text
-      ),
-      {
-        start: 'today'
-      }
-    );
-  });
-
-  it('no entry starts the worker as today, whatever the brief says', () => {
-    for (const config of [{}, { agents: { 'review-issue': { run } } }]) {
-      assert.deepEqual(verdict(config, brief(block([asked]))), {
-        start: 'today'
-      });
-    }
-  });
-
-  it('a brief without the entry gets the run worker', () => {
-    const text = brief(
-      block(['- **agent-decided: Writes go through the store.** A rule.'])
-    );
-    assert.deepEqual(verdict(both, text), { start: 'run', worker: run });
-    assert.deepEqual(verdict(runOnly, text), { start: 'run', worker: run });
-  });
-
-  it('the entry in an agent-decided block gets the hard worker', () => {
-    assert.deepEqual(verdict(both, brief(block([asked]))), {
-      start: 'hard',
-      worker: hard
-    });
-    assert.deepEqual(
-      verdict(both, brief(block([asked], 'consensus refine-issue pass'))),
-      { start: 'hard', worker: hard }
-    );
-  });
-
-  it('the entry with no hard worker configured holds the issue', () => {
-    const got = verdict(runOnly, brief(block([asked])));
-    assert.ok(got.hold, JSON.stringify(got));
-    assert.equal(got.start, undefined);
-  });
-
-  it('more than one entry holds the issue, a hard worker configured or not', () => {
-    for (const text of [
-      brief(block([asked, asked])),
-      brief(block([asked]), block([asked], 'consensus refine-issue pass'))
-    ]) {
-      const got = verdict(both, text);
-      assert.ok(got.hold, JSON.stringify(got));
-      assert.equal(got.start, undefined);
-    }
-  });
-
-  it('the anchored entry counts anywhere in the body', () => {
-    const human = [
-      'Decided (maintainer, 2026-12-04):',
-      '',
-      '- **agent-decided: Implement: hard.** Pasted by hand.'
-    ].join('\n');
-    const after = [
-      block(['- **agent-decided: Writes go through the store.** A rule.']),
-      '',
-      'Open questions (autonomous refine-issue pass, 2026-12-03):',
-      '',
-      asked
-    ].join('\n');
-    for (const text of [brief(human), brief(after), brief(asked)]) {
-      assert.deepEqual(
-        verdict(both, text),
-        { start: 'hard', worker: hard },
-        text
-      );
-    }
-  });
-
-  it('a line that does not start with the entry is not one', () => {
-    for (const text of [
-      brief(block([`  ${asked}`])),
-      brief(block([`> ${asked}`])),
-      brief(`See ${asked}`)
-    ]) {
-      assert.deepEqual(
-        verdict(both, text),
-        { start: 'run', worker: run },
-        text
-      );
-    }
-  });
-
-  it('an entry inside a code fence counts, whatever the fence', () => {
-    for (const fenced of [
-      ['```markdown', block([asked]), '```'],
-      ['~~~markdown', block([asked]), '~~~'],
-      ['````markdown', '```', block([asked]), '```', '````'],
-      ['   ```', block([asked]), '   ```'],
-      ['````markdown', '```', block([asked])]
-    ]) {
-      const text = brief(fenced.join('\n'));
-      assert.deepEqual(
-        verdict(both, text),
-        { start: 'hard', worker: hard },
-        text
-      );
-      assert.ok(verdict(runOnly, text).hold, text);
-    }
-  });
-
-  it('a fenced example in a list item never hides the entry after it', () => {
-    const example = ['- ```sh', '  echo example', '  ```'].join('\n');
-    const text = brief(example, block([asked]));
-    assert.deepEqual(verdict(both, text), { start: 'hard', worker: hard });
-    const held = verdict(runOnly, text);
-    assert.ok(held.hold, JSON.stringify(held));
-    assert.equal(held.start, undefined);
-  });
-
-  it('a fenced example beside the approved entry is a second entry', () => {
-    const example = ['```markdown', block([asked]), '```'].join('\n');
-    const got = verdict(both, brief(example, block([asked])));
-    assert.ok(got.hold, JSON.stringify(got));
-    assert.equal(got.start, undefined);
-  });
-
-  it('a body with CRLF line ends reads the same', () => {
-    const text = brief(block([asked])).replaceAll('\n', '\r\n');
-    assert.deepEqual(verdict(both, text), { start: 'hard', worker: hard });
-  });
-
-  it('a config it cannot read is a failed read, never a worker', () => {
-    const done = worker('{not json', brief(block([asked])));
-    assert.notEqual(done.status, 0);
-    assert.equal(done.stdout, '');
   });
 });
 

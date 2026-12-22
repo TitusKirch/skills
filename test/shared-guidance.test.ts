@@ -15,7 +15,7 @@ import {
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { instructionMirrors, paths } from '../scripts/gen-skills.ts';
-import { ROOT, sandbox } from './helpers.ts';
+import { ROOT, landRegistry, sandbox } from './helpers.ts';
 
 const mirrors = instructionMirrors(paths(ROOT));
 function canonical(section: string) {
@@ -98,12 +98,11 @@ test('the inactive shared export exposes each guidance family by name', (t) => {
     join(queue, 'templates/shared-guidance.md'),
     'utf8'
   );
-  assert.match(queueEntry, /`attended: false`/);
-  assert.match(queueEntry, /`question: deny`/);
+  assert.match(queueEntry, /TITUSKIRCH_SKILLS_UNATTENDED=1/);
   assert.match(queueEntry, /templates\/shared-guidance\.md#unattended-runs/);
   assert.match(queueRecipe, /## Unattended runs/);
   assert.match(queueRecipe, /\]\(opencode-agent\.md\)/);
-  assert.match(queueRecipe, /TITUSKIRCH_SKILLS_PROFILE=unattended/);
+  assert.doesNotMatch(queueRecipe, /TITUSKIRCH_SKILLS_PROFILE/);
 });
 
 function runRecipe(
@@ -176,6 +175,7 @@ for (const layout of ['copy', 'folder link', 'entry links'] as const) {
 
     const config = join(box.repo, '.tituskirch-skills.json');
     writeFileSync(config, '{"issue":false}\n');
+    landRegistry(box.repo);
     const standalone = spawnSync('sh', [box.resolver, '--get', 'issue'], {
       cwd: box.repo,
       encoding: 'utf8',
@@ -437,6 +437,7 @@ test('bundled resolvers in the shared guidance preview use the implicit scope', 
     join(box.repo, '.tituskirch-skills.json'),
     JSON.stringify({ work: { branch: 'branch:preview' } })
   );
+  landRegistry(box.repo);
   const scope = join(dirname(box.xdg), 'guidance');
   exportGuidance(scope);
   const bundled = readdirSync(scope).filter((name) => {

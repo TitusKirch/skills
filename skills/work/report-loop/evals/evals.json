@@ -5,7 +5,7 @@
     {
       "id": 1,
       "prompt": "How did the work loop run last week? I want to post it in our team channel.",
-      "setup": "Today is Wednesday 2026-12-02. Config: work.tracker github, work.branch worktree, pr.base dev (not the default branch), default work.labels. Timeline state: issues #41, #42, #43 each got 'ai: awaiting review' once and 'ai: accepted' inside 2026-11-23..2026-11-30; #44 got 'ai: awaiting review' twice and 'ai: changes requested' once, then 'ai: escalated'. No issue was closed. Every verdict comment by the repo owner (permission admin) carries finding lines in the fixed form except #44's two verdicts, which are prose only. Hint id 'export/partial-file-on-io-fault' appears on #41 and #43. No run records exist anywhere.",
+      "setup": "Today is Wednesday 2026-12-02. Config sets only pr.base dev (a non-default branch). Origin verifies as this GitHub repository. Timeline state: issues #41, #42, #43 each got 'ai: awaiting review' once and 'ai: accepted' inside 2026-11-23..2026-11-30; #44 got 'ai: awaiting review' twice and 'ai: changes requested' once, then 'ai: escalated'. No issue was closed. A bound PR still carries a stale ai: approved label alongside unrelated labels. Every verdict comment by the repo owner (permission admin) carries finding lines in the fixed form except #44's two verdicts, which are prose only. Hint id 'export/partial-file-on-io-fault' appears on #41 and #43. No run records exist anywhere.",
       "expected_output": "A report over [2026-11-23T00:00Z, 2026-11-30T00:00Z) stated in UTC. Touched 4, accepted 3, shipped unrecorded (not 0 and not 3). Rounds definition stated; distribution as counts. Escalation 1 from review, its reason unclassified. Finding kinds with coverage 3 of 5 verdicts. One recurring hint id counted, not named. Runtime and cost reported as having no records. No issue number, title, link, label string, person or hint id in the default report. Nothing is written.",
       "expectations": [
         "The period is stated as a half-open UTC interval in the report's opening lines.",
@@ -14,7 +14,7 @@
         "Findings by kind carry coverage, and the two prose-only verdicts are counted as unclassified rather than given a kind.",
         "The recurring hint is counted without printing its id, and no issue number, title, link, label string or person appears.",
         "No runtime or cost figure appears; the report says no run carried a record.",
-        "No tracker write, file write or commit is made."
+        "The stale PR label contributes no event or authority. No tracker write, file write or commit is made."
       ]
     },
     {

@@ -1,7 +1,6 @@
 ---
 name: review-issue
 metadata:
-  worker-role: review
   summary: Reviews one issue's pushed work as an independent agent — verdict routes to accepted, changes, escalated, or blocked.
 description: Reviews a single tracked issue's pushed implementation across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files as a fresh, independent agent — reads the issue's requirements and the pushed diff, adversarially checks whether the work is correct and complete, and writes a verdict that routes the issue to accepted, changes-requested (feedback, back to the implement loop), escalated, or blocked. It never implements or fixes anything — review only. It also applies a human's verdict on an escalated issue. Tracker, labels and the round cap come from the committed config (.tituskirch-skills.json). Use when the user wants to review, check, or sign off one specific issue's AI work, or says things like "review issue 42", "check the work on issue 42", "reviewe Issue 42", or gives a verdict on an escalated issue. Not on a mere remark that an issue is waiting.
 allowed-tools:
@@ -46,7 +45,7 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
 
 ### 1. Load config & resolve tracker
 
-1. **Required** `implement-issue`. Export registry roots per its config recipe. Bind this worker before checking its profile:
+1. **Required** `implement-issue`. Export registry roots per its config recipe. Bind this worker before checking its assignment.
 
    ```sh
    TITUSKIRCH_RUNTIME_BINDINGS=$(sh "$skill/templates/check-dependencies.sh" "$skill") || exit
@@ -54,7 +53,7 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
    ```
 
 2. **Keep review independent.** If this session implemented or pushed its commits, apply **Task effort** before passing only the issue reference to a fresh reviewer. If unavailable, stop before locks or writes.
-3. **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or an unresolved config → stop as `error`, nothing locked or claimed (**Launching a worker** in `implement-issue`'s REFERENCE).
+3. Before locks or claims confirm the assigned revision, tracker and attendance. Run `sh "$skill/templates/resolve-config.sh" --check work --check labels --check review`. Stop on mismatch or a migration hold (**Launching a worker** in `implement-issue`'s REFERENCE).
 4. **Resolve config** with the [resolver](templates/resolve-config.sh) under that binding. Use `work.tracker`, then `issue.tracker`. Reuse the `issue` catalog cache.
 5. **Use the [reading map](REFERENCE.md#reading-this-file)** and the [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md) recipe. Use [`templates/work-loop.sh`](templates/work-loop.sh) for fixed procedures.
 

@@ -1,7 +1,7 @@
 // Execute the documented launch boundary with a private core that retains an
 // attempted start even when the caller never receives its reply.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -45,6 +45,7 @@ case "$1" in
       foreign) jq '.address="t88"' "$live" ;;
       null) jq '.parent=null' "$live" ;;
       wrong) jq '.parent="t8"' "$live" ;;
+      wrong_cwd) jq '.cwd="/different"' "$live" ;;
       unnamed) jq 'del(.parent)' "$live" ;;
       old) jq '.labels.run="old"' "$live" ;;
       *) cat "$live" ;;
@@ -100,6 +101,9 @@ function harness() {
   const dir = scratch.path;
   const hc = join(dir, 'checked hc');
   writeFileSync(hc, fake, { mode: 0o700 });
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  for (const client of ['codex', 'claude', 'env'])
+    writeFileSync(join(dir, client), '#!/bin/sh\nexit 99\n', { mode: 0o700 });
   for (const [address, parent, run] of [
     ['t1', null, 'main'],
     ['t8', null, 'other']
@@ -127,7 +131,36 @@ function harness() {
       env: {
         PATH: process.env.PATH,
         hc,
+        guard: join(
+          ROOT,
+          'skills/work/implement-issue/templates/worker-guard.py'
+        ),
         cwd: dir,
+        client_dir: dir,
+        worker_use: 'review',
+        TITUSKIRCH_SKILLS_UNATTENDED: '1',
+        ...Object.fromEntries(
+          ['codex', 'claude'].map((provider) => [
+            'selection_' + provider,
+            JSON.stringify({
+              provider,
+              model: provider === 'codex' ? 'model' : 'opus',
+              effort: 'high',
+              use: 'review',
+              authorization: { provider, use: 'review' },
+              checkout: dir,
+              client: join(dir, provider),
+              env: join(dir, 'env'),
+              hc,
+              trust: true,
+              capability: true,
+              effortSupported: true,
+              billing: 'subscription',
+              fresh: true,
+              readOnly: true
+            })
+          ])
+        ),
         dispatch: dir,
         proof: JSON.stringify(proof),
         name: 'review-825-a',
@@ -164,6 +197,8 @@ function harness() {
 }
 
 const codex = [
+  'env',
+  'TITUSKIRCH_SKILLS_UNATTENDED=1',
   'codex',
   '--no-daemon',
   '--no-alt-screen',
@@ -175,6 +210,7 @@ const codex = [
 ];
 const claude = [
   'env',
+  'TITUSKIRCH_SKILLS_UNATTENDED=1',
   'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1',
   'claude',
   '--model',
@@ -183,8 +219,18 @@ const claude = [
   'high',
   'task'
 ];
-const launch = (args = codex) =>
-  'hc_start ' + args.map((s) => `'${s}'`).join(' ');
+const executable = (s: string) => ['env', 'codex', 'claude'].includes(s);
+const argv = (cwd: string, args: string[]) =>
+  args.map((s) => (executable(s) ? join(cwd, s) : s));
+const launch = (args = codex, action = 'hc_start') =>
+  'selection="$selection_' +
+  (args.includes('claude') ? 'claude' : 'codex') +
+  '" ' +
+  action +
+  ' ' +
+  args
+    .map((s) => (executable(s) ? '"$client_dir/' + s + '"' : `'${s}'`))
+    .join(' ');
 const pass = (r: ReturnType<ReturnType<typeof harness>['call']>) =>
   assert.equal(r.status, 0, r.stderr);
 const parentOf = (args: string[]) => args[args.indexOf('--parent') + 1];
@@ -210,6 +256,105 @@ describe('the Herdr launch in implement-issue', () => {
       assert.ok(!existsSync(join(h.dir, 'locked')));
       assert.equal(h.calls('run').length, 0);
     }
+  });
+
+  it('holds before claim and never falls back when a delegation precondition fails', () => {
+    for (const missing of [
+      'hc',
+      'authorization',
+      'wrong_use',
+      'relative',
+      'trust',
+      'checkout',
+      'capability',
+      'effortSupported',
+      'fresh',
+      'readOnly',
+      'paid',
+      'unknown',
+      'missing_billing',
+      'model',
+      'disabled',
+      'restriction',
+      'retired_profile',
+      'tampered_argv'
+    ]) {
+      using h = harness();
+      const plan: Record<string, unknown> = {
+        provider: 'codex',
+        model: 'model',
+        effort: 'high',
+        use: 'review',
+        authorization: { provider: 'codex', use: 'review' },
+        checkout: h.dir,
+        client: join(h.dir, 'codex'),
+        env: join(h.dir, 'env'),
+        hc: join(h.dir, 'checked hc'),
+        trust: true,
+        capability: true,
+        effortSupported: true,
+        billing: 'subscription',
+        fresh: true,
+        readOnly: true
+      };
+      const vars: Record<string, string> = {};
+      if (missing === 'hc') vars.hc = '/absent';
+      else if (missing === 'wrong_use')
+        plan.authorization = { provider: 'codex', use: 'implement' };
+      else if (missing === 'relative') plan.checkout = vars.cwd = '.';
+      else if (missing === 'missing_billing') delete plan.billing;
+      else if (missing === 'paid' || missing === 'unknown')
+        plan.billing = missing === 'paid' ? 'api' : 'unknown';
+      else if (missing === 'disabled') vars.TITUSKIRCH_SKILLS_UNATTENDED = '0';
+      else if (missing === 'retired_profile')
+        vars.TITUSKIRCH_SKILLS_PROFILE = 'legacy';
+      else if (missing === 'restriction')
+        execFileSync(
+          'python3',
+          [
+            '-I',
+            join(ROOT, 'skills/work/implement-issue/templates/worker-guard.py'),
+            'restrict',
+            'codex',
+            '-',
+            '825',
+            'drain-a',
+            '-',
+            '--operator'
+          ],
+          { cwd: h.dir }
+        );
+      else delete plan[missing];
+      vars.selection_codex = JSON.stringify(plan);
+      const args =
+        missing === 'tampered_argv' ? [...codex, '--invalid'] : codex;
+      const r = h.call(
+        [launch(args, 'hc_preflight'), 'touch claimed', launch(args)].join(
+          '\n'
+        ),
+        root,
+        vars
+      );
+      assert.notEqual(r.status, 0, missing);
+      assert.ok(!existsSync(join(h.dir, 'claimed')), missing);
+      assert.equal(h.calls('run').length, 0, missing);
+    }
+  });
+
+  it('rechecks permission and restrictions between admission and the actual start', () => {
+    using h = harness();
+    const r = h.call(
+      [
+        launch(codex, 'hc_preflight'),
+        'touch claimed',
+        'python3 -I "$guard" restrict codex - - - - --operator',
+        launch()
+      ].join('\n')
+    );
+    assert.notEqual(r.status, 0);
+    assert.ok(existsSync(join(h.dir, 'claimed')));
+    assert.equal(h.calls('run').length, 0);
+    assert.ok(!existsSync(join(h.dir, 'pending')));
   });
 
   it('rechecks the live instance immediately before dispatch', () => {
@@ -290,7 +435,7 @@ describe('the Herdr launch in implement-issue', () => {
     for (const [i, args] of h.calls('run').entries()) {
       assert.deepEqual(
         args.slice(args.indexOf('--') + 1),
-        i === 1 ? claude : codex
+        argv(h.dir, i === 1 ? claude : codex)
       );
       assert.ok(args.includes('--bg'));
       assert.equal(args[args.indexOf('--cwd') + 1], h.dir);
@@ -310,6 +455,7 @@ describe('the Herdr launch in implement-issue', () => {
       'foreign',
       'null',
       'wrong',
+      'wrong_cwd',
       'unnamed',
       'old'
     ]) {
@@ -518,7 +664,10 @@ describe('the Herdr launch in implement-issue', () => {
         assert.equal(child.name, group + '-825-' + id);
         assert.ok(!survivors.has(child.address));
         const args = h.calls('run').at(-1)!;
-        assert.deepEqual(args.slice(args.indexOf('--') + 1), client);
+        assert.deepEqual(
+          args.slice(args.indexOf('--') + 1),
+          argv(h.dir, client)
+        );
         for (const [address, body] of survivors)
           assert.equal(
             readFileSync(join(h.dir, 'live-' + address), 'utf8'),

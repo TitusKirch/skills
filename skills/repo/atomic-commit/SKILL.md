@@ -67,7 +67,7 @@ Use the [convention recipes](REFERENCE.md#detecting-conventions) in the active c
 
 Check the shared [convention cache](REFERENCE.md#convention-cache) before reusing observations. On `--refresh` or an explicit refresh request, bypass the cache, detect conventions fresh and replace the saved observations.
 
-Report evidence and conflicts in the plan. Drop forbidden candidates, omit optional scopes when needed and stop before staging if a required rule is unknown or no message complies. Resolve language independently from `commit.language`, root `language`, existing subjects or English.
+Report evidence and conflicts in the plan. Drop forbidden candidates, omit optional scopes when needed and stop before staging if a required rule is unknown or no message complies. Use `commit.language` over root `language` (default English). Only `match` follows existing subjects.
 
 ### 2. Survey the changes
 

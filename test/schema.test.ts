@@ -1,11 +1,4 @@
-// The schema is the contract every skill reads through, so what it accepts and
-// rejects is worth asserting rather than assuming.
-//
-// The load-bearing case is the shape/constraint split that profiles required: a
-// fragment like {"tracker":"linear"} has to be writable inside a profile while the
-// root keeps rejecting it, because the root's if/then demands `linear` and `labels`
-// alongside it. Get that wrong in either direction and profiles are unusable or
-// the schema stops catching real misconfiguration.
+// Validate committed preferences separately from generated repository records.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,12 +27,13 @@ const rejects = (config: unknown, note: string) =>
     `${note} — was accepted but should not be`
   );
 
+const validateRecords = ajv.compile(
+  JSON.parse(
+    readFileSync(join(ROOT, 'tituskirch-skills.records.schema.json'), 'utf8')
+  ) as AnySchema
+);
+
 test('repository records accept both owners and refuse preferences', () => {
-  const validateRecords = ajv.compile(
-    JSON.parse(
-      readFileSync(join(ROOT, 'tituskirch-skills.records.schema.json'), 'utf8')
-    ) as AnySchema
-  );
   const both = {
     featuresOffered: '0.31.0',
     syncTemplate: {
@@ -68,6 +62,11 @@ test('repository records accept both owners and refuse preferences', () => {
   );
   assert.equal(validateRecords({ declinedProductSkills: ['duxt\n'] }), false);
   rejects(
+    { featuresOffered: both.featuresOffered },
+    'offer history is a record'
+  );
+  rejects({ syncTemplate: both.syncTemplate }, 'template history is a record');
+  rejects(
     { declinedProductSkills: ['gitignore-sync'] },
     'refusals are records'
   );
@@ -81,115 +80,126 @@ describe('configs that actually exist', () => {
     );
   });
 
-  test('every test fixture validates', () => {
+  test('project fixtures validate and the legacy profile fixture fails', () => {
     const dir = join(ROOT, 'test', 'fixtures');
     const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
     assert.ok(files.length > 0, 'there should be fixtures to check');
     for (const file of files) {
-      accepts(JSON.parse(readFileSync(join(dir, file), 'utf8')), file);
+      const config: unknown = JSON.parse(readFileSync(join(dir, file), 'utf8'));
+      if (file === 'with-profiles.json') rejects(config, file);
+      else accepts(config, file);
     }
   });
 });
 
-describe('the private layers validate against the same schema', () => {
-  test('a repo-local or global file of designated keys validates', () => {
+describe('one optional repository file', () => {
+  test('accepts defaults, partial decisions and section opt-outs', () => {
+    accepts({}, 'no preferences');
+    accepts(
+      { issue: { language: 'de' }, pr: { base: 'dev' } },
+      'German issues'
+    );
     accepts(
       {
-        $schema:
-          'https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json',
-        defaultProfile: 'fast',
-        attended: false,
-        work: { concurrency: 2 },
-        profiles: { fast: { work: { concurrency: 8 } } }
+        language: 'en',
+        issue: {
+          language: { title: 'de', body: 'de' },
+          template: null,
+          labels: { exclude: ['stack:*'] },
+          title: { convention: 'plain' }
+        },
+        commit: { language: 'en', scopes: false, scopeVocab: ['docs'] },
+        pr: { language: 'en', title: { convention: 'conventional' } },
+        work: { branch: 'worktree' },
+        pruneBranches: { protect: ['release/*'] }
       },
-      'private layer'
+      'section conventions and additional branch protection'
     );
+    for (const section of [
+      'commit',
+      'pr',
+      'release',
+      'mergeDeps',
+      'issue',
+      'work',
+      'docs',
+      'pruneBranches',
+      'maintainRepo',
+      'superviseRepo',
+      'triageInbox'
+    ])
+      accepts({ [section]: false }, section);
+    rejects({ nope: 1 }, 'unknown root key');
+    rejects({ work: { nope: 1 } }, 'unknown section key');
+    rejects({ work: { branch: 'pr:dev' } }, 'unknown branch mode');
+    rejects({ release: { promote: 'nope' } }, 'unknown promotion mode');
+    rejects({ pruneBranches: { protect: [''] } }, 'empty protection pattern');
   });
 
-  test('defaultProfile is a non-empty name and never part of a profile', () => {
-    rejects({ defaultProfile: '' }, 'empty defaultProfile');
-    rejects({ defaultProfile: 3 }, 'numeric defaultProfile');
-    rejects(
-      { profiles: { ci: { defaultProfile: 'x' } } },
-      'defaultProfile inside a profile'
-    );
-  });
-});
-
-describe('profiles accept fragments the root must still reject', () => {
-  test('a bare {tracker:linear} is rejected at the root', () => {
-    rejects({ issue: { tracker: 'linear' } }, 'root issue without linear.team');
-    rejects({ work: { tracker: 'linear' } }, 'root work without linear/labels');
-  });
-
-  test('the same fragment is valid inside a profile', () => {
-    accepts(
-      { profiles: { ci: { issue: { tracker: 'linear' } } } },
-      'profile issue fragment'
-    );
-    accepts(
-      { profiles: { ci: { work: { tracker: 'linear' } } } },
-      'profile work fragment'
-    );
+  test('personal settings and delegation policy cannot enter the project', () => {
+    const pair = ['claude:opus@high', 'codex:gpt-6.3-astra@high'];
+    for (const setting of [
+      { preset: 'default' },
+      { defaultProfile: 'fast' },
+      { profiles: {} },
+      { profiles: { ci: { language: 'en' } } },
+      { attended: true },
+      { attended: false },
+      { unattended: true },
+      { launcher: 'hc' },
+      { launcher: 'builtin' },
+      { agents: { roles: { routine: { run: pair[0] } } } },
+      { agents: { 'implement-issue': { run: pair[0], hard: pair[1] } } },
+      { agents: { 'refine-issue': { consensus: pair, rounds: [2, 2] } } },
+      { agents: { 'design-brand': { consensus: pair } } },
+      { agents: { 'update-deps': { escalate: pair } } },
+      { agents: { 'write-docs': false } },
+      { providers: ['codex'] },
+      { restrictions: ['codex'] },
+      { pruneBranches: { age: 30 } }
+    ])
+      rejects(setting, JSON.stringify(setting));
   });
 
-  test('a partial section keeps its siblings optional', () => {
-    accepts(
-      { profiles: { ci: { work: { branch: 'worktree' } } } },
-      'work.branch only'
-    );
-    accepts({ profiles: { ci: { pr: { base: 'main' } } } }, 'pr.base only');
+  test('retired work tuning and bounds fail even with valid values', () => {
+    for (const setting of [
+      { parallel: true },
+      { parallel: false },
+      { concurrency: 2 },
+      { admission: 'adaptive' },
+      { loop: { mode: 'auto' } },
+      { loop: { wait: 60 } },
+      { loop: { maxWait: 600 } },
+      { lock: { staleAfter: 3600 } },
+      { review: { timeout: 2400 } },
+      { review: { hardCap: 5 } },
+      { review: { maxRounds: 3 } },
+      { priorityLabels: ['urgent', 'high', 'medium', 'low'] }
+    ])
+      rejects({ work: { cap: 10, ...setting } }, JSON.stringify(setting));
   });
 
-  test('a profile may disable a skill outright', () => {
-    accepts(
-      { profiles: { ci: { release: false, mergeDeps: false } } },
-      'sections set false'
-    );
-  });
-
-  test('root keys are allowed in a profile', () => {
+  test('task and stage limits are independent positive integers', () => {
     accepts(
       {
-        profiles: {
-          ci: { verify: 'pnpm check', language: 'de' }
-        }
+        taskAllowance: 20,
+        work: { cap: 12 },
+        triageInbox: { cap: 3 },
+        mergeDeps: { cap: 5 }
       },
-      'root-level keys'
+      'all ceilings together'
     );
-  });
-});
-
-describe('profiles do not become an escape hatch', () => {
-  test('types, enums and patterns still apply inside one', () => {
-    rejects(
-      { profiles: { ci: { release: { promote: 'nope' } } } },
-      'invalid enum'
+    accepts(
+      { taskAllowance: 1, work: false, triageInbox: false, mergeDeps: false },
+      'disabled stages'
     );
-    rejects(
-      { profiles: { ci: { work: { branch: 'pr:dev' } } } },
-      'branch pattern'
-    );
-    rejects({ profiles: { ci: { work: { cap: 0 } } } }, 'cap minimum');
-    rejects({ profiles: { ci: { verify: '' } } }, 'empty verify');
-  });
-
-  test('unknown keys are rejected, in a profile as at the root', () => {
-    rejects({ profiles: { ci: { nope: 1 } } }, 'unknown key in profile');
-    rejects(
-      { profiles: { ci: { work: { nope: 1 } } } },
-      'unknown key in a section'
-    );
-    rejects({ nope: 1 }, 'unknown key at the root');
-  });
-
-  test('profiles do not nest and cannot be empty', () => {
-    rejects(
-      { profiles: { ci: { profiles: { inner: { verify: 'x' } } } } },
-      'nested profiles'
-    );
-    rejects({ profiles: { ci: {} } }, 'an empty profile says nothing');
-    rejects({ profiles: {} }, 'an empty profiles object');
+    for (const key of ['taskAllowance', 'work', 'triageInbox', 'mergeDeps']) {
+      const config = (cap: unknown) =>
+        key === 'taskAllowance' ? { taskAllowance: cap } : { [key]: { cap } };
+      accepts(config(1), key);
+      for (const cap of [0, -1, 1.5, '2', false, null])
+        rejects(config(cap), key + ' ' + String(cap));
+    }
   });
 });
 
@@ -233,209 +243,62 @@ describe('the trustedBots allowlist', () => {
     rejects({ trustedBots: [{ id: 1, login: '' }] }, 'empty login');
     rejects({ trustedBots: {} }, 'not an array');
   });
-
-  test('it can be overlaid in a profile', () => {
-    accepts(
-      { profiles: { ci: { trustedBots: [{ id: 1, login: 'x' }] } } },
-      'profile trustedBots fragment'
-    );
-  });
 });
 
-describe('the reviewing lease label', () => {
-  test('accepts a label string or false, like the other lifecycle labels', () => {
-    accepts(
-      { work: { labels: { reviewing: 'ai: reviewing' } } },
-      'reviewing as a label string'
-    );
-    accepts(
-      { work: { labels: { reviewing: false } } },
-      'reviewing switched off'
-    );
-  });
-
-  test('rejects a value that is neither a non-empty string nor false', () => {
-    rejects({ work: { labels: { reviewing: '' } } }, 'empty reviewing label');
-    rejects({ work: { labels: { reviewing: 1 } } }, 'numeric reviewing label');
-    rejects({ work: { labels: { reviewing: true } } }, 'reviewing set true');
-  });
-});
-
-// The lifecycle keys were renamed with no release accepting both names. The schema
-// rejects an old key and its description names the new one, so an editor validating
-// against the schema says what to rename it to.
-describe('the renamed lifecycle label keys', () => {
-  const renamed: [old: string, now: string][] = [
-    ['ready', 'approved'],
-    ['working', 'implementing'],
-    ['reviewRequested', 'awaitingReview'],
-    ['needsHuman', 'escalated'],
-    ['done', 'accepted']
-  ];
-  const labels = (
-    schema as {
-      $defs: {
-        workShape: {
-          properties: {
-            labels: {
-              properties: Record<string, { description?: string }>;
-            };
-          };
-        };
-      };
-    }
-  ).$defs.workShape.properties.labels.properties;
-
-  for (const [old, now] of renamed)
-    test(`rejects ${old} and names ${now}; accepts ${now}`, () => {
-      rejects({ work: { labels: { [old]: 'ai: x' } } }, `the old key ${old}`);
-      rejects(
-        { profiles: { p: { work: { labels: { [old]: 'ai: x' } } } } },
-        `the old key ${old} in a profile`
-      );
-      accepts({ work: { labels: { [now]: 'ai: x' } } }, `the new key ${now}`);
-      accepts({ work: { labels: { [now]: false } } }, `${now} switched off`);
-      assert.match(labels[old]?.description ?? '', new RegExp(`\\b${now}\\b`));
-    });
-});
-
-// The triage flag is a `work.labels.*` key the loops never write. Absent has to keep
-// validating, since it means the default, and `false` has to remain expressible as "off".
-describe('the needsTriage label', () => {
-  test('accepts a label string or false, like the other labels', () => {
-    accepts(
-      { work: { labels: { needsTriage: 'needs triage' } } },
-      'needsTriage as a label string'
-    );
-    accepts(
-      { work: { labels: { needsTriage: false } } },
-      'needsTriage switched off'
-    );
-    accepts(
-      { work: { labels: { approved: 'ai: approved' } } },
-      'needsTriage omitted entirely'
-    );
-  });
-
-  test('rejects a value that is neither a non-empty string nor false', () => {
-    rejects(
-      { work: { labels: { needsTriage: '' } } },
-      'empty needsTriage label'
-    );
-    rejects(
-      { work: { labels: { needsTriage: 1 } } },
-      'numeric needsTriage label'
-    );
-    rejects(
-      { work: { labels: { needsTriage: true } } },
-      'needsTriage set true'
-    );
-  });
-});
-
-// The hold is a second marker the loops never write: it parks an issue beside any state.
-describe('the hold label', () => {
-  test('accepts a label string or false, and may be omitted', () => {
-    accepts(
-      { work: { labels: { hold: 'ai: hold' } } },
-      'hold as a label string'
-    );
-    accepts({ work: { labels: { hold: false } } }, 'hold switched off');
-    accepts({ work: { labels: {} } }, 'hold omitted entirely');
-  });
-
-  test('rejects a value that is neither a non-empty string nor false', () => {
-    rejects({ work: { labels: { hold: '' } } }, 'empty hold label');
-    rejects({ work: { labels: { hold: true } } }, 'hold set true');
-  });
-});
-
-// The two states before `approved` are refine-issue's own: one while a pass runs, one while
-// its brief waits for a human.
-describe('the refinement states before approved', () => {
-  for (const key of ['refining', 'awaitingApproval']) {
-    test(`${key} accepts a label string or false`, () => {
-      accepts(
-        { work: { labels: { [key]: 'ai: some state' } } },
-        `${key} as a label string`
-      );
-      accepts({ work: { labels: { [key]: false } } }, `${key} switched off`);
-    });
-
-    test(`${key} rejects a value that is neither a non-empty string nor false`, () => {
-      rejects({ work: { labels: { [key]: '' } } }, `empty ${key} label`);
-      rejects({ work: { labels: { [key]: true } } }, `${key} set true`);
+describe('canonical lifecycle labels and markers', () => {
+  for (const key of [
+    'approved',
+    'implementing',
+    'awaitingReview',
+    'reviewing',
+    'changesRequested',
+    'escalated',
+    'accepted',
+    'blocked',
+    'needsTriage',
+    'refining',
+    'awaitingApproval',
+    'hold'
+  ]) {
+    test(key + ' can only opt out', () => {
+      const config = (value: unknown) => ({
+        work: { labels: { [key]: value } }
+      });
+      accepts(config(false), 'disabled');
+      for (const value of ['ai: custom', '', 1, true, null])
+        rejects(config(value), String(value));
     });
   }
-});
 
-describe('the labels a tracker may not have yet', () => {
-  const labels = (
-    schema as {
-      $defs: {
-        workShape: {
-          properties: {
-            labels: { properties: Record<string, { default?: unknown }> };
-          };
-        };
-      };
-    }
-  ).$defs.workShape.properties.labels.properties;
-  for (const [key, label] of [
-    ['needsTriage', 'needs triage'],
-    ['refining', 'ai: refining'],
-    ['awaitingApproval', 'ai: awaiting approval'],
-    ['reviewing', 'ai: reviewing'],
-    ['hold', 'ai: hold']
-  ] as const)
-    test(`${key} defaults to "${label}"`, () => {
-      assert.equal(labels[key]?.default, label);
-    });
-});
-
-// `cap` bounds the run, `concurrency` the moment. The pair only earns its keep if
-// omitting `concurrency` stays valid — that absence is what makes it default to `cap`,
-// and a schema that required it would break every config written before it existed.
-describe('the concurrency bound beside the run cap', () => {
-  test('it is optional, and an integer of at least one when present', () => {
-    accepts({ work: { cap: 20 } }, 'cap alone — concurrency defaults to it');
-    accepts({ work: { cap: 20, concurrency: 3 } }, 'the pair the key is for');
-    accepts({ work: { concurrency: 1 } }, 'concurrency alone');
+  test('omission selects conventions and repo alone takes a label', () => {
+    accepts({ work: { labels: {} } }, 'no opt-outs');
     accepts(
-      { work: { cap: 2, concurrency: 8 } },
-      'above cap is legal and simply inert — the lower of the two wins'
+      { work: { labels: { repo: 'repo: project', hold: false } } },
+      'scope'
     );
-  });
-
-  test('it takes the same shape as cap, and no looser', () => {
-    rejects({ work: { concurrency: 0 } }, 'concurrency minimum');
-    rejects({ work: { concurrency: 2.5 } }, 'not an integer');
-    rejects({ work: { concurrency: false } }, 'not a labelOrOff');
-    rejects({ work: { concurrency: '3' } }, 'not a numeric string');
-  });
-
-  test('it can be overlaid in a profile, like every other work key', () => {
-    accepts(
-      { profiles: { ci: { work: { concurrency: 4 } } } },
-      'profile concurrency fragment'
-    );
+    accepts({ work: { labels: { repo: false } } }, 'no repo filter');
     rejects(
-      { profiles: { ci: { work: { concurrency: 0 } } } },
-      'the minimum still applies inside a profile'
+      { work: { labels: { approved: 'ai: approved' } } },
+      'even canonical spellings retire'
     );
+    for (const repo of ['', ' ', true, 1, null])
+      rejects({ work: { labels: { repo } } }, 'invalid scope');
+    for (const key of [
+      'ready',
+      'working',
+      'reviewRequested',
+      'needsHuman',
+      'done'
+    ])
+      rejects({ work: { labels: { [key]: false } } }, key);
   });
 });
 
-// A declined feature is written as an explicit false, so a feature key whose on-value
-// is an object (a schedule) has to accept false beside it; and the catalogue version
-// the last offer showed is recorded once, at the root, so the next run can tell an
-// update's new features from ones already offered.
 describe('recording feature decisions', () => {
   test('CI substitution takes an explicit decline or a workflow and complete job list', () => {
     const verifyCi = { workflow: 'verify.yml', jobs: ['Verify'] };
     accepts({ verifyCi: false }, 'the recorded decline');
     accepts({ verifyCi }, 'the opted-in policy');
-    accepts({ profiles: { ci: { verifyCi } } }, 'a committed profile policy');
     rejects({ verifyCi: true }, 'a bare switch does not declare equivalence');
     rejects(
       { verifyCi: { ...verifyCi, workflow: '../verify.yml' } },
@@ -447,99 +310,8 @@ describe('recording feature decisions', () => {
       'unique job names'
     );
   });
-
-  test('a schedule can be declined with false, taken as true, or given as a map', () => {
-    accepts({ maintainRepo: { schedule: false } }, 'the recorded decline');
-    accepts(
-      { maintainRepo: { schedule: { 'update-deps': { days: 7 } } } },
-      'the on-value'
-    );
-    accepts({ maintainRepo: { schedule: true } }, 'the default schedule');
-    rejects({ maintainRepo: { schedule: [] } }, 'an array is not a schedule');
-  });
-
-  test('the last offered catalogue version is a release version at the root', () => {
-    accepts({ featuresOffered: '0.31.0' }, 'a release version');
-    rejects({ featuresOffered: 'latest' }, 'not a version');
-    rejects({ featuresOffered: '0.31' }, 'not a full version');
-    rejects({ featuresOffered: false }, 'not a switch');
-  });
-
-  test('a profile cannot fake the last offer', () => {
-    rejects(
-      { profiles: { ci: { featuresOffered: '0.31.0' } } },
-      'the marker belongs to the base config only'
-    );
-  });
 });
 
-// work.loop paces a repeating driver between drains. Both keys are optional and
-// independent — a repo tuning the poll interval must not be forced to restate the
-// backstop — and both are whole seconds, so the seconds/milliseconds mix-up that a
-// bare number invites is at least caught at the "0 means spin" end.
-describe('the loop pacing keys', () => {
-  test('accepts either key alone, and both together', () => {
-    accepts({ work: { loop: { wait: 120 } } }, 'wait alone');
-    accepts({ work: { loop: { maxWait: 600 } } }, 'maxWait alone');
-    accepts({ work: { loop: { wait: 60, maxWait: 300 } } }, 'both keys');
-    accepts({ work: { loop: {} } }, 'an empty loop section');
-  });
-
-  test('rejects a non-positive, fractional or misspelled value', () => {
-    rejects({ work: { loop: { wait: 0 } } }, 'a wait of zero');
-    rejects({ work: { loop: { maxWait: -1 } } }, 'a negative maxWait');
-    rejects({ work: { loop: { wait: 1.5 } } }, 'a fractional wait');
-    rejects({ work: { loop: { interval: 120 } } }, 'an unknown loop key');
-  });
-
-  test('it is writable inside a profile, like every other work key', () => {
-    accepts(
-      { profiles: { ci: { work: { loop: { wait: 300 } } } } },
-      'loop fragment in a profile'
-    );
-  });
-});
-
-// `mode` says how the wait is *paced*, where `wait`/`maxWait` say how long — three
-// named strategies rather than a number, so an unknown one has to be caught here
-// instead of being read as "some pacing nobody implements". Omitting it has to keep
-// validating too: `auto` is the default, and every config written before this key
-// existed means exactly that.
-describe('the loop pacing mode', () => {
-  test('accepts each of the three modes, and omitting it entirely', () => {
-    accepts({ work: { loop: { mode: 'fixed' } } }, 'the portable floor');
-    accepts({ work: { loop: { mode: 'adaptive' } } }, 'tracker-driven backoff');
-    accepts({ work: { loop: { mode: 'auto' } } }, 'the heartbeat default');
-    accepts(
-      { work: { loop: { wait: 120 } } },
-      'mode omitted — it defaults to auto'
-    );
-  });
-
-  test('rejects a mode that is not one of the three', () => {
-    rejects({ work: { loop: { mode: 'event' } } }, 'an unimplemented mode');
-    rejects({ work: { loop: { mode: 'Auto' } } }, 'the wrong case');
-    rejects({ work: { loop: { mode: '' } } }, 'an empty mode');
-    rejects({ work: { loop: { mode: false } } }, 'mode is not a labelOrOff');
-  });
-
-  test('it is writable inside a profile, like the pacing numbers', () => {
-    accepts(
-      { profiles: { ci: { work: { loop: { mode: 'fixed' } } } } },
-      'mode fragment in a profile'
-    );
-    rejects(
-      { profiles: { ci: { work: { loop: { mode: 'event' } } } } },
-      'the enum still applies inside a profile'
-    );
-  });
-});
-
-// ADR-0018 split the tail of the Linear map in two: `accepted` is what the review
-// verdict writes, `done` is the shipped state no work skill writes. The keys are
-// independent — a repo can map either, both, or neither — because a config that maps
-// only `accepted` has to keep validating while its accept verdict quietly writes no state
-// at all. That is the migration path, so the schema must not turn it into an error.
 describe('the accepted/done split in the Linear state map', () => {
   const linearWork = (states: Record<string, string>) => ({
     work: {
@@ -579,11 +351,6 @@ describe('the accepted/done split in the Linear state map', () => {
   });
 });
 
-// ADR-0023 added a third tracker whose store is a directory of committed files. The
-// asymmetry worth pinning is that `local` needs no companion key: `linear` cannot be
-// used without a team, because a team name is underivable, while every local key has a
-// default. So a bare {tracker:"local"} has to validate at the ROOT — not only inside a
-// profile, which is where the bare linear fragment is confined.
 describe('the local file tracker', () => {
   test('a bare {tracker:local} is valid at the root, unlike linear', () => {
     accepts({ issue: { tracker: 'local' } }, 'root issue, no companion key');
@@ -607,7 +374,10 @@ describe('the local file tracker', () => {
 
   test('the linear constraints are not extended to it', () => {
     accepts(
-      { work: { tracker: 'local', labels: { approved: 'ai: approved' } } },
+      {
+        issue: { tracker: 'local', local: { dir: 'docs/issues' } },
+        work: { labels: { approved: false } }
+      },
       'no linear/labels.repo/statuses demanded of a local tracker'
     );
   });
@@ -622,15 +392,11 @@ describe('the local file tracker', () => {
 // default is derived from work.branch rather than written into the schema, so the
 // key has to stay omittable — a config that never sets it is the normal one.
 describe('the feedback destination', () => {
-  test('accepts either mode, at the root and in a profile', () => {
+  test('accepts either mode', () => {
     accepts({ work: { feedback: 'pr' } }, 'feedback on the pull request');
     accepts(
       { work: { feedback: 'issue' } },
       "feedback in the issue's comments"
-    );
-    accepts(
-      { profiles: { ci: { work: { feedback: 'pr' } } } },
-      'a profile may switch the destination for its context'
     );
   });
 
@@ -648,46 +414,12 @@ describe('the feedback destination', () => {
   });
 });
 
-// work.review.timeout bounds the one wait the review *unit* performs — the CI run it
-// starts by marking a draft PR ready. It has to be optional (600 s is the default, and
-// every config predates the key) and it has to sit beside maxRounds rather than reuse
-// work.loop.*, which is the drain's backpressure pacing and explicitly not the unit's.
-describe('the review CI-wait timeout', () => {
-  test('accepts it alone, beside maxRounds, and inside a profile', () => {
-    accepts({ work: { review: { timeout: 900 } } }, 'timeout alone');
-    accepts(
-      { work: { review: { maxRounds: 3, timeout: 600 } } },
-      'both review keys together'
-    );
-    accepts(
-      { work: { review: { maxRounds: 3 } } },
-      'omitting it stays valid — it defaults to 600'
-    );
-    accepts(
-      { profiles: { ci: { work: { review: { timeout: 1800 } } } } },
-      'a slower CI context may raise it for itself'
-    );
-  });
-
-  test('rejects a non-positive, fractional or misspelled value', () => {
-    rejects({ work: { review: { timeout: 0 } } }, 'a timeout of zero');
-    rejects({ work: { review: { timeout: -1 } } }, 'a negative timeout');
-    rejects({ work: { review: { timeout: 1.5 } } }, 'a fractional timeout');
-    rejects({ work: { review: { timeout: '600' } } }, 'a numeric string');
-    rejects({ work: { review: { ciTimeout: 600 } } }, 'an unknown review key');
-    rejects(
-      { profiles: { ci: { work: { review: { timeout: 0 } } } } },
-      'the minimum still applies inside a profile'
-    );
-  });
-});
-
 // work.review.blockOn only ever ADDS to the three blockers every review applies: a red
 // gate, an unmet approved requirement and a severe reachable defect are a floor, not a
 // default a repo could replace. So the key takes the two optional kinds and nothing else —
 // naming a floor kind would read as if leaving it out switched it off.
 describe('the review blocking policy', () => {
-  test('accepts the optional kinds, alone, together, empty and inside a profile', () => {
+  test('accepts the optional kinds alone, together or empty', () => {
     accepts({ work: { review: { blockOn: [] } } }, 'no added kind');
     accepts(
       { work: { review: { blockOn: ['hardening'] } } },
@@ -699,12 +431,10 @@ describe('the review blocking policy', () => {
       "today's strict behaviour"
     );
     accepts(
-      { work: { review: { maxRounds: 3, timeout: 600, blockOn: [] } } },
+      {
+        work: { review: { githubLabelMirror: false, hints: {}, blockOn: [] } }
+      },
       'beside the other review keys'
-    );
-    accepts(
-      { profiles: { strict: { work: { review: { blockOn: ['style'] } } } } },
-      'a profile may tighten it for itself'
     );
   });
 
@@ -726,36 +456,6 @@ describe('the review blocking policy', () => {
       { work: { review: { blockOn: 'hardening' } } },
       'a bare string instead of a list'
     );
-    rejects(
-      { profiles: { strict: { work: { review: { blockOn: ['gate'] } } } } },
-      'the floor stays out of a profile too'
-    );
-  });
-});
-
-describe('deprecated review ceilings', () => {
-  test('accepts it alone, beside maxRounds, and inside a profile', () => {
-    accepts({ work: { review: { hardCap: 5 } } }, 'hardCap alone');
-    accepts(
-      { work: { review: { maxRounds: 3, hardCap: 8 } } },
-      'beside maxRounds'
-    );
-    accepts({ work: { review: { maxRounds: 3 } } }, 'a blocking ceiling alone');
-    accepts(
-      { profiles: { ci: { work: { review: { hardCap: 10 } } } } },
-      'a profile may retain a value above the internal bound'
-    );
-  });
-
-  test('rejects a non-positive, fractional or non-numeric value', () => {
-    rejects({ work: { review: { hardCap: 0 } } }, 'a cap of zero');
-    rejects({ work: { review: { hardCap: -1 } } }, 'a negative cap');
-    rejects({ work: { review: { hardCap: 2.5 } } }, 'a fractional cap');
-    rejects({ work: { review: { hardCap: '5' } } }, 'a numeric string');
-    rejects(
-      { work: { review: { hardCap: false } } },
-      'the brake cannot be off'
-    );
   });
 });
 
@@ -764,7 +464,7 @@ describe('deprecated review ceilings', () => {
 // is something a repo spells out, per hint kind. The kinds are blockOn's two optional
 // ones: the floor kinds always block, so they never reach the routing.
 describe('the review hint routing', () => {
-  test('accepts each setting alone, all together, and inside a profile', () => {
+  test('accepts each setting alone and all together', () => {
     accepts({ work: { review: { hints: {} } } }, 'every default');
     for (const duringRound of ['optional', 'required', 'ignore'])
       accepts(
@@ -807,21 +507,17 @@ describe('the review hint routing', () => {
     );
     accepts(
       {
-        profiles: {
-          unattended: {
-            work: {
-              review: {
-                hints: {
-                  duringRound: 'ignore',
-                  onDone: 'drop',
-                  followUp: { hardening: 'issue' }
-                }
-              }
+        work: {
+          review: {
+            hints: {
+              duringRound: 'ignore',
+              onDone: 'drop',
+              followUp: { hardening: 'issue' }
             }
           }
         }
       },
-      'a profile can retain legacy modes alongside an independent route'
+      'legacy modes alongside an independent route'
     );
   });
 
@@ -874,48 +570,6 @@ describe('the review hint routing', () => {
         }
       },
       'a collection with an unknown key'
-    );
-  });
-});
-
-// work.lock.staleAfter turns "hours, not minutes" into a number two runs can agree on. It
-// is optional (every config predates it, and 14400 s is the default), it is seconds like the
-// other waits, and it sits under its own key: work.loop.* paces a drain, this judges a lock.
-describe('the stale window of the single-flight locks', () => {
-  test('accepts it alone, beside the loop settings, and inside a profile', () => {
-    accepts(
-      { work: { lock: { staleAfter: 14400 } } },
-      'the default, spelled out'
-    );
-    accepts(
-      { work: { lock: { staleAfter: 3600 }, loop: { mode: 'auto' } } },
-      'beside the pacing keys'
-    );
-    accepts(
-      { work: { lock: {} } },
-      'an empty lock section — the default applies'
-    );
-    accepts(
-      { profiles: { ci: { work: { lock: { staleAfter: 28800 } } } } },
-      'a longer window for one context'
-    );
-  });
-
-  test('rejects a window below a minute, a fraction, a string and an unknown key', () => {
-    rejects({ work: { lock: { staleAfter: 0 } } }, 'a window of zero');
-    rejects(
-      { work: { lock: { staleAfter: 59 } } },
-      'a window shorter than a minute'
-    );
-    rejects({ work: { lock: { staleAfter: 3600.5 } } }, 'a fractional window');
-    rejects({ work: { lock: { staleAfter: '4h' } } }, 'a duration string');
-    rejects(
-      { work: { lock: { reclaim: true } } },
-      'an unknown lock key — nothing here reclaims'
-    );
-    rejects(
-      { profiles: { ci: { work: { lock: { staleAfter: 1 } } } } },
-      'the minimum still applies inside a profile'
     );
   });
 });
@@ -1033,29 +687,8 @@ describe("merge-deps' GitLab bot identity", () => {
       'a branch prefix — settable by anyone, so never a selection input'
     );
   });
-
-  test('it is writable inside a profile, like every other section', () => {
-    accepts(
-      {
-        profiles: {
-          ci: {
-            mergeDeps: { gitlab: { bot: { id: 4207, login: 'renovate' } } }
-          }
-        }
-      },
-      'profile mergeDeps fragment'
-    );
-    rejects(
-      { profiles: { ci: { mergeDeps: { gitlab: { bot: { id: 4207 } } } } } },
-      'the constraint still applies inside a profile'
-    );
-  });
 });
 
-// GitLab docks on the tracker axis the way `local` did (ADR-0023): a third driver
-// meeting the same contract. Like `github` and unlike `linear`, it needs no companion
-// key — the project is the repo and its labels are flat — so a bare fragment has to
-// validate at the ROOT, not only inside a profile.
 describe('the GitLab issue tracker', () => {
   test('a bare {tracker:gitlab} is valid at the root, like github', () => {
     accepts({ issue: { tracker: 'gitlab' } }, 'root issue, no companion key');
@@ -1064,15 +697,8 @@ describe('the GitLab issue tracker', () => {
 
   test('the linear constraints are not extended to it', () => {
     accepts(
-      { work: { tracker: 'gitlab', labels: { approved: 'ai: approved' } } },
+      { work: { tracker: 'gitlab', labels: { hold: false } } },
       'no linear/labels.repo/statuses demanded of a gitlab tracker'
-    );
-  });
-
-  test('it is writable inside a profile, like every other tracker', () => {
-    accepts(
-      { profiles: { ci: { work: { tracker: 'gitlab' } } } },
-      'profile work fragment'
     );
   });
 });
@@ -1090,30 +716,17 @@ describe('fixed optional integrations', () => {
   ] as const) {
     const setting = (key: string, value: unknown) =>
       scope === 'root' ? { [key]: value } : { work: { [key]: value } };
-    test(`${control} is boolean in the base and in profiles`, () => {
-      accepts(setting(control, false), 'explicit disable');
-      accepts({ profiles: { ci: setting(control, true) } }, 'explicit enable');
-      rejects(setting(control, provider), 'a control cannot name a provider');
-      rejects(
-        { profiles: { ci: setting(control, null) } },
-        'null is legacy only'
-      );
-    });
-
-    test(`${legacy} accepts the standard provider and legacy refusals`, () => {
-      for (const value of [provider, false, null]) {
-        accepts(setting(legacy, value), 'legacy base');
-        accepts({ profiles: { ci: setting(legacy, value) } }, 'legacy profile');
+    test(
+      control + ' accepts booleans and rejects the legacy provider selector',
+      () => {
+        accepts(setting(control, false), 'explicit disable');
+        accepts(setting(control, true), 'explicit enable');
+        rejects(setting(control, provider), 'a control cannot name a provider');
+        rejects(setting(control, null), 'null is legacy only');
+        for (const value of [provider, false, null, 'custom-provider'])
+          rejects(setting(legacy, value), legacy);
       }
-      rejects(
-        setting(legacy, 'custom-provider'),
-        'requires an explicit migration'
-      );
-      rejects(
-        { profiles: { ci: setting(legacy, 'custom-provider') } },
-        'inactive profiles must migrate too'
-      );
-    });
+    );
   }
 
   test('diagnosis and conflict controls belong under work', () => {
@@ -1139,10 +752,7 @@ test('new config rejects every retired docs render value in the base and profile
       'retired profile key'
     );
   }
-  accepts(
-    { docs: false, profiles: { ci: { docs: { language: 'en' } } } },
-    'opt-out and docs preferences'
-  );
+  accepts({ docs: false }, 'docs opt-out');
 });
 
 describe('the hosted docs URL', () => {
@@ -1153,15 +763,8 @@ describe('the hosted docs URL', () => {
     );
   });
 
-  test('accepts a docs URL in a profile', () => {
-    accepts(
-      {
-        profiles: {
-          ci: { docs: { url: 'https://docs.example.com/' } }
-        }
-      },
-      'a profile can declare its hosted docs'
-    );
+  test('accepts a docs URL at the site root', () => {
+    accepts({ docs: { url: 'https://docs.example.com/' } }, 'hosted docs');
   });
 
   test('requires a web URL when docs.url is present', () => {
@@ -1172,10 +775,9 @@ describe('the hosted docs URL', () => {
 });
 
 describe('manifest chat links', () => {
-  test('accepts a chat URL in the base config or a profile', () => {
+  test('accepts a chat URL', () => {
     const links = { chat: 'https://discord.gg/example' };
     accepts({ links }, 'a project chat URL');
-    accepts({ profiles: { community: { links } } }, 'a profile chat URL');
   });
 
   test('rejects invalid URLs and unrelated link settings', () => {
@@ -1207,13 +809,6 @@ describe('docs.locales — the additional locale trees', () => {
   test('absent is single-locale, and stays valid', () => {
     accepts({ docs: {} }, 'no locales key at all');
     accepts({ docs: { language: 'en' } }, 'a default locale and nothing else');
-  });
-
-  test('a profile may list locales for its own context', () => {
-    accepts(
-      { profiles: { ci: { docs: { locales: ['de-DE'] } } } },
-      'a docs fragment carrying only locales'
-    );
   });
 
   test('a tag may be region-qualified, script-qualified, or a bare language', () => {
@@ -1257,10 +852,7 @@ describe('docs.locales — the additional locale trees', () => {
   });
 });
 
-// `work` takes its team from `issue` where it names none, so a Linear queue may too. A
-// tracker that is inherited as well requires nothing: triage and refinement read `work`
-// without a queue, and a private layer or a profile may set a single key of it.
-describe('a Linear queue and the team of issue', () => {
+describe('Linear tracker inheritance and overrides', () => {
   const issue = { tracker: 'linear', linear: { team: 'ENG' } };
   const queue = { linear: { statuses: ['Todo'] }, labels: { repo: 'demo' } };
   const work = { tracker: 'linear', ...queue };
@@ -1274,54 +866,128 @@ describe('a Linear queue and the team of issue', () => {
     rejects({ work }, 'no issue section');
     rejects({ issue: false, work }, 'issue switched off');
     rejects({ issue: { tracker: 'github' }, work }, 'no team in either');
-  });
-
-  test('its statuses and its repo label are still required', () => {
-    rejects({ issue, work: { ...work, linear: {} } }, 'no statuses');
-    rejects({ issue, work: { ...work, labels: {} } }, 'no repo label');
-  });
-
-  test('an inherited tracker requires nothing of work', () => {
-    const label = { labels: queue.labels };
-    const partial = { concurrency: 2 };
-    accepts({ issue, work: label }, 'a repo label alone');
-    accepts(
-      { issue, work: label, profiles: { queue: { work: queue } } },
-      'the same with a queue profile'
+    rejects(
+      { issue: { ...issue, linear: { team: ' ' } }, work: false },
+      'blank intake team'
     );
-    accepts({ issue, work: queue }, 'that profile selected');
-    accepts(
-      { issue, profiles: { fast: { work: partial } } },
-      'a profile with one key of work'
+    rejects(
+      { issue, work: { ...queue, linear: { ...queue.linear, team: ' ' } } },
+      'blank team overrides fallback'
     );
-    accepts({ work: partial }, 'a private layer with one key of work');
-    accepts({ issue, work: partial }, 'either of the two, resolved');
-    accepts(
-      { issue, work: queue, profiles: { fast: { work: partial } } },
-      'a complete queue with that profile'
-    );
-    accepts({ issue, work: { ...queue, ...partial } }, 'the same, resolved');
-  });
-});
-
-describe('nothing about existing configs changed', () => {
-  test('a config with no profiles key is still valid', () => {
-    accepts({ language: 'en', pr: { base: 'dev' } }, 'plain config');
-    accepts({}, 'empty config');
   });
 
-  test('a complete linear config still validates at the root', () => {
+  test('an enabled Linear queue always needs statuses and an explicit repo decision', () => {
+    rejects({ issue }, 'omitted work inherits Linear');
+    for (const tracker of [{}, { tracker: 'linear' }]) {
+      accepts({ issue, work: { ...queue, ...tracker } }, 'complete queue');
+      accepts(
+        { issue, work: { ...queue, ...tracker, labels: { repo: false } } },
+        'single-repo team'
+      );
+      rejects({ issue, work: tracker }, 'missing scope and statuses');
+      rejects(
+        { issue, work: { ...tracker, labels: queue.labels } },
+        'missing linear'
+      );
+      rejects(
+        { issue, work: { ...tracker, linear: queue.linear } },
+        'missing labels'
+      );
+      rejects(
+        { issue, work: { ...tracker, ...queue, labels: {} } },
+        'missing repo'
+      );
+      rejects(
+        { issue, work: { ...tracker, ...queue, linear: {} } },
+        'missing statuses'
+      );
+      for (const statuses of [[], [''], [' '], ['Todo', 'Todo'], 'Todo'])
+        rejects(
+          { issue, work: { ...tracker, ...queue, linear: { statuses } } },
+          'invalid statuses'
+        );
+    }
+  });
+
+  test('an explicit exception or opt-out controls the queue only', () => {
+    accepts({ issue, work: false }, 'Linear intake only');
+    for (const tracker of ['local', 'gitlab', 'github'])
+      accepts({ issue, work: { tracker } }, tracker + ' overrides Linear');
+    rejects(
+      { issue: { tracker: 'linear' }, work: false },
+      'intake still needs its own team'
+    );
+    rejects(
+      {
+        issue: { tracker: 'linear' },
+        work: { ...work, linear: { ...queue.linear, team: 'ENG' } }
+      },
+      'work cannot supply intake team'
+    );
     accepts(
       {
-        issue: { tracker: 'linear', linear: { team: 'ENG' } },
-        work: {
+        issue: { tracker: 'local' },
+        work: { ...work, linear: { ...queue.linear, team: 'ENG' } }
+      },
+      'independent Linear queue'
+    );
+    accepts(
+      { issue: { tracker: 'github', linear: issue.linear }, work },
+      'team fallback across trackers'
+    );
+  });
+
+  test('native priority and workflow mappings survive inheritance', () => {
+    accepts(
+      {
+        issue: {
           tracker: 'linear',
-          linear: { team: 'ENG', statuses: ['Todo'] },
-          labels: { repo: 'repo: x' }
+          linear: {
+            workspace: 'studio',
+            team: 'ENG',
+            project: 'Service',
+            priority: 'urgent',
+            defaultState: 'Inbox'
+          }
+        },
+        work: {
+          labels: { repo: 'repo: service', approved: false },
+          linear: {
+            statuses: ['Todo', 'Changes', 'Accepted'],
+            states: {
+              ready: 'Todo',
+              working: 'Active',
+              reviewRequested: 'Review',
+              changesRequested: 'Changes',
+              needsHuman: 'Help',
+              accepted: 'Accepted',
+              done: 'Shipped'
+            }
+          }
         }
       },
-      'linear with everything its if/then requires'
+      'Linear state keys are independent of retired label aliases'
     );
+  });
+
+  test('sync and PR bindings cannot be declared by a preference', () => {
+    for (const binding of [
+      { sync: true },
+      { syncMode: 'synced' },
+      { githubIssue: 42 }
+    ]) {
+      rejects(
+        { issue, work: { ...queue, linear: { ...queue.linear, ...binding } } },
+        'queue binding'
+      );
+      rejects(
+        {
+          issue: { ...issue, linear: { ...issue.linear, ...binding } },
+          work: queue
+        },
+        'intake binding'
+      );
+    }
   });
 });
 
@@ -1330,7 +996,8 @@ describe('nothing about existing configs changed', () => {
 // but it is a URL key or id, never a URL.
 describe('the Linear workspace key', () => {
   const linearIssue = (linear: Record<string, unknown>) => ({
-    issue: { tracker: 'linear', linear: { team: 'ENG', ...linear } }
+    issue: { tracker: 'linear', linear: { team: 'ENG', ...linear } },
+    work: false
   });
 
   test('is optional and takes a URL key or a workspace id', () => {
@@ -1374,106 +1041,73 @@ describe('mergeDeps.zeroMinorIsMajor — how a 0.x minor is tiered', () => {
   });
 });
 
-test('the deprecated dependency check still validates in base and profile config', () => {
+test('the deprecated dependency check still validates beside the project gate', () => {
   accepts(
     {
       verify: 'pnpm verify',
-      mergeDeps: { verify: 'pnpm audit' },
-      profiles: { ci: { mergeDeps: { verify: 'pnpm audit --prod' } } }
+      mergeDeps: { verify: 'pnpm audit' }
     },
     'legacy dependency check'
   );
 });
 
-describe('attended — whether a human is at the terminal', () => {
-  test('a root boolean, true by default', () => {
-    accepts({ attended: false }, 'nobody at the terminal');
-    accepts({ attended: true }, 'attended, said out loud');
-    accepts({}, 'absent is attended');
-    const property = (
-      schema as { properties: Record<string, { default?: unknown }> }
-    ).properties.attended;
-    assert.equal(property?.default, true, 'the default is attended');
-  });
-
-  test('anything but a boolean is refused', () => {
-    rejects({ attended: 'no' }, 'a word is not the switch');
-    rejects({ attended: null }, 'null is not a third state');
-    rejects({ attended: 0 }, 'a number is not the switch');
-  });
-
-  test('the published unattended profile is a valid overlay', () => {
-    accepts(
-      { profiles: { unattended: { attended: false } } },
-      'the copyable unattended profile'
-    );
+test('verification may be detected, but a declared command must have content', () => {
+  accepts({ verify: null }, 'detect');
+  for (const verify of ['', '  ', false, 1]) {
+    rejects({ verify }, 'root command');
+    rejects({ mergeDeps: { verify } }, 'additional dependency command');
     rejects(
-      { profiles: { unattended: { attended: 'false' } } },
-      'a string inside a profile'
+      { verifyTiers: [{ name: 'docs', paths: ['docs/**'], verify }] },
+      'tier command'
     );
-  });
+  }
 });
 
-describe('maintainRepo.schedule: opt-in per step, whole days', () => {
-  test('a schedule of known steps validates, and so does false', () => {
-    accepts(
-      {
-        maintainRepo: {
-          schedule: {
-            'triage-security': { days: 7 },
-            'merge-deps': { days: 1 },
-            'update-deps': { days: 7 },
-            'sync-manifest-links': { days: 30 },
-            'write-docs': { days: 30 }
-          }
-        }
-      },
-      'a schedule'
-    );
-    accepts({ maintainRepo: {} }, 'nothing scheduled');
-    accepts({ maintainRepo: false }, 'the skill switched off');
-  });
+describe('maintenance is opt-in with fixed intervals', () => {
+  const config = (schedule: unknown) => ({ maintainRepo: { schedule } });
 
-  test('it can be overlaid in a profile', () => {
+  test('global and per-step decisions are booleans', () => {
+    accepts({ maintainRepo: {} }, 'no schedule');
+    accepts(config(true), 'all applicable steps');
+    accepts(config(false), 'declined');
+    accepts(config({}), 'no steps');
     accepts(
-      {
-        profiles: {
-          unattended: {
-            maintainRepo: { schedule: { 'compact-readme': { days: 30 } } }
-          }
-        }
-      },
-      'profile maintainRepo fragment'
+      config({
+        'triage-security': true,
+        'merge-deps': false,
+        'update-deps': true,
+        'tituskirch-skills-setup': true,
+        'sync-manifest-links': false,
+        'write-agent-instructions': true,
+        'write-contributing': true,
+        'compact-readme': true,
+        'write-docs': false
+      }),
+      'explicit decisions'
     );
   });
 
-  test('a step the pass does not have, or an interval that is not whole days, is rejected', () => {
-    rejects(
-      { maintainRepo: { schedule: { 'prune-branches': { days: 7 } } } },
-      'a skill that is not a step of the pass'
-    );
-    rejects(
-      { maintainRepo: { schedule: { 'update-deps': { days: 0 } } } },
-      'zero days'
-    );
-    rejects(
-      { maintainRepo: { schedule: { 'update-deps': { days: 1.5 } } } },
-      'a fraction'
-    );
-    rejects(
-      { maintainRepo: { schedule: { 'update-deps': 7 } } },
-      'a bare number'
-    );
-    rejects(
-      { maintainRepo: { schedule: { 'update-deps': {} } } },
-      'no interval'
-    );
-    rejects(
-      {
-        maintainRepo: { schedule: { 'update-deps': { days: 7, paths: ['x'] } } }
-      },
-      'per-repo paths — fixed in the catalogue until there is evidence they are needed'
-    );
+  test('even standard intervals cannot be pinned in preferences', () => {
+    for (const schedule of [
+      [],
+      null,
+      'true',
+      { 'prune-branches': true },
+      { 'configure-tituskirch-skills': false },
+      { 'write-docs': { days: 30 } }
+    ])
+      rejects(config(schedule), JSON.stringify(schedule));
+    for (const value of [
+      7,
+      'true',
+      null,
+      {},
+      { days: 0 },
+      { days: 1.5 },
+      { days: 7 },
+      { days: 7, paths: ['x'] }
+    ])
+      rejects(config({ 'update-deps': value }), JSON.stringify(value));
   });
 });
 
@@ -1515,21 +1149,6 @@ describe('verify tiers — narrower gates the review may size to', () => {
   test('absent and null both mean no tiers', () => {
     accepts({ verify: 'pnpm verify' }, 'absent — the full gate every time');
     accepts({ verifyTiers: null }, 'null — said out loud');
-  });
-
-  test('a profile may set or clear the tiers for its context', () => {
-    accepts(
-      { profiles: { ci: { verifyTiers: [prose] } } },
-      'a profile declares tiers'
-    );
-    accepts(
-      { verifyTiers: [prose], profiles: { ci: { verifyTiers: null } } },
-      'a profile clears them'
-    );
-    rejects(
-      { profiles: { ci: { verifyTiers: [{ name: 'prose' }] } } },
-      'a profile tier is still a whole tier'
-    );
   });
 
   test('a tier is a name, its patterns and its command — nothing less', () => {
@@ -1595,20 +1214,6 @@ describe('verify refs — the Git history the gate needs', () => {
     accepts({ verifyRefs: [] }, 'an empty list');
   });
 
-  test('a profile may set or clear them for its context', () => {
-    accepts(
-      {
-        verifyRefs: ['origin/main'],
-        profiles: { ci: { verifyRefs: null }, fork: { verifyRefs: ['main'] } }
-      },
-      'cleared in one profile, replaced in another'
-    );
-    rejects(
-      { profiles: { ci: { verifyRefs: 'origin/main' } } },
-      'a profile holds a list too'
-    );
-  });
-
   test('an entry names one ref — not a revision, a pattern or an option', () => {
     rejects({ verifyRefs: 'origin/main' }, 'a bare string');
     rejects({ verifyRefs: ['origin/main', 'origin/main'] }, 'named twice');
@@ -1629,9 +1234,9 @@ describe('verify refs — the Git history the gate needs', () => {
 // blocks to an issue body. Off by default: an autonomous run without it returns the
 // proposal and the pending write in its report and writes nothing.
 describe("refine-issue's standing approval to append refinement blocks", () => {
-  test('global scope names exact forge, workspace or store destinations', () => {
+  test('global scope grants cannot transfer into the repository', () => {
     const config = (scope: unknown[]) => ({ work: { refine: { scope } } });
-    accepts(
+    rejects(
       config([
         { tracker: 'github', host: 'github.com', namespace: 'octo' },
         {
@@ -1642,45 +1247,41 @@ describe("refine-issue's standing approval to append refinement blocks", () => {
         { tracker: 'linear', workspace: 'octo', team: 'ENG', repo: false },
         { tracker: 'local', store: '/checkout/.agents/issues' }
       ]),
-      'one scope can list multiple explicit destinations'
+      'explicit legacy destinations'
     );
-    for (const scope of [
-      { tracker: 'github', namespace: 'octo' },
-      { tracker: 'github', host: 'github.com', namespace: '*' },
-      { tracker: 'github', host: 'github.com', project: 'a/b', namespace: 'a' },
-      { tracker: 'linear', workspace: 'octo' },
-      { tracker: 'local', store: '.agents/issues' }
-    ])
-      rejects(config([scope]), 'an incomplete or ambiguous scope');
   });
 
-  test('a boolean under work.refine, off by default, sayable in a profile', () => {
+  test('append and whole-body replacement are independent opt-ins', () => {
     accepts({ work: { refine: { append: true } } }, 'the approval granted');
     accepts(
       { work: { refine: { append: false } } },
       'the default, spelled out'
     );
     accepts({ work: { refine: {} } }, 'an empty section — the default applies');
-    accepts(
-      {
-        profiles: {
-          unattended: { attended: false, work: { refine: { append: true } } }
-        }
-      },
-      'granted only for the unattended runner'
+    for (const replaceBody of [true, false]) {
+      accepts({ work: { refine: { replaceBody } } }, 'separate decision');
+      accepts(
+        { work: { refine: { append: true, replaceBody } } },
+        'beside append'
+      );
+    }
+    rejects(
+      { work: { refine: { replaceBody: 'yes' } } },
+      'non-boolean replacement'
     );
     const refine = (
       schema as {
         $defs: {
           workShape: {
             properties: {
-              refine?: { properties: { append?: { default?: unknown } } };
+              refine?: { properties: Record<string, { default?: unknown }> };
             };
           };
         };
       }
     ).$defs.workShape.properties.refine;
-    assert.equal(refine?.properties.append?.default, false, 'off by default');
+    for (const key of ['append', 'replaceBody'])
+      assert.equal(refine?.properties[key]?.default, false, key);
   });
 
   test('refuses a non-boolean, an unknown key and an approved label it could set', () => {
@@ -1789,13 +1390,6 @@ describe('triageInbox — posting is opt-in', () => {
     rejects({ triageInbox: { cap: 0 } }, 'a cap of zero');
     rejects({ triageInbox: { labels: true } }, 'no label-writing key exists');
   });
-
-  test('it can be overlaid in a profile', () => {
-    accepts(
-      { profiles: { unattended: { triageInbox: { comment: true } } } },
-      'profile triageInbox fragment'
-    );
-  });
 });
 
 describe('superviseRepo — one switch per loop, closing is opt-in', () => {
@@ -1841,23 +1435,20 @@ describe('superviseRepo — one switch per loop, closing is opt-in', () => {
     rejects({ superviseRepo: { closeAccepted: 1 } }, 'a number is not either');
     rejects({ superviseRepo: { release: true } }, 'no such loop');
   });
-
-  test('it can be overlaid in a profile', () => {
-    accepts(
-      { profiles: { night: { superviseRepo: { maintain: false } } } },
-      'profile superviseRepo fragment'
-    );
-    accepts(
-      { profiles: { night: { superviseRepo: false } } },
-      'switched off in a profile'
-    );
-  });
 });
 
-// sync-template's committed record: the scaffold release tag the repo was last synced
-// to, and one entry per change a human decided not to take. It is a record of facts,
-// not a setting, so it has one home — the base config — and no switch.
-describe('syncTemplate — the baseline tag and the deviations held against it', () => {
+describe('syncTemplate in repository records', () => {
+  const acceptsRecord = (record: unknown, note: string) =>
+    assert.ok(validateRecords(record), note);
+  const rejectsRecord = (record: unknown, note: string) =>
+    assert.equal(validateRecords(record), false, note);
+
+  test('offer history must carry a release version', () => {
+    acceptsRecord({ featuresOffered: '0.31.0' }, 'a release version');
+    for (const featuresOffered of ['latest', '0.31', false])
+      rejectsRecord({ featuresOffered }, String(featuresOffered));
+  });
+
   const keep = {
     item: '.github/workflows/ci.yml',
     verdict: 'keep',
@@ -1866,8 +1457,8 @@ describe('syncTemplate — the baseline tag and the deviations held against it',
   };
 
   test('a baseline tag alone, or with deviations, is a record', () => {
-    accepts({ syncTemplate: { tag: 'v0.6.0' } }, 'a baseline only');
-    accepts(
+    acceptsRecord({ syncTemplate: { tag: 'v0.6.0' } }, 'a baseline only');
+    acceptsRecord(
       {
         syncTemplate: {
           tag: 'v0.6.0',
@@ -1882,27 +1473,33 @@ describe('syncTemplate — the baseline tag and the deviations held against it',
   });
 
   test('the baseline is a release tag, and a record without one says nothing', () => {
-    rejects({ syncTemplate: {} }, 'no baseline tag');
-    rejects({ syncTemplate: { tag: 'main' } }, 'a branch is not a release tag');
-    rejects({ syncTemplate: { tag: '0.6.0' } }, 'the tags carry a leading v');
-    rejects({ syncTemplate: false }, 'a record, not a switch');
+    rejectsRecord({ syncTemplate: {} }, 'no baseline tag');
+    rejectsRecord(
+      { syncTemplate: { tag: 'main' } },
+      'a branch is not a release tag'
+    );
+    rejectsRecord(
+      { syncTemplate: { tag: '0.6.0' } },
+      'the tags carry a leading v'
+    );
+    rejectsRecord({ syncTemplate: false }, 'a record, not a switch');
   });
 
   test('every deviation carries the item, the verdict, the reason and the revision', () => {
     for (const field of ['item', 'verdict', 'reason', 'revision'] as const) {
       const { [field]: _dropped, ...rest } = keep;
-      rejects(
+      rejectsRecord(
         { syncTemplate: { tag: 'v0.6.0', deviations: [rest] } },
         `a deviation without ${field}`
       );
     }
-    rejects(
+    rejectsRecord(
       {
         syncTemplate: { tag: 'v0.6.0', deviations: [{ ...keep, reason: '' }] }
       },
       'an empty reason'
     );
-    rejects(
+    rejectsRecord(
       {
         syncTemplate: {
           tag: 'v0.6.0',
@@ -1911,7 +1508,7 @@ describe('syncTemplate — the baseline tag and the deviations held against it',
       },
       'an applied change is not a deviation'
     );
-    rejects(
+    rejectsRecord(
       {
         syncTemplate: {
           tag: 'v0.6.0',
@@ -1920,386 +1517,9 @@ describe('syncTemplate — the baseline tag and the deviations held against it',
       },
       'the revision is a release tag'
     );
-    rejects(
+    rejectsRecord(
       { syncTemplate: { tag: 'v0.6.0', deviations: [{ ...keep, note: 'x' }] } },
       'an unknown field'
-    );
-  });
-
-  test('a profile cannot overlay the record', () => {
-    rejects(
-      { profiles: { ci: { syncTemplate: { tag: 'v0.6.0' } } } },
-      'the record belongs to the base config only'
-    );
-  });
-});
-
-describe('launcher and agents name how workers start and what they run', () => {
-  test('a worker is client:model with an optional effort', () => {
-    accepts(
-      {
-        launcher: 'hc',
-        agents: {
-          'implement-issue': { run: 'claude:opus@high' },
-          'review-issue': { run: 'codex:gpt-6.3-astra@xhigh' }
-        }
-      },
-      'claude and codex workers under hc'
-    );
-    accepts(
-      { agents: { 'review-issue': { run: 'claude:claude-opus-5-5' } } },
-      'a worker without an effort'
-    );
-    accepts(
-      {
-        agents: {
-          'implement-issue': { run: 'opencode:anthropic/claude-opus-5-5@max' }
-        }
-      },
-      'an opencode model carries its provider'
-    );
-    accepts({ launcher: 'builtin' }, 'the default launcher, spelled out');
-  });
-
-  test('a launcher outside the known set is rejected', () => {
-    rejects({ launcher: 'tmux' }, 'an unknown launcher');
-    rejects({ launcher: 'hc --bg' }, 'a command in place of a name');
-  });
-
-  test('a malformed worker string is rejected', () => {
-    for (const run of [
-      'claude',
-      'gemini:pro@high',
-      'claude:@high',
-      'claude:opus@',
-      'claude:opus@turbo',
-      'codex:gpt-6.3-astra@huge',
-      'opencode:claude-opus-5-5',
-      'claude:opus --dangerously-skip-permissions'
-    ]) {
-      rejects({ agents: { 'implement-issue': { run } } }, run);
-    }
-  });
-
-  test('only a skill a queue starts as its own worker takes an entry', () => {
-    rejects(
-      { agents: { 'atomic-commit': { run: 'claude:opus' } } },
-      'a skill that never runs as a worker'
-    );
-    rejects({ agents: { 'review-issue': {} } }, 'an entry with nothing to run');
-    rejects(
-      { agents: { 'review-issue': { run: 'claude:opus', model: 'x' } } },
-      'an unknown field in an entry'
-    );
-  });
-
-  test('a maintenance step takes a worker of its own', () => {
-    for (const step of [
-      'merge-deps',
-      'update-deps',
-      'tituskirch-skills-setup',
-      'sync-manifest-links',
-      'write-agent-instructions',
-      'write-contributing',
-      'compact-readme',
-      'write-docs'
-    ]) {
-      accepts({ agents: { [step]: { run: 'claude:sonnet@medium' } } }, step);
-    }
-  });
-
-  test('a maintenance step escalates from a first worker to a second', () => {
-    const escalate = ['claude:haiku@medium', 'claude:opus@high'];
-    accepts(
-      { agents: { 'update-deps': { escalate } } },
-      'update-deps escalates'
-    );
-    accepts({ agents: { 'merge-deps': { escalate } } }, 'merge-deps escalates');
-    rejects(
-      { agents: { 'write-docs': { escalate } } },
-      'only dependency steps support escalation'
-    );
-    rejects(
-      { agents: { 'update-deps': { escalate: ['claude:haiku@medium'] } } },
-      'a single worker is no escalation'
-    );
-    rejects(
-      {
-        agents: {
-          'update-deps': { escalate: [...escalate, 'codex:gpt-6.3-astra@high'] }
-        }
-      },
-      'escalation is one level'
-    );
-    rejects(
-      {
-        agents: {
-          'update-deps': { escalate: ['claude:haiku@medium', 'claude:opus@x'] }
-        }
-      },
-      'each escalation worker is a worker string'
-    );
-    rejects(
-      { agents: { 'update-deps': { run: 'claude:opus', escalate } } },
-      'run and escalate together'
-    );
-    rejects({ agents: { 'update-deps': {} } }, 'a step entry with nothing');
-    rejects(
-      { agents: { 'implement-issue': { escalate } } },
-      'the work loops take no escalation'
-    );
-    accepts(
-      {
-        profiles: {
-          unattended: { agents: { 'update-deps': { escalate } } }
-        }
-      },
-      'a profile overlays a step entry'
-    );
-  });
-
-  test('worker roles have fixed modes and skill exceptions can opt out', () => {
-    const pair = ['claude:haiku', 'claude:opus@high'];
-    accepts(
-      {
-        agents: {
-          roles: {
-            routine: { run: pair[0] },
-            design: { consensus: pair, rounds: 3 },
-            refine: { consensus: pair, rounds: [3, 1] },
-            dependencies: { escalate: pair }
-          },
-          'write-docs': false
-        }
-      },
-      'operator-assigned roles and a skill opt-out'
-    );
-    for (const roles of [
-      { other: { run: pair[0] } },
-      { routine: { escalate: pair } },
-      { review: { run: pair[0], hard: pair[1] } },
-      { implement: { hard: pair[1] } },
-      { design: { consensus: pair, rounds: [3, 1] } },
-      { refine: { run: pair[0], rounds: [3, 1] } },
-      { dependencies: { run: pair[0], escalate: pair } },
-      { reasoning: false }
-    ])
-      rejects({ agents: { roles } }, JSON.stringify(roles));
-  });
-
-  test('refine-issue runs as one worker or as two that must agree', () => {
-    const consensus = [
-      'claude:claude-fable-5-2@high',
-      'codex:gpt-6.3-astra@high'
-    ];
-    accepts(
-      { agents: { 'refine-issue': { run: 'claude:opus@high' } } },
-      'one refinement worker'
-    );
-    accepts(
-      { agents: { 'refine-issue': { consensus } } },
-      'a consensus pair with the default rounds'
-    );
-    accepts(
-      { agents: { 'refine-issue': { consensus, rounds: [3, 1] } } },
-      'a consensus pair with its own cross and check rounds'
-    );
-    accepts(
-      {
-        agents: {
-          'refine-issue': {
-            consensus: ['claude:opus@high', 'claude:sonnet@high']
-          }
-        }
-      },
-      'a pair from one provider is the config’s choice'
-    );
-    rejects(
-      { agents: { 'refine-issue': { consensus: ['claude:opus@high'] } } },
-      'one worker is no consensus'
-    );
-    rejects(
-      {
-        agents: {
-          'refine-issue': { consensus: [...consensus, 'claude:opus@high'] }
-        }
-      },
-      'consensus is exactly two workers'
-    );
-    rejects(
-      {
-        agents: {
-          'refine-issue': { consensus: ['claude:opus@high', 'codex:gpt@huge'] }
-        }
-      },
-      'each consensus worker is a worker string'
-    );
-    rejects(
-      {
-        agents: {
-          'refine-issue': { run: 'claude:opus@high', consensus }
-        }
-      },
-      'run and consensus together'
-    );
-    rejects(
-      { agents: { 'refine-issue': { run: 'claude:opus', rounds: [2, 2] } } },
-      'rounds belong to a consensus'
-    );
-    for (const rounds of [[2], [2, 2, 2], [0, 2], [2, 0], [1.5, 2], ['2', 2]]) {
-      rejects(
-        { agents: { 'refine-issue': { consensus, rounds } } },
-        `rounds ${JSON.stringify(rounds)}`
-      );
-    }
-    rejects({ agents: { 'refine-issue': {} } }, 'an entry with nothing to run');
-    rejects(
-      {
-        agents: {
-          'refine-issue': { escalate: ['claude:haiku', 'claude:opus'] }
-        }
-      },
-      'refinement takes no escalation'
-    );
-    rejects(
-      { agents: { 'implement-issue': { consensus } } },
-      'only refinement runs as a consensus'
-    );
-    accepts(
-      {
-        profiles: {
-          herdr: { launcher: 'hc', agents: { 'refine-issue': { consensus } } }
-        }
-      },
-      'a profile overlays the refinement entry'
-    );
-    rejects(
-      {
-        profiles: {
-          herdr: { agents: { 'refine-issue': { consensus: ['x', 'y'] } } }
-        }
-      },
-      'the worker pattern still applies to a consensus inside a profile'
-    );
-  });
-
-  test('design-brand takes its own pair and an optional critique limit', () => {
-    const consensus = ['claude:opus@high', 'codex:gpt-6.3-astra@high'];
-    accepts(
-      { agents: { 'design-brand': { consensus } } },
-      'a design pair with the default critique limit'
-    );
-    accepts(
-      { agents: { 'design-brand': { consensus, rounds: 3 } } },
-      'a design pair with a custom critique limit'
-    );
-    for (const entry of [
-      {},
-      { run: consensus[0] },
-      { consensus: [consensus[0]] },
-      { consensus: [...consensus, 'claude:sonnet@high'] },
-      { consensus: ['claude:opus@high', 'unknown:model'] },
-      { consensus, rounds: 0 },
-      { consensus, rounds: [2, 2] }
-    ]) {
-      rejects({ agents: { 'design-brand': entry } }, JSON.stringify(entry));
-    }
-  });
-
-  test('implement-issue may name a hard worker beside its run worker', () => {
-    accepts(
-      {
-        agents: {
-          'implement-issue': {
-            run: 'claude:opus@high',
-            hard: 'claude:claude-fable-5-2@high'
-          }
-        }
-      },
-      'a run worker and a hard worker'
-    );
-    accepts(
-      {
-        agents: {
-          'implement-issue': {
-            run: 'claude:opus@high',
-            hard: 'codex:gpt-6.3-astra@xhigh'
-          }
-        }
-      },
-      'the hard worker may be another client'
-    );
-    rejects(
-      { agents: { 'implement-issue': { hard: 'claude:opus@max' } } },
-      'a hard worker without a run worker'
-    );
-    rejects(
-      {
-        agents: {
-          'implement-issue': {
-            run: 'claude:opus@high',
-            hard: 'claude:opus@turbo'
-          }
-        }
-      },
-      'the hard worker is a worker string'
-    );
-    rejects(
-      {
-        agents: {
-          'review-issue': {
-            run: 'codex:gpt-6.3-astra@high',
-            hard: 'claude:opus'
-          }
-        }
-      },
-      'only implement-issue has a hard worker'
-    );
-    rejects(
-      {
-        agents: {
-          'refine-issue': { run: 'claude:opus@high', hard: 'claude:opus@max' }
-        }
-      },
-      'refinement has no hard worker'
-    );
-    accepts(
-      {
-        profiles: {
-          herdr: {
-            agents: {
-              'implement-issue': {
-                run: 'claude:opus@high',
-                hard: 'claude:claude-fable-5-2@max'
-              }
-            }
-          }
-        }
-      },
-      'a profile overlays the hard worker'
-    );
-  });
-
-  test('a profile switches the launcher and overlays a worker', () => {
-    accepts(
-      {
-        launcher: 'builtin',
-        profiles: {
-          herdr: {
-            launcher: 'hc',
-            agents: { 'review-issue': { run: 'codex:gpt-6.3-astra@high' } }
-          }
-        }
-      },
-      'profile launcher and agents fragment'
-    );
-    rejects(
-      { profiles: { herdr: { launcher: 'nope' } } },
-      'the enum still applies inside a profile'
-    );
-    rejects(
-      { profiles: { herdr: { agents: { 'review-issue': { run: 'x' } } } } },
-      'the worker pattern still applies inside a profile'
     );
   });
 });
@@ -2363,12 +1583,7 @@ describe('preview — where a client reaches the app', () => {
     ]) {
       assert.ok(URL.canParse(origin), `${origin} is a URL`);
       accepts({ preview: { origin, reachability: 'local' } }, origin);
-      accepts(
-        {
-          profiles: { remote: { preview: { origin, reachability: 'private' } } }
-        },
-        `${origin} in a profile`
-      );
+      accepts({ preview: { origin, reachability: 'private' } }, origin);
     }
     for (const origin of [
       'http://localhost:65536',
@@ -2385,12 +1600,7 @@ describe('preview — where a client reaches the app', () => {
       'http://preview.0x1f:3000'
     ]) {
       rejects({ preview: { origin, reachability: 'local' } }, origin);
-      rejects(
-        {
-          profiles: { remote: { preview: { origin, reachability: 'private' } } }
-        },
-        `${origin} in a profile`
-      );
+      rejects({ preview: { origin, reachability: 'private' } }, origin);
     }
   });
 
@@ -2420,42 +1630,12 @@ describe('preview — where a client reaches the app', () => {
       'a tunnel setting beside the route'
     );
   });
-
-  test('a local and a remote profile each declare their own route', () => {
-    accepts(
-      {
-        preview: { origin: 'http://localhost:3000', reachability: 'local' },
-        profiles: {
-          unattended: {
-            preview: {
-              origin: 'https://server.tailnet.ts.net',
-              reachability: 'private'
-            }
-          }
-        }
-      },
-      'a remote profile over a local base'
-    );
-    rejects(
-      {
-        profiles: {
-          unattended: {
-            preview: { origin: 'https://x.example.com', reachability: 'vpn' }
-          }
-        }
-      },
-      'the constraint still applies inside a profile'
-    );
-  });
 });
 
 describe('release routes use only stages', () => {
   test('legacy endpoints are invalid even beside an explicit route', () => {
     rejects({ release: { head: 'dev', stages: ['dev', 'main'] } }, 'head');
-    rejects(
-      { profiles: { ship: { release: { base: 'main' } } } },
-      'profile base'
-    );
+    rejects({ release: { base: 'main', stages: ['main'] } }, 'base');
   });
 
   test('explicit routes support one or more distinct literal branches', () => {
@@ -2466,15 +1646,16 @@ describe('release routes use only stages', () => {
         release: {
           stages: ['integration/a', 'staging', 'stable'],
           promote: 'auto'
-        },
-        profiles: {
-          direct: { release: { stages: ['stable'], promote: false } }
         }
       },
       'custom route independent of pr.base'
     );
     rejects({ release: { stages: [] } }, 'empty chain');
     rejects({ release: { stages: ['dev', 'dev'] } }, 'repeated stage');
-    rejects({ profiles: { bad: { release: { stages: [''] } } } }, 'empty name');
+    accepts(
+      { release: { stages: ['stable'], promote: false } },
+      'direct with promotion disabled'
+    );
+    rejects({ release: { stages: [''] } }, 'empty name');
   });
 });

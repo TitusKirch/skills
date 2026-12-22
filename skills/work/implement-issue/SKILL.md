@@ -1,7 +1,6 @@
 ---
 name: implement-issue
 metadata:
-  worker-role: implement
   summary: Implements one tracked issue and pushes it for AI review — claim, implement, verify, push, hand off.
 description: Implements a single tracked issue across GitHub (gh), GitLab (glab), Linear (MCP) or local issue files — claims it via the lifecycle label, implements on a branch (fresh from approved, or re-work from changes-requested after review feedback), runs the repo's checks, commits and PUSHES, and hands the issue to the review loop by advancing the label to review. It never reviews its own work — the separate review-issue skill does that. Tracker, label lifecycle and branch strategy come from the committed config (.tituskirch-skills.json). Use when the user wants to work, implement, action or pick up one specific issue or ticket, or says things like "work issue 42", "arbeite Issue 42 ab", "implementiere Ticket X", or "address the review feedback on issue Y". Not on a mere remark that an issue is waiting.
 allowed-tools:
@@ -54,7 +53,7 @@ Resolve config via [`templates/resolve-config.sh`](templates/resolve-config.sh) 
 
 - Direct runs follow the [CI opt-in notice](REFERENCE.md#ci-opt-in-notice).
 - **Use the [reading map](REFERENCE.md#reading-this-file)** to retrieve sections by workflow step. Open the selected tracker recipe for [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md).
-- **Handed a profile by a queue, check it before any lock**: `sh "$skill/templates/resolve-config.sh" --explain` must report the queue's profile, or none where it named none. Any other, or a config that does not resolve → stop as `error`, nothing locked or claimed ([launching a worker](REFERENCE.md#launching-a-worker)).
+- Before locks or claims confirm the assigned revision, tracker and attendance. Run `sh "$skill/templates/resolve-config.sh" --check work --check labels`. Stop on mismatch or a migration hold ([launching a worker](REFERENCE.md#launching-a-worker)).
 - **Under `tracker: local`, then run** `sh "$skill/templates/work-loop.sh" store-branch`. Non-zero → the same stop, with its message ([why](trackers/local.md#which-tree-is-the-tracker)).
 
 ### 2. Resolve the target issue

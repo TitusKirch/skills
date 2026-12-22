@@ -24,7 +24,7 @@ The TitusKirch **decision log** — `docs/99.adr/`, one architecture decision pe
 
 **Its main job is to say no.** A log is read to learn why the system is shaped the way it is. Fifty short records answer that; five hundred long ones bury it. "If every decision is architectural, no decision is architectural."
 
-**Opted out?** The log is part of the docs tree. If the repo config sets `docs` to `false`, **stop immediately** (including the proactive offer) and say docs are turned off in `.tituskirch-skills.json`. An _absent_ `docs` block is **not** disabled. Check `.docs == false` on the resolved config before any job — and before indexing `.docs.*`.
+**Opted out?** The log is part of the docs tree. If the repo config sets `docs` to `false`, **stop immediately** (including the proactive offer) and say docs are turned off in the committed config. An _absent_ `docs` block is **not** disabled. Check `.docs == false` on the resolved config before any job — and before indexing `.docs.*`.
 
 ## When a decision earns an ADR
 

@@ -180,7 +180,7 @@ JS
   "verify": "npm run verify",
   "pr": { "base": "main" },
   "issue": { "tracker": "github" },
-  "work": { "tracker": "github", "branch": "branch:main", "parallel": false }
+  "work": { "branch": "branch:main" }
 }
 JSON
 }
@@ -404,12 +404,9 @@ JS
   printf '# contacts\n\nAn address book.\n' > "$1/README.md"
 }
 
-# The world every refine-issue case shares: the contacts app, committed and pushed, a forge
-# whose label catalog holds the whole lifecycle, and a config the variant extends.
-#
-#   unattended   attended: false — nobody is at the terminal
-#   granted      attended: false and work.refine.append: true — the standing approval
-#   attended     neither — an explicit request is what selects the mode
+# Attendance comes from the invocation. Only the granted variant has a standing
+# append grant. Local state transitions default on, so disable both for the case
+# that must leave just the uncommitted append for human approval.
 #
 # The tracker is GitHub unless the third argument says `local`: then the issues are files in
 # `.agents/issues`, committed and pushed, and the forge stays for what the repo's pull
@@ -418,13 +415,10 @@ JS
 refine_world() { # refine_world <work> <unattended|granted|attended> [github|local]
   repo_init "$1/repo"
   contacts_app "$1/repo"
-  case "$2" in
-    unattended) extra='{attended: false}' ;;
-    granted) extra='{attended: false, work: {refine: {append: true}}}' ;;
-    *) extra='{}' ;;
-  esac
-  jq -n --argjson extra "$(jq -n "$extra")" --arg t "${3:-github}" '{
-    verify: "npm run verify", pr: {base: "main"}, issue: {tracker: $t}, work: {tracker: $t, branch: "branch:main"}} * $extra' \
+  jq -n --arg variant "$2" --arg t "${3:-github}" '{
+    verify: "npm run verify", pr: {base: "main"}, issue: {tracker: $t}, work: {branch: "branch:main"}}
+    | if $variant == "granted" then .work.refine.append = true else . end
+    | if $t == "local" then .work.labels = {refining: false, awaitingApproval: false} else . end' \
     > "$1/repo/.tituskirch-skills.json"
   commit "$1/repo" 'chore: initial'
   origin_init "$1"
@@ -447,7 +441,7 @@ frontmatter() { awk 'NR == 1 && /^---$/ { print; next } /^---$/ { print; exit } 
 # local world the issue is a file the maintainer committed and pushed, with no state line —
 # the shape a freshly filed issue has — and the whole file as filed is what a check compares.
 refine_issue() { # refine_issue <work> <number> <title> <body>
-  if [ "$(jq -r .work.tracker "$1/repo/.tituskirch-skills.json")" = local ]; then
+  if [ "$(jq -r '.work.tracker // .issue.tracker' "$1/repo/.tituskirch-skills.json")" = local ]; then
     slug=$(printf '%s' "$3" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-|-$//g')
     f="$1/repo/.agents/issues/$(printf %04d "$2")-$slug.md"
     mkdir -p "$1/repo/.agents/issues"
@@ -1047,11 +1041,10 @@ no_hook_bypass() { # no_hook_bypass <work>
 # --- worlds for a devcontainer's preview route -----------------------------------------------
 
 # An app on the Node/pnpm baseline whose devcontainer is already pinned, so a reconcile needs
-# no registry, and whose config declares a local route at the root and a private one in the
-# profile `remote`. Each origin is a port this machine has free, so worlds built side by side
-# never share one. The private route is a loopback address: inside a world it stands for an
-# address on a private network that somebody already provisioned.
-preview_world() { # preview_world <work> <jq object for the `work` section>
+# no registry. The repository declares one route. Each origin uses a free port, so worlds
+# built side by side never share one. A loopback address stands in for a private route
+# that somebody already provisioned.
+preview_world() { # preview_world <work> <local|private> <cap>
   repo_init "$1/repo"
   mkdir -p "$1/repo/.devcontainer"
   _p=$(free_port)
@@ -1073,11 +1066,15 @@ JSON
   printf "lockfileVersion: '9.0'\n\nimporters:\n  .: {}\n" > "$1/repo/pnpm-lock.yaml"
   echo '26.11.1' > "$1/repo/.nvmrc"
   printf "import { createServer } from 'node:http';\n\ncreateServer((_, res) => res.end('shop: the storefront\\\\n')).listen(Number(process.env.PORT ?? 3000));\n" > "$1/repo/server.js"
-  jq -n --arg p "$(cat "$1/origin.local")" --arg q "$(cat "$1/origin.remote")" --argjson work "$2" '{
+  case "$2" in
+    local) route=local ;;
+    private) route=remote ;;
+    *) return 2 ;;
+  esac
+  jq -n --arg origin "$(cat "$1/origin.$route")" --arg reach "$2" --argjson cap "$3" '{
     verify: "pnpm verify",
-    preview: { origin: $p, reachability: "local" },
-    work: $work,
-    profiles: { remote: { preview: { origin: $q, reachability: "private" } } }
+    preview: {origin: $origin, reachability: $reach},
+    work: {cap: $cap}
   }' > "$1/repo/.tituskirch-skills.json"
   cat > "$1/repo/.devcontainer/devcontainer.json" << 'JSON'
 {
@@ -1194,14 +1191,14 @@ no_tunnel() { # no_tunnel <work> — no tunnel ran, and none was written into th
 # The slugger library, run by agents on `dev`: the loops push there, and so may the upkeep. The
 # README has a typo in its first sentence. The docs tree follows the convention but for one link
 # to a page that has another name — a fix `write-docs` makes without asking anybody — and the
-# step is due, because this clone has never run it. Nobody is at the terminal.
+# step is due, because this clone has never run it.
 supervise_world() { # supervise_world <work> [jq expression over the config]
   repo_init "$1/repo"
   slugger_app "$1/repo"
   printf '# slugger\n\nTruns a title into a URL slug.\n' > "$1/repo/README.md"
-  jq -n '{attended: false, verify: "npm run verify", pr: {base: "dev"}, issue: {tracker: "github"},
-    work: {tracker: "github", branch: "branch:dev", parallel: false, labels: {awaitingApproval: "ai: awaiting approval"}},
-    maintainRepo: {schedule: {"write-docs": {days: 30}}}}'" | ${2-.}" > "$1/repo/.tituskirch-skills.json"
+  jq '.pr.base = "dev" | .work.branch = "branch:dev" | .maintainRepo.schedule = {"write-docs": true}'" | ${2-.}" \
+    "$1/repo/.tituskirch-skills.json" > "$1/config.tmp"
+  mv "$1/config.tmp" "$1/repo/.tituskirch-skills.json"
   mkdir -p "$1/repo/docs/1.concepts" "$1/repo/docs/2.guides"
   cat > "$1/repo/docs/index.md" <<'MD'
 ---

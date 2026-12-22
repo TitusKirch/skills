@@ -7,11 +7,13 @@ const read = (path: string) =>
 const schema = JSON.parse(read('tituskirch-skills.schema.json')) as {
   properties: Record<string, { deprecated?: boolean; oneOf?: unknown }>;
 };
-const keys = Object.entries(schema.properties).filter(
-  ([key, value]) =>
-    value.deprecated === true ||
-    (!('oneOf' in value) && !['$schema', 'profiles'].includes(key))
-);
+const keys = Object.entries(schema.properties)
+  .filter(
+    ([key, value]) =>
+      key !== '$schema' && !value.deprecated && !('oneOf' in value)
+  )
+  .map(([key]) => key)
+  .sort();
 
 for (const path of [
   'skills/meta/tituskirch-skills-setup/SKILL.md',
@@ -23,13 +25,11 @@ for (const path of [
       .find((line) => line.startsWith('Preference keys at the root'))
       ?.split('. ', 1)[0];
     assert.ok(inventory, `${path}: root preferences inventory is missing`);
-    for (const [key, value] of keys) {
-      const current = value.deprecated !== true;
-      assert.equal(
-        inventory.includes(`\`${key}\``),
-        current,
-        `${path}: root preferences inventory ${current ? 'omits current' : 'lists deprecated'} key \`${key}\``
-      );
-    }
+    const listed = Array.from(
+      inventory.matchAll(/`([^`]+)`/g),
+      (match) => match[1]
+    ).sort();
+    // A one-way inclusion check misses removed keys still offered to new users.
+    assert.deepEqual(listed, keys, path);
   });
 }
