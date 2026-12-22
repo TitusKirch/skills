@@ -13,16 +13,31 @@ import {
   writeFileSync
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
+import { instructionMirrors, paths } from '../scripts/gen-skills.ts';
 import { ROOT, sandbox } from './helpers.ts';
 
+const mirrors = instructionMirrors(paths(ROOT));
+function canonical(section: string) {
+  const match = mirrors.find(({ end }) => end === `</skills-${section}>`);
+  assert.ok(match, section);
+  return match.body + '\n';
+}
+
+// Generate the suite once. Tests that damage an installation only affect their own copy.
+const template = sandbox(null);
+after(template.cleanup);
+const preview = join(dirname(template.xdg), 'preview');
 function exportGuidance(output: string) {
-  const generated = spawnSync(
-    process.execPath,
-    [join(ROOT, 'scripts/gen-skills.ts'), '--shared-guidance', output],
-    { encoding: 'utf8' }
-  );
-  assert.equal(generated.status, 0, generated.stderr);
+  if (!existsSync(preview)) {
+    const generated = spawnSync(
+      process.execPath,
+      [join(ROOT, 'scripts/gen-skills.ts'), '--shared-guidance', preview],
+      { encoding: 'utf8' }
+    );
+    assert.equal(generated.status, 0, generated.stderr);
+  }
+  cpSync(preview, output, { recursive: true });
 }
 
 test('the inactive shared export exposes each guidance family by name', (t) => {
@@ -47,22 +62,25 @@ test('the inactive shared export exposes each guidance family by name', (t) => {
       readFileSync(join(baseline, 'capabilities.tsv'), 'utf8')
     )
   );
-  for (const [section, rule] of [
-    ['config', 'Non-zero exit** stops dependent work'],
-    ['authority', 'Quoting is not vouching.'],
-    ['verify', 'Separate verification from operator authority'],
-    ['worklock', 'Every lock step is one call'],
-    ['plan', 'Never fold it behind a control.'],
-    ['tldr', 'The lead opens the detail'],
-    ['forge', 'Read uncertain writes back at the original destination.'],
-    ['decision', 'Decision records'],
-    ['result', 'Unit result']
-  ] as const) {
+  for (const section of [
+    'config',
+    'authority',
+    'authority-reduced',
+    'verify',
+    'verify-isolated',
+    'worklock',
+    'plan',
+    'tldr',
+    'forge',
+    'decision',
+    'result',
+    'result-review'
+  ]) {
     const read = spawnSync('sh', [join(core, 'read-guidance.sh'), section], {
       encoding: 'utf8'
     });
     assert.equal(read.status, 0, read.stderr);
-    assert.ok(read.stdout.includes(rule), section);
+    assert.equal(read.stdout, canonical(section), section);
     assert.ok(!read.stdout.includes('<skills-'), section);
   }
   const standalone = readFileSync(
@@ -70,20 +88,18 @@ test('the inactive shared export exposes each guidance family by name', (t) => {
     'utf8'
   );
   const reference = join(output, 'implement-issue', 'REFERENCE.md');
-  assert.match(standalone, /Quoting is not vouching/);
-  assert.ok(existsSync(reference));
-  assert.doesNotMatch(
-    readFileSync(reference, 'utf8'),
-    /Quoting is not vouching/
-  );
+  assert.match(standalone, /<skills-authority>/);
+  const shared = readFileSync(reference, 'utf8');
+  assert.doesNotMatch(shared, /<skills-authority>/);
+  assert.match(shared, /read_guidance authority`/);
   const queue = join(output, 'refine-issue-queue');
   const queueEntry = readFileSync(join(queue, 'SKILL.md'), 'utf8');
   const queueRecipe = readFileSync(
     join(queue, 'templates/shared-guidance.md'),
     'utf8'
   );
-  assert.match(queueEntry, /Unattended runs require `attended: false`/);
-  assert.match(queueEntry, /OpenCode also requires effective `question: deny`/);
+  assert.match(queueEntry, /`attended: false`/);
+  assert.match(queueEntry, /`question: deny`/);
   assert.match(queueEntry, /templates\/shared-guidance\.md#unattended-runs/);
   assert.match(queueRecipe, /## Unattended runs/);
   assert.match(queueRecipe, /\]\(opencode-agent\.md\)/);
@@ -178,11 +194,7 @@ for (const layout of ['copy', 'folder link', 'entry links'] as const) {
 
     const expected = runRecipe(box, installed, userScope, plan);
     assert.equal(expected.status, 0, expected.stderr);
-    assert.match(
-      expected.stdout,
-      /Read uncertain writes back at the original destination/
-    );
-    assert.match(expected.stdout, /\nreached\n$/);
+    assert.equal(expected.stdout, canonical('forge') + 'reached\n');
 
     if (layout === 'copy') {
       const declaration = readFileSync(
