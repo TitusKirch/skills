@@ -5929,7 +5929,7 @@ esac
               : 'github.com/o/r';
           git('remote', 'set-url', 'origin', `https://${target}.git`);
           const filled = command
-            .replace('/absolute/path/to/this/skill', join(skills, skill))
+            .replace('/absolute/path/to/this/skill', '$skill')
             .replace(/ \[<[^\]]*\]/g, '')
             .replace(/<[a-z][^<>\n]*>/gi, (blank) => blanks[blank] ?? blank);
           const drain = filled.includes('worker-result --drain')
@@ -5949,15 +5949,20 @@ sh "$skill/templates/work-loop.sh" task admit "$task" i implement "$issue" brief
             'sh',
             [
               '-c',
-              `skill='${join(skills, skill)}' ${VARS}
-main='${dir}' f='${issue}' snapshot='${issue}' block=Decided runner='${join(dir, 'bin/verify')}'
+              `skill="$1" ${VARS}
+main="$2" f="$3" snapshot="$3" block=Decided runner="$4"
 provider=github head_qualified=github.com/o/r endpoints=https://github.com/o/r.git
 read_commit=$(git rev-parse HEAD)
 governing=$read_commit
 read=$(git hash-object --no-filters "$snapshot")
 issue=local:0007-a fingerprint=$read append=hint.txt
 after=$read
-set -e -- ready\n${drain}${handoff}${filled}`
+set -e -- ready\n${drain}${handoff}${filled}`,
+              'sh',
+              join(skills, skill),
+              dir,
+              issue,
+              join(dir, 'bin/verify')
             ],
             {
               cwd: dir,

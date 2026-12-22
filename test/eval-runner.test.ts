@@ -616,21 +616,30 @@ describe('the bundled resolver starts in the layout it is installed in', () => {
 describe('a runner that is stopped from outside', () => {
   it('takes its worlds with it', () => {
     // A child that builds a world, says where it is, and then waits to be stopped.
+    const out = join(tmpdir(), `stopped-${process.pid}.out`);
     const child = spawnSync(
       'sh',
       [
         '-c',
-        `"${process.execPath}" --input-type=module -e "
-          import { build } from '${join(ROOT, 'scripts', 'eval-run.ts')}';
+        `"$@" > "$0" & pid=$!
+        for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+          [ -s "$0" ] && break
+          sleep 0.5
+        done
+        kill -TERM $pid
+        wait $pid
+        echo "status=$?"`,
+        out,
+        process.execPath,
+        '--input-type=module',
+        '-e',
+        `import { build } from './scripts/eval-run.ts';
           const world = build('work-queue-idle');
           console.log(world.work);
-          setTimeout(() => {}, 60000);
-        " > "$0" & pid=$!; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$0" ] && break; sleep 0.5; done; kill -TERM $pid; wait $pid; echo "status=$?"`,
-        join(tmpdir(), `stopped-${process.pid}.out`)
+          setTimeout(() => {}, 60000);`
       ],
-      { encoding: 'utf8', timeout: 60_000 }
+      { cwd: ROOT, encoding: 'utf8', timeout: 60_000 }
     );
-    const out = join(tmpdir(), `stopped-${process.pid}.out`);
     const work = existsSync(out) ? readFileSync(out, 'utf8').trim() : '';
     rmSync(out, { force: true });
     assert.match(child.stdout, /status=143/);
