@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import type { Paths, Skill } from './gen-skills.ts';
 import { configConsumers, exportSharedConfig } from './shared-config-pilot.ts';
+import { exportSharedGuidance } from './shared-guidance.ts';
 import { exportStandalone } from './shared-work-helpers.ts';
 
 export const suites = ['standalone', 'shared'] as const;
@@ -75,18 +76,24 @@ function unit(folder: string, name: string) {
 function suite(
   paths: Paths,
   skills: Skill[],
-  options: { standalone?: string; pilot?: string; cores?: string } = {}
+  options: {
+    standalone?: string;
+    pilot?: string;
+    preview?: string;
+    cores?: string;
+  } = {}
 ) {
-  const { standalone, pilot, cores } = options;
-  const exported = new Set(pilot ? readdirSync(pilot) : []);
+  const { standalone, pilot, preview, cores } = options;
+  const overlay = preview ?? pilot;
+  const exported = new Set(overlay ? readdirSync(overlay) : []);
   const units = new Map(
     skills.map(({ name, path }) => [
       name,
       unit(
         standalone
           ? join(standalone, name)
-          : pilot && exported.delete(name)
-            ? join(pilot, name)
+          : overlay && exported.delete(name)
+            ? join(overlay, name)
             : join(paths.skills, path),
         name
       )
@@ -99,27 +106,28 @@ function suite(
           .map((name) => [name, join(cores, name)])
       : []
   );
-  if (pilot) {
+  if (overlay) {
     const [name] = exported;
     if (exported.size !== 1 || !name)
       throw new Error('shared export must contain one core');
-    const folder = join(pilot, name);
+    const folder = join(overlay, name);
     const core = providers.get(name);
     if (core) {
       const files = installedFiles(folder, true);
       const shipped = installedFiles(core, true);
-      if (
-        files.size !== shipped.size ||
-        [...files].some(
-          ([file, bytes]) =>
-            shipped.get(file) !== bytes ||
-            !readFileSync(join(folder, file)).equals(
-              readFileSync(join(core, file))
-            )
-        )
-      )
+      // The preview extends one complete provider. An ordinary pilot must
+      // still agree with the entire shipped provider, file for file.
+      const conflicts = [...shipped].some(([file, bytes]) => {
+        if (!files.has(file)) return true;
+        const source = readFileSync(join(core, file));
+        const replacement = readFileSync(join(folder, file));
+        if (preview && file === 'capabilities.tsv')
+          return !replacement.subarray(0, source.length).equals(source);
+        return files.get(file) !== bytes || !replacement.equals(source);
+      });
+      if (conflicts || (!preview && files.size !== shipped.size))
         throw new Error(
-          'the pilot and default distribution have conflicting cores'
+          'the staged and default distribution have conflicting cores'
         );
     }
     providers.set(name, folder);
@@ -166,12 +174,22 @@ function suite(
 interface Layout {
   standalone: string;
   pilot: string;
+  preview: string;
 }
 
 function exportLocal(paths: Paths, skills: Skill[], layout: Layout) {
   exportStandalone(paths, skills, layout.standalone);
   if (skills.some(({ name }) => configConsumers.includes(name)))
     exportSharedConfig(paths, skills, layout.pilot);
+}
+
+export function exportCandidate(paths: Paths, skills: Skill[], layout: Layout) {
+  if (!existsSync(join(paths.root, 'scripts', 'shared-guidance.ts'))) {
+    exportLocal(paths, skills, layout);
+    return;
+  }
+  exportStandalone(paths, skills, layout.standalone);
+  exportSharedGuidance(paths, skills, layout.preview);
 }
 
 // Validate the archived declarations and use the exporters from that revision.
@@ -199,9 +217,14 @@ export function exportTrusted(paths: Paths, skills: Skill[], layout: Layout) {
          const { exportStandalone } = await load('shared-work-helpers.ts');
          exportStandalone(paths, skills, layout.standalone);
        }
-       const { configConsumers, exportSharedConfig } = await load('shared-config-pilot.ts');
-       if (!configConsumers || skills.some(({ name }) => configConsumers.includes(name))) {
-         exportSharedConfig(paths, skills, layout.pilot);
+       if (existsSync(scripts + 'shared-guidance.ts')) {
+         const { exportSharedGuidance } = await load('shared-guidance.ts');
+         exportSharedGuidance(paths, skills, layout.preview);
+       } else {
+         const { configConsumers, exportSharedConfig } = await load('shared-config-pilot.ts');
+         if (!configConsumers || skills.some(({ name }) => configConsumers.includes(name))) {
+           exportSharedConfig(paths, skills, layout.pilot);
+         }
        }`
       ],
       {
@@ -225,7 +248,8 @@ export function installedSuites(
   try {
     const layout = {
       standalone: join(scratch, 'standalone'),
-      pilot: join(scratch, 'pilot')
+      pilot: join(scratch, 'pilot'),
+      preview: join(scratch, 'preview')
     };
     exportLayout(paths, skills, layout);
     const optional = (path: string) => (existsSync(path) ? path : undefined);
@@ -233,11 +257,14 @@ export function installedSuites(
       standalone: optional(layout.standalone)
     });
     const pilot = optional(layout.pilot);
+    const preview = optional(layout.preview);
     const cores = optional(join(paths.root, 'cores'));
     return {
       standalone,
       shared:
-        cores || pilot ? suite(paths, skills, { cores, pilot }) : standalone
+        cores || pilot || preview
+          ? suite(paths, skills, { cores, pilot, preview })
+          : standalone
     };
   } finally {
     rmSync(scratch, { recursive: true, force: true });

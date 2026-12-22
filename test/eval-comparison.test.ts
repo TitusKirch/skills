@@ -3290,6 +3290,7 @@ function executableComparison(
     'scripts/shared-config-pilot.ts',
     'scripts/shared-work-helpers.ts',
     'cores/tituskirch-core',
+    'scripts/shared-guidance.ts',
     '.claude-plugin/plugin.json',
     'evals/bin',
     'evals/fixtures/lib.sh',

@@ -13,6 +13,8 @@ date: '2026-07-23'
 
 > **Partly superseded by** [ADR-0069](/adr/0069-share-work-loop-helpers-through-the-core). The approved work-helper consumers bind the shared runtime by default.
 
+> **Partly superseded by** [ADR-0070](/adr/0070-serve-shared-guidance-from-the-core). A shared variant may also read guidance from its validated core. Standalone mirroring continues.
+
 ## Context
 
 Several skills need the same text: how to resolve `.tituskirch-skills.json`, and the author-authority rule. The instinct is to write it once and link to it.

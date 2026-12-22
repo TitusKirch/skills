@@ -9,6 +9,8 @@ date: '2026-12-19'
 
 > **Partly superseded by** [ADR-0069](/adr/0069-share-work-loop-helpers-through-the-core). The approved work-helper consumers move to a shared default with a standalone return.
 
+> **Partly superseded by** [ADR-0070](/adr/0070-serve-shared-guidance-from-the-core). Shared variants may defer guidance prose as well as declare runtime operations. Standalone remains the rollback route.
+
 Partly supersedes [ADR-0003](/adr/0003-mirror-shared-content-into-each-skill). Permit a deduplication dependency only for the resolver pilot. Mirroring, isolation checks, standalone assets and the cross-folder link ban continue to apply outside that exception.
 
 Partly supersedes [ADR-0020](/adr/0020-separate-installable-alone-from-runnable-alone). Extend the installable-alone and runnable-alone distinction to the pilot’s runtime dependency. The rules for declared, checked sibling calls still apply.

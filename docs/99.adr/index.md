@@ -70,6 +70,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0067](/adr/0067-select-workers-by-role-with-skill-exceptions)                         | Select workers by role with skill exceptions                           | accepted   | 2026-12-20 |
 | [ADR-0068](/adr/0068-verify-the-code-destination-per-operation)                            | Verify the code destination per operation                              | accepted   | 2026-12-20 |
 | [ADR-0069](/adr/0069-share-work-loop-helpers-through-the-core)                             | Share work-loop helpers through the core                               | accepted   | 2026-12-20 |
+| [ADR-0070](/adr/0070-serve-shared-guidance-from-the-core)                                  | Serve shared guidance from the core                                    | accepted   | 2026-12-21 |
 
 ## Numbers without a record
 

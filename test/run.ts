@@ -40,6 +40,8 @@ const SLOW: Record<string, string> = {
   'resolve-config': 'resolves hundreds of layered configs in fresh shells',
   'rolling-admission': 'replays whole drains through the scheduler',
   'shared-config-pilot': 'exports and rolls back complete installations',
+  'shared-guidance':
+    'checks provider and consumer bindings in fresh shells across install layouts',
   'shared-work-helpers': 'exports and rolls back complete installations',
   'skill-dependencies': 'syncs broken copies of the suite',
   'skill-sizes': 'measures suites across several repository histories',

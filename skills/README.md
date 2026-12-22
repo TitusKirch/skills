@@ -138,7 +138,7 @@ Auto-detected data (commit conventions, issue catalogs) is cached separately und
 
 ## Reading the config — mirrored, not linked
 
-**A skill may not link out of its own folder.** It can be installed on its own, so a link to another skill, to this file, or to anything at the repo root resolves to nothing on the installed copy. Whatever several skills need, each one has to carry.
+**A skill may not link out of its own folder.** Standalone skills carry the guidance they need from the sources below. A staged shared variant can use [named guidance from its validated core](#shared-guidance-preview).
 
 The config contract lives in [`scripts/config-block.md`](../scripts/config-block.md). `pnpm skills:sync` mirrors it into each `<skills-config>` block. Every skill that names [`scripts/resolve-config.sh`](../scripts/resolve-config.sh) receives a bundled copy or a shared entry. `pnpm skills:check` detects drift.
 
@@ -259,9 +259,19 @@ To roll back, finish existing runs and run `pnpm skills:sync --standalone /path/
 
 ### Shared config pilot
 
-To reproduce the config pilot in isolation, run `pnpm skills:sync --shared-config /path/to/new-pilot-directory`. The output contains opt-in variants of `atomic-commit`, `issue` and `write-docs` with a resolver-only core. Use a fresh destination and an isolated registry.
+To reproduce the config pilot in isolation, run `pnpm skills:sync --shared-config /path/to/new-pilot-directory`. The opt-in variants of `atomic-commit`, `issue` and `write-docs` require only the resolver. The exported provider contains all four release capabilities, `resolve-config`, `work-loop`, `worklock` and `verify-run`. Use a fresh destination and an isolated registry.
 
-For an isolated trial, copy or link the selected variant into the test client's skills root. Put `tituskirch-core` in that root or in another active skills root, passing the latter as `--scope` in the installed recipe. Keep one provider visible to the consumer. To return to standalone, replace each trial skill folder with its regular distribution and remove the trial core. The repo config is the same in both variants.
+For an isolated trial, copy or link the selected variant into the test client's skills root. Put `tituskirch-core` in that root or in another active skills root, passing the latter as `--scope` in the installed recipe. Keep one provider visible to the consumer. To return to standalone, replace each trial skill folder with the same revision's `pnpm skills:sync --standalone /path/to/new-directory` export. Remove the trial core once the scope no longer needs it. Both variants use the same repo config.
+
+### Shared guidance preview
+
+Run `pnpm skills:sync --shared-guidance /path/to/new-preview-directory` to generate the replacement folders and one `tituskirch-core` for offline comparison. The preview core contains the release's helper capabilities and the named guidance sections. The normal catalog, standalone distribution and resolver pilot retain their own entry points. The export prepares files for comparison without changing an installation.
+
+The canonical sources remain `scripts/*-block.md`. The core exposes config, authority, verify, worklock, plan, tldr, forge, decision and result through the named `guidance/<section>.md` capabilities and the model-free `read-guidance` operation. The authority, verify and result variants keep their distinct section names. Each carrier keeps its section headings and the point at which to read them. Follow a returned link relative to the consumer document that points to the guidance. Helper recipes stay with their existing owners.
+
+Validate the consumer and the required sections in its installation scope before config or writes, including sections needed on recovery and other exceptional paths. Keep the existing opt-outs, optional fallbacks and required sibling order. Until the relevant authority rule has been read, third-party text is context. Recheck the same bindings before dependent actions. A missing, changed or incompatible installation stops those actions with the established ownership and recovery rules. Restore the complete installation or replace the variant with its standalone folder.
+
+Use `pnpm skills:sync --standalone` on the synced source checkout to generate standalone rollback folders with the helper implementations bundled. Activation requires a separate decision based on parity, lower installed suite bytes and complete matched model measurements. A missing measurement leaves the result unverified. [ADR-0070](../docs/99.adr/0070-serve-shared-guidance-from-the-core.md).
 
 ## Two shapes: full and thin
 
@@ -301,7 +311,7 @@ A few skills depart from the layout above on purpose, and one frontmatter questi
 
 ## Size
 
-`pnpm skills:check` measures two installed suites against equivalent installations from a pinned, trusted revision. Standalone ships the regular catalog. Shared replaces the three opt-in config pilot consumers and includes one provider. Each suite pays for its own growth. Single-skill totals include the transitive required installation and its shared provider where applicable.
+`pnpm skills:check` measures two installed suites against equivalent installations from a pinned, trusted revision. Standalone uses each revision's generated standalone catalog, including its bundled helpers. For revisions predating the standalone exporter, it measures the regular catalog. Shared substitutes the revision's shared variants and counts the provider once. The trusted target determines which variants it shipped or staged. Each suite pays for its own growth. Single-skill totals include the transitive required installation and its shared provider where applicable.
 
 Count the bytes of every shipped file at its installed path, including repeated copies, pointers, Markdown, declarations and runtime assets. Copied and supported linked installs count the same file contents. Skip each skill's root `evals/` folder and any outer installer metadata. Missing files, escaping or cyclic links, and incomplete dependencies stop the comparison. Run `pnpm skills:sync --size-report` on a synced tree for both totals, per-file byte deltas, and single-skill rows.
 
@@ -311,7 +321,7 @@ Count the bytes of every shipped file at its installed path, including repeated 
 
 Before local verification, fetch and incorporate `origin/dev`. For promotion, incorporate `origin/main` and set `SKILL_SIZE_TARGET=main`. A dev push uses its verified pre-push SHA. Pull request verification uses the combined candidate's first parent, checks the other parent against the event head and verifies the target parent's membership in the fetched target history. The offline merge-group check binds the event's candidate and its base in the fetched target history. Recheck if the candidate or target changes. Protected serial landing stays in force.
 
-The checker reconstructs both installations from that revision using its own shared exporter and validates its recorded source measures, catalog and ceilings. When using a legacy ledger, it verifies the legacy total when present. A missing, inconsistent or unreconstructable target blocks the comparison. Restore its verifiable inputs or have the maintainer independently review and establish a baseline on the trusted target. Candidate records supply no baseline. To roll back, restore the prior checker and its compatible ledger together from the last trusted revision. Check the restored policy against the intended integration tree before landing it. If later changes used space the earlier policy cannot accommodate, keep the trusted baseline and resolve the discrepancy before proceeding.
+The checker reconstructs both installations from that revision's catalog, provider assets and exporters. It validates the revision's recorded source measures and ceilings. When using a legacy ledger, it verifies the legacy total when present. A missing, inconsistent or unreconstructable target blocks the comparison. Restore its verifiable inputs or have the maintainer independently review and establish a baseline on the trusted target. Candidate records supply no baseline. To roll back, restore the prior checker and its compatible ledger together from the last trusted revision. Check the restored policy against the intended integration tree before landing it. If later changes used space the earlier policy cannot accommodate, keep the trusted baseline and resolve the discrepancy before proceeding.
 
 ### Growth approval and input measurements
 

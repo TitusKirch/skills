@@ -16,6 +16,7 @@ import {
   type Sandbox
 } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
+import { exportSharedGuidance } from '../scripts/shared-guidance.ts';
 
 const sharedEntry = readFileSync(
   join(ROOT, 'scripts/shared-helper-entry.sh'),
@@ -119,6 +120,96 @@ const withForgeBlock = skillsWithTag('<skills-forge>');
 const withDecisionBlock = skillsWithTag('<skills-decision>');
 const withResultBlock = skillsWithTag('<skills-result>');
 const withReviewResult = skillsWithTag('<skills-result-review>');
+
+test('the staged shared distribution preserves the standalone guidance roster and anchors', (t) => {
+  const box = sandbox(null);
+  t.after(box.cleanup);
+  const source = paths(ROOT);
+  const catalog = discoverSkills(source);
+  const output = join(dirname(box.xdg), 'guidance');
+  exportSharedGuidance(source, catalog, output);
+  const rosters = {
+    config: withConfigBlock,
+    authority: withAuthorityFull,
+    'authority-reduced': withAuthorityReduced,
+    verify: withVerifyBase,
+    'verify-isolated': withVerifyIsolated,
+    worklock: skillsWithTag('<skills-worklock>'),
+    plan: withPlanBlock,
+    tldr: withTldrBlock,
+    forge: withForgeBlock,
+    decision: withDecisionBlock,
+    result: withResultBlock,
+    'result-review': withReviewResult
+  };
+  const retainedAnchors = new Map<string, Set<string>>();
+  for (const { path, name } of catalog) {
+    const target = join(output, name);
+    const applicable = Object.entries(rosters)
+      .filter(([, carriers]) => carriers.includes(path))
+      .map(([family]) => family);
+    assert.equal(existsSync(target), applicable.length > 0, path);
+    if (!applicable.length) continue;
+
+    const declaration = readFileSync(join(target, 'dependencies.tsv'), 'utf8');
+    const sections = [
+      ...declaration.matchAll(
+        /^core\tguidance-([^\t]+)\t1\tshared\ttituskirch-core$/gm
+      )
+    ].map((match) => match[1]);
+    assert.deepEqual(sections.sort(), applicable.toSorted(), path);
+    for (const file of ['SKILL.md', 'REFERENCE.md']) {
+      const before = documents.get(join(source.skills, path, file));
+      if (before === undefined) continue;
+      const after = readFileSync(join(target, file), 'utf8');
+      for (const section of applicable) {
+        const block: string | undefined = before
+          .split(`<skills-${section}>`)[1]
+          ?.split(`</skills-${section}>`)[0];
+        if (!block) continue;
+        assert.ok(!after.includes(`<skills-${section}>`), `${path} ${section}`);
+        assert.ok(
+          after.includes(`read_guidance ${section}\``),
+          `${path} ${section}`
+        );
+        const headings: string[] = block.match(/^#{2,6} .+$/gm) ?? [];
+        for (const heading of headings)
+          assert.ok(after.split('\n').includes(heading), `${path} ${heading}`);
+        for (const [anchor, id] of block.matchAll(/<a id="([^"]+)"><\/a>/g)) {
+          assert.ok(after.includes(anchor), `${path}/${file}#${id}`);
+          const targetFile = join(target, file);
+          const ids = retainedAnchors.get(targetFile) ?? new Set<string>();
+          ids.add(id!);
+          retainedAnchors.set(targetFile, ids);
+        }
+      }
+    }
+  }
+  for (const { path, name } of catalog) {
+    const target = join(output, name);
+    if (!existsSync(target)) continue;
+    for (const file of ['SKILL.md', 'REFERENCE.md']) {
+      const before = documents.get(join(source.skills, path, file));
+      if (before === undefined) continue;
+      const after = readFileSync(join(target, file), 'utf8');
+      for (const [, linkPath, id] of before.matchAll(
+        /\]\(([^)#]*)#([^)]*)\)/g
+      )) {
+        if (
+          !id ||
+          !retainedAnchors.get(join(target, linkPath || file))?.has(id)
+        )
+          continue;
+        const link = `](${linkPath}#${id})`;
+        assert.equal(
+          after.split(link).length,
+          before.split(link).length,
+          `${path}/${file} ${link}`
+        );
+      }
+    }
+  }
+});
 
 test('all journey skills ship the shared journey contract', () => {
   assert.deepEqual(skillsWithTag('<skills-journey>').sort(), [
