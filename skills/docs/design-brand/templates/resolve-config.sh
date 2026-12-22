@@ -24,10 +24,10 @@ esac
 case ${resolver_dir##*/} in
   templates)
     if [ ! -r "$resolver_dir/check-dependencies.sh" ]; then
-      stop 15 "the installed resolve-config capability is incomplete. Restore the standalone skill."
+      stop 15 "missing checker. Restore the standalone skill."
     fi
     sh "$resolver_dir/check-dependencies.sh" "$resolver_dir/.." --core-only=4 ||
-      stop 15 "the installed resolve-config capability could not be validated."
+      stop 15 "resolve-config validation failed."
     ;;
 esac
 
@@ -55,7 +55,7 @@ remote= target= role= provider= single_url=false no_remote=false expect= implici
 new_line='
 '
 only() {
-  [ "$mode" = config ] || usage "--$1 and --$mode are two questions; ask one per call"
+  [ "$mode" = config ] || usage "choose --$1 or --$mode"
   mode=$1
 }
 while :; do
@@ -64,55 +64,43 @@ while :; do
     only "${1#--}"
     shift
     ;;
-  --remote | --target | --role | --provider | --expect)
+  --get|--repo|--revision|--remote|--target|--role|--provider|--expect)
     [ -n "${2:-}" ] || usage "$1 needs a value"
     case $1 in
-      --remote) remote=$2 ;; --target) target=$2 ;; --role) role=$2 ;;
-      --provider) provider=$2 ;; --expect) expect=$2 ;;
+      --get) only get; key=$2 ;;
+      --repo) repo=$2 ;;
+      --revision) revision=$2 ;;
+      --remote) remote=$2 ;;
+      --target) target=$2 ;;
+      --role) role=$2 ;;
+      --provider) provider=$2 ;;
+      --expect) expect=$2 ;;
     esac
     shift 2 ;;
   --single-url) single_url=true; shift ;;
   --no-remote) no_remote=true; shift ;;
   --implicit-write) implicit_write=true; shift ;;
   --committed-only) committed_only=true; shift ;;
-  --get)
-    only get
-    [ -n "${2:-}" ] || usage "--get needs a key, such as work.branch"
-    key=$2
-    shift 2
-    ;;
   --default)
-    [ $# -ge 2 ] || usage "--default needs a value"
+    [ $# -ge 2 ] || usage "$1 needs a value"
     default=$2 defaulted=1
-    shift 2
-    ;;
-  --repo)
-    [ -n "${2:-}" ] || usage "--repo needs a directory"
-    repo=$2
-    shift 2
-    ;;
-  --revision)
-    [ -n "${2:-}" ] || usage "--revision needs a Git revision"
-    revision=$2
-    shift 2
-    ;;
+    shift 2 ;;
   --check)
     case ${2:-} in
       all|work|launch|review|refine|labels|maintenance|release|merge|triage|verify|prune|docs|write)
         checks="$checks $2" ;;
-      *) usage "--check needs a known action" ;;
+      *) usage "$1 needs a known action" ;;
     esac
     shift 2 ;;
   --format)
-    case ${2:-} in json|yaml|yml) format=$2 ;; *) usage "--format needs json, yaml or yml" ;; esac
-    shift 2
-    ;;
+    case ${2:-} in json|yaml|yml) format=$2 ;; *) usage "$1 needs json, yaml or yml" ;; esac
+    shift 2 ;;
   -*) usage "unknown option $1" ;;
   *) break ;;
   esac
 done
-[ -z "$defaulted" ] || [ "$mode" = get ] || usage "--default goes with --get"
-[ -z "$revision" ] || [ -z "${1:-}" ] || usage "--revision and an explicit path are alternatives"
+[ -z "$defaulted" ] || [ "$mode" = get ] || usage "--default needs --get"
+[ -z "$revision" ] || [ -z "${1:-}" ] || usage "choose --revision or a path"
 case ${TITUSKIRCH_SKILLS_UNATTENDED-0} in
   0) attended=true ;;
   1) attended=false ;;
@@ -126,13 +114,13 @@ if [ "$mode" = forge ]; then
   case $provider in ''|github|gitlab) ;; *) usage "unsupported forge provider" ;; esac
   if [ "$no_remote" = true ]; then
     [ -z "$remote" ] && [ -n "$target" ] && [ "$role" = fetch ] ||
-      usage "--no-remote requires an explicit repository target and no Git remote or push"
+      usage "--no-remote needs --target without --remote or push"
   fi
 elif [ -n "$remote$target$role$provider$expect" ] || [ "$single_url:$no_remote:$implicit_write" != false:false:false ]; then
   usage "forge options require --forge"
 fi
 
-[ -z "$format" ] || [ -n "${1:-}" ] || usage "--format goes with an explicit config path"
+[ -z "$format" ] || [ -n "${1:-}" ] || usage "--format needs a path"
 
 document_mode() { [ "$mode" = document ] || [ "$mode" = comment-lines ]; }
 if [ "$mode" = project ]; then
@@ -145,11 +133,11 @@ else
 fi
 
 unreadable() {
-  stop 12 "a config file exists and cannot be read; a broken config is not an absent one."
+  stop 12 "cannot read the existing config."
 }
 
 revision_error() {
-  stop 1 "$1. The repository revision could not be read."
+  stop 1 "$1. Cannot read the revision."
 }
 
 # Receipts catch a concurrent switch.
@@ -439,7 +427,14 @@ project() (
     common=$(project_git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
     main=$(project_git worktree list --porcelain -z | jq -Rrse 'split("\u0000")[0]|select(startswith("worktree "))|.[9:]') || return 1
     root=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-skills/projects
-    if [ -d "$root" ]; then
+    case $root in /*) ;; *) return 1 ;; esac
+    d=$root
+    while [ ! -e "$d" ] && [ ! -L "$d" ]; do
+      d=${d%/*}
+      d=${d:-/}
+    done
+    [ -d "$d" ] && [ -x "$d" ] && [ ! -L "$d" ] || return 1
+    if [ "$d" = "$root" ]; then
       python3 -I -c 'import hashlib,os,sys
 _,p,d=sys.argv
 s=os.stat(p)
@@ -447,7 +442,7 @@ k=hashlib.sha256(os.fsencode(os.path.realpath(p))).hexdigest()
 for f in k,k+".selected",f"{s.st_dev}-{s.st_ino}.binding":
  try: os.lstat(d+"/"+f)
  except FileNotFoundError: continue
- sys.exit(1)' "$common" "$root" || return 1
+ sys.exit(1)' "$common" "$root" 2>/dev/null || return 1
     fi
     [ "$main" = "$common" ] || { [ ! -e "$main.tkstack" ] && [ ! -L "$main.tkstack" ]; } || return 1
     return 0

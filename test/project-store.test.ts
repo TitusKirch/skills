@@ -664,6 +664,42 @@ function act(p: Box, request: object) {
 }
 
 describe('external authority', () => {
+  for (const [action, revoke] of [
+    ['grant-append', 'revoke-append'],
+    ['grant-replaceBody', 'revoke-replaceBody'],
+    ['adopt-approve', 'revoke']
+  ]) {
+    it(`rejects a stale confirmation of ${action} after revocation`, () => {
+      using p = fixture();
+      p.files();
+      const { destination } = host(p);
+      const file = join(p.issues, '0001-ready.md');
+      writeFileSync(
+        file,
+        '---\nnumber: 1\ntitle: Ready\nstate: approved\n---\nReady\n'
+      );
+      const { id: binding, state } = p.choose({ issues: p.issues });
+      using _ = acquire(p);
+      const meta = { binding, run: 'store-run' };
+      const doc = p.run('read', { number: 1 });
+      const target =
+        action === 'adopt-approve'
+          ? { ...meta, number: 1, expected: doc.hash, destination }
+          : meta;
+      const request = { ...target, action };
+      const { token } = p.run('plan', request);
+      const saved = { ...request, operator: true, token };
+      p.run('authorize', saved);
+      act(p, { ...target, action: revoke });
+      assert.equal(p.run('read', { number: 1 }).hash, doc.hash);
+      const before = readFileSync(join(state, 'binding.json'));
+      p.hold('authorize', saved);
+      assert.deepEqual(readFileSync(join(state, 'binding.json')), before);
+      assert.notEqual(p.run('plan', request).token, token);
+      act(p, request);
+    });
+  }
+
   it('honors committed and pushed intake refusals beside an active external config', () => {
     using p = fixture();
     p.files();
@@ -2142,6 +2178,29 @@ describe('project resolver bridge', () => {
     symlinkSync(pin + '.saved', pin);
     p.hold('resolve');
     p.hold('preview', req);
+  });
+
+  it('holds a hidden project directory when a state ancestor is not a directory', () => {
+    using p = fixture();
+    const env = { TITUSKIRCH_PROJECT_TOOL: '' };
+    assert.equal(
+      loaded(probe(p, ['--project'], p.source, env)).mode,
+      'ordinary'
+    );
+    const issues = join(p.home, 'custom');
+    mkdirSync(issues);
+    const chosen = p.choose({ issues });
+    const holder = join(p.env.XDG_STATE_HOME, 'tituskirch-skills');
+    const saved = holder + '.moved';
+    renameSync(holder, saved);
+    writeFileSync(holder, 'occupied');
+    for (const args of [['--project'], ['--check', 'write']]) {
+      assert.equal(probe(p, args, p.source, env).status, 15);
+      assert.equal(probe(p, args).status, 15);
+    }
+    unlinkSync(holder);
+    renameSync(saved, holder);
+    assert.equal(loaded(probe(p, ['--project'])).id, chosen.id);
   });
 
   it('holds a missing project directory with and without the tool before local fallback', () => {

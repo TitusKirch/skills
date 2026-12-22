@@ -618,7 +618,7 @@ class Project:
                     cfg = self.resolver("--committed-only", "--revision", rev)
                     if cfg.get("work", {}).get("labels", {}).get("needsTriage") is not False:
                         plan["remove"] = "needs triage"
-        plan["token"] = seal(plan)
+        plan["token"] = seal([self.head, plan])
         if not submit:
             return plan
         self.writable(req)
