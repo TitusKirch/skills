@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  closeSync,
+  constants,
   cpSync,
   existsSync,
   linkSync,
   mkdirSync,
   mkdtempDisposableSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -19,12 +22,26 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { ROOT } from './helpers.ts';
+import { ROOT, readWithMode } from './helpers.ts';
 
 const tool = join(
   ROOT,
   'skills/meta/tituskirch-skills-setup/templates/project-store.py'
 );
+
+// The operation under test must have created the file itself.
+function overwriteExisting(path: string, text: string) {
+  const fd = openSync(
+    path,
+    constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_TRUNC
+  );
+  try {
+    writeFileSync(fd, text);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function fixture(bare = false) {
   const temp = mkdtempDisposableSync(join(tmpdir(), 'external project '));
   const home = temp.path;
@@ -2327,7 +2344,6 @@ describe('private project records', () => {
   });
 
   it('serializes tracker-only confirmations and never copies inherited keys into state', async () => {
-    const { statSync } = await import('node:fs');
     using p = fixture();
     p.files();
     writeFileSync(join(p.source, name), JSON.stringify({ syncTemplate: sync }));
@@ -2348,9 +2364,11 @@ describe('private project records', () => {
     assert.equal(winners.length, 1);
     assert.ok(winners[0]);
     const result = JSON.parse(winners[0].out);
-    assert.equal(statSync(records).mode & 0o777, 0o600);
+    const saved = readWithMode(records);
+    assert.equal(saved.mode, 0o600);
     assert.deepEqual(result, p.run('records', { id, key }));
-    assert.deepEqual(JSON.parse(readFileSync(records, 'utf8')), {
+    assert.deepEqual(readWithMode(records), saved);
+    assert.deepEqual(JSON.parse(saved.bytes.toString('utf8')), {
       declinedProductSkills: result.stored[key]
     });
     const read = p.run('records', { id, key: 'syncTemplate' });
@@ -2411,7 +2429,7 @@ describe('private project records', () => {
     commit(p);
     const { token } = p.run('records', req);
     p.hold('records', { ...req, token, value: '1.2.4' });
-    assert.equal(existsSync(records), false);
+    assert.throws(() => readFileSync(records), { code: 'ENOENT' });
     p.run('records', { ...req, token, value });
     const proposed = { id, key: 'syncTemplate' };
     const before = p.run('records', proposed);
@@ -2437,10 +2455,10 @@ describe('private project records', () => {
         }
       })
     ]) {
-      writeFileSync(records, bad);
+      overwriteExisting(records, bad);
       p.hold('records', req);
     }
-    writeFileSync(records, JSON.stringify({ [key]: value }));
+    overwriteExisting(records, JSON.stringify({ [key]: value }));
     writeFileSync(join(p.source, name), '{"featuresOffered":false}');
     commit(p);
     p.hold('records', req);
@@ -3253,14 +3271,14 @@ describe('external transfer', () => {
     };
     writeFileSync(externalRecords, 'occupied');
     p.hold('transfer', confirm(p, req));
-    assert.equal(existsSync(target), false);
+    assert.throws(() => readFileSync(target), { code: 'ENOENT' });
     renameSync(externalRecords, externalRecords + '.saved');
     const go = confirm(p, req);
     interrupt(p, 2, 'transfer', go);
     assert.equal(p.run('resolve').config, null);
     assert.equal(p.run('transfer', go).config, target);
     assert.equal(readFileSync(externalRecords, 'utf8'), '{}\n');
-    writeFileSync(target, '{"language":"en"}\n');
+    overwriteExisting(target, '{"language":"en"}\n');
     p.choose({ config: target, issues: p.issues });
     const folder = join(p.home, 'out');
     mkdirSync(folder);

@@ -7,9 +7,13 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  closeSync,
+  constants,
   cpSync,
+  fstatSync,
   mkdtempSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -21,6 +25,16 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** Observe both the permissions and the bytes of a single fixture file. */
+export function readWithMode(path: string) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    return { mode: fstatSync(fd).mode & 0o777, bytes: readFileSync(fd) };
+  } finally {
+    closeSync(fd);
+  }
+}
 
 export function copyStandalone(skillPath: string, target: string) {
   // Some fixtures copy this scaffolding without the registry generator.
