@@ -965,7 +965,8 @@ describe('the source', () => {
         'app/old.js': '\n',
         'tests/main.test.js': 'process.exit(1);\n'
       });
-      git(dir, 'sparse-checkout', 'set', '--cone', 'app');
+      git(dir, 'sparse-checkout', 'init', '--cone');
+      git(dir, 'sparse-checkout', 'set', 'app');
       assert.ok(!existsSync(join(dir, 'tests')));
       const out = run(dir, ['--tree', '--', 'echo', 'ran']);
       assert.equal(out.status, 3, out.stderr);
@@ -1704,6 +1705,5 @@ describe('the script itself', () => {
       const out = spawnSync(shell, args, { encoding: 'utf8' });
       assert.equal(out.status, 0, `${shell}: ${out.stderr}`);
     }
-    chmodSync(SCRIPT, 0o755);
   });
 });

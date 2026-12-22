@@ -360,9 +360,7 @@ test('the release installer activates the shared closure and can replace it with
     'review-issue-queue',
     'tituskirch-core'
   ]);
-  // Inspect the selected workflow, which binds both required workers.
-  // Optional integrations of those workers have their own doctor cases.
-  const active = ['doctor', '--scope', scope, '--skill', 'review-issue-queue'];
+  const active = ['doctor', '--scope', scope];
   assert.match(status(0, ...active), /verify-run.*requires 1.*offers 1/);
   const queue = join(scope, 'review-issue-queue');
   const resolved = spawnSync(
@@ -379,8 +377,7 @@ test('the release installer activates the shared closure and can replace it with
 
   const standalone = standaloneExport();
   status(0, ...selected, '--source', standalone, '--apply');
-  // Check every managed receipt after upgrading in place.
-  assert.match(status(0, 'doctor', '--scope', scope), /verify-run.*standalone/);
+  assert.match(status(0, ...active), /verify-run.*standalone/);
   const clean = join(root, 'return');
   status(
     0,
@@ -398,14 +395,7 @@ test('the release installer activates the shared closure and can replace it with
     'review-issue',
     'review-issue-queue'
   ]);
-  const returned = status(
-    0,
-    'doctor',
-    '--scope',
-    clean,
-    '--skill',
-    'review-issue-queue'
-  );
+  const returned = status(0, 'doctor', '--scope', clean);
   assert.match(returned, /review-issue-queue.*runnable/);
   assert.match(returned, /verify-run.*standalone/);
 });

@@ -80,6 +80,12 @@ interface Said {
 // resolver on the path for the default, configuration and shell checks.
 const fixedWindow = { WORKLOCK_STALE_AFTER: String(4 * HOUR) };
 const fromConfig = { WORKLOCK_STALE_AFTER: '' };
+const lockEnv = (dir: string) => ({
+  ...process.env,
+  XDG_CONFIG_HOME: join(dir, 'xdg'),
+  TITUSKIRCH_SKILLS_PROFILE: '',
+  ...fixedWindow
+});
 
 /** One call of the script in `cwd`, under `shell`. */
 function lock(
@@ -92,7 +98,7 @@ function lock(
   const done = spawnSync(shell, [...before, SCRIPT, ...args], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, ...fixedWindow, ...env }
+    env: { ...lockEnv(cwd), ...env }
   });
   return {
     status: done.status,
@@ -187,7 +193,7 @@ describe('one run holds a lock, and only that run gives it back', () => {
                 {
                   cwd: dir,
                   stdio: 'ignore',
-                  env: { ...process.env, ...fromConfig }
+                  env: { ...lockEnv(dir), ...fromConfig }
                 }
               );
               child.on('close', done);
@@ -911,7 +917,7 @@ describe('a shared branch paces its pushes around its review gates', () => {
         spawn('sh', [SCRIPT, 'acquire', name, run], {
           cwd: dir,
           stdio: 'ignore',
-          env: { ...process.env, ...fixedWindow }
+          env: lockEnv(dir)
         }).on('close', done);
       });
     try {
@@ -1214,8 +1220,7 @@ describe('a driver watches the counterpart in one call', () => {
       encoding: 'utf8',
       timeout: 20_000,
       env: {
-        ...process.env,
-        ...fixedWindow,
+        ...lockEnv(dir),
         PATH: `${join(dir, 'bin')}:${process.env.PATH}`
       }
     });
@@ -1334,8 +1339,7 @@ describe('a driver watches the counterpart in one call', () => {
           cwd: dir,
           encoding: 'utf8',
           env: {
-            ...process.env,
-            ...fixedWindow,
+            ...lockEnv(dir),
             PATH: `${join(dir, 'bin')}:${process.env.PATH}`
           }
         });

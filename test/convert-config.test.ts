@@ -421,6 +421,8 @@ function interruptions(layer: (typeof configLayers)[number]) {
     });
     cpSync(pristine, box.repo, { recursive: true });
     const stem = layerPaths(box)[layer];
+    // SIGKILL bypasses the converter's EXIT trap.
+    box.env.TMPDIR = box.xdg;
     const source = stem + '.yml';
     // Reset even the linked bytes in case a failed run modified its source.
     writeFileSync(input, yaml);
