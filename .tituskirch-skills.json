@@ -35,6 +35,11 @@
       "verify": "pnpm check && node --test test/line-endings.test.ts"
     },
     {
+      "name": "Documentation pages",
+      "paths": ["CODE_OF_CONDUCT.md", "SECURITY.md", "docs/**/*.md"],
+      "verify": "pnpm check && node --test test/line-endings.test.ts test/skill-statements.test.ts"
+    },
+    {
       "name": "Skill reference and design prose",
       "paths": [
         "CODE_OF_CONDUCT.md",
@@ -43,6 +48,28 @@
         "skills/*/*/DESIGN.md"
       ],
       "verify": "pnpm check && pnpm skills:check && pnpm test:skill-prose"
+    },
+    {
+      "name": "Work loop documentation and landing scenarios",
+      "paths": ["docs/2.ai-work-loop/*.md", "test/work-loop-landing.test.ts"],
+      "verify": "pnpm check && pnpm typecheck && node --test test/line-endings.test.ts test/skill-statements.test.ts test/work-loop-landing.test.ts"
+    },
+    {
+      "name": "Decisions and supervision",
+      "paths": [
+        "README.md",
+        "skills/work/README.md",
+        "scripts/skill-sizes.json",
+        "skills/work/decide/REFERENCE.md",
+        "skills/work/decide/SKILL.md",
+        "skills/work/decide/evals/evals.json",
+        "skills/work/supervise-repo/REFERENCE.md",
+        "skills/work/supervise-repo/SKILL.md",
+        "skills/work/supervise-repo/evals/evals.json",
+        "test/decide-recipes.test.ts",
+        "test/supervise-repo-recipes.test.ts"
+      ],
+      "verify": "pnpm check && pnpm skills:check && pnpm typecheck && pnpm test:work-guidance"
     }
   ],
   "verifyRefs": ["origin/dev", "origin/main"],
