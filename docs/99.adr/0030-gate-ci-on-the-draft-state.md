@@ -13,7 +13,7 @@ date: '2026-08-03'
 
 ## Context
 
-CI here runs `on: pull_request` only. What that leaves unchecked is [CI gotchas](https://github.com/TitusKirch/skills/blob/main/AGENTS.md#ci-gotchas) in `AGENTS.md`.
+CI here runs `on: pull_request` only. What that leaves unchecked is [CI gotchas](https://github.com/TitusKirch/skills/blob/main/AGENTS.md#ci-traps) in `AGENTS.md`.
 
 The AI work loop pushes on **every round**, not once per issue: `work-implement` implements, pushes and hands the issue to the review loop; a `changes requested` verdict sends it back and the next round pushes again. Each of those pushes opened or updated a pull request, and each therefore spent a full CI run on an implementation nobody had judged yet.
 
@@ -27,7 +27,7 @@ See [the draft gate](https://github.com/TitusKirch/skills/blob/main/skills/work/
 
 **The gate sits on the job, not on the workflow.** A gated job reports one `skipping` row per job; an ungated workflow that never starts reports an _empty_ check list, which is indistinguishable from having no checks configured.
 
-**The wait for that CI is bounded**, by the timeout [marking ready, then waiting for CI](https://github.com/TitusKirch/skills/blob/main/skills/work/work-review/REFERENCE.md#marking-ready-then-waiting-for-ci) in `work-review`'s REFERENCE sets.
+**The wait for that CI is bounded**, by the timeout [marking ready, then waiting for CI](https://github.com/TitusKirch/skills/blob/main/skills/work/review-issue/REFERENCE.md#marking-ready-then-waiting-for-ci) in `work-review`'s REFERENCE sets.
 
 ## Consequences
 

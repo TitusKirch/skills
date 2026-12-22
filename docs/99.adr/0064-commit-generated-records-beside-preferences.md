@@ -7,6 +7,8 @@ date: '2026-12-20'
 
 # ADR-0064 — Commit generated records beside preferences
 
+> **Partly superseded by** [ADR-0073](/adr/0073-keep-an-external-tracker-separate-from-source-history). Setup may keep records with an external configuration or in private operational state.
+
 ## Context
 
 The scaffold baseline, deviations and feature-offer history describe past actions. Putting them among settings made them look like choices that setup could propose or reconcile. [Issue #655](https://github.com/TitusKirch/skills/issues/655)

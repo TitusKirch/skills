@@ -7,6 +7,8 @@ date: '2026-12-19'
 
 # ADR-0061 — Pilot a shared core for standalone skills
 
+> **Partly superseded by** [ADR-0075](/adr/0075-confirm-one-sequential-workspace-run). Workspace supervision requires Forgemap. Other external integrations remain optional.
+
 > **Partly superseded by** [ADR-0069](/adr/0069-share-work-loop-helpers-through-the-core). The approved work-helper consumers move to a shared default with a standalone return.
 
 > **Partly superseded by** [ADR-0070](/adr/0070-serve-shared-guidance-from-the-core). Shared variants may defer guidance prose as well as declare runtime operations. Standalone remains the rollback route.

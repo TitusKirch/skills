@@ -7,6 +7,8 @@ date: '2026-11-26'
 
 # ADR-0052 — Ship the work loop's lock as a script
 
+> **Partly superseded by** [ADR-0076](/adr/0076-recover-locks-after-a-witnessed-worker-exit). A drain may recover a matching worker lock after witnessing that worker exit without a result. Age alone never suffices.
+
 > **Partly superseded by** [ADR-0069](/adr/0069-share-work-loop-helpers-through-the-core). The lock script is shared by default through the validated core.
 
 ## Context

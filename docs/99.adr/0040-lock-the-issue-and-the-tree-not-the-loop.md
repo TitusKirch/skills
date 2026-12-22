@@ -21,7 +21,7 @@ That one lock therefore did three jobs. It kept two drains apart. It kept two wo
 
 **Lock at three scopes, each excluding only its own collision.** Which lock each run takes, where it lives, the acquire order, the owner record, the stale rule and the changeover window are the [single-flight lock spec](https://github.com/TitusKirch/skills/blob/main/scripts/worklock-block.md)'s.
 
-**Direct runs never take the drain lock, and a held drain lock never stops one.** How the counterpart's issue locks enter the backpressure wait is [queue state](https://github.com/TitusKirch/skills/blob/main/skills/work/work-implement/REFERENCE.md#queue-state)'s.
+**Direct runs never take the drain lock, and a held drain lock never stops one.** How the counterpart's issue locks enter the backpressure wait is [queue state](https://github.com/TitusKirch/skills/blob/main/skills/work/implement-issue/REFERENCE.md#queue-state)'s.
 
 **A busy tree offers a worktree rather than failing.** Unattended, it stops and reports, because a worktree costs a full install and paying that is the human's call.
 

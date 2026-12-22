@@ -76,6 +76,10 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0073](/adr/0073-keep-an-external-tracker-separate-from-source-history)                | Keep an external tracker separate from source history                  | accepted   | 2026-12-22 |
 | [ADR-0074](/adr/0074-reuse-task-authority-for-included-worker-starts)                      | Reuse task authority for included worker starts                        | accepted   | 2026-12-22 |
 | [ADR-0075](/adr/0075-confirm-one-sequential-workspace-run)                                 | Confirm one sequential workspace run                                   | accepted   | 2026-12-22 |
+| [ADR-0076](/adr/0076-recover-locks-after-a-witnessed-worker-exit)                          | Recover locks after a witnessed worker exit                            | accepted   | 2026-12-22 |
+| [ADR-0077](/adr/0077-budget-standalone-and-shared-installations-separately)                | Budget standalone and shared installations separately                  | accepted   | 2026-12-22 |
+| [ADR-0078](/adr/0078-bind-site-authoring-to-the-deployed-duxt-release)                     | Bind site authoring to the deployed Duxt release                       | accepted   | 2026-12-22 |
+| [ADR-0079](/adr/0079-separate-review-acceptance-from-delivery-authority)                   | Separate review acceptance from delivery authority                     | accepted   | 2026-12-22 |
 
 ## Numbers without a record
 

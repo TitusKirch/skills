@@ -7,6 +7,8 @@ date: '2026-07-22'
 
 # ADR-0001 — Split the AI work loop into implement and review
 
+> **Partly superseded by** [ADR-0079](/adr/0079-separate-review-acceptance-from-delivery-authority). The independent reviewer needs the approved scope and the reviewed revision as well as the lifecycle label.
+
 ## Context
 
 A single agent that implements a change and then judges it is judging its own reasoning. It has the whole implementation in context — every assumption it made while writing the code is still loaded, and re-reading them produces agreement rather than scrutiny. The failure is not laziness; it is that the reviewer and the author share a mind.

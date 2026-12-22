@@ -7,6 +7,8 @@ date: '2026-07-27'
 
 # ADR-0011 — Mirror the check-command contract
 
+> **Partly superseded by** [ADR-0063](/adr/0063-use-project-verification-for-dependency-requests). Dependency requests use the full project check. The shared verification contract stands.
+
 ## Context
 
 Several skills run the repo's own gate — the roster is in [`test/isolation.test.ts`](https://github.com/TitusKirch/skills/blob/main/test/isolation.test.ts). All answer the same question, and the root `verify` key is the repo's one answer to it.

@@ -7,6 +7,10 @@ date: '2026-12-04'
 
 # ADR-0058 — Let the operator choose a worker's model and effort in the config
 
+> **Partly superseded by** [ADR-0072](/adr/0072-separate-project-decisions-from-worker-selection). The coordinator selects workers for each task. Checkout trust and separate refinement permissions still apply.
+
+> **Partly superseded by** [ADR-0067](/adr/0067-select-workers-by-role-with-skill-exceptions). A role assignment supplies the fallback for a missing skill assignment.
+
 Partly supersedes [ADR-0027](/adr/0027-leave-reasoning-effort-to-the-caller) and [ADR-0055](/adr/0055-leave-a-workers-effort-to-the-caller-also-where-a-spawn-can-carry-it). That no skill pins effort in frontmatter still stands, and so does a worker without a configured entry taking the caller's session. That the config has no key for a worker's effort, and that the queues pass none on a spawn, do not.
 
 ## Context

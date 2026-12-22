@@ -7,6 +7,8 @@ date: '2026-12-20'
 
 # ADR-0066 — Use fixed optional integrations
 
+> **Partly superseded by** [ADR-0075](/adr/0075-confirm-one-sequential-workspace-run). Workspace supervision requires Forgemap. Other external integrations remain optional.
+
 ## Context
 
 Three configuration keys allowed repositories to select arbitrary providers for optional calls. Each caller inherited provider selection, installation checks and invocation restrictions. Removing the keys outright could erase an explicit refusal, including permission to resolve rebase conflicts. [Issue #647](https://github.com/TitusKirch/skills/issues/647)

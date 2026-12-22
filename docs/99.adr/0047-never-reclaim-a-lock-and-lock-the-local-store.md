@@ -7,6 +7,10 @@ date: '2026-11-24'
 
 # ADR-0047 — Never reclaim a lock, and lock the local store
 
+> **Partly superseded by** [ADR-0073](/adr/0073-keep-an-external-tracker-separate-from-source-history). An external tracker uses a locked journal for changes. Lock ownership stays the same.
+
+> **Partly superseded by** [ADR-0076](/adr/0076-recover-locks-after-a-witnessed-worker-exit). A drain may recover a matching worker lock after witnessing that worker exit without a result. Age alone never suffices.
+
 Partly supersedes [ADR-0040](/adr/0040-lock-the-issue-and-the-tree-not-the-loop): the three lock scopes stand; the stale rule reclaiming a crashed run's lock does not — such a lock is reported, and a human removes it.
 
 ## Context

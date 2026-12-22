@@ -7,6 +7,10 @@ date: '2026-12-22'
 
 # ADR-0072 — Separate project decisions from worker selection
 
+> **Partly superseded by** [ADR-0073](/adr/0073-keep-an-external-tracker-separate-from-source-history). A confirmed external location may hold the single project configuration.
+
+> **Partly superseded by** [ADR-0074](/adr/0074-reuse-task-authority-for-included-worker-starts). The task covers verified included use. Paid or uncertain billing still requires explicit approval.
+
 Partly supersedes [ADR-0058](/adr/0058-let-the-operator-choose-a-workers-model-and-effort-in-the-config), [ADR-0065](/adr/0065-allow-global-defaults-with-scoped-refinement-grants) and [ADR-0067](/adr/0067-select-workers-by-role-with-skill-exceptions). Their client trust checks and separation of refinement permissions stand.
 
 ## Context

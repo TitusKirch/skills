@@ -7,6 +7,8 @@ date: '2026-12-03'
 
 # ADR-0056 — Record a declined feature as an explicit false
 
+> **Partly superseded by** [ADR-0064](/adr/0064-commit-generated-records-beside-preferences). Offer history moves to generated records. An explicit decline stays in preferences.
+
 ## Context
 
 A repo learns about a new opt-in feature only by reading the changelog. `tituskirch-skills-config` could offer the features a repo has not decided, but only if "not decided" is something it can read. The config had two states for an opt-in key, and both said the same thing: absent falls back to the default, which is off, and the skill's own minimal-config rule forbids writing a key set to its default, so an explicit `false` was reported as drift and dropped. A repo that declined a feature and a repo that had never been asked looked identical, and asking again on every run would be the only safe reading.

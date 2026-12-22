@@ -9,7 +9,7 @@ date: '2026-08-02'
 
 ## Context
 
-The work loops carried a rule for a label disagreeing with a body ([label vs body precedence](https://github.com/TitusKirch/skills/blob/main/skills/work/work-implement/REFERENCE.md)) and a rule for two labels disagreeing with each other (`needsTriage` beside a lifecycle label). They carried none for the pair that actually occurs most: the **issue body** disagreeing with a **comment**, both written by the same authorized author.
+The work loops carried a rule for a label disagreeing with a body ([label vs body precedence](https://github.com/TitusKirch/skills/blob/main/skills/work/implement-issue/REFERENCE.md)) and a rule for two labels disagreeing with each other (`needsTriage` beside a lifecycle label). They carried none for the pair that actually occurs most: the **issue body** disagreeing with a **comment**, both written by the same authorized author.
 
 Neither side wins on authority there, and both are text the loops read as instruction. So the implementer surfaced the conflict — correctly, per the author-authority rule's _surface it, never silently obey_ — worked the body, and the reviewer, meeting two owner decisions with nothing to prefer either by, escalated to `ai: needs human`.
 
@@ -25,13 +25,13 @@ Escalation is the right answer to a decision an agent must not make. It is the w
 
 **Both statements are named either way**, so a wrong call is visible rather than buried.
 
-**Escalation survives for the genuinely undecidable**. The rule in full, with what is named and when to escalate, is [Body vs comment precedence](https://github.com/TitusKirch/skills/blob/main/skills/work/work-implement/REFERENCE.md#body-vs-comment-precedence).
+**Escalation survives for the genuinely undecidable**. The rule in full, with what is named and when to escalate, is [Body vs comment precedence](https://github.com/TitusKirch/skills/blob/main/skills/work/implement-issue/REFERENCE.md#body-vs-comment-precedence).
 
 Rejected: **newest wins outright.** It makes an explicit "this revises the comment above" losable to an unrelated typo fix in the body — the deliberate act is exactly what the rule should protect. Rejected: **escalate on every such pair** — the status quo, which turns a documented precedence question into a human interrupt on finished work. Rejected: **the label decides**, as it does against the body — a label carries no scope, so there is nothing in it to prefer.
 
 ## Consequences
 
-The reviewer's **ambiguous intent** escalation narrows ([escalation policy](https://github.com/TitusKirch/skills/blob/main/skills/work/work-review/REFERENCE.md#escalation-to-escalated)). The four issues above are the last of their kind that should have to reach a human.
+The reviewer's **ambiguous intent** escalation narrows ([escalation policy](https://github.com/TitusKirch/skills/blob/main/skills/work/review-issue/REFERENCE.md#escalation-to-escalated)). The four issues above are the last of their kind that should have to reach a human.
 
 The rule can pick wrong — a maintainer who edits a body without recalling their own revision now gets the revision, not the edit. That is the trade, and naming both statements in the report is what keeps it cheap to correct: the human reads one line instead of reconstructing two timelines.
 

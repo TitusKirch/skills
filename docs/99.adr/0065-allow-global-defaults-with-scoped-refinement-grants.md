@@ -7,6 +7,8 @@ date: '2026-12-20'
 
 # ADR-0065 — Allow global defaults with scoped refinement grants
 
+> **Partly superseded by** [ADR-0072](/adr/0072-separate-project-decisions-from-worker-selection). The coordinator selects workers for each task. Checkout trust and separate refinement permissions still apply.
+
 ## Context
 
 Maintainers repeat settings across repositories because the global layer accepted only machine settings. For GitHub refinement this left completed proposals pending when native append was enabled and whole-body replacement had no grant. [Issue #579](https://github.com/TitusKirch/skills/issues/579)
