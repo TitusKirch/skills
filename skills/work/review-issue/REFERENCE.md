@@ -716,7 +716,7 @@ Reviews of different source issues can route to one destination at once. Neither
 sh "$skill/templates/work-loop.sh" ${forge_target:+--forge-target "$forge_target"} hint-route <kind>
 ```
 
-The route and destination must match committed `HEAD` and the verified approval scope. A native tracker also needs the verified origin to publish that revision. Recheck before writing and keep the original qualified destination. A mismatch or missing evidence routes to `"list"`.
+The route and destination must match committed `HEAD` and the verified approval scope. A native tracker also needs the verified origin to publish that revision. Recheck before writing and keep the original qualified destination. Honor `false` even without publication proof. For a local tracker compare the same verified store branch, including the default from origin. Other mismatches or missing evidence route to `"list"`.
 
 #### The missing collection
 

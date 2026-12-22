@@ -1,4 +1,4 @@
-"""Read-only setup migration. Never merge layers or print document data."""
+"""Read-only setup migration. Keep tracker snapshots private and separate."""
 import argparse
 import hashlib
 import json
@@ -279,6 +279,42 @@ class Inventory:
         walk(value, "agents")
 
 
+def mapping(source, ref):
+    """Private, exact project-only inputs to the tracker comparison, never grants."""
+    run("sh", HERE / "check-dependencies.sh", HERE.parent)
+    if source == "--mapping-revision":
+        os.environ.update(GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
+        rev = run("git", "rev-parse", "--verify", "--end-of-options",
+                  ref + "^{commit}").decode().strip()
+        cfg = load(run("sh", RESOLVER, "--document", "--revision", rev) or b"{}")
+        layer = "repo"
+    else:
+        path = Path(ref)
+        ext = path.suffix[1:]
+        require(path.is_absolute() and ext in ("json", "yaml", "yml"), "pin candidate path and format")
+        raw = read(path)
+        cfg = decode(raw, ext)
+        rev, layer = stamp(ext, raw.hex()), "candidate"
+    values, keys = {}, []
+
+    def collect(value, path):
+        if isinstance(value, dict):
+            for name, child in value.items():
+                collect(child, path + [name])
+        else:
+            keys.append({"path": path, "layer": layer})
+
+    for name in ("work", "issue"):
+        if name in cfg:
+            section = cfg[name]
+            require(section is False or isinstance(section, dict), "invalid tracker section")
+            values[name] = False if section is False else {
+                k: section[k] for k in ("tracker", "labels", "priorityLabels", "linear", "local")
+                if k in section}
+            collect(values[name], [name])
+    print(json.dumps({"config": values, "explain": {"revision": rev, "keys": keys}}))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["preview", "confirm", "read-back"])
@@ -384,7 +420,9 @@ def main():
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:] == ["--check-json"]:
+        if len(sys.argv) == 3 and sys.argv[1] in ("--mapping-revision", "--mapping-candidate"):
+            mapping(*sys.argv[1:])
+        elif sys.argv[1:] == ["--check-json"]:
             load(sys.stdin.buffer.read())
         else:
             main()

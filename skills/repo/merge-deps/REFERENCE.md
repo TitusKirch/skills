@@ -374,11 +374,11 @@ Stop on GitLab without a verified bot identity. Report the missing key. The queu
 
 ## Merge modes
 
-Fetch the verified target and set `$governing` to its full SHA. Compare its committed policy with HEAD. Report the stricter mode, confirmation and cap sources. Recheck both before each write. On drift reassess and renew confirmation. Pass `$governing` to the merge reservation.
+Fetch the verified target and set `$governing` to its full SHA. Compare its committed policy with HEAD. Report the stricter mode, confirmation, 0.x tier and cap sources. Recheck both before each write. On drift reassess and renew confirmation. Pass `$governing` to the merge reservation.
 
 ```sh
 # merge-mode:begin
-mode=false confirm=always
+mode=false confirm=always zeroMinorIsMajor=true
 resolver=$skill/templates/resolve-config.sh
 policy() {
   sh "$resolver" --revision "$1" --committed-only --check merge --check write
@@ -388,10 +388,12 @@ if at=$(policy "${governing:?}") && now=$(policy HEAD) &&
     [false, "patch", "grouped", "all"] as $modes
     | map(.mergeDeps | objects)
     | select(length == 2 and all(.[]; (.merge | IN("patch","grouped","all"))
-        and ((has("confirm") | not) or (.confirm | IN("major","always")))))
+        and ((has("confirm") | not) or (.confirm | IN("major","always")))
+        and ((has("zeroMinorIsMajor") | not) or (.zeroMinorIsMajor | type == "boolean"))))
     | [($modes[map(.merge as $c | $modes | index($c)) | min]),
-       (if any(.[]; .confirm == "always") then "always" else "major" end)] | @tsv'); then
-  read -r mode confirm <<EOF
+       (if any(.[]; .confirm == "always") then "always" else "major" end),
+       any(.[]; .zeroMinorIsMajor == true)] | @tsv'); then
+  read -r mode confirm zeroMinorIsMajor <<EOF
 $plan
 EOF
 fi
@@ -762,7 +764,7 @@ git diff "$(git merge-base "refs/remotes/$remote/$base" "$assessed_head")" "$ass
 
 > **The highest bump in a request sets the request's tier.** One major among nineteen patches makes it a major, and a major [never auto-merges](#confirmation): held under `"grouped"`, confirmed by a human under `"all"`. That holds for a group of **either** bot — a Dependabot group carries whatever its `update-types` let in, majors included where nobody excluded them. A grouped request is not a low-risk tier by virtue of being grouped.
 
-**`0.x` versions.** A minor bump of a `0.x` version (`0.3.1 → 0.4.0`) is one semver allows to break, and one many projects release as an ordinary minor. A version jump alone proves neither, so the default leaves it what it is called — a minor. **`mergeDeps.zeroMinorIsMajor: true` tiers it as a major** for a repo that has been bitten: held under `"grouped"`, confirmed under `"all"`. A `0.x` patch (`0.3.1 → 0.3.2`) stays a patch either way.
+**`0.x` versions.** A minor bump of a `0.x` version (`0.3.1 → 0.4.0`) is one semver allows to break, and one many projects release as an ordinary minor. A version jump alone proves neither, so the default leaves it what it is called — a minor. **`mergeDeps.zeroMinorIsMajor: true` on either the pushed target or HEAD tiers it as a major**. Use the resulting `$zeroMinorIsMajor` for every bump, including groups. Treat such a minor as held under `"grouped"`, confirmed under `"all"`. A `0.x` patch (`0.3.1 → 0.3.2`) stays a patch either way.
 
 **Whose commits are on the branch.** Selection proved who **opened** the request. It did not prove who pushed to its branch since: anyone with write access can add a commit to the bot's branch, and it then merges under the bot's name. Judge by what the forge records, not by the author line, which is free text — and on GitHub by the commits **and** the pushes, since a cherry-picked commit keeps the bot's account whoever pushes it:
 

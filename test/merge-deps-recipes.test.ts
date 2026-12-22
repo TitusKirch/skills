@@ -84,11 +84,14 @@ it('requires both HEAD and the pushed target to permit a merge', () => {
     JSON.stringify(patch)
   );
   const skill = join(ROOT, 'skills/repo/merge-deps');
-  const mode = (governing: string, profile?: string) => {
+  const mode = (governing: string, profile?: string, tier = false) => {
     const recipe = recipeOf('merge-mode');
     const result = spawnSync(
       'sh',
-      ['-c', `${recipe}\nprintf '%s %s\\n' "$mode" "$confirm"`],
+      [
+        '-c',
+        `${recipe}\nprintf '%s %s\\n' "$mode" "$confirm"\n${tier ? 'printf "%s" "$zeroMinorIsMajor"' : ''}`
+      ],
       {
         cwd: work,
         encoding: 'utf8',
@@ -131,6 +134,14 @@ it('requires both HEAD and the pushed target to permit a merge', () => {
   commit(patch);
   assert.equal(mode(legacy), 'false always');
   assert.equal(mode(strict), 'patch always');
+  const major = commit({ mergeDeps: { merge: 'all', zeroMinorIsMajor: true } });
+  git(work, 'push', '-q', bare, 'HEAD:refs/heads/dev');
+  assert.equal(mode(strict, undefined, true), 'all always\ntrue');
+  commit({ mergeDeps: { merge: 'all', zeroMinorIsMajor: false } });
+  assert.equal(mode(major, undefined, true), 'all major\ntrue');
+  assert.equal(mode(strict, undefined, true), 'all always\nfalse');
+  commit({ mergeDeps: { merge: 'all', zeroMinorIsMajor: 'false' } });
+  assert.equal(mode(strict), 'false always');
 });
 
 const tip = (bare: string) =>

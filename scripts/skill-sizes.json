@@ -44,7 +44,7 @@
     },
     "repo/merge-deps": {
       "skillMd": 19787,
-      "markdown": 80453
+      "markdown": 80733
     },
     "repo/modernize-pr": {
       "skillMd": 7155,
@@ -120,7 +120,7 @@
     },
     "work/implement-issue": {
       "skillMd": 17564,
-      "markdown": 196505
+      "markdown": 196610
     },
     "work/implement-issue-queue": {
       "skillMd": 17104,
@@ -144,7 +144,7 @@
     },
     "work/review-issue": {
       "skillMd": 16376,
-      "markdown": 103641
+      "markdown": 103787
     },
     "work/review-issue-queue": {
       "skillMd": 15313,
@@ -212,7 +212,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 4412,
-      "markdown": 29771
+      "markdown": 30485
     },
     "meta/validate-skills": {
       "skillMd": 17239,

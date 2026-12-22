@@ -5385,6 +5385,101 @@ describe('read-only lifecycle mapping preview', () => {
     );
   });
 
+  it('previews pinned legacy mappings and a private candidate with their own provenance', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mapping-snapshots-'));
+    const setup = join(ROOT, 'skills/meta/tituskirch-skills-setup');
+    const read = (...args: string[]) =>
+      spawnSync(
+        'python3',
+        ['-I', join(setup, 'templates/migrate.py'), ...args],
+        {
+          cwd: dir,
+          env: { ...bare(dir), ...checkoutRuntime(setup) },
+          encoding: 'utf8'
+        }
+      );
+    try {
+      initRepo(dir, 'dev');
+      const ladder = [
+        'priority: urgent',
+        'priority: high',
+        'priority: medium',
+        'priority: low'
+      ];
+      configured(dir, {
+        work: { priorityLabels: ladder, labels: { approved: 'custom ready' } },
+        issue: { tracker: 'github' },
+        language: 'de'
+      });
+      configured(dir, {}, false);
+      const candidate = join(dir, 'private.yaml');
+      writeFileSync(
+        candidate,
+        'issue:\n  tracker: github\nwork:\n  labels:\n    repo: false\n'
+      );
+      const old = read('--mapping-revision', 'HEAD');
+      const next = read('--mapping-candidate', candidate);
+      assert.equal(old.status, 0, old.stderr);
+      assert.equal(next.status, 0, next.stderr);
+      const before = JSON.parse(old.stdout);
+      const after = JSON.parse(next.stdout);
+      assert.match(before.explain.revision, /^[0-9a-f]{40,64}$/);
+      assert.equal(before.config.language, undefined);
+      assert.equal(after.config.work.labels.repo, false);
+      const result = compare(
+        'github',
+        [
+          issue(1, ['custom ready', 'high']),
+          issue(2, ['custom ready', 'priority: low'])
+        ],
+        before,
+        after,
+        { labels: [...labels, ...ladder, 'high'] }
+      );
+      assert.deepEqual(result.current.diagnostics, []);
+      assert.deepEqual(result.proposed.diagnostics, []);
+      assert.equal(result.current.priority.source.layer, 'repo');
+      assert.deepEqual(result.current.candidates, [2, 1]);
+      assert.deepEqual(
+        result.transitions.map((r: { id: number }) => r.id),
+        [1, 2]
+      );
+      configured(dir, {
+        issue: { tracker: 'github' },
+        work: { priorityLabels: ladder }
+      });
+      const reread = read('--mapping-revision', 'HEAD');
+      assert.equal(reread.status, 0, reread.stderr);
+      const ranked = compare(
+        'github',
+        [
+          issue(1, ['ai: approved', 'high']),
+          issue(2, ['ai: approved', 'priority: low'])
+        ],
+        JSON.parse(reread.stdout),
+        after,
+        { labels: [...labels, ...ladder, 'high'] }
+      );
+      assert.deepEqual(ranked.current.candidates, [2, 1]);
+      assert.deepEqual(ranked.proposed.candidates, [1, 2]);
+      assert.equal(ranked.orderChanged, true);
+      writeFileSync(candidate, 'work:\n  labels:\n    hold: false\n');
+      const updated = read('--mapping-candidate', candidate);
+      assert.equal(updated.status, 0, updated.stderr);
+      assert.notEqual(
+        JSON.parse(updated.stdout).explain.revision,
+        after.explain.revision
+      );
+      assert.notEqual(read('--mapping-revision', 'bad-ref').status, 0);
+      assert.notEqual(
+        read('--mapping-candidate', join(dir, 'missing.json')).status,
+        0
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('uses only local issue state to identify a lease during marker migration', () => {
     const previous = input({ work: { labels: { hold: 'ai: reviewing' } } });
     const preview = (state: string) =>
@@ -7831,7 +7926,8 @@ describe('review-issue binds hint routes to a published commit', () => {
     committed: object,
     working: object,
     local: object | null = null,
-    global?: object
+    global?: object,
+    published = true
   ): string {
     const dir = mkdtempSync(join(tmpdir(), 'hint-route-'));
     const env = {
@@ -7856,7 +7952,15 @@ describe('review-issue binds hint routes to a published commit', () => {
       writeFileSync(cfg, JSON.stringify(committed));
       git('add', '-A');
       git('commit', '-qm', 'chore: config');
-      git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+      git('remote', 'add', 'origin', join(dir, 'unreachable.git'));
+      if (published) {
+        git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+        git(
+          'symbolic-ref',
+          'refs/remotes/origin/HEAD',
+          'refs/remotes/origin/dev'
+        );
+      }
       writeFileSync(cfg, JSON.stringify(working));
       if (local)
         writeFileSync(
@@ -7882,6 +7986,15 @@ describe('review-issue binds hint routes to a published commit', () => {
 
   it('routes under a committed value', () => {
     assert.equal(routed(on, on), '"issue"');
+  });
+
+  it('preserves an explicit drop without write proof and withholds an unpublished issue route', () => {
+    const off = {
+      ...on,
+      work: { review: { hints: { followUp: { style: false } } } }
+    };
+    assert.equal(routed(off, on, null, undefined, false), 'false');
+    assert.equal(routed(on, off, null, undefined, false), '"list"');
   });
 
   it('lists a value only the working tree carries', () => {

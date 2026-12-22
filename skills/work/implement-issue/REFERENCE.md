@@ -697,9 +697,11 @@ The two states before `approved` exist only where they are on ([Config](#config)
 
 ### Tracker mapping preview
 
-Use setup to decode legacy mappings privately. Supply `current` and `proposed` as
-`{config, explain}` with the respective resolved values and `--explain` keys. Set `provider`
-and use `sh "$skill/templates/work-loop.sh" mappings` for `defaults`. Preserve opt-outs.
+In setup use its **Migration preview** commands to populate `current` and `proposed`
+from the exact old revision and candidate. Keep both private snapshot objects intact,
+including their `explain.keys` and `explain.revision`. Runtime reads filter retired
+mappings. Set `provider` and use `sh "$skill/templates/work-loop.sh" mappings` for
+`defaults`. Preserve opt-outs.
 Run `jq -sc -f templates/lifecycle-preview.jq preview.json` with the
 [preview recipe](templates/lifecycle-preview.jq) before retiring any mapping.
 

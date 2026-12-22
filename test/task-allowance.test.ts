@@ -646,6 +646,51 @@ test('private overrides cannot re-enable a disabled stage or change committed ce
   });
 });
 
+test('a governing default of five remains binding across resumed dependency submissions', async () => {
+  await inClone((dir) => {
+    const path = join(dir, '.tituskirch-skills.json');
+    writeFileSync(path, JSON.stringify({ mergeDeps: { merge: 'patch' } }));
+    const governing = commitConfig(dir);
+    writeFileSync(
+      path,
+      JSON.stringify({ mergeDeps: { cap: 8, merge: 'patch' } })
+    );
+    const looser = commitConfig(dir);
+    assert.equal(readTask(dir, 'begin', 't').merges.limit, 8);
+    for (let i = 1; i <= 6; i++) {
+      const id = String(i);
+      if (i === 6)
+        assert.equal(readTask(dir, 'continue', 't').merges.remaining, 0);
+      assert.equal(
+        readTask(
+          dir,
+          'admit',
+          't',
+          id,
+          'mergeDeps',
+          `github:org/repo#${id}`,
+          'head',
+          `d${i}`
+        ).state,
+        'admitted'
+      );
+      const reservation = readTask(
+        dir,
+        'reserve-merge',
+        't',
+        id,
+        `m${i}`,
+        i === 1 ? governing : looser
+      );
+      if (i === 6) assert.equal(reservation.limit, 'mergeDeps.cap');
+      else {
+        assert.equal(reservation.state, 'reserved');
+        readTask(dir, 'resolve-merge', 't', `m${i}`, 'queued');
+      }
+    }
+  });
+});
+
 test('a verified target ceiling tightens the task and survives a restart', async () => {
   await inClone((dir) => {
     const path = join(dir, '.tituskirch-skills.json');

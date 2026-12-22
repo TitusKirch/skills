@@ -146,6 +146,13 @@ Keep explicit bounds, including private and profile limits, until equivalent con
 
 GitHub, GitLab and local priorities use urgent, high, medium and low. Both `priority: high` and `high` denote the same rung, likewise for the other three. Preserve existing spellings. Read back their order before retiring the redundant preference. Linear uses native priority. Do not rename live labels.
 
+For **Tracker mapping preview** in `implement-issue`, bind `current` to the verified pre-cutover commit and `proposed` to the exact private candidate. Capture these separate JSON results privately (each contains only tracker sections and their sources). Use the revision form again on the resulting commit for read-back. Stop on errors, changed identities or content, or any unresolved legacy source. Reconcile private and profile differences separately. Runtime `--explain` filters retired mappings and cannot supply these inputs.
+
+```sh
+python3 -I "$skill/templates/migrate.py" --mapping-revision "$old_sha" || exit
+python3 -I "$skill/templates/migrate.py" --mapping-candidate "$absolute_candidate" || exit
+```
+
 Before retiring mappings, inspect the actual destination, labels, state transitions, held items, priority order and active claims across clones. Compare aliases, opt-outs, Linear team states, repo discriminator and local file semantics. Preserve accepted versus shipped. Preview each item and inverse, confirm separately, and read back after each authorized edit. Resume from observed state, skipping verified items. Conflicts, inaccessible pages or active leases hold retirement. External sync alone manages PR lifecycle labels. Keep comments, unrelated labels and mirror policy intact.
 
 First complete the separate [record moves](#repository-records). Only `sync-template` retires its key. Stage an exact same-format candidate privately. Preserve annotations, modes, pins and declines. Supply a private JSON observation file after fresh, complete reads. Bind `scope` to the verified tracker and repo, `revision` to the snapshot, `complete` and `drained` to true only with proof, and `leases` to the active list. Include `mappings` with each explicit repo `work.labels.NAME` as a dotted key and canonical observed value, repo discriminator or false, and `work.priorityLabels` as the observed ordered array (`"native"` for Linear) when retiring that key. Use `{}` when none apply. List `resolved` row numbers in preview order only after individual decisions and read-back. Evidence records facts and grants no permission.

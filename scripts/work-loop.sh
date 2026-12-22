@@ -2870,7 +2870,7 @@ def run(directory, config, target, action, task, args):
         elif action == "reserve-merge":
             if "mergeDeps" in target["disabled"]:
                 raise ValueError("merge submissions are disabled on the governing target")
-            record["limits"]["mergeDeps"] = minimum(record["limits"]["mergeDeps"], target["mergeDeps"])
+            record["limits"]["mergeDeps"] = minimum(record["limits"]["mergeDeps"], target["mergeDeps"] or 5)
             result = reserve_merge(record, report(record), args, disabled)
         elif action == "resolve-merge":
             resolve_merge(record, args)
@@ -3860,13 +3860,21 @@ route_of='(.work.review.hints.followUp // {}) as $f | if ($f | has($k)) then $f[
 effective=$(printf '%s' "$resolved" | jq -cS --arg k "$kind" "$route_of") || exit 1
 pinned=$(printf '%s' "$held" | jq -cS --arg k "$kind" "$route_of") || pinned='"list"'
 same_target() {
-  printf '%s\n%s\n' "$held" "$resolved" | jq -es '
+  # Only the effective view includes the verified remote HEAD default.
+  base=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null) || base=
+  case $base in
+    refs/remotes/origin/*)
+      git rev-parse --verify --quiet --end-of-options "$base^{commit}" >/dev/null || return 1
+      base=${base#refs/remotes/origin/} ;;
+    *) base= ;;
+  esac
+  printf '%s\n%s\n' "$held" "$resolved" | jq -es --arg base "$base" '
     def destination: (.work.tracker? // .issue.tracker?) as $tracker
       | [$tracker] + (if $tracker == "linear" then [
         .work.linear.workspace? // (.issue // {}).linear.workspace,
         .work.linear.team? // (.issue // {}).linear.team, .work.labels.repo?]
         elif $tracker == "local" then [
-          .work.local.dir? // (.issue // {}).local.dir // ".agents/issues", .pr.base?]
+          .work.local.dir? // (.issue // {}).local.dir // ".agents/issues", .pr.base? // $base]
         else [] end);
     (.[0] | destination) == (.[1] | destination)' >/dev/null || return 1
   forgewriter=$(printf '%s\n' "$resolved" | jq -r '
@@ -3881,7 +3889,9 @@ same_target() {
     *) return 1 ;;
   esac
 }
-if [ "$effective" = "$pinned" ] && same_target; then
+if [ "$effective" = false ] || [ "$pinned" = false ]; then
+  echo false
+elif [ "$effective" = "$pinned" ] && same_target; then
   echo "$effective"
 else
   echo "followUp.$kind: committed route or destination differs — routed as list" >&2
