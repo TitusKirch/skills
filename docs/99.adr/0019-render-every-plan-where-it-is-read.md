@@ -23,7 +23,7 @@ How length is handled instead, and why the rule binds what a skill presents rath
 
 **It is mirrored, not written per skill.** The canonical text lives in `scripts/plan-block.md` and `pnpm skills:sync` writes it into every skill carrying a `<skills-plan>` element — the mechanic [ADR-0003](/adr/0003-mirror-shared-content-into-each-skill) settled for shared content. A rule stated once per skill is a rule that gets worded fifteen ways and drifts; a rule stated in a repo-root document is one an installed skill cannot read at all.
 
-**Carriers are declared, in [`test/isolation.test.ts`](https://github.com/TitusKirch/skills/blob/main/test/isolation.test.ts)**, because both failure directions are invisible on disk — a skill presenting a plan without the block, and a carrier that lost it.
+See [the plan carriers](https://github.com/TitusKirch/skills/blob/main/test/isolation.test.ts).
 
 **Rejected: fixing `update-deps` alone.** It is where the failure was observed, not where it lives. Every plan-presenting skill had the same unstated form, so a local fix would have left the next one to rediscover it.
 

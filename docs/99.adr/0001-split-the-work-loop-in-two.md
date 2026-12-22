@@ -25,6 +25,8 @@ The label-only handover is what makes the two loops processes rather than phases
 
 Review costs a second full context — the reviewer re-reads what the implementer already knew. That is the price of the property being bought.
 
-The label vocabulary becomes load-bearing. Seven states now carry meaning that four skills must agree on, and a relabel by hand mid-flight can strand an issue. The lifecycle is documented once, in `docs/1.concepts/2.ai-work-lifecycle.md`, because no single skill owns it.
+The label vocabulary becomes load-bearing.
 
-Detailed mechanics — the state machine, leasing, the round cap, escalation — live in `skills/work/work-implement/DESIGN.md` and the two skills' own `REFERENCE.md` files, which travel with the installed skills. This record covers only why the split exists.
+See [the issue lifecycle](/ai-work-loop/run-the-ai-work-loop).
+
+See [the two loops](https://github.com/TitusKirch/skills/blob/main/skills/work/implement-issue/DESIGN.md#four-skills-two-loops).

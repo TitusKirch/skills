@@ -26,7 +26,6 @@ And the framing has a further blind spot. Codex solves the same problem the oppo
 The re-tiering rule is keyed on a **matrix of field → the clients that define it**, not a list of field names, and the finding **names the clients**.
 
 - **The matrix lives once**, in `validate-skills`' `REFERENCE.md`. The skill's own `SKILL.md` gives examples and points at it; `scripts/check-conformance.sh` mirrors it; `test/conformance-gate.test.ts` pins the mirror to the source key-for-key **and client-for-client**. Prose that re-types the list is the copy that goes stale, which is what happened here.
-- **Four clients are covered** — Claude Code, Codex, Cursor, OpenCode: the ones this repo publishes for and the only ones that currently differ.
 - **A Codex sidecar is in no violation tier.** Present, it is reported as a fact; absent, as a client not targeted. Never as a fault.
 - **Non-portability is reported as a range**, not a verdict: a conformant validator **rejects** the skill, OpenCode **ignores** the field and loads it anyway, the defining clients **honour** it.
 

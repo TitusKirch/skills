@@ -23,7 +23,8 @@ Two of the four picked the link tree up by accident of their compatibility paths
 
 - **The destination list lives once**, as `SKILL_LINK_DESTS` in `scripts/skills-lib.sh`, sourced by both scripts. Two copies of it would be one copy that stops matching, and the failure would be an orphaned link tree nobody cleans up.
 - **Every guard runs per destination** — the "is this destination a symlink back into the repo" bail-out, the "this exists and is not ours" skip, and the entry-by-entry linking that keeps `evals/` out of an installed skill ([ADR-0008](/adr/0008-keep-eval-fixtures-out-of-the-package)). A guard that ran once would protect the first destination and write blind into the second. The repo-symlink check runs over all destinations **before any of them is written**, so a bad one fails the run outright instead of half-linking.
-- **[`test/link-destinations.test.ts`](https://github.com/TitusKirch/skills/blob/main/test/link-destinations.test.ts) asserts the symmetry** against a throwaway `HOME`, reading the list from the lib rather than restating it.
+
+See [the link and unlink tests](https://github.com/TitusKirch/skills/blob/main/test/link-destinations.test.ts).
 
 **Why not an argument.** `--client codex` is the obvious alternative and it is the one that breaks `unlink`. Unlink has to remove exactly what link created, which leaves two bad options: remember the choice on disk — new state for a pair of scripts whose whole appeal is having none, and state that goes stale the moment someone links from another checkout — or clear every destination regardless, which makes the argument inconsequential at exactly the moment it matters. Unconditional linking makes unlink deterministic and stateless, and the cost is a symlink tree in a directory the user's other agents were going to read anyway.
 

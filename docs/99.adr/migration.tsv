@@ -1,0 +1,35 @@
+# ADR migration protocol, written by prune-adrs' rewrite-adr-refs.sh: every old id and what
+# replaced it. Keep it until every reviewer has signed the migration off, then delete it in
+# its own commit.
+# batch	base	id	action	target	label
+batch-01	3b9610c2f15a	0001	trim		
+batch-01	3b9610c2f15a	0002	keep		
+batch-01	3b9610c2f15a	0003	keep		
+batch-01	3b9610c2f15a	0004	keep		
+batch-01	3b9610c2f15a	0005	keep		
+batch-01	3b9610c2f15a	0006	keep		
+batch-01	3b9610c2f15a	0007	keep		
+batch-01	3b9610c2f15a	0008	keep		
+batch-01	3b9610c2f15a	0009	keep		
+batch-01	3b9610c2f15a	0010	keep		
+batch-01	3b9610c2f15a	0011	keep		
+batch-01	3b9610c2f15a	0012	keep		
+batch-01	3b9610c2f15a	0013	keep		
+batch-01	3b9610c2f15a	0014	keep		
+batch-01	3b9610c2f15a	0015	trim		
+batch-01	3b9610c2f15a	0016	trim		
+batch-01	3b9610c2f15a	0017	keep		
+batch-01	3b9610c2f15a	0018	trim		
+batch-01	3b9610c2f15a	0019	trim		
+batch-01	3b9610c2f15a	0020	trim		
+batch-01	3b9610c2f15a	0021	keep		
+batch-01	3b9610c2f15a	0022	trim		
+batch-01	3b9610c2f15a	0023	keep		
+batch-01	3b9610c2f15a	0024	keep		
+batch-01	3b9610c2f15a	0025	keep		
+batch-01	3b9610c2f15a	0026	keep		
+batch-01	3b9610c2f15a	0027	keep		
+batch-01	3b9610c2f15a	0028	keep		
+batch-01	3b9610c2f15a	0029	keep		
+batch-01	3b9610c2f15a	0030	trim		
+batch-01	3b9610c2f15a	0031	keep		
