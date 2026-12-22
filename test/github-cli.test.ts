@@ -103,6 +103,15 @@ test('GitHub failures preserve a safe cause and exit 16 without trying another c
       /unknown state.*network/
     ],
     ['gh: request failed (HTTP 403)', /403.*permission/],
+    ['gh: unauthenticated path (HTTP 404)', /404.*absent.*hidden/],
+    [
+      'Get "https://api.github.com/repos/octo/unauthenticated": dial tcp: i/o timeout',
+      /unknown state.*network/
+    ],
+    [
+      'Get "https://api.github.com/repos/octo/rate-limited": dial tcp: i/o timeout',
+      /unknown state.*network/
+    ],
     ['HTTP/2 401 Unauthorized', /authenticate/],
     ['dial tcp: timeout', /unknown state.*network/]
   ] as const) {
@@ -346,6 +355,63 @@ test('lost reply finds the closed issue on the next page, ambiguous or incomplet
     const reads = [project, actor, check, actor, post, check, actor];
     if (mode !== 'switched') reads.push(pages);
     assert.deepEqual(run.calls, reads);
+  }
+});
+
+test('an uncertain collection comment is recovered under its original account and target', (t) => {
+  const recover = read('skills/work/review-issue/trackers/github.md')
+    .split('# hint-comment-recovery:begin')[1]!
+    .split('# hint-comment-recovery:end')[0];
+  const { box, file, env, stub, log } = fixture(t);
+  const target = `gh api --hostname ${host} --paginate repos/${repo}/issues/53/comments`;
+  const entry = '- [ ] hint · from #42 at ' + 'c'.repeat(40);
+  const found = { id: 21, user: { id: 7 }, body: entry };
+  file('entry', entry);
+  file(
+    'recipe',
+    `set -e
+destination=$(sh "$resolver" --forge --remote origin --provider github)
+host=${host}
+repository=${repo}
+c=53
+file=entry
+${bind}
+${guard!.split('same_github && [')[0]}
+${recover}`
+  );
+  stub(
+    'gh',
+    `${forgeIdentity('github', [qualified])}
+case "gh $*" in
+  '${actor}') echo '{"id":7,"login":"octo"}' ;;
+  '${check}') echo '{"id":1,"full_name":"${repo}","html_url":"https://${qualified}"}' ;;
+  '${target}') cat response; [ "$mode" != partial ] || exit 1 ;;
+  *) exit 99 ;;
+esac
+exit 0`
+  );
+  for (const [mode, second] of [
+    ['once', [found]],
+    ['partial', [found]],
+    ['none', []],
+    ['duplicate', [found, { ...found, id: 22 }]],
+    ['unknown', [found, { id: 23 }]]
+  ] as const) {
+    file('calls', '');
+    file(
+      'response',
+      [
+        JSON.stringify([
+          { ...found, id: 1, user: { id: 8 } },
+          { ...found, id: 2, body: entry + '!' }
+        ]),
+        JSON.stringify(second)
+      ].join('\n')
+    );
+    const run = resolve(box, { ...env, mode, resolver }, 'recipe');
+    assert.equal(run.status === 0, mode === 'once', run.stderr);
+    assert.equal(run.stdout, mode === 'once' ? '21\n' : '');
+    assert.deepEqual(log(), [project, actor, check, actor, target]);
   }
 });
 

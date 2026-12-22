@@ -568,9 +568,15 @@ if [ -z "$branch" ] || [ -z "$src" ] || [ -z "$url" ]; then
 elif now=$(gh api --hostname "$host" "repos/$src/git/ref/heads/$branch" --jq '.object.sha' 2>&1); then
   if [ "$now" = "$assessed_head" ]; then cleanup=standing; else cleanup="moved to $now"; fi
 else
-  # gh writes a response's status as "(HTTP 404)". A failed connection has no status, and no
-  # ref or repository name can hold the space that phrase needs.
-  case $now in *"(HTTP 404)"*) cleanup=gone ;; *) cleanup=unreadable ;; esac
+  cleanup=unreadable
+  case $now in
+    *"(HTTP 404)"*)
+      if source=$(gh api --hostname "$host" "repos/$src") &&
+         printf '%s\n' "$source" | jq -es --argjson pr "$pr" '
+           $pr.head.repo as $r | length==1 and ($r.id|type)=="number" and
+           (.[0] | .id==$r.id and .full_name==$r.full_name and .clone_url==$r.clone_url)' >/dev/null
+      then cleanup=gone; fi ;;
+  esac
 fi
 # standing → the report's command: a deletion pushed to the source repository under a lease on
 # the assessed SHA. Git refuses it ("stale info") once the branch points anywhere else.
@@ -744,7 +750,7 @@ fi
 - **`--remove-source-branch` is `--delete-branch`'s counterpart**, and `remove_source_branch_after_merge` on the project may already do it — passing it anyway is harmless and keeps the close-out this skill's.
 - **Unattended, neither flag is passed.** The committed `mergeDeps.merge` is a standing approval for the merge into that base and for nothing else; a ref deletion is a human's however it is reached ([Attended or not](#attended-or-not)). The run leaves the source branch and reports it under **Branch cleanup**. A deletion the forge makes on its own — GitHub's _Automatically delete head branches_, a merge request created with `force_remove_source_branch` — is a setting a human chose on the forge, not this run's flag. So the run **reads the branch back after the merge** (the recipes above) and offers a deletion command **only** where the branch still points at the head it assessed; a branch the forge already deleted, one that moved past that head, or one it could not read is listed with what was found and **no** command, since deleting it would remove a ref nobody here assessed — or nothing at all.
 - **The offered command is bound to the assessed head, not to the name.** It is `git push --force-with-lease=refs/heads/<branch>:<assessed SHA> <source repository> :refs/heads/<branch>`, built by the recipes with every argument shell-quoted: a deletion pushed to the request's **source** repository (`head.repo.clone_url` on GitHub, the source project's `http_url_to_repo` on GitLab) under a lease on the full SHA this run assessed. The bot may reuse the branch name between the report and the human running the command; git then refuses the push as `stale info` and the new tip stays. A forge API delete names only the branch, so it would delete whatever tip the branch holds by then.
-- **The read-back takes its status from the response, never from the error text.** On GitLab that is the status line `glab api --include` prints: a failed connection prints no status line, only a diagnostic carrying the request URL, and a project id such as `40442` puts `404` into it. Only a `404` whose body is `404 Branch Not Found` is `gone`; a `404` for the project, any other status and no response at all are `unreadable`. On GitHub `gh` writes a response's status as `(HTTP 404)`, which no failed connection prints and no ref or repository name can contain.
+- **The read-back takes its status from the response, never from the error text.** On GitLab that is the status line `glab api --include` prints: a failed connection prints no status line, only a diagnostic carrying the request URL, and a project id such as `40442` puts `404` into it. Only a `404` whose body is `404 Branch Not Found` is `gone`; a `404` for the project, any other status and no response at all are `unreadable`. On GitHub a ref `(HTTP 404)` requires a fresh read of the same source repository as the bound account. An inaccessible or changed source leaves deletion unconfirmed.
 
 **Hand back a stale or conflicted MR — Renovate's checkbox, never GitLab's rebase:**
 

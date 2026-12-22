@@ -5125,13 +5125,13 @@ describe('a hint whose destination holds it more than once is routed, never held
     );
   });
 
-  it('a closed collection, a pull request and a missing issue are no collection; a failed read is neither', () => {
+  it('a closed collection or a pull request is unusable, but a 404 or failed read stays uncertain', () => {
     const gone = `echo 'gh: Not Found (HTTP 404)' >&2; exit 1`;
     const down = `echo 'HTTP 502' >&2; exit 1`;
     for (const [forge, status] of [
       [{ state: 'closed' }, 3],
       [{ lookup: `echo 'a pull request'; exit 0` }, 3],
-      [{ lookup: gone }, 3],
+      [{ lookup: gone }, 1],
       [{ lookup: down }, 1]
     ] as const) {
       const r = routeHint('hint-collect', forge);

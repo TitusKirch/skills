@@ -3954,9 +3954,7 @@ hint-collect)
   # One entry is one line.
   [ "$(printf '%s\n' "$text" | wc -l)" -eq 1 ] || usage
 # hint-followup-collect:begin
-# The collection must be an open issue. Exit 3 is "the missing collection" in the review's
-# reference; a read that failed for another reason says nothing about it. What is no issue
-# number (`#95`, a URL) never gets into the path, where it would address something else.
+# Exit 3 needs a known unusable collection. Keep invalid IDs out of API paths.
 case $c in '' | 0* | *[!0-9]*) echo "collection '$c' unusable: not an issue number" >&2; exit 3 ;; esac
 config --check review --check write
 tracker_context github || exit 1
@@ -3966,8 +3964,8 @@ state=$(gh api "repos/$repo/issues/$c" --hostname "$host" --jq 'if .pull_request
 rm -f "$log"
 case $state in
 open) ;;
-unread*'(HTTP 404)'* | unread*'(HTTP 410)'*) echo "collection #$c unusable: not an issue" >&2; exit 3 ;;
-unread*) echo "collection #$c: $state" >&2; exit 1 ;;
+unread*'(HTTP 404)'* | unread*'(HTTP 410)'*) echo "collection #$c absent or hidden, verify access" >&2; exit 1 ;;
+unread*) echo "collection #$c unreadable, check CLI diagnostics privately" >&2; exit 1 ;;
 *) echo "collection #$c unusable: $state" >&2; exit 3 ;;
 esac
 # The entry exactly as Where hints go shows it.

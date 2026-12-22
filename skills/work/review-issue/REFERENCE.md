@@ -732,6 +732,8 @@ For a recurring ticked entry, keep it and report recurrence. Read its state thro
 
 #### Concurrent reviews
 
+After an uncertain GitHub write, [reconcile the original attempt](trackers/github.md) before applying ordinary hint-id deduplication. Never treat a hidden collection as grounds to create another.
+
 Reviews of different source issues can route to one destination at once. Neither write may lose another's, or anything a human changed:
 
 - **A collection entry is never an edit of a shared text.** On a forge or Linear it is **its own comment on the collection issue**; under `local` a line in the collection's file, written under the store lock.

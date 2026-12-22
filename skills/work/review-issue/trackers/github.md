@@ -34,7 +34,26 @@ Both follow [Concurrent reviews](../REFERENCE.md#concurrent-reviews) and print o
 
 - **Exit 0 — the hint is at its destination**: `created`, `added`, `linked` or `duplicate`, with the issue or entry. A collection's line says `checked` or `unchecked`; a `checked` one is a ticked hint that came back, and the verdict says so. `duplicate` names every match to report.
 - **Exit 3, `hint-collect` only** — the collection is no open issue: **The missing collection** in `REFERENCE.md`.
-- **Any other exit — routing is not settled**: no `accepted`, and the next review runs the same command under the same id.
+- **Any other exit — routing is not settled**. Withhold `accepted`. A 404 can hide the collection. Verify access and existence before considering a replacement.
+
+**On uncertainty or resume**, first recover each attempted write under [The forge and its host](../REFERENCE.md#the-forge-and-its-host). Preserve the command inputs and exact submitted bytes privately. Recheck the original destination and account and read any returned id first. Otherwise page through all issues (even closed) for `hint-issue`, matching author, title and full body including provenance and hint id. For `hint-collect` read every comment on the original collection. Match author, entry and reviewed SHA. The helpers' normal duplicate searches cannot prove absence.
+
+Reuse one verified result. Multiple possible writes, incomplete reads, drift or uncertain absence stop repetition. Report unresolved evidence. Only a proven missing effect with fresh authorization permits the corresponding command again under the same id.
+
+For a lost comment reply without an id use the bound `same_github` check, original positive collection number `c` and a private `file` with the submitted entry (including source and SHA, no trailing newline). This read can confirm one result. A failure proves no absence.
+
+```sh
+# hint-comment-recovery:begin
+same_github || exit 1
+case $c in ''|0*|*[!0-9]*) exit 1 ;; esac
+comments=$(gh api --hostname "$host" --paginate "repos/$repository/issues/$c/comments") || exit 1
+printf '%s\n' "$comments" | jq -es --argjson a "$bound" --rawfile b "$file" '
+  select(length>0 and all(type=="array")) | add
+  | select(all(.user.id and .id and (.body|type)=="string"))
+  | map(select(.user.id==$a.id and .body==$b))
+  | select(length==1) | .[].id | numbers | select(.>0)' || exit 1
+# hint-comment-recovery:end
+```
 
 **The pull request's hint list** (`onDone: list`) is a `## Review hints` section of the bound PR's body, written with `gh pr edit "$pr" --repo "$pr_repo" --body-file <file>`: re-read the body first, replace the section where it exists and append it where not, and keep everything outside it byte for byte. Preserve any `Closes #N` even after the last hint. Stop on concurrent changes and verify the resulting body. Review never repairs declarations.
 

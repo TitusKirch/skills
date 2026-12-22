@@ -752,12 +752,13 @@ else
   gh_error() {
     jq -Rs --arg host "$host" '
       def http($n): test("\\bhttp(?:/[0-9.]+)? +"+$n+"\\b");
-      ascii_downcase | "gh \($host): " +
-      if http("429") or test("secondary rate[ -]limit|rate[ -]limit(ed| exceeded| reached)|x-ratelimit-remaining: *0\\b") then "rate limited, wait for reset" +
+      ascii_downcase | gsub("https?://\\S+";"") | "gh \($host): " +
+      if http("404") then "404 absent or hidden, check path and access"
+      elif http("401") then "401, authenticate"
+      elif http("429") or test("secondary rate[ -]limit|rate[ -]limit(ed| exceeded| reached)|x-ratelimit-remaining: *0\\b") then "rate limited, wait for reset" +
         ((split("\n")[]|capture("^x-ratelimit-reset: *(?<t>[0-9]{10})\\s*$").t|" "+.) // "")
-      elif http("401") or test("auth login|not logged|unauthenticated|not authenticated|bad credentials|to use github cli in ") then "401/no login, authenticate"
       elif http("403") then "403, request permission"
-      elif http("404") then "404 absent or hidden, check path and access"
+      elif test("auth login|not logged|unauthenticated|not authenticated|bad credentials|to use github cli in ") then "no login, authenticate"
       else "unknown state, check network" end'
   }
   probes=$(

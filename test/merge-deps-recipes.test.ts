@@ -266,12 +266,18 @@ describe('GitLab: a missing branch is told apart from a failed lookup', () => {
 
 const ghStub = (bare: string, branchCase: string, head = '') => `
 case "$*" in
-*"pulls/7"*) printf '{"head":{"ref":"dependabot/x","repo":{"full_name":"o/r","clone_url":"${bare}"}}}' ;;
+*"pulls/7"*) printf '{"head":{"ref":"dependabot/x","repo":{"id":17,"full_name":"o/r","clone_url":"${bare}"}}}' ;;
 *"repos/o/r/git/ref/heads/dependabot/x"*)
   case "${branchCase}" in
   ok) echo '${head}' ;;
-  gone) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  gone|hidden|replaced) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   refused) echo 'error connecting to api.github.com' >&2; exit 1 ;;
+  esac ;;
+*"repos/o/r")
+  case "${branchCase}" in
+  hidden) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  replaced) echo '{"id":42,"full_name":"o/r","clone_url":"${bare}"}' ;;
+  *) echo '{"id":17,"full_name":"o/r","clone_url":"${bare}"}' ;;
   esac ;;
 *) echo "stub gh: unexpected $*" >&2; exit 2 ;;
 esac`;
@@ -319,9 +325,11 @@ describe('the offered deletion is bound to the assessed head and the source repo
     });
   }
 
-  it('github: a 404 is gone and a failed connection unreadable, neither with a command', () => {
+  it('github: a ref 404 needs the readable original repository to prove deletion', () => {
     for (const [branchCase, want] of [
       ['gone', 'gone'],
+      ['hidden', 'unreadable'],
+      ['replaced', 'unreadable'],
       ['refused', 'unreadable']
     ] as const) {
       const f = forge();
