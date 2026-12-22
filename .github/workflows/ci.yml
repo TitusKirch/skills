@@ -34,8 +34,11 @@ jobs:
           package-manager-cache: false
       - name: Install the pinned pnpm and the dependencies
         run: |
-          npm install --global --ignore-scripts --no-audit --no-fund "$(jq -er .packageManager package.json)"
-          pnpm install --frozen-lockfile
+          # Its own folder: tests put a stand-in for pnpm on PATH, and Node's folder comes first.
+          npm install --global --prefix "$RUNNER_TEMP/pnpm" --ignore-scripts --no-audit --no-fund \
+            "$(jq -er .packageManager package.json)"
+          echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pnpm/bin/pnpm" install --frozen-lockfile
       - name: Verify the merge candidate
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
