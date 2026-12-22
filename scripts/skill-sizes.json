@@ -178,7 +178,7 @@
     },
     "docs/prune-adrs": {
       "skillMd": 9773,
-      "markdown": 50101
+      "markdown": 50093
     },
     "docs/record-demo": {
       "skillMd": 12971,
@@ -197,8 +197,8 @@
       "markdown": 33374
     },
     "docs/write-docs": {
-      "skillMd": 7316,
-      "markdown": 43071
+      "skillMd": 7354,
+      "markdown": 43471
     },
     "docs/write-readme": {
       "skillMd": 7501,
@@ -210,7 +210,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 4487,
-      "markdown": 41773
+      "markdown": 41753
     },
     "meta/validate-skills": {
       "skillMd": 17239,

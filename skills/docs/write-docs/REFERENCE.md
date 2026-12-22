@@ -127,9 +127,9 @@ After frontmatter, use a verified informational callout for **Status** (`in deve
 
 ## Duxt site contract
 
-Use the [target release](#duxt-authoring-evidence) for scaffold, authoring and reconciliation. Ordinary site pages get their sole H1 from `title`. Check navigation, visibility, localized links, prefixes and anchors against the rendered routes. Keep repository READMEs and SKILL.md in Markdown.
+Use the [target release](#duxt-authoring-evidence) for scaffold, authoring and reconciliation. Ordinary site pages get their sole H1 from `title`. Check navigation, visibility, localized links, prefixes and anchors against the rendered routes. Use the release's page routes and locale-preserving links. For new sections, verify `.navigation.yml`, icons and numeric order. Preserve existing labels, visibility and order. Keep GitHub READMEs and SKILL.md in Markdown.
 
-Resolve homepage and documentation entry points by source, route and locale before adding sections. If `docs/index.md` with `layout: landing` serves `/`, preserve it just like a Vue or configured homepage on docs-only edits. Add section cards only to the verified listing. Keep existing indexes and redirects. Defer creation or repair without a verified file and route.
+Resolve homepage and documentation entry points by source, route and locale before adding sections. If `docs/index.md` with `layout: landing` serves `/`, preserve it just like a Vue or configured homepage on docs-only edits. Add section cards only to the verified listing. Keep existing indexes and redirects. Defer index creation or repair without a verified file and route. Check the rendered H1, links and navigation with a local preview or equivalent evidence.
 
 ### Duxt authoring evidence
 
@@ -155,7 +155,7 @@ Follow the verified provider's entry for the relevant files:
 | Site or source settings                                  | `references/site-configuration.md`                                                 |
 | Home page or landing components                          | `references/landing.md`, `examples/landing-edit.md` when its form matches the site |
 
-**Standalone or offline.** Use the target's complete verified local release archive. If it has no matching authoring skill, use pinned copies of the renderer's public schemas and source with the effective site config. #663 covers the tested behaviors. Duxt 0.25.0 rendered page and locale routes and served its fallback home for the Markdown landing fixture. Verify the target's landing form and fields.
+**Standalone or offline.** Use the target's complete verified local release archive. If it has no matching authoring skill, use pinned copies of the renderer's public schemas and source with the effective site config. #663 covers the tested behaviors. Duxt 0.25.0 rendered page and locale routes but served a fallback home. Defer the Markdown hero on that version.
 
 If evidence is missing, incomplete, ambiguous, incompatible or replaced, use verified standalone evidence or defer that edit. Name the missing proof, select one scope or obtain the exact artifact and recheck. Continue independent approved edits. Leave installation, external settings and publishing to their owners.
 
@@ -230,7 +230,7 @@ For an incompatible or portable tree, inventory files, frontmatter, headings and
 
 Show file and config diffs, old and new paths, localized and versioned URLs and required redirects. Keep dry runs read-only. Confirm each file or URL move, including renumbering. Verify published destinations separately from checkout-only and unverifiable links. Preserve queries, fragments and literal ADR paths. For README handoffs, honor `docs.url` and published prefixes. Use only the confirmed base for unverified deep links.
 
-Before applying, recheck provider, renderer, files, config and publication evidence. Preserve intervening edits and renew affected approvals on drift. Retain originals for rollback. Report partial application and revalidate before retrying.
+Before applying, recheck provider, renderer, files, config and publication evidence. Preserve intervening edits and renew affected approvals on drift. Verify redirects at changed addresses. Retain originals for rollback. Report partial application and revalidate all steps before retrying.
 
 ### Prose lint
 

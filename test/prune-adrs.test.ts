@@ -150,31 +150,122 @@ serial('apply', () => {
     );
   });
 
-  test('a move to a site path keeps the site a --site-url link named', () => {
+  test('a move refuses mixed file and site destinations before applying', () => {
     const at = 'https://book.invalid/adr/0004-feature-d';
-    const blob = 'https://forge.invalid/o/r/blob/main/docs/99.adr';
+    const blob = 'https://forge.invalid/o/r/blob/main/docs';
+    const readme =
+      `[d](${at}?view=full) <${at}/> [de](https://book.invalid/de-DE/adr/0004-feature-d?view=full#details)\n` +
+      '[site](/adr/0004-feature-d) [file](docs/99.adr/0004-feature-d.md?plain=1)\n' +
+      `[blob](${blob}/99.adr/0004-feature-d.md?plain=1)\n`;
     const dir = repo({
       ...FILES,
-      'README.md':
-        `[d](${at}) <${at}/> [de](https://book.invalid/de-DE/adr/0004-feature-d)\n` +
-        `[site](/adr/0004-feature-d) [file](docs/99.adr/0004-feature-d.md)\n` +
-        `[blob](${blob}/0004-feature-d.md)\n`
+      'README.md': readme,
+      'docs/2.concepts/d.md': '# D\n',
+      'docs/de-DE/99.adr/0004-feature-d.md': '# ADR-0004 — D\n\n## Details\n',
+      'docs/de-DE/2.concepts/d.md': '# D auf Deutsch\n\n## Details\n'
     });
-    const out = run(
-      dir,
-      MAP,
+    const flags = [
       '--site-url=https://book.invalid/',
-      '--repo-url=https://forge.invalid/o/r/blob/main',
-      '--apply'
+      '--repo-url=https://forge.invalid/o/r/blob/main'
+    ];
+    for (const mode of ['--diff', '--apply']) {
+      const refused = run(dir, MAP, ...flags, mode);
+      assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+      assert.match(refused.stdout, /move target cannot preserve this link/);
+      assert.match(refused.stdout, /#fragment/);
+      assert.match(refused.stdout, /README\.md:2:.*\[file\]/);
+      assert.match(refused.stdout, /README\.md:3:.*\[blob\]/);
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+    }
+
+    // Apply the separately verified per-link corrections to the disposable fixture.
+    const approved = readme
+      .replace('/de-DE/adr/0004-feature-d', '/de-DE/concepts/d')
+      .replaceAll('docs/99.adr/0004-feature-d.md', 'docs/2.concepts/d.md');
+    writeFileSync(join(dir, 'README.md'), approved);
+    const preview = run(dir, MAP, ...flags, '--diff');
+    assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+    assert.match(
+      preview.stdout,
+      /\+\[d\]\(https:\/\/book.invalid\/concepts\/d\?view=full\)/
     );
+    assert.equal(read(dir, 'README.md'), approved);
+    const out = run(dir, MAP, ...flags, '--apply');
     assert.equal(out.status, 0, out.stdout + out.stderr);
     const to = 'https://book.invalid/concepts/d';
     assert.equal(
       read(dir, 'README.md'),
-      `[d](${to}) <${to}> [de](${to})\n` +
-        '[site](/concepts/d) [file](/concepts/d)\n' +
-        '[blob](/concepts/d)\n'
+      `[d](${to}?view=full) <${to}> [de](https://book.invalid/de-DE/concepts/d?view=full#details)\n` +
+        '[site](/concepts/d) [file](docs/2.concepts/d.md?plain=1)\n' +
+        '[blob](https://forge.invalid/o/r/blob/main/docs/2.concepts/d.md?plain=1)\n'
     );
+
+    git(dir, 'add', '-A');
+    const before = git(dir, 'write-tree').stdout;
+    const again = run(dir, MAP, ...flags, '--apply');
+    assert.equal(again.status, 1, again.stdout + again.stderr);
+    assert.match(again.stdout, /already holds every row/);
+    git(dir, 'add', '-A');
+    assert.equal(git(dir, 'write-tree').stdout, before);
+  });
+
+  test('keeps literal files, forge refs and a localized version route', () => {
+    const readme =
+      '[file](docs/99.adr/0003-feature-c.md?plain=1) ' +
+      '[blob](https://forge.invalid/o/r/blob/main/docs/99.adr/0003-feature-c.md?plain=1)\n' +
+      '[de](https://book.invalid/de-DE/v2/adr/0004-feature-d?view=full&tab=api)\n';
+    const dir = repo({ ...FILES, 'README.md': readme });
+    const map =
+      '0003\tmove\tdocs/2.concepts/c.md\tthe c concept\n' +
+      '0004\tmove\t/de-DE/v2/concepts/d\tthe d concept\n';
+    writeFileSync(join(dir, 'docs/2.concepts/other.md'), 'See ADR-0003.\n');
+    const flags = [
+      '--route=/v2/adr/',
+      '--site-url=https://book.invalid',
+      '--repo-url=https://forge.invalid/o/r/blob/main'
+    ];
+    const preview = run(dir, map, ...flags, '--diff');
+    assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+    assert.match(preview.stdout, /\/de-DE\/v2\/concepts\/d\?view=full&tab=api/);
+    assert.equal(read(dir, 'README.md'), readme);
+    const out = run(dir, map, ...flags, '--apply');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(
+      read(dir, 'README.md'),
+      '[file](docs/2.concepts/c.md?plain=1) ' +
+        '[blob](https://forge.invalid/o/r/blob/main/docs/2.concepts/c.md?plain=1)\n' +
+        '[de](https://book.invalid/de-DE/v2/concepts/d?view=full&tab=api)\n'
+    );
+  });
+
+  test('refuses an unverified prefix or a conflicting target suffix without writes', () => {
+    const dir = repo({
+      'docs/99.adr/0004-feature-d.md': '# D\n',
+      'README.md': '[d](/v2/adr/0004-feature-d?view=full#details)\n'
+    });
+    const move = (href: string) => `0004\tmove\t${href}\tthe concept\n`;
+    for (const mode of ['--diff', '--apply']) {
+      const prefix = run(dir, move('/concepts/d'), mode);
+      assert.equal(prefix.status, 1, prefix.stdout + prefix.stderr);
+      assert.match(prefix.stdout, /cannot preserve this link/);
+      const fragment = run(
+        dir,
+        move('/v2/concepts/d'),
+        '--route=/v2/adr/',
+        mode
+      );
+      assert.equal(fragment.status, 1, fragment.stdout + fragment.stderr);
+      assert.match(fragment.stdout, /#fragment/);
+      const conflict = run(
+        dir,
+        move('/v2/concepts/d?view=other'),
+        '--route=/v2/adr/',
+        mode
+      );
+      assert.equal(conflict.status, 2, conflict.stdout + conflict.stderr);
+      assert.match(conflict.stderr, /without a query or fragment/);
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
+    }
   });
 
   test('an id is matched whole, never as a prefix of another', () => {
@@ -2331,7 +2422,6 @@ describe('importing beside a log that renders under the same route', () => {
   test('a batch that only moves to pages tells the two logs apart too', () => {
     for (const [target, written, log] of [
       ['/guides/cache', '/guides/cache', 'docs/adr'],
-      ['docs/1.guides/1.cache.md', '1.guides/1.cache.md', 'docs/adr'],
       ['/guides/cache', '/guides/cache', 'docs/architecture/decisions']
     ] as const) {
       const page = (cache: string) =>
@@ -2405,14 +2495,12 @@ describe('importing beside a log that renders under the same route', () => {
       const dir = repo({
         'docs/adr/0001-cache.md': '# 1. Cache\n',
         'docs/de-DE/adr/0001-cache.md': '# 1. Cache\n',
-        'docs/fr/adr/0001-cache.md': '# 1. Cache\n',
         'docs/99.adr/0002-cache-reads.md': '# New\n',
         // Its own language link still names the old route: the file is read and looked up.
         'docs/de-DE/99.adr/0002-cache-reads.md': `# Neu\n\n[de](/de-DE${route}0001-cache)\n`,
         'README.md':
           `[en](${route}0001-cache) [de](/de-DE${route}0001-cache/)\n` +
-          `[de](https://book.invalid/de-DE${route}0001-cache)\n` +
-          `[fr](/fr${route}0001-cache)\n`
+          `[de](https://book.invalid/de-DE${route}0001-cache)\n`
       });
       const out = run(
         dir,
@@ -2426,9 +2514,23 @@ describe('importing beside a log that renders under the same route', () => {
       assert.equal(
         read(dir, 'README.md'),
         '[en](/adr/0002-cache-reads) [de](/de-DE/adr/0002-cache-reads/)\n' +
-          '[de](https://book.invalid/de-DE/adr/0002-cache-reads)\n' +
-          '[fr](/adr/0002-cache-reads)\n'
+          '[de](https://book.invalid/de-DE/adr/0002-cache-reads)\n'
       );
+    }
+  });
+
+  test('a localized imported route without its destination refuses the batch', () => {
+    const dir = repo({
+      'docs/adr/0001-cache.md': '# Cache\n',
+      'docs/fr/adr/0001-cache.md': '# Cache en français\n',
+      'docs/99.adr/0002-cache-reads.md': '# New\n',
+      'README.md': '[fr](/fr/adr/0001-cache)\n'
+    });
+    for (const mode of ['--diff', '--apply']) {
+      const out = run(dir, CACHE, '--log=docs/adr', mode);
+      assert.equal(out.status, 1, out.stdout + out.stderr);
+      assert.match(out.stdout, /cannot preserve this link/);
+      assert.equal(git(dir, 'status', '--porcelain').stdout, '');
     }
   });
 });
