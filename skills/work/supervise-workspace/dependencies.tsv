@@ -1,0 +1,6 @@
+skill	supervise-workspace
+file	REFERENCE.md
+file	templates/check-dependencies.sh
+file	templates/workspace.py
+required	supervise-repo
+required-external	forgemap

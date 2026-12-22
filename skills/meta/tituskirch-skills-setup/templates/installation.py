@@ -64,7 +64,7 @@ def rows(path):
 
 
 def check(path, scopes, extra=()):
-    command = ["sh", str(CHECK), str(path), *extra]
+    command = ["sh", str(CHECK), str(path), "--scope-only", *extra]
     for scope in scopes:
         command.extend(("--scope", str(scope)))
     result = subprocess.run(command, text=True, capture_output=True, check=False)
@@ -93,6 +93,8 @@ def versions(path, capability):
 def binding_report(plan):
     for row in plan.splitlines():
         kind, capability, path, _, chain, version = row.split("\t")
+        if kind == "external":
+            yield f"  {chain}: required external skill at {path}"
         if kind in ("shared", "standalone"):
             yield (f"  {chain}: requires {version}, offers {versions(Path(path), capability)} "
                    f"at {path} ({kind})")
@@ -487,7 +489,9 @@ def generation_issues(scope, selected):
                     yield f"{name}: incomplete activation in {scope}; resume or restore an earlier complete release."
 
 
-def closure(selected, source, roots):
+def closure(selected, source, roots, scopes):
+    # Siblings come from the release. External skills must already be visible.
+    options = ("--external-roots", "\n".join(map(str, scopes)))
     needed = set()
     workflows = set()
     if not selected:
@@ -495,7 +499,7 @@ def closure(selected, source, roots):
     for name in selected:
         if name not in source or is_provider(source[name]):
             raise InspectionError(f"{name}: skill missing from the release")
-        healthy, result = check_skill(source[name], name, roots, ("--scope-only",))
+        healthy, result = check_skill(source[name], name, roots, options)
         if not healthy:
             raise InspectionError(f"{name} in release: {result}")
         print(f"Workflow {name}")
@@ -556,7 +560,7 @@ def preflight(scope, desired):
 
 
 def validate_candidate(scopes, workflows, replacements):
-    options = ["--scope-only"]
+    options = []
     for name, replacement in replacements.items():
         options.extend(("--substitute", str(scopes[0] / name), str(replacement)))
     for path in workflows:
@@ -674,7 +678,7 @@ def install(args):
     try:
         source = release_entries(args.source)
         selected = sorted(name for name, path in source.items() if not is_provider(path)) if args.all else [args.skill]
-        desired, selected = closure(selected, source, args.source)
+        desired, selected = closure(selected, source, args.source, scopes)
         if args.all:
             for name, path in sorted(source.items()):
                 desired.setdefault(name, path)

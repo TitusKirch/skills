@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  world,
+  terminal,
+  completion,
+  type Visit
+} from './fixtures/workspace.ts';
+
+function linear() {
+  const w = world();
+  const pre = {
+    ...w.pre[0],
+    tracker: 'linear',
+    next: null,
+    outcome: 'probe',
+    reason: 'check after confirmation'
+  };
+  const initial = {
+    ...w.choices[0],
+    actions: ['probe', 'implement', 'reconcile', 'upkeep'],
+    pre
+  };
+  const probe = {
+    client: { ...w.client, model: 'low-cost' },
+    access: 'verified'
+  };
+  const show = (extra: object = {}) => ({
+    ...w.preview,
+    choices: [{ ...initial, probe, ...extra }]
+  });
+  const { call } = w;
+  function confirm(extra: object = {}) {
+    const req = show(extra);
+    const { run } = call('confirm', {
+      ...req,
+      token: call('preview', req).token,
+      operator: true,
+      authority: 'one reply'
+    });
+    return { run, core: req.core, authority: 'one reply' };
+  }
+  function dispatch(auth: object) {
+    return { ...w.dispatch(auth), client: probe.client, pre };
+  }
+  return {
+    w,
+    pre,
+    probe,
+    show,
+    confirm,
+    dispatch,
+    call,
+    [Symbol.dispose]() {
+      w[Symbol.dispose]();
+    }
+  };
+}
+
+test('the named small client can only check after confirmation, and an uncertain read can only reconcile', () => {
+  using m = linear();
+  const { call, w, pre } = m;
+  const preview = call('preview', m.show());
+  assert.equal(preview.choices[0].probe.client.model, 'low-cost');
+  call('begin', m.dispatch({ run: 'not authorized' }), false);
+  const auth = m.confirm(),
+    d = m.dispatch(auth);
+  call('begin', { ...d, client: w.client }, false);
+  const start = {
+    ...w.dispatch(auth),
+    pre: { ...pre, next: 'implement', outcome: 'start' }
+  };
+  call('begin', start, false);
+  const e: Visit = call('begin', d);
+  assert.equal(e.kind, 'probe');
+  assert.deepEqual(
+    call('entry', { ...auth, supervisor: e.supervisor }).actions,
+    ['probe']
+  );
+  call('receipt', { ...auth, ...terminal(e) });
+  const { repo, workspace, supervisor, task } = e;
+  const seen = {
+    repo,
+    workspace,
+    supervisor,
+    task,
+    status: 'incomplete',
+    evidence: 'read failed'
+  };
+  const settle = { ...auth, ...completion(e), result: seen };
+  call('settle', { ...settle, result: { ...seen, repo: 'other' } }, false);
+  for (const field of [{ merged: ['42'] }, { approvals: 'unknown' }])
+    call('settle', { ...settle, result: { ...seen, ...field } }, false);
+  call('settle', settle);
+  const saved = call('status', auth).queue[0];
+  assert.equal(saved.pre.used.starts, 0);
+  assert.equal(saved.probeResult.status, 'incomplete');
+  const next = { ...start, pre: { ...start.pre, used: saved.pre.used } };
+  call('begin', next, false);
+  const sup = call('begin', {
+    ...next,
+    pre: { ...next.pre, next: 'reconcile' }
+  });
+  assert.equal(sup.task, e.task);
+  assert.equal(sup.kind, 'supervisor');
+  assert.equal(sup.deadline, e.deadline);
+  call('receipt', { ...auth, ...terminal(sup) });
+  call('settle', {
+    ...auth,
+    ...completion(sup, { outcome: 'yield', remaining: ['42'] })
+  });
+  const resumed = call('status', auth).queue[0];
+  const again = call('begin', {
+    ...start,
+    pre: { ...start.pre, used: resumed.pre.used }
+  });
+  assert.equal(again.task, e.task);
+  assert.equal(again.deadline, e.deadline);
+  call('receipt', { ...auth, ...terminal(again) });
+  call('settle', { ...auth, ...completion(again) });
+  assert.match(JSON.stringify(call('report', auth).decisions), /read failed/);
+});
+
+test('missing permission parks a Linear read without trying another client', () => {
+  using m = linear();
+  const auth = m.confirm({ actions: ['probe', 'implement', 'reconcile'] }),
+    e: Visit = m.call('begin', m.dispatch(auth));
+  m.call('receipt', { ...auth, ...terminal(e) });
+  const { repo, workspace, supervisor, task } = e;
+  const seen = {
+    repo,
+    workspace,
+    supervisor,
+    task,
+    status: 'denied',
+    evidence: 'no tracker permission'
+  };
+  const result = m.call('settle', { ...auth, ...completion(e), result: seen });
+  assert.equal(result.outcome, 'blocked');
+  m.call('begin', { ...m.dispatch(auth), client: m.w.client }, false);
+  assert.equal(m.call('status', auth).queue.length, 0);
+});
+
+test('denied access cannot authorize issue work but permits independently due maintenance', () => {
+  using m = linear();
+  const { call, w, pre } = m,
+    auth = m.confirm(),
+    e: Visit = call('begin', m.dispatch(auth));
+  call('receipt', { ...auth, ...terminal(e) });
+  const { repo, workspace, supervisor, task } = e;
+  call('settle', {
+    ...auth,
+    ...completion(e),
+    result: {
+      repo,
+      workspace,
+      supervisor,
+      task,
+      status: 'denied',
+      evidence: 'no tracker permission'
+    }
+  });
+  const used = call('status', auth).queue[0].pre.used;
+  const fresh = {
+    ...w.dispatch(auth),
+    pre: { ...pre, used, outcome: 'start', next: 'implement' }
+  };
+  call('begin', fresh, false);
+  const visit = call('begin', {
+    ...fresh,
+    pre: { ...fresh.pre, next: 'upkeep', sources: { upkeep: 1 } }
+  });
+  assert.deepEqual(visit.actions, ['upkeep']);
+  const read = call('entry', { ...auth, supervisor: visit.supervisor });
+  assert.deepEqual(read.actions, ['upkeep']);
+  call('receipt', { ...auth, ...terminal(visit) });
+  call('settle', {
+    ...auth,
+    ...completion(visit, {
+      outcome: 'blocked',
+      reason: 'tracker access',
+      remaining: ['issues'],
+      decisions: ['permission'],
+      used: { ...used, upkeep: 1 }
+    })
+  });
+  assert.match(
+    JSON.stringify(call('report', auth).decisions),
+    /no tracker permission/
+  );
+});
+test('no probe for an unavailable route, uncovered billing, or missing access', () => {
+  for (const access of ['denied', 'unknown', 'unfunded']) {
+    using m = linear();
+    const client =
+      access === 'unfunded'
+        ? { ...m.probe.client, billing: 'unknown' }
+        : m.probe.client;
+    const auth = m.confirm({
+      probe: { client, access: access === 'unfunded' ? 'verified' : access }
+    });
+    const r = m.call('begin', { ...m.dispatch(auth), client });
+    assert.equal(r.outcome, 'blocked');
+    assert.equal(m.call('status', auth).intent, null);
+  }
+});

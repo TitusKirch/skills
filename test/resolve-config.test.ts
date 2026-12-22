@@ -518,6 +518,7 @@ key#hash: 1
 'key # literal: text': 2
 "key # literal": 3
 newline: "one\ntwo"
+escapes: "\x61\u00e4\U0001F680"
 ...`
   );
   const out = resolve(box, {}, box.resolver, [
@@ -542,8 +543,32 @@ newline: "one\ntwo"
     'key#hash': 1,
     'key # literal: text': 2,
     'key # literal': 3,
-    newline: 'one\ntwo'
+    newline: 'one\ntwo',
+    escapes: 'aä🚀'
   });
+});
+
+test('comment previews distinguish a literal replacement character from invalid UTF-8', () => {
+  const box = open(null);
+  const file = join(box.repo, 'private settings.yml');
+  const preview = () =>
+    resolve(box, {}, box.resolver, ['--comment-lines', file]);
+  const start = '# private comment\nvalue: "';
+  const end = '" # another comment\n';
+  writeFileSync(file, start + '\uFFFD' + end);
+  const valid = preview();
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(valid.stdout, '1\n2\n');
+
+  writeFileSync(
+    file,
+    Buffer.concat([Buffer.from(start), Buffer.from([0xff]), Buffer.from(end)])
+  );
+  const invalid = preview();
+  assert.equal(invalid.status, 12, invalid.stderr);
+  assert.equal(invalid.stdout, '');
+  assert.match(invalid.stderr, /invalid UTF-8/);
+  assert.doesNotMatch(invalid.stderr, /private comment|another comment/);
 });
 
 test('colons in comments after YAML list scalars are ignored', () => {
@@ -579,6 +604,8 @@ test('invalid YAML refuses with a redacted diagnostic in every resolver mode', (
   ] as const;
   const syntax = [
     ['true: value', /non-string key/],
+    [String.raw`key: "\uD800"`, /invalid Unicode escape/],
+    [String.raw`key: "\xZZ"`, /unsupported double-quoted escape/],
     ['key: [[a]]', /nested.*flow collection/],
     ['key: {a: b}', /flow mapping/],
     ['key:\n  <<: {}', /merge key/],
@@ -1705,7 +1732,8 @@ test('sources distinguish detected checks, grants and committed overrides at eac
   const pkg = join(box.repo, 'Cargo.toml');
   writeFileSync(
     pkg,
-    '[package]\ndocumentation = "https://docs.example.test/rust/"\n'
+    '[package]\ndocumentation = "https://docs.example.test/rust/"\n' +
+      '[dependencies]\ndocumentation = "https://other.example.test/"\n'
   );
   writeFileSync(join(box.repo, 'Cargo.lock'), '');
   snapshot(box);

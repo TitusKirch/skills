@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # worker-preflight: task-v2
+# workspace-visit: 1
 """Clone restrictions. Never grants permission."""
 import datetime as dt
 import fcntl
@@ -210,10 +211,17 @@ def main():
     directory = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
     base = os.open(common, directory)
     require(os.fstat(base).st_uid == os.geteuid())
-    try:
-        os.mkdir(STORE, 0o700, dir_fd=base)
-    except FileExistsError:
-        pass
+    if sys.argv[1:] == ["status"]:
+        try:
+            os.stat(STORE, dir_fd=base, follow_symlinks=False)
+        except FileNotFoundError:
+            print(json.dumps({"common": common, "rules": []}))
+            return
+    else:
+        try:
+            os.mkdir(STORE, 0o700, dir_fd=base)
+        except FileExistsError:
+            pass
     folder = os.open(STORE, directory, dir_fd=base)
     s = os.fstat(folder)
     require(s.st_uid == os.geteuid() and stat.S_IMODE(s.st_mode) == 0o700)

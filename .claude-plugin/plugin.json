@@ -45,6 +45,7 @@
     "./skills/work/review-issue-queue",
     "./skills/work/solve-problem",
     "./skills/work/supervise-repo",
+    "./skills/work/supervise-workspace",
     "./skills/work/tldr",
     "./skills/work/triage-inbox",
     "./skills/docs/build-brand",

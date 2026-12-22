@@ -73,7 +73,7 @@ End setup and reconcile with [product offers](REFERENCE.md#product-skills). [Han
 
 ## Recovery
 
-Run `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>` before config. Add other roots with `--additional-scope`. Report workflows, scope, core compatibility, gaps and recovery. Verify discovery in a fresh session.
+Run `python3 "$skill/templates/installation.py" doctor --scope <skills-directory>` before config. Add other roots with `--additional-scope`. Report workflows, scope, core compatibility, gaps and recovery. Verify discovery in a fresh session. Only `supervise-workspace` requires local `forgemap`. Report missing or competing copies. Never fetch it.
 
 Preview the matching release and repair or standalone command. Confirm installs separately. Restore setup if doctor or checker is missing. Report resolver errors and check [release](REFERENCE.md#migrate-legacy-release-routes) and [integration](REFERENCE.md#migrate-optional-integration-controls) migrations. Otherwise run check.
 

@@ -5,6 +5,7 @@ core	worklock	3	shared	tituskirch-core
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/resolve-config.sh
+file	templates/visit.py
 file	templates/work-loop.sh
 file	templates/worklock.sh
 optional	implement-issue	implement-issue	sibling

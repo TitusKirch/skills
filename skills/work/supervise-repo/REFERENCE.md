@@ -1,6 +1,7 @@
 # supervise-repo — Reference
 
 <!-- worker-preflight: task-v2 -->
+<!-- workspace-visit: 1 -->
 
 Mechanics for the [SKILL.md](SKILL.md) workflow.
 
@@ -61,6 +62,38 @@ Follow **Private project store** in `tituskirch-skills-setup`'s REFERENCE. Confi
 For local with confirmed `issues`, require the responsible queue's private evidence before dispatch or resume. Follow **Private delivery** in `implement-issue`'s local recipe for implementation and review. Keep task identity, decisions and reports private. Exclude held, unadopted and unapproved work from delivery. Recheck approval, completed journal transitions, independent verdict and reconciled head as applicable before acting on handoffs or allowing cleanup. Stop affected actions on any gap.
 
 Never map local numbers to forge issues, close private records or publish tracker details. Keep protected delivery gates. Use only separately authorized, supported PR operations against the verified destination and exact reviewed head. Skip native issue procedures requiring a forge issue. After landing require the owning queue to verify and record the landed SHA through private linkage before dependents or cleanup. Keep unrelated upkeep isolated.
+
+## Supervisor entry
+
+Previews and preflight take no lock. After launch checks, before task mutation, set `entry_mode=direct` for a direct request. Workspace assignments require `entry_mode=workspace` and `visit` below, even on restart. Never fall back to direct.
+
+```sh
+# supervisor-lock:begin
+case $entry_mode in
+direct) supervisor=$(sh "$skill/templates/worklock.sh" id) || exit ;;
+workspace) supervisor=$(printf '%s\n' "$visit" | python3 -I "$skill/templates/visit.py" enter) || exit ;;
+*) exit 2 ;;
+esac
+sh "$skill/templates/worklock.sh" acquire supervisor "$supervisor" || exit
+# supervisor-lock:end
+```
+
+Only the winner proceeds. On 10 observe, on 11 report owner, age and removal command. Never reap. Use `heartbeat supervisor "$supervisor"` on wakes and before acting or stop. Use `release supervisor "$supervisor"` once after settlement and report. Preserve unresolved ownership and all subordinate locks.
+
+## Workspace visits
+
+In the verified clone run `python3 -I "$skill/templates/visit.py" preflight` with checked bindings, trusted PATH and private JSON stdin. Repeat before launch and on resume. No fetch, project commands, model or writes. Supply fresh permitted observations only.
+
+- Qualified listing `repo` and stable verified target/account receipt `destination`. Verify shared `proof` booleans `client` (model, effort, capability), `trust`, `billing`, `permissions`, `dependencies`, `restrictions`. Pass `governing` with the full verified pushed base SHA for applicable policy. Require its exact remote-tracking ref and fresh independent target proof. Apply only refusals and tighter ceilings from other versions. Check outward grants separately.
+- `limits` for `starts` and `seconds`, cumulative `used` for both plus `upkeep` steps, original epoch `deadline` narrowed by the workspace and task `stageUsed` counts under `work.cap`.
+- Match `tracker`. Count all pages of eligible `sources` under queue holds, scope and dependencies. Include enabled `review`, `implement`, `refine`, recoverable review `handoffs` and authorized `pending` work. Count first `approvals` separately. Report gaps as `"denied"`, `"blocked"`, `"unknown"` or e.g. `{"status":"partial","count":1}`. Keep causes. For upkeep pass the exit code of the schedule check in the verified `maintain-repo` as `schedule` (0 due, 10 empty, else unknown).
+- Linear returns `probe` until confirmed. Then use `confirmed:true`, unattended mode and `linear` as `"complete"`, `"incomplete"` with verified access, or `"denied"`. Never retry denial through a worker.
+
+Require `start` and recheck original authority through the verified parent. `visit` pairs fresh confirmed input `read` with private `entry` binding canonical `path`, permitted `actions`, `repo`, `workspace` run, `supervisor` attempt, `task`, `deadline`, `used`, `limits` and preflight `destination` and `binding` fingerprints.
+
+Override refill. Admit one pass (keep groups whole) or one due step per visit. Recheck ceilings before each start. At start exhaustion allow remaining upkeep only, before cutoff. Use stable `task reserve` IDs per step and reconcile before retry. Park questions without prompting. Settle and save remaining work under the original task. Yield after a charged pass with remaining work. On its next turn preflight the same task with `stageUsed` to enforce station caps, including a station exhausted before the total ceiling.
+
+Return checked `python3 -I "$skill/templates/visit.py" result` output beside the private report. Supply `{entry,result}`. Include `v:1`, the four IDs, `reason`, `used`, `approvals`, boolean `complete` for all reads reconciled and unique reference lists `remaining`, `active`, `unresolved`, `decisions`, `evidence` (required), `accepted`, `merged`, `queued`, `unpublished`. Set `outcome` to `quiet` after full reconciliation without relevant waits, `blocked` for only named decisions or waits, `limit` on exhaustion, `yield` for runnable continuation after progress, `skipped` before start, `cancelled` or `error`. Reconcile against live owners and ledger. Missing, stale, invalid or contradictory evidence stays unknown.
 
 ## Rounds
 

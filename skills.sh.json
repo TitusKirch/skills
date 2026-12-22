@@ -45,6 +45,7 @@
         "review-issue-queue",
         "solve-problem",
         "supervise-repo",
+        "supervise-workspace",
         "tldr",
         "triage-inbox"
       ]

@@ -146,6 +146,7 @@ Issues, the two AI work loops (implement and review), handing work between sessi
 | [`review-issue-queue`](skills/work/review-issue-queue/SKILL.md)       | Drains the awaiting-review queue — reviews each pushed issue with a fresh agent, routing to accepted/changes/escalated.                                   |
 | [`solve-problem`](skills/work/solve-problem/SKILL.md)                 | Explore alternatives, execute a plan and verify the whole outcome.                                                                                        |
 | [`supervise-repo`](skills/work/supervise-repo/SKILL.md)               | Runs the work queues, any authorized dev delivery and due upkeep.                                                                                         |
+| [`supervise-workspace`](skills/work/supervise-workspace/SKILL.md)     | Gives selected repositories one turn each, then resumes unfinished work in order.                                                                         |
 | [`tldr`](skills/work/tldr/SKILL.md)                                   | Summarises the last answer, the task just finished, or the whole session into a fixed section order.                                                      |
 | [`triage-inbox`](skills/work/triage-inbox/SKILL.md)                   | Assesses every new issue — a TL;DR, a proposed classification, duplicate and already-solved checks — as one marked, advisory comment.                     |
 
@@ -237,6 +238,8 @@ ai: approved → ai: implementing → ai: awaiting review → ai: accepted
 ```
 
 An authorized approval covers the issue's implementation push and handoff for that scope, revision and destination. Use `TITUSKIRCH_SKILLS_UNATTENDED=1` per invocation to skip prompts. CI and unattended mode grant no permissions. Delegation within an authorized task covers verified included use through `hc`. Paid or unknown billing needs explicit approval. In-session work needs no Herdr. See [Run the AI work loop](docs/2.ai-work-loop/1.run-the-ai-work-loop.md) for lifecycle states and recovery.
+
+For several repositories, open their parent folder and ask [`supervise-workspace`](docs/2.ai-work-loop/8.supervise-workspace.md) to show the full plan. Confirm once to give each selected repository a turn and get one private report. This workflow requires `supervise-repo`, the local Forgemap skill and CLI, and Herdr Core.
 
 ## ➕ Adding a new skill
 

@@ -108,7 +108,254 @@ function preflight(skill: string, ...args: string[]) {
   );
 }
 
+const forgemap =
+  '---\nname: forgemap\ndescription: Find repositories.\n---\nList repositories.\n';
+
 for (const variant of ['standalone', 'shared'] as const) {
+  test(`workspace rejects legacy visit helpers on initial binding (${variant})`, (t) => {
+    const install = installation(t);
+    const local = join(install, 'forgemap');
+    mkdirSync(local);
+    writeFileSync(join(local, 'SKILL.md'), forgemap);
+    const workspace = copy(install, 'work', 'supervise-workspace');
+    const shared = variant === 'shared';
+    const core = join(install, 'tituskirch-core');
+    if (shared)
+      cpSync(join(ROOT, 'cores/tituskirch-core'), core, { recursive: true });
+    function slot(category: string, name: string) {
+      if (!shared) return copy(install, category, name);
+      const dst = join(install, name);
+      cpSync(join(ROOT, 'skills', category, name), dst, { recursive: true });
+      return dst;
+    }
+    const supervisor = slot('work', 'supervise-repo'),
+      setup = slot('meta', 'tituskirch-skills-setup'),
+      worker = slot('work', 'implement-issue');
+    const manifest = join(supervisor, 'dependencies.tsv');
+    const old = readFileSync(manifest, 'utf8');
+    // A v3 lock understands the old verbs, and the previous task-v2 guard creates
+    // its rules directory on status. Both would pass a core-only version check.
+    for (const [file, entry, optional] of [
+      [manifest, workspace, ''],
+      [
+        join(shared ? core : join(supervisor, 'templates'), 'worklock.sh'),
+        workspace,
+        ''
+      ],
+      [
+        join(shared ? core : join(supervisor, 'templates'), 'worklock.sh'),
+        supervisor,
+        ''
+      ],
+      [join(supervisor, 'templates/visit.py'), workspace, ''],
+      [
+        join(setup, 'templates/project-store.py'),
+        supervisor,
+        'tituskirch-skills-setup'
+      ],
+      [join(worker, 'templates/worker-guard.py'), supervisor, 'implement-issue']
+    ] as const) {
+      const args = optional ? ['--optional', optional] : [];
+      const live = preflight(entry, ...args);
+      assert.equal(live.status, 0, live.stderr);
+      const text = readFileSync(file, 'utf8');
+      writeFileSync(
+        file,
+        file === manifest
+          ? old.replace('file\ttemplates/visit.py\n', '')
+          : text.replace('# workspace-visit: 1', '# legacy')
+      );
+      const held = preflight(entry, ...args);
+      assert.equal(held.status, 1, file);
+      assert.equal(held.stdout, '');
+      assert.match(held.stderr, /workspace visit/);
+      writeFileSync(file, text);
+    }
+  });
+}
+
+test('workspace requires an invocable external skill even when optional consumers can fall back', (t) => {
+  const install = installation(t);
+  const workspace = copy(install, 'work', 'supervise-workspace');
+  const supervisor = copy(install, 'work', 'supervise-repo');
+  const optional = copy(install, 'meta', 'report-skill-friction');
+  const missing = preflight(workspace);
+  assert.equal(missing.status, 1, missing.stderr);
+  assert.match(missing.stderr, /supervise-workspace -> forgemap.*missing/);
+  assert.equal(preflight(optional).status, 0);
+  assert.equal(preflight(optional, '--optional', 'forgemap').status, 1);
+
+  const local = join(install, 'forgemap');
+  mkdirSync(local);
+  const file = join(local, 'SKILL.md');
+  for (const invalid of [
+    '---\nname: another\n---\n',
+    '---\nname: "forgemap\n---\n',
+    '---\nname: forgemap\n',
+    '---\nname: forgemap\n---\n',
+    '---\nname: forgemap\ndescription: ""\n---\n',
+    '---\nname: forgemap\nname: forgemap\n---\n',
+    '---\nname: forgemap\ndescription: Find repositories.\ndisable-model-invocation: true\n---\n',
+    '---\nname: forgemap\ndescription: Find repositories.\ndisable-model-invocation: true # was: false\n---\n',
+    '---\nname: forgemap\ndescription: Find repositories.\nmetadata:\n  opencode/autoinvoke: false\n---\n'
+  ]) {
+    writeFileSync(file, invalid);
+    const refused = preflight(workspace);
+    assert.equal(refused.status, 1, invalid);
+    assert.equal(refused.stdout, '');
+    assert.match(refused.stderr, /supervise-workspace -> forgemap/);
+  }
+
+  writeFileSync(file, forgemap);
+  assert.equal(preflight(optional, '--optional', 'forgemap').status, 0);
+  mkdirSync(join(local, 'agents'));
+  const policy = join(local, 'agents/openai.yaml');
+  writeFileSync(policy, 'policy:\n  allow_implicit_invocation: false\n');
+  assert.match(preflight(workspace).stderr, /disables model invocation/);
+  writeFileSync(
+    policy,
+    '# client policy\n---\npolicy:\n  allow_implicit_invocation: false\n'
+  );
+  assert.match(preflight(workspace).stderr, /disables model invocation/);
+  writeFileSync(policy, 'policy:\n  allow_implicit_invocation: true\n');
+  const ready = preflight(workspace);
+  assert.equal(ready.status, 0, ready.stderr);
+  assert.ok(
+    ready.stdout.includes(`external\tforgemap\t${realpathSync(file)}\t`)
+  );
+  assert.equal(existsSync(join(local, 'dependencies.tsv')), false);
+  const recheck = ['--recheck', ready.stdout.trimEnd()];
+  writeFileSync(file, forgemap + 'Revised.\n');
+  assert.match(
+    preflight(workspace, ...recheck).stderr,
+    /validated provider changed/
+  );
+  writeFileSync(file, forgemap);
+  rmSync(policy);
+  assert.match(
+    preflight(workspace, ...recheck).stderr,
+    /validated provider changed/
+  );
+
+  // The installer can inspect many manifests. An edited row must never let a
+  // sibling make some other external provider mandatory, or silence this one.
+  for (const skill of [workspace, supervisor]) {
+    const path = join(skill, 'dependencies.tsv');
+    const original = readFileSync(path, 'utf8');
+    const row = 'required-external\tforgemap\n';
+    writeFileSync(
+      path,
+      skill === workspace ? original.replace(row, '') : original + row
+    );
+    assert.match(
+      preflight(workspace).stderr,
+      /declaration is missing or malformed/
+    );
+    writeFileSync(path, original);
+  }
+});
+
+for (const variant of ['standalone', 'shared'] as const) {
+  test(`a checker without sibling calls agrees with setup and refuses unhandled dependencies (${variant})`, (t) => {
+    const install = installation(t);
+    const skill = join(install, 'verify-behavior');
+    if (variant === 'standalone') copy(install, 'repo', 'verify-behavior');
+    else {
+      cpSync(join(ROOT, 'skills/repo/verify-behavior'), skill, {
+        recursive: true
+      });
+      cpSync(
+        join(ROOT, 'cores/tituskirch-core'),
+        join(install, 'tituskirch-core'),
+        { recursive: true }
+      );
+    }
+    const setup = join(
+      ROOT,
+      'skills/meta/tituskirch-skills-setup/templates/check-dependencies.sh'
+    );
+    const inspect = spawnSync('sh', [setup, skill], { encoding: 'utf8' });
+    assert.equal(inspect.status, 0, inspect.stderr);
+    const ready = preflight(skill, '--recheck', inspect.stdout.trimEnd());
+    assert.equal(ready.status, 0, ready.stderr);
+    assert.equal(ready.stdout, inspect.stdout);
+
+    // A partial upgrade can pair a checker for a leaf with a new manifest.
+    // Failing to parse call rows must not silently drop newly required work.
+    const path = join(skill, 'dependencies.tsv');
+    const original = readFileSync(path, 'utf8');
+    for (const row of ['required\tworker', 'optional\tx\tx\texternal']) {
+      writeFileSync(path, original + row + '\n');
+      const refused = preflight(skill);
+      assert.equal(refused.status, 1, row);
+      assert.equal(refused.stdout, '');
+      assert.match(refused.stderr, /declaration is missing or malformed/);
+    }
+  });
+
+  test(`workspace binds physical skill entries and rejects equivalent replacements (${variant})`, (t) => {
+    const source = installation(t);
+    const registry = installation(t);
+    const user = installation(t);
+    const local = join(source, 'forgemap');
+    mkdirSync(local);
+    writeFileSync(join(local, 'SKILL.md'), forgemap);
+    const supervisor = join(source, 'supervise-repo');
+    if (variant === 'standalone') copy(source, 'work', 'supervise-repo');
+    else {
+      cpSync(join(ROOT, 'skills/work/supervise-repo'), supervisor, {
+        recursive: true
+      });
+      cpSync(
+        join(ROOT, 'cores/tituskirch-core'),
+        join(user, 'tituskirch-core'),
+        { recursive: true }
+      );
+    }
+    const workspace = copy(registry, 'work', 'supervise-workspace');
+    for (const path of [local, supervisor]) {
+      linkEntries(registry, basename(path), path);
+      symlinkSync(path, join(user, basename(path)), 'dir');
+    }
+    const scopes = ['--scope', user];
+    const ready = preflight(workspace, ...scopes);
+    assert.equal(ready.status, 0, ready.stderr);
+    for (const path of [local, supervisor]) {
+      const file = realpathSync(join(path, 'SKILL.md'));
+      assert.equal(
+        ready.stdout.split('\n').filter((row) => row.split('\t')[2] === file)
+          .length,
+        1
+      );
+    }
+    const recheck = [...scopes, '--recheck', ready.stdout.trimEnd()];
+    assert.equal(preflight(workspace, ...recheck).status, 0);
+    for (const root of [workspace, supervisor]) {
+      const path = join(root, 'REFERENCE.md');
+      const body = readFileSync(path, 'utf8');
+      writeFileSync(path, body.replace('task-v2', 'task-v1'));
+      assert.match(
+        preflight(workspace, ...scopes).stderr,
+        /incompatible worker guard/
+      );
+      writeFileSync(path, body);
+    }
+
+    // Same bytes under a new target evade a content-only recheck.
+    const competing = join(user, 'forgemap');
+    rmSync(competing);
+    cpSync(local, competing, { recursive: true });
+    assert.match(preflight(workspace, ...scopes).stderr, /forgemap.*ambiguous/);
+    const link = join(registry, 'forgemap/SKILL.md');
+    rmSync(link);
+    symlinkSync(join(competing, 'SKILL.md'), link);
+    assert.equal(preflight(workspace, ...scopes).status, 0);
+    const changed = preflight(workspace, ...recheck);
+    assert.equal(changed.status, 1);
+    assert.equal(changed.stdout, '');
+    assert.match(changed.stderr, /validated provider changed/);
+  });
+
   for (const [category, caller, requiredWorker] of [
     ['work', 'implement-issue-queue', 'implement-issue'],
     ['work', 'review-issue-queue', 'implement-issue'],

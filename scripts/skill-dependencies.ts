@@ -2,10 +2,9 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Paths, Skill } from './gen-skills.ts';
 import {
-  checksWorkers,
+  checkerRuntime,
   coreName,
   type Helper,
-  selectRuntime,
   sharedHelpers
 } from './shared-work-helpers.ts';
 
@@ -28,6 +27,7 @@ const call = new RegExp(
 interface Declaration {
   skill: Skill;
   required: string[];
+  external: boolean;
   optional: string[];
   resolver: boolean;
   files: string[];
@@ -67,10 +67,19 @@ export function syncDependencies(
         .map((file) => read(join(base, file)) ?? '')
         .join('\n');
       const required: string[] = [];
+      let external = false;
       const optional = new Map<string, string>();
       for (const match of code.matchAll(call)) {
         const [, kind, name = '', setting] = match;
         if (kind === 'Required') {
+          if (
+            !setting &&
+            skill.name === 'supervise-workspace' &&
+            name === 'forgemap'
+          ) {
+            external = true;
+            continue;
+          }
           if (setting || !names.has(name)) {
             throw new Error(`${skill.path}: invalid required skill ${name}`);
           }
@@ -92,6 +101,7 @@ export function syncDependencies(
       const declaration: Declaration = {
         skill,
         required: [...new Set(required)].sort(),
+        external,
         optional: [...optional.values()].sort(),
         resolver: code.includes(resolver) || code.includes('<skills-config>'),
         files: operationalFiles(code)
@@ -127,13 +137,14 @@ export function syncDependencies(
   for (const {
     skill,
     required,
+    external,
     optional,
     resolver: hasResolver,
     files
   } of declarations.values()) {
     const base = `skills/${skill.path}`;
     const needsChecker =
-      hasResolver || required.length > 0 || optional.length > 0;
+      hasResolver || required.length > 0 || external || optional.length > 0;
     const shared =
       read(join(paths.root, 'scripts/shared-helper-entry.sh')) === undefined
         ? []
@@ -161,6 +172,7 @@ export function syncDependencies(
         .toSorted()
         .map((file) => `file\t${file}`),
       ...required.map((name) => `required\t${name}`),
+      ...(external ? ['required-external\tforgemap'] : []),
       ...optional.map((binding) => `optional\t${binding}`),
       ...(optional.some((binding) => {
         const [key, name] = binding.split('\t');
@@ -177,12 +189,11 @@ export function syncDependencies(
       );
       if (checkerSource === undefined)
         throw new Error('Missing scripts/check-dependencies.sh');
-      checkerSource = selectRuntime(checkerSource, {
-        dispatch: shared.length > 0,
-        worker: checksWorkers(rows.join('\n')),
-        installer: skill.name === 'tituskirch-skills-setup',
-        optional: optional.length > 0
-      });
+      checkerSource = checkerRuntime(
+        checkerSource,
+        rows.join('\n'),
+        shared.length > 0
+      );
     }
     sync(`${base}/${checker}`, checkerSource);
   }

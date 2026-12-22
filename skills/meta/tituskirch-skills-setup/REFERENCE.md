@@ -10,6 +10,8 @@ python3 "$skill/templates/installation.py" freshness --loaded "$skill/SKILL.md"
 
 Batch `--loaded` paths. Report each copy once using its local upstream or receipt evidence. Show status, revisions, date, dirty state and next step. Continue valid runs. Refresh only on request.
 
+For `supervise-workspace` or a suite containing it, verify one model-invocable `forgemap` in the active scopes. Leave it unmanaged. Check CLI availability separately.
+
 ## Private project store
 
 Before preferences run `sh "$skill/templates/resolve-config.sh" --project`. Expect `{"mode":"ordinary"}` without a binding. A refusal retains ordinary behavior and returns its verified state path and ID. Use the trusted tool for any recorded choice. On error hold dependent actions. Diagnose unconfirmed choices with `status`. Report privately. Never fall back on missing context.
