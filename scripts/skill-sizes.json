@@ -118,7 +118,7 @@
     },
     "work/implement-issue": {
       "skillMd": 17193,
-      "markdown": 210276
+      "markdown": 200612
     },
     "work/implement-issue-queue": {
       "skillMd": 18825,
@@ -130,7 +130,7 @@
     },
     "work/refine-issue": {
       "skillMd": 16785,
-      "markdown": 105952
+      "markdown": 101790
     },
     "work/refine-issue-queue": {
       "skillMd": 21441,
@@ -142,7 +142,7 @@
     },
     "work/review-issue": {
       "skillMd": 16303,
-      "markdown": 108985
+      "markdown": 109132
     },
     "work/review-issue-queue": {
       "skillMd": 16404,
@@ -210,7 +210,7 @@
     },
     "meta/tituskirch-skills-setup": {
       "skillMd": 4487,
-      "markdown": 40778
+      "markdown": 41043
     },
     "meta/validate-skills": {
       "skillMd": 17239,

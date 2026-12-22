@@ -4763,6 +4763,534 @@ describe('a collection counts checkbox entries, not the texts that hold them', (
   });
 });
 
+describe('read-only lifecycle mapping preview', () => {
+  const preview = join(IMPLEMENT, 'templates/lifecycle-preview.jq');
+  const defaults = JSON.parse(workLoop({}, ['mappings']).stdout) as {
+    states: Record<string, string>;
+  };
+  const labels = [
+    ...Object.values(defaults.states),
+    'needs triage',
+    'ai: hold',
+    'repo: here',
+    'custom ready'
+  ];
+  function explainKeys(value: unknown, path: string[] = []): unknown[] {
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      return Object.entries(value).flatMap(([key, child]) =>
+        explainKeys(child, [...path, key])
+      );
+    return [{ path, layer: 'repo', profile: 'fixture' }];
+  }
+  const input = <T>(config = {} as T, keys = explainKeys(config)) => ({
+    config,
+    explain: { profile: 'fixture', keys }
+  });
+  const issue = (id: number, labels: string[], extra = {}) => ({
+    id,
+    labels,
+    createdAt: '2026-12-01',
+    prerequisitesLanded: true,
+    ...extra
+  });
+  function compare(
+    provider: string,
+    issues: unknown[],
+    current = input(),
+    proposed = current,
+    evidence: Record<string, unknown> = {}
+  ) {
+    const run = spawnSync('jq', ['-sc', '-f', preview], {
+      input: JSON.stringify({
+        provider,
+        defaults,
+        current,
+        proposed,
+        evidence: { complete: true, labels, issues, ...evidence }
+      }),
+      encoding: 'utf8'
+    });
+    assert.ok(run.stdout, run.stderr);
+    const result = JSON.parse(run.stdout);
+    const rejected =
+      result.newlyEligible.length > 0 ||
+      result.current.diagnostics.length > 0 ||
+      result.proposed.diagnostics.length > 0;
+    assert.equal(run.status, rejected ? 1 : 0, run.stderr);
+    return result;
+  }
+
+  it('preserves forge candidate order, excludes contradictions and compares matching by provider', () => {
+    const issues = [
+      issue(1, ['AI: APPROVED']),
+      issue(2, ['ai: approved', 'urgent']),
+      issue(3, ['ai: approved', 'needs triage']),
+      issue(4, ['ai: approved', 'ai: hold']),
+      issue(5, ['ai: changes requested'], { prerequisitesLanded: false }),
+      issue(6, ['ai: accepted'])
+    ];
+    const github = compare('github', issues);
+    assert.deepEqual(github.current.candidates, [2, 1]);
+    assert.deepEqual(
+      github.current.decisions.map((row: { decision: string }) => row.decision),
+      ['eligible', 'eligible', 'withheld', 'held', 'deferred', 'ineligible']
+    );
+    assert.deepEqual(github.newlyEligible, []);
+    assert.equal(github.writesChanged, false);
+    assert.deepEqual(compare('gitlab', issues).current.candidates, [2, 4]);
+  });
+
+  it('reports profile sources, new admissions and missing or ambiguous mappings', () => {
+    const custom = input({ work: { labels: { approved: 'custom ready' } } }, [
+      {
+        path: ['work', 'labels', 'approved'],
+        layer: 'repo',
+        profile: 'fixture'
+      }
+    ]);
+    const result = compare(
+      'github',
+      [issue(1, ['ai: approved']), issue(2, ['custom ready'])],
+      input(),
+      custom
+    );
+    assert.deepEqual(result.newlyEligible, [2]);
+    assert.deepEqual(result.proposed.labels.approved.source, {
+      layer: 'repo',
+      profile: 'fixture'
+    });
+    for (const catalog of [
+      labels.filter((label) => label !== 'custom ready'),
+      [...labels, 'CUSTOM READY']
+    ]) {
+      const bad = compare('github', [], input(), custom, { labels: catalog });
+      assert.match(
+        bad.proposed.diagnostics.join(' '),
+        /ambiguous mapping approved/
+      );
+      assert.deepEqual(bad.proposed.plannedWrites, []);
+    }
+    const off = input({ work: { labels: { approved: false } } });
+    assert.deepEqual(
+      compare('github', [issue(1, []), issue(2, ['ai: reviewing'])], off)
+        .current.candidates,
+      [1]
+    );
+  });
+
+  it('uses the disabled-approval partition even for conflicting rework', () => {
+    const config = { work: { labels: { approved: false } } };
+    const rows = [
+      issue(1, ['ai: changes requested', 'ai: accepted']),
+      issue(2, []),
+      issue(3, ['ai: changes requested', 'ai: reviewing']),
+      issue(4, ['ai: changes requested', 'ai: refining']),
+      issue(5, ['ai: changes requested', 'ai: awaiting approval']),
+      issue(6, ['ai: changes requested', 'ai: awaiting review']),
+      issue(7, ['ai: changes requested', 'ai: escalated']),
+      issue(8, ['ai: changes requested'])
+    ];
+    const partition = workLoop(
+      config,
+      ['partition'],
+      JSON.stringify(rows.map((row) => ({ ...row, iid: row.id })))
+    );
+    assert.equal(partition.status, 0, partition.stderr);
+    const expected = JSON.parse(partition.stdout).queue.map(
+      (row: { iid: number }) => row.iid
+    );
+    assert.deepEqual(expected, [2, 8]);
+    for (const provider of ['gitlab', 'github']) {
+      assert.deepEqual(
+        compare(provider, rows, input(config)).current.candidates,
+        expected
+      );
+    }
+  });
+
+  it('matches Unicode forge labels with the provider matcher', () => {
+    const config = {
+      work: { labels: { approved: 'équipe' }, priorityLabels: ['élevé'] }
+    };
+    const rows = [issue(1, ['Équipe']), issue(2, ['Équipe', 'Élevé'])];
+    const evidence = { labels: [...labels, 'Équipe', 'Élevé'] };
+    const github = workLoop(
+      config,
+      ['select'],
+      '',
+      forge('gh', [
+        catalog(...evidence.labels),
+        [
+          'labels[]=équipe',
+          [
+            githubIssuePage(
+              rows.map((row) => ({
+                number: row.id,
+                createdAt: row.createdAt,
+                labels: row.labels.map((name) => ({ name }))
+              }))
+            )
+          ]
+        ],
+        ['labels[]=ai: changes requested', [githubIssuePage([])]]
+      ])
+    );
+    assert.equal(github.status, 0, github.stderr);
+    const expected = JSON.parse(github.stdout).queue.map(
+      (row: { number: number }) => row.number
+    );
+    assert.deepEqual(expected, [2, 1]);
+    const mapping = input(config);
+    assert.deepEqual(
+      compare('github', rows, mapping, mapping, evidence).current.candidates,
+      expected
+    );
+    assert.match(
+      compare('gitlab', rows, mapping, mapping, evidence).current
+        .diagnostics[0],
+      /mapping approved/
+    );
+  });
+
+  it('requires catalog evidence for observed optional and configured priority labels', () => {
+    const missing = { labels: labels.filter((label) => label !== 'ai: hold') };
+    const held = [issue(1, ['ai: approved', 'AI: HOLD'])];
+    const config = input();
+    const bad = compare('github', held, config, config, missing).current;
+    assert.deepEqual(bad.candidates, []);
+    assert.deepEqual(bad.plannedWrites, []);
+    assert.match(bad.diagnostics.join(' '), /hold/);
+    const ordinary = [issue(1, ['ai: approved'])];
+    assert.deepEqual(
+      compare('github', ordinary, config, config, missing).current.candidates,
+      [1]
+    );
+    const priority = input({ work: { priorityLabels: ['expedite'] } });
+    for (const provider of ['github', 'gitlab']) {
+      const proposed = compare(provider, ordinary, config, priority).proposed;
+      assert.match(proposed.diagnostics.join(' '), /priority/);
+      assert.deepEqual(proposed.candidates, []);
+      assert.deepEqual(proposed.plannedWrites, []);
+    }
+  });
+
+  it('separates local lifecycle fields from markers sharing their names', () => {
+    const config = { work: { labels: { hold: 'approved' } } };
+    const held = workLoop(
+      config,
+      ['local-hold', '.', 'issue.md'],
+      '',
+      {},
+      (dir) =>
+        writeFileSync(
+          join(dir, 'issue.md'),
+          '---\nstate: approved\nlabels: [approved]\n---\n'
+        )
+    );
+    assert.equal(held.status, 3, held.stderr);
+    const rows = [
+      issue(1, ['approved'], { state: 'approved' }),
+      issue(2, [], { state: 'approved' })
+    ];
+    const result = compare('local', rows, input(config)).current;
+    assert.deepEqual(result.diagnostics, []);
+    assert.deepEqual(result.candidates, [2]);
+    assert.equal(result.decisions[0].decision, 'held');
+    const conflicting = input({
+      work: { labels: { hold: 'pause', needsTriage: 'pause' } }
+    });
+    assert.match(
+      compare('local', rows, conflicting).current.diagnostics.join(' '),
+      /conflicting/
+    );
+  });
+
+  it('plans the effective authority-stop label when escalation is disabled', () => {
+    for (const blocked of [undefined, 'custom stopped', false]) {
+      const config = {
+        work: {
+          labels: {
+            escalated: false,
+            ...(blocked !== undefined && { blocked })
+          }
+        }
+      };
+      const mapping = input(config);
+      const result = compare('github', [], mapping, mapping, {
+        labels: [...labels, 'custom stopped']
+      });
+      assert.equal(
+        result.current.plannedWrites.find(
+          (step: { key: string }) => step.key === 'escalated'
+        ).lifecycle,
+        blocked === false ? null : (blocked ?? 'ai: blocked')
+      );
+    }
+  });
+
+  it('keeps canonical local fields and rejects malformed issue evidence', () => {
+    const configured = input({
+      work: { labels: { approved: 'custom ready', hold: 'park' } }
+    });
+    const issueRows = [
+      issue(2, [], { state: 'approved', priority: 'high' }),
+      issue(1, [], { state: 'approved' }),
+      issue(3, ['park'], { state: 'approved', priority: 'urgent' }),
+      issue(4, [], { state: null })
+    ];
+    const valid = compare('local', issueRows, configured);
+    assert.deepEqual(valid.current.candidates, [2, 1]);
+    assert.equal(valid.current.labels.approved.effective, 'approved');
+    const bad = compare(
+      'local',
+      [...issueRows, issue(5, [], { state: 'bogus' })],
+      configured
+    );
+    assert.deepEqual(bad.current.diagnostics, ['malformed issue evidence']);
+    assert.deepEqual(bad.current.candidates, []);
+    const hold = workLoop(
+      configured.config,
+      ['local-hold', '.', 'issue.md'],
+      '',
+      {},
+      (dir) =>
+        writeFileSync(
+          join(dir, 'issue.md'),
+          "---\nlabels: ['park', 'park']\n---\n"
+        )
+    );
+    assert.equal(hold.status, 1);
+    assert.match(hold.stderr, /unreadable opening labels/);
+    assert.deepEqual(
+      compare(
+        'local',
+        [issue(1, ['park', 'park'], { state: 'approved' })],
+        configured
+      ).current.diagnostics,
+      ['malformed issue evidence']
+    );
+  });
+
+  describe('Linear migration evidence', () => {
+    const configured = input({
+      work: {
+        labels: { repo: 'repo: here' },
+        linear: {
+          workspace: 'workspace',
+          team: 'ENG',
+          statuses: ['Todo', 'Accepted'],
+          states: { accepted: 'Accepted', done: 'Done' }
+        }
+      }
+    });
+    const rows = [
+      issue(1, ['repo: here', 'ai: approved'], {
+        id: 'ENG-1',
+        status: 'Todo',
+        priority: 2
+      }),
+      issue(2, ['repo: other', 'ai: approved'], {
+        id: 'ENG-2',
+        status: 'Todo',
+        priority: 1
+      }),
+      issue(3, ['repo: here', 'ai: approved'], {
+        id: 'ENG-3',
+        status: 'Other',
+        priority: 1
+      })
+    ];
+    const scope = { workspace: ['workspace'], team: ['ENG'] };
+    const catalog = { scope, states: ['Todo', 'Accepted', 'Done', 'Other'] };
+    const linear = (change: object) =>
+      input({
+        work: {
+          ...configured.config.work,
+          linear: { ...configured.config.work.linear, ...change }
+        }
+      });
+
+    it('does not compare different Linear scopes against one team catalog', () => {
+      for (const change of [{ team: 'OPS' }, { workspace: 'other' }]) {
+        const result = compare('linear', rows, configured, linear(change), {
+          ...catalog,
+          scope: { workspace: ['workspace', 'other'], team: ['ENG', 'OPS'] }
+        });
+        assert.match(result.proposed.diagnostics.join(' '), /workspace|team/);
+        assert.deepEqual(result.proposed.candidates, []);
+        assert.deepEqual(result.proposed.plannedWrites, []);
+      }
+      const inherited = input({
+        issue: { linear: { team: 'ENG' } },
+        work: { labels: { repo: 'repo: here' }, linear: { statuses: ['Todo'] } }
+      });
+      const same = compare('linear', rows, inherited, configured, catalog);
+      assert.deepEqual(same.current.candidates, ['ENG-1']);
+      assert.deepEqual(same.proposed.candidates, ['ENG-1']);
+    });
+
+    it('requires only mapped startable and handback states in allowed statuses', () => {
+      for (const key of ['ready', 'changesRequested', 'accepted']) {
+        const result = compare(
+          'linear',
+          rows,
+          configured,
+          linear({ states: { [key]: 'Other' } }),
+          catalog
+        );
+        assert.match(result.proposed.diagnostics.join(' '), /statuses/);
+        assert.deepEqual(result.proposed.plannedWrites, []);
+      }
+      const working = linear({ states: { working: 'Other' } });
+      assert.deepEqual(
+        compare('linear', rows, working, working, catalog).current.candidates,
+        ['ENG-1']
+      );
+    });
+
+    it('prevents premature shipping at each mapped step before acceptance', () => {
+      for (const key of [
+        'working',
+        'ready',
+        'reviewRequested',
+        'changesRequested',
+        'needsHuman'
+      ]) {
+        const mapping = linear({
+          states: { [key]: 'Done', done: 'Done' },
+          statuses: ['Todo', 'Done']
+        });
+        const target = compare(
+          'linear',
+          rows,
+          configured,
+          mapping,
+          catalog
+        ).proposed;
+        assert.match(target.diagnostics.join(' '), /shipped/, key);
+        assert.deepEqual(target.candidates, []);
+        assert.deepEqual(target.plannedWrites, []);
+      }
+    });
+
+    it('binds workspace, team and repo and plans acceptance separately from shipping', () => {
+      const result = compare('linear', rows, configured, configured, catalog);
+      assert.deepEqual(result.current.candidates, ['ENG-1']);
+      assert.deepEqual(
+        result.current.plannedWrites.filter(
+          (step: { workflow: string }) => step.workflow
+        ),
+        [{ key: 'accepted', lifecycle: 'ai: accepted', workflow: 'Accepted' }]
+      );
+      assert.equal(result.current.shipped.effective, 'Done');
+      const other = compare('linear', rows, configured, configured, {
+        ...catalog,
+        scope: { workspace: ['other'], team: ['ENG'] }
+      });
+      assert.deepEqual(other.current.candidates, []);
+      assert.deepEqual(other.current.plannedWrites, []);
+    });
+
+    for (const [name, mapping, evidence, diagnostic] of [
+      [
+        'rejects a scope label shared with approval',
+        input({
+          work: { ...configured.config.work, labels: { repo: 'ai: approved' } }
+        }),
+        catalog,
+        /conflicting/
+      ],
+      [
+        'rejects ambiguous teams',
+        configured,
+        { ...catalog, scope: { ...scope, team: ['ENG', 'ENG'] } },
+        /team/
+      ],
+      [
+        'rejects acceptance into the shipped workflow state',
+        input({
+          work: {
+            ...configured.config.work,
+            linear: {
+              ...configured.config.work.linear,
+              states: { accepted: 'Done', done: 'Done' }
+            }
+          }
+        }),
+        catalog,
+        /accepted.*shipped/
+      ],
+      [
+        'rejects an explicit missing shipping target',
+        input({
+          work: {
+            ...configured.config.work,
+            linear: {
+              ...configured.config.work.linear,
+              states: { done: 'Gone' }
+            }
+          }
+        }),
+        catalog,
+        /mapping shipped/
+      ]
+    ] as const) {
+      it(name, () => {
+        const bad = compare('linear', rows, mapping, mapping, evidence);
+        assert.match(bad.current.diagnostics.join(' '), diagnostic);
+        assert.deepEqual(bad.current.candidates, []);
+        assert.deepEqual(bad.current.plannedWrites, []);
+      });
+    }
+
+    it('inherits the issue team and leaves an unmapped workflow alone', () => {
+      const { workspace, team, statuses } = configured.config.work.linear;
+      const inherited = input({
+        issue: { linear: { workspace, team } },
+        work: { labels: { repo: 'repo: here' }, linear: { statuses } }
+      });
+      const unmapped = compare(
+        'linear',
+        rows,
+        inherited,
+        inherited,
+        catalog
+      ).current;
+      assert.deepEqual(unmapped.candidates, ['ENG-1']);
+      assert.equal(unmapped.shipped.resolution, 'unmapped');
+      assert.ok(
+        unmapped.plannedWrites.every(
+          (step: { workflow: string | null }) => step.workflow === null
+        )
+      );
+    });
+
+    it('uses the single workspace when issue settings are disabled', () => {
+      const mapping = input({
+        issue: false,
+        work: {
+          tracker: 'linear',
+          labels: { repo: 'repo: here' },
+          linear: { team: 'ENG', statuses: ['Todo'] }
+        }
+      });
+      const { current } = compare('linear', rows, mapping, mapping, catalog);
+      assert.deepEqual(current.diagnostics, []);
+      assert.deepEqual(current.candidates, ['ENG-1']);
+    });
+
+    it('prefers the work team and workspace to conflicting issue defaults', () => {
+      const mapping = input({
+        ...configured.config,
+        issue: { linear: { workspace: 'other', team: 'OPS' } }
+      });
+      const { current } = compare('linear', rows, mapping, mapping, catalog);
+      assert.deepEqual(current.diagnostics, []);
+      assert.deepEqual(current.candidates, ['ENG-1']);
+    });
+  });
+});
+
 describe('the implement loop selects what its labels say, in working order', () => {
   const gate = { approved: 'ready', changesRequested: 'back' };
   const off = {

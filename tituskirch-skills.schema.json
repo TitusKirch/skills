@@ -1423,7 +1423,7 @@
         "labels": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Label names the work skills reason about. Each is a label string, or false to disable that mechanic. Most are lifecycle states the loops write; refining and awaitingApproval are the two states before ready, which refine-issue writes; repo and needsTriage are markers the loops only read.",
+          "description": "Overrides for the shared lifecycle and independent markers. Keep existing board spellings here. Each value is a label string or false to disable the mechanic. On local, lifecycle uses the canonical key and ignores custom spellings.",
           "properties": {
             "approved": {
               "$ref": "#/$defs/labelOrOff"
@@ -1736,7 +1736,7 @@
             "minLength": 1
           },
           "uniqueItems": true,
-          "description": "GitHub priority labels, highest first (e.g. [\"urgent\", \"high\", \"medium\", \"low\"]). Linear uses its native priority field and ignores these. The local tracker reads this same ladder, matching an issue file's `priority` field against it, so the ordering is configured once for both label-shaped trackers."
+          "description": "GitHub and GitLab priority labels, highest first (e.g. [\"urgent\", \"high\", \"medium\", \"low\"]). Linear uses its native priority field and ignores these. The local tracker reads this same ladder, matching an issue file's `priority` field against it, so the ordering is configured once across label-shaped trackers."
         },
         "local": {
           "type": "object",

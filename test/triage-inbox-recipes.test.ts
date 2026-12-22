@@ -916,7 +916,8 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
   const GH = `gh() { printf '%s\\n' "$@" > gh-args; cat page.json; }`;
   const page = (
     cursor: string,
-    lifecycle = ['ai: approved', 'ai: implementing']
+    lifecycle = ['ai: approved', 'ai: implementing'],
+    inLoop = 'ai: approved'
   ) => {
     const r = repo();
     writeFileSync(
@@ -945,7 +946,7 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
             createdAt: '2026-11-30T00:00:00Z',
             lastEditedAt: null,
             author: { login: 'someone' },
-            labels: { nodes: [{ name: 'ai: approved' }] },
+            labels: { nodes: [{ name: inLoop }] },
             userContentEdits: { totalCount: 0 },
             timelineItems: { totalCount: 0, nodes: [] }
           }
@@ -1000,21 +1001,34 @@ describe('the GitHub inbox page carries the cursor, the lifecycle filter and the
     assert.deepEqual(left(['ai: refining', 'Needs Triage']), [8]);
     assert.deepEqual(left(['approved', 'ai: .*', 'triage']), [9, 8]);
   });
-});
 
-describe('the inbox leaves out every lifecycle state', () => {
-  it('names the states the refinement intake leaves out, refinement’s own two included', () => {
-    const script = readFileSync(join(ROOT, 'scripts/work-loop.sh'), 'utf8');
-    const intake = /\| \{(approved: "ai: approved"[^}]+)\}/.exec(script)?.[1];
-    const named =
-      /none of the resolved `work\.labels\.\*` strings \(([^)]+)\)/.exec(
-        read('REFERENCE.md')
-      )?.[1];
-    assert.ok(intake && named, 'one of the two lists moved');
-    assert.deepEqual(
-      [...named.matchAll(/`(\w+)`/g)].map((m) => m[1]).toSorted(),
-      [...intake.matchAll(/(\w+): "/g)].map((m) => m[1]).toSorted()
+  it('excludes every shared lifecycle state, including both refinement states, while keeping triage', () => {
+    const intake = spawnSync(
+      'sh',
+      [join(ROOT, 'scripts/work-loop.sh'), 'mappings'],
+      { cwd: ROOT, encoding: 'utf8' }
     );
+    assert.equal(intake.status, 0, intake.stderr);
+    const lifecycle = Object.values<string>(JSON.parse(intake.stdout).states);
+    for (const state of [
+      'ai: refining',
+      'ai: awaiting approval',
+      'ai: approved',
+      'ai: implementing',
+      'ai: awaiting review',
+      'ai: reviewing',
+      'ai: changes requested',
+      'ai: escalated',
+      'ai: blocked',
+      'ai: accepted'
+    ]) {
+      const { issues } = page('', lifecycle, state).result;
+      assert.deepEqual(
+        issues.map((i: { number: number }) => i.number),
+        [9],
+        state
+      );
+    }
   });
 });
 
