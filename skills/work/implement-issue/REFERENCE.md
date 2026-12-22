@@ -72,6 +72,29 @@ Run `sh "$skill/templates/work-loop.sh" skill <integration>` with `diagnosing-bu
 
 Ordinary drains cap at 10. Explicit `work.cap` caps each loop across the task and `taskAllowance` caps all stages together. A finite authorized backlog can continue in one drain. Parallelism uses `work.concurrency` (defaults to resolved `work.cap` or 10). See [rolling admission](#rolling-admission).
 
+### Linear transitions
+
+Implement and review use one `save_issue` per transition. From [verified mappings](trackers/linear.md) supply JSON on stdin with the immutable issue `id`, lifecycle label IDs `from` and `to`, and team workflow state ID `state`. Use `null` for absent labels or unmapped state. Include `assignee` only for a [lease change](#lease-assignee). Use the output as arguments, skipping a no-op.
+
+Read back with `get_issue` by that ID. Repeat the check with `read` added to the same input, containing the returned `id`, lifecycle label IDs in `labels` and workflow state ID in `state`. Check assignment separately. Report label and state results independently. Failed label or assignment checks follow [lease cleanup](#lease-assignee). Report state drift without changing the confirmed lifecycle or retrying state alone.
+
+```sh
+# linear-transition:begin
+jq -ec '
+  def valid: type == "string" and length > 0;
+  if (.id|valid|not) or (has("state") and has("from") and has("to")|not)
+    or any(.state,.from,.to; . != null and (valid|not)) then error("incomplete transition")
+  elif has("read") then
+    if .id != .read.id then error("unverified issue") else
+      {label:(.read.labels == [.to|strings]), state:(if .state then .read.state == .state else null end)}
+    end
+  else {id} + (if .to then {addLabels:[.to]} else {} end)
+    + (if .from then {removeLabels:[.from]} else {} end)
+    + (if .state then {state} else {} end)
+    + (if has("assignee") then {assignee} else {} end) end'
+# linear-transition:end
+```
+
 ### The board has a second writer
 
 Linear state is a best-effort write. A PR event or human can overwrite it; reconcile reads the lifecycle label and never reasserts the board. A foreign state outside `statuses` hides eligible issues. With `labels.approved: false`, a foreign state inside the list can admit unreviewed work. A foreign state also affects the release sweep's `states.accepted` filter.
@@ -693,7 +716,7 @@ the previous resolver and compatibility mappings. Tracker data needs no reversal
 
 Before selection, each drain reconciles its own orphans. Reconcile is idempotent and changes only tracker state and assignee. Respect [the hold](#the-hold).
 
-**Implement reconcile** considers open, sole `implementing` leases. Leave live locks alone and report orphaned locks. With no lock, acquire it and look for the [newer bound artifact](#binding-the-pushed-artifact). Advance to `awaitingReview` on proof, including native read-back and hand-off for stacks. Otherwise reclaim only if unassigned, yours under distinct identities, or older than a legitimate lease. Assume shared identity without proof. Restore the opening label or block. A reclaim to `approved` takes [the check](#setting-approved-back) first.
+**Implement reconcile** considers open, sole `implementing` leases. Leave live locks alone and report orphaned locks. With no lock, acquire it and look for the [newer bound artifact](#binding-the-pushed-artifact). Before advancing a proved artifact to `awaitingReview`, require native read-back and hand-off for stacks and verify the applicable [closing declaration](trackers/github.md#closing-declaration) without repair. Failure stops both advance and reclaim. After confirmed handoff include the [PR lifecycle report](#pr-lifecycle-report). Without a newer artifact reclaim only if unassigned, yours under distinct identities, or older than a legitimate lease. Assume shared identity without proof. Restore the opening label or block. A reclaim to `approved` takes [the check](#setting-approved-back) first.
 
 **Witnessed-exit recovery** bypasses this guard only for the [verified claim](#a-worker-seen-to-end).
 
@@ -843,7 +866,7 @@ An entry the body carries and the record does not list is one the implementer ne
 
 **After the push, the block is the review's.** One that the brief record of the head under review does not list returns the issue as `changes-requested`, **whether or not the head already meets it**. Branch and PR are kept, and anything missing goes forward on top (**A `Decided` block after the push** in `review-issue`'s REFERENCE).
 
-**A re-work that only has to confirm** commits nothing. Where the pushed head already meets the block, it writes a **confirmation** at the [feedback destination](#feedback-destination) as this round's hand-off note — the block, the **same full head SHA** the verdict named, why the head meets it, and a fresh brief record — and hands off to `awaitingReview`.
+**A re-work that only has to confirm** commits nothing. Where the pushed head already meets the block, it writes a **confirmation** at the [feedback destination](#feedback-destination) as this round's hand-off note — the block, the **same full head SHA** the verdict named, why the head meets it, and a fresh brief record — and follows step 8's handoff checks.
 
 ### Contradictory labels
 
@@ -869,12 +892,7 @@ Use the configured name or `false`. Unset on local means off. On GitHub and Line
 
 ## Feedback destination
 
-The **lifecycle label** always stays on the issue. The **round-by-round output** — the verdict and its rationale, the implementer's `blocked` reason, a surfaced [contradiction](#label-vs-body-precedence) — goes where `work.feedback` says. `sh "$skill/templates/work-loop.sh" feedback` prints the mode; unset, it follows `work.branch`: `worktree` → `pr`, `branch:<name>` → `issue`.
-
-| Mode    | The round-by-round output goes to | The issue keeps                                                |
-| :------ | :-------------------------------- | :------------------------------------------------------------- |
-| `pr`    | the **pull request's** thread     | its requirement, its lifecycle label, and a link to the thread |
-| `issue` | the **issue's** comments          | everything                                                     |
+Keep requirements, lifecycle and a thread link on the issue. Route verdicts and rationale, `blocked` reasons and [contradictions](#label-vs-body-precedence) via `sh "$skill/templates/work-loop.sh" feedback`. `work.feedback` defaults to `pr` (request thread) on `worktree` and `issue` (issue comments) on `branch:<name>`.
 
 A re-work and re-review read both threads, regardless of current mode. Earlier comments stay in
 place and equivalent verdicts count once.
@@ -894,22 +912,54 @@ place and equivalent verdicts count once.
 - **GitLab** — `glab mr list --repo "$webUrl" --source-branch <branch>`, or `related_merge_requests`; write with `glab mr note --repo "$webUrl" <iid> --message <text>`.
 - **Linear** — the code PR is a **GitHub** PR: [bind it](trackers/linear.md#binding-an-attached-github-pr), then `gh pr comment "$pr" --repo "$pr_repo" …`. Never Linear's own diff threads. Only a complete, readable attachment set with no PR candidate is the no-pull-request case. A foreign, ambiguous, malformed or unreadable PR attachment stops this issue, and the failure is reported on the Linear issue's immutable id, never on the candidate PR.
 
-**The issue links to the thread.** On GitHub the PR body's `Refs #<n>` / `Closes #<n>` already does, so post nothing extra. Where no automatic link exists, post the PR url **once**, not once per round.
+On GitHub a body reference links the thread. Preserve the [closing declaration](trackers/github.md#closing-declaration). Where no automatic link exists, post the PR URL once, except for a missing Linear attachment which you only report.
+
+## PR lifecycle report
+
+After a confirmed handoff or verdict for one resolved GitHub or Linear issue in GitHub `worktree` mode, report linkage and compare the bound open PR once with its source. The existing sync must mirror the lifecycle label and remove stale ones when the source has none. Never write PR labels, wait, poll, gate on the result or infer review trust from it.
+
+Use the bound host, repository, PR number and head. Set `link=linked` only after binding. For [Linear](trackers/linear.md#binding-an-attached-github-pr), a confirmed missing attachment gives `link=absent`. Report it without repairing it. Binding errors still stop.
+
+Supply `mappings` from [resolved mappings](#config). In `source` JSON use label name arrays from verified reads or `null` if unavailable. Keep existing permissions.
+
+- GitHub issue or verified Linear sync to a GitHub issue → `kind` is `github` or `synced`. Put the GitHub issue's current labels in `github`. Use authenticated sync metadata and the verified repository, never a body reference or guess from a Linear key.
+- Confirmed unsynced Linear issue → `kind` is `linear`. Put the Linear readback in `linear`. Uncertain sync or unavailable source → `unknown`, without fallback.
+
+```sh
+# pr-mirror:begin
+case "$link" in
+  absent) echo unlinked; exit 0 ;;
+  linked) ;;
+  *) exit 1 ;;
+esac
+row=$(gh api --hostname "$host" "repos/$repository/pulls/$pr") || row=null
+mirror=$(printf %s "$row" | jq -ers --arg pr "$pr" --arg head "$head" \
+  --argjson source "$source" --argjson mappings "$mappings" '
+  ($mappings.labels | del(.repo,.hold,.needsTriage) | map(strings)) as $names
+  | def lifecycle($linear): map(. as $s | $names[] | select(if $linear then . == $s
+      else test("\\A\\Q\($s|split("\\E")|join("\\E\\\\E\\Q"))\\E\\z"; "i") end));
+  (if $source.kind == "linear" then $source.linear
+   elif ($source.kind|IN("synced","github")) then $source.github else null end) as $labels
+  | if length != 1 or (.[0].number|tostring) != $pr or .[0].state != "open"
+    or .[0].head.sha != $head or (.[0].labels|type) != "array"
+    or ($labels|type) != "array" or any(($labels[], .[0].labels[].name); type != "string")
+  then "unknown"
+  else ($labels|lifecycle($source.kind == "linear")) as $from
+    | (.[0].labels|map(.name)|lifecycle(false)) as $to
+    | if ($from|length) > 1 then "unknown"
+      elif $from == $to then "match"
+      elif $to == [] then "absent"
+      else "different" end
+  end') || mirror=unknown
+echo "linked $mirror"
+# pr-mirror:end
+```
 
 ## The draft gate
 
-Under `worktree` the pull request's **draft state says whether the review believes the work is finished**:
+On `worktree`, implement opens a draft and preserves draft or ready status on rework. Only review marks a PR ready, only when it would accept, then waits for CI (**Marking ready, then waiting for CI** in `review-issue`'s REFERENCE). Never re-draft. CI failure routes to `changesRequested` and the next push gets CI directly. Shared branches have no PR.
 
-| Loop          | Does                                                                                                                                                   | Never                                 |
-| :------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------ |
-| **implement** | opens the PR as a draft and leaves it one, every round; leaves an already-ready PR ready on a re-work                                                  | marks a pull request ready for review |
-| **review**    | marks it ready only when the review it just ran would accept, then waits for CI (**Marking ready, then waiting for CI** in `review-issue`'s REFERENCE) | re-drafts it, on any verdict          |
-
-**Once ready, always ready**: a CI failure routes `changesRequested`, and the re-work pushes onto a ready PR and gets CI directly. Under `branch:<name>` there is no pull request and none of this applies.
-
-**A repo that wants to spend CI only on finished work owes its workflows two things**: a **gate** that declines to run while `github.event.pull_request.draft` is true, and **`ready_for_review` in the trigger's `types`**, which the default types lack. A workflow with other triggers (`push`, `schedule`) guards on `github.event_name` explicitly so that those keep running. Without a gate, CI runs on every push and the mechanic is inert, not wrong.
-
-**A gate on the job reports `skipping` rows on a draft; a gate on the trigger reports nothing.** A `skipping` row is never a pass, so the review discards them, and every row from a run that started before the un-draft.
+To run CI only on finished work, gate jobs on `github.event.pull_request.draft` and include `ready_for_review` in trigger `types`. Check `github.event_name` to preserve other triggers. Ungated CI runs on every push. A draft job gate reports skipping rows, a trigger gate none. Discard skips and all runs started before ready.
 
 ## Selection query
 

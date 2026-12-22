@@ -1,28 +1,67 @@
 # Tracker — GitHub (`gh`)
 
-The **GitHub** branch of the work loop — reached when `work.tracker` (falling back to `issue.tracker`) resolves to `github`. Everything a run needs whatever its tracker stays in `REFERENCE.md`.
+Use for the resolved GitHub tracker. Follow the shared rules in `REFERENCE.md`.
 
 - **Lifecycle** — labels are case-insensitive. Read `gh issue view --repo "$qualified" <n> --json number,state,labels,assignees`. Use one `gh api --hostname "$host" -X PATCH "repos/$repository/issues/<n>" --input <json-file>` for labels and any [lease assignment](../REFERENCE.md#lease-assignee). Preserve unrelated labels and assignees. Read back those fields and check all event pages for intervening assignments. Separate events alone cannot prove a common write on recovery.
-- **Dependencies** — `blockedBy` / `parent`, GraphQL-only (see **Dependency ordering** in `REFERENCE.md`).
-- **Mutex** — the `mutex: <group>` label convention (GitHub has no order-free relation); read straight off the labels `gh issue list --repo "$qualified" --json …,labels` already returns, so it costs no extra call (**Parallel-batch mutex** in `REFERENCE.md`).
-- **Eligible** — `sh "$skill/templates/work-loop.sh" select` (**Selection query** in `REFERENCE.md`).
-- **PR link** — `Closes #<n>` in the PR body links the PR to the issue, and auto-closes it on merge **into the default branch only**. With a non-default `pr.base` (e.g. `dev`) that merge fires neither, so the keyword is **traceability, not the route to `accepted`** (**Terminal `accepted`, and what `awaitingReview` / `reviewing` mean now** in `REFERENCE.md`).
-- **Reconcile** — find an issue's pull request through the issue's timeline and bind it before using it (**Binding the pushed artifact** in `REFERENCE.md`). `closedByPullRequestsReferences` is **not** the lookup: it stays empty for a pull request merged into a non-default base.
+- **Dependencies** — GraphQL `blockedBy` / `parent` (**Dependency ordering** in `REFERENCE.md`).
+- **Mutex** — use the `mutex: <group>` labels from the existing `gh issue list --repo "$qualified" --json …,labels` read (**Parallel-batch mutex**).
+- **Eligible** — `sh "$skill/templates/work-loop.sh" select` (**Selection query**).
+- **PR link** — [check the closing declaration](#closing-declaration) even on non-default bases. GitHub only links and auto-closes through this keyword on the default branch. The issue owns the lifecycle.
+- **Reconcile** — bind timeline candidates per **Binding the pushed artifact**. `closedByPullRequestsReferences` misses non-default bases.
 - **Approved revision** — the three facts of **Which revision the label approved** in `REFERENCE.md`, read before the claim by one command. Its last argument is the label the issue is claimed from, `approved` or `changesRequested`, or `rerun` on an explicit re-run of a blocked issue and before `approved` is set back:
 
   ```sh
   sh "$skill/templates/work-loop.sh" approved github <n> approved
   ```
 
-  The verdict decides what the run works from:
+  Check `approval.login` and any `approval.opened.login` via `repos/{owner}/{repo}/collaborators/<login>/permission` per **Author authority**.
 
-  | `approved`   | What it means                                                                                                                                        | The run                                                                                                                                                                                                               |
-  | :----------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `current`    | Nobody edited the body after the approval.                                                                                                           | Works from the body — once `approval.login`, and `approval.opened.login` where given, is settled by `repos/{owner}/{repo}/collaborators/<login>/permission`, as author authority says.                                |
-  | `revision`   | The body was edited since; `text` is the body as it was approved, `later` every revision since, in order.                                            | Works from `text`. Each entry of `later` is judged by **its own** editor: an authorized editor's revision adds what it changed against the one before, an entry with no `editor` or an unauthorized one adds nothing. |
-  | `unreadable` | The approved text cannot be shown — the history is incomplete, summarised, or the revision was deleted.                                              | Stops: `escalated` with a comment saying which revision could not be read. Never from the newer text.                                                                                                                 |
-  | `none`       | The label is not on record as standing — it was never set through an event, or was taken off again; on a re-run, neither opening label was ever set. | Not eligible; nothing was approved. On an `implementing` issue the claim took it off: the **resume** stop of step 3.                                                                                                  |
+  - `current` → unchanged since approval. Use the body.
+  - `revision` → start at approved `text`. In order, apply only each authorized `later` editor's delta against the preceding revision. Missing or unauthorized `editor` adds nothing.
+  - `unreadable` → escalate and comment which revision is missing, summarized or deleted. Never substitute newer text.
+  - `none` → no standing label (neither opening label ever added on a re-run). Ineligible. On `implementing` follow step 3's resume stop.
+  - Nonzero → failed read. Leave the issue untouched before claim.
 
-  A non-zero exit is a failed read, not a verdict: before a claim the issue is left as it is.
+- **Label sync** — write only GitHub. The integration handles any Linear mirror.
 
-- **Label sync** — if the repo mirrors labels to Linear, that is the **integration's** job; the agent writes only the GitHub side. Never double-write.
+## Closing declaration
+
+For an open GitHub `worktree` PR resolving one [bound issue](../REFERENCE.md#binding-the-pushed-artifact), pass a standalone `Closes #N` explicitly to `pull-request` or the CLI. Keep it through every body edit. Leave partial work, related issues (`Refs`), rollups and commit footers alone.
+
+Check the live body before `awaitingReview`, including confirmation and recovery. Under the issue lock set `mode=verify`, the bound PR number `pr`, `pr_repo` (host/owner/repo), resolved GitHub issue number `n`, branch issue `ref` (normally `n`, the exact key for Linear) and `expected` (the JSON fields below with the bound full head, base, draft state and intended body). For recovery use the binding snapshot. Stop on ambiguous markup or competing closing targets.
+
+Only an implementing worker authorized to edit its own PR may set `mode=repair` once for a clear omission. Recheck binding and destination first. Set `actor` to the verified non-bot login from `gh api --hostname "$host" user --jq .login` for repair, empty for verification. Check the live snapshot before every replacement. Never overwrite conflicting or intervening edits. Reconcile only verifies.
+
+````sh
+# closing-declaration:begin
+check_pr() {
+  live=$(gh pr view "$pr" --repo "$pr_repo" --json number,author,state,headRefName,headRefOid,baseRefName,isCrossRepository,isDraft,body) || return 1
+  printf '%s\n' "$expected" "$live" | jq -es --arg n "$n" --arg pr "$pr" --arg ref "$ref" '
+    length == 2 and .[0] == .[1] and ($n|test("^[1-9][0-9]*$")) and (.[0] |
+      .state == "OPEN" and (.number|tostring) == $pr and .isCrossRepository == false and
+      (.headRefOid|test("^[0-9a-f]{40}([0-9a-f]{24})?$")) and (.isDraft|type) == "boolean" and
+      (.baseRefName|type == "string" and length > 0) and (.body|type) == "string" and
+      $ref != "" and (.headRefName|startswith("ai/"+$ref+"-")))' >/dev/null
+}
+check_pr || exit 1
+next=$(printf %s "$live" | jq -ecr --arg mode "$mode" --arg n "$n" --arg actor "$actor" '
+  def targets: [.body | scan("\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[\\s:]+\\S*[#/]\\d+"; "i")];
+  def visible: .body | gsub("\r\n"; "\n") | gsub("<!--.*?(-->|\\z)"; ""; "m")
+    | gsub("^ {0,3}(?<f>~~~+|```+).*?(^ {0,3}\\k<f> *$|\\z)"; ""; "m") | split("\n");
+  . as $old | ("Closes #"+$n) as $line
+  | if targets == [] and $mode == "repair" and $actor != "" and .author.login == $actor
+    then .body += "\n\n"+$line else . end
+  | if targets != [$line] or (visible|index($line)) == null then error("missing or ambiguous closure")
+    elif . == $old then "ok" else . end') || exit 1
+if [ "$next" != ok ]; then
+  expected=$next
+  text=$(printf %s "$expected" | jq -er .body) || exit 1
+  status=0
+  printf %s "$text" | gh pr edit "$pr" --repo "$pr_repo" --body-file - || status=$?
+  check_pr || exit 1
+  exit "$status"
+fi
+# closing-declaration:end
+````
+
+Nonzero → stop before advancing. Preserve landed work, report the discrepancy and follow the existing recovery rules. Reconcile leaves the lease untouched. A read before replacement narrows the race but cannot make the write conditional.
