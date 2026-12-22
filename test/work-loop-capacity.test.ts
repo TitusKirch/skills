@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
+import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -174,73 +176,79 @@ test(
   {
     timeout: 30000
   },
-  async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'capacity-bind-'));
+  async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'capacity-bind-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
     const skill = join(ROOT, 'skills/work/review-issue');
     const run = '123-42-abc';
-    const env = {
-      ...process.env,
-      ...checkoutRuntime(skill),
-      XDG_CONFIG_HOME: dir,
-      XDG_RUNTIME_DIR: dir,
-      WORK_LOCK: join(skill, 'templates/worklock.sh'),
-      WORK_LOOP: join(skill, 'templates/work-loop.sh')
-    };
-    const options = { cwd: dir, env, encoding: 'utf8' } as const;
-    const status = () =>
-      JSON.parse(
-        execFileSync('sh', [env.WORK_LOOP, 'full-gate', 'status'], options)
-      );
-    try {
+    const runtime = checkoutRuntime(skill);
+    const call = promisify(execFile);
+    // Copy only the pristine repository. Each launcher owns its config, queue,
+    // branch lock and real child processes, including on an assertion failure.
+    const seed = join(root, 'seed');
+    const setup = { cwd: seed, encoding: 'utf8' } as const;
+    mkdirSync(seed);
+    execFileSync('git', ['init', '-q', '-b', 'main'], setup);
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '-qm',
+        'fixture',
+        '--allow-empty'
+      ],
+      setup
+    );
+    const tip = execFileSync('git', ['rev-parse', 'HEAD'], setup).trim();
+    async function exercise(decision: string, expected: number) {
+      const dir = join(root, decision);
+      cpSync(seed, dir, { recursive: true });
+      const env = {
+        ...process.env,
+        ...runtime,
+        XDG_CONFIG_HOME: dir,
+        XDG_RUNTIME_DIR: dir,
+        WORK_LOCK: join(skill, 'templates/worklock.sh'),
+        WORK_LOOP: join(skill, 'templates/work-loop.sh')
+      };
+      const options = { cwd: dir, env, encoding: 'utf8' } as const;
+      const status = async () =>
+        JSON.parse(
+          (await call('sh', [env.WORK_LOOP, 'full-gate', 'status'], options))
+            .stdout
+        );
       mkdirSync(join(dir, 'tituskirch-skills'));
       writeFileSync(
         join(dir, 'tituskirch-skills/config.yaml'),
         'fullGate:\n  slots: 1\n  wait: 10\n'
       );
-      execFileSync('git', ['init', '-q', '-b', 'main'], options);
-      execFileSync(
-        'git',
-        [
-          '-c',
-          'user.name=fixture',
-          '-c',
-          'user.email=fixture@example.invalid',
-          '-c',
-          'commit.gpgsign=false',
-          'commit',
-          '-qm',
-          'fixture',
-          '--allow-empty'
-        ],
-        options
-      );
-      execFileSync(
+      await call(
         'sh',
         [env.WORK_LOCK, 'acquire', 'review:765', run, '765'],
         options
       );
-      const tip = execFileSync('git', ['rev-parse', 'HEAD'], options).trim();
-      for (const [decision, expected] of [
-        ['reject', 3],
-        ['skip', 69],
-        ['bind', 0]
-      ] as const) {
-        const child = spawn(
+      const child = spawn(
+        'sh',
+        [
+          env.WORK_LOOP,
+          'full-gate',
+          'review',
+          run,
+          '765',
+          '--branch',
+          'main',
+          '--launcher',
+          '--',
           'sh',
-          [
-            env.WORK_LOOP,
-            'full-gate',
-            'review',
-            run,
-            '765',
-            '--branch',
-            'main',
-            '--launcher',
-            '--',
-            'sh',
-            '-eu',
-            '-c',
-            `
+          '-eu',
+          '-c',
+          `
           echo 'binding'
           read -r decision
           case "$decision" in reject) exit 3;; skip) exit 0;; esac
@@ -248,76 +256,80 @@ test(
           test "$tip" = "$1"
           exec sh "$WORK_LOOP" full-gate run -- sh -ec 'echo "$1"; read -r release' run "$tip"
         `,
-            'bind',
-            tip
-          ],
-          { cwd: dir, env }
+          'bind',
+          tip
+        ],
+        { cwd: dir, env, signal: t.signal }
+      );
+      let log = '';
+      let output = '';
+      const closed = once(child, 'close');
+      const { promise: binding, resolve: onBinding } =
+        Promise.withResolvers<void>();
+      const { promise: started, resolve: onStarted } =
+        Promise.withResolvers<void>();
+      child.stdout.on('data', (data) => {
+        output += String(data);
+        if (output.includes('binding\n')) onBinding();
+      });
+      child.stderr.on('data', (data) => {
+        log += String(data);
+        if (log.includes('started ')) onStarted();
+      });
+      try {
+        await Promise.race([binding, closed]);
+        assert.equal(output, 'binding\n', log);
+        const { reserved, executing, unknown } = await status();
+        assert.deepEqual(
+          { reserved, executing, unknown },
+          { reserved: 1, executing: 0, unknown: 0 }
         );
-        let log = '';
-        let output = '';
-        const closed = once(child, 'close');
-        const { promise: binding, resolve: onBinding } =
-          Promise.withResolvers<void>();
-        const { promise: started, resolve: onStarted } =
-          Promise.withResolvers<void>();
-        child.stdout.on('data', (data) => {
-          output += String(data);
-          if (output.includes('binding\n')) onBinding();
-        });
-        child.stderr.on('data', (data) => {
-          log += String(data);
-          if (log.includes('started ')) onStarted();
-        });
-        try {
-          await Promise.race([binding, closed]);
-          assert.equal(output, 'binding\n', log);
-          const { reserved, executing, unknown } = status();
-          assert.deepEqual(
-            { reserved, executing, unknown },
-            { reserved: 1, executing: 0, unknown: 0 }
-          );
-          assert.doesNotMatch(log, /Full local gate .* started /);
-          child.stdin.write(decision + '\n');
-          if (decision === 'bind') {
-            await Promise.race([started, closed]);
-            assert.match(log, /Full local gate .* started /);
-            const running = status();
-            assert.equal(running.reserved, 0);
-            assert.equal(running.executing + running.unknown, 1);
-            child.stdin.end('release\n');
-          } else {
-            child.stdin.end();
-          }
-          assert.equal((await closed)[0], expected, log);
-          assert.equal(
-            output,
-            decision === 'bind' ? `binding\n${tip}\n` : 'binding\n'
-          );
-          assert.equal(status().reason, 'available');
-          if (decision === 'bind') {
-            assert.match(log, /Full local gate .* exit 0/);
-            assert.match(log, /Verification phase .* checking /);
-          } else {
-            assert.doesNotMatch(
-              log,
-              /Full local gate .* started |Verification phase .* checking /
-            );
-          }
-          const released = execFileSync(
-            'sh',
-            [env.WORK_LOCK, 'release', 'gate:main', run],
-            options
-          );
-          assert.match(released, /^released/);
-        } finally {
-          child.stdin.destroy();
-          if (child.exitCode === null) child.kill('SIGTERM');
-          await closed;
+        assert.doesNotMatch(log, /Full local gate .* started /);
+        child.stdin.write(decision + '\n');
+        if (decision === 'bind') {
+          await Promise.race([started, closed]);
+          assert.match(log, /Full local gate .* started /);
+          const running = await status();
+          assert.equal(running.reserved, 0);
+          assert.equal(running.executing + running.unknown, 1);
+          child.stdin.end('release\n');
+        } else {
+          child.stdin.end();
         }
+        assert.equal((await closed)[0], expected, log);
+        assert.equal(
+          output,
+          decision === 'bind' ? `binding\n${tip}\n` : 'binding\n'
+        );
+        assert.equal((await status()).reason, 'available');
+        if (decision === 'bind') {
+          assert.match(log, /Full local gate .* exit 0/);
+          assert.match(log, /Verification phase .* checking /);
+        } else {
+          assert.doesNotMatch(
+            log,
+            /Full local gate .* started |Verification phase .* checking /
+          );
+        }
+        const { stdout: released } = await call(
+          'sh',
+          [env.WORK_LOCK, 'release', 'gate:main', run],
+          options
+        );
+        assert.match(released, /^released/);
+      } finally {
+        child.stdin.destroy();
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await closed;
       }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
     }
+    const results = await Promise.allSettled([
+      exercise('reject', 3),
+      exercise('skip', 69),
+      exercise('bind', 0)
+    ]);
+    for (const result of results)
+      if (result.status === 'rejected') throw result.reason;
   }
 );
 
@@ -826,3 +838,200 @@ test('sequential workers heartbeat the owner of the checkout they use', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('measured admission accounts for demand, host limits, recovery and comparable completions', (t) => {
+  const { dir } = capacityFixture(t);
+  const gate = readFileSync(join(ROOT, 'scripts/work-loop.sh'), 'utf8')
+    .split("<<'PY_GATE'\n")[1]!
+    .split('\ntry:\n    if station == "run":')[0]!;
+  // Run the production functions with a simulated monotonic clock. No live queue.
+  const cases = `
+root = Path.cwd()
+policy = dict(capacity="measured", wait=30)
+state = load_state(root, 1)
+def done(t, cpu=1, rss=100, code=0, level=1, key="light"):
+    feedback(state, key, level, t, [cpu/2, cpu, rss, 1, code])
+def request(t, active=(), key="light", free=900, cpu=6, pressure="normal", unknown=0, idle=6):
+    counts = dict(pressure=pressure, unknown=unknown)
+    state["updated"] = t
+    decide(state, t, counts, (cpu, 1000, free), key, active, True, idle)
+    return counts
+
+assert request(1)["ceiling"] == 1
+assert request(2, free=99)["ceiling"] == 0
+assert request(2, free=100)["ceiling"] == 1
+assert request(2, unknown=1)["ceiling"] == 0
+assert request(2, pressure="telemetry-unavailable")["ceiling"] == 1
+done(3)
+light = [1,100]
+assert need(state, "light", 4) == light
+assert request(4,[light])["ceiling"] == 1
+assert request(13,[light])["ceiling"] == 1
+assert request(14,[light])["ceiling"] == 2
+assert request(15,[light,light])["ceiling"] == 2
+assert request(16,[light], pressure="pressured")["ceiling"] == 1
+assert request(17,[light])["ceiling"] == 1
+assert request(28,[light])["ceiling"] == 1
+done(29)
+assert request(30,[light])["ceiling"] == 2
+assert request(31,[None])["ceiling"] == 1
+assert request(32,[light], key="heavy")["reason"] == "fallback"
+done(33,4,500,key="heavy")
+assert request(34,[[4,500]],"heavy")["reason"] == "headroom"
+assert request(34,[], "heavy", free=200)["ceiling"] == 1
+assert request(34,[light],idle=.5)["reason"] == "headroom"
+assert request(34,[light],cpu=1.5)["ceiling"] == 1
+policy["slots"]=1
+request(35,[light])
+done(36)
+assert request(47,[light])["ceiling"] == 1
+done(48,3,200,code=1)
+done(49,1,100,code=1)
+assert need(state,"light",50) == [3,200]
+for i in range(5): done(51+i)
+assert need(state,"light",56) == light
+assert need(state,"light",4000) is None
+state = load_state(root,1)
+state["busy"]=1
+done(12)
+done(23)
+state.update(trial=23,limit=2,completed=0)
+done(27,level=2)
+done(31,level=2)
+assert state["limit"]==2 and not state["trial"]
+state.update(trial=31,limit=3,completed=0)
+done(41,level=3)
+done(51,level=3)
+assert state["limit"]==2
+save_state(root,state,52)
+assert load_state(root,53)==state
+assert not load_state(root,4000)["profiles"]
+state["boot"]="old"
+save_state(root,state,52)
+assert not load_state(root,53)["profiles"]
+(root/"measured").write_text("bad")
+assert load_state(root,53)["limit"]==1
+
+# Test real reservation accounting and both admission paths under deterministic limits.
+host = lambda: (6,1000,900)
+host_pressure = lambda: "normal"
+idle_cpu = lambda *_: 6
+policy.pop("slots")
+now = time.monotonic()
+state = load_state(root,now)
+ticket = root / "wait-1"
+ticket.write_text("test")
+key = digest(["test",6,1000])
+done(now-12,key=key)
+state["since"] = now-11
+save_state(root,state,now)
+running = root / "active-1"
+running.write_text('"reserved"\\n\\n' + json.dumps([key,1,light]))
+before = (root/"measured").read_bytes()
+assert assess(root,[ticket],[running])[0]["ceiling"]==1
+assert before == (root/"measured").read_bytes()
+next_check, charge = assess(root,[ticket],[running],True)
+assert next_check["ceiling"]==2 and charge[2]==light
+running.write_text("bad")
+assert assess(root,[ticket],[running],True)[0]["ceiling"]==0
+host = lambda: (6,1000,50)
+def unavailable(*args):
+    raise OSError()
+save_state = unavailable
+assert assess(root,[ticket],[],True)[0]["ceiling"]==0
+host = unavailable
+assert assess(root,[ticket],[],True)[0]["ceiling"]==1
+
+# Cross-worktree identity, config change isolation and daemon fallback.
+lock = Path(sys.argv[1]).with_name("worklock.sh")
+os.environ["XDG_CONFIG_HOME"] = str(root/"sandbox")
+subprocess.run(["git","init","-q"],check=True)
+settings = root / ".tituskirch-skills.json"
+settings.write_text('{"verify":"make check"}')
+profile = suite()
+assert profile and profile == suite()
+subprocess.run(["git","-c","user.name=t","-c","user.email=t@example.org",
+                "-c","commit.gpgsign=false","commit","-qm","fixture","--allow-empty"],check=True)
+subprocess.run(["git","worktree","add","-q","--detach","peer"],check=True)
+os.chdir("peer")
+Path(settings.name).write_text(settings.read_text())
+assert suite() == profile
+os.chdir(root)
+settings.write_text('{"verify":"make other"}')
+assert suite() != profile
+settings.write_text('{"verify":"docker run test"}')
+assert suite() is None
+bench = __import__("runpy").run_path(str(lock.with_name("benchmark-full-gate.py")))
+rows = [dict(kind=k, mode=m, perHour=100, jobs=[dict(kind="heavy",wait=10)])
+        for k in ("light","heavy","mixed") for m in bench["MODES"]]
+rows[-1].update(perHour=110, jobs=[dict(kind="heavy",wait=11)])
+assert bench["report"](rows)["mixed"]["rateOK"]
+assert bench["report"](rows)["mixed"]["waitOK"]
+rows[-1].update(perHour=109, jobs=[dict(kind="heavy",wait=12)])
+assert not bench["report"](rows)["mixed"]["rateOK"]
+assert not bench["report"](rows)["mixed"]["waitOK"]
+`;
+  execFileSync(
+    'python3',
+    [
+      '-',
+      join(ROOT, 'scripts/work-loop.sh'),
+      'status',
+      '',
+      '',
+      '',
+      '',
+      '',
+      JSON.stringify({ capacity: 'measured', wait: 30 })
+    ],
+    { cwd: dir, input: gate + cases }
+  );
+});
+
+test(
+  'measured full checks preserve exit codes, protect profiles and keep status observational',
+  { timeout: 30000 },
+  async (t) => {
+    const { dir, config, start, status } = capacityFixture(t);
+    writeFileSync(
+      join(config, 'tituskirch-skills/config.yaml'),
+      'verify: python3 check.py\nfullGate:\n  capacity: measured\n  wait: 12\n'
+    );
+    simulateHost(dir);
+    const runtime = join(dir, 'tituskirch-full-gate-' + process.getuid!());
+    const profile = join(runtime, 'measured');
+    const first = start(
+      'review',
+      81,
+      "echo running; read -r line; python3 -c 'sum(range(5000000))'; sleep .4"
+    );
+    await first.ready;
+    assert.match(first.log(), /full-gate: admitted/);
+    const second = start('review', 82, 'echo failure; exit 17', 17);
+    await second.ready;
+    const ticket = readdirSync(runtime).find((name) =>
+      name.startsWith('wait-')
+    );
+    assert.ok(ticket);
+    assert.match(readFileSync(join(runtime, ticket), 'utf8'), /^[0-9a-f]{64}$/);
+    const snapshot = status();
+    assert.equal(snapshot.queued, 1);
+    assert.equal(snapshot.ceiling, 1);
+    assert.equal(snapshot.pressure, 'telemetry-unavailable');
+    first.child.stdin.end('release\n');
+    assert.equal((await first.done)[0], 0);
+    assert.equal((await second.done)[0], 17);
+    assert.equal(status().active, 0);
+    if (existsSync(profile)) {
+      const saved = readFileSync(profile, 'utf8');
+      assert.doesNotMatch(saved, /check\.py|python3|running|failure/);
+      status();
+      assert.equal(readFileSync(profile, 'utf8'), saved);
+    }
+    writeFileSync(
+      join(config, 'tituskirch-skills/config.yaml'),
+      'fullGate:\n  slots: 2\n  wait: 12\n'
+    );
+    assert.equal(status().ceiling, 2);
+  }
+);
