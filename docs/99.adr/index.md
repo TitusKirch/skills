@@ -75,6 +75,7 @@ A decision earns an ADR when it is architectural, constrains work that comes lat
 | [ADR-0072](/adr/0072-separate-project-decisions-from-worker-selection)                     | Separate project decisions from worker selection                       | accepted   | 2026-12-22 |
 | [ADR-0073](/adr/0073-keep-an-external-tracker-separate-from-source-history)                | Keep an external tracker separate from source history                  | accepted   | 2026-12-22 |
 | [ADR-0074](/adr/0074-reuse-task-authority-for-included-worker-starts)                      | Reuse task authority for included worker starts                        | accepted   | 2026-12-22 |
+| [ADR-0075](/adr/0075-confirm-one-sequential-workspace-run)                                 | Confirm one sequential workspace run                                   | accepted   | 2026-12-22 |
 
 ## Numbers without a record
 
