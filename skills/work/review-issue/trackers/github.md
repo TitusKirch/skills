@@ -36,7 +36,7 @@ Both follow [Concurrent reviews](../REFERENCE.md#concurrent-reviews) and print o
 - **Exit 3, `hint-collect` only** — the collection is no open issue: **The missing collection** in `REFERENCE.md`.
 - **Any other exit — routing is not settled**: no `accepted`, and the next review runs the same command under the same id.
 
-**The pull request's hint list** (`onDone: list`) is a `## Review hints` section of the bound PR's body, written with `gh pr edit "$pr" --repo "$pr_repo" --body-file <file>`: re-read the body first, replace the section where it exists and append it where not, and keep everything outside it byte for byte.
+**The pull request's hint list** (`onDone: list`) is a `## Review hints` section of the bound PR's body, written with `gh pr edit "$pr" --repo "$pr_repo" --body-file <file>`: re-read the body first, replace the section where it exists and append it where not, and keep everything outside it byte for byte. Preserve any `Closes #N` even after the last hint. Stop on concurrent changes and verify the resulting body. Review never repairs declarations.
 
 ## Late CI assignee removal
 

@@ -74,7 +74,7 @@
     },
     "repo/pull-request": {
       "skillMd": 9594,
-      "markdown": 38033
+      "markdown": 38166
     },
     "repo/release": {
       "skillMd": 9078,
@@ -117,12 +117,12 @@
       "markdown": 31474
     },
     "work/implement-issue": {
-      "skillMd": 17193,
-      "markdown": 200612
+      "skillMd": 17664,
+      "markdown": 204629
     },
     "work/implement-issue-queue": {
-      "skillMd": 18825,
-      "markdown": 19402
+      "skillMd": 18925,
+      "markdown": 19502
     },
     "work/issue": {
       "skillMd": 9650,
@@ -141,8 +141,8 @@
       "markdown": 52537
     },
     "work/review-issue": {
-      "skillMd": 16303,
-      "markdown": 109132
+      "skillMd": 16445,
+      "markdown": 104568
     },
     "work/review-issue-queue": {
       "skillMd": 16404,

@@ -1063,7 +1063,7 @@ Put the counts and effective ceilings in the explanation on that same line, for 
 - **Failed required read or post** → stop without advancing the ordinary verdict. Report the
   intended destination, failure and last confirmed state. Preserve landed writes. On Linear,
   a binding failure still escalates only on the confirmed in-scope issue.
-- **Linear** — `pr` mode writes with `gh` after [Binding an attached GitHub PR](trackers/linear.md#binding-an-attached-github-pr). The label, and any state `work.linear.states` maps, go through `save_issue` on the selected issue's immutable `id`, in one call where possible. `issue` mode posts the comment via the MCP. There is no separate `update_issue`.
+- **Linear** — use `gh` for `pr` comments and reviews after [binding](trackers/linear.md#binding-an-attached-github-pr). Post `issue` comments via MCP. Follow implement's **Linear transitions** for the single `save_issue` and separate readback checks. There is no separate `update_issue`.
 
 **`local`** — the verdict is **appended to the issue file**, newest last, under its own heading:
 

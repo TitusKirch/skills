@@ -2261,6 +2261,410 @@ describe('the pull requests that mention an issue are read in full or not at all
   });
 });
 
+function windowsJq(real: string) {
+  return `#!/bin/sh
+case "$1" in
+-b) shift; exec ${real} "$@" ;;
+-brn) shift; exec ${real} -rn "$@" ;;
+esac
+out=$(${real} "$@"); status=$?
+[ -z "$out" ] || printf '%s\\n' "$out" | sed "s/$/$(printf '\\r')/"
+exit $status
+`;
+}
+
+describe('GitHub worktree handoff', () => {
+  const file = 'skills/work/implement-issue/trackers/github.md';
+  const bound = {
+    number: 808,
+    author: { login: 'worker' },
+    state: 'OPEN',
+    baseRefName: 'dev',
+    headRefName: 'ai/653-lifecycle',
+    headRefOid: 'd'.repeat(40),
+    isCrossRepository: false,
+    isDraft: true
+  };
+
+  /** Run the worker's body check on a bound PR. Only the body edit can affect the forge. */
+  function check(
+    body: string,
+    options: {
+      repair?: boolean;
+      fault?: string;
+      snapshot?: object;
+      ref?: string;
+    } = {}
+  ) {
+    const { repair, fault = '', snapshot, ref = '653' } = options;
+    const dir = mkdtempSync(join(tmpdir(), 'handoff-'));
+    try {
+      const expected = JSON.stringify({ ...bound, body, ...snapshot });
+      writeFileSync(join(dir, 'pr'), expected);
+      if (fault === 'windows') {
+        const real = spawnSync('sh', ['-c', 'command -v jq'], {
+          encoding: 'utf8'
+        }).stdout.trim();
+        writeFileSync(join(dir, 'jq'), windowsJq(real), { mode: 0o755 });
+      }
+      writeFileSync(
+        join(dir, 'gh'),
+        `#!/bin/sh
+echo "$*" >>calls
+case "$*" in
+  'pr view 808 --repo ghe.test/o/r --json '*)
+    case "$fault-$(grep -c view calls)" in
+      failed-1|readback-2) cat pr; exit 1 ;;
+      concurrent-1|overwritten-2) jq '.body += " edit"' pr ;;
+      moved-1) jq '.headRefOid = "changed"' pr ;;
+      *) cat pr ;;
+    esac ;;
+  'pr edit 808 --repo ghe.test/o/r --body-file -')
+    [ "$fault" != denied ] || exit 1
+    jq -Rs --slurpfile pr pr '$pr[0] + {body:.}' >edited && mv edited pr ;;
+  *) exit 99 ;;
+esac
+`,
+        { mode: 0o755 }
+      );
+      const done = spawnSync(
+        'sh',
+        ['-c', between(file, 'closing-declaration')],
+        {
+          cwd: dir,
+          encoding: 'utf8',
+          env: {
+            ...bare(dir),
+            PATH: `${dir}:${process.env.PATH}`,
+            pr: '808',
+            pr_repo: 'ghe.test/o/r',
+            n: '653',
+            actor: 'worker',
+            ref,
+            expected,
+            fault,
+            mode: repair ? 'repair' : 'verify'
+          }
+        }
+      );
+      return {
+        status: done.status,
+        stderr: done.stderr,
+        calls: readFileSync(join(dir, 'calls'), 'utf8')
+          .trim()
+          .split('\n')
+          .map((call) => call.split(' ')[1]),
+        pr: JSON.parse(readFileSync(join(dir, 'pr'), 'utf8'))
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('holds a Refs-only handoff on recovery and lets the worker append once and verify', () => {
+    const body =
+      "## Summary\r\n\r\nIt's ready.\r\n\r\nRefs #653\r\nRefs #42\r\n";
+    const recovery = check(body);
+    assert.notEqual(recovery.status, 0);
+    assert.deepEqual(recovery.calls, ['view']);
+    const fixed = check(body, { repair: true });
+    assert.equal(fixed.status, 0, fixed.stderr);
+    assert.deepEqual(fixed.calls, ['view', 'edit', 'view']);
+    assert.deepEqual(fixed.pr, { ...bound, body: `${body}\n\nCloses #653` });
+  });
+
+  it('keeps an existing declaration through rework without re-drafting or duplicating it', () => {
+    const body = 'Refs #42\r\n\r\nCloses #653\r\n';
+    const snapshot = { isDraft: false };
+    for (const repair of [false, true]) {
+      const ok = check(body, { repair, snapshot });
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.deepEqual(ok.calls, ['view']);
+      assert.deepEqual(ok.pr, { ...bound, isDraft: false, body });
+    }
+    assert.equal(
+      check('Refs #653', { repair: true, snapshot }).pr.isDraft,
+      false
+    );
+  });
+
+  it('verifies a real declaration with the repository template and ignores prose fractions', () => {
+    const template = readFileSync(
+      join(ROOT, '.github/pull_request_template.md'),
+      'utf8'
+    );
+    const body = `${template}\nFixes 3/4 of failures.\n\nCloses #653`;
+    const got = check(body);
+    assert.equal(got.status, 0, got.stderr);
+    assert.deepEqual(got.calls, ['view']);
+    for (const other of [
+      'Fixes #42',
+      'Resolves https://ghe.test/o/r/issues/42'
+    ]) {
+      const conflict = check(`${body}\n${other}`, { repair: true });
+      assert.notEqual(conflict.status, 0, other);
+      assert.deepEqual(conflict.calls, ['view']);
+    }
+  });
+
+  it('counts only visible declarations after fenced examples and never edits into an open fence', () => {
+    for (const fence of ['```', '~~~']) {
+      const prefix = '## Example\n\n' + fence + 'sh\n';
+      const visible = check(prefix + 'Fixes #42\n' + fence + '\n\nCloses #653');
+      assert.equal(visible.status, 0, visible.stderr);
+      assert.deepEqual(visible.calls, ['view']);
+      for (const text of ['Closes #653\n' + fence, 'Refs #653']) {
+        const hidden = check(prefix + text, { repair: true });
+        assert.notEqual(hidden.status, 0, text);
+        assert.deepEqual(hidden.calls, ['view']);
+      }
+    }
+  });
+
+  it('preserves the original CRLF body and recognizes success on native Windows jq', () => {
+    const body = 'Refs #653\r\nA second line.';
+    const repaired = check(body, { repair: true, fault: 'windows' });
+    const wanted = `${body}\n\nCloses #653`;
+    assert.equal(repaired.pr.body, wanted);
+    assert.equal(repaired.status, 0, repaired.stderr);
+    const ok = check(wanted, { fault: 'windows' });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(ok.calls, ['view']);
+  });
+
+  it('refuses another target, competing declarations and examples instead of editing them', () => {
+    for (const body of [
+      'Closes #6530',
+      'Closes #653\nFixes o/r#42',
+      'Closes #653\nCloses #653',
+      'Resolves: https://ghe.test/o/r/issues/42',
+      'See `Closes #653`',
+      '> Closes #653',
+      '~~~markdown\nCloses #653\n~~~',
+      '<!--\nCloses #653\n-->',
+      '<pre>\nCloses #653\n</pre>',
+      'Text with `an example\nCloses #653\nend`.',
+      '<pre class="plain">\nRefs #653',
+      'Still `open',
+      '~~~markdown\nRefs #653',
+      '<!-- Refs #653'
+    ]) {
+      const conflict = check(body, { repair: true });
+      assert.notEqual(conflict.status, 0, body);
+      assert.deepEqual(conflict.calls, ['view'], body);
+    }
+  });
+
+  it('stops on a failed or changed read and checks an uncertain edit without retry', () => {
+    for (const fault of [
+      'failed',
+      'moved',
+      'concurrent',
+      'denied',
+      'readback',
+      'overwritten'
+    ]) {
+      const got = check('Refs #653', { repair: true, fault });
+      assert.notEqual(got.status, 0, fault);
+      assert.deepEqual(
+        got.calls,
+        ['failed', 'moved', 'concurrent'].includes(fault)
+          ? ['view']
+          : ['view', 'edit', 'view'],
+        fault
+      );
+    }
+  });
+
+  it('requires complete binding metadata, keeping a Linear branch key distinct from the resolved GitHub number', () => {
+    for (const snapshot of [
+      { author: { login: 'another-user' } },
+      { headRefOid: '' },
+      { baseRefName: '' },
+      { isDraft: null },
+      { state: 'MERGED' },
+      { isCrossRepository: true },
+      { headRefName: 'ai/6530-lifecycle' }
+    ]) {
+      const got = check('Refs #653', { repair: true, snapshot });
+      assert.notEqual(got.status, 0, JSON.stringify(snapshot));
+      assert.deepEqual(got.calls, ['view']);
+    }
+    const ref = 'ENG-21';
+    const snapshot = { headRefName: 'ai/ENG-21-lifecycle' };
+    assert.equal(check('Closes #653', { ref, snapshot }).status, 0);
+    assert.notEqual(check('Closes #653', { ref: 'ENG-2', snapshot }).status, 0);
+  });
+});
+
+describe('GitHub worktree handoff and verdict reports', () => {
+  const ready = 'Prüfung: bereit';
+  const accepted = 'ai: accepted';
+  const github = { kind: 'github', github: [ready, 'bug'] };
+
+  function report(source: object, labels: string[], fault = '') {
+    const head = 'd'.repeat(40);
+    const recipe = between(
+      'skills/work/implement-issue/REFERENCE.md',
+      'pr-mirror'
+    );
+    const done = spawnSync(
+      'sh',
+      [
+        '-c',
+        `
+gh() {
+  echo "$*" >&2
+  printf %s "$response"
+  [ "$fault" != failed ]
+}
+${recipe}`
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          host: 'ghe.test',
+          repository: 'o/r',
+          pr: '808',
+          head,
+          source: JSON.stringify(source),
+          mappings: JSON.stringify({
+            labels: {
+              awaitingReview: ready,
+              accepted,
+              reviewing: false,
+              hold: 'ai: hold',
+              needsTriage: 'triage',
+              repo: 'repo: o/r'
+            }
+          }),
+          link: fault === 'unlinked' ? 'absent' : 'linked',
+          fault,
+          response: JSON.stringify({
+            number: 808,
+            state: 'open',
+            head: { sha: fault === 'moved' ? 'f'.repeat(40) : head },
+            labels:
+              fault === 'partial' ? null : labels.map((name) => ({ name }))
+          })
+        }
+      }
+    );
+    assert.equal(done.status, 0, done.stderr);
+    assert.equal(
+      done.stderr.trim(),
+      fault === 'unlinked' ? '' : 'api --hostname ghe.test repos/o/r/pulls/808'
+    );
+    return done.stdout.trim();
+  }
+
+  it('checks just the configured lifecycle labels in one non-blocking read', () => {
+    assert.equal(
+      report(github, ['PRÜFUNG: BEREIT', 'ai: hold', 'repo: o/r', 'triage']),
+      'linked match'
+    );
+    assert.equal(report(github, ['enhancement']), 'linked absent');
+    assert.equal(report(github, [accepted]), 'linked different');
+    assert.equal(report(github, [ready, accepted]), 'linked different');
+    assert.equal(report(github, [ready], 'failed'), 'linked unknown');
+    assert.equal(report(github, [ready], 'moved'), 'linked unknown');
+    assert.equal(report(github, [], 'partial'), 'linked unknown');
+  });
+
+  it('uses the GitHub label for synced issues and the Linear label otherwise, including removal', () => {
+    const linear = { kind: 'linear', linear: [accepted] };
+    const synced = { ...linear, kind: 'synced', github: [ready] };
+    assert.equal(report(synced, [accepted]), 'linked different');
+    assert.equal(report(synced, [ready]), 'linked match');
+    assert.equal(report(linear, [accepted]), 'linked match');
+    const removed = { ...synced, github: ['bug'] };
+    assert.equal(report(removed, [ready]), 'linked different');
+    assert.equal(report(removed, ['bug']), 'linked match');
+    assert.equal(
+      report({ ...synced, github: null }, [accepted]),
+      'linked unknown'
+    );
+    assert.equal(
+      report({ ...synced, kind: 'unknown' }, [ready]),
+      'linked unknown'
+    );
+    assert.equal(report(linear, [], 'unlinked'), 'unlinked');
+  });
+});
+
+describe('Linear worktree handoff and verdict', () => {
+  const id = '1c05e4a6-7c97-4581-8c31-ea9841d0d523';
+  const move = {
+    id,
+    from: 'working',
+    to: 'review',
+    state: 'requested',
+    assignee: null
+  };
+  function transition(input: object) {
+    const recipe = between(
+      'skills/work/implement-issue/REFERENCE.md',
+      'linear-transition'
+    );
+    const done = spawnSync('sh', ['-c', recipe], {
+      input: JSON.stringify(input),
+      encoding: 'utf8'
+    });
+    return done.status === 0 ? JSON.parse(done.stdout) : null;
+  }
+
+  it('prepares one immutable-id update and confirms label and mapped state separately', () => {
+    assert.deepEqual(transition(move), {
+      id,
+      removeLabels: ['working'],
+      addLabels: ['review'],
+      state: 'requested',
+      assignee: null
+    });
+    const read = { id, labels: ['review'], state: 'requested' };
+    assert.deepEqual(transition({ ...move, read }), {
+      label: true,
+      state: true
+    });
+    assert.deepEqual(
+      transition({ ...move, read: { ...read, state: 'other' } }),
+      { label: true, state: false }
+    );
+    assert.deepEqual(
+      transition({ ...move, read: { ...read, labels: ['working'] } }),
+      { label: false, state: true }
+    );
+    assert.equal(
+      transition({ ...move, read: { ...read, id: 'foreign' } }),
+      null
+    );
+    assert.equal(transition({ ...move, id: null }), null);
+  });
+
+  it('omits unmapped state and untouched assignee, including when a label is disabled', () => {
+    const verdict = { id, from: 'reviewing', to: 'blocked', state: null };
+    assert.deepEqual(transition(verdict), {
+      id,
+      addLabels: ['blocked'],
+      removeLabels: ['reviewing']
+    });
+    const read = { id, labels: ['blocked'], state: 'requested' };
+    assert.deepEqual(transition({ ...verdict, read }), {
+      label: true,
+      state: null
+    });
+    assert.deepEqual(transition({ ...move, to: null }), {
+      id,
+      removeLabels: ['working'],
+      state: 'requested',
+      assignee: null
+    });
+    assert.equal(transition({ ...move, read: null }), null);
+    assert.equal(transition({ ...move, state: '' }), null);
+  });
+});
+
 describe('a native Windows jq', () => {
   // It ends its lines in CRLF unless it is told -b, and a label with a CR matched no event.
   it('finds the approval any other jq finds', () => {
@@ -2278,17 +2682,7 @@ describe('a native Windows jq', () => {
         ...tools,
         ...more
       });
-    const windows = approved({
-      jq: `#!/bin/sh
-case "$1" in
--b) shift; exec ${real} "$@" ;;
--brn) shift; exec ${real} -rn "$@" ;;
-esac
-out=$(${real} "$@"); status=$?
-[ -z "$out" ] || printf '%s\\n' "$out" | sed "s/$/$(printf '\\r')/"
-exit $status
-`
-    });
+    const windows = approved({ jq: windowsJq(real) });
     assert.equal(windows.status, 0, windows.stderr);
     assert.equal(JSON.parse(windows.stdout).approved, 'current');
     assert.equal(windows.stdout, approved({}).stdout);
