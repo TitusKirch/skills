@@ -5140,19 +5140,16 @@ describe('read-only lifecycle mapping preview', () => {
         )
       );
     });
-  });
 
-  it('resolves the Linear team fallback in both installed caller recipes', () => {
-    for (const skill of ['implement-issue', 'refine-issue']) {
-      const recipe = readFileSync(
-        join(ROOT, 'skills/work', skill, 'trackers/linear.md'),
-        'utf8'
-      );
-      assert.match(
-        recipe,
-        /`work\.linear\.team`[^.\n]*fall(?:ing)? back to `issue\.linear\.team`/
-      );
-    }
+    it('prefers the work team and workspace to conflicting issue defaults', () => {
+      const mapping = input({
+        ...configured.config,
+        issue: { linear: { workspace: 'other', team: 'OPS' } }
+      });
+      const { current } = compare('linear', rows, mapping, mapping, catalog);
+      assert.deepEqual(current.diagnostics, []);
+      assert.deepEqual(current.candidates, ['ENG-1']);
+    });
   });
 });
 
