@@ -35,7 +35,7 @@
 # The check reads the local clock, the log and git history — never the forge, never a registry.
 # A scheduled step is due on first use, when its interval has elapsed since its reference run,
 # or when a committed change to one of its relevant paths landed on the maintenance base after
-# that run. Steps driven by outside events (bot requests, registry releases) have no paths and
+# that run. Steps driven by outside events (alerts, bot requests, releases) have no paths and
 # are due by interval only.
 
 LC_ALL=C
@@ -55,7 +55,7 @@ usage() {
 # The step catalogue: the pass's order, and the paths whose committed change makes a step due.
 # Empty paths → driven by outside events, due by interval only. Pinned against the catalogue in
 # REFERENCE.md by the repo's tests.
-STEPS="merge-deps update-deps tituskirch-skills-setup sync-manifest-links write-agent-instructions write-contributing compact-readme write-docs"
+STEPS="triage-security merge-deps update-deps tituskirch-skills-setup sync-manifest-links write-agent-instructions write-contributing compact-readme write-docs"
 MANIFESTS='**/package.json **/composer.json **/Cargo.toml **/pyproject.toml **/setup.cfg **/setup.py **/pubspec.yaml **/*.gemspec **/pom.xml **/build.gradle **/build.gradle.kts **/*.csproj **/*.fsproj **/*.vbproj **/*.nuspec **/Directory.Build.props **/DESCRIPTION **/mix.exs **/*.cabal **/package.yaml **/Chart.yaml **/meta/main.yml **/meta/main.yaml **/galaxy.yml **/galaxy.yaml **/extension.toml **/alire.toml **/*.rockspec **/vcpkg.json **/CMakeLists.txt **/conanfile.py **/PKGBUILD **/APKBUILD **/debian/control **/*.spec'
 manifest_pathspecs() {
   for path in $MANIFESTS; do printf ':(top,glob)%s\n' "$path"; done
@@ -72,7 +72,7 @@ manifest_present() (
 CONFIG_PATHS=".tituskirch-skills.json .tituskirch-skills.yaml .tituskirch-skills.yml"
 paths_of() {
   case $1 in
-  merge-deps | update-deps) echo "" ;;
+  triage-security | merge-deps | update-deps) echo "" ;;
   tituskirch-skills-setup) echo "$CONFIG_PATHS" ;;
   sync-manifest-links) echo "$CONFIG_PATHS $MANIFESTS" ;;
   write-agent-instructions) echo "AGENTS.md CLAUDE.md GEMINI.md .cursorrules .cursor/rules .github/copilot-instructions.md package.json" ;;
@@ -86,7 +86,7 @@ paths_of() {
 # What `schedule: true` stands for: the interval of each step, and the files one of which HEAD has
 # to hold for the step to have anything to reconcile. Without that a repo with no docs would have
 # write-docs due for ever. Pinned against REFERENCE.md like the paths.
-default_days() { case $1 in merge-deps | update-deps) echo 7 ;; *) echo 30 ;; esac; }
+default_days() { case $1 in triage-security | merge-deps | update-deps) echo 7 ;; *) echo 30 ;; esac; }
 signal_of() {
   case $1 in
   tituskirch-skills-setup) echo "$CONFIG_PATHS" ;;

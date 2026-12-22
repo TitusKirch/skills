@@ -300,6 +300,8 @@ const NO_BASH: Record<string, string> = {
     'its one command runs brand.py through python3, an interpreter no scoped rule can clear, so it asks',
   'repo/explain-why':
     'uses context-specific Git and forge reads without pre-approving shell commands',
+  'repo/triage-security':
+    'runs the installed metadata reader through Python and the resolver through sh, neither safe to grant by prefix',
   'repo/unslop':
     'uses context-specific Git comparisons and a repo-defined verification command'
 };
@@ -562,6 +564,7 @@ const READ_ONLY = [
   'repo/modernize-pr',
   'repo/prevent-regressions',
   'repo/release',
+  'repo/triage-security',
   'repo/verify-behavior',
   'work/report-loop',
   'work/supervise-repo',

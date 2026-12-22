@@ -1,6 +1,6 @@
 {
   "aboveLimit": {
-    "repo/merge-deps": 21142,
+    "repo/merge-deps": 20371,
     "repo/update-deps": 24641,
     "work/refine-issue-queue": 21441
   },
@@ -37,16 +37,16 @@
       "markdown": 3427
     },
     "repo/maintain-repo": {
-      "skillMd": 12885,
-      "markdown": 44241
+      "skillMd": 13068,
+      "markdown": 42735
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2706,
       "markdown": 3187
     },
     "repo/merge-deps": {
-      "skillMd": 21142,
-      "markdown": 81771
+      "skillMd": 20371,
+      "markdown": 81003
     },
     "repo/modernize-pr": {
       "skillMd": 7155,
@@ -91,6 +91,10 @@
     "repo/sync-template": {
       "skillMd": 9559,
       "markdown": 41765
+    },
+    "repo/triage-security": {
+      "skillMd": 2758,
+      "markdown": 7782
     },
     "repo/unslop": {
       "skillMd": 3913,

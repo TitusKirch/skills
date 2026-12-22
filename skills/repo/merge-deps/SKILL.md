@@ -76,7 +76,7 @@ glab mr list --repo "$webUrl" --per-page 100 --output json --author "$bot_login"
 
 **Called by `maintain-repo`, the queue is the pass's branch.** A caller that names the branch it pulls and checks gets only the requests whose base is that branch: every other selected request is listed as **held — other target**, with its base, and is otherwise left exactly as it is — not assessed, not merged, not handed back. A run of this skill on its own takes them. The pass's request can also narrow the mode ("only patch", "merge nothing"): the narrower of that and `mergeDeps.merge` holds.
 
-Nothing selected → say so and **go on to [step 5](#5-security-advisories)**. An empty queue is the normal, healthy result for steps 3 and 4 — and exactly the run in which an advisory with no request behind it would otherwise go unreported.
+An empty queue still needs [step 5](#5-security-advisories).
 
 ### 3. Assess — "green" is a claim you have to earn
 
@@ -115,25 +115,19 @@ After the merge checks, pass the verified target commit to `task reserve-merge`.
 
 ### 5. Security advisories
 
-```bash
-# GitHub — needs security_events scope.
-gh api --hostname "$host" "repos/$repository/dependabot/alerts" --paginate \
-  --jq '.[] | select(.state == "open")'
-```
+On GitHub reuse [compatible Dependabot results](REFERENCE.md#open-alerts) supplied by `maintain-repo`. Otherwise use that section's fallback, even without any PRs. Map open advisories to verified fixes. Keep **no PR** and **no fix** separate. Unavailable or incomplete reads are `unknown`. Keep sensitive details private.
 
-Map each open advisory to the request that fixes it, if one exists. Report advisories with **no request behind them** — they are the ones nothing is coming for. Advisories with **no fix available** get reported too, in their own bucket, every run; a vulnerability nobody can patch yet is exactly the thing that should stay visible.
-
-**No access → say they could not be read, and never silently report zero.** On GitHub that is a missing scope. **On GitLab it is normally a tier fact, not a fault**: dependency scanning and the vulnerability APIs are **Ultimate-only**, so say which tier rather than which error, and report the list as `unknown` — never as clean ([the tier statement](REFERENCE.md#security-advisories-are-a-tier-not-a-feature)).
+On GitLab retain the [tier check](REFERENCE.md#security-advisories-are-a-tier-not-a-feature). Report inaccessible advisories as unknown and explain the tier.
 
 ### 6. Report
 
 Use the forge's own vocabulary throughout — **pull request** on GitHub, **merge request** on GitLab — and name the host wherever it is not the forge's public one.
 
-- **TL;DR** — first, before any group: how many requests were merged, how many were held and how many open advisories remain, plus the one thing waiting on the reader — a major bump needing a human, or nothing. Where the advisory list could not be read, say so **here**, not only below. **Leading the report** further down binds the form.
+- **TL;DR** — merged, held, open advisory count or unknown, and any decision needed. Where `triage-security` owns the report, reference it once and return any refreshed counts to the caller.
 - **Merged** — number, title, update type.
 - **Held** — number and the **reason** (mode, unknown checks, failed verify, conflict, undeterminable type, handed back and awaiting the bot, default branch while unattended).
 - **Branch cleanup** — unattended only: each merged request's source branch, as the read-back after the merge found it. **Still at the assessed head** → listed with the command that deletes it, because deleting a ref is a human's call — a deletion pushed to the source repository under a lease on the assessed SHA, so it deletes nothing once the branch has moved on. **Already gone** (the forge's own setting), **moved** to another commit, or **unreadable** → listed with that finding and **no** deletion command; never described as left standing.
-- **Advisories** — open ones, which have a request, which have none, which have no fix — or the tier/scope that put them out of reach.
+- **Advisories** — unless consolidated above, report PR coverage, missing fixes and gaps. Public or uncertain audiences get aggregates only.
 - **Findings** — a base whose checks don't cover its requests is a **repo problem worth naming**, not a per-run footnote. Say it once, plainly. Report any GitLab bot identity mismatch and any [pending legacy check migration](REFERENCE.md#migrate-mergedepsverify).
 
 <skills-plan>

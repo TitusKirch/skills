@@ -565,12 +565,13 @@ test('a skill with no dependencies is still an independent installation', (t) =>
   );
 });
 
-test('maintenance preflight resolves its worker and README scaffolding as optional calls', (t) => {
+test('maintenance preflight resolves alert reporting, its worker and README scaffolding as optional calls', (t) => {
   const install = installation(t);
   const consumer = copy(install, 'repo', 'maintain-repo');
   copy(install, 'work', 'implement-issue');
   copy(install, 'docs', 'write-readme');
-  for (const name of ['implement-issue', 'write-readme']) {
+  copy(install, 'repo', 'triage-security');
+  for (const name of ['implement-issue', 'write-readme', 'triage-security']) {
     const result = preflight(consumer, '--optional', name);
     assert.equal(result.status, 0, result.stderr);
     assert.ok(result.stdout.includes(`skill\t${name}\t`));

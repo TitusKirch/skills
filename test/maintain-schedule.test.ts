@@ -175,9 +175,10 @@ describe('schedule: true is the default schedule', () => {
     assert.equal(run(dir, ['check']).status, UNKNOWN);
   });
 
-  it('weekly for the dependencies, every 30 days for what the repo has', () => {
+  it('weekly for alerts and dependencies, every 30 days for what the repo has', () => {
     const dir = repo(on);
     assert.deepEqual(steps(dir), [
+      'triage-security every 7 d',
       'merge-deps every 7 d',
       'update-deps every 7 d',
       'tituskirch-skills-setup every 30 d',
@@ -187,6 +188,7 @@ describe('schedule: true is the default schedule', () => {
     commit(dir, 'CLAUDE.md');
     commit(dir, 'CONTRIBUTING.md');
     assert.deepEqual(steps(dir), [
+      'triage-security every 7 d',
       'merge-deps every 7 d',
       'update-deps every 7 d',
       'tituskirch-skills-setup every 30 d',
@@ -202,6 +204,7 @@ describe('schedule: true is the default schedule', () => {
     commit(dir, 'package.json', '{"workspaces":["packages/*"]}');
     commit(dir, 'packages/widget/package.json', '{"name":"widget"}');
     assert.deepEqual(steps(dir), [
+      'triage-security every 7 d',
       'merge-deps every 7 d',
       'update-deps every 7 d',
       'tituskirch-skills-setup every 30 d',
@@ -243,6 +246,7 @@ describe('schedule: true is the default schedule', () => {
     const dir = repo(on);
     assert.equal(run(dir, ['check']).status, DUE);
     for (const step of [
+      'triage-security',
       'merge-deps',
       'update-deps',
       'tituskirch-skills-setup',
@@ -379,6 +383,7 @@ describe('a new clone has no history', () => {
     assert.equal(done.status, DUE, done.out + done.err);
     assert.equal(stateOf(done.out, 'update-deps'), 'due');
     assert.equal(stateOf(done.out, 'write-docs'), 'due');
+    assert.equal(stateOf(done.out, 'triage-security'), undefined);
     assert.equal(stateOf(done.out, 'merge-deps'), undefined);
     assert.equal(stateOf(done.out, 'compact-readme'), undefined);
     assert.match(done.verdict, /^due: update-deps write-docs$/);
@@ -558,6 +563,20 @@ describe('a relevant committed change on the base makes a step due', () => {
     // update-deps is driven by outside events: due by interval only, whatever the manifest does.
     assert.equal(stateOf(done.out, 'update-deps'), 'not due');
     assert.match(done.verdict, /^due: write-docs$/);
+  });
+
+  it('keeps an alert-only schedule independent of source changes and the dependency clock', () => {
+    const dir = repo(scheduled({ 'triage-security': 3 }));
+    const first = run(dir, ['check']);
+    assert.equal(first.status, DUE);
+    assert.equal(first.verdict, 'due: triage-security');
+    logged(dir, 'triage-security', 'unchanged', 2 * DAY);
+    commit(dir, 'SECURITY.md');
+    commit(dir, 'package.json', '{}');
+    assert.equal(run(dir, ['check']).status, NOTHING);
+    const held = repo(scheduled({ 'triage-security': 3 }));
+    logged(held, 'triage-security', 'held', 3 * DAY);
+    assert.equal(run(held, ['check']).verdict, 'due: triage-security');
   });
 
   it('a change that arrived on origin/<base> counts, without a fetch', () => {

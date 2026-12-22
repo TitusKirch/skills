@@ -15,6 +15,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   mkdirSync,
@@ -437,4 +438,91 @@ esac`
     for (const pages of [[], [[]], [[entry('force_push', A, B)]], [[created]]])
       assert.match(pushes(pages), /^incomplete/);
   });
+});
+
+it('reuses only a matching Dependabot result and discards incomplete fallback reads', () => {
+  const dir = join(scratch, String(count++));
+  const bin = stub(
+    dir,
+    'gh',
+    `
+    test "$*" = "api --hostname github.com --method GET --paginate --slurp repos/acme/app/dependabot/alerts?state=open&per_page=100" || exit 1
+    test -z "$DEBUG$GH_DEBUG" || exit 1
+    echo private-diagnostic >&2
+    printf '%s' "$REPLY_PAGES"
+    exit "$STATUS"`
+  );
+  const binding = {
+    host: 'github.com',
+    id: 12,
+    ref: 'refs/heads/main',
+    head: 'a'.repeat(40)
+  };
+  const read = (snapshot: unknown, pages: unknown, status = 0) => {
+    const result = spawnSync(
+      'bash',
+      ['-uc', recipeOf('advisories') + '\nprintf "%s" "$advisories"'],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          PATH: bin + ':' + process.env.PATH,
+          GH_DEBUG: 'api',
+          DEBUG: 'true',
+          host: 'github.com',
+          repository: 'acme/app',
+          snapshot: JSON.stringify(snapshot),
+          binding: JSON.stringify(binding),
+          STATUS: String(status),
+          REPLY_PAGES: JSON.stringify(pages)
+        }
+      }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.doesNotMatch(result.stdout, /private-/);
+    return result.stdout === 'unknown'
+      ? result.stdout
+      : JSON.parse(result.stdout);
+  };
+  const proof = (target: typeof binding) =>
+    createHash('sha256')
+      .update([target.host, target.id, target.ref, target.head, ''].join('\n'))
+      .digest('hex');
+  assert.deepEqual(read({ binding: proof(binding), dependabot: 0 }, null, 1), {
+    reused: 0
+  });
+  const alert = {
+    number: 1,
+    state: 'open',
+    dependency: { package: { name: 'pkg' } },
+    security_vulnerability: { first_patched_version: null },
+    title: 'private-content'
+  };
+  const pages = [
+    [alert],
+    [
+      {
+        ...alert,
+        number: 2,
+        security_vulnerability: {
+          first_patched_version: { identifier: '2.0.0' }
+        }
+      }
+    ]
+  ];
+  for (const snapshot of [
+    null,
+    { binding: proof(binding), dependabot: 'unknown' },
+    { binding: proof({ ...binding, head: 'b'.repeat(40) }), dependabot: 0 }
+  ]) {
+    assert.deepEqual(read(snapshot, pages), [
+      { number: 1, pkg: 'pkg', fix: false },
+      { number: 2, pkg: 'pkg', fix: true }
+    ]);
+  }
+  assert.deepEqual(read(null, [[]]), []);
+  assert.equal(read(null, []), 'unknown');
+  assert.equal(read(null, [[alert], [alert]]), 'unknown');
+  assert.equal(read(null, pages, 1), 'unknown');
 });

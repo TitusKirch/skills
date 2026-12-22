@@ -1,8 +1,8 @@
 ---
 name: maintain-repo
 metadata:
-  summary: Runs the maintenance skills as one ordered pass — dependencies, config, manifest links, instructions, README, docs — gated per step.
-description: Runs the maintenance skills in order, from dependencies and config through manifest links and docs, each with its own plan and confirmation. Requires a green gate and commit between changing steps. Reconciles existing files, reports once and never pushes. Opt-in schedules support status, due-only and forced steps. Use on an explicit request for repository upkeep, maintenance or housekeeping, such as "maintain this repo", "run the upkeep" or "Repo pflegen".
+  summary: Reports GitHub alerts and runs upkeep in order, checking each change before committing.
+description: Runs the maintenance skills in order, from GitHub alert reporting, dependencies and config through manifest links and docs, each with its own plan and confirmation. Requires a green gate and commit between changing steps. Reconciles existing files, reports once and never pushes. Opt-in schedules support status, due-only and forced steps. Use on an explicit request for repository upkeep, maintenance or housekeeping, such as "maintain this repo", "run the upkeep" or "Repo pflegen".
 allowed-tools:
   - Read
   - Glob
@@ -48,6 +48,7 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
 
 | Step               | Skill                                   | Request                                                    |
 | :----------------- | :-------------------------------------- | :--------------------------------------------------------- |
+| Security alerts    | **Optional** `triage-security`          | Report existing GitHub alerts and coverage only            |
 | Bot requests       | **Optional** `merge-deps`               | Assess and merge dependency bot requests                   |
 | Dependencies       | **Optional** `update-deps`              | Update in the default range and report holds               |
 | Skills config      | **Optional** `tituskirch-skills-setup`  | Reconcile drift and offer undecided features               |
@@ -57,7 +58,7 @@ Stop at the authorized endpoint. Report state, evidence, partial work and remain
 | README             | **Optional** `compact-readme`           | Compact a grown README                                     |
 | Docs               | **Optional** `write-docs`               | Reconcile                                                  |
 
-Run steps in order so tool, config and link changes reach later steps.
+Run selected steps in table order. Keep [alert reporting](REFERENCE.md#step-catalogue) in this session. Skip a missing reader and retain the bot step’s advisory fallback.
 
 Skip uninstalled skills. [Check each step's signal](REFERENCE.md#step-catalogue), report missing files and scaffold through the named skill only on request. Stop if no step can run.
 
@@ -92,7 +93,7 @@ The root `agents` and `launcher` keys assign workers. See [worker preflight, esc
 - **Check dependencies and resolve config** using [the preflight reader](REFERENCE.md#reading-the-config). Use `pr.base`. If unset, ask and name the remote's branches.
 - If `maintainRepo.schedule` is unset, say once _"`maintainRepo.schedule` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Continue on defaults without asking or writing. Include the notice in unattended reports.
 - **The tree is clean.** Ask Git for untracked files explicitly. Stop and name any modified or untracked file.
-- **Measure the local base against its remote** using the [preflight recipe](REFERENCE.md#preflight). Plan to pull first if behind. Skip step 1 if ahead or unknown and report why. Stop if diverged.
+- **Measure the local base against its remote** using the [preflight recipe](REFERENCE.md#preflight). Plan to pull first if behind. Skip bot requests if ahead or unknown and report why. Stop if diverged.
 - **Find the gate command and a runner** using the [gate contract](REFERENCE.md#running-the-repos-checks). State in the plan if no gate is declared or if the gate is unavailable, with the missing capability.
 - **Which steps can run, and as what** — installed, and with something to reconcile ([step catalogue](REFERENCE.md#step-catalogue)). Name the instructions step as a migration where it must create `AGENTS.md` from another client’s file.
 - **Optional** `atomic-commit` owns commits. If unavailable, end after the first changing step.
@@ -115,7 +116,7 @@ One confirmation starts the pass.
 
 **Measure the base again immediately before step 1**, after any branch switch. The base may have moved since confirmation.
 
-For bot requests, see `sh "$skill/templates/work-loop.sh" task help`. Announce limits and carry the task ID across retries and workers. Exhaustion stops only the admissions or submissions it governs. Continue authorized assessments at the merge ceiling and run other authorized steps, including `update-deps`.
+Before bot requests, recheck the base. Pass `merge-deps` the compatible Dependabot result from this run where available. For bot requests, see `sh "$skill/templates/work-loop.sh" task help`. Announce limits and carry the task ID across retries and workers. Exhaustion stops only the admissions or submissions it governs. Continue authorized assessments at the merge ceiling and run other authorized steps, including `update-deps`.
 
 For each step that runs:
 
@@ -125,7 +126,7 @@ For each step that runs:
 4. **Continue only with a clean tree and exactly the pass's commit.** A declined, failed, partial or unexpected commit, or any leftover file, stops the pass.
 5. **Record** the result, commits and holds for the report. For due-only or forced runs, [log the step outcome](REFERENCE.md#the-run-log). Keep product tooling gaps in the report only.
 
-Only step 1 changes the forge. In the pass, `merge-deps` handles requests targeting the pass's branch. Report requests for other branches and leave them for standalone `merge-deps`. After a merge, pull and gate the base to verify the combined tree.
+Only `merge-deps` changes the forge. It handles requests targeting the pass’s branch. Report requests for other branches and leave them for standalone `merge-deps`. After a merge, pull and gate the base to verify the combined tree.
 
 ### 4. Stop — and leave it readable
 
@@ -140,7 +141,7 @@ A stopped pass runs no later step.
 
 ### 5. Report
 
-One report over the whole pass, led by its result ([shape](REFERENCE.md#the-report)): per step what it changed and in which commits; what was skipped, declined or stopped, and why; what a skill held back — step 1's requests into another branch among them; what is missing and which skill scaffolds it; and how many commits the branch is ahead of its remote. **Nothing was pushed** — say so.
+[Report once](REFERENCE.md#the-report). Include safe alert totals and gaps, each step’s outcome and commits, reasons for holds or skips, other bot targets, missing files and scaffold skills. State how many commits the base is ahead and that nothing was pushed.
 
 <skills-plan>
 

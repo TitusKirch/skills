@@ -28,6 +28,7 @@
     "./skills/repo/review-external-pr",
     "./skills/repo/sync-manifest-links",
     "./skills/repo/sync-template",
+    "./skills/repo/triage-security",
     "./skills/repo/unslop",
     "./skills/repo/update-deps",
     "./skills/repo/verify-behavior",

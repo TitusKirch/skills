@@ -12,7 +12,12 @@ import type { Paths, Skill } from './gen-skills.ts';
 
 import { coreName } from './shared-work-helpers.ts';
 
-export const configConsumers = ['atomic-commit', 'issue', 'write-docs'];
+export const configConsumers = [
+  'atomic-commit',
+  'issue',
+  'triage-security',
+  'write-docs'
+];
 export const configCore = coreName;
 const entry = 'resolve-config.sh';
 const bundledEntry = `templates/${entry}`;

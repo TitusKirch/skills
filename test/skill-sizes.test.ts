@@ -175,6 +175,7 @@ describe('installed suite bytes drive aggregate enforcement', () => {
     for (const path of [
       'repo/atomic-commit',
       'work/issue',
+      'repo/triage-security',
       'docs/write-docs'
     ]) {
       const name = path.split('/')[1];
@@ -198,13 +199,13 @@ describe('installed suite bytes drive aggregate enforcement', () => {
     box.land();
 
     box.put(resolver, original);
-    box.put(asset, 'x'.repeat(160));
+    box.put(asset, 'x'.repeat(172));
     assert.equal(box.sync().code, 0);
     const report = main(['--size-report'], box.root);
     const { standalone, shared } = JSON.parse(report.stdout).suites;
     assert.equal(standalone.delta, 0);
-    assert.equal(shared.delta, 21);
-    assert.match(report.stderr, /shared.*21 bytes over/);
+    assert.equal(shared.delta, 33);
+    assert.match(report.stderr, /shared.*33 bytes over/);
     assert.doesNotMatch(report.stderr, /standalone.*over/);
     assert.deepEqual(
       shared.files

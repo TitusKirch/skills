@@ -1,0 +1,238 @@
+"""Read existing GitHub records. Only the projections below can leave this process."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+from datetime import datetime
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
+
+UNKNOWN = "unknown"
+SOURCES = ("dependabot", "code-scanning", "secret-scanning")
+
+
+class Unavailable(Exception):
+    pass
+
+
+def require(ok):
+    if not ok:
+        raise ValueError()
+
+
+def run(*cmd):
+    env = dict(os.environ, GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1",
+               GH_NO_EXTENSION_UPDATE_NOTIFIER="1", NO_COLOR="1")
+    for key in ("GH_DEBUG", "DEBUG", "GH_FORCE_TTY", "GIT_TRACE", "GIT_TRACE2"):
+        env.pop(key, None)
+    return subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, timeout=60)
+
+
+def remote_path(remote, host):
+    git = run("git", "remote", "get-url", "--all", "--", remote)
+    require(not git.returncode)
+    url = git.stdout.decode().rstrip("\r\n")
+    match = re.fullmatch(r"(?:https://|ssh://git@|git@)([a-zA-Z0-9.-]+(?::\d+)?)[/:]"
+                         r"([\w.-]+/[\w.-]+?)(?:\.git)?/?", url, re.ASCII)
+    if not match or match[1].lower() != host or host == "gitlab.com":
+        raise Unavailable()
+    require(all(p not in (".", "..") for p in match[2].split("/")))
+    return match[2]
+
+
+def get(host, path):
+    result = run("gh", "api", "--hostname", host, "--method", "GET", "--include", path)
+    header, sep, body = result.stdout.replace(b"\r\n", b"\n").partition(b"\n\n")
+    lines = header.decode().splitlines()
+    status = int(lines[0].split()[1])
+    headers = {}
+    for line in lines[1:]:
+        key, colon, value = line.partition(":")
+        require(colon)
+        headers.setdefault(key.lower(), []).append(value.strip())
+    if status in (401, 403, 404, 410, 451) and "retry-after" not in headers and \
+            "0" not in headers.get("x-ratelimit-remaining", []):
+        raise Unavailable()
+    require(sep and not result.returncode and status == 200 and
+            headers.get("age", ["0"]) == ["0"] and "warning" not in headers)
+    return json.loads(body), headers.get("link", [])
+
+
+def pages(host, path, **filters):
+    # Rebuild requests from the original endpoint and filters. Never follow an
+    # arbitrary URL, lose the redaction flag or expose records from a failed list.
+    seen, cursor = set(), {}
+    while True:
+        query = urlencode(dict(filters, per_page=100, **cursor))
+        require(query not in seen)
+        seen.add(query)
+        batch, links = get(host, path + "?" + query)
+        require(isinstance(batch, list) and (batch or len(seen) == 1))
+        yield from batch
+        cursor = {}
+        for link in links:
+            for field in link.split(","):
+                match = re.fullmatch(r'<([^>]+)>;\s*rel="(next|first|prev|last)"', field.strip())
+                require(match)
+                if match[2] == "next":
+                    require(not cursor and batch)
+                    params = parse_qs(urlsplit(match[1]).query, strict_parsing=True)
+                    for key in ("page", "after", "before"):
+                        if key in params:
+                            require(len(params[key]) == 1)
+                            cursor[key] = params[key][0]
+                    require(len(cursor) == 1)
+                    if "page" in cursor:
+                        require(cursor["page"] == str(len(seen) + 1))
+        if not cursor:
+            return
+
+
+def project(host, repo):
+    data, _ = get(host, "repos/" + repo)
+    require(data["full_name"] == repo and data["html_url"] == "https://" + host + "/" + repo)
+    branch = data["default_branch"]
+    require(isinstance(branch, str) and re.fullmatch("[a-zA-Z0-9._/-]+", branch))
+    ref, _ = get(host, "repos/" + repo + "/git/ref/heads/" + quote(branch))
+    head = ref["object"]["sha"]
+    require(ref["ref"] == "refs/heads/" + branch and re.fullmatch("[a-f0-9]{40}", head))
+    require(type(data["id"]) is int and data["id"] > 0)
+    return data["id"], ref["ref"], head
+
+
+def processing(rows, ref, head):
+    latest = {}
+    for item in rows:
+        require(item["tool"]["name"] == "CodeQL" and item["ref"] == ref)
+        category = item["category"]
+        require(isinstance(category, str) and category and isinstance(item["error"], str))
+        created = datetime.fromisoformat(item["created_at"].replace("Z", "+00:00"))
+        require(created.tzinfo and re.fullmatch("[a-f0-9]{40}", item["commit_sha"]))
+        key = (created, item["id"])
+        if category not in latest or key > latest[category][0]:
+            state = "error" if item["error"] else "warning" if item.get("warning") else "ok"
+            latest[category] = key, dict(state=state, current=item["commit_sha"] == head)
+    return {f"C{i}": latest[k][1] for i, k in enumerate(sorted(latest), 1)} or UNKNOWN
+
+
+def token(value, pattern=r"[@a-zA-Z0-9_.+/-]{1,120}"):
+    return value if isinstance(value, str) and re.fullmatch(pattern, value) else UNKNOWN
+
+
+def severity(value):
+    return token(value, "critical|high|medium|low")
+
+
+def alerts(rows, source, ref):
+    items, rules = {}, {}
+    for row in rows:
+        number = row["number"]
+        require(type(number) is int and number > 0 and number not in items and row["state"] == "open")
+        if source == "secret-scanning":
+            # Never keep secret alert metadata, even in protected mode.
+            if row.get("secret") and not re.fullmatch(r"\*+", row["secret"]):
+                raise Unavailable()
+            items[number] = None
+        elif source == "dependabot":
+            dep, advisory = row["dependency"], row["security_advisory"]
+            package = dep["package"]
+            fix = row["security_vulnerability"].get("first_patched_version", {})
+            items[number] = dict(package=token(package["name"]), ecosystem=token(package["ecosystem"]),
+                                 scope=token(dep.get("scope"), "development|runtime"),
+                                 severity=severity(advisory.get("severity")),
+                                 advisory=token(advisory.get("ghsa_id"), "GHSA(-[a-z0-9]{4}){3}"),
+                                 fix=None if fix is None else token(fix.get("identifier"), r"[0-9][a-zA-Z0-9.+_-]{0,80}"))
+        else:
+            require(row["most_recent_instance"]["ref"] == ref)
+            rule = (row.get("tool", {}).get("name"), row["rule"].get("id"))
+            group = rules.setdefault(rule, len(rules) + 1) if all(rule) else UNKNOWN
+            items[number] = dict(group=group, severity=severity(row["rule"].get("security_severity_level")))
+    return items
+
+
+def work(rows, repo, groups):
+    # Match locally so a tracker query never contains a finding or secret.
+    matches = {source: {n: [] for n in group} for source, group in groups.items()}
+    for row in rows:
+        number = row["number"]
+        require(type(number) is int and number > 0 and row["state"] in ("closed", "open"))
+        text = (row["title"] + "\n" + (row["body"] or "")).casefold()
+        for source, group in groups.items():
+            for n, item in group.items():
+                link = f"/{repo}/security/{source}/{n}".casefold()
+                keys = [item.get("advisory"), item.get("package")]
+                if re.search(re.escape(link) + r"(?!\d)", text) or any(
+                        k and k != UNKNOWN and k.casefold() in text for k in keys):
+                    kind = "pr" if "pull_request" in row else "issue"
+                    matches[source][n].append(dict(number=number, kind=kind, state=row["state"]))
+    return matches
+
+
+def inventory(args):
+    host = args.host.lower()
+    repo = remote_path(args.remote, host)
+    identity = project(host, repo)
+    repo_id, ref, head = identity
+    root = "repos/" + repo + "/"
+    report, groups = {}, {}
+    failed = False
+    for source in SOURCES:
+        params = dict(state="open")
+        if source == "secret-scanning":
+            if host != "github.com":
+                report[source] = UNKNOWN
+                continue
+            params["hide_secret"] = "true"
+        if source == "code-scanning":
+            params["ref"] = ref
+        try:
+            records = alerts(pages(host, root + source + "/alerts", **params), source, ref)
+            report[source] = len(records)
+            if source == "dependabot":
+                fixes = [item["fix"] for item in records.values()]
+                report["no_fix"] = UNKNOWN if UNKNOWN in fixes else fixes.count(None)
+            if args.protected and records and source != "secret-scanning":
+                groups[source] = records
+        except Unavailable:
+            report[source] = UNKNOWN
+        except Exception:
+            report[source] = UNKNOWN
+            failed = True
+
+    report["outcome"] = ("unchanged" if any(report[s] != UNKNOWN for s in SOURCES)
+                         else "failed" if failed else "held")
+    try:
+        rows = pages(host, root + "code-scanning/analyses", ref=ref, tool_name="CodeQL")
+        report["codeql"] = processing(rows, ref, head)
+    except Exception:
+        report["codeql"] = UNKNOWN
+
+    # The bot worker can recheck the same target without receiving private fields.
+    proof = f"{host}\n{repo_id}\n{ref}\n{head}\n".encode()
+    report["binding"] = hashlib.sha256(proof).hexdigest()
+    if args.protected:
+        report["target"] = dict(id=repo_id, host=host, ref=ref, head=head)
+        report["details"] = groups
+        if groups:
+            try:
+                report["candidates"] = work(pages(host, root + "issues", state="all"), repo, groups)
+            except Exception:
+                report["candidates"] = UNKNOWN
+    require(remote_path(args.remote, host) == repo and project(host, repo) == identity)
+    return report
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("remote")
+    parser.add_argument("host")
+    parser.add_argument("--protected", action="store_true")
+    args = parser.parse_args()
+    try:
+        output = inventory(args)
+    except Exception as error:
+        output = dict.fromkeys((*SOURCES, "codeql"), UNKNOWN)
+        output["outcome"] = "held" if isinstance(error, (Unavailable, FileNotFoundError)) else "failed"
+    print(json.dumps(output))

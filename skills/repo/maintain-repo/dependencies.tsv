@@ -14,6 +14,7 @@ optional	implement-issue	implement-issue	sibling
 optional	merge-deps	merge-deps	sibling
 optional	sync-manifest-links	sync-manifest-links	sibling
 optional	tituskirch-skills-setup	tituskirch-skills-setup	sibling
+optional	triage-security	triage-security	sibling
 optional	update-deps	update-deps	sibling
 optional	write-agent-instructions	write-agent-instructions	sibling
 optional	write-contributing	write-contributing	sibling

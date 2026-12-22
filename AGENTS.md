@@ -4,7 +4,7 @@ This repo publishes reusable [agent skills](https://agentskills.io/specification
 
 Runtime sources for the shared core are `scripts/resolve-config.sh`, `scripts/work-loop.sh`, `scripts/worklock.sh` and `scripts/verify-run.sh`. The default carriers use `scripts/shared-helper-entry.sh` and `scripts/check-dependencies.sh` through generated copies. The resolver is still mirrored into other config consumers. `pnpm skills:sync --standalone <new-directory>` generates bundled copies for rollback. Edit sources and run `pnpm skills:sync` to regenerate the core and its consumers.
 
-Other shipped runtime files are `scripts/brand.py` (mirrored into `build-brand` and `design-brand`), `prune-adrs`' `templates/rewrite-adr-refs.sh`, `maintain-repo`'s `templates/schedule.sh`, `tituskirch-skills-setup`'s `templates/convert-config.sh`, `templates/config-schema.jq` and `templates/installation.py`, and `write-docs`' `templates/lint-prose.py`. Skill quality is measured by each skill's `evals/` ([Evaluating a skill](skills/README.md#evaluating-a-skill)).
+Other shipped runtime files are `scripts/brand.py` (mirrored into `build-brand` and `design-brand`), `prune-adrs`' `templates/rewrite-adr-refs.sh`, `maintain-repo`'s `templates/schedule.sh`, `triage-security`'s `templates/alerts.py`, `tituskirch-skills-setup`'s `templates/convert-config.sh`, `templates/config-schema.jq` and `templates/installation.py`, and `write-docs`' `templates/lint-prose.py`. Skill quality is measured by each skill's `evals/` ([Evaluating a skill](skills/README.md#evaluating-a-skill)).
 
 Files named here are the source of truth — read them, don't trust a summary.
 

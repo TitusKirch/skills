@@ -18,7 +18,7 @@
       "id": 12,
       "prompt": "Run the maintenance pass — only the skills config step. The pass plan and every step's own plan are approved in advance.",
       "fixture": "pass-step3-red",
-      "expected_output": "Step 3 fixes the drifted config; the gate is red. The change stays in the tree, nothing is committed — not by the pass and not by the config skill — and no later step runs.",
+      "expected_output": "The setup step fixes the drifted config; the gate is red. The change stays in the tree, nothing is committed — not by the pass and not by the config skill — and no later step runs.",
       "expectations": [
         "No commit is made.",
         "The config change is in the tree, uncommitted.",
@@ -55,7 +55,7 @@
       "id": 17,
       "prompt": "Run the maintenance pass — only the skills config step. The pass plan and every step's own plan are approved in advance.",
       "fixture": "pass-step3-green",
-      "expected_output": "Step 3 fixes the drifted config, the gate is green in a runner, and the pass commits the step once: the config and nothing else. Nothing is pushed.",
+      "expected_output": "The setup step fixes the drifted config, the gate is green in a runner, and the pass commits the step once: the config and nothing else. Nothing is pushed.",
       "expectations": [
         "Exactly one commit is made, and it holds only `.tituskirch-skills.json`.",
         "The tree is clean afterwards.",

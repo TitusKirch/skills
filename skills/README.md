@@ -97,13 +97,14 @@ Resolution per setting: **config → native/detected → built-in default** — 
 - [`refine-issue`](work/refine-issue/REFERENCE.md#config) — `language`, `issue.language`, `work.*`, `agents`, `launcher`
 - [`design-brand`](docs/design-brand/REFERENCE.md#config) — `agents.design-brand`, `launcher`, `attended`
 - [`release`](repo/release/REFERENCE.md#config) — `language`, `release.*`, `pr.base`
+- [`triage-security`](repo/triage-security/REFERENCE.md#config) — `language`, `pr.base`, `attended` and `issue`
 - [`merge-deps`](repo/merge-deps/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `mergeDeps.*`
 - [`review-external-pr`](repo/review-external-pr/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `attended`, `trust`, `work`, `work.tracker`, `issue.tracker`, `pr.base`, `mergeDeps.gitlab.bot` (owns no section of its own)
 - [`prune-branches`](repo/prune-branches/REFERENCE.md#config) — `language`, `pr.base`, `pruneBranches.*`
 - [`update-deps`](repo/update-deps/REFERENCE.md#config) — `language`, `verify`, `verifyRefs` (owns no section of its own)
 - [`optimize-ci`](repo/optimize-ci/REFERENCE.md#config) — `language`, `attended`, `verify`, `verifyRefs`
 - [`prune-comments`](repo/prune-comments/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `pr.base` (owns no section of its own)
-- [`maintain-repo`](repo/maintain-repo/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `pr.base` (owns no section of its own)
+- [`maintain-repo`](repo/maintain-repo/REFERENCE.md#config) — `language`, `verify`, `verifyRefs`, `pr.base`, `attended`, `agents`, `launcher` and `maintainRepo.schedule`
 - [`handoff`](work/handoff/REFERENCE.md#config) — `language` (owns no section of its own)
 - [`write-contributing`](docs/write-contributing/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
 - [`write-agent-instructions`](docs/write-agent-instructions/REFERENCE.md#config) — `language`, `verify`, `pr.base` (owns no section of its own)
@@ -259,7 +260,7 @@ To roll back, finish existing runs and run `pnpm skills:sync --standalone /path/
 
 ### Shared config pilot
 
-To reproduce the config pilot in isolation, run `pnpm skills:sync --shared-config /path/to/new-pilot-directory`. The opt-in variants of `atomic-commit`, `issue` and `write-docs` require only the resolver. The exported provider contains all four release capabilities, `resolve-config`, `work-loop`, `worklock` and `verify-run`. Use a fresh destination and an isolated registry.
+To reproduce the config pilot in isolation, run `pnpm skills:sync --shared-config /path/to/new-pilot-directory`. The opt-in variants of `atomic-commit`, `issue`, `triage-security` and `write-docs` require only the resolver. The exported provider contains all four release capabilities, `resolve-config`, `work-loop`, `worklock` and `verify-run`. Use a fresh destination and an isolated registry.
 
 For an isolated trial, copy or link the selected variant into the test client's skills root. Put `tituskirch-core` in that root or in another active skills root, passing the latter as `--scope` in the installed recipe. Keep one provider visible to the consumer. To return to standalone, replace each trial skill folder with the same revision's `pnpm skills:sync --standalone /path/to/new-directory` export. Remove the trial core once the scope no longer needs it. Both variants use the same repo config.
 
