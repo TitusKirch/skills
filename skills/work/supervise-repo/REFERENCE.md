@@ -230,6 +230,8 @@ echo "pushed $head"
 
 Follow the [bounded dev procedure](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#bounded-delivery-through-dev) with a verified destination and task grant. Recheck before each submission and on resume. Reconcile outstanding attempts after a stop. Report merge commits, queued entries and blockers separately. Closure needs separate authority.
 
+Order by prerequisites, authorized sequence and the native queue. Without a queue, submit one at a time only where protected serial landing is authorized. A possible future merge cannot defer eligible work. Use **Reusing checks** in the implementer's REFERENCE on every base change. Before submission require current ancestry, protection and green combined-candidate evidence. After each result reread the base and prepare only the next entry.
+
 ### Bounded task decision
 
 Pass the fresh [snapshot](https://github.com/TitusKirch/skills/blob/main/docs/2.ai-work-loop/5.review-issue.md#offline-decision-snapshot) on stdin and set `loop=$skill/templates/work-loop.sh`. This decision runs offline. Follow protected submission and reconciliation for writes.

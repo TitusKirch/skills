@@ -9,7 +9,7 @@
     "docs-url-block.md": 976,
     "forge-block.md": 1809,
     "journey-block.md": 1487,
-    "outcome-block.md": 1762,
+    "outcome-block.md": 1601,
     "plan-block.md": 1329,
     "records-block.md": 5132,
     "result-block.md": 14237,
@@ -120,7 +120,7 @@
     },
     "work/implement-issue": {
       "skillMd": 17728,
-      "markdown": 200807
+      "markdown": 202868
     },
     "work/implement-issue-queue": {
       "skillMd": 17290,
@@ -143,8 +143,8 @@
       "markdown": 50677
     },
     "work/review-issue": {
-      "skillMd": 16376,
-      "markdown": 103787
+      "skillMd": 16486,
+      "markdown": 103897
     },
     "work/review-issue-queue": {
       "skillMd": 15313,
@@ -156,7 +156,7 @@
     },
     "work/supervise-repo": {
       "skillMd": 5361,
-      "markdown": 32270
+      "markdown": 32715
     },
     "work/tldr": {
       "skillMd": 6603,

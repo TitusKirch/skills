@@ -19,22 +19,22 @@ Plan updates on manual invocation. Repo tools, age gates, pins, constraints and 
 
 ## Requested outcome
 
-Honor the user's endpoint and limits, defaulting to the workflow endpoint. Clarify material ambiguity or report it unattended. Merge needs explicit or standing authority. Checks, labels, review and handoffs grant none.
+Honor user limits and endpoint or the workflow default. Clarify ambiguity or report it unattended. Merge needs explicit or standing authority. Checks, labels, reviews and handoffs grant none.
 
 - **Proposal** — plan or preview only.
-- **Verified local change** — applicable checks passed on that local tree.
+- **Verified local change** — checks passed on that tree.
 - **Published request** — forge confirms open PR/MR on intended branch and head. Keep requested drafts.
 - **Ready for review** — authorized workflow confirms open and non-draft.
-- **Ready for merge** — current checks, reviews, branch rules and mergeability satisfied. Stop before merge, auto-merge or enqueue.
-- **Merged revision** — forge confirms intended revision and merge SHA. Armed or queued stays pending.
+- **Ready for merge** — checks, reviews, branch rules and mergeability hold. Stop before merge, auto-merge or enqueue.
+- **Merged revision** — forge confirms target revision and merge SHA. Armed or queued stays pending.
 
-Implementers publish drafts. Independent reviewers mark ready. Preserve approval, attendance, branch and CI gates. Guard request, base and full head. Missing proof stops. On movement give both SHAs and renew assessment and confirmation. Explicit bounded `dev` delivery can cover successors after fresh acceptance and checks. Keep stricter rules.
+Implementers post drafts. Independent reviewers mark ready. Keep all gates. Guard request, base and full head. Missing proof stops. On movement give both SHAs, reassess and reconfirm. Scoped `dev` grants may cover successors after fresh acceptance and checks. Stricter rules prevail.
 
-Carry endpoint, limits, gates and progress in authorized calls, task context or handoff `Goal`. Recover bare refs from trusted context. Revalidate on retry, rework and resume. Resolve scope gaps first.
+Pass endpoint, limits, gates and progress in authorized calls, context or handoff `Goal`. Restore bare refs from trusted context. Revalidate on retry, rework and resume. Resolve scope gaps first.
 
-Apply narrower limits immediately and notify workers. Preserve work and ownership through cleanup. Reconcile uncertain writes before retry. Report breaches or uncertainty. Reversal and expansion need authority.
+Narrow limits at once and alert workers. Preserve work and ownership through cleanup. Reconcile uncertain writes before retry. Report gaps or breaches. Reversal and expansion need authority.
 
-Stop at the endpoint. Give actual local, shared or PR state, evidence, unfinished work and gate owners.
+Stop there. Report actual local, shared or PR state, evidence, remaining work and owners.
 
 </skills-outcome>
 
