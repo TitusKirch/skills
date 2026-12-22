@@ -137,6 +137,44 @@ test('one smaller grant changes a live ticket and expiry survives settlement', (
   assert.equal(call('status', auth).until, 1);
 });
 
+test('a zero ceiling before dispatch retains one fresh check of the due step', () => {
+  using w = world();
+  w.choices[0]!.actions.push('upkeep');
+  const auth = w.confirm(),
+    d = w.dispatch(auth);
+  const pre = {
+    ...d.pre,
+    sources: { implement: 1, upkeep: 1 },
+    due: ['write-docs']
+  };
+  const a: Visit = w.call('begin', { ...d, pre });
+  const key = { ...auth, supervisor: a.supervisor };
+  w.call('narrow', {
+    ...auth,
+    repo: a.repo,
+    operator: true,
+    limits: { starts: 0 }
+  });
+  w.call('entry', key, false);
+  const proof = {
+    ...key,
+    notStarted: true,
+    absence: 'no start after lower ceiling',
+    reconciled: true,
+    charges: [],
+    workers: [],
+    locks: []
+  };
+  assert.equal(w.call('absent', proof).recheck, 'upkeep');
+  const fresh = w.call('begin', { ...d, pre: { ...pre, next: 'upkeep' } });
+  assert.equal(fresh.task, a.task);
+  assert.equal(fresh.limits.starts, 0);
+  assert.deepEqual(fresh.actions, ['upkeep']);
+  assert.equal(
+    w.call('entry', { ...auth, supervisor: fresh.supervisor }).turn,
+    'upkeep'
+  );
+});
 test('crossing the start ceiling leaves one due upkeep turn on the same ledger', () => {
   using w = world();
   w.choices[0]!.actions.push('upkeep');

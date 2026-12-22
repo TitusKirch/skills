@@ -307,6 +307,52 @@ for (const reason of ['unknown access', 'uncovered route', 'withdrawn read']) {
     }
   );
 }
+test('withdrawing the reserved probe leaves a verified non-start eligible for independent upkeep', () => {
+  using m = linear();
+  const { w, pre, call } = m;
+  const due = { ...pre, sources: { upkeep: 1 }, due: ['write-docs'] };
+  const auth = m.confirm({ pre: due });
+  const first: Visit = call('begin', { ...m.dispatch(auth), pre: due });
+  const key = { ...auth, supervisor: first.supervisor };
+  call('narrow', {
+    ...auth,
+    repo: first.repo,
+    operator: true,
+    actions: ['implement', 'reconcile', 'upkeep']
+  });
+  call('entry', key, false);
+  const proof = {
+    ...key,
+    notStarted: true,
+    absence: 'operator withdrew check before launch',
+    reconciled: true,
+    charges: [],
+    workers: [],
+    locks: []
+  };
+  call('absent', { ...proof, charges: ['unknown'] }, false);
+  assert.equal(call('absent', proof).recheck, 'upkeep');
+  const current = {
+    ...w.dispatch(auth),
+    pre: { ...due, trackerDenied: true, outcome: 'start', next: 'upkeep' }
+  };
+  call(
+    'begin',
+    { ...current, pre: { ...current.pre, next: 'implement' } },
+    false
+  );
+  const next = call('begin', current);
+  assert.equal(next.task, first.task);
+  assert.equal(next.deadline, first.deadline);
+  assert.deepEqual(next.actions, ['upkeep']);
+  assert.deepEqual(next.used, first.used);
+  call('absent', {
+    ...proof,
+    supervisor: next.supervisor,
+    absence: 'verified failed before terminal creation'
+  });
+  assert.equal(call('status', auth).queue.length, 0);
+});
 test('Linear settings alone cannot block a repository that only checks upkeep', () => {
   using m = linear();
   const pre = {

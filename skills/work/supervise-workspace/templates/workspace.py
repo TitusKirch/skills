@@ -252,6 +252,16 @@ def entry(r, q):
                 actions=actions, merges=c["merges"] if "merge-dev" in actions else [])
 
 
+def upkeep_check(c, pre, result, why):
+    if (c.get("denied") or "upkeep" not in c["actions"] or pre["sources"].get("upkeep") != 1
+            or not any(map(covered, c["clients"]))):
+        return False
+    c["denied"] = True
+    result.update(repo=c["repo"], task=c["task"], outcome="blocked", reason=why,
+                  recheck="upkeep", decisions=[why])
+    return True
+
+
 def begin(r, q):
     current(r)
     need(not r["intent"], "unresolved launch: reconcile first")
@@ -290,11 +300,8 @@ def begin(r, q):
         elif "probe" not in c["actions"] or not covered(route["client"]):
             reason = "verify Linear scope and billing"
         if reason:
-            if (not c.get("denied") and "upkeep" in c["actions"] and p["sources"].get("upkeep") == 1
-                    and any(map(covered, c["clients"]))):
-                c["denied"] = True
-                hold = dict(repo=c["repo"], task=c["task"], outcome="blocked", reason=reason,
-                            recheck="upkeep", decisions=[reason])
+            hold = {}
+            if upkeep_check(c, p, hold, reason):
                 r["history"].append(dict(result=hold))
                 return hold
             return park(reason)
@@ -378,8 +385,14 @@ def absent(r, q):
     need(e["supervisor"] == q["supervisor"] and not r.get("receipt"))
     settled(q)
     need(q["notStarted"] is True and word(q["absence"]))
-    r["queue"].pop(0)
+    c = r["queue"][0]
     p = dict(repo=e["repo"], outcome="skipped", reason="verified no start", evidence=[q["absence"]])
+    pre = c["pre"]
+    withdrawn = e["turn"] not in c["actions"] or e["used"]["starts"] >= pre["limits"]["starts"]
+    if not (withdrawn and e["turn"] != "upkeep" and not r.get("ended") and
+            now < min(r["until"], c["deadline"]) and
+            upkeep_check(c, pre, p, "scope narrowed before launch")):
+        r["queue"].pop(0)
     r["history"].append(dict(entry=e, result=p))
     r["intent"] = None
     return p
