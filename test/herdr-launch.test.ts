@@ -32,7 +32,12 @@ function recipe() {
 // executes it. Using a real file for the core also covers independent shells.
 const fake = String.raw`#!/bin/sh
 set -eu
-jq -cn --args '$ARGS.positional' -- "$@" >> calls
+# Keep the frequent read-only probes in this shell. Record all action
+# attempts, including unsupported ones, with their original argv.
+case "$1" in
+  get|server) ;;
+  *) jq -cn --args '$ARGS.positional' -- "$@" >> calls ;;
+esac
 case "$1" in
   server) echo '{"core":{"id":"fixture"}}' ;;
   get)
@@ -64,8 +69,8 @@ case "$1" in
         --cwd) dir=$2; shift 2 ;;
         --label)
           case "$2" in
-            run=*) id=$(printf '%s' "$2"|cut -c5-) ;;
-            issue=*) item=$(printf '%s' "$2"|cut -c7-) ;;
+            run=*) id=${'$'}{2#run=} ;;
+            issue=*) item=${'$'}{2#issue=} ;;
           esac
           shift 2 ;;
         --outlive-parent) lifetime=false; shift ;;
@@ -73,9 +78,9 @@ case "$1" in
       esac
     done
     case "$worker" in ''|*[!0-9a-z_-]*) exit 4 ;; esac
-    [ "$(printf '%s' "$worker"|wc -c)" -le 32 ] || exit 4
+    [ "${'$'}{#worker}" -le 32 ] || exit 4
     n=2
-    while [ -e "t$n" ] || ! mkdir "id-$n" 2>/dev/null; do n=$((n+1)); [ "$n" -lt 100 ] || exit 1; done
+    while [ -e "t$n" ] || [ -d "id-$n" ] || ! mkdir "id-$n" 2>/dev/null; do n=$((n+1)); [ "$n" -lt 100 ] || exit 1; done
     live="live-t$n"
     jq -cn --arg addr "t$n" --argjson born "$((n*10))" --arg p "$boss" --arg n "$worker" --arg r "$id" --arg i "$item" --arg d "$dir" --argjson die "$lifetime" \
       '{address:$addr,parent:$p,name:$n,state:"live",created_ms:$born,cwd:$d,
