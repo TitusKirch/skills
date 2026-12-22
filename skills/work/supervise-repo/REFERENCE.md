@@ -1,5 +1,7 @@
 # supervise-repo — Reference
 
+<!-- worker-preflight: task-v2 -->
+
 Mechanics for the [SKILL.md](SKILL.md) workflow.
 
 ## Config
@@ -65,11 +67,11 @@ Each claim owner integrates its branch. Land real prerequisites first. Keep unre
 
 **Reconcile first.** At startup, resume, events and wakes use `task continue` with the original ID. Match drain `$run`, issue and each `$worker_run` to starts, terminals, locks, charges, tracker, decisions and exact PR heads. Observe survivors. Recheck lost or repeated signals without charging. Preserve uncertain reservations, locks, mutexes, charges and work. Replace only after settlement, reclaim and fresh admission.
 
-**Delegation.** Use **Launching a worker** in checked **Optional** `implement-issue`'s REFERENCE for every delegated start including nested work, reviews, pairs, upkeep, retries and resumes. In-session work needs no Herdr.
+**Delegation.** Require `task-v2` and apply **Launching a worker** in checked **Optional** `implement-issue`'s REFERENCE before locks, claims, charges and every start, including nested work, pairs, retries and resumes. In-session work needs no Herdr.
 
-Before affected locks, claims, charges and starts verify live hc, immediate parent proof, operator authorization for provider and use, separate paid or unknown billing approval, capability, exact checkout trust, arguments, assignment and private restriction checks in the coordinating clone. Never inherit consent or publish restriction records. Explain client, model and effort against risk and availability. On failure park affected work and report remedy. No substitutes.
+Privately show the run, whole backlog including additions or fixed list, purposes, billing and limits at startup. Re-read the operator's decision through the proven parent across queues. Children cannot grant or widen it. Recheck billing, restrictions, revocation and expiry each time. Verified included use within scope needs no prompt, even on a provider switch. Require exact approval for API or unknown billing. Bring equivalent gaps across queues to the operator once when attended. Hold only affected work and report the remedy.
 
-Start each `$worker_run` via guarded `hc run --bg --parent "$parent"`. Verify parent on readback. Report address, name, assignment and status at start, resume and exit, including retention or cleanup failure. On mismatch pause dispatch without cleanup or duplication.
+Use `hc_start` per `$worker_run`. Verify parent on readback. Report address, name, assignment and status at start, resume and exit, including retention or cleanup failure. On mismatch pause dispatch without cleanup or duplication.
 
 **Eligibility.** Recheck queue holds, filters, decisions and dependencies. Skip tracking-only parents. Approved children may start independently after prerequisites land or qualify for native stacks. Pause refinement pending a write or answer until the brief changes. Review current handoffs. Route requested changes to rework and independent review within limits. Honor earlier endpoints. Separate review and merge waits. Acceptance ends review. Land only with explicit authority.
 

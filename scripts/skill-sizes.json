@@ -5,14 +5,14 @@
   "blocks": {
     "authority-block.md": 9389,
     "config-block.md": 3535,
-    "decision-block.md": 12304,
+    "decision-block.md": 10605,
     "docs-url-block.md": 976,
     "forge-block.md": 1809,
     "journey-block.md": 1487,
-    "outcome-block.md": 1508,
+    "outcome-block.md": 2202,
     "plan-block.md": 1329,
     "records-block.md": 5132,
-    "result-block.md": 14008,
+    "result-block.md": 14237,
     "tldr-block.md": 2199,
     "verify-block.md": 9169,
     "worklock-block.md": 16573
@@ -36,7 +36,7 @@
     },
     "repo/maintain-repo": {
       "skillMd": 13071,
-      "markdown": 41019
+      "markdown": 40838
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2706,
@@ -119,12 +119,12 @@
       "markdown": 31485
     },
     "work/implement-issue": {
-      "skillMd": 17728,
-      "markdown": 204508
+      "skillMd": 17564,
+      "markdown": 199073
     },
     "work/implement-issue-queue": {
-      "skillMd": 17290,
-      "markdown": 17736
+      "skillMd": 16658,
+      "markdown": 17104
     },
     "work/issue": {
       "skillMd": 7861,
@@ -132,23 +132,23 @@
     },
     "work/refine-issue": {
       "skillMd": 16149,
-      "markdown": 102350
+      "markdown": 101377
     },
     "work/refine-issue-queue": {
-      "skillMd": 19794,
-      "markdown": 20192
+      "skillMd": 19763,
+      "markdown": 20161
     },
     "work/report-loop": {
-      "skillMd": 4922,
-      "markdown": 50017
+      "skillMd": 4979,
+      "markdown": 50677
     },
     "work/review-issue": {
-      "skillMd": 16486,
-      "markdown": 103897
+      "skillMd": 16376,
+      "markdown": 103885
     },
     "work/review-issue-queue": {
-      "skillMd": 15313,
-      "markdown": 15713
+      "skillMd": 14864,
+      "markdown": 15264
     },
     "work/solve-problem": {
       "skillMd": 3408,
@@ -156,7 +156,7 @@
     },
     "work/supervise-repo": {
       "skillMd": 5361,
-      "markdown": 32715
+      "markdown": 31693
     },
     "work/tldr": {
       "skillMd": 6603,
@@ -176,7 +176,7 @@
     },
     "docs/design-brand": {
       "skillMd": 1955,
-      "markdown": 9761
+      "markdown": 9419
     },
     "docs/prune-adrs": {
       "skillMd": 9768,

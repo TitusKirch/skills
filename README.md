@@ -236,7 +236,7 @@ ai: approved → ai: implementing → ai: awaiting review → ai: accepted
           ai: changes requested ←────┘
 ```
 
-An authorized approval covers the issue's implementation push and handoff for that scope, revision and destination. Use `TITUSKIRCH_SKILLS_UNATTENDED=1` per invocation to skip prompts. CI and unattended mode grant no permissions. Every delegated start requires `hc` and operator authorization for the provider and use. In-session work needs no Herdr. See [Run the AI work loop](docs/2.ai-work-loop/1.run-the-ai-work-loop.md) for lifecycle states and recovery.
+An authorized approval covers the issue's implementation push and handoff for that scope, revision and destination. Use `TITUSKIRCH_SKILLS_UNATTENDED=1` per invocation to skip prompts. CI and unattended mode grant no permissions. Delegation within an authorized task covers verified included use through `hc`. Paid or unknown billing needs explicit approval. In-session work needs no Herdr. See [Run the AI work loop](docs/2.ai-work-loop/1.run-the-ai-work-loop.md) for lifecycle states and recovery.
 
 ## ➕ Adding a new skill
 
