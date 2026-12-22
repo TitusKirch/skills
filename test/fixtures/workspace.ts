@@ -121,10 +121,15 @@ export function world(names = ['work']) {
     assert.equal(r.status, 0, cmd + ' ' + r.stderr);
     return JSON.parse(r.stdout);
   }
-  function confirm() {
-    const { token } = call('preview', preview);
+  function rehearsal() {
+    const path = join(home, 'coordinator');
+    execFileSync('git', ['init', '-qb', 'dev', path], { cwd, env });
+    return { path, client, seconds: 600 };
+  }
+  function confirm(plan: object = preview) {
+    const { token } = call('preview', plan);
     const { run } = call('confirm', {
-      ...preview,
+      ...plan,
       token,
       operator: true,
       authority: 'approved scope'
@@ -156,6 +161,7 @@ export function world(names = ['work']) {
     preview,
     call,
     confirm,
+    rehearsal,
     dispatch,
     client,
     [Symbol.dispose]() {

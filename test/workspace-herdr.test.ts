@@ -37,11 +37,39 @@ test('workspace preview can inspect active guard coverage without even initializ
 });
 
 test('the installed workspace handoff exercises Herdr preflight, lifetime, caller chain and original restrictions', () => {
+  handoff(false);
+});
+
+test('a rehearsal gets one read-only Herdr start in the coordinator and no persistent supervisor', () => {
+  handoff(true);
+});
+
+function handoff(describe: boolean) {
   using w = world();
   Object.assign(w.choices[0]!, { constraints: ['sensitive-private-note'] });
-  const auth = w.confirm(),
-    cwd = w.rows[0]!.localPath;
-  const e = w.call('begin', w.dispatch(auth));
+  if (describe)
+    Object.assign(w.pre[0]!, {
+      outcome: 'blocked',
+      next: null,
+      reason: 'verify trust'
+    });
+  const plan = describe
+    ? { ...w.preview, rehearsal: w.rehearsal() }
+    : w.preview;
+  const auth = w.confirm(plan);
+  const first = w.call('begin', w.dispatch(auth));
+  const e = describe
+    ? w.call('rehearse', {
+        ...auth,
+        trust: true,
+        launcher: 't1',
+        reconciled: true,
+        workers: [],
+        locks: [],
+        charges: []
+      })
+    : first;
+  const cwd = e.path;
   const hc = join(w.bin, 'hc'),
     resolver = join(w.bin, 'resolver'),
     client = join(w.bin, 'codex'),
@@ -122,6 +150,7 @@ exec "${jq}" "$@"`
     effortSupported: true,
     capability: true,
     billingVerified: true,
+    readOnly: describe,
     use: e.kind,
     authorization: {
       run: auth.run,
@@ -182,6 +211,9 @@ exec "${jq}" "$@"`
   }
   assert.notEqual(launch({}, { launcher: 't8' }).status, 0);
   assert.notEqual(launch({}, { actions: ['review'] }).status, 0);
+  if (!describe)
+    assert.notEqual(launch({}, { constraints: ['describe-only'] }).status, 0);
+  if (describe) assert.notEqual(launch({ readOnly: false }).status, 0);
   assert.notEqual(
     launch({}, { limits: { ...e.limits, starts: e.used.starts } }).status,
     0
@@ -202,11 +234,11 @@ exec "${jq}" "$@"`
   assert.equal(r.status, 0, r.stderr);
   const receipt = JSON.parse(r.stdout),
     terminal = JSON.parse(readFileSync(child, 'utf8'));
-  assert.equal(terminal.die_with_parent, false);
+  assert.equal(terminal.die_with_parent, describe);
   assert.equal(w.call('receipt', { ...auth, receipt, terminal }).address, 't2');
   assert.notEqual(launch().status, 0);
   const args = readFileSync(calls, 'utf8').trimEnd().split('\n');
   assert.equal(args.filter((x) => x === 'run').length, 1);
   assert.ok(args.includes(mode));
   assert.equal(args.at(-1), 'private task reference');
-});
+}
