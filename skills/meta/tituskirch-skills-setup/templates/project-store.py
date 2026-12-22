@@ -239,6 +239,8 @@ class Project:
             location(xdg) / "tituskirch-skills" / "projects" / key)
         self.root = self.outside(location(state))
         need(self.root == Path(state), "redirected project state")
+        self.pin = self.root.with_name(key + ".selected")
+        need(self.root.name == key, "wrong project state")
         self.path = self.root / STATE
         self.pending = self.root / "confirming.json"
         self.data = None
@@ -253,14 +255,29 @@ class Project:
                      (not s.st_mode & 0o022 or s.st_mode & stat.S_ISVTX), "unsafe parent directory")
         return target
 
-    def lock(self, create):
-        if create:
+    def pinned(self):
+        pin = decode(read(self.pin, True))
+        need(pin["root"] == str(self.root) and pin["inode"] == stamp(self.root)
+             and pin["clone"] == self.identity and
+             os.path.samestat(os.fstat(self.lock_fd), self.root.stat()),
+             "replaced or moved operational state")
+        return pin
+
+    def lock(self, create=None):
+        if not present(self.root):
+            need(not present(self.pin), "missing operational state")
+            if not create:
+                return
             self.root.mkdir(mode=0o700, parents=True)
-        elif not present(self.root):
-            return
+        else:
+            need(not create, "state appeared, confirm again")
         safe(self.root, True, True)
         self.lock_fd = os.open(self.root, os.O_DIRECTORY | os.O_NOFOLLOW)
         fcntl.flock(self.lock_fd, fcntl.LOCK_EX)
+        if create:
+            save(self.pin, dict(root=str(self.root), inode=stamp(self.root), clone=self.identity,
+                                first=create), True)
+        pin = self.pinned()
         if present(self.path):
             obj = decode(read(self.path, True))
             need(obj["v"] == 1 and obj["clone"] == self.identity,
@@ -268,6 +285,9 @@ class Project:
             need(re.fullmatch("[0-9a-f]{32}", obj["id"]))
             self.data = obj
         elif not create and not present(self.pending):
+            if not any(self.root.iterdir()):
+                self.initial = pin["first"]
+                return
             # The only first switch that can leave a receipt before binding.
             receipt, = self.root.iterdir()
             draft = decode(read(receipt, True))
@@ -332,7 +352,7 @@ class Project:
         need(req.get("operator") is True and req.get("token") == info["token"],
              "confirm the displayed selection")
         if not hasattr(self, "lock_fd"):
-            self.lock(True)
+            self.lock(["bind", req["token"]])
             return self.bind(req)
         current = self.data
         obj = dict(current) if current else {"v": 1, "id": secrets.token_hex(16), "clone": self.identity}
@@ -383,6 +403,8 @@ class Project:
         return result
 
     def resolve(self, req):
+        if hasattr(self, "lock_fd"):
+            self.pinned()
         data = self.data
         expected = os.getenv("TITUSKIRCH_PROJECT_BINDING")
         if expected or req.get("worker") or os.getenv("TITUSKIRCH_PROJECT_STATE"):
@@ -471,7 +493,7 @@ class Project:
         ref = "refs/remotes/" + dest["fetch"]["remote"] + "/" + dest["base"]
         sha = git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
         cfg = self.resolver("--committed-only", "--revision", sha)
-        need(cfg.get("work") is not False and cfg.get("issue") is not False,
+        need(cfg.get("work") is not False,
              "pushed tracker refusal")
         if mode:
             need(self.data.get("grants", {}).get(mode) == self.data["issues"]["store"],
@@ -483,7 +505,7 @@ class Project:
             for policy in policies:
                 work = policy.get("work", {})
                 refine = work.get("refine", {}) if isinstance(work, dict) else None
-                need(policy.get("issue") is not False and isinstance(refine, dict) and
+                need(isinstance(refine, dict) and
                      refine.get(mode, True) is True, "refinement refused by project policy")
         return sha
 
@@ -503,6 +525,7 @@ class Project:
         return {**doc, "adopted": bool(self.authority(doc))}
 
     def remember(self, number, auth, raw_hash):
+        self.data["highest"] = max(self.data.get("highest", 0), number)
         key = str(number)
         if auth:
             self.data.setdefault("authority", {})[key] = {
@@ -533,6 +556,8 @@ class Project:
                 need(auth, "adopt this revision first")
             if action.endswith("approve"):
                 need(doc["state"] in (None, "approved", "awaitingApproval", "changesRequested"))
+                need(doc["state"] != "changesRequested" or str(num) not in self.data.get("links", {}),
+                     "cannot reapprove linked rework")
                 plan["destination"] = self.destination(req)
                 rev = plan["governing"] = self.governed(plan["destination"])
                 plan["state"] = "approved"
@@ -608,6 +633,21 @@ class Project:
                  {**last, "outcome": "intent"} == self.data.get("writing"),
                  "unrecognized journal changes")
         return log
+
+    def highest(self, numbers):
+        data = self.data or {}
+        last = max(data.get("highest", 0), max(numbers, default=0))
+        if data.get("issues"):
+            # Older bindings may only have evidence in the journal or private records.
+            log = self.history()
+            for entry in log["entries"]:
+                if entry["outcome"] == "complete" or entry["before"] is not None:
+                    last = max(last, entry["number"])
+            for name in log.get("origin", {}).get("hashes", {}):
+                last = max(last, int(name.partition("-")[0]))
+            for key in ("authority", "links"):
+                last = max(last, max(map(int, data.get(key, {})), default=0))
+        return last
 
     def files(self):
         directory = Path(self.data["issues"]["path"])
@@ -693,6 +733,11 @@ class Project:
         n, run = doc["number"], req["run"]
         auth = dict(self.authority(doc))
         need(auth, "adopt a displayed revision before claiming it")
+        def submit(head):
+            auth["submitted"] = head
+            if auth.setdefault("author", run) != run and run not in auth.get("resubmitters", []):
+                auth["resubmitters"] = auth.get("resubmitters", []) + [run]
+
         if "resubmit" in req:
             need(current == to == "awaitingReview" and req["resubmit"] == auth["submitted"])
             result = self.link_work("reconcile", req)
@@ -710,7 +755,7 @@ class Project:
             self.owner(req, self.common, f"implement/{n}")
             self.owner(req, Path(os.fsdecode(git("rev-parse", "--absolute-git-dir")[:-1])), "tree")
             need(self.files()[n] == path and read(path) == raw and self.authority(doc) == auth)
-            auth.update(submitted=head, resubmitters=auth.get("resubmitters", []) + [run])
+            submit(head)
             self.data["authority"][str(n)] = auth
             save(self.path, self.data)
             return dict(self.visible(doc), submitted=head)
@@ -743,7 +788,7 @@ class Project:
                     need(result["shared"] or result.get("pr") == "open")
                     head = result["commits"][-1]
                     need(auth.get("reviewed") != head, "no new work to review")
-                    auth.update(author=run, submitted=head)
+                    submit(head)
                 if "assigned" in claim:
                     need(claim["assigned"] == doc["assignee"])
                     raw_out = field(raw, "assignee", None)
@@ -780,7 +825,10 @@ class Project:
             return {"issues": [self.visible(issue(read(path), num)) for num, path in files.items()]}
         if cmd == "create":
             self.writable(req)
-            number = max(files, default=0) + 1
+            cfg = self.preferences(active)
+            need(all(doc.get("issue") is not False for doc in
+                     ([cfg] if cfg is not None else self.local_policies())), "issue intake disabled")
+            number = self.highest(files) + 1
             raw = create(req, number)
             parsed = issue(raw, number)
             need(not parsed["held"] or req.get("confirmHold") is True)
@@ -1373,7 +1421,7 @@ class Project:
         need(req.get("operator") is True and req.get("token") == token and not info["collisions"],
              "confirm a fresh transfer preview with no collisions")
         if not hasattr(self, "lock_fd"):
-            self.lock(True)
+            self.lock(["transfer", token])
             return self.transfer(req, False)
         old = self.data or {}
         tracker = info["domain"] == "issues"
@@ -1400,6 +1448,8 @@ class Project:
         if not tracker:
             obj.update(old)
             obj.update(config=None, committed=seal(info["committed"]))
+        else:
+            obj["highest"] = self.highest(info["renew"])
         if action == "migrate":
             item = self.target(info["target"], tracker)
             if tracker:
@@ -1424,7 +1474,12 @@ class Project:
         if cmd in ("preview", "bind", "recover-binding"):
             need(not os.getenv("TITUSKIRCH_PROJECT_STATE") and not os.getenv("TITUSKIRCH_PROJECT_BINDING"),
                  "bind only from the coordinating account outside a worker selection")
-        self.lock(False)
+        self.lock()
+        if hasattr(self, "initial"):
+            if cmd == "status" and self.initial[0] == "transfer":
+                return {"mode": "unconfirmed", "transfer": "pending"}
+            need(self.initial == [cmd, req.get("token")] and req.get("operator") is True,
+                 "missing binding, reconcile private state")
         if hasattr(self, "first_transfer"):
             if cmd == "status":
                 return {"mode": "unconfirmed", "transfer": "pending"}

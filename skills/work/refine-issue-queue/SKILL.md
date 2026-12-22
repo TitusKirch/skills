@@ -103,7 +103,7 @@ refine_preflight() (
           select(length==3) | .[0] as $p |
           select($p.action=="grant-append" and $p.binding==env.TITUSKIRCH_PROJECT_BINDING and
             ($p.active|type)=="boolean") |
-          $p.active and all(.[1:][]; .work!=false and .issue!=false and
+          $p.active and all(.[1:][]; .work!=false and
             .work.refine.append!=false and .work.labels.awaitingApproval!=false)') || return
         case $allowed:$scope in
           true:*) echo publish ;;

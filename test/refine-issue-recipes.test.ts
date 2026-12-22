@@ -303,6 +303,12 @@ refine_preflight "$context" "$1" ''`,
           }
         }
       );
+    assert.equal(
+      start('required', {
+        policy: '{"issue":false,"work":{"tracker":"local"}}'
+      }).stdout,
+      'publish\n'
+    );
     const allowed = start('required');
     assert.equal(allowed.status, 0, allowed.stderr);
     assert.equal(allowed.stdout, 'publish\n');

@@ -765,6 +765,28 @@ describe('external authority', () => {
     assert.equal(p.git(p.issues, 'rev-parse', 'HEAD'), prior);
     assert.equal(p.git(p.issues, 'diff', '--cached', '--name-only'), '');
   });
+  it('allows fresh approval of unlinked changesRequested text after revocation', () => {
+    using p = fixture();
+    const { destination } = host(p);
+    p.files();
+    writeFileSync(
+      join(p.issues, '0001-existing.md'),
+      '---\nnumber: 1\ntitle: Existing\nstate: changesRequested\n---\nRework\n'
+    );
+    const { id: binding } = p.choose({ issues: p.issues });
+    using _ = acquire(p);
+    const target = { binding, run: 'store-run', number: 1, destination };
+    const doc = p.run('read', target);
+    const request = { ...target, expected: doc.hash };
+    act(p, { ...request, action: 'adopt' });
+    act(p, { ...request, action: 'revoke' });
+    p.hold('plan', { ...request, action: 'approve' });
+    const approved = act(p, { ...request, action: 'adopt-approve' });
+    assert.equal(
+      p.run('check', { ...target, expected: approved.hash }).revision,
+      doc.revision
+    );
+  });
   it('binds a combined decision to the displayed revision and never to a held issue', () => {
     using p = fixture();
     const { destination } = host(p);
@@ -1263,12 +1285,12 @@ describe('private lifecycle', () => {
       const revision = current.revision;
       assert.equal(current.state, 'approved');
       const item = () => ({ ...options, expected: current.hash });
-      const step = (to: string, extra: object = {}, run = 'impl') => {
+      const step = (to: string, extra: object, run: string) => {
         current = edit(
           'transition',
           { ...item(), from: current.state, to, ...extra },
           run,
-          run === 'impl' ? p.source : linked
+          current.state === 'awaitingReview' ? linked : p.source
         );
         assert.equal(current.state, to);
       };
@@ -1281,15 +1303,17 @@ describe('private lifecycle', () => {
       };
       const plan = p.run('plan', { ...item(), action: 'approve' });
       for (const round of [1, 2]) {
+        const author = round === 1 ? 'impl' : 'rework';
+        const reviewer = round === 1 ? 'critic' : 'fresh';
         {
-          const treeRun = round === 1 ? 'drain' : 'impl';
+          const treeRun = round === 1 ? 'drain' : author;
           using _tree = acquire(p, treeRun, 'tree');
-          using _job = acquire(p, 'impl', 'implement:1');
+          using _job = acquire(p, author, 'implement:1');
           if (round === 1) {
-            using _store = acquire(p, 'impl');
+            using _store = acquire(p, author);
             const change = {
               ...item(),
-              run: 'impl',
+              run: author,
               from: current.state,
               to: 'implementing'
             };
@@ -1297,7 +1321,7 @@ describe('private lifecycle', () => {
             p.hold('transition', { ...change, treeRun: 'different' });
             p.hold('transition', { ...change, treeRun, run: 'drain' });
           }
-          step('implementing', { assignee: 'developer', treeRun });
+          step('implementing', { assignee: 'developer', treeRun }, author);
           assert.equal(current.assignee, 'developer');
         }
         if (round === 1) {
@@ -1311,11 +1335,11 @@ describe('private lifecycle', () => {
         );
         git('add', 'table');
         const message = 'fix: handle empty rows';
-        edit('link-plan', { ...item(), ...meta, message });
+        edit('link-plan', { ...item(), ...meta, message }, author);
         git('commit', '-qm', message);
         let head = git('rev-parse', 'HEAD');
-        edit('link', { ...item(), commits: [head] });
-        edit('link-plan', { ...item(), prText });
+        edit('link', { ...item(), commits: [head] }, author);
+        edit('link-plan', { ...item(), prText }, author);
         const push = { source: plan.destination.push, branch, head };
         const pr = {
           ...push,
@@ -1327,23 +1351,23 @@ describe('private lifecycle', () => {
         };
         const receipt = { push, pr };
         {
-          using _tree = acquire(p, 'impl', 'tree');
-          using _job = acquire(p, 'impl', 'implement:1');
-          using _store = acquire(p, 'impl');
+          using _tree = acquire(p, author, 'tree');
+          using _job = acquire(p, author, 'implement:1');
+          using _store = acquire(p, author);
           p.hold('transition', {
             ...item(),
             from: 'implementing',
             to: 'awaitingReview',
             ...receipt,
-            run: 'impl'
+            run: author
           });
         }
-        edit('link', { ...item(), ...receipt });
+        edit('link', { ...item(), ...receipt }, author);
         const handedOff = before();
         {
-          using _tree = acquire(p, 'impl', 'tree');
-          using _job = acquire(p, 'impl', 'implement:1');
-          step('awaitingReview', receipt);
+          using _tree = acquire(p, author, 'tree');
+          using _job = acquire(p, author, 'implement:1');
+          step('awaitingReview', receipt, author);
           assert.equal(current.assignee, null);
         }
         assert.deepEqual(before(), handedOff);
@@ -1423,25 +1447,26 @@ describe('private lifecycle', () => {
           }
           assert.deepEqual(p.run('history'), history);
           assert.equal(p.run('linkage', item()).submitted, head);
-          for (const author of ['impl', run]) {
-            using _review = acquire(p, author, 'review:1');
-            reject({ ...verdict, run: author });
-          }
           using _review = acquire(p, 'critic', 'review:1');
           reject({ ...verdict, ...original });
         }
         const planned = before();
         {
-          using _review = acquire(p, 'critic', 'review:1');
           const stale = {
             ...item(),
             from: 'awaitingReview',
             to: 'accepted',
             ...receipt,
-            run: 'critic',
+            run: reviewer,
             feedback: 'Looks fine',
             round
           };
+          for (const run of new Set([author, 'republish', 'impl'])) {
+            using _review = acquire(p, run, 'review:1');
+            using _store = acquire(p, run);
+            p.hold('transition', { ...stale, run });
+          }
+          using _review = acquire(p, reviewer, 'review:1');
           const status = p.run(
             'reconcile',
             { ...item(), ...receipt },
@@ -1451,7 +1476,7 @@ describe('private lifecycle', () => {
           assert.equal(status.commits.at(-1), head);
           assert.equal(status.revision, revision);
           {
-            using _store = acquire(p, 'critic');
+            using _store = acquire(p, reviewer);
             p.hold('transition', { ...stale, round: round + 1 });
             p.hold('transition', { ...stale, to: 'reviewing' });
             p.hold(
@@ -1480,15 +1505,28 @@ describe('private lifecycle', () => {
               feedback:
                 round === 1 ? 'Handle an empty row' : 'Verified empty rows'
             },
-            'critic'
+            reviewer
           );
-          using _store = acquire(p, 'critic');
+          using _store = acquire(p, reviewer);
           p.hold('transition', stale);
           assert.equal(p.run('check', item(), linked, env).revision, revision);
+        }
+        if (round === 1) {
+          assert.notEqual(current.revision, revision);
+          for (const action of ['approve', 'adopt-approve'])
+            p.hold('plan', { ...item(), action });
+          assert.equal(p.run('linkage', item()).revision, revision);
         }
         assert.deepEqual(before(), planned);
       }
       assert.equal(current.body.match(/^## AI review — round /gm)?.length, 2);
+      assert.equal(p.run('linkage', item()).revision, revision);
+      {
+        using _store = acquire(p, 'operator');
+        act(p, { ...item(), run: 'operator', action: 'revoke' });
+        p.hold('check', item());
+        p.hold('linkage', item());
+      }
       const history = p.run('history', options);
       assert.equal(
         history.entries.filter(
@@ -1810,6 +1848,112 @@ describe('project resolver bridge', () => {
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   }
+  it('resumes only the original confirmation after recording the state location', () => {
+    using p = fixture();
+    p.files();
+    const req = { issues: p.issues };
+    const go = { ...req, operator: true, token: p.run('preview', req).token };
+    interrupt(p, 1, 'bind', go);
+    p.hold('resolve');
+    p.hold('bind', { ...go, token: 'different' });
+    p.hold('bind', { ...go, operator: false });
+    const { state, id } = p.run('bind', go);
+    assert.equal(p.run('resolve').id, id);
+    const pin = state + '.selected';
+    assert.equal(statSync(pin).mode & 0o777, 0o600);
+    renameSync(pin, pin + '.saved');
+    p.hold('resolve');
+    symlinkSync(pin + '.saved', pin);
+    p.hold('resolve');
+    p.hold('preview', req);
+  });
+
+  it('holds a missing project directory with and without the tool before local fallback', () => {
+    using p = fixture();
+    const file = '.tituskirch-skills.json';
+    writeFileSync(join(p.source, file), '{"issue":{"tracker":"local"}}');
+    p.git(p.source, 'add', file);
+    p.git(p.source, 'commit', '-qm', 'tracker');
+    const issues = join(p.home, 'private');
+    mkdirSync(issues);
+    const chosen = p.choose({ issues });
+    renameSync(chosen.state, chosen.state + '.moved');
+    for (const args of [['--project'], ['--check', 'write']]) {
+      assert.equal(probe(p, args).status, 15);
+      assert.equal(
+        probe(p, args, p.source, { TITUSKIRCH_PROJECT_TOOL: '' }).status,
+        15
+      );
+    }
+    p.hold('status');
+    p.hold('resolve');
+    p.hold('preview', { refuse: true });
+    assert.ok(!existsSync(chosen.state));
+    assert.ok(!existsSync(join(p.source, '.agents')));
+  });
+
+  it('rejects a restored project directory after revocation', () => {
+    using p = fixture();
+    const { destination } = host(p);
+    const meta = bound(p);
+    using _ = acquire(p);
+    const created = p.run('create', { ...meta, ...example });
+    const target = { ...meta, destination, number: 1 };
+    const approved = act(p, {
+      ...target,
+      expected: created.hash,
+      action: 'approve'
+    });
+    const state = p.run('resolve').state;
+    const check = { ...target, expected: approved.hash };
+    assert.equal(p.run('check', check).approved, true);
+    cpSync(state, state + '.copy', { recursive: true });
+    act(p, { ...check, action: 'revoke' });
+    p.hold('check', check);
+    renameSync(state, state + '.current');
+    renameSync(state + '.copy', state);
+    p.hold('check', check);
+    assert.equal(probe(p, ['--check', 'write']).status, 15);
+  });
+
+  it('disabled issue intake leaves explicit local work enabled', () => {
+    using p = fixture();
+    const meta = bound(p);
+    using _refine = acquire(p, meta.run, 'refine:1');
+    using _ = acquire(p);
+    const created = p.run('create', { ...meta, ...example });
+    const file = '.tituskirch-skills.json';
+    writeFileSync(
+      join(p.source, file),
+      '{"issue":false,"work":{"tracker":"local"}}'
+    );
+    p.git(p.source, 'add', file);
+    p.git(p.source, 'commit', '-qm', 'existing work only');
+    const { destination } = host(p);
+    const target = { ...meta, destination, number: 1 };
+    act(p, { ...meta, action: 'grant-append' });
+    const refined = p.run('refine', {
+      ...target,
+      expected: created.hash,
+      mode: 'append',
+      body: 'existing'
+    });
+    const approved = act(p, {
+      ...target,
+      action: 'approve',
+      expected: refined.hash
+    });
+    assert.equal(
+      p.run('check', { ...target, expected: approved.hash }).approved,
+      true
+    );
+    p.hold('create', { ...meta, ...example });
+    writeFileSync(join(p.source, file), '{"work":false}');
+    p.git(p.source, 'commit', '-qam', 'disable work');
+    p.git(p.source, 'update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    p.hold('check', { ...target, expected: approved.hash });
+  });
+
   it('holds a damaged custom binding even without a sibling candidate', () => {
     using p = fixture();
     const issues = join(p.home, 'private');
@@ -2088,7 +2232,8 @@ describe('external transfer', () => {
     const go = { ...req, token: info.token, operator: true };
     p.hold('transfer', { ...go, operator: false });
     p.hold('transfer', { ...go, evidence: 'changed' });
-    for (let n = 0; n < 4; n++) {
+    // The independent directory receipt precedes the four migration writes.
+    for (let n = 0; n < 5; n++) {
       interrupt(p, 1, 'transfer', go);
       assert.equal(p.run('status', {}, linked).mode, 'unconfirmed');
     }
@@ -2368,4 +2513,138 @@ describe('external transfer', () => {
     assert.equal(readFileSync(localRecords, 'utf8'), '{}\n');
     assert.equal(readFileSync(source, 'utf8'), readFileSync(target, 'utf8'));
   });
+});
+
+describe('external issue numbering', () => {
+  // Simulate stores written before the binding recorded an allocation limit.
+  const legacy = (p: Box) => {
+    const path = join(p.run('resolve').state, 'binding.json');
+    const data = JSON.parse(readFileSync(path, 'utf8'));
+    delete data.highest;
+    writeFileSync(path, JSON.stringify(data));
+  };
+
+  it('reserves an existing issue even if its first edit was not applied', () => {
+    using p = fixture();
+    const meta = bound(p);
+    using _ = acquire(p);
+    const path = join(p.issues, '0005-plan.md');
+    writeFileSync(path, '---\nnumber: 5\ntitle: Plan\n---\nNotes');
+    const { hash } = p.run('read', { number: 5 });
+    interrupt(p, 2, 'hold', {
+      ...meta,
+      expected: hash,
+      number: 5,
+      operator: true,
+      held: true
+    });
+    assert.equal(p.run('recover', meta).outcome, 'not-applied');
+    unlinkSync(path);
+    assert.equal(p.run('create', { ...meta, ...example }).number, 6);
+  });
+
+  for (const versioned of [false, true]) {
+    it(`keeps completed numbers after removal and revocation, private Git = ${versioned}`, () => {
+      using p = fixture();
+      const meta = bound(p);
+      if (versioned) p.git(p.issues, 'init', '-q');
+      using _ = acquire(p);
+      const request = { ...meta, ...example };
+      const first = p.run('create', request);
+      if (versioned) {
+        p.git(p.issues, 'add', '.');
+        p.git(p.issues, 'commit', '-qm', 'private snapshot');
+      }
+      const path = join(p.issues, '0001-example.md');
+      renameSync(path, join(p.home, 'saved'));
+      assert.equal(p.run('create', request).number, 2);
+      renameSync(join(p.home, 'saved'), path);
+      assert.equal(p.run('read', { number: 1 }).hash, first.hash);
+      const { hash } = p.run('read', { number: 2 });
+      act(p, { ...meta, action: 'revoke', number: 2, expected: hash });
+      unlinkSync(join(p.issues, '0002-example.md'));
+      if (versioned) legacy(p);
+      assert.equal(p.run('create', request).number, 3);
+      assert.deepEqual(
+        p.run('history').entries.map((e: { number: number }) => e.number),
+        [1, 2, 3]
+      );
+    });
+
+    it(`reserves handwritten numbers without journal writes, private Git = ${versioned}`, () => {
+      using p = fixture();
+      const { destination } = host(p);
+      const meta = bound(p);
+      if (versioned) p.git(p.issues, 'init', '-q');
+      using _ = acquire(p);
+      for (const number of [7, 12]) {
+        const path = join(
+          p.issues,
+          `${String(number).padStart(4, '0')}-found.md`
+        );
+        writeFileSync(
+          path,
+          `---\nnumber: ${number}\ntitle: Plan\nstate: approved\n---\nNotes`
+        );
+        const expected = p.run('read', { number }).hash;
+        const request = { ...meta, number, expected };
+        act(p, { ...request, action: 'adopt' });
+        if (number === 7) {
+          act(p, { ...request, action: 'approve', destination });
+          if (versioned) legacy(p);
+        } else {
+          act(p, { ...request, action: 'revoke' });
+        }
+        unlinkSync(path);
+        assert.equal(
+          p.run('create', { ...meta, ...example }).number,
+          number + 1
+        );
+      }
+      const { entries } = p.run('history');
+      assert.deepEqual(
+        entries.map((e: { transition: string }) => e.transition),
+        ['create', 'create']
+      );
+    });
+
+    it(`carries missing numbers across migrations, private Git = ${versioned}`, () => {
+      using p = fixture();
+      const source = join(p.source, '.agents/issues');
+      mkdirSync(source, { recursive: true });
+      const name = '0042-item.md';
+      writeFileSync(
+        join(source, name),
+        '---\nnumber: 42\ntitle: Plan\n---\nBody'
+      );
+      p.git(p.source, 'add', '.');
+      p.git(p.source, 'commit', '-qm', 'original tracker');
+      const migrate = (from: string, target: string) => {
+        mkdirSync(target, { recursive: true });
+        if (versioned) p.git(target, 'init', '-q');
+        const req = {
+          domain: 'issues',
+          action: 'migrate',
+          source: from,
+          target,
+          evidence: 'Drained and reconciled'
+        };
+        const { token } = p.run('transfer-preview', req);
+        const { id } = p.run('transfer', { ...req, token, operator: true });
+        return { binding: id, run: 'store-run' };
+      };
+      const first = migrate(source, p.issues);
+      if (versioned) legacy(p);
+      unlinkSync(join(p.issues, name));
+      {
+        using _ = acquire(p);
+        assert.equal(p.run('create', { ...first, ...example }).number, 43);
+      }
+      unlinkSync(join(p.issues, '0043-example.md'));
+      if (versioned) legacy(p);
+      const second = migrate(p.issues, join(p.home, 'new store'));
+      using _ = acquire(p);
+      assert.equal(p.run('create', { ...second, ...example }).number, 44);
+    });
+  }
 });
