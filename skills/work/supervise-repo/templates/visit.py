@@ -60,6 +60,8 @@ def result(e, r):
     step = used["upkeep"] - before["upkeep"]
     starts = used["starts"] - before["starts"]
     need(starts + step <= 1 and (not starts or used["starts"] <= limits["starts"]))
+    if "turn" in e:
+        need(not (starts if e["turn"] == "upkeep" else step))
     if starts or step:
         need(before["seconds"] < limits["seconds"] and e.get("started", 0) < e["deadline"])
     state = r["outcome"]
@@ -68,7 +70,7 @@ def result(e, r):
         return r
     need(not (r["active"] or r["unresolved"]))
     if state == "quiet":
-        need(r["complete"] and not (remaining or r["decisions"] or r["queued"]))
+        need(not e.get("trackerDenied") and r["complete"] and not (remaining or r["decisions"] or r["queued"]))
     elif state == "blocked":
         need(remaining and r["decisions"])
     elif state == "limit":
@@ -240,6 +242,7 @@ def preflight(d):
     if any(v == "denied" or isinstance(v, dict) and v.get("status") == "denied" for v in reads.values()):
         linear = "denied"
     full = used["starts"] >= report["limits"]["starts"]
+    preview = False
     if probe:
         if linear == "denied":
             denied = True
@@ -247,7 +250,7 @@ def preflight(d):
             linear = "exhausted"
         elif (linear == "preview" or d.get("confirmed") is not True or
               os.getenv("TITUSKIRCH_SKILLS_UNATTENDED") != "1"):
-            return finish("probe", "after confirmation check Linear read access and work")
+            preview, stages = True, []
         else:
             need(linear in ("complete", "incomplete"))
     if denied and tracker == "linear":
@@ -283,13 +286,13 @@ def preflight(d):
         ready.append("reconcile")
     if upkeep or "maintenance" in holds:
         status = None if malformed else d.get("schedule")
-        if status == 0 and steps is not None:
+        if status == 0:
             due = d.get("due")
             if isinstance(due, list) and due and all(map(word, due)) and len(due) == len(set(due)):
-                report["due"] = [s for s in due if s in steps]
+                report["due"] = [s for s in due if steps is None or s in steps]
                 if not report["due"]:
                     status = 10
-            elif schedule is True or {k for k in schedule if schedule[k] is True} != steps:
+            elif steps is not None and (schedule is True or {k for k in schedule if schedule[k] is True} != steps):
                 status = None
         if "maintenance" in holds:
             blockers.append("resolve maintenance config")
@@ -302,6 +305,8 @@ def preflight(d):
             sources["upkeep"] = "unknown"
             unknown.append("upkeep")
     blockers.extend("incomplete " + k + " read" for k in unknown)
+    if preview:
+        return finish("probe", "after confirmation check Linear read access and work")
     for stage in ("reconcile", *STAGES, "pending", "upkeep"):
         if stage not in ready:
             continue
@@ -341,6 +346,7 @@ def main():
     need(os.getenv("TITUSKIRCH_SKILLS_UNATTENDED") == "1" and p["outcome"] == "start")
     need(all(p[key] == e[key] for key in ("repo", "binding", "destination", "limits", "used")))
     need(e["deadline"] == p["deadline"] and p["next"] in e["actions"] and e.get("due") == p.get("due"))
+    need(e.get("turn", p["next"]) == p["next"] and (not p.get("trackerDenied") or e.get("trackerDenied")))
     return e["supervisor"]
 
 

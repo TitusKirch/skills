@@ -174,6 +174,23 @@ test('denied access cannot authorize issue work but permits independently due ma
   const read = call('entry', { ...auth, supervisor: visit.supervisor });
   assert.deepEqual(read.actions, ['upkeep']);
   call('receipt', { ...auth, ...terminal(visit) });
+  call(
+    'settle',
+    { ...auth, ...completion(visit, { used: { ...used, upkeep: 1 } }) },
+    false
+  );
+  call(
+    'settle',
+    {
+      ...auth,
+      ...completion(visit, {
+        outcome: 'blocked',
+        remaining: ['tracker'],
+        decisions: ['no access']
+      })
+    },
+    false
+  );
   call('settle', {
     ...auth,
     ...completion(visit, {

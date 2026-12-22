@@ -209,6 +209,7 @@ def narrow(r, q):
         need("until" in q)
         return
     c, = [c for c in r["queue"] if c["repo"] == q["repo"]]
+    old = c["merges"]
     for k in ("actions", "merges", "clients"):
         if k in q:
             # Drop elements without changing the order, in particular the delivery order.
@@ -218,6 +219,8 @@ def narrow(r, q):
         c["actions"].remove("merge-dev")
     if "merge-dev" not in c["actions"]:
         c["merges"] = []
+    if c is r["queue"][0] and r["intent"] and r["intent"]["merges"] and old != c["merges"]:
+        r.setdefault("priorOrders", []).append(old)
     limits = c["pre"]["limits"]
     for k, v in q.get("limits", {}).items():
         need(count(v) and v <= limits[k])
@@ -314,6 +317,7 @@ def begin(r, q):
     ticket = dict(repo=p["repo"], core=r["core"], constraints=c.get("constraints", []),
                   workspace=r["run"], task=c["task"], path=c["path"],
                   supervisor=sid, name="w" + sid, kind="supervisor", launcher=q["launcher"],
+                  turn=p["next"], trackerDenied=bool(denied),
                   binding=p["binding"], destination=p["destination"], due=p.get("due"), deadline=deadline,
                   used=used, limits=limits, started=now, actions=c["actions"], client=q["client"],
                   clients=list(filter(covered, c["clients"])), merges=c["merges"], delivery=c.get("delivery"))
@@ -321,6 +325,7 @@ def begin(r, q):
         ticket.update(actions=[a for a in c["actions"] if a in ("upkeep","upkeep-push")], merges=[], delivery=None)
     if probe:
         ticket.update(kind="probe", clients=[q["client"]], actions=["probe"], merges=[], delivery=None)
+    r.pop("priorOrders", None)
     r["intent"] = ticket
     return ticket
 
@@ -393,16 +398,26 @@ def settle(r, q):
     state = p["outcome"]
     need(state in ("quiet", "yield", "limit", "blocked", "cancelled", "skipped", "error"))
     if state == "quiet":
-        need(p["complete"] is True and not (p["remaining"] or p["decisions"] or p["queued"]))
+        need(not e["trackerDenied"] and p["complete"] is True and
+             not (p["remaining"] or p["decisions"] or p["queued"]))
     delivered = p["merged"] + p["queued"]
     allowed = [m for m in c["merges"] if m in e["merges"]]
+    orders = r.pop("priorOrders", [])
+    prior = q.get("prior")
+    if prior is not None:
+        ids = prior["issues"]
+        need(ids and names(ids) and word(prior["evidence"]) and
+             ids == delivered[:len(ids)] and any(ids == order[:len(ids)] for order in orders))
+        allowed = ids + [m for m in allowed if m not in ids]
     need(delivered == allowed[:len(delivered)])
-    c["merges"] = [m for m in c["merges"] if m not in p["merged"]]
+    c["merges"] = [m for m in c["merges"] if m not in delivered]
     if not c["merges"] and "merge-dev" in c["actions"]:
         c["actions"].remove("merge-dev")
     need(p["active"] == p["unresolved"] == [] and names(p["evidence"]) and p["evidence"])
     used, old = p["used"], e["used"]
     need(set(used) == set(old) and all(count(n) and n >= old[k] for k, n in used.items()))
+    other = "starts" if e["turn"] == "upkeep" else "upkeep"
+    need(used[other] == old[other])
     cost = sum(used[k] - old[k] for k in ("upkeep", "starts"))
     need(cost <= 1 and (used["starts"] == old["starts"] or used["starts"] <= e["limits"]["starts"]))
     used["seconds"] = max(used["seconds"], old["seconds"] + now - e["started"])
@@ -413,9 +428,20 @@ def settle(r, q):
             c.pop("probeResult", None)
         c["pre"]["used"] = used
         r["queue"].append(c)
-    r["history"].append(dict(entry=e, receipt=r.pop("receipt"), result=p))
+    r["history"].append(dict(entry=e, receipt=r.pop("receipt"), result=p, prior=prior, orders=orders))
     r["intent"] = None
     return p
+
+
+def landed(r, q):
+    # This records a readback. It never restores dispatch or delivery rights.
+    h, = [h for h in r["history"] if h.get("entry", {}).get("supervisor") == q["supervisor"]]
+    e, issue = h["entry"], q["issue"]
+    need(all(q[k] == e[k] for k in ("repo","task","destination")) and
+         issue in h["result"]["queued"] and word(q["evidence"]))
+    proof = h.setdefault("landed", {}).setdefault(issue, q["evidence"])
+    need(proof == q["evidence"])
+    return proof
 
 
 def report(r):
@@ -427,6 +453,8 @@ def report(r):
         row = dict(repo=repo, path=choice["path"], approvals=choice.get("pre", {}).get("approvals", 0))
         history = [h["result"] for h in r["history"] if h["result"]["repo"] == repo]
         if choice["selection"] == "include":
+            row["landed"] = {k:v for h in r["history"] if h["result"]["repo"] == repo
+                             for k,v in h.get("landed", {}).items()}
             for h in history:
                 if h.get("status") in ("incomplete", "denied"):
                     decisions.append(dict(repo=repo, remedy=h["reason"]))
@@ -446,7 +474,11 @@ def report(r):
                 row["remaining"] = []
         for k in keys:
             row[k] = list(dict.fromkeys(i for h in history for i in h.get(k, [])))
+        if row.get("landed"):
+            row["merged"] = [i for i in choice["merges"] if i in row["merged"] or i in row["landed"]]
         row["queued"] = [i for i in row["queued"] if i not in row["merged"]]
+        if row["queued"] and row["outcome"] == "quiet":
+            row.update(outcome="blocked", reason="reconcile pending delivery")
         for h in history:
             for remedy in h.get("decisions", []):
                 decisions.append(dict(repo=repo, remedy=remedy))
@@ -554,6 +586,8 @@ def execute(cmd, q):
         need(e["supervisor"] == q["supervisor"] and r["receipt"] == terminal(r, dict(q, receipt=r["receipt"]), True))
         need(t["state"] == "live" and not e.get("stop"))
         output = e["stop"] = dict(address=t["address"], observeUntil=now + 300)
+    elif cmd == "landed":
+        output = landed(r, q)
     elif cmd == "absent":
         output = absent(r, q)
     elif cmd == "begin":

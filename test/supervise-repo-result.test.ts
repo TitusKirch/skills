@@ -42,10 +42,31 @@ const base = {
 const remaining = ['#44'];
 const call = (input: string) =>
   spawnSync('python3', ['-I', tool, 'result'], { input, encoding: 'utf8' });
-const invoke = (change: object, expected = entry) =>
-  call(JSON.stringify({ entry: expected, result: { ...base, ...change } }));
+const invoke = (
+  change: object,
+  expected: typeof entry & { turn?: string; trackerDenied?: boolean } = entry
+) => call(JSON.stringify({ entry: expected, result: { ...base, ...change } }));
 
 describe('one supervisor result per attempt', () => {
+  it('requires the reported charge to match the admitted purpose and retains a denied tracker', () => {
+    const known = { ...entry, turn: 'upkeep', trackerDenied: true };
+    const step = { ...used, upkeep: 1 };
+    const wait = {
+      outcome: 'blocked',
+      remaining,
+      decisions: ['permission denied']
+    };
+    assert.notEqual(invoke({ used: step }, known).status, 0);
+    assert.notEqual(
+      invoke({ ...wait, used: { ...used, starts: 4 } }, known).status,
+      0
+    );
+    assert.equal(invoke({ ...wait, used: step }, known).status, 0);
+    assert.notEqual(
+      invoke({ used: step }, { ...entry, turn: 'review' }).status,
+      0
+    );
+  });
   it('distinguishes a first approval, a named wait, a yield and every terminal outcome', () => {
     for (const change of [
       {},

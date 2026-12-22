@@ -283,37 +283,37 @@ read_yaml() {
       else .
       end;
 
+    def scalar_part($pattern):
+      capture("^(?<value>" + $pattern + ")(?<rest>.*)$");
+    def check_tail($at; $kind):
+      if test("^" + trailing) then mark($at; .) else bad($at; "text after " + $kind) end;
     def atom($at):
       if is_quoted then
-        (capture("^(?<value>" + quoted + ")(?<rest>.*)$") // null) as $part
-        | if $part == null then bad($at; "unterminated or multi-line quoted scalar")
-          elif ($part.rest | test("^" + trailing) | not) then bad($at; "text after quoted scalar")
-          else $part.value | decode($at) | mark($at; $part.rest) end
+        (scalar_part(quoted) // bad($at; "unterminated or multi-line quoted scalar")) as $part
+        | $part.rest | check_tail($at; "quoted scalar") | $part.value | decode($at)
       else mark($at; .) | uncomment | plain($at) end;
 
     # Ignore quoted separators.
     def flow($at):
       def items($values):
         space
-        | if startswith("]") then
-            if (.[1:] | test("^" + trailing)) then .[1:] as $tail | $values | mark($at; $tail) else bad($at; "text after flow sequence") end
+        | if startswith("]") then .[1:] | check_tail($at; "flow sequence") | $values
           else
-            (capture("^(?<value>" + quoted + "|[^\\[\\]{},\"\u0027][^\\[\\]{},]*)(?<rest>.*)$") // null) as $part
-            | if $part == null or ($part.value | has_comment and (is_quoted | not))
-              then bad($at; "nested, malformed or multi-line flow collection")
-              else ($part.value | atom($at)) as $value
-              | ($values + [$value]) as $items
-              | $part.rest | space
-              | if startswith(",") then .[1:] | items($items)
-                elif startswith("]") then items($items)
-                else bad($at; "malformed or multi-line flow sequence") end
-              end
+            (scalar_part(quoted + "|[^\\[\\]{},\"\u0027][^\\[\\]{},]*")
+              | select(.value | is_quoted or (has_comment | not)))
+              // bad($at; "nested, malformed or multi-line flow collection")
+            | (.value | atom($at)) as $value
+            | .rest | space
+            | if startswith(",") then .[1:]
+              elif startswith("]") then .
+              else bad($at; "malformed or multi-line flow sequence") end
+            | items($values + [$value])
           end;
       .[1:] | items([]);
 
     def value($at):
       if startswith("[") then flow($at)
-      elif test("^\\{\\}" + trailing) then . as $tail | {} | mark($at; $tail)
+      elif test("^\\{\\}" + trailing) then mark($at; .) | {}
       elif startswith("{") then bad($at; "non-empty or multi-line flow mapping")
       else atom($at)
       end;

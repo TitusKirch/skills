@@ -205,3 +205,132 @@ test('revoking an action during a visit prevents a new launch under its prior pe
   const e = w.call('status', auth);
   assert.equal(e.intent.supervisor, ticket.supervisor);
 });
+
+function delivery() {
+  const w = world(),
+    target = w.pre[0]!.destination;
+  const plan = {
+    ...w.preview,
+    choices: [
+      {
+        ...w.choices[0],
+        actions: ['implement', 'merge-dev'],
+        merges: ['12', '15'],
+        delivery: {
+          provider: 'github',
+          target: 'github.com/team/work',
+          default: 'main',
+          branch: 'dev',
+          destination: target
+        }
+      }
+    ]
+  };
+  const { run } = w.call('confirm', {
+    ...plan,
+    operator: true,
+    authority: 'confirmed',
+    token: w.call('preview', plan).token
+  });
+  const auth = { run, core: plan.core, authority: 'confirmed' };
+  const a: Visit = w.call('begin', w.dispatch(auth));
+  w.call('receipt', { ...auth, ...terminal(a) });
+  return {
+    w,
+    auth,
+    a,
+    target,
+    [Symbol.dispose]() {
+      w[Symbol.dispose]();
+    }
+  };
+}
+test('a submission proven to predate narrowing can land, without restoring withdrawn permission', () => {
+  using m = delivery();
+  const { w, a, auth } = m;
+  const q = { ...auth, repo: a.repo, operator: true, merges: ['15'] };
+  w.call('narrow', q);
+  const read = w.call('entry', { ...auth, supervisor: a.supervisor });
+  assert.deepEqual(read.merges, ['15']);
+  const result = { ...auth, ...completion(a, { merged: ['12'] }) };
+  w.call('settle', result, false);
+  for (const issues of [['other'], ['15'], ['12', '15']])
+    w.call(
+      'settle',
+      { ...result, prior: { issues, evidence: 'queue receipt' } },
+      false
+    );
+  w.call('settle', {
+    ...result,
+    prior: { issues: ['12'], evidence: 'queue receipt before change' }
+  });
+  const row = w.call('finish', { ...auth, ...clean }).repositories[0];
+  assert.deepEqual(row.merged, ['12']);
+  assert.equal(row.queued.length, 0);
+});
+test('a queued submission keeps the order that applied between two restrictions', () => {
+  using m = delivery();
+  const { w, a, auth } = m;
+  const q = { ...auth, repo: a.repo, operator: true };
+  w.call('narrow', { ...q, merges: ['15'] });
+  w.call('narrow', { ...q, merges: [] });
+  const result = { ...auth, ...completion(a, { merged: ['15'] }) };
+  w.call('settle', result, false);
+  w.call('settle', {
+    ...result,
+    prior: { issues: ['15'], evidence: 'verified before second change' }
+  });
+  const row = w.call('finish', { ...auth, ...clean }).repositories[0];
+  assert.deepEqual(row.merged, ['15']);
+});
+
+test('a queued delivery can land between turns after the next issue is withdrawn', () => {
+  using m = delivery();
+  const { w, auth, a, target } = m;
+  const { supervisor, task, repo } = a;
+  w.call('settle', {
+    ...auth,
+    ...completion(a, { outcome: 'yield', queued: ['12'], remaining: ['15'] })
+  });
+  assert.deepEqual(w.call('status', auth).queue[0].merges, ['15']);
+  w.call('narrow', { ...auth, repo, operator: true, merges: [] });
+  const d = w.dispatch(auth),
+    used = w.call('status', auth).queue[0].pre.used;
+  w.call('begin', {
+    ...d,
+    pre: {
+      ...d.pre,
+      used,
+      next: null,
+      outcome: 'quiet',
+      sources: { review: 0, implement: 0, refine: 0, handoffs: 0, pending: 0 },
+      reason: 'fresh empty read'
+    }
+  });
+  assert.notEqual(w.call('report', auth).repositories[0].outcome, 'quiet');
+  const receipt = {
+    ...auth,
+    supervisor,
+    task,
+    repo,
+    destination: target,
+    issue: '12',
+    evidence: 'verified real candidate and target landing'
+  };
+  for (const change of [
+    { repo: 'else' },
+    { supervisor: 'foreign' },
+    { issue: '15' },
+    { task: 'changed' },
+    { destination: 'stale' },
+    { evidence: '' }
+  ])
+    w.call('landed', { ...receipt, ...change }, false);
+  w.call('landed', receipt);
+  w.call('landed', receipt);
+  const report = w.call('finish', { ...auth, ...clean });
+  assert.equal(report.totals.queued, 0);
+  assert.equal(report.totals.merged, 1);
+  assert.equal(report.repositories[0].outcome, 'quiet');
+  assert.ok(JSON.stringify(report).includes(receipt.evidence));
+});

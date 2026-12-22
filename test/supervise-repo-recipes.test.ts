@@ -1442,6 +1442,21 @@ describe('repository visits', () => {
       confirmed: true
     };
     assert.equal(c.probe(read).outcome, 'probe');
+    const all = world({
+      work: { tracker: 'linear' },
+      maintainRepo: { schedule: true }
+    });
+    assert.deepEqual(
+      all.probe({ ...read, schedule: 0, due: ['write-docs'] }).due,
+      ['write-docs']
+    );
+    const before = c.probe({ ...read, schedule: 0, due: ['write-docs'] });
+    assert.equal(before.outcome, 'probe');
+    assert.deepEqual(before.due, ['write-docs']);
+    assert.deepEqual(before.sources, { upkeep: 1 });
+    const incomplete = c.probe({ ...read, schedule: 11 });
+    assert.equal(incomplete.sources.upkeep, 'unknown');
+    assert.ok(incomplete.blockers.some((s: string) => s.includes('upkeep')));
     assert.equal(
       c.probe({ ...read, confirmed: false }, unattended).outcome,
       'probe'
