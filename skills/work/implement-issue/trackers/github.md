@@ -34,6 +34,10 @@ Only an implementing worker authorized to edit its own PR may set `mode=repair` 
 
 ````sh
 # closing-declaration:begin
+if [ "$(jq -rn '"x"')" != x ]; then
+  jq() { command jq -b "$@"; }
+  [ "$(jq -rn '"x"')" = x ] || exit 1
+fi
 check_pr() {
   live=$(gh pr view "$pr" --repo "$pr_repo" --json number,author,state,headRefName,headRefOid,baseRefName,isCrossRepository,isDraft,body) || return 1
   printf '%s\n' "$expected" "$live" | jq -es --arg n "$n" --arg pr "$pr" --arg ref "$ref" '
@@ -45,13 +49,16 @@ check_pr() {
 }
 check_pr || exit 1
 next=$(printf %s "$live" | jq -ecr --arg mode "$mode" --arg n "$n" --arg actor "$actor" '
-  def targets: [.body | scan("\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[\\s:]+\\S*[#/]\\d+"; "i")];
-  def visible: .body | gsub("\r\n"; "\n") | gsub("<!--.*?(-->|\\z)"; ""; "m")
-    | gsub("^ {0,3}(?<f>~~~+|```+).*?(^ {0,3}\\k<f> *$|\\z)"; ""; "m") | split("\n");
+  def targets: [scan("\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[\\s:]+\\S*(?:#|/(?:issues|pull)/)\\d+"; "i")];
+  def visible: gsub("\r\n?"; "\n")
+    | gsub("<!--.*?-->|^ {0,3}(?<f>~~~+|```+)(?![`~])[^\n]*\n.*?^ {0,3}\\k<f>[ \t]*$|(?<!`)`[^`\n]+`(?!`)"; "."; "m")
+    | if test("<!--|-->|`|^ {0,3}~~~|</?(pre|code|script|style|textarea)\\b"; "i")
+      then error("uncertain markup") else . end;
   . as $old | ("Closes #"+$n) as $line
-  | if targets == [] and $mode == "repair" and $actor != "" and .author.login == $actor
+  | if (.body|targets) == [] and $mode == "repair" and $actor != "" and .author.login == $actor
     then .body += "\n\n"+$line else . end
-  | if targets != [$line] or (visible|index($line)) == null then error("missing or ambiguous closure")
+  | (.body|visible) as $text
+  | if ($text|targets) != [$line] or ($text|split("\n")|index($line)) == null then error("missing or ambiguous closure")
     elif . == $old then "ok" else . end') || exit 1
 if [ "$next" != ok ]; then
   expected=$next

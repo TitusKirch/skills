@@ -2261,6 +2261,18 @@ describe('the pull requests that mention an issue are read in full or not at all
   });
 });
 
+function windowsJq(real: string) {
+  return `#!/bin/sh
+case "$1" in
+-b) shift; exec ${real} "$@" ;;
+-brn) shift; exec ${real} -rn "$@" ;;
+esac
+out=$(${real} "$@"); status=$?
+[ -z "$out" ] || printf '%s\\n' "$out" | sed "s/$/$(printf '\\r')/"
+exit $status
+`;
+}
+
 describe('GitHub worktree handoff', () => {
   const file = 'skills/work/implement-issue/trackers/github.md';
   const bound = {
@@ -2289,6 +2301,12 @@ describe('GitHub worktree handoff', () => {
     try {
       const expected = JSON.stringify({ ...bound, body, ...snapshot });
       writeFileSync(join(dir, 'pr'), expected);
+      if (fault === 'windows') {
+        const real = spawnSync('sh', ['-c', 'command -v jq'], {
+          encoding: 'utf8'
+        }).stdout.trim();
+        writeFileSync(join(dir, 'jq'), windowsJq(real), { mode: 0o755 });
+      }
       writeFileSync(
         join(dir, 'gh'),
         `#!/bin/sh
@@ -2370,6 +2388,36 @@ esac
     );
   });
 
+  it('verifies a real declaration with the repository template and ignores prose fractions', () => {
+    const template = readFileSync(
+      join(ROOT, '.github/pull_request_template.md'),
+      'utf8'
+    );
+    const body = `${template}\nFixes 3/4 of failures.\n\nCloses #653`;
+    const got = check(body);
+    assert.equal(got.status, 0, got.stderr);
+    assert.deepEqual(got.calls, ['view']);
+    for (const other of [
+      'Fixes #42',
+      'Resolves https://ghe.test/o/r/issues/42'
+    ]) {
+      const conflict = check(`${body}\n${other}`, { repair: true });
+      assert.notEqual(conflict.status, 0, other);
+      assert.deepEqual(conflict.calls, ['view']);
+    }
+  });
+
+  it('preserves the original CRLF body and recognizes success on native Windows jq', () => {
+    const body = 'Refs #653\r\nA second line.';
+    const repaired = check(body, { repair: true, fault: 'windows' });
+    const wanted = `${body}\n\nCloses #653`;
+    assert.equal(repaired.pr.body, wanted);
+    assert.equal(repaired.status, 0, repaired.stderr);
+    const ok = check(wanted, { fault: 'windows' });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(ok.calls, ['view']);
+  });
+
   it('refuses another target, competing declarations and examples instead of editing them', () => {
     for (const body of [
       'Closes #6530',
@@ -2379,7 +2427,13 @@ esac
       'See `Closes #653`',
       '> Closes #653',
       '~~~markdown\nCloses #653\n~~~',
-      '<!--\nCloses #653\n-->'
+      '<!--\nCloses #653\n-->',
+      '<pre>\nCloses #653\n</pre>',
+      'Text with `an example\nCloses #653\nend`.',
+      '<pre class="plain">\nRefs #653',
+      'Still `open',
+      '~~~markdown\nRefs #653',
+      '<!-- Refs #653'
     ]) {
       const conflict = check(body, { repair: true });
       assert.notEqual(conflict.status, 0, body);
@@ -2614,17 +2668,7 @@ describe('a native Windows jq', () => {
         ...tools,
         ...more
       });
-    const windows = approved({
-      jq: `#!/bin/sh
-case "$1" in
--b) shift; exec ${real} "$@" ;;
--brn) shift; exec ${real} -rn "$@" ;;
-esac
-out=$(${real} "$@"); status=$?
-[ -z "$out" ] || printf '%s\\n' "$out" | sed "s/$/$(printf '\\r')/"
-exit $status
-`
-    });
+    const windows = approved({ jq: windowsJq(real) });
     assert.equal(windows.status, 0, windows.stderr);
     assert.equal(JSON.parse(windows.stdout).approved, 'current');
     assert.equal(windows.stdout, approved({}).stdout);
