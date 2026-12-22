@@ -2407,6 +2407,20 @@ esac
     }
   });
 
+  it('counts only visible declarations after fenced examples and never edits into an open fence', () => {
+    for (const fence of ['```', '~~~']) {
+      const prefix = '## Example\n\n' + fence + 'sh\n';
+      const visible = check(prefix + 'Fixes #42\n' + fence + '\n\nCloses #653');
+      assert.equal(visible.status, 0, visible.stderr);
+      assert.deepEqual(visible.calls, ['view']);
+      for (const text of ['Closes #653\n' + fence, 'Refs #653']) {
+        const hidden = check(prefix + text, { repair: true });
+        assert.notEqual(hidden.status, 0, text);
+        assert.deepEqual(hidden.calls, ['view']);
+      }
+    }
+  });
+
   it('preserves the original CRLF body and recognizes success on native Windows jq', () => {
     const body = 'Refs #653\r\nA second line.';
     const repaired = check(body, { repair: true, fault: 'windows' });

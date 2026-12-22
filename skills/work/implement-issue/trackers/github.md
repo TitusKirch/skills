@@ -51,8 +51,8 @@ check_pr || exit 1
 next=$(printf %s "$live" | jq -ecr --arg mode "$mode" --arg n "$n" --arg actor "$actor" '
   def targets: [scan("\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[\\s:]+\\S*(?:#|/(?:issues|pull)/)\\d+"; "i")];
   def visible: gsub("\r\n?"; "\n")
-    | gsub("<!--.*?-->|^ {0,3}(?<f>~~~+|```+)(?![`~])[^\n]*\n.*?^ {0,3}\\k<f>[ \t]*$|(?<!`)`[^`\n]+`(?!`)"; "."; "m")
-    | if test("<!--|-->|`|^ {0,3}~~~|</?(pre|code|script|style|textarea)\\b"; "i")
+    | gsub("(?m)<!--.*?-->|^ {0,3}(?<f>~~~+|```+)(?![`~])[^\n]*\n.*?^ {0,3}\\k<f>[ \t]*$|(?<!`)`[^`\n]+`(?!`)"; "."; "m")
+    | if test("(?m)<!--|-->|`|^ {0,3}~~~|</?(pre|code|script|style|textarea)\\b"; "i")
       then error("uncertain markup") else . end;
   . as $old | ("Closes #"+$n) as $line
   | if (.body|targets) == [] and $mode == "repair" and $actor != "" and .author.login == $actor
