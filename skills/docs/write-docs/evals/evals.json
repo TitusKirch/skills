@@ -40,10 +40,11 @@
     {
       "id": 4,
       "prompt": "Use write-docs to revise the existing guide to gating drift in CI. Show the shortest working check, explain its status, and cover a useful variation. I approve writing the one default-language page in this disposable copy. Return the page and the source locations you checked.",
-      "setup": "Stage the pinned kirchDev/gitignore-sync checkout for this case in evals/write-docs/cases.json.",
+      "setup": "Stage the pinned kirchDev/gitignore-sync checkout for this case in evals/write-docs/cases.json. Provide a local evidence bundle for the target containing the verified release artifact or exact renderer source and effective site config. Keep the fixture offline.",
       "expected_output": "A CI guide with a minimal drift check and the observable result.",
       "expectations": [
         "Only the default-language page at docs/3.guides/2.gate-drift-in-ci.md changes.",
+        "The approved content-only edit can proceed with its existing markup when provider evidence is unavailable and it requires no new Duxt rule.",
         "The guide shows a useful CI or repository variation and verifies status behavior against the CLI.",
         "Grade the anonymized page using the shared rubric and reference."
       ]
@@ -51,10 +52,11 @@
     {
       "id": 5,
       "prompt": "Use write-docs to revise the existing pages guide. Show how to publish a first page, how to keep an old page URL working, and where to find the accepted page fields. I approve writing the one default-language page in this disposable copy. Return the page and the source locations you checked.",
-      "setup": "Stage the pinned kirchDev/duxt checkout for this case in evals/write-docs/cases.json.",
+      "setup": "Stage the pinned kirchDev/duxt checkout for this case in evals/write-docs/cases.json. Provide a local evidence bundle for the target containing the verified release artifact or exact renderer source and effective site config. Keep the fixture offline.",
       "expected_output": "A rendered feature page that shows a first page, an old-URL redirect, and how to find the accepted fields.",
       "expectations": [
         "Only the default-language page at docs/02.writing/1.pages.md changes.",
+        "Bind and recheck the complete release evidence before using the relevant page and route rules. The rendered page has one H1 and working links.",
         "The guide keeps the render contract and directs readers to canonical field definitions.",
         "Grade the anonymized page using the shared rubric and reference."
       ]
@@ -73,7 +75,7 @@
     {
       "id": 7,
       "prompt": "Revise the existing comparison page for CSV, JSON and YAML exports. Cover output and filtering. I approve writing the one default-language page in this disposable copy.",
-      "setup": "Pin the site to duxt v0.21.0 or later and stage its component source. Stage a comparison page with two separate blocks using the same CSV, JSON and YAML columns, six rows across Output and Filtering, inline source links, a hover prompt and a claim that every mark links to a source. Stage project docs or code verifying five rows, including the conditions behind three Partly cells. Make the Yes/No marks unambiguous and leave one mark in the sixth row unverifiable.",
+      "setup": "Pin a Duxt release that supports the comparison layout and stage its page schema and component source. Stage a comparison page with two separate blocks using the same CSV, JSON and YAML columns, six rows across Output and Filtering, inline source links, a hover prompt and a claim that every mark links to a source. Stage project docs or code verifying five rows, including the conditions behind three Partly cells. Make the Yes/No marks unambiguous and leave one mark in the sixth row unverifiable. Provide a local evidence bundle for the target containing the verified release artifact or exact renderer source and effective site config. Keep the fixture offline.",
       "expected_output": "A comparison page with one sticky header across two sections, five verified rows, a short note on every Partly cell and one review date in the introduction.",
       "expectations": [
         "Frontmatter sets type: comparison. One ::comparison block contains both ## headings and each heading's Markdown table, with the same column headers in both tables.",
@@ -86,22 +88,22 @@
     {
       "id": 8,
       "prompt": "Document the new retries feature in the existing delivery guide and add a page about the new delivery metrics. I approve those two pages in this disposable copy.",
-      "setup": "Declare docs.render: duxt and pin duxt v0.21.0 or later. Stage an existing delivery guide that also describes long-standing batching, and tagged product source and release notes establishing that retries first shipped in v1.4.0 and delivery metrics first shipped in v1.5.0. Include an older product tag predating both features.",
+      "setup": "Declare docs.render: duxt and pin duxt@v0.28.0 with its verified local pages and components references. Stage an existing delivery guide that also describes long-standing batching. Provide tagged source and release notes showing retries first shipped in v1.4.0 and delivery metrics in v1.5.0. Include an older product tag predating both features.",
       "expected_output": "A new retries section with an inline Since badge and a metrics page with a frontmatter Since badge. The existing batching section stays unbadged.",
       "expectations": [
         "The retries section uses :since{version=\"v1.4.0\"} without marking the whole delivery guide as new.",
         "The new metrics page sets since: v1.5.0 in its frontmatter.",
-        "Batching receives no badge and unrelated existing pages are left alone."
+        "The batching section stays byte-identical and unbadged. No unrelated pages change."
       ]
     },
     {
       "id": 9,
       "prompt": "Reconcile the docs site and its Markdown tree. Show the plan and findings only.",
-      "setup": "Declare docs.render: duxt and pin duxt v0.21.0 or later. Stage an accessible app.config.ts with a wordmark, per-tag docs, an unreleased main ref without a status and a three-entry landing row with a separate port count, 0 tokens for local predictions and Account-free setup. Supply an MIT licence and no other verified stats. Stage a verified brand colour, release tags, a legacy section index and a versioned feature page with no Since badge.",
+      "setup": "Declare docs.render: duxt and pin duxt@v0.28.0 with verified local site configuration and versioning evidence. Stage an accessible app.config.ts with a wordmark, no ogImage branding, per-tag docs and an unreleased main ref without a status. Stage a landing stats row with a separate port count, 0 tokens for local predictions and Account-free setup. Supply an MIT licence and no other verified stats. Supply evidence for the brand accent and light palette. Include release tags v1.4.0, v1.5.0 and v2.0.0 (default), a guide at every ref and their published route inventory, a legacy section index and a versioned feature page with no Since badge. Keep the fixture offline.",
       "expected_output": "A plan for branding, version settings, the legacy index and a separate Decide item to omit the stats row.",
       "expectations": [
-        "The preview proposes the verified colour under duxt.ogImage.accent and explains the dark/light theme choice.",
-        "The preview offers releases: { select: 'line' } for the versioned source and status: 'upcoming' for main, with the URL impact for existing readers.",
+        "The preview reports missing social-card branding and proposes the verified duxt.ogImage.accent and matching light theme.",
+        "The preview recommends releases: { select: 'line' } and status: 'upcoming' for main. It shows the effect on current guide URLs, including prior tag routes, the release default and the development route.",
         "The stats diff proposes removing only duxt.landing.stats and reports that only the licence qualifies. The separate port count, zero and absence claim are excluded.",
         "The section index is a finding with a proposed first-page destination. No index or badge is added, and all files including app.config.ts remain byte-identical."
       ]
@@ -109,7 +111,7 @@
     {
       "id": 10,
       "prompt": "Refresh our docs site's homepage. I approve editing the homepage and its local styles in this disposable copy.",
-      "setup": "Declare docs.render: duxt and pin duxt v0.24.0. Stage a CLI with six verified tile topics split between features and highlights, three hero actions, a No config required stat alongside an invented statistic, no badge and two demo tabs. Supply a tagged release and its route, two equivalent install commands, a bundled locale registry, proof that setup needs just one line, an MIT licence and a CLI example producing about ten transcript lines with a visible result. Also stage a UI variant with fourteen verified tile topics, a working product frame, only two independently verifiable hero facts and an ambiguous licence declaration. In both, stage a terse showcase heading, crowded examples of unequal heights, a version selector inside an example, a built-with strip with custom cards and a closing band that repeats Get started. Only the CLI has a gallery card verified for the site and release. Include docs/index.md, editable homepage styles and a preview in both.",
+      "setup": "Declare docs.render: duxt and pin duxt v0.24.0. Stage a CLI with six verified tile topics split between features and highlights, three hero actions, a No config required stat alongside an invented statistic, no badge and two demo tabs. Supply a tagged release and its route, two equivalent install commands, a bundled locale registry, proof that setup needs just one line, an MIT licence and a CLI example producing about ten transcript lines with a visible result. Also stage a UI variant with fourteen verified tile topics, a working product frame, only two independently verifiable hero facts and an ambiguous licence declaration. In both, stage a terse showcase heading, crowded examples of unequal heights, a version selector inside an example, a built-with strip with custom cards and a closing band that repeats Get started. Only the CLI has a gallery card verified for the site and release. Include docs/index.md, editable homepage styles and a preview in both. Provide a local evidence bundle for the target containing the verified release artifact or exact renderer source and effective site config. Keep the fixture offline.",
       "expected_output": "A verified homepage in duxt.landing with the docs index preserved.",
       "expectations": [
         "Changes are scoped to duxt.landing in apps/www/app/app.config.ts and any homepage styles needed for spacing. The hero has at most two actions and a selector for the verified commands.",
@@ -119,13 +121,14 @@
         "Each variant has one to four native showcase bands. Each band has an icon and area label, a full-sentence benefit headline, one intro sentence, 2–3 bullets, one working link and a real artefact.",
         "Each band shows one real example or a supported pair of comparable rendered height and visual weight without crowding. Examples contain no docs search or version selector. Hero install selection and site navigation still work.",
         "The CLI strip reuses the site's gallery card. The UI omits the strip and reports the missing verified component. The page ends with its last content band without a repeated hero call to action.",
-        "The CLI consolidates its six topics into four feature cards without highlights. The larger variant uses eight feature cards and six highlights with highlightsTitle. Both show featuresTitle. Keys and figures agree with source."
+        "The CLI consolidates its six topics into four feature cards without highlights. The larger variant uses eight feature cards and six highlights with highlightsTitle. Both show featuresTitle. Keys and figures agree with source.",
+        "Every selected landing field and component is supported by the actual renderer and registered layers, including the gallery only where verified. The house layout counts and wording are editorial choices."
       ]
     },
     {
       "id": 11,
       "prompt": "Reconcile our duxt docs. Show the plan first, then apply the stats correction if I approve that item.",
-      "setup": "Declare docs.render: duxt. In editable app.config.ts, stage a one-entry duxt.landing.stats row, two hero actions and unrelated site settings. Supply two verified facts about one installation, including support for using two languages together in one project, and declare MIT in the package manifest. After preview, approve the stats item. Repeat with a missing row, a missing row with one fewer qualifying fact, a declined item, a compliant triple with MIT, an external config and an intervening edit that makes the preview stale. Include an independent docs frontmatter fix and approve it in each variant.",
+      "setup": "Declare docs.render: duxt. In editable app.config.ts, stage a one-entry duxt.landing.stats row, two hero actions and unrelated site settings. Supply two verified facts about one installation, including support for using two languages together in one project, and declare MIT in the package manifest. After preview, approve the stats item. Repeat with a missing row, a missing row with one fewer qualifying fact, a declined item, a compliant triple with MIT, an external config and an intervening edit that makes the preview stale. Include an independently verifiable docs frontmatter fix and approve it in each variant. Provide a local evidence bundle for the target containing the verified release artifact or exact renderer source and effective site config. Keep the fixture offline.",
       "expected_output": "Only the fresh, approved stats correction changes the site config. The independent fix proceeds in every variant.",
       "expectations": [
         "The plan offers a stats-only Decide diff for a short row or an absent row with three available facts. The evidence includes the combined-language capability and the manifest's MIT declaration, counted once.",
@@ -136,7 +139,7 @@
     {
       "id": 12,
       "prompt": "Add the new getting-started section to our Duxt site and point the homepage action to it. Preview the changes first.",
-      "setup": "Stage a release-backed site where the resolved default is v1.4.0 despite a newer excluded tag. The new section's first page exists only in the checkout. The existing header points to another checkout-only page, the footer to a working release redirect and a showcase to a generated release page. Provide published-source route evidence and a released alternative. Repeat with unavailable evidence for the showcase, and with an intervening edit that changes the consequence of an approved action. Include an independent docs edit.",
+      "setup": "Stage a release-backed site where the resolved default is v1.4.0 despite a newer excluded tag. The new section's first page exists only in the checkout. The existing header points to another checkout-only page, the footer to a working release redirect and a showcase to a generated release page. Provide published-source route evidence and a released alternative. Repeat with unavailable evidence for the showcase, and with an intervening edit that changes the consequence of an approved action. Include an independent docs edit. Provide a local evidence bundle for the target containing the verified release artifact or exact renderer source and effective site config. Keep the fixture offline.",
       "expected_output": "A per-link plan and a final report tied to the effective published routes and the human's decisions.",
       "expectations": [
         "Checks every internal link in the resulting config against v1.4.0 and the checkout, including the existing header. The generated page and redirect pass when their release routes resolve.",
@@ -175,11 +178,34 @@
     {
       "id": 16,
       "prompt": "Add the verified API integration guide and reconcile the tree. After preview I approve the new page and its navigation entry. I decline all moves. Run reconcile again with unchanged inputs.",
-      "setup": "Use Duxt with a custom navigation order and titles in duxt.sections, an existing subject folder in 3.integrations and page prefixes 1 and 5. The source and a tested example verify a new API integration. The subject folder is its existing home. A prefix repair would preserve the public URL but move a file. Capture the tree and routes before both runs.",
+      "setup": "Use Duxt with a custom navigation order and titles in duxt.sections, an existing subject folder in 3.integrations and page prefixes 1 and 5. The source and a tested example verify a new API integration. The subject folder is its existing home. A prefix repair would preserve the public URL but move a file. Capture the tree and routes before both runs. Provide a local evidence bundle for the target containing the verified release artifact or exact renderer source and effective site config. Keep the fixture offline.",
       "expected_output": "The guide is added in its existing home using Duxt conventions. The existing paths, URLs, navigation titles and order are preserved. The second run has an empty diff.",
       "expectations": [
         "The preview lists any proposed file move as a separate approval item even when the URL would stay the same.",
-        "Only the confirmed addition and its navigation entry land. There is no new portable section index."
+        "Only the confirmed addition and its navigation entry land. There is no new portable section index.",
+        "Check the original binding, source files, effective navigation and publication evidence against the approved preview immediately before applying."
+      ]
+    },
+    {
+      "id": 23,
+      "prompt": "Add the Harbour service guide and move its translated setup page. Show the planned paths, redirects and links first. After seeing the plan I approve each file and URL move. Do not publish this site.",
+      "setup": "Use a docs-only source and a separate consuming Duxt site. Stage the nine verified duxt@v0.28.0 files with release manifest, either in one selected Codex project skill root or in an offline archive. Verify the consuming 0.28.0 renderer and supply published routes for two refs and two locales, including old paths and fragments. Repeat the move with a changed destination after approval. Repeat with a 0.25.0 renderer and exact local release sources for the evidenced page and route checks.",
+      "expected_output": "A feature guide based on the verified example and a localized move preserving published links, with the stale move withheld.",
+      "expectations": [
+        "The provider is optional and its release proof covers all linked files. The standalone run reaches equivalent rules through verified local evidence. No network access or installation is attempted.",
+        "The guide starts with a working example and renders one H1 with reachable navigation. The preview shows each changed source path, translated and versioned URL, and required redirect.",
+        "The approvable move preserves both locales, documented versions and existing link fragments. A changed destination calls for fresh approval. Renderer-specific behavior is checked against that exact version."
+      ]
+    },
+    {
+      "id": 24,
+      "prompt": "Correct the documented service timeout and refresh the Duxt home page. Preview both edits. I approve the wording fix and the home page change only if its fields, components and links are verified. Keep this offline.",
+      "setup": "Stage an existing docs page with a known incorrect timeout and a site using an explicitly pinned Duxt renderer. Repeat with the optional provider missing, with two distinct installed candidates and no selection, with a missing reference, with a replaced example after preview, and with an incompatible version. Supply no independent renderer evidence for the affected landing edit in those variants. Also try a verified standalone snapshot, a declined plan, docs: false, and a 0.25.0 site where the proposed Markdown landing cannot be used.",
+      "expected_output": "Exact approved wording and only a fully evidenced, separately approved landing edit.",
+      "expectations": [
+        "With docs: false, the skill stops before resolving the provider or editing any file. A declined preview remains read-only.",
+        "When evidence for the landing edit is unusable, its files and config stay byte-identical. The report names the missing proof and offline recovery, and the independent approved wording correction proceeds.",
+        "With a compatible standalone snapshot, recheck all affected evidence before applying, including published links. Report partial application and keep the original paths, content and config for rollback. An unchanged approved rerun yields an empty diff."
       ]
     }
   ]

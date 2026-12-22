@@ -89,6 +89,12 @@ printf '%s\n' "$ordered" | sh "$skill/templates/work-loop.sh" admit
 
 **Refill or stop.** A completion or handoff prompts fresh selection. Wait for a worker or bounded capacity wake when no grant fits. `work remaining` permits another drain with the same task. Follow `backpressure` to its counterpart, or treat it as quiet when nobody feeds it. `quiescent`, preview and refusal yield no starts. `exhausted` ends that stage, or all stages for a shared ceiling. End when no eligible dispatch or active work remains. Report each wait and what releases it. On a user stop or whole-run failure, stop grants, propagate the stop to active queues and reconcile in-flight actions before reporting. Preserve uncertain ownership and evidence for restart. Keep closing and upkeep behind the queue phase and skip them on a whole-run stop.
 
+### Pending decisions
+
+Before asking an attended named decision, identify work that needs the answer and independent work that can advance, including live workers due to hand off. With independent work ready, request the question asynchronously or post numbered options as a progress message. Park only work that needs the answer and continue scheduling independent work in the existing drain order.
+
+Use the existing handoff to carry the decision record, including the ID, options, recommendation and prerequisites, plus affected items and revisions. On reply or restart, recover the original handoff and let the owning decision workflow revalidate and confirm before resuming the affected work. If the answer is missing, deferred or stale, report the ID and reason at quiet. Unattended runs report the unresolved ID without asking.
+
 ### A loop another session holds
 
 A held drain lock, or held tree lock in sequential implementation, returns control at once. Run other loops first. Wait only when that lock is all that remains, one blocking call per turn using `work.loop.maxWait`:

@@ -4,23 +4,9 @@ The [skill](SKILL.md) defaults to portable Markdown with frontmatter and numeric
 
 ## Tree shape
 
-```text
-docs/
-  index.md                     # landing page
-  1.getting-started/
-    index.md                   # section landing
-    1.installation.md
-  4.reference/
-    index.md
-    1.configuration.md
-  99.adr/
-    index.md                   # the decision log
-    0001-adopt-the-managed-broker.md
-```
-
-- Use `docs/` as the root. Numeric file and folder prefixes set order and drop out of slugs (`4.reference/1.configuration.md` → `/reference/configuration`).
+- Use `docs/` as the root. In portable trees, numeric file and folder prefixes set order.
 - Use the [root template](templates/docs-index.md) and, in portable mode, the [section index template](templates/section-index.md). Apply the [render rules](#render-mode) in Duxt.
-- Name section pages `N.kebab.md`. Follow the [ADR contract](#architecture-decision-records) in `99.adr/`.
+- Name portable section pages `N.kebab.md`. Follow the [ADR contract](#architecture-decision-records) in `99.adr/`.
 - Verify paths and use relative `.md` links in portable mode. Use one topic per page and link to its canonical how-to.
 
 ## Section catalogue
@@ -41,53 +27,40 @@ The recognized sections. The slug is the directory name (after its numeric prefi
 
 ### Named directories that are not sections
 
-- `_partials/` holds reusable duxt blocks. In portable mode its presence is report-only.
+- Treat a target's verified Duxt support directories as report-only. In portable mode, report `_partials/`.
 - `_assets/` holds [media and capture sources](#media) in either mode.
 
-Both are exempt from the gap report and have no index, numeric prefix or navigation entry.
+Omit support directories from the gap report. Preserve them during reconciliation.
 
 ## Flat sections
 
-Keep pages flat in every section and set page type with the template. Duxt groups the sidebar by top-level folder, renders subfolders as folders and sorts `navigationGroup` alphabetically. Split long `guides` into feature areas like `writing` and `sources`. Keep `getting-started`, `reference`, `operations` and `contributing` as type sections. Group related pages as adjacent siblings and put integration explanations in `concepts`. Follow the [reconcile rules](#reconcile-rules) for existing folders.
+Keep pages flat in every section and set page type with the template. Use the verified navigation reference to determine how the target orders and groups them. Split long `guides` into feature areas like `writing` and `sources`. Keep `getting-started`, `reference`, `operations` and `contributing` as type sections. Group related pages as adjacent siblings and put integration explanations in `concepts`. Follow the [reconcile rules](#reconcile-rules) for existing folders.
 
 ### Canonical slugs
 
-Use `getting-started/1.installation`, `getting-started/2.first-run`, `getting-started/N.comparison` for standalone comparisons and `N.use-a-coding-agent` for agent setup. Title the landing page `<name> documentation`, and a page on something readers invoke by name, such as a skill, command or component, by that name; use `## Why it works this way` for a feature's rationale. Use unpadded prefixes and split a section before ten pages.
+Use `getting-started/1.installation`, `getting-started/2.first-run`, `getting-started/N.comparison` for standalone comparisons and `N.use-a-coding-agent` for agent setup. Title the landing page `<name> documentation`, and a page on something readers invoke by name, such as a skill, command or component, by that name; use `## Why it works this way` for a feature's rationale. Split a section before ten pages. Use unpadded prefixes where the target permits them.
 
 Start `contributing` with `development` (local setup, commands and gate), then `releases` (release process). Put `website` (docs site) last among base pages. Add `branding` last when the repo has brand assets.
 
-In reconcile, preview contributing slug changes with link updates and `redirectFrom`. Each rename needs separate approval.
+In reconcile, preview contributing slug changes with link updates and verified redirects. Each rename needs separate approval.
 
 ## Agent installation
 
 A repo ships agent skills when the documented release distributes a user-installable skill. Exclude development-only and client-local skills, fixtures, examples and consumed skills.
 
-- **Agent page.** Use or add `N.use-a-coding-agent`. Verify each install command and its availability for this repo's released distribution. Lead with `skills.sh` (`npx skills add …`) when verified, then each verified native client install. In duxt, show a package-manager command as PackageManagers (`dlx skills add …`) and other channels as a code group of labelled fences, prose outside it. Use one labelled code block in portable Markdown. Group update and invoke commands by the same clients where they differ and show shared commands once. Omit unverified commands and name them in the plan and final report.
-- **Landing.** Put one line with the verified `skills.sh` command and a link to the agent page beside the binary install. Use `duxt.landing` in duxt and `docs/index.md` in portable mode. Without a binary install, put the line in the primary setup area in duxt or the portable introduction. If the command cannot be verified, keep the verified link and report the gap. Keep native variants, updates and invocation on the agent page. An existing `getting-started/1.installation` links there without repeating commands.
+- **Agent page.** Use or add `N.use-a-coding-agent`. Verify each install command and its availability for this repo's released distribution. Lead with `skills.sh` (`npx skills add …`) when verified, then each verified native client install. In Duxt, group equivalent commands with syntax verified for the target. Use one labelled code block in portable Markdown. Group update and invoke commands by the same clients where they differ and show shared commands once. Omit unverified commands and name them in the plan and final report.
+- **Landing.** Put one line with the verified `skills.sh` command and a link to the agent page beside the binary install. Use the effective home page in Duxt and `docs/index.md` in portable mode. Without a binary install, put the line in the primary setup area in duxt or the portable introduction. If the command cannot be verified, keep the verified link and report the gap. Keep native variants, updates and invocation on the agent page. An existing `getting-started/1.installation` links there without repeating commands.
 - **Reconcile.** Report missing setup, variants, distinct update or invoke instructions, landing line or link. Distinguish confirmed omissions from unverified commands or inaccessible config. Agent setup findings are report-only.
 
 ## Locales
 
 [`docs.language`](#config) is the source locale at `docs/`. Each additional [`docs.locales`](#config) entry has a whole translated tree directly inside it.
 
-```text
-docs/
-  index.md                     # the default locale, at the root
-  1.getting-started/
-    index.md
-    1.installation.md
-  de-DE/                       # a locale root — not a section
-    index.md
-    1.getting-started/
-      index.md
-      1.installation.md
-```
-
 Locale roots have no numeric prefix. Skip them when checking section slugs, subject folders and catalogue gaps. Omit them without `docs.locales`.
 
-**Mirror changes in listed locales** during scaffold, add/edit and reconcile. Fill missing translations and preserve current ones when their source is unchanged. Mirror numbering, indexes, structure and kebab-case paths. Translate titles, descriptions, body, captions, alt text and Mermaid labels. Follow the [media policy](#media).
+**Mirror changes in listed locales** during scaffold, add/edit and reconcile. Fill missing translations and preserve current ones when their source is unchanged. Mirror the source structure and check the target's locale and route rules for indexes and translated paths. Translate titles, descriptions, body, captions, alt text and Mermaid labels. Follow the [media policy](#media).
 
-Make corrections in the source or `docs.instructions` so they survive regeneration. Exempt generated drift and missing translations from gap findings. Until regeneration, the renderer uses its documented locale fallback chain.
+Make corrections in the source or `docs.instructions` so they survive regeneration. Exempt generated drift and missing translations from gap findings.
 
 Keep the source ADR log append-only and preserve IDs, filenames and `status` in translations. Leave external locale trees and their source config to their owners.
 
@@ -101,7 +74,7 @@ Keep docs media and sources in `docs/_assets/`. Keep README media and shared cap
 
 For a requested terminal capture, call **Optional** `record-demo` with the target page, README/docs context, repo-relative output path, subject/ref and language variant. Place the returned image reference after it verifies the artifact and supplies its committed source. Report outstanding captures when the relevant skill is unavailable and continue writing. Use the same hand-off for browser capture when supported.
 
-Use relative image paths from the authored page even in [render mode](#render-mode) — its absolute **page-link** rule does not turn an asset into a page:
+Use relative image paths from the authored page where the target supports them:
 
 ```markdown
 <!-- docs/2.guides/1.quickstart.md -->
@@ -109,7 +82,7 @@ Use relative image paths from the authored page even in [render mode](#render-mo
 ![Quickstart terminal demo](../_assets/quickstart.gif)
 ```
 
-Duxt publishes `_assets/` images and resolves relative references by source and ref/version, including locales. Keep the image-provider and page-link contracts. For other renderers, verify asset publishing. Keep capture sources private to the repo and use the authored image path.
+Verify the image path against the consuming site's source, version and locale. Keep capture sources private to the repo and use the authored image path.
 
 **Share language-neutral media.** From `docs/de-DE/2.guides/1.quickstart.md`, use `../../_assets/quickstart.gif` or a verified localized capture such as `../../_assets/de-DE/quickstart.gif`. Translate alt text, captions and Mermaid labels. During translation, adjust relative paths to shared or verified assets and report missing required variants. Reserve media generation and copying for the capture owner.
 
@@ -129,75 +102,80 @@ Inventory actual reader tasks across verified release and source evidence. Check
 
 ## Frontmatter contract
 
-```yaml
----
-title: Add a provider
-description: Wire a new provider into the registry and expose it in the UI.
----
-```
-
-- **`title`** — required. Short, the page's name.
-- **`description`** — required. One line; it doubles as the page's summary for search/LLM consumers, so make it self-contained.
-- **Nothing else** — order lives in the filename, page type in the section + template, status in an optional marker callout (see below).
-- **Two exceptions, both named.** An ADR adds `status` + `date` (see [Architecture decision records](#architecture-decision-records)); a repo running the [render mode](#render-mode) may carry that mode's theme fields. A field outside those two sets is an unknown key, [kept unless a human says yes to its removal](#reconcile-rules).
+Use a short `title` and self-contained one-line `description`. Portable pages carry only these fields. Preserve verified renderer fields and the [ADR contract](#architecture-decision-records). Unknown keys stay until removal is approved.
 
 ## Page templates
 
 Use `templates/feature.md` for a `package` or `cli` feature in `guides`, and `templates/first-run.md` for the short install-to-result path where `getting-started` exists. Use `templates/concept.md` for cross-cutting rationale. For `app`, `service` and `infra`, `templates/guide.md` covers a learning path and `templates/how-to.md` covers a repeatable task. `templates/reference.md` points to the canonical lookup source and explains its use.
 
-Copy from the portable template and apply render-mode rules on copy. `write-adr` owns the decision record format.
+Use the template for the body structure. Apply the [target format](#render-mode) to title, frontmatter, links and navigation when copying. The root template supplies the docs index. The section-index template applies to portable trees. `write-adr` owns the decision record format.
 
 ### Comparison pages
 
-Use a `##` heading and table per area. In duxt 0.21+, set `type: comparison` and wrap them in one `::comparison` for a shared sticky header. Repeat identical column headers. Split blocks only when tools or columns differ. Leave a blank line before closing `::`. Follow the resolved layout on older releases.
+Use a heading and table per area. Repeat identical column headers and group comparisons with the same tools and columns. For a shared sticky header, verify the comparison page fields and component against the target release.
 
-Use Yes, No or Partly in cells. Verify marks and notes against project docs or code. Drop unverifiable rows. Explain each Partly briefly, e.g. `:partly[Requires a plugin.]` in duxt. Note Yes/No only for rare ambiguities. Keep source links out of cells and notes. Say `reviewed on <date>` once in the intro. Omit source promises and hover prompts.
+Use Yes, No or Partly in cells. Verify marks and notes against project docs or code. Drop unverifiable rows. Explain each Partly briefly using the target's verified syntax. Note Yes/No only for rare ambiguities. Keep source links out of cells and notes. Say `reviewed on <date>` once in the intro. Omit source promises and hover prompts.
 
 ## Status marker
 
-Put an optional status note callout directly below the H1. Omit emoji.
+Put an optional status note before the body prose. In portable Markdown, place it below the H1. Omit emoji.
 
 ```markdown
 > [!NOTE]
 > **Status:** in development
 ```
 
-Values: `in development` · `planned` · `deprecated`. Omit the marker for a shipped page. The reconciler can check an existing marker. ADRs use the `status` field. In duxt, follow the [component rules](#duxt-components).
+Values: `in development` · `planned` · `deprecated`. Omit the marker for a shipped page. The reconciler can check an existing marker. ADRs use the `status` field. In Duxt, use an informational callout verified for the target.
 
 ## Render mode
 
-In portable Markdown, keep a body H1 and link pages from section indexes with relative `.md` links. With `docs.render: duxt`, the title is the H1. Use source-relative paths (`/guides/setup`) and locale-preserving site-root links (`~/demo`). Reserve `rootLinks` for exact paths in uneditable legacy Markdown.
+In portable Markdown, keep a body H1 and link pages from section indexes with relative `.md` links. For a declared Duxt site, use the [verified technical guidance](#duxt-authoring-evidence) for scaffold, authoring and reconciliation. Keep the docs index distinct from the home page. Report legacy indexes and preserve them pending a decision.
 
-Give duxt sections `.navigation.yml` with `title` and `icon`, and pages `icon`. Omit section indexes. Since 0.19, section URLs open the first sidebar page, usually by numeric prefix. Keep `docs/index.md` and the ADR log index. Report legacy indexes, where they resolve, and keep them pending a decision. List sections in `docs/index.md` with `::page-cards{path="/<section>"}`. Where `duxt.sections` is set, preview the entries needed for approved additions or moves. Keep existing labels and order.
+[Section selection](#select-sections), [routing](SKILL.md#route-a-topic) and [ADR ownership](#architecture-decision-records) apply in both modes. Keep ordinary GitHub READMEs and SKILL.md files in ordinary Markdown.
 
-Check fields in the resolved release's `pageSchema` (`packages/duxt/build/sources/sources.ts`) and [Pages guide](https://duxt.app/writing/pages). Preserve known fields in reconcile. For contributing slug migrations and approved moves, set `redirectFrom` to unprefixed old paths and verify versioned and localized redirects. Use `toc: { maxDepth: 2 }` for shorter outlines, `search: false` to omit pages from search and LLM text exports, and `.draft.md` for dev-only pages.
+### Duxt authoring evidence
 
-[Catalogue](#section-catalogue), [section selection](#select-sections), [routing](SKILL.md#route-a-topic) and [ADR rules](#architecture-decision-records) apply in both modes.
+Identify the consuming site and deployment, its resolved `@kirchdev/duxt` version, the content source and ref, effective configuration and locales. Verify any companion layer and component registration the edit needs. In a docs-only checkout, get this evidence from the publishing project or its owner.
 
-### duxt site config
+Read **Optional** `duxt` for the target's exact release. Use the existing dependency checker with the explicit skills roots selected for the target. For a single root, bind and later recheck with the same arguments:
 
-Plan scaffold, homepage and reconcile changes in `app.config.ts`. Check the release's SEO and Versions guides and [verify published links](#published-site-links) before presenting any config edit.
+```sh
+checker="$skill/templates/check-dependencies.sh"
+binding=$(sh "$checker" "$skill" --optional duxt --scope "$scope") || exit
+sh "$checker" "$skill" --optional duxt --scope "$scope" --recheck "$binding"
+```
 
-- Use [brand assets](#branding) for the wordmark and verified hex `ogImage.accent`. Set `ogImage.theme` to match (`dark` default or `light`).
-- For versioned manuals, recommend explicit `repo`, `releases: { select: 'line' }` (newest per major from 1.0, per minor below) and `status: 'upcoming'` on the dev ref. Default to a release. Use `tagComponent` for component tags and only project-declared statuses otherwise. Verify tags and URL retention before migration.
-- With both sections present, set `decisionLog: { section: 'contributing' }`. Duxt collapses `adr` to its index by default. `folder` changes the path and `false` lists records. Deploy on main pushes and releases.
+Keep the original binding. Before use and again before dependent edits, recheck it and compare the entry and every linked file with the verified tag's peeled commit archive or recorded manifest. [#663's verification record](https://github.com/TitusKirch/skills/blob/887e65eaea227cf88b7654c2a87fbd1107626cc7/test/fixtures/duxt-provider/README.md) records the verified Codex project scope, artifacts and tested renderer combinations.
 
-In reconcile, report missing social-card branding and applicable release-line or upcoming settings. Name the required site settings for docs-only sources.
+Follow the verified provider's entry for the relevant files:
 
-Configure `/` via `duxt.landing` in `apps/www/app/app.config.ts`. Keep `docs/index.md` as the docs index. See [duxt's field reference](https://duxt.app/reference/configuration#landing).
+| Edit                                                     | Read in the bound release                                                          |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Page metadata, title, outline, visibility or status      | `references/pages.md`                                                              |
+| Page order, URL, navigation, localized links or redirect | `references/navigation.md`, `examples/translated-move.md` for a move               |
+| Component, callout or media syntax                       | `references/components.md`, `examples/new-page.md` for a page                      |
+| Site or source settings                                  | `references/site-configuration.md`                                                 |
+| Home page or landing components                          | `references/landing.md`, `examples/landing-edit.md` when its form matches the site |
 
-- Use a hero with up to two actions (prefer Get started and a key page), a `command` selector and a `{version} released` rocket badge linking to releases.
-- Set `demo` to one normal-height window without tabs. Use hero spacing to start it near the fold and extend below it. Show a real 8–14 line terminal transcript with a visible result for CLIs and libraries. Reserve browser frames for websites and UIs.
-- Use one `features` grid of four or eight tiles with `featuresTitle` where supported. With eight tiles and six or more extra points, use `highlightsTitle` and a multiple of three `highlights`.
-- Verify every command, key and figure against code.
+**Standalone or offline.** Use the target's complete verified local release archive. If it has no matching authoring skill, use pinned copies of the renderer's public schemas and source with the effective site config. #663 covers the tested behaviors. Duxt 0.25.0 rendered page and locale routes and served its fallback home for the Markdown landing fixture. Verify the target's landing form and fields.
+
+For missing, incomplete, ambiguous, incompatible or replaced evidence, use verified standalone evidence or defer the affected edit. Report the gap and how to recover it. Select one scope or obtain the exact artifact and verify again. Continue independent approved edits. Leave installation, external settings and publication to their owners.
+
+### Duxt site config
+
+Verify effective fields in the [target's site or landing reference](#duxt-authoring-evidence) and check [published links](#published-site-links). Preserve navigation and release labels. For docs-only sources, list changes and rendering checks for the site owner.
+
+Use the [verified brand accent](#branding) and matching social-card theme. Report missing social-card branding in reconcile. For versioned manuals, recommend one release per line, a release as default and an upcoming development ref. Preview config and URL impact before approval.
 
 #### Homepage content bands
 
-For scaffold and explicit edits to `/`, give each editorial band in `duxt.landing` an icon and area label in its eyebrow, a full-sentence benefit headline, one intro sentence, up to three points and one working link. Use 0–4 native `showcase` bands, each with a `badge`, 2–3 bullets and a real artefact (code, terminal or frame).
+For scaffold and explicit homepage edits, apply these editorial choices using fields and components verified for the target:
 
-Use one real example per band, or a supported pair with room for both and comparable rendered height and visual weight. Otherwise use one or split them within the band limit. Keep interactive docs controls such as search and version selectors out of examples. Preserve hero actions, the install selector, links and navigation.
-
-Reuse the site's gallery card for an optional built-with or showcase strip. Verify it for the site and [resolved Duxt release](#duxt-components), or omit the strip and report the gap. End at the last content band. Omit closing bands that repeat a hero action.
+- Give the hero up to two actions, preferably Get started and one key page. Use a command selector for equivalent installs and a `{version} released` rocket badge linking to releases where those treatments are supported.
+- Use one normal-height demo without tabs. Start it near the fold and extend below it. Show a real 8–14 line terminal transcript with a visible result for CLIs and libraries. Reserve browser frames for websites and UIs.
+- Use one titled features grid with four or eight tiles. With eight tiles and at least six additional points, use a titled highlights area with a multiple of three. Verify commands, figures and labels against source.
+- Use zero to four showcase bands. Give each an icon and area label, a full-sentence benefit headline, one introductory sentence, two or three points, one working link and a real artefact. Use one real example or a supported pair of comparable height and visual weight. Keep search and version selectors out of examples, and preserve hero actions, install selection and navigation.
+- Reuse the site's gallery card for an optional built-with or showcase strip when its registration is verified. Otherwise omit the strip and report the gap. End at the last content band without a repeated call to action.
 
 #### Published site links
 
@@ -213,21 +191,13 @@ For Duxt scaffold, homepage edits and reconcile, seek three distinct, verifiable
 
 With fewer than three qualifying facts, count an unambiguous licence once if LICENSE or the manifest verifies it. Use its SPDX ID and label `license`. Give every stat an `icon`, e.g. `lucide:scale` for the licence. Preview a triple with evidence or explain the row's omission in the plan and report. Apply only the approved triple or omission.
 
-In reconcile, read the actual config. Preview a stats-only Decide diff for an invalid row (wrong count or a disqualified, unlabelled or icon-less stat) or a missing row with three qualifying facts. On approval, re-read and edit only `duxt.landing.stats`. Withhold and report declined, stale, inaccessible or external corrections. Reconcile may suggest moving dropped benefits to feature text.
+In reconcile, read the actual config. Preview a stats-only Decide diff for an invalid row (wrong count or a disqualified, unlabelled or icon-less stat) or a missing row with three qualifying facts. On approval, verify the target's stats field again and edit only that field. Withhold and report declined, stale, inaccessible or external corrections. Reconcile may suggest moving dropped benefits to feature text.
 
-### duxt components
+### Duxt components
 
-Check the locked or deployed `@kirchdev/duxt` revision, or the latest [duxt package release](https://github.com/kirchDev/duxt/releases). Unreleased components may render as raw text.
+Match callouts to their message. Verify syntax, props and registration for the consuming release. Preserve component choices and default-locale stand-ins during reconcile. Withhold component edits with missing evidence.
 
-Check Duxt's `packages/duxt/app/components/content/` and [Components guide](https://duxt.app/writing/components) source in `docs/02.writing/`. Verify author-facing component syntax and props, and link the sources. `Prose*` renderers apply automatically.
-
-Use Steps for procedures, FileTree for layouts, FieldGroup/Field for options, PackageManagers for equivalent commands, and tabs or code groups for variants. Link to the schema, `--help` or config.
-
-Verify first versions against released or tagged code. Use `:since{version="v2.1.0"}` inline or in headings on existing pages. For new pages or sections, set `since: v2.1.0` in frontmatter or `.navigation.yml`. Match translations. Skip unverified versions and backfill only on request. Duxt 0.20+ shows badges for versions newer than the current line's start. Leave `duxt.since.hideOlder` unset and report it if present.
-
-Match callouts to their message. Put [status wording](#status-marker) after frontmatter in a verified informational callout. Report unavailable sources or syntax in the plan and report. Fall back to Markdown prose or links. Duxt renders GitHub alerts like `[!NOTE]` literally.
-
-In reconcile, leave component choices and default-locale stand-ins out of edits and findings. Regenerate locales from the source page.
+Verify first shipment against released or tagged code. For a newly shipped feature, mark only its new section on an existing page, or mark its whole new page at page level. Leave unrelated text alone and backfill existing content only on request. Use the target's verified marker forms.
 
 ### Declared, never detected
 
@@ -243,7 +213,7 @@ Preview the plan and diff. Limit edits to `docs/` structure and frontmatter, wit
 
 | Category      | Examples                                                                                                                                                                                                                                                                                                                                    | Action                                         |
 | :------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------- |
-| Mechanical    | missing `index.md` where the tree uses them · a missing `.navigation.yml` or `icon` under duxt · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                                                                                         | auto-fix                                       |
+| Mechanical    | missing `index.md` where the tree uses them · a missing navigation field required by the verified target · a frontmatter key this format once wrote and has removed · unambiguous broken link                                                                                                                                               | auto-fix                                       |
 | Decide        | unknown frontmatter key · existing subject folder · file or URL moves, including renumbering · conflict with an enforced docs rule · non-compliant duxt hero stats                                                                                                                                                                          | show the effect and require a yes to that item |
 | Value-needing | missing required `title`/`description`                                                                                                                                                                                                                                                                                                      | propose + ask                                  |
 | Report only   | a count of what the repo holds, in prose · a how-to's `## Checklist`, including one followed by another section · split feature · missing first run · prose-lint result · page fits no section · suspected upstream duplication · secret found · missing media/source · suspected unused media · a foreign ADR directory (name `write-adr`) | report, no edit                                |
@@ -252,11 +222,17 @@ Preview the plan and diff. Limit edits to `docs/` structure and frontmatter, wit
 
 **Keep existing placement and custom navigation.** For any proposed move, show the old and new paths and URLs. Require separate approval for every file or URL move, including a prefix change that keeps the URL. [Add pages in retained subject folders](SKILL.md#add-or-edit-a-page).
 
-**Resolve the [render mode](#render-mode) before categorizing anything.** Under the mode the theme's fields are known keys, an absolute doc path is the correct link form, and a missing body H1 is no deviation.
+**Resolve the [render mode](#render-mode) before classifying technical findings.** Verify the target's fields, links and title behavior before proposing a correction.
 
 **`99.adr/` is out of scope.** The reconciler does not fix, rename, renumber or report-and-fix anything inside it in the default-locale tree — the log is `write-adr`'s, including its `index.md`. A finding there is reported once, naming that skill. A **foreign** ADR directory outside `99.adr/` is likewise reported and handed to `prune-adrs`' import, never moved from here.
 
 **Media is exempt from mechanical fixes.** Follow [Media](#media): image targets, required capture sources and suspected unused assets are report-only even when a page link would be auto-fixed. `_assets/` gains no index, numbering or navigation entry.
+
+### Apply the approved preview
+
+Show the file and config diff, the old and new paths and URLs, translated routes and required redirects. Keep dry runs read-only. Distinguish published links from checkout-only and unverifiable links. Require separate approval for each file or URL move, including renumbering. Verify published destinations before relinking. Keep literal file paths where ADR references require them. For README handoffs, honor explicit `docs.url` and keep the verified site prefix in deep links. Use the confirmed documentation base when a deeper route cannot be verified.
+
+Before applying, recheck the original provider and release evidence and compare the preview with the current renderer, files, effective config and publication evidence. Preserve intervening changes and get fresh approval for an affected item when the preview changes. Keep the original paths, config and content available for rollback. Report partial application and revalidate both applied and outstanding steps before retrying.
 
 ### Prose lint
 
@@ -292,19 +268,7 @@ Before a scaffold or reconcile, look for tests or checks that read `docs/`, and 
 
 ## Config
 
-`.tituskirch-skills.json` at the consuming repo's root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. The `docs.*` section is this skill's. **Resolve it before reading it** — [Reading the config](#reading-the-config) is the single statement of how. Resolution per setting: **config → native/detected → built-in default**.
-
-```json
-{
-  "language": "de",
-  "docs": {
-    "render": "duxt",
-    "language": { "title": "en", "body": "de" },
-    "locales": ["de-DE", "pt-BR"],
-    "instructions": "…"
-  }
-}
-```
+`.tituskirch-skills.json` at the consuming repo's root (`$(git rev-parse --show-toplevel)`) is an optional, committed config shared across TitusKirch skills. The `docs.*` section is this skill's. [Resolve it](#reading-the-config) before using its values.
 
 | Key                 | Effect                                                                                                                                                                                  |
 | :------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -394,7 +358,7 @@ Wherever a skill acts "only after confirmation", unattended that means:
 - ❌ Emoji in generated headings, landing pages, or prose — output is plain text.
 - ❌ Naming a specific docs tool in the pages or the convention outside the [render mode](#render-mode).
 - ❌ Writing a component block, an absolute doc path or a theme field where the config does **not** declare the mode.
-- ❌ Duplicating the theme's H1, keeping a Markdown stand-in where a verified component fits, or writing a GitHub alert marker under duxt.
+- ❌ Adding a second page title or relying on unverified component syntax.
 - ❌ Reading a [locale root](#locales) (`de-DE/`) as a section, subject folder or gap.
 - ❌ Translating a filename or a numeric prefix; a renderer finds a translation by path.
 - ❌ Correcting a translation inside `docs/de-DE/`; fix the source page or `docs.instructions`.
