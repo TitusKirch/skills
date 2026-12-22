@@ -353,19 +353,19 @@ A stop in steps 1 or 2 writes nothing and releases the lock this run took. **Acr
 
 ## The single-flight lock
 
-Separate locks serialize drains of one loop, workers on one issue and edits in one tree.
+Locks serialize drains per loop, claims per issue and edits per tree.
 
 | Script name                                       | Resource protected                             | Owner and interval                                                                                                     |
 | :------------------------------------------------ | :--------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
 | `implement`, `review`, `refine`                   | One drain of the loop                          | Queue from reconciliation through the batch report                                                                     |
 | `implement:<ref>`, `review:<ref>`, `refine:<ref>` | One claim per issue in that loop               | Direct or queued worker before its lease through hand-off, verdict or record                                           |
-| `tree`                                            | Writes to one checkout                         | Implementer before edits through hand-off, sequential drain for its batch, or supervisor during upkeep                 |
+| `tree`                                            | Writes to one checkout                         | Worker while editing through return, drain for a serial batch, supervisor during upkeep                                |
 | `store`                                           | Local tracker index and branch tip             | Transition writer from the state re-read through the issue-file commit                                                 |
 | `gate:<name>`, `push:<name>`                      | Review results and pushes on the shared branch | Review worker during its gate, or implementer or supervisor during integration ([below](#the-shared-branch-gate-lock)) |
 
-`<ref>` is the issue as its tracker spells it: the number, the Linear key, the `local` file's id. The locks live under `$(git rev-parse --git-common-dir)/tituskirch-skills/work/` (a drain's is `<loop>.lock`, an issue's `<loop>/<ref>.lock`), where every worktree of the clone sees them. The tree lock is in that tree's own git dir.
+`<ref>` is the tracker number, Linear key or local file ID. All trees share `$(git rev-parse --git-common-dir)/tituskirch-skills/work/` for `<loop>.lock` and `<loop>/<ref>.lock`. Each tree's `tree` lock lives in its own Git directory.
 
-**Every lock step is one call of [`templates/worklock.sh`](templates/worklock.sh)**, made inside the repo, never spelled out by hand. `$skill` is this skill's own directory:
+**Use one [`templates/worklock.sh`](templates/worklock.sh) call per step** inside the repo. Never edit locks directly. `$skill` is this skill's directory.
 
 ```sh
 run=$(sh "$skill/templates/worklock.sh" id)                       # ONCE per run; a literal in every later command — a drain's worker takes the id its prompt names
@@ -380,10 +380,10 @@ sh "$skill/templates/worklock.sh" reap      implement:42 "$worker"   # 0 reaped 
 
 **Which locks a run takes:**
 
-- **Implement**: the tree lock, then the issue lock. Direct workers run independently of the drain lock.
+- **Implement** takes `tree` then the issue lock. Direct runs skip the drain lock. Each contributor under that owner takes only its own `tree`.
 - **Review**: the issue lock, which also covers the isolated gate's tree.
 - **Refine**: the issue lock, including where `refining` is off. The work loops skip refinement states.
-- **Queues**: the drain lock. A sequential implement queue holds the tree lock for its batch. Parallel implement workers lock their own trees.
+- **Queues** take the drain lock. A serial implement queue also locks its tree for the batch. Parallel workers lock separate trees.
 - **Reconcile writes** (labels, assignees or local state): take the issue lock, re-read the state and artifact, write, release. Held → leave the issue alone.
 - **`branch:<name>`**: take the gate or push lock around each review gate or implement push.
 - **`tracker: local`**: take the store lock for each transition. Assert the branch, re-read the state, write and commit only the issue file, then release.
@@ -972,10 +972,12 @@ record also printed under a `Decision records` heading is the same, byte for byt
 
 ## Progress updates
 
-The outermost active run speaks to the user. A direct unit speaks for itself, a queue for its workers, and a supervisor for its queues. Nested runs relay changes promptly and retain required reports and results. Before another launch or wait, give one short update per change with the issue, outcome, impact, next action if any, and evidence pointer.
+The outermost active run speaks for its workers. A direct unit speaks for itself. Relay changes promptly. Before another launch or wait, give one short update per change. Lead with the next blocker. Give issue, outcome, impact, owner, next action, clearing event and evidence.
 
-Remember what was last said per tracker-qualified issue in this run's memory. Order observations by tracker and artifact evidence. Compare hand-off or revision, outcome, material check status, blockers, decisions and next action. Suppress only proven repeats regardless of observer, wording, repeated paths or unchanged counts. Report a new blocker, failure, verdict or decision request even at the same head and label. Keep pending, unpublished, unconfirmed and conflicting evidence distinct. Surface gaps, conflicts and stalls, and report their resolution once supported. Read fresh after restart. Answer explicit status requests from fresh tracker and lock reads without changing progress memory.
+Remember the last report per qualified issue in session memory. Order by tracker and artifact evidence. Compare handoff or revision, outcome, checks, blockers, decisions and next action. Suppress only proven repeats in session prose. Report new failures, verdicts and questions even at the same head and label. Distinguish pending, unpublished, unconfirmed and conflicting evidence. Surface gaps and stalls, then confirmed resolutions. Read fresh on restart.
 
-Keep launch and exit identification and final report entries. Point to the PR, hand-off or verdict, head, brief revision or proposal hash. Keep full proof, verification limits, decisions, ownership, recovery and unit results in their existing records, including tracker history. Apply suppression only to session prose.
+Answer status requests from fresh tracker, lock and action evidence without changing that memory. Include elapsed time. Apply **Delivery status** in `implement-issue` where available. Never infer work from liveness.
+
+Keep launch and exit IDs, final reports and verdict, PR or revision pointers. Preserve full proof, verification limits, decisions, ownership, recovery and unit results in existing records.
 
 </skills-result>

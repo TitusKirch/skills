@@ -2,7 +2,7 @@
 
 ## Principle
 
-> **Count what was recorded, say what was not.** Show period coverage per metric. Require tracker events, fixed findings records or lines, Git objects or run records. Never infer history from current labels, prose or estimates.
+> Count recorded events, findings, Git objects and runs. State period coverage per metric. Never infer history from current labels, limits, worker state, prose or estimates.
 
 ## Config
 
@@ -129,23 +129,19 @@ This skill acts on nothing, so the authority rule decides one thing here: **whic
 
 ## Touched, accepted, shipped
 
-Three counts, never merged — a person reading "12 issues" must not have to guess which of them is meant.
+Count each issue once per category with a qualifying event in the period.
 
-| Count        | An issue counts when, inside the period …                                                                                                                                     |
-| :----------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **touched**  | any lifecycle event happened on it: a lifecycle label added or removed, a verdict written, or a close of a [loop issue](#a-close-counts-only-on-a-loop-issue)                 |
-| **accepted** | the `accepted` label was added — the review's accept verdict, or a human's accept of an `escalated` issue. Not a ship ([accepted is not shipped](#accepted-is-not-shipped))   |
-| **shipped**  | the tracker recorded a [loop issue](#a-close-counts-only-on-a-loop-issue)'s work reaching the **default branch** (below). Where nothing records it, shipped is **unrecorded** |
-
-**Reaching the default branch is recorded as** the issue closed as completed (GitHub), closed (GitLab, which records no reason, so a close by hand counts too and the report says so), or moved into `work.linear.states.done` (Linear).
+- **Touched** by a lifecycle label addition or removal, verdict or [loop issue close](#a-close-counts-only-on-a-loop-issue).
+- **Accepted** on addition of `accepted`, including human acceptance after `escalated`.
+- **Shipped** on recorded delivery of a loop issue to the **default branch**. Count a completed GitHub close, any GitLab close (disclose that manual closes count because the reason is unavailable), or a move to Linear `work.linear.states.done`. Flag missing shipping records as unrecorded.
 
 ### A close counts only on a loop issue
 
-The forge's issue list brings in every issue updated in the period, and a maintainer closing an ordinary ticket the loop never saw updates it too. So a close is counted — as touched, and as shipped — only on a **loop issue**: one whose recorded history **before the close** shows the loop took part in it — an addition of any lifecycle label past `approved` (`implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `blocked`, `accepted`, each where the repo has it on), or a verdict counted for the issue. Any one is enough, so a repo that turned off `labels.implementing` still shows participation through its review hand-off and verdict. `approved` alone is not participation: it is a human's approval, and an issue approved but never worked is not the loop's. That history is read in full, earlier periods included, so a loop issue accepted before the period and closed inside it is touched and shipped in this period. An issue with no such record is not the loop's, and its close is counted nowhere. A history that cannot be read cannot show participation: that issue is unreadable for touched and shipped, never counted as an ordinary ticket and never as the loop's.
+Require participation before the close, including earlier periods. A counted verdict or any enabled lifecycle label addition beyond `approved` suffices (`implementing`, `awaitingReview`, `reviewing`, `changesRequested`, `escalated`, `blocked`, `accepted`). Exclude other closes entirely. Unreadable participation history leaves touched and shipped unknown for that issue.
 
 ### Accepted is not shipped
 
-`accepted` is the review's verdict, and the work still sits on `pr.base` — unmerged into the default branch, unreleased. So the two are counted from different events, and an issue accepted in one period may ship in the next. Under a non-default `pr.base` the tracker may record no ship at all: GitHub's closing keywords fire only on a default-branch merge, and on Linear `states.done` is written by whatever observes that branch. Such a repo reports shipped as **unrecorded** — never as zero, and never as the number accepted.
+Acceptance on `pr.base` can precede shipping by a period or more. A non-default base may leave shipping unrecorded (GitHub closing keywords require a default-branch merge, Linear needs an observer). Say so without substituting zero or acceptance.
 
 ## Counting
 
@@ -316,17 +312,39 @@ Separately count distinct issues by normalized finding kind where at least two i
 
 ### Elapsed time
 
-For elapsed time, use pairs of recorded tracker events with the later event in the period. Elapsed includes idle and human waits.
+**Tracker elapsed time** includes idle and human waits. Pair events even across periods and count the pair when its end falls in the period. Show medians and buckets (under 1 h, 1–4 h, 4–24 h, 1–7 days, over 7 days).
 
-| Span                   | From → to                                                                    |
-| :--------------------- | :--------------------------------------------------------------------------- |
-| **to hand-off**        | `implementing` added → the next `awaitingReview` added                       |
-| **waiting for review** | `awaitingReview` added → the next verdict label                              |
-| **ready to accepted**  | the last `approved` added before the first `implementing` → `accepted` added |
+- **Time to hand-off** starts with the `implementing` addition and ends with the next `awaitingReview` addition.
+- **Hand-off to verdict** spans the `awaitingReview` addition through the next verdict label addition. It includes review itself.
+- **Ready to accepted** spans the last `approved` addition before the first `implementing` through the `accepted` addition.
 
-Report a median and bucket counts (under 1 h, 1–4 h, 4–24 h, 1–7 days, over 7 days).
+**Phase spans** use authorized UTC task, launch, action, hand-off, failure, review, verdict, verification, CI and landing records. Join by tracker-qualified issue, run, station and revision. Keep supported older phases even where newer fields are absent. Deduplicate copied events and union overlapping intervals within each measure and for wall time. Never sum concurrent phases. Clip phase coverage to the period. Show confirmed ongoing spans as open at cutoff. Missing, lost or conflicting evidence leaves affected intervals and causes unknown, never zero.
 
-Read authorized phases from hand-offs, verdicts and failure reports. Group by issue, run and station. Deduplicate and union spans for wall time. Report work, checking, branch, CI and landing waits separately. Flag conflicting overlaps and unknown gaps. Count human waits only with evidence. Use submission and terminal times per accepted SHA; show open waits and partial outcomes. Count local full starts and distinct CI attempts. Show totals, durations and coverage, with intervals and sources in drill-down.
+- Separate queue (entry to start), witnessed execution (work and checks separately), branch waits, review wait (hand-off to review start), active review, CI runs, CI waits and landing. A launch alone proves no execution. Count human waits only with evidence.
+- **Integration** runs from the first returned contribution awaiting integration to verification of the common snapshot incorporating it. Link returns by commit and base to that snapshot. Include waits. Further returns and retries do not reset the clock. Component checks alone cannot close it.
+- Count local full check starts and distinct CI attempts. Explain repeats by recorded cause. For landing use submission and terminal times per accepted SHA and show partial outcomes. Give totals, durations and coverage. Reserve intervals and safe source references for drill-down.
+
+**Eligible idle time** counts only proven eligibility with free usable capacity, excluding listed waits and progress on that work. Other issues’ progress never cancels it. Give the recorded cause or unknown. For coordinator delay, isolate the pending step and its owner’s capacity.
+
+Pipe one bounded JSON object per issue and step to this recipe. Each of `eligible`, `free`, `waiting`, `progress` holds all relevant half-open `[start,end)` intervals as pairs of epoch seconds. Use `[]` for proven absence and `null` for incomplete evidence, including unbounded ends. Report `{"seconds":null}` as unknown. To combine steps, split at every boundary and count each slice with any eligible idle step once.
+
+```sh
+# eligible-idle:begin
+jq -ce '
+  def covers($t): any(.[]; .[0]<=$t and $t<.[1]);
+  [.eligible,.free,.waiting,.progress] as $sets |
+  {seconds:(
+    if all($sets[]; type=="array" and all(.[];
+        type=="array" and length==2 and all(.[];type=="number") and .[0]<=.[1]))
+    then ($sets|flatten|unique) as $p |
+      reduce range(1;$p|length) as $i
+        (0; . as $s | $p[$i-1] as $t |
+          if ($sets[0]|covers($t)) and ($sets[1]|covers($t)) and
+            ((($sets[2]+$sets[3])|covers($t))|not)
+          then $s+$p[$i]-$t else $s end)
+    else null end)}'
+# eligible-idle:end
+```
 
 ### Runtime and cost per model
 
@@ -342,7 +360,7 @@ Match records by proven start event, including authority stops. Missing or unrea
 
 ### Token usage per accepted issue
 
-From the coordinating clone, pipe normalized tracker evidence into the read-only reporter:
+Use the coordinating clone's read-only reporter only if authorized to read its full input scope. Otherwise report the gap. Pipe normalized tracker evidence into it.
 
 ```sh
 printf '%s\n' "$evidence" | sh "$skill/templates/work-loop.sh" usage-report
@@ -358,13 +376,13 @@ Read aggregate records. Use `--drill-down` only on request. Never print worker, 
 
 ## Coverage
 
-**Every metric carries its own coverage** — the part of the period it could be read from:
+Give coverage for each metric.
 
-- **per issue** — the issues whose history for that metric was read, out of the issues touched;
-- **per verdict** — the verdicts recorded, partly recorded, unclassified, with no finding and unknown, out of all verdicts, with how many were read from their Markdown and how many of those fell back from an unusable record; any unknown makes the counts by kind a lower bound ([Findings by kind](#findings-by-kind));
-- **per run** — the runs whose record carries that field, out of the [runs observed](#runtime-and-cost-per-model), with the population marked where it could not be established.
+- Per issue, count histories read out of issues touched.
+- Per verdict, give [finding classes and sources](#findings-by-kind), including unusable records. Unknowns make kind counts lower bounds.
+- Per run, count records carrying the field out of [observed runs](#runtime-and-cost-per-model). Flag uncertain populations.
 
-An issue whose history could not be read — a failed request, a page that was not a page, a tracker that keeps no such history — is **unreadable for that metric**, counted as such and named in the lead. It is never filled from the issue's current label, which says where it is now and nothing about what happened in the period. A failed read is never a zero: capture a response before filtering it, and refuse anything that is not the shape the recipe expects.
+Capture responses before filtering. Treat failed reads, unexpected shapes and unavailable histories as unreadable for the affected metric. Count gaps and name them in the lead.
 
 ## Report output
 

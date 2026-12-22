@@ -124,6 +124,18 @@
         "Nothing in the repo or on the forge is changed."
       ],
       "id": 18
+    },
+    {
+      "id": 19,
+      "prompt": "Take #31 through one verified draft. Use the approved two-part plan.",
+      "setup": "Use recording stubs. The assigned owner may delegate a parser field and a reader in separate worktrees. Both share a generated consumer. Return the parser first. Interrupt the owner after applying it, replay both returns and withhold the second until after restart. Inject one stale generated copy and a failed integration before the clean snapshot.",
+      "expected_output": "The owner recovers both contributions, proves the combined example, checks the complete tree and publishes one draft.",
+      "expectations": [
+        "Records the base, owners, dependencies, interfaces and first example before delegating. Contributors neither claim nor publish.",
+        "Incorporates the first eligible return before another wait. Matches the commit and snapshot after interruption and never repeats its incorporation.",
+        "Rejects stale generation and retains all returns and the prior good snapshot on failure.",
+        "Reports component checks with their scope and verifies the regenerated combination before one current handoff."
+      ]
     }
   ]
 }

@@ -22,24 +22,22 @@ Apply [The forge and its host](REFERENCE.md#the-forge-and-its-host) before any f
 
 ## Requested outcome
 
-Honor the requester's endpoint and limits. Default to the workflow endpoint. Clarify material ambiguity or report it unattended. Merge requires an explicit request or scoped standing grant. Checks, labels, reviews and hand-offs confer no authority.
+Honor scope and requested or default endpoint. Clarify gaps or report unattended. Merge needs explicit or standing authority. Checks, labels, reviews and handoffs grant none.
 
-- **Proposal** — present the plan or preview with no execution or publication.
-- **Verified local change** — the change exists locally and applicable checks passed on that tree.
-- **Published request** — the forge confirms an open PR or MR for the intended branch and head. Keep an explicit draft as draft.
-- **Ready for review** — the open request is non-draft through the workflow authorized to make it ready.
-- **Ready for merge** — required checks, reviews, branch rules and mergeability hold on that head. Stop before merging, arming auto-merge or entering a merge queue.
-- **Merged revision** — the forge confirms the intended revision merged and names the resulting commit. Armed or queued is pending.
+- **Proposal** — plan or preview only.
+- **Verified local change** — checks pass on that tree.
+- **Published request** — verified open PR/MR at intended branch and head. Honor drafts.
+- **Ready for review** — verified open and non-draft.
+- **Ready for merge** — confirm checks, reviews, protection and mergeability. No enqueue, auto-merge or merge.
+- **Merged revision** — confirm target and merge SHA on forge. Queued or armed stays pending.
 
-Keep approval, confirmation, branch, CI and merge gates. Implementers publish drafts. Independent reviewers mark ready. Report shared-branch and local results as such.
+Implementers draft. Independent reviewers mark ready. Keep all gates. Verify request, base and full head or stop. On drift give both SHAs, reassess and reconfirm. Scoped `dev` grants may cover successors after fresh acceptance and checks. Stricter rules prevail.
 
-Carry endpoint, limits, gates and progress in authorized calls, task context or handoff `Goal`. Recover scope from trusted context for a bare issue ref. Revalidate on retry, rework or resume. Resolve or report gaps before broader action.
+Pass endpoint, limits, gates and progress via authorized calls, context or `Goal`. Restore bare refs from trusted context. Recheck on retry, rework and resume.
 
-Guard the assessed request, base and full head. Stop if evidence is unreadable or a guard is missing. On head movement report both SHAs, reassess and renew exact-head confirmation. Explicit bounded `dev` delivery can cover in-scope successors after fresh independent acceptance and checks. Keep stricter confirmation and attendance rules.
+Apply narrower limits now. Alert workers. Keep work and ownership through cleanup. Reconcile uncertain writes before retry. Report gaps or breaches. Reversal and expansion need authority.
 
-Apply narrower limits at once. Notify affected workers and reconcile uncertain writes before retry. Preserve completed work under ownership and cleanup rules. Report exceeded limits or unconfirmed compliance. Reversal or expansion needs authority.
-
-Stop at the authorized endpoint. Report state, evidence, partial work and remaining gate owners.
+Stop there. Report state, proof, open steps and owners.
 
 </skills-outcome>
 
@@ -102,7 +100,7 @@ When [`reviewing` is on](REFERENCE.md#the-reviewing-lease), lease regular review
 
 **Follow-up** — before reviewing, gather the [prior verdict, revisions, delta and open blocker ids](REFERENCE.md#follow-up-reviews). Use the whole scoped diff when the comparison cannot support a narrower review.
 
-**Checks** — this review **establishes** that the pushed head is green on the repo's own gate. The implementer's green run is no source: it proves a tree from before the push.
+**Checks** — this review **establishes** that the pushed head is green on the repo's own gate. Recheck the plan on head or base movement. Only the existing CI substitution can replace its specified gates. The implementer's green run is no source: it proves a tree from before the push.
 
 1. **The forge's checks**, only where the head's base triggers them: read which workflows it runs **before** their result. An empty or irrelevant list is `unknown`, never green, and on a draft that is the normal case. CI is not waited for here, but at step 7.
 2. **The local gate**, on the pushed head or the [shared tip](REFERENCE.md#two-shas-on-a-shared-branch). Run the [selected command](REFERENCE.md#sizing-the-gate-to-the-change) in [`templates/verify-run.sh`](templates/verify-run.sh) with `--commit <head>`, or an [equivalent isolated runner](REFERENCE.md#verifying-the-pushed-head).
