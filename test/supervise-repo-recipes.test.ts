@@ -985,6 +985,9 @@ describe('closing needs the switch as committed, for the tracker this run uses',
     }
     c.git('push', '-q', 'origin', 'dev');
     const governing = c.remote();
+    const before = committed ? c.git('rev-parse', 'HEAD~1') : governing;
+    const tip = vars.notShipped ? before : governing;
+    c.git('push', '-q', 'origin', tip + ':refs/heads/main');
     writeFileSync(file, JSON.stringify(current));
     if (current !== committed) c.commit('local-policy.md');
     if (dirty) writeFileSync(file, JSON.stringify(dirty));
@@ -1000,7 +1003,14 @@ describe('closing needs the switch as committed, for the tracker this run uses',
       `resolved=$(sh "$skill/templates/resolve-config.sh") || exit 1
 destination=$(sh "$skill/templates/resolve-config.sh" --forge --remote origin --provider github) || exit 1
 ${recipe('close-approval')}`,
-      { governing, ...vars }
+      {
+        governing,
+        head: governing,
+        defaultBranch: 'main',
+        defaultTip: tip,
+        ...vars,
+        ...(vars.squash ? { landed: governing } : {})
+      }
     );
     assert.equal(r.status, 0, r.err);
     return r.out;
@@ -1060,11 +1070,36 @@ ${recipe('close-approval')}`,
       work: {
         tracker: 'linear',
         labels: { repo: 'app' },
-        linear: { team: 'ENG', states: { done: 'Done' }, ...work }
+        linear: {
+          team: 'ENG',
+          statuses: ['Todo', 'Accepted'],
+          states: { accepted: 'Accepted', done: 'Done' },
+          ...work
+        }
       }
     });
     const alpha = linear({ workspace: 'alpha' });
     assert.equal(approval(alpha, alpha), 'true');
+    assert.equal(approval(alpha, alpha, { notShipped: '1' }), 'false');
+    assert.equal(
+      approval(alpha, alpha, { defaultTip: '1'.repeat(40) }),
+      'false'
+    );
+    assert.equal(approval(alpha, alpha, { defaultBranch: '' }), 'false');
+    assert.equal(
+      approval(alpha, alpha, { squash: '1', head: '1'.repeat(40) }),
+      'true'
+    );
+    assert.equal(
+      approval(alpha, alpha, { squash: '1', head: '1234' }),
+      'false'
+    );
+    const ambiguous = linear({
+      workspace: 'alpha',
+      states: { accepted: 'Done', done: 'Done' }
+    });
+    assert.equal(approval(ambiguous, ambiguous), 'false');
+    assert.equal(approval(on, on, { notShipped: '1' }), 'true');
     assert.equal(approval(alpha, linear({}, { workspace: 'alpha' })), 'true');
     for (const moved of [
       linear({ workspace: 'beta' }),

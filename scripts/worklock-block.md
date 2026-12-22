@@ -106,7 +106,7 @@ After witnessing that worker end without a unit result, the drain does this once
 **Changing versions or labels:**
 
 - **Let every run of an earlier copy finish before starting one of this copy**, drains and direct runs alike. Earlier copies lock other paths, take no tree or store lock, and may delete a lock they judge stale.
-- **A label string has to exist on the tracker before any copy uses it.** A query for a label the tracker lacks exits 0 with an empty list, so the queue stalls silently. Create the label and relabel every open issue first, or pin the old string under `work.labels.<key>` until then.
+- **A label string has to exist on the tracker before any copy uses it.** A query for a label the tracker lacks exits 0 with an empty list, so the queue stalls silently. Use setup’s mapping preview and confirm each required migration before retiring an old name.
 - **Switch `reviewing` on only once every drain runs a copy that knows it.** One that does not reviews straight off `awaitingReview`, writes a competing verdict and never reclaims a `reviewing` orphan.
 
 ### The shared-branch gate lock

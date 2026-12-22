@@ -711,7 +711,10 @@ lease. Drain first and supply `evidence.leases: []`. Include the label catalog i
 and open `evidence.issues` with `id`, `labels` and `prerequisitesLanded`. Add `createdAt`
 for server issues, `state` and optional `priority` for parsed local files, `priority` and
 `status` for Linear. For Linear include `evidence.states` and arrays of verified values
-for `evidence.scope.workspace` and `evidence.scope.team`. Keep the same scope on both sides.
+for `evidence.scope.workspace` and `evidence.scope.team`. Keep workspace, team and repo
+scope identical. Relabel only rows in the selected repo and allowed statuses on both sides.
+If one name identifies different states or markers across the cutover, stop and resolve
+the ambiguity before editing, even if a previous edit looks complete.
 
 Stop on diagnostics. For a live custom marker with a missing target, obtain separate
 approval to provision the target and repeat the complete catalog read. Review the order,
@@ -1130,7 +1133,7 @@ After witnessing that worker end without a unit result, the drain does this once
 **Changing versions or labels:**
 
 - **Let every run of an earlier copy finish before starting one of this copy**, drains and direct runs alike. Earlier copies lock other paths, take no tree or store lock, and may delete a lock they judge stale.
-- **A label string has to exist on the tracker before any copy uses it.** A query for a label the tracker lacks exits 0 with an empty list, so the queue stalls silently. Create the label and relabel every open issue first, or pin the old string under `work.labels.<key>` until then.
+- **A label string has to exist on the tracker before any copy uses it.** A query for a label the tracker lacks exits 0 with an empty list, so the queue stalls silently. Use setup’s mapping preview and confirm each required migration before retiring an old name.
 - **Switch `reviewing` on only once every drain runs a copy that knows it.** One that does not reviews straight off `awaitingReview`, writes a competing verdict and never reclaims a `reviewing` orphan.
 
 ### The shared-branch gate lock

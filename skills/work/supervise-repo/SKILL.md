@@ -74,7 +74,7 @@ Reconcile [review handoffs](REFERENCE.md#review-after-a-handoff). Settle active 
 
 ### 4. Close accepted issues — only where the repo says so
 
-With `superviseRepo.closeAccepted: true` pushed, close issues this run accepted that pass the [closing checks](REFERENCE.md#closing-accepted-issues).
+With `superviseRepo.closeAccepted: true` pushed, close issues this run accepted that pass the [closing checks](REFERENCE.md#closing-accepted-issues). Linear also requires verified shipment to the default branch.
 
 ### 5. Run the upkeep that is due
 

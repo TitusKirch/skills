@@ -59,6 +59,13 @@ def ranked($map):
            (($map.legacy | not) and $map.priority.source.layer == "default" and count_in($row.labels; "priority: " + $p; $map.provider) > 0) end] | index(true) // ($ladder | length)),
      (if $map.provider == "local" then .id else .createdAt end), .id]
   end;
+def in_scope($m):
+  . as $row | $m.workEnabled and
+    ($m.provider != "linear" or
+     ((($m.statuses.value // []) | index($row.status)) != null and
+      ($m.labels.repo.value == false or
+       ($m.labels.repo.effective != null and
+        count_in(($row.labels // []); $m.labels.repo.effective; $m.provider) == 1))));
 def selection($m):
   . as $row | $m.provider as $p
   | def has($k):
@@ -79,9 +86,7 @@ def selection($m):
                 else (.createdAt | present | not) end)
           end);
     if malformed then "malformed"
-    elif $p == "linear" and
-      (($m.statuses.value | index($row.status)) == null or ($m.labels.repo.effective != null and (has("repo") | not)))
-      then "outsideScope"
+    elif (in_scope($m) | not) then "outsideScope"
     elif some(["implementing","blocked"]) then "ineligible"
     elif $p != "local" and $m.labels.approved.effective == null and
       some(["refining","awaitingApproval","awaitingReview","reviewing","escalated","accepted"]) then "ineligible"
@@ -94,7 +99,7 @@ def assess($e):
   . as $m | .provider as $p
   | def ignored: . + {effective: null, resolution: "inapplicable"};
     .labels |= with_entries(.key as $k | .value |= (
-      if ($k == "hold" and $p == "gitlab") or ($k == "reviewing" and $p == "local") or ($k == "repo" and $p != "linear") then ignored
+      if ($k == "hold" and $p == "gitlab") or ($k == "reviewing" and $p == "local" and ($m.legacy | not)) or ($k == "repo" and $p != "linear") then ignored
       elif $p == "local" then
         if .value == false or ($m.legacy and .optional and .source.layer == "default")
         then . + {effective: null, resolution: "disabled"}
@@ -162,9 +167,9 @@ if length != 1 then error("expected one preview document") else first end
        (.current.provider != "local" and ($e.labels | strings | not)) or
        (.current.provider == "linear" and ($e.states | strings | not)))
   then error("incomplete or mismatched provider evidence") else . end
-| def scope: [.workspace // $e.scope.workspace[0], .team];
+| def scope: [.workspace // $e.scope.workspace[0], .team, .labels.repo.value];
   if $provider == "linear" and (.current | scope) != (.proposed | scope)
-  then {current, proposed} | map_values(. + {diagnostics:["different Linear workspace or team"],
+  then {current, proposed} | map_values(. + {diagnostics:["different Linear workspace, team or repo scope"],
       decisions:[], candidates:[], plannedWrites:[]})
   else {current: (.current | assess($e)), proposed: (.proposed | assess($e))} end
 # A preview never edits an issue. Recompute from the entire catalog and live
@@ -180,20 +185,30 @@ if length != 1 then error("expected one preview document") else first end
     [$defaults.states | keys[] as $k
      | select($row | visible($plan.current; $k) or visible($plan.proposed; $k)
          or ($provider != "local" and ($k | IN("implementing","reviewing","refining")) and matches($defaults.states[$k]))) | $k];
-  [ $e.issues[] as $row | $plan.current.labels | to_entries[]
+  # A resumed run must never read a newly written marker as a different old one.
+  def names($m):
+    $m.labels | to_entries[] | .key as $k
+    | select(.value.effective != null and ($provider != "local" or (markers | index($k)) != null));
+  def conflicts:
+    names($plan.current) as $old | names($plan.proposed)
+    | select(.key != $old.key and count_in([$old.value.effective]; .value.effective; $provider) > 0)
+    | "cross-key mapping: \($old.key) and \(.key)";
+  [$e.issues[] | select(in_scope($plan.current) and in_scope($plan.proposed))] as $scoped
+  | [ $scoped[] as $row | $plan.current.labels | to_entries[]
     | .key as $k | .value.effective as $old | $plan.proposed.labels[$k].effective as $new
     | select($old != null and $new != null and count_in([$old]; $new; $provider) == 0 and $k != "repo"
       and ($row | visible($plan.current; $k)))
     | {id:$row.id, key:$k, from:$old, to:$new} ] as $changes
   | .proposed.diagnostics += [
+      conflicts,
       (if $e.leases != [] then "active or unverified leases" else empty end),
       (if $next.priorityLabels? != null or any(($next.labels? // {} | to_entries[]);
           .key != "repo" and .value != false) then "noncanonical proposal" else empty end),
-      ($e.issues[] as $row | $plan.proposed.labels | to_entries[]
+      ($scoped[] as $row | $plan.proposed.labels | to_entries[]
        | select(.value.resolution == "optionalMissing") | .key as $k
        | select($row | visible($plan.current; $k))
        | "missing migration target \($k) on \($row.id)"),
-      ($e.issues[] | . as $row | keys_for(.) as $keys
+      ($scoped[] | . as $row | keys_for(.) as $keys
        | if any($keys[]; IN("implementing","reviewing","refining")) then "lease on \(.id)"
          elif ($keys | length) > 1 or any($changes[]; . as $c
            | .id == $row.id and ($row | matches($c.to))) then "conflicting states on \(.id)" else empty end)]

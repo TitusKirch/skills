@@ -5558,6 +5558,76 @@ describe('read-only lifecycle mapping preview', () => {
     }
   });
 
+  it('holds cross-key label aliases before the first edit and on interrupted read-back', () => {
+    const evidence = { labels: [...labels, 'parked'] };
+    const configured = (hold: string, needsTriage: string) =>
+      input({ work: { labels: { hold, needsTriage } } });
+    for (const prior of [
+      configured('parked', 'AI: HOLD'),
+      configured('needs triage', 'ai: hold')
+    ]) {
+      for (const name of ['parked', 'ai: hold', 'needs triage']) {
+        const result = compare(
+          'github',
+          [issue(2, [name])],
+          prior,
+          input(),
+          evidence
+        );
+        assert.match(result.proposed.diagnostics.join(' '), /cross-key/);
+        assert.deepEqual(result.transitions, []);
+        assert.deepEqual(result.proposed.plannedWrites, []);
+      }
+    }
+    const local = compare(
+      'local',
+      [issue(1, ['parked'], { state: 'approved' })],
+      configured('parked', 'ai: hold'),
+      input()
+    );
+    assert.match(local.proposed.diagnostics.join(' '), /cross-key/);
+    const distinct = compare(
+      'local',
+      [issue(1, ['approved'], { state: 'approved' })],
+      configured('approved', 'AI: HOLD'),
+      input()
+    );
+    assert.deepEqual(distinct.proposed.diagnostics, []);
+    assert.deepEqual(distinct.transitions, [
+      { id: 1, key: 'hold', from: 'approved', to: 'ai: hold' }
+    ]);
+    const noWork = compare(
+      'github',
+      [issue(1, ['parked'])],
+      configured('parked', 'needs triage'),
+      input({ work: false }),
+      evidence
+    );
+    assert.deepEqual(noWork.transitions, []);
+  });
+
+  it('reports the retirement of an explicitly enabled legacy local review lease', () => {
+    const current = input({
+      work: {
+        labels: {
+          reviewing: 'in review',
+          refining: 'refining',
+          awaitingApproval: 'waiting'
+        }
+      }
+    });
+    const result = compare(
+      'local',
+      [],
+      { ...current, explain: { ...current.explain, rules: 'legacy' } },
+      input()
+    );
+    assert.deepEqual(result.proposed.diagnostics, []);
+    assert.equal(result.current.labels.reviewing.effective, 'reviewing');
+    assert.equal(result.proposed.labels.reviewing.effective, null);
+    assert.equal(result.writesChanged, true);
+  });
+
   it('uses only local issue state to identify a lease during marker migration', () => {
     const previous = input({ work: { labels: { hold: 'ai: reviewing' } } });
     const preview = (state: string) =>
@@ -5822,6 +5892,49 @@ describe('read-only lifecycle mapping preview', () => {
           linear: { ...configured.config.work.linear, ...change }
         }
       });
+
+    it('keeps Linear relabeling within the verified repository and statuses', () => {
+      const plan = (repo: string | false, custom: boolean) =>
+        input({
+          work: {
+            ...configured.config.work,
+            labels: { repo, ...(custom ? { approved: 'custom ready' } : {}) }
+          }
+        });
+      const evidence = { ...catalog, labels: [...labels, 'repo: other'] };
+      const items = rows.map((row) => ({
+        ...row,
+        labels: [row.labels[0], 'custom ready']
+      }));
+      const propose = (oldRepo: string | false, nextRepo: string | false) =>
+        compare(
+          'linear',
+          items,
+          plan(oldRepo, true),
+          plan(nextRepo, false),
+          evidence
+        );
+      const here = propose('repo: here', 'repo: here');
+      assert.deepEqual(here.proposed.diagnostics, []);
+      assert.deepEqual(here.transitions, [
+        {
+          id: 'ENG-1',
+          key: 'approved',
+          from: 'custom ready',
+          to: 'ai: approved'
+        }
+      ]);
+      assert.deepEqual(
+        propose(false, false).transitions.map((row: { id: string }) => row.id),
+        ['ENG-1', 'ENG-2']
+      );
+      for (const other of ['repo: other', false] as const) {
+        const drift = propose('repo: here', other);
+        assert.match(drift.proposed.diagnostics.join(' '), /repo/);
+        assert.deepEqual(drift.transitions, []);
+        assert.deepEqual(drift.proposed.plannedWrites, []);
+      }
+    });
 
     it('does not compare different Linear scopes against one team catalog', () => {
       for (const change of [{ team: 'OPS' }, { workspace: 'other' }]) {

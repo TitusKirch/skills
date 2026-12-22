@@ -324,6 +324,12 @@ Off by default. After the loops settle, consider this run's confirmed acceptance
 
 **1. Read approval** at the fetched `pr.base` tip (`$governing`). On a native tracker retain `destination` from `--forge --remote origin --provider "$tracker" ${forge_target:+--target "$forge_target"}` and keep the operator’s selection for both rechecks. Require explicit committed tracker and base. Recheck pushed approval against current policy and the run immediately before closing.
 
+For Linear bind the fresh authorized verdict's full `head` and the verified repository's
+current default branch (`defaultBranch`) and full tip (`defaultTip`). Fetch that ref
+from the confirmed origin. Clear `landed` before each issue. Set it only to the verified
+merge commit of the same merged PR with that exact head and base, for a squash. Leave
+the issue accepted if the evidence is missing, stale or conflicting. Re-read before writing.
+
 ```sh
 # close-approval:begin
 # Prints `true` or `false`. $skill is the skill directory, $resolved the config.
@@ -334,13 +340,33 @@ close_approval() {
     printf '%s\n%s\n%s\n' "$committed" "$current" "$resolved" | jq -es '
       def target: (.work.tracker? // .issue.tracker?) as $on | [$on, .pr.base?,
         (select($on == "linear") | .work.linear.workspace? // .issue.linear.workspace?),
-        .work.linear.team? // .issue.linear.team?, .work.labels.repo?, .work.linear.states.done?];
+        .work.linear.team? // .issue.linear.team?, .work.labels.repo?, .work.linear.states.accepted?, .work.linear.states.done?,
+        (select($on == "linear") | .work.linear.statuses?)];
       length == 3 and all(.[]; .work != false and (.superviseRepo | type == "object" and .closeAccepted == true)
         and (.pr.base? | type == "string" and length > 0)
-        and (target[0] | IN("github","gitlab","linear")))
+        and (target[0] | IN("github","gitlab","linear"))
+        and (target[0] != "linear" or (.work.linear.states as $s |
+          ([$s.accepted,$s.done] | all(.[]; type=="string" and test("\\S")))
+          and $s.accepted != $s.done and (.work.linear.statuses | index($s.accepted) != null))))
       and (map(target) | unique | length == 1)' >/dev/null || return 1
   on=$(printf '%s\n' "$resolved" | jq -r '.work.tracker? // .issue.tracker? // empty')
-  case $on in github|gitlab)
+  case $on in
+  linear)
+    # pr.base can be dev. Require the exact change on the default branch too.
+    [ -n "${defaultBranch-}" ] && [ -n "${head-}" ] && [ -n "${defaultTip-}" ] || return 1
+    ref="refs/remotes/origin/$defaultBranch"
+    git check-ref-format "$ref" &&
+      test "$(git rev-parse --verify "$ref^{commit}")" = "$defaultTip" || return 1
+    full_sha() {
+      case $1 in ''|*[!0-9a-f]*) return 1 ;; esac
+      test "${#1}" = "${#defaultTip}"
+    }
+    full_sha "$head" || return 1
+    shipped() {
+      git --no-replace-objects merge-base --is-ancestor "$1" "$defaultTip"
+    }
+    shipped "$head" || { full_sha "${landed-}" && shipped "$landed"; } ;;
+  github|gitlab)
     implicit=--implicit-write
     [ -z "${forge_target-}" ] || implicit=
     [ -n "${destination-}" ] &&
@@ -389,7 +415,7 @@ printf '%s' "$body" | jq -Rsr --arg head "$head" '
 
 An authorized merge reconciled as accepted proves ordinary acceptance. For native layers, run `stack-check landing` on the verdict binding via the checked **Optional** `implement-issue` work-loop. Recheck at closure. Report failed proofs or missing providers and leave the issue open.
 
-**4. Re-read, then close.** Require open, `accepted`, matching artifact and authorized landing. Run `gh issue close --repo "$qualified" "$n"` or `glab issue close --repo "$webUrl" "$iid"` on the resolved host, or Linear's `save_issue` with the mapped done state. Report a missing mapping. Local acceptance is terminal. Preserve labels and comments. Read closure back with `gh issue view --repo "$qualified" "$n" --json state` or `glab issue view --repo "$webUrl" "$iid" --output json`. Report failures and stop on tracker outage.
+**4. Re-read, then close.** Require open, `accepted`, matching artifact and authorized landing. Run `gh issue close --repo "$qualified" "$n"` or `glab issue close --repo "$webUrl" "$iid"` on the resolved host, or Linear's `save_issue` only for the same verified workspace, team, repo, accepted state and shipped change. Repeat the approval and shipment checks first. Update just the mapped done state. Report a missing mapping. Local acceptance is terminal. Preserve labels and comments. Read closure back with `gh issue view --repo "$qualified" "$n" --json state` or `glab issue view --repo "$webUrl" "$iid" --output json`. Report failures and stop on tracker outage.
 
 ## Progress updates
 
