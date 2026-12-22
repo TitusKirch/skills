@@ -4,7 +4,13 @@
 
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -1643,11 +1649,11 @@ describe('the recipe in the config block', () => {
     );
     assert.equal(
       follow(box).stdout,
-      '{"work":{"branch":"branch:dev"},"attended":false}branch:devfalse\n'
+      '{"work":{"branch":"branch:dev"},"attended":false}branch:devtrue\n'
     );
     assert.equal(
       follow(box, {}, 'work.cap').stdout,
-      '{"work":{"branch":"branch:dev"},"attended":false}thedefaultfalse\n'
+      '{"work":{"branch":"branch:dev"},"attended":false}thedefaulttrue\n'
     );
   });
 
@@ -1786,8 +1792,8 @@ describe('--attended answers whether a human is there', () => {
     return run.stdout;
   };
 
-  test('only an explicit false is unattended', () => {
-    assert.equal(answer({ attended: false }), 'false\n');
+  test('base config cannot set attendance', () => {
+    assert.equal(answer({ attended: false }), 'true\n');
     assert.equal(answer({ attended: true }), 'true\n');
     assert.equal(answer({ attended: null }), 'true\n');
     assert.equal(answer({ language: 'de' }), 'true\n', 'absent is attended');
@@ -1801,11 +1807,11 @@ describe('--attended answers whether a human is there', () => {
     );
   });
 
-  test('the documented unattended profile switches it, and the base stays attended', () => {
+  test('a profile cannot switch attendance', () => {
     const config = { profiles: { unattended: { attended: false } } };
     assert.equal(
       answer(config, () => ({ TITUSKIRCH_SKILLS_PROFILE: 'unattended' })),
-      'false\n'
+      'true\n'
     );
     assert.equal(answer(config), 'true\n');
   });
@@ -2990,4 +2996,147 @@ test('release profiles replace the route as a whole and can still disable releas
   const off = resolve(box, { TITUSKIRCH_SKILLS_PROFILE: 'off' });
   assert.equal(off.status, 0, off.stderr);
   assert.equal(parse(off.stdout).release, false);
+});
+
+// Only commit inside disposable fixture repositories.
+function fixtureGit(box: Sandbox, ...args: string[]) {
+  return execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      ...args
+    ],
+    { cwd: box.repo, encoding: 'utf8' }
+  ).trim();
+}
+
+function snapshot(box: Sandbox) {
+  fixtureGit(box, 'add', '.');
+  fixtureGit(box, 'commit', '--allow-empty', '-qm', 'Project snapshot');
+}
+
+function detect(box: Sandbox, ...args: string[]) {
+  const run = resolve(
+    box,
+    {
+      HOME: box.xdg,
+      CI: 'true',
+      PATH: join(box.repo, 'bin') + ':' + process.env.PATH
+    },
+    box.resolver,
+    ['--detect', ...args]
+  );
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout) as {
+    values: Record<string, unknown>;
+    sources: Record<string, string>;
+    unresolved: string[];
+    holds: Record<string, string[]>;
+    notices: string[];
+  };
+}
+
+describe('project detection', () => {
+  test('an empty config is optional and inspecting scripts, clients and redirects runs nothing', () => {
+    const box = open(null);
+    const bin = join(box.repo, 'bin');
+    mkdirSync(bin);
+    for (const cmd of ['pnpm', 'npm', 'gh', 'glab', 'make'])
+      writeFileSync(join(bin, cmd), '#!/bin/sh\ntouch ran\nexit 1\n', {
+        mode: 0o755
+      });
+    writeFileSync(
+      join(box.repo, 'package.json'),
+      JSON.stringify({
+        scripts: { verify: 'touch ran', test: 'false' },
+        homepage: 'https://example.test'
+      })
+    );
+    writeFileSync(join(box.repo, 'pnpm-lock.yaml'), '');
+    writeFileSync(
+      join(box.repo, 'mkdocs.yml'),
+      'site_url: https://docs.example.test/guide/\n'
+    );
+    snapshot(box);
+    fixtureGit(
+      box,
+      'remote',
+      'add',
+      'origin',
+      'https://user:secret@github.com/org/repo.git'
+    );
+    fixtureGit(box, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    fixtureGit(
+      box,
+      'symbolic-ref',
+      'refs/remotes/origin/HEAD',
+      'refs/remotes/origin/main'
+    );
+    const before = detect(box);
+    assert.deepEqual(before.values, {
+      toolchain: 'pnpm',
+      verify: 'pnpm run verify',
+      forge: 'github',
+      'docs.url': 'https://docs.example.test/guide/',
+      language: 'en',
+      'work.branch': 'worktree',
+      'pr.base': 'main'
+    });
+    assert.deepEqual(before.unresolved, []);
+    assert.equal(before.sources.verify, 'package.json#scripts.verify');
+    assert.doesNotMatch(JSON.stringify(before), /secret|touch ran/);
+    const file = join(box.repo, '.tituskirch-skills.json');
+    writeFileSync(file, '{}');
+    snapshot(box);
+    assert.deepEqual(detect(box), before);
+    writeFileSync(file, '{"issue":{"language":"de"},"pr":{"base":"dev"}}');
+    snapshot(box);
+    const after = detect(box);
+    assert.equal(after.sources['pr.base'], 'repo');
+    assert.deepEqual(after.values, { ...before.values, 'pr.base': 'dev' });
+    assert.equal(existsSync(join(box.repo, 'ran')), false);
+  });
+
+  test('incompatible package managers and remotes leave choices unresolved', () => {
+    const box = open(null);
+    writeFileSync(
+      join(box.repo, 'package.json'),
+      '{"scripts":{"test":"touch ran"},"homepage":"https://example.test"}'
+    );
+    for (const lock of ['pnpm-lock.yaml', 'yarn.lock'])
+      writeFileSync(join(box.repo, lock), '');
+    for (const name of ['origin', 'fork'])
+      fixtureGit(
+        box,
+        'remote',
+        'add',
+        name,
+        'git@github.com:org/' + name + '.git'
+      );
+    snapshot(box);
+    assert.deepEqual(detect(box).unresolved.sort(), [
+      'docs.url',
+      'forge',
+      'pr.base',
+      'toolchain',
+      'verify'
+    ]);
+    assert.equal(existsSync(join(box.repo, 'ran')), false);
+  });
+
+  test('attendance requires an explicit invocation signal even on CI', () => {
+    const box = open(null);
+    const ask = (env: Record<string, string>) =>
+      resolve(box, { CI: 'true', ...env }, box.resolver, ['--attended']);
+    assert.equal(ask({}).stdout, 'true\n');
+    assert.equal(ask({ TITUSKIRCH_SKILLS_UNATTENDED: '1' }).stdout, 'false\n');
+    assert.equal(ask({ TITUSKIRCH_SKILLS_UNATTENDED: '0' }).stdout, 'true\n');
+    assert.equal(ask({ TITUSKIRCH_SKILLS_UNATTENDED: 'true' }).status, 2);
+    assert.equal(ask({ TITUSKIRCH_SKILLS_PROFILE: 'leftover' }).status, 11);
+  });
 });

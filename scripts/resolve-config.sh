@@ -26,7 +26,7 @@ REPO_STEM=.tituskirch-skills
 
 usage() {
   echo "resolve-config: $1" >&2
-  echo "usage: sh resolve-config.sh [--explain | --with-provenance | --document | --attended | --get KEY [--default VALUE]] [--repo DIR] [--revision REV | --format json|yaml|yml] [CONFIG]" >&2
+  echo "usage: sh resolve-config.sh [--detect | --explain | --with-provenance | --document | --attended | --get KEY [--default VALUE]] [--repo DIR] [--revision REV | --format json|yaml|yml] [CONFIG]" >&2
   echo "       sh resolve-config.sh --forge [--remote NAME] [--target HOST/REPO|URL|REMOTE] [--role fetch|push] [--provider github|gitlab] [--single-url] [--no-remote] [--expect JSON]" >&2
   exit 2
 }
@@ -60,7 +60,7 @@ only() {
 }
 while :; do
   case ${1:-} in
-  --explain | --with-provenance | --grant-evidence | --task-limits | --document | --comment-lines | --attended | --forge | --forge-legacy)
+  --detect | --explain | --with-provenance | --grant-evidence | --task-limits | --document | --comment-lines | --attended | --forge | --forge-legacy)
     only "${1#--}"
     shift
     ;;
@@ -110,7 +110,16 @@ while :; do
 done
 [ -z "$defaulted" ] || [ "$mode" = get ] || usage "--default goes with --get"
 [ -z "$revision" ] || [ -z "${1:-}" ] || usage "--revision and an explicit path are alternatives"
-[ "$mode" != attended ] || default=true
+case ${TITUSKIRCH_SKILLS_UNATTENDED-0} in
+  0) attended=true ;;
+  1) attended=false ;;
+  *) usage "TITUSKIRCH_SKILLS_UNATTENDED must be 0 or 1" ;;
+esac
+[ "$mode" != attended ] || default=$attended
+if [ "$mode" = detect ]; then
+  [ -z "${TITUSKIRCH_SKILLS_PROFILE:-}" ] || stop 11 "unset TITUSKIRCH_SKILLS_PROFILE and migrate with tituskirch-skills-setup."
+  revision=${revision:-HEAD}
+fi
 if [ "$mode" = forge ]; then
   role=${role:-fetch}
   case $role in fetch|push) ;; *) usage "unknown forge role" ;; esac
@@ -183,6 +192,8 @@ discover() {
   esac
 }
 
+# Inspect objects locally, without fetching missing blobs or applying replacements.
+export GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
 # Read the same Git tree we searched.
 if [ -n "$revision" ]; then
   dir=$repo
@@ -222,7 +233,7 @@ fi
 localfile=
 if [ "$replacement" = local ]; then
   localfile=$snapshot
-elif ! document_mode && [ -n "$dir" ]; then
+elif [ "$mode" != detect ] && ! document_mode && [ -n "$dir" ]; then
   if list=$(git -C "$dir" worktree list --porcelain 2>/dev/null); then
     main=$(printf '%s\n' "$list" | sed -n '1s/^worktree //p')
     if [ -n "$main" ] && [ "$(printf '%s\n' "$list" | sed -n '2p')" != bare ]; then
@@ -235,7 +246,7 @@ fi
 
 if [ "$replacement" = global ]; then
   global=$snapshot
-elif document_mode; then
+elif document_mode || [ "$mode" = detect ]; then
   global=
 elif [ -n "${XDG_CONFIG_HOME:-}" ]; then
   global=$(discover global "$XDG_CONFIG_HOME/tituskirch-skills/config")
@@ -250,7 +261,7 @@ no_profile() {
   stop 11 "the profile this run was started with does not exist, so its settings are unknown."
 }
 
-if [ -z "$global$config$localfile" ] && [ "$mode" != forge ] && [ "$mode" != forge-legacy ]; then
+if [ -z "$global$config$localfile" ] && [ "$mode" != detect ] && [ "$mode" != forge ] && [ "$mode" != forge-legacy ]; then
   [ "$mode" != document ] || exit 0
   [ -z "${TITUSKIRCH_SKILLS_PROFILE:-}" ] || no_profile
   if [ "$mode" = task-limits ]; then
@@ -687,6 +698,98 @@ layers() {
       | ($g[0] // $yg) as $g | ($r[0] // $yr) as $r | ($l[0] // $yl) as $l | '"$filter"
 }
 
+# Inspect the selected tree as data. Never source project files, expand
+# script bodies, contact the forge or pass remote URLs on the command line.
+detect() (
+  cd_root() { git -C "${dir:-.}" "$@"; }
+  files=
+  if [ -n "$commit" ]; then
+    files=$(cd_root ls-tree --full-tree "$commit" -- package.json composer.json \
+      pnpm-lock.yaml package-lock.json yarn.lock bun.lock bun.lockb Makefile \
+      Cargo.toml Cargo.lock mkdocs.yml mkdocs.yaml pyproject.toml) || revision_error "cannot list project files"
+  fi
+  remote_name=$(cd_root remote 2>/dev/null) || remote_name=
+  url= base=
+  case $remote_name in
+    ''|*"$new_line"*) ;;
+    *)
+      url=$(cd_root remote get-url --all -- "$remote_name" 2>/dev/null) || url=
+      ref=refs/remotes/$remote_name
+      head=$(cd_root symbolic-ref -q "$ref/HEAD" 2>/dev/null) || head=
+      case $head in "$ref"/*)
+        if cd_root rev-parse --verify --quiet --end-of-options "$head^{commit}" >/dev/null; then
+          base=${head#"$ref"/}
+        fi ;;
+      esac ;;
+  esac
+  {
+    printf '%s\n' "$url" | jq -Rs '{url:.}'
+    printf '%s\n' "$files" | while read -r bits type oid path; do
+      case $bits in 100644|100755) ;; *) continue ;; esac
+      case $path in
+        *.json|Makefile|*.toml|mkdocs.*)
+          cd_root cat-file blob "$oid" | jq -Rs --arg path "$path" '{($path):.}' ;;
+        *) printf '{"%s":true}\n' "$path" ;;
+      esac
+    done
+  } | jq -sc --arg base "$base" '
+    add as $f
+    | def manifest($name): try ($f[$name] | fromjson | objects) catch empty;
+    def script($name):
+      [manifest($name) | .scripts | objects | ("verify","check","test") as $key
+        | .[$key] | select(type == "string" or type == "array") | select(length > 0) | $key][0];
+    def hint($value;$source): if $value == null then {} else {value:$value,source:$source} end;
+    def unique_hint: if (map(.value) | unique | length) == 1 then .[0] else {} end;
+    [ {"pnpm-lock.yaml":"pnpm","package-lock.json":"npm","yarn.lock":"yarn","bun.lock":"bun","bun.lockb":"bun"}
+      | to_entries[] | select($f[.key]) | hint(.value;.key) ] as $locks
+    | ($locks + [manifest("package.json") | .packageManager | strings
+        | hint(split("@")[0];"package.json#packageManager")]) as $managers
+    | (if ($managers | length) == 0 and $f["package.json"] then hint("npm";"package.json")
+       else $managers | unique_hint | select(.value == null or (.value | IN("npm","pnpm","yarn","bun"))) end // {}) as $node
+    | ([$node | select(.value)] +
+        [if $f["composer.json"] then hint("composer";"composer.json") else empty end,
+         if $f["Cargo.toml"] then hint("cargo";"Cargo.toml") else empty end]) as $tools
+    | (if $f["package.json"] and $node == {} then {}
+       elif $tools == [] and $f.Makefile then hint("make";"Makefile")
+       else $tools | unique_hint end) as $tool
+    | script("package.json") as $js | script("composer.json") as $php
+    | (["verify","check","test" | . as $name | select(($f.Makefile // "") | test("^"+$name+":([ \t]|$)";"m"))][0]) as $make
+    | (if $js then
+         if $tool.value == $node.value and $node.value then hint($node.value+" run "+$js;"package.json#scripts."+$js) else {} end
+       elif $php and $tool.value == "composer" then hint("composer run "+$php;"composer.json#scripts."+$php)
+       elif $make then hint("make "+$make;"Makefile")
+       elif $tool.value == "cargo" then hint(if $f["Cargo.lock"] then "cargo test --locked" else "cargo test" end;"Cargo.toml")
+       else {} end) as $check
+    | ([ ("mkdocs.yml","mkdocs.yaml") as $path | $f[$path] | strings
+          | scan("^site_url:[ \t]*\"?([^\" \t\r\n]+)\"?[ \t]*\r?$";"m") | hint(.[0];$path) ] +
+       [ ("Cargo.toml","pyproject.toml") as $path | $f[$path] | strings
+          | split("\n") | reduce .[] as $line ({section:"",docs:[]};
+              if ($line|test("^\\s*\\[")) then .section=$line
+              elif (.section | test("^\\s*\\[(package|project\\.urls)\\]\\s*$"))
+              then .docs += [$line | scan("^\\s*(?i:documentation)\\s*=\\s*\"([^\"]+)\"\\s*$") | .[0]]
+              else . end) | .docs[] | hint(.;$path) ]
+       | unique_hint | if (.value // "" | test("^https?://[A-Za-z0-9.-]+\\.[A-Za-z]+(:[0-9]+)?(/[A-Za-z0-9_./~-]*)?\\z"))
+          then . else {} end) as $docs
+    | ([ $f.url | capture("^(?:(?:https?|ssh)://)?(?:[^/@\\s]+@)?(?<host>github|gitlab)\\.com[/:][A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+/?\n\\z";"i")
+         | hint(.host|ascii_downcase;"Git remote (unverified)") ][0] // {}) as $forge
+    | {toolchain:$tool, verify:$check, "docs.url":$docs, forge:$forge,
+       "pr.base":hint(($base|if .=="" then null else . end);"remote HEAD"),
+       language:hint("en";"default"), "work.branch":hint("worktree";"default")}'
+)
+
+if [ "$mode" = detect ]; then
+  facts=$(detect)
+  layers '
+    ($r // {}) as $c
+    | $facts | with_entries(.key as $k | ($k | split(".")) as $p
+      | select($c[$p[0]] != false)
+      | if (try ($c | getpath($p)) catch null) != null and ($k | IN("verify","docs.url","pr.base","language","work.branch"))
+        then .value={value:($c|getpath($p)),source:"repo"} else . end)
+    | {values:map_values(.value),sources:map_values(.source),
+       unresolved:[to_entries[] | select(.value=={}) | .key],holds:{},notices:[]}' --argjson facts "$facts"
+  exit
+fi
+
 if [ -n "$(layers '$r.defaultProfile // empty | strings' -r)" ]; then
   echo "resolve-config: defaultProfile in $config selects nothing; only the global and repo-local files set a default profile" >&2
 fi
@@ -997,7 +1100,7 @@ layers '
       {taskAllowance: ceiling(["taskAllowance"]), work: ceiling(["work","cap"]),
         triageInbox: ceiling(["triageInbox","cap"]), mergeDeps: ceiling(["mergeDeps","cap"]),
         disabled: ($stages | map(select($out[.] == false)))}
-    elif $mode == "attended" then $out.attended != false
+    elif $mode == "attended" then $attended
     elif $mode == "get" then
       ($key / ".") as $k
       | (if $out | has_path($k) then $out | getpath($k) else null end)
@@ -1014,7 +1117,7 @@ layers '
         elif $mode == "grant-evidence" then . + {config: $out, committed: $committed,
           global: (($g | body) * ($g | fragment))}
         else . end
-    end' -r --arg p "$profile" --arg by "${by:-}" --arg mode "$mode" \
+    end' -r --argjson attended "$attended" --arg p "$profile" --arg by "${by:-}" --arg mode "$mode" \
   --arg key "$key" --arg default "$default" --argjson personal "$PRIVATE_KEYS" \
   --argjson integrations "$INTEGRATIONS" --argjson repo_only "$committed_only" \
   --argjson skill_roles "$AGENT_SKILL_ROLES"

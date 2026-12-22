@@ -253,6 +253,33 @@ Compare behavior with and without each value or vocabulary entry across layers, 
 
 Offer removal only for reproducible intent without a known pin. Report conflicts, pins, extras and uncertainty separately, including explicit `false` and inheritance. Preserve them pending confirmation. Exclude language settings. Recheck inputs after diff confirmation and reconfirm changes. An unchanged repeat needs no repair.
 
+## Migration preview
+
+Use the installed [read-only inventory](templates/migrate.py) from a worktree with the matching trusted schema. It inspects the root, legacy XDG or HOME config, the main worktree's local files and all profiles, including inactive ones. Keep its report, snapshots, receipts and observations private. Display no private values, paths, profile names or commands. Use stable row numbers within a preview. Resolve each privately with the operator. New decisions require independent authority.
+
+```sh
+tool=$skill/templates/migrate.py
+python3 "$tool" preview "$schema"
+```
+
+Show every affected action and scope. Check unknown keys privately. Keep personal files inert, untouched and out of Git. Their presence alone holds nothing. Old grants end without transfer. Revalidate each standing approval against the pushed revision, destination and action. Check append and whole-body replacement separately. Approval by item needs an authorized act bound to that revision and destination. Default-branch merges and releases stay human-only.
+
+Keep explicit bounds, including private and profile limits, until equivalent constraints are enforced or the operator explicitly changes them. Hold only affected starts, waits, checks or writes. Explain adaptive dispatch, fixed deadlines and any smaller or larger allowance. A worker assignment or opt-out needs an operator decision. Only direct instructions create private temporary restrictions. Explain Herdr availability, authorization, billing, trust, model and effort checks before new starts.
+
+Before retiring mappings, inspect the actual destination, labels, state transitions, held items, priority order and active claims across clones. Compare aliases, opt-outs, Linear team states, repo discriminator and local file semantics. Preserve accepted versus shipped. Preview each item and inverse, confirm separately, and read back after each authorized edit. Resume from observed state, skipping verified items. Conflicts, inaccessible pages or active leases hold retirement. External sync alone manages PR lifecycle labels. Keep comments, unrelated labels and mirror policy intact.
+
+Stage an exact same-format candidate privately. Preserve annotations, modes, pins and declines. Supply a private JSON observation file after fresh, complete reads. Bind `scope` to the verified tracker and repo, `revision` to the snapshot, `complete` and `drained` to true only with proof, and `leases` to the active list. Include `mappings` with each explicit repo `work.labels.NAME` as a dotted key and canonical observed value, repo discriminator or false, and `work.priorityLabels` as the ordered array when retiring that key. Use `{}` when none apply. List `resolved` row numbers in preview order only after individual decisions and read-back. Evidence records facts and grants no permission.
+
+```sh
+python3 "$tool" preview "$schema" "$candidate" --observations "$facts"
+python3 "$tool" confirm "$schema" "$candidate" "$token" --observations "$facts"
+python3 "$tool" read-back "$schema" "$candidate" "$receipt" --observations "$facts"
+```
+
+Check and unattended runs stop at preview. Before confirmation, drain runs and verify all consumers and core together, including linked, copied and standalone roots. Stop on mixed versions. Under the [records lock](#repository-records), confirm the exact diff and pass its token only on operator approval. Compare current paths, bytes, modes, evidence and revision again. Retain the original privately. Between confirm and read-back, atomically publish only that authorized candidate. The helper never writes config or live state. Re-read observations. Use the receipt from confirm even after interruption. If still original, replan. On unexpected state preserve both copies and reconcile. Recheck effective settings after commit and approvals after push.
+
+For rollback, drain again. Privately list current restrictions older tools ignore and enforce equivalents first. Restore compatible consumers, core and equivalent settings together. Preserve current records, private files and pending work. Recheck old selectors, grants, caps and leases before resuming. Reverse live changes only with new authorization and read-back.
+
 ## Conversion
 
 For lifecycle mappings, retain the existing board values as explicit `work.labels.*` overrides.

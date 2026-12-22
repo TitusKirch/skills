@@ -1031,3 +1031,192 @@ test('resolution stops when a recorded switch has no recognized file', (t) => {
     /neither .* is active[\s\S]*Retained original:/
   );
 });
+
+function migration(t: TestContext) {
+  const box = fixture(t);
+  const paths = layerPaths(box);
+  const helper = join(box.skill, 'templates/migrate.py');
+  const observations = join(box.xdg, 'observations');
+  const candidate = join(box.xdg, 'candidate');
+  const source = paths.repo + '.json';
+  const inspect = (...args: string[]) =>
+    spawnSync('python3', [helper, args[0]!, schema, ...args.slice(1)], {
+      cwd: box.repo,
+      encoding: 'utf8',
+      env: { ...box.env, HOME: box.xdg }
+    });
+  const preview = () => {
+    const result = inspect('preview');
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const submit = (action: string, receipt?: string) =>
+    inspect(
+      action,
+      candidate,
+      ...(receipt ? [receipt] : []),
+      '--observations',
+      observations
+    );
+  const evidence = (mappings: object = {}) => ({
+    scope: 'private-sentinel',
+    revision: 'v1',
+    complete: true,
+    drained: true,
+    leases: [] as string[],
+    mappings,
+    resolved: JSON.parse(/retiring: (\[.*\])/.exec(preview())![1]!) as number[]
+  });
+  return {
+    ...box,
+    paths,
+    preview,
+    source,
+    candidate,
+    observations,
+    inspect,
+    submit,
+    evidence
+  };
+}
+
+test('migration inventories every context without disclosing names, commands, model or grant values', (t) => {
+  const box = migration(t);
+  const selected = 'private-sentinel';
+  box.env.TITUSKIRCH_SKILLS_PROFILE = selected;
+  const global = box.paths.global + '.json';
+  const local = box.paths.local + '.yml';
+  const original = JSON.stringify({
+    verify: selected,
+    work: { refine: { append: true, scope: [selected] } },
+    profiles: {
+      [selected]: { agents: { [selected]: { run: selected, rounds: 4 } } }
+    }
+  });
+  writeFileSync(global, original);
+  writeFileSync(local, 'work:\n  concurrency: 2\n');
+  writeFileSync(
+    box.source,
+    JSON.stringify({
+      work: {
+        review: { hardCap: 4, maxRounds: 2, timeout: 2400 },
+        parallel: true
+      },
+      profiles: { [selected]: { triageInbox: { cap: 3 } } }
+    })
+  );
+  const shown = box.preview();
+  assert.doesNotMatch(shown, /private-sentinel/);
+  assert.match(shown, /global.*append.*permission ends/);
+  assert.match(shown, /global.*profile.*temporary restriction/);
+  assert.match(shown, /global.*rounds unresolved.*bound/);
+  assert.match(shown, /local.*concurrency unresolved.*bound/);
+  assert.match(shown, /repo.profile.*triageInbox.cap unresolved/);
+  assert.match(shown, /parallel automatic/);
+  for (const key of ['maxRounds', 'hardCap', 'timeout'])
+    assert.ok(shown.includes('work.review.' + key + ' unresolved'));
+  assert.equal(box.preview(), shown);
+  writeFileSync(local, 'private-sentinel: [broken');
+  const broken = box.preview();
+  assert.doesNotMatch(broken, /private-sentinel/);
+  assert.match(broken, /local.*unreadable/);
+  assert.equal(readFileSync(global, 'utf8'), original);
+  assert.equal(readFileSync(local, 'utf8'), 'private-sentinel: [broken');
+});
+
+test('migration binds consent to resolved bounds, drained leases, observed mappings, opt-outs and exact bytes', (t) => {
+  const box = migration(t);
+  const keep = {
+    taskAllowance: 2,
+    triageInbox: { cap: 3 },
+    mergeDeps: { cap: 1 },
+    work: {
+      cap: 4,
+      labels: { reviewing: false, repo: false },
+      refine: { append: false }
+    }
+  };
+  const original = JSON.stringify({
+    ...keep,
+    work: {
+      ...keep.work,
+      labels: { ...keep.work.labels, implementing: 'custom' },
+      priorityLabels: ['P1'],
+      review: { timeout: 2400 }
+    }
+  });
+  writeFileSync(box.source, original);
+  writeFileSync(
+    box.paths.global + '.json',
+    '{"work":{"refine":{"replaceBody":true}}}'
+  );
+  const records = join(box.repo, '.tituskirch-skills.records.json');
+  const history =
+    '{"featuresOffered":"0.31.0","syncTemplate":{"tag":"v1.0.0"}}';
+  writeFileSync(records, history);
+  const evidence = box.evidence({
+    'work.labels.implementing': 'ai: implementing',
+    'work.labels.reviewing': false,
+    'work.labels.repo': false,
+    'work.priorityLabels': ['urgent', 'high', 'medium', 'low']
+  });
+  const observe = (changes: object = {}) =>
+    writeFileSync(
+      box.observations,
+      JSON.stringify({ ...evidence, ...changes })
+    );
+  writeFileSync(box.candidate, JSON.stringify(keep));
+  for (const bad of [
+    { complete: false },
+    { resolved: [] },
+    { mappings: {} },
+    { leases: ['private-sentinel'] }
+  ]) {
+    observe(bad);
+    const held = box.submit('preview');
+    assert.notEqual(held.status, 0);
+    assert.doesNotMatch(held.stdout + held.stderr, /private-sentinel|Confirm:/);
+  }
+  observe();
+  for (const changed of [
+    { ...keep, taskAllowance: 3 },
+    { ...keep, work: { ...keep.work, cap: 10 } },
+    { ...keep, work: { ...keep.work, labels: {} } },
+    {
+      ...keep,
+      work: { ...keep.work, refine: { append: false, replaceBody: true } }
+    }
+  ]) {
+    writeFileSync(box.candidate, JSON.stringify(changed));
+    assert.notEqual(box.submit('preview').status, 0);
+  }
+  const bytes = JSON.stringify(keep);
+  writeFileSync(box.candidate, bytes);
+  const plan = box.submit('preview');
+  assert.equal(plan.status, 0, plan.stderr);
+  const consent = token(plan.stdout);
+  const lock = join(box.repo, '.git/tituskirch-skills/work/review/1.lock');
+  mkdirSync(lock, { recursive: true });
+  assert.match(box.submit('confirm', consent).stderr, /leases/);
+  rmSync(lock, { recursive: true });
+  observe({ revision: 'v2' });
+  assert.notEqual(box.submit('confirm', consent).status, 0);
+  observe();
+  box.env.TITUSKIRCH_SKILLS_UNATTENDED = '1';
+  assert.notEqual(box.submit('confirm', consent).status, 0);
+  box.env.TITUSKIRCH_SKILLS_UNATTENDED = '';
+  const confirmed = box.submit('confirm', consent);
+  assert.equal(confirmed.status, 0, confirmed.stderr);
+  assert.equal(readFileSync(box.source, 'utf8'), original);
+  const receipt = /^Read-back: (\w+)$/m.exec(confirmed.stdout)![1]!;
+  assert.notEqual(box.submit('read-back', receipt).status, 0);
+  writeFileSync(box.source, bytes);
+  for (let i = 0; i < 2; i++)
+    assert.equal(box.submit('read-back', receipt).status, 0);
+  assert.notEqual(box.submit('confirm', consent).status, 0);
+  assert.equal(readFileSync(records, 'utf8'), history);
+  writeFileSync(records, history + '\n');
+  assert.notEqual(box.submit('read-back', receipt).status, 0);
+  writeFileSync(box.source, original);
+  assert.equal(box.preview().includes('work.review.timeout'), true);
+});
