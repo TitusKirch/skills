@@ -222,7 +222,7 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
       const pilot = join(installed, consumer.name);
       const declaration = join(pilot, 'dependencies.tsv');
       if (!full) install(join(output, consumer.name), pilot, linked);
-      const version = 3;
+      const version = 4;
       assert.ok(
         readFileSync(declaration, 'utf8')
           .split('\n')
@@ -246,7 +246,7 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
         join(installedCore, 'capabilities.tsv')
       );
       const entry = join(installedCore, 'resolve-config.sh');
-      const oldVersion = '1 2';
+      const oldVersion = '3';
       writeFileSync(
         entry,
         `#!/bin/sh\n# skill-capability: resolve-config ${oldVersion}\nprintf "provider executed\\n"\n`

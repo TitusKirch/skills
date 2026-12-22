@@ -16,6 +16,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   rmSync,
   symlinkSync,
@@ -24,7 +25,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from './farm.ts';
-import { ROOT } from './helpers.ts';
+import { ROOT, bindRuntime, copyStandalone } from './helpers.ts';
 import { discoverSkills, paths } from '../scripts/gen-skills.ts';
 
 const LIB = join(ROOT, 'scripts', 'skills-lib.sh');
@@ -110,6 +111,57 @@ describe('skills:link destinations', () => {
         linked.stdout.includes(`${dest}:`),
         `the run should report writing to ${dest}`
       );
+    }
+  });
+
+  test('a linked queue stops before mutation when its worker returns to the previous standalone release', () => {
+    const at = home();
+    assert.equal(run('link-skills.sh', at).code, 0);
+    const [dest] = destsUnder(at);
+    assert.ok(dest);
+    const queue = join(dest, 'implement-issue-queue');
+    const env = { ...process.env, HOME: at, ...bindRuntime(queue) };
+    const cwd = join(at, 'project');
+    assert.equal(spawnSync('git', ['init', '-q', cwd], { env }).status, 0);
+
+    const old = join(at, 'previous', 'implement-issue');
+    copyStandalone('work/implement-issue', old);
+    const manifest = join(old, 'dependencies.tsv');
+    let rows = readFileSync(manifest, 'utf8');
+    for (const [helper, version] of [
+      ['resolve-config', 3],
+      ['work-loop', 2],
+      ['worklock', 2]
+    ] as const) {
+      const prefix = `core\t${helper}\t`;
+      rows = rows.replace(prefix + (version + 1), prefix + version);
+      writeFileSync(
+        join(old, 'templates', helper + '.sh'),
+        `# skill-capability: ${helper} ${version}\nexit 99\n`
+      );
+    }
+    writeFileSync(manifest, rows);
+    const worker = join(dest, 'implement-issue');
+    rmSync(worker, { recursive: true });
+    symlinkSync(old, worker);
+    for (const [helper, ...args] of [
+      ['resolve-config', '--bind'],
+      ['worklock', 'acquire', 'tree', 'worker'],
+      ['work-loop', 'task', 'begin', 'trial']
+    ]) {
+      const result = spawnSync(
+        'sh',
+        [join(queue, 'templates', helper + '.sh'), ...args],
+        { cwd, env, encoding: 'utf8' }
+      );
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(result.stdout, '');
+      assert.match(
+        result.stderr,
+        /implement-issue-queue -> implement-issue -> resolve-config.*incompatible runtime/
+      );
+      assert.ok(!result.stderr.includes(at));
+      assert.equal(existsSync(join(cwd, '.git/tituskirch-skills')), false);
     }
   });
 

@@ -259,7 +259,7 @@ test('the selection query cut reports the queue and other standalone readers as 
   const recipe = 'skills/work/implement-issue/trackers/local.md';
   declaration.occurrence = {
     file: recipe,
-    text: 'Only one side ever edits the file, so the merge stays clean.'
+    text: 'Ignore per-issue copies.'
   };
   writeFileSync(join(root, planPath), JSON.stringify(declaration));
   commit(root);
@@ -280,10 +280,11 @@ test('ordinary possessives do not create unresolved reference readers', () => {
       'issue'
     ],
     [
-      'work/refine-issue-queue/SKILL.md',
-      "the issue's entry: its outcome",
+      'work/refine-issue/trackers/local.md',
+      "the issue's key terms, then read the matches.",
       'issue'
     ],
+    ['work/review-issue/REFERENCE.md', "the issue's history:", 'issue'],
     ['work/review-issue/REFERENCE.md', "the issue's **whole** range", 'issue'],
     [
       'work/implement-issue/REFERENCE.md',

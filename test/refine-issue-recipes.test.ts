@@ -238,6 +238,101 @@ printf 'start %s\\n' "$mode"`,
       }
     );
 
+  it('binds private dispatch to live store authority even when repository grants disagree', () => {
+    // The ordinary local preflight cannot distinguish two stores with identical mappings.
+    const { base } = repo(local);
+    const templates = join(base, 'templates');
+    mkdirSync(templates);
+    writeFileSync(
+      join(templates, 'resolve-config.sh'),
+      `case "$1" in
+--attended) echo true ;;
+'') echo '{}' ;;
+--committed-only) echo "$policy" ;;
+--check) echo "$effective" ;;
+*) exit 1 ;;
+esac`
+    );
+    writeFileSync(
+      join(templates, 'work-loop.sh'),
+      `[ "$1" = mappings ] || exit 1
+echo '{"tracker":"local"}'`
+    );
+    const tool = join(base, 'store.py');
+    writeFileSync(
+      tool,
+      `import json,os,sys
+env=os.environ
+req=json.load(sys.stdin)
+if sys.argv[1]=='resolve':
+    assert req=={}
+    print(json.dumps(dict(mode='external',id=env['store'],state=env['TITUSKIRCH_PROJECT_STATE'],issues=env['issues'] or None)))
+else:
+    assert sys.argv[1]=='can-append' and req=={'governing':env['governing']}
+    print(json.dumps(dict(binding=env['store'],allowed=env['grant']=='yes')))
+`
+    );
+    const start = (scope: string, env: Record<string, string> = {}) =>
+      spawnSync(
+        'sh',
+        [
+          '-c',
+          `${preflight}
+context=$(launch_context) || exit
+export store="$next" TITUSKIRCH_PROJECT_BINDING="$next"
+refine_preflight "$context" "$1" ''`,
+          'sh',
+          scope
+        ],
+        {
+          cwd: base,
+          encoding: 'utf8',
+          env: {
+            PATH: process.env.PATH,
+            skill: base,
+            governing: 'a'.repeat(40),
+            TITUSKIRCH_PROJECT_TOOL: tool,
+            TITUSKIRCH_PROJECT_BINDING: 'first',
+            TITUSKIRCH_PROJECT_STATE: base,
+            store: 'first',
+            next: 'first',
+            issues: '/private',
+            grant: 'yes',
+            policy: '{}',
+            ...env
+          }
+        }
+      );
+    assert.equal(
+      start('required', {
+        policy: '{"issue":false,"work":{"tracker":"local"}}'
+      }).stdout,
+      'publish\n'
+    );
+    const allowed = start('required');
+    assert.equal(allowed.status, 0, allowed.stderr);
+    assert.equal(allowed.stdout, 'publish\n');
+    assert.equal(start('proposal').stdout, 'proposal\n');
+    assert.equal(
+      start('auto', { grant: 'no', policy: JSON.stringify(local) }).stdout,
+      'proposal\n'
+    );
+    const changes: Record<string, string>[] = [
+      { grant: 'no' },
+      { next: 'second' },
+      { effective: '{"work":{"refine":{"append":false}}}' },
+      { TITUSKIRCH_PROJECT_TOOL: '' },
+      { issues: '' },
+      { policy: '{"work":{"refine":{"append":false}}}' }
+    ];
+    for (const change of changes) {
+      const denied = start('required', change);
+      assert.notEqual(denied.status, 0);
+      assert.equal(denied.stdout, '');
+      assert.doesNotMatch(denied.stderr, /private/);
+    }
+  });
+
   it('pins an explicit native tracker to proposals when no tracker is configured', () => {
     const choose = (
       cwd: string,

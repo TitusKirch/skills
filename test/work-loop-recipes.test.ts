@@ -9,12 +9,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   cpSync,
+  existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync
 } from 'node:fs';
@@ -99,7 +104,8 @@ const bare = (dir: string): NodeJS.ProcessEnv => ({
   ...process.env,
   CI: '',
   TITUSKIRCH_SKILLS_PROFILE: undefined,
-  XDG_CONFIG_HOME: join(dir, 'xdg')
+  XDG_CONFIG_HOME: join(dir, 'xdg'),
+  XDG_STATE_HOME: join(dir, 'state')
 });
 
 function addForge(
@@ -240,6 +246,398 @@ function githubIssuePage(
     }
   };
 }
+
+describe('external local pending proposals', () => {
+  const issue = 'local:0042';
+  const revision = 'a'.repeat(40);
+  const bytes = '\r\n\r\nPrivate proposal.\r\n';
+  const write = ['pending-write', issue, revision];
+
+  function fixture(refuse = false) {
+    const base = realpathSync(
+      mkdtempSync(join(tmpdir(), 'private-proposals-'))
+    );
+    const cwd = join(base, 'source');
+    const script = join(base, 'work-loop.sh');
+    const resolver = join(base, 'resolve-config.sh');
+    const issues = join(base, 'issues');
+    const tool = join(
+      ROOT,
+      'skills/meta/tituskirch-skills-setup/templates/project-store.py'
+    );
+    for (const dir of [cwd, issues]) mkdirSync(dir, { mode: 0o700 });
+    initRepo(cwd, 'dev');
+    const select = (cmd: string, request: object) => {
+      const result = spawnSync('python3', ['-I', tool, cmd], {
+        cwd,
+        encoding: 'utf8',
+        env: bare(base),
+        input: JSON.stringify(request)
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    const choice = refuse ? { refuse } : { issues };
+    const { token } = select('preview', choice);
+    const project = select('bind', { ...choice, token, operator: true });
+    const { id, state } = project;
+    assert.equal(project.issues, refuse ? null : issues);
+    cpSync(join(ROOT, WORK_LOOP), script);
+    writeFileSync(
+      resolver,
+      '[ "$*" = --project ] || exit 2\nprintf "%s\\n" "$PROJECT"\nexit "$HOLD"\n'
+    );
+    const env: NodeJS.ProcessEnv = {
+      ...bare(base),
+      TITUSKIRCH_PROJECT_STATE: state,
+      TITUSKIRCH_PROJECT_BINDING: id,
+      TITUSKIRCH_PROJECT_TOOL: tool,
+      PROJECT: JSON.stringify(project),
+      HOLD: '0'
+    };
+    const run = (args: string[], extra: NodeJS.ProcessEnv = {}) =>
+      spawnSync('sh', [script, ...args], {
+        cwd,
+        encoding: 'utf8',
+        env: { ...env, ...extra },
+        input: bytes
+      });
+    const reject = (args: string[], extra?: NodeJS.ProcessEnv) => {
+      const result = run(args, extra);
+      assert.notEqual(result.status, 0);
+      assert.equal(result.stdout, '');
+      assert.equal(result.stderr.includes(bytes.trim()), false);
+    };
+    const read = (args: string[], extra?: NodeJS.ProcessEnv) => {
+      const result = run(args, extra);
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout) as { path: string; hash: string };
+    };
+    const hash = (input: string) =>
+      spawnSync('git', ['hash-object', '--stdin'], {
+        cwd,
+        encoding: 'utf8',
+        input
+      }).stdout.trim();
+    const root = join(state, id, 'refine-proposals');
+    const path = join(root, hash(issue), revision, hash(bytes));
+    const check = ['pending-check', issue, revision, hash(bytes)];
+    const common = join(cwd, '.git/tituskirch-skills');
+    const append = (file: string, dir = cwd) =>
+      spawnSync('sh', [join(ROOT, WORK_LOOP), 'append', file, hash(bytes)], {
+        cwd: dir,
+        encoding: 'utf8',
+        env,
+        input: bytes
+      });
+    return {
+      base,
+      env,
+      state,
+      project,
+      common,
+      root,
+      path,
+      check,
+      read,
+      reject,
+      append
+    };
+  }
+
+  for (const refuse of [false, true]) {
+    const why = refuse ? 'an unbound local.dir' : 'a selected private tracker';
+    it(`legacy writes leave a committed refining claim untouched with ${why}`, () => {
+      const { base, env } = fixture(refuse);
+      try {
+        const main = join(base, 'source');
+        const linked = join(base, 'linked');
+        const store = '.agents/issues';
+        const rel = `${store}/0042-a.md`;
+        const file = join(main, rel);
+        const git = (...args: string[]) => {
+          const done = spawnSync('git', args, { cwd: main, encoding: 'utf8' });
+          assert.equal(done.status, 0, done.stderr);
+          return done.stdout.trim();
+        };
+        configured(main, { issue: { tracker: 'local' } });
+        git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+        mkdirSync(dirname(file), { recursive: true });
+        const claim = '---\nnumber: 42\nstate: refining\n---\n\nOld brief.\n';
+        writeFileSync(file, claim);
+        git('add', rel);
+        git('commit', '-qm', 'claim');
+        git('worktree', 'add', '-q', '--detach', linked);
+        const hash = git('hash-object', '--no-filters', file);
+        const unclaim = ['unclaim', main, file, hash, 'release'];
+        const run = (cwd: string, args: string[]) =>
+          spawnSync('sh', [join(ROOT, WORK_LOOP), ...args], {
+            cwd,
+            env,
+            encoding: 'utf8'
+          });
+        const held = (cwd: string, args: string[]) => {
+          const refs = git('show-ref');
+          const index = join(main, '.git/index');
+          const before = readFileSync(index);
+          const result = run(cwd, args);
+          assert.equal(result.status, 1, result.stdout + result.stderr);
+          assert.equal(result.stdout, '');
+          assert.equal(git('show-ref'), refs);
+          assert.deepEqual(readFileSync(index), before);
+          assert.equal(readFileSync(file, 'utf8'), claim);
+        };
+        if (refuse) {
+          const outside = { tracker: 'local', local: { dir: '../issues' } };
+          configured(linked, { work: outside });
+          held(linked, unclaim);
+          configured(linked, {});
+          configured(main, { issue: outside });
+        } else {
+          held(main, unclaim);
+          held(main, ['keep-work', 'dev', '42', 'local', rel, store]);
+        }
+        held(linked, unclaim);
+        held(linked, ['unedited', main, file]);
+        if (refuse) {
+          configured(main, {});
+          const released = run(linked, unclaim);
+          assert.equal(released.status, 0, released.stderr);
+          assert.equal(
+            readFileSync(file, 'utf8'),
+            claim.replace('state: refining\n', '')
+          );
+        }
+      } finally {
+        rmSync(base, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('legacy append still serves existing local work with intake disabled', () => {
+    const { base, append } = fixture(true);
+    try {
+      const main = join(base, 'source');
+      const file = join(main, '.agents/issues/0042-work.md');
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, bytes);
+      configured(main, { issue: { tracker: 'local' }, work: false });
+      assert.equal(append(file).status, 1);
+      assert.equal(readFileSync(file, 'utf8'), bytes);
+      configured(main, { issue: false, work: { tracker: 'local' } });
+      const result = append(file);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(readFileSync(file, 'utf8'), bytes + '\n' + bytes);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('legacy append cannot bypass a bound tracker with a raw blob hash', () => {
+    const { base, project, append } = fixture();
+    try {
+      const file = join(project.issues, '0042-private.md');
+      writeFileSync(file, bytes);
+      const alias = join(base, 'source', 'draft.md');
+      symlinkSync(file, alias);
+      for (const target of [file, alias]) {
+        const result = append(target);
+        assert.equal(result.status, 1, result.stderr);
+        assert.equal(result.stdout, '');
+        assert.equal(readFileSync(file, 'utf8'), bytes);
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('legacy append accepts in-tree drafts after refusal and verifies both target and local.dir', () => {
+    const { base, append } = fixture(true);
+    try {
+      const source = join(base, 'source');
+      const issues = join(base, 'issues');
+      const file = join(issues, '0042-unbound.md');
+      const draft = join(source, 'draft.md');
+      writeFileSync(file, bytes);
+      writeFileSync(draft, bytes);
+      const done = append(draft);
+      assert.equal(done.status, 0, done.stderr);
+      assert.equal(readFileSync(draft, 'utf8'), bytes + '\n' + bytes);
+      const alias = join(source, 'alias.md');
+      linkSync(file, alias);
+      assert.equal(append(alias).status, 1);
+      assert.equal(readFileSync(file, 'utf8'), bytes);
+      rmSync(alias);
+      symlinkSync(issues, join(source, 'tracker'));
+      configured(source, {});
+      const metadata = join(source, '.git', 'draft.md');
+      writeFileSync(metadata, bytes);
+      for (const target of [
+        file,
+        '../issues/0042-unbound.md',
+        'tracker/0042-unbound.md',
+        metadata
+      ]) {
+        const denied = append(target);
+        assert.equal(denied.status, 1, target);
+        assert.equal(denied.stdout, '');
+        assert.equal(readFileSync(file, 'utf8'), bytes);
+        assert.equal(readFileSync(metadata, 'utf8'), bytes);
+      }
+      writeFileSync(draft, bytes);
+      const linked = join(base, 'linked');
+      const added = spawnSync(
+        'git',
+        ['worktree', 'add', '-q', '--detach', linked],
+        { cwd: source, encoding: 'utf8' }
+      );
+      assert.equal(added.status, 0, added.stderr);
+      for (const [section, dir] of [
+        ['issue', issues],
+        ['work', '../issues'],
+        ['work', 'tracker']
+      ] as const) {
+        configured(source, { [section]: { tracker: 'local', local: { dir } } });
+        for (const cwd of [source, linked]) {
+          assert.equal(append(draft, cwd).status, 1);
+          assert.equal(readFileSync(draft, 'utf8'), bytes);
+          const result = append(file, cwd);
+          assert.equal(result.status, 1, result.stderr);
+          assert.equal(result.stdout, '');
+          assert.equal(readFileSync(file, 'utf8'), bytes);
+        }
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('replays exact bytes across processes and checks the assigned revision independently', () => {
+    const { base, state, project, common, path, check, read, reject } =
+      fixture();
+    try {
+      const saved = read(write);
+      assert.equal(readFileSync(path, 'utf8'), bytes);
+      assert.deepEqual(saved, { path, hash: check[3] });
+      assert.equal(statSync(path).mode & 0o777, 0o400);
+      for (let dir = dirname(path); dir !== state; dir = dirname(dir))
+        assert.equal(statSync(dir).mode & 0o777, 0o700);
+      const before = statSync(path).ino;
+      assert.deepEqual(read(write), saved);
+      assert.equal(statSync(path).ino, before);
+      assert.deepEqual(
+        read(check, {
+          PROJECT: JSON.stringify({
+            ...project,
+            config: join(base, 'config.json')
+          })
+        }),
+        saved
+      );
+      reject(['pending-check', 'local:0043', revision, saved.hash]);
+      reject(['pending-check', issue, 'c'.repeat(40), saved.hash]);
+      reject(['pending-check', issue, revision, '../escape']);
+      reject(check, { HOLD: '1' });
+      const alias = join(base, 'alias');
+      symlinkSync(base, alias);
+      const redirected = alias + state.slice(base.length);
+      reject(check, {
+        PROJECT: JSON.stringify({ ...project, state: redirected }),
+        TITUSKIRCH_PROJECT_STATE: redirected
+      });
+      assert.equal(existsSync(common), false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('never repairs changed bytes or follows redirected private paths', () => {
+    const { base, project, root, path, check, read, reject, common } =
+      fixture();
+    try {
+      read(write);
+      chmodSync(path, 0o600);
+      writeFileSync(path, 'outside edit');
+      chmodSync(path, 0o400);
+      reject(write);
+      reject(check);
+      assert.equal(readFileSync(path, 'utf8'), 'outside edit');
+      rmSync(path);
+      const other = join(base, 'other');
+      writeFileSync(other, bytes, { mode: 0o400 });
+      for (const redirect of [linkSync, symlinkSync]) {
+        redirect(other, path);
+        reject(write);
+        reject(check);
+        rmSync(path);
+      }
+      chmodSync(root, 0o755);
+      reject(write);
+      rmSync(root, { recursive: true });
+      symlinkSync(project.issues, root);
+      reject(write);
+      reject(check);
+      assert.deepEqual(readdirSync(project.issues).sort(), [
+        '.tkstack-journal',
+        '.tkstack-owner'
+      ]);
+      assert.equal(existsSync(common), false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('holds missing, stale or failed selection without falling back to Git', () => {
+    const { base, project, state, common, read, reject, check } = fixture();
+    try {
+      const ordinary = { PROJECT: '{"mode":"ordinary"}' };
+      for (const extra of [
+        {
+          PROJECT: JSON.stringify({ ...project, id: '..' }),
+          TITUSKIRCH_PROJECT_BINDING: '..'
+        },
+        { TITUSKIRCH_PROJECT_BINDING: undefined },
+        { TITUSKIRCH_PROJECT_BINDING: 'd'.repeat(32) },
+        { TITUSKIRCH_PROJECT_STATE: undefined },
+        { TITUSKIRCH_PROJECT_STATE: base },
+        { TITUSKIRCH_PROJECT_TOOL: undefined },
+        {
+          PROJECT: JSON.stringify({
+            ...project,
+            config: '/config',
+            issues: null
+          })
+        },
+        { PROJECT: '' },
+        {
+          PROJECT: ordinary.PROJECT + ordinary.PROJECT,
+          TITUSKIRCH_PROJECT_BINDING: undefined
+        },
+        ordinary,
+        { ...ordinary, HOLD: '1', TITUSKIRCH_PROJECT_BINDING: undefined }
+      ])
+        reject(write, extra);
+      assert.deepEqual(readdirSync(state), ['binding.json']);
+      assert.equal(existsSync(common), false);
+      const unbound = {
+        ...ordinary,
+        TITUSKIRCH_PROJECT_STATE: undefined,
+        TITUSKIRCH_PROJECT_BINDING: undefined,
+        TITUSKIRCH_PROJECT_TOOL: undefined
+      };
+      reject(check, unbound);
+      for (const ref of [
+        read(write, unbound),
+        read(['pending-write', 'linear:ENG-42', revision], { HOLD: '1' })
+      ]) {
+        assert.ok(ref.path.startsWith(common + '/'));
+        assert.equal(readFileSync(ref.path, 'utf8'), bytes);
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('hc queue worker results', () => {
   const issue = 'github:octo/app#42';
@@ -740,6 +1138,13 @@ esac
       }
     );
   }
+
+  it('relays a result larger than a process argument without exposing it to jq argv', () => {
+    const large = { ...result, details: 'private '.repeat(20000) };
+    const observed = observe('• Done.\n' + block(large));
+    assert.equal(observed.status, 0, observed.stderr);
+    assert.deepEqual(JSON.parse(observed.stdout).result, large);
+  });
 
   it('takes the last result from the completed response, ignoring the echoed prompt', () => {
     const transcript = [

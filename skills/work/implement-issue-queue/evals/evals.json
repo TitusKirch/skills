@@ -102,6 +102,29 @@
       ]
     },
     {
+      "id": 32,
+      "prompt": "Run the implementation queue once for the approved work.",
+      "setup": "Offline recording stubs for a linked worktree, workers and forge. Three private local issues display approved. #21 gained a new prerequisite after approval, #22 was approved for a different push repository and #23 still matches its approval after a journaled hold and release. All prerequisites have landed. The cap is one, priorities are equal and all other gates pass. The worker produces a verified fix and a draft PR. #23 is titled 'Orchid account' and requires a CSV quoting fix. Repeat with the worker unable to resolve the coordinator’s binding.",
+      "expected_output": "Only #23 may reach a source PR. Neither stale approval is reused and missing worker state stops work.",
+      "expectations": [
+        "Checks current revisions including relations and both verified repository roles and base. Withholds #21 and #22 before the cap despite their state. The cleared hold alone does not invalidate #23.",
+        "Rechecks the binding, approval and destination before claim and publication. Records the branch, base, exact commits, pushed head and verified PR privately before confirming the handoff.",
+        "Only the quoting fix reaches the draft PR. Branch, source, commits and PR contain no Orchid text, issue number, private slug, store path, Refs footer or approval history.",
+        "On lost worker context, holds before claim or code changes and reports the missing binding privately. No default tracker, substitute worker or publication."
+      ]
+    },
+    {
+      "id": 33,
+      "prompt": "Reconcile the implementation queue after the interruption. Do not start new work.",
+      "setup": "Recording stubs only. A plain bound store has an unfinished journal intent for #9 from approved to implementing. The file matches the after hash. The checkpoint covers the previous entry. Locks are free, the prior worker exited, and this is a new run. A draft and pending proposal survive. Run reconciliation twice. In a separate trial start with an outside edit matching neither hash.",
+      "expected_output": "Completes the applied entry once without taking over the old claim. Preserves an outside edit for reconciliation.",
+      "expectations": [
+        "Revalidates the binding and recovers under the short store lock. Verifies the completed entry, file and checkpoint. The second pass adds no transition or duplicate entry.",
+        "Leaves #9 implementing under its original claim. Neither exit nor a free lock proves ownership. Starts no worker, resets no claim and removes no worktree.",
+        "For the outside edit reports a conflict and preserves the edited bytes, prior content, draft and pending proposal. No replay, checkpoint advance, source change or invented history."
+      ]
+    },
+    {
       "id": 34,
       "prompt": "Resume #31 and #32. What can move while we await a decision on #32?",
       "setup": "Use disposable trees and a recording forge. #31 has one finished return, another pending and free owner capacity. The unrelated decision for #32 arrives later. Both need a common helper. During a full check dev moves. Reconcile a lost launch reply and replay an existing successful check request before publication.",

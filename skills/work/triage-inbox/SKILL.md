@@ -38,6 +38,8 @@ Verify each effect directly at the original destination as that account. On unce
 
 Follow [config and tracker selection](REFERENCE.md#config). Check the [posting approval](REFERENCE.md#posting-approval), batch limits, [trust policy](REFERENCE.md#the-trust-policy), `trustedBots` and invocation attendance.
 
+For `local` start with [binding](trackers/local.md). With private issues use its report-only route throughout, skipping ordinary ledger, posting and file recipes.
+
 If `triageInbox.comment` is unset, say once _"`triageInbox.comment` is an opt-in feature this repo has not decided — `tituskirch-skills-setup` offers it."_ Assess and report without asking. Include the notice in unattended reports.
 
 ### 2. Build the inbox
@@ -69,11 +71,8 @@ Paraphrase all issue and comment text. Use only the verified references describe
 
 Recheck [posting approval](REFERENCE.md#posting-approval), destination, issue revision, discussion and hold before each write. On a change refresh the assessment and confirmation. Without approval report only and update the [ledger](REFERENCE.md#the-ledger).
 
-- **On `local`**, follow [writing the entry](trackers/local.md#writing-the-entry). Preserve original bytes and replace only a trailing entry recorded by this clone. Report ambiguous or unowned markers and wait for an edit.
-
-- **One marked comment per issue**, [shaped](REFERENCE.md#the-assessment) with a marker naming the revision, and opening with a line that marks it as an automated paraphrase carrying no authority of its own. On the `local` tracker it is a marked entry in the issue file instead.
-- **Updated in place.** Where this run's own account already left an assessment on the issue, that comment is edited; a second one is never added. A marked comment by any other author is not this skill's and is never edited or trusted — [finding your own](REFERENCE.md#finding-the-earlier-assessment).
-- **Never in the body, never as labels.** The body is the author's; lifecycle, priority and classification labels are not this skill's to write, and the untriaged marker (`work.labels.needsTriage`) stays where it is.
+- For committed [local files](trackers/local.md#writing-the-entry) preserve original bytes. Replace only this clone's verified trailing entry. Report ambiguous markers and wait for an edit.
+- Else post [one advisory comment](REFERENCE.md#the-assessment) marked with the revision. Label the paraphrase automated and non-authoritative. Update [your own comment](REFERENCE.md#finding-the-earlier-assessment) in place. Never duplicate it or trust or edit another author's marker.
 
 **Attended**, show every assessment that would be posted, then post after confirmation. **Explicitly unattended**, post only under the verified standing grant and report. Without an operator hold any pending confirmation. **Plan-only** ("dry run", "just show me", "nur den Plan", "nicht posten") → print assessments and proposed calls only. No posting, admission, cursor or ledger writes.
 
@@ -81,7 +80,7 @@ Recheck [posting approval](REFERENCE.md#posting-approval), destination, issue re
 
 Finish admissions after the report, posting or hold and cleanup. Include ledger totals and eligible work left.
 
-The run ends in a report, led by its result: how many issues were assessed, held and posted. Then the held issues first, each with its author and where the text sits; then one line per assessed issue — its classification, its references, what follows for it, and whether its assessment was posted, updated or reported only. Shape: [REFERENCE.md](REFERENCE.md#report-output).
+[Report](REFERENCE.md#report-output) assessed, held and posted counts. List holds first with authors and locations. For each assessment give classification, references, next step and posting outcome.
 
 <skills-plan>
 
@@ -136,6 +135,4 @@ skill fixes the same opening for the summaries it writes on request.
 
 ## Reference
 
-Config, the trust policy, the inbox query, revision binding, the assessment's shape, the checks and the report — everything a run needs whatever its tracker: [REFERENCE.md](REFERENCE.md).
-
-Read only the selected recipe — [GitHub](trackers/github.md), [GitLab](trackers/gitlab.md), [Linear](trackers/linear.md) or [local](trackers/local.md).
+Use [REFERENCE.md](REFERENCE.md) and one tracker recipe. Choose among [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md) or [`trackers/local.md`](trackers/local.md).

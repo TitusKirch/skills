@@ -34,6 +34,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -96,10 +97,13 @@ function repo() {
 
 const REVISION = () => recipe('REFERENCE.md', 'revision');
 const LEDGER = () => recipe('REFERENCE.md', 'ledger');
-const LOCAL = () => [
+const LOCAL = (dir = '.') => [
   REVISION(),
   LEDGER(),
-  recipe('trackers/local.md', 'local-entry')
+  recipe('REFERENCE.md', 'post-approval'),
+  recipe('trackers/local.md', 'local-entry'),
+  `resolved='${JSON.stringify({ issue: { tracker: 'local', local: { dir } }, triageInbox: { comment: true } })}'
+store_stamp=$(local_store "$resolved") || exit 1`
 ];
 
 const ENTRY = (rev: string, text = 'assessment text') =>
@@ -437,6 +441,42 @@ describe('a local revision is bound to the commit that last changed the text', (
   });
 });
 
+it('tightens refinement from either policy and takes bot grants only from the governing tip', () => {
+  const r = repo();
+  const bot = { id: 123, login: 'test[bot]' };
+  const policy = (pushed: object, selected: object) => {
+    writeFileSync(
+      join(r.dir, '.tituskirch-skills.json'),
+      JSON.stringify(pushed)
+    );
+    r.commit('chore: configure refinement');
+    const out = r.run(
+      [recipe('REFERENCE.md', 'trust-config')],
+      `printf '%s' "$authority" | jq -c --arg p "$policy" '[$p, [.trustedBots[]?.id]]'`,
+      [],
+      { skill: SKILL, governing: 'HEAD', resolved: JSON.stringify(selected) }
+    );
+    assert.equal(out.status, 0, out.stderr);
+    return JSON.parse(out.stdout);
+  };
+  const manual = { trust: { refine: 'manual' } };
+  assert.deepEqual(policy({}, { ...manual, trustedBots: [bot] }), [
+    'manual',
+    []
+  ]);
+  assert.deepEqual(
+    policy(
+      { ...manual, trustedBots: [bot] },
+      { trust: { refine: 'authority' } }
+    ),
+    ['manual', [123]]
+  );
+  assert.deepEqual(policy({}, { trust: { test: 'manual' } }), [
+    'authority',
+    []
+  ]);
+});
+
 describe('posting is approved by the committed config only', () => {
   const withForge = () => {
     const r = repo();
@@ -531,6 +571,107 @@ post_approval "$1" "$resolved" HEAD "$destination" "$target"`,
   const on = { issue: { tracker: 'github' }, triageInbox: { comment: true } };
   const off = { ...on, triageInbox: { comment: false } };
 
+  it('checks the physical main store even when all posting scopes agree', () => {
+    const r = repo();
+    const other = repo();
+    const linked = join(other.dir, 'linked');
+    const store = join(r.dir, 'my issues');
+    mkdirSync(store);
+    symlinkSync(other.dir, join(r.dir, 'alias'));
+    mkdirSync(join(r.dir, 'nested'));
+    symlinkSync(other.dir, join(r.dir, 'nested', 'outside'));
+    symlinkSync(join(other.dir, 'missing'), join(r.dir, 'dangling'));
+    const approve = (dir: string) => {
+      const policy = JSON.stringify({
+        ...on,
+        issue: { tracker: 'local', local: { dir } }
+      });
+      writeFileSync(join(r.dir, '.tituskirch-skills.json'), policy);
+      r.commit('chore: select inbox');
+      const result = r.run(
+        [recipe('REFERENCE.md', 'post-approval')],
+        'post_approval "$1" "$2" HEAD',
+        [SKILL, policy]
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    for (const dir of [
+      '../app.skills/issues',
+      other.dir,
+      'alias',
+      'nested/outside/new',
+      'dangling',
+      '.git/issues'
+    ]) {
+      assert.equal(approve(dir), 'false', dir);
+    }
+    assert.equal(approve(store), 'true');
+    assert.equal(approve('my issues'), 'true');
+    assert.equal(r.git('worktree', 'add', '-q', '--detach', linked).status, 0);
+    symlinkSync(other.dir, join(linked, 'my issues'));
+    const file = 'my issues/0001-a.md';
+    writeFileSync(join(r.dir, file), 'body');
+    const out = r.run(
+      LOCAL('my issues'),
+      `cd "$1" &&
+      can_post "$2" "$resolved" HEAD &&
+      write_entry "$3" "$4"`,
+      [linked, SKILL, file, ENTRY('abc')]
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(
+      readFileSync(join(r.dir, file), 'utf8'),
+      `body\n\n${ENTRY('abc')}\n`
+    );
+  });
+
+  it('refuses a redirected or replaced store and a substituted file after approval', () => {
+    const r = repo();
+    const other = repo();
+    const file = '0001-a.md';
+    const victim = join(other.dir, file);
+    writeFileSync(victim, 'private');
+    mkdirSync(join(r.dir, 'issues'));
+    writeFileSync(join(r.dir, 'issues', file), 'original');
+    writeFileSync(
+      join(r.dir, '.tituskirch-skills.json'),
+      JSON.stringify({
+        ...on,
+        issue: { tracker: 'local', local: { dir: 'issues' } }
+      })
+    );
+    r.commit('chore: configure local posting');
+    const out = r.run(
+      LOCAL('issues'),
+      `
+      can_post "$1" "$resolved" HEAD || exit 1
+      refuse() { write_entry "$1" "$entry"; [ "$?" = 3 ] || exit 1; }
+      refuse "$2/$3"
+      refuse "issues/../.tituskirch-skills.json"
+      ln -s "$2/$3" issues/link.md || exit 1
+      refuse issues/link.md
+      root=$PWD outside=$2
+      cp() {
+        command cp "$@" && mv "$root/issues" "$root/old" && ln -s "$outside" "$root/issues"
+      }
+      refuse "issues/$3"
+      unset -f cp
+      test -L issues || exit 1
+      refuse "issues/$3"
+      unlink issues && mkdir issues && cp "old/$3" issues || exit 1
+      can_post "$1" "$resolved" HEAD && exit 1
+      refuse "issues/$3"`,
+      [SKILL, other.dir, file],
+      { entry: ENTRY('abc') }
+    );
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(readFileSync(victim, 'utf8'), 'private');
+    assert.deepEqual(readdirSync(other.dir).sort(), ['.git', file]);
+    assert.equal(readFileSync(join(r.dir, 'old', file), 'utf8'), 'original');
+    assert.equal(readFileSync(join(r.dir, 'issues', file), 'utf8'), 'original');
+  });
+
   it('requires the opt-in at the governing tip and in the current checkout', () => {
     assert.equal(approval(off, off, { dirty: on }), 'false');
     assert.equal(approval(null, on), 'false');
@@ -544,6 +685,34 @@ post_approval "$1" "$resolved" HEAD "$destination" "$target"`,
     assert.equal(approval(on, on), 'true');
     const byOrigin = { triageInbox: on.triageInbox };
     assert.equal(approval(byOrigin, byOrigin), 'true');
+  });
+
+  it('keeps a bound private inbox read-only despite a committed local posting grant', () => {
+    const local = { ...on, issue: { tracker: 'local' } };
+    assert.equal(approval(local, local), 'true');
+    const r = repo();
+    const tool = join(r.dir, 'store.py');
+    writeFileSync(
+      tool,
+      `import json,sys
+assert sys.argv[1:] == ['resolve'] and json.load(sys.stdin) == {}
+print(json.dumps(dict(mode='external', issues='/private')))
+`
+    );
+    // Isolate the consumer check from the installed resolver's own binding checks.
+    const raw = JSON.stringify(local);
+    writeFileSync(join(r.dir, '.tituskirch-skills.json'), raw);
+    r.commit('chore: configure local posting');
+    mkdirSync(join(r.dir, 'templates'));
+    writeFileSync(join(r.dir, 'templates/resolve-config.sh'), 'echo "$policy"');
+    const result = r.run(
+      [recipe('REFERENCE.md', 'post-approval')],
+      'post_approval . "$policy" HEAD',
+      [],
+      { policy: raw, TITUSKIRCH_PROJECT_TOOL: tool }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), 'false');
   });
 
   it('ignores personal files for both grants and destination changes', () => {

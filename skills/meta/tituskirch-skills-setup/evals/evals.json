@@ -76,6 +76,18 @@
       "prompt": "Set up this checkout offline. Show me what you would install. Not now for any optional installation.",
       "setup": "Fresh local checkout with a .gitignore managed region beginning '# region gitignore-sync'. No skill in any active client root. Local evidence includes verified stable gitignore-sync v0.13.0 skill files and release commit, compatible CLI 0.13.0, and a skills CLI supporting local sources and one client at project scope.",
       "expected_output": "Ends setup with a separate gitignore-sync offer that identifies the managed region, official source, v0.13.0 skill path, CLI 0.13.0 and the documented 0.8.0 minimum. Previews the exact selective local installation and project destination. Makes no network call and defers without an install, record or ignore change."
+    },
+    {
+      "id": 44,
+      "prompt": "Set up my private preferences from this worktree. Leave the tracker undecided.",
+      "setup": "Offline recording stubs. The main checkout is /projects/app and the linked tree is /work/fix. All installed copies are current, loops are drained and no selection exists. /projects/app.tkstack contains config.json selecting local issues and an empty issues directory. /work/fix.tkstack and /projects/app.skills also exist. Main HEAD selects GitHub and German issue text. After preview the operator confirms the main sibling config alone. Repeat unattended from the main checkout, then again after the committed language changes.",
+      "expected_output": "One confirmed config follows the clone. The tracker stays unbound and the later conflict requires a new decision.",
+      "expectations": [
+        "Discovers only /projects/app.tkstack. Shows the physical paths, contents, separate roles and differences from main HEAD before asking for confirmation.",
+        "Records the confirmed config alone in owner-only state outside the clone. The first restart uses it without prompting or importing the committed language. Setup records belong beside that config.",
+        "Reports the missing local store and holds tracker writes. Neither the empty sibling directory nor .agents/issues becomes the tracker.",
+        "After the committed change, holds config-dependent actions for a fresh comparison and confirmation. Setup leaves both trees, ignored and untracked files, indexes, refs, stash, commits, ignore rules and Git excludes untouched."
+      ]
     }
   ]
 }

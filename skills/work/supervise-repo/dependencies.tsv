@@ -1,7 +1,7 @@
 skill	supervise-repo
-core	resolve-config	3	shared	tituskirch-core
-core	work-loop	2	shared	tituskirch-core
-core	worklock	2	shared	tituskirch-core
+core	resolve-config	4	shared	tituskirch-core
+core	work-loop	3	shared	tituskirch-core
+core	worklock	3	shared	tituskirch-core
 file	REFERENCE.md
 file	templates/check-dependencies.sh
 file	templates/resolve-config.sh

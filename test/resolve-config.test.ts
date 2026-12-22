@@ -1196,7 +1196,8 @@ describe('private settings and approval evidence', () => {
     writeGlobal(box, { trust: { test: 'manual' }, trustedBots: bots });
     const without = commit({});
     const withBot = commit({ trustedBots: bots });
-    const review = (governing: string) =>
+    const manual = commit({ trust: { test: 'manual' } });
+    const review = (governing: string, selected: object = {}) =>
       spawnSync(
         'sh',
         [
@@ -1212,6 +1213,7 @@ describe('private settings and approval evidence', () => {
             ...checkoutRuntime(skill),
             skill,
             governing,
+            resolved: JSON.stringify(selected),
             author_type: 'Bot',
             author_id: '123'
           }
@@ -1223,6 +1225,15 @@ describe('private settings and approval evidence', () => {
     const allowed = review(withBot);
     assert.equal(allowed.stdout.trim(), 'authority', allowed.stderr);
     assert.equal(allowed.status, 0, allowed.stderr);
+    const tightened = review(without, {
+      trust: { test: 'manual' },
+      trustedBots: bots
+    });
+    assert.equal(tightened.stdout.trim(), 'manual', tightened.stderr);
+    assert.equal(tightened.status, 1, tightened.stderr);
+    const pushed = review(manual, { trust: { test: 'authority' } });
+    assert.equal(pushed.stdout.trim(), 'manual', pushed.stderr);
+    assert.equal(pushed.status, 1, pushed.stderr);
   });
 
   test('even malformed or tracked personal files and dirty grants cannot change the committed evidence', () => {

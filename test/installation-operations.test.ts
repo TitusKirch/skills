@@ -1058,43 +1058,60 @@ test('a current queue cannot activate with a self-consistent legacy standalone w
   const root = fixture(t);
   const scope = join(root, 'skills');
   const source = join(root, 'release');
-  copyStandalone(
-    'work/implement-issue-queue',
-    join(source, 'implement-issue-queue')
-  );
+  const queue = join(source, 'implement-issue-queue');
+  copyStandalone('work/implement-issue-queue', queue);
   const worker = join(source, 'implement-issue');
   copyStandalone('work/implement-issue', worker);
-  const manifest = join(worker, 'dependencies.tsv');
-  write(
-    manifest,
-    readFileSync(manifest, 'utf8')
-      .replace('resolve-config\t3', 'resolve-config\t2')
-      .replace('work-loop\t2', 'work-loop\t1')
-      .replace('worklock\t2', 'worklock\t1')
-  );
-  for (const helper of ['resolve-config', 'work-loop', 'worklock']) {
-    const version = helper === 'resolve-config' ? '1 2' : '1';
+  function downgrade(skill: string, resolver: number) {
+    const manifest = join(skill, 'dependencies.tsv');
+    let rows = readFileSync(manifest, 'utf8');
+    for (const helper of ['resolve-config', 'work-loop', 'worklock']) {
+      const version = helper === 'resolve-config' ? resolver : resolver - 1;
+      const prefix = `core\t${helper}\t`;
+      rows = rows.replace(prefix + (version + 1), prefix + version);
+      write(
+        join(skill, 'templates', helper + '.sh'),
+        `# skill-capability: ${helper} ${version}\nexit 99\n`
+      );
+    }
+    write(manifest, rows);
     write(
-      join(worker, 'templates', helper + '.sh'),
-      `# skill-capability: ${helper} ${version}\nexit 99\n`
+      join(skill, 'templates/check-dependencies.sh'),
+      `case $2 in --core-only | --core-only=${resolver}) exit 99 ;; esac\n`
     );
   }
-  const report = status(
-    1,
-    'install',
-    '--scope',
-    scope,
-    '--skill',
-    'implement-issue-queue',
-    '--source',
-    source,
-    '--apply'
-  );
+  const refuse = () => {
+    const report = status(
+      1,
+      'install',
+      '--scope',
+      scope,
+      '--skill',
+      'implement-issue-queue',
+      '--source',
+      source,
+      '--apply'
+    );
+    assert.match(
+      report,
+      /implement-issue-queue.*implement-issue.*incompatible runtime/
+    );
+    assert.equal(existsSync(scope), false);
+  };
+  const checker = join(worker, 'templates/check-dependencies.sh');
+  const current = readFileSync(checker, 'utf8');
+  downgrade(worker, 3);
+  refuse();
+  // Inspection must still recognize intact older workflows and their own boundary.
+  downgrade(queue, 3);
+  status(0, 'doctor', '--scope', source);
+  write(checker, current);
   assert.match(
-    report,
-    /implement-issue-queue.*implement-issue.*incompatible runtime/
+    status(1, 'doctor', '--scope', source),
+    /implement-issue.*incompatible dependency checker/
   );
-  assert.equal(existsSync(scope), false);
+  downgrade(worker, 2);
+  refuse();
 });
 
 test('suite installs all supplied skills and the release core without external integrations', (t) => {

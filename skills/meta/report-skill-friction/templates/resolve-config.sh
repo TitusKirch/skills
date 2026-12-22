@@ -1,13 +1,13 @@
 #!/bin/sh
-# skill-capability: resolve-config 3
-# Detection is advisory. Raw decoding is setup-only.
+# skill-capability: resolve-config 4
+# Detection is advisory. Private settings require confirmation.
 set -e
 
 REPO_STEM=.tituskirch-skills
 
 usage() {
   echo "resolve-config: $1" >&2
-  echo "usage: sh resolve-config.sh [--detect | --explain | --with-provenance | --task-limits | --grant-evidence | --document | --comment-lines | --attended | --get KEY [--default VALUE]] [--check ACTION] [--repo DIR] [--committed-only] [--revision REV | --format json|yaml|yml] [CONFIG]" >&2
+  echo "usage: sh resolve-config.sh [--project | --detect | --explain | --with-provenance | --task-limits | --grant-evidence | --document | --comment-lines | --attended | --get KEY [--default VALUE]] [--check ACTION] [--repo DIR] [--committed-only] [--revision REV | --format json|yaml|yml] [CONFIG]" >&2
   echo "       sh resolve-config.sh --forge [--remote NAME] [--target HOST/REPO|URL|REMOTE] [--role fetch|push] [--provider github|gitlab] [--single-url] [--no-remote] [--expect JSON]" >&2
   exit 2
 }
@@ -24,10 +24,10 @@ esac
 case ${resolver_dir##*/} in
   templates)
     if [ ! -r "$resolver_dir/check-dependencies.sh" ]; then
-      stop 15 "the installed resolve-config capability is incomplete. Restore the standalone skill."
+      stop 15 "missing checker. Restore the standalone skill."
     fi
-    sh "$resolver_dir/check-dependencies.sh" "$resolver_dir/.." --core-only=3 ||
-      stop 15 "the installed resolve-config capability could not be validated."
+    sh "$resolver_dir/check-dependencies.sh" "$resolver_dir/.." --core-only=4 ||
+      stop 15 "resolve-config validation failed."
     ;;
 esac
 
@@ -55,64 +55,52 @@ remote= target= role= provider= single_url=false no_remote=false expect= implici
 new_line='
 '
 only() {
-  [ "$mode" = config ] || usage "--$1 and --$mode are two questions; ask one per call"
+  [ "$mode" = config ] || usage "choose --$1 or --$mode"
   mode=$1
 }
 while :; do
   case ${1:-} in
-  --detect | --explain | --with-provenance | --grant-evidence | --task-limits | --document | --comment-lines | --attended | --forge)
+  --project | --detect | --explain | --with-provenance | --grant-evidence | --task-limits | --document | --comment-lines | --attended | --forge)
     only "${1#--}"
     shift
     ;;
-  --remote | --target | --role | --provider | --expect)
+  --get|--repo|--revision|--remote|--target|--role|--provider|--expect)
     [ -n "${2:-}" ] || usage "$1 needs a value"
     case $1 in
-      --remote) remote=$2 ;; --target) target=$2 ;; --role) role=$2 ;;
-      --provider) provider=$2 ;; --expect) expect=$2 ;;
+      --get) only get; key=$2 ;;
+      --repo) repo=$2 ;;
+      --revision) revision=$2 ;;
+      --remote) remote=$2 ;;
+      --target) target=$2 ;;
+      --role) role=$2 ;;
+      --provider) provider=$2 ;;
+      --expect) expect=$2 ;;
     esac
     shift 2 ;;
   --single-url) single_url=true; shift ;;
   --no-remote) no_remote=true; shift ;;
   --implicit-write) implicit_write=true; shift ;;
   --committed-only) committed_only=true; shift ;;
-  --get)
-    only get
-    [ -n "${2:-}" ] || usage "--get needs a key, such as work.branch"
-    key=$2
-    shift 2
-    ;;
   --default)
-    [ $# -ge 2 ] || usage "--default needs a value"
+    [ $# -ge 2 ] || usage "$1 needs a value"
     default=$2 defaulted=1
-    shift 2
-    ;;
-  --repo)
-    [ -n "${2:-}" ] || usage "--repo needs a directory"
-    repo=$2
-    shift 2
-    ;;
-  --revision)
-    [ -n "${2:-}" ] || usage "--revision needs a Git revision"
-    revision=$2
-    shift 2
-    ;;
+    shift 2 ;;
   --check)
     case ${2:-} in
       all|work|launch|review|refine|labels|maintenance|release|merge|triage|verify|prune|docs|write)
         checks="$checks $2" ;;
-      *) usage "--check needs a known action" ;;
+      *) usage "$1 needs a known action" ;;
     esac
     shift 2 ;;
   --format)
-    case ${2:-} in json|yaml|yml) format=$2 ;; *) usage "--format needs json, yaml or yml" ;; esac
-    shift 2
-    ;;
+    case ${2:-} in json|yaml|yml) format=$2 ;; *) usage "$1 needs json, yaml or yml" ;; esac
+    shift 2 ;;
   -*) usage "unknown option $1" ;;
   *) break ;;
   esac
 done
-[ -z "$defaulted" ] || [ "$mode" = get ] || usage "--default goes with --get"
-[ -z "$revision" ] || [ -z "${1:-}" ] || usage "--revision and an explicit path are alternatives"
+[ -z "$defaulted" ] || [ "$mode" = get ] || usage "--default needs --get"
+[ -z "$revision" ] || [ -z "${1:-}" ] || usage "choose --revision or a path"
 case ${TITUSKIRCH_SKILLS_UNATTENDED-0} in
   0) attended=true ;;
   1) attended=false ;;
@@ -126,15 +114,18 @@ if [ "$mode" = forge ]; then
   case $provider in ''|github|gitlab) ;; *) usage "unsupported forge provider" ;; esac
   if [ "$no_remote" = true ]; then
     [ -z "$remote" ] && [ -n "$target" ] && [ "$role" = fetch ] ||
-      usage "--no-remote requires an explicit repository target and no Git remote or push"
+      usage "--no-remote needs --target without --remote or push"
   fi
 elif [ -n "$remote$target$role$provider$expect" ] || [ "$single_url:$no_remote:$implicit_write" != false:false:false ]; then
   usage "forge options require --forge"
 fi
 
-[ -z "$format" ] || [ -n "${1:-}" ] || usage "--format goes with an explicit config path"
+[ -z "$format" ] || [ -n "${1:-}" ] || usage "--format needs a path"
 
 document_mode() { [ "$mode" = document ] || [ "$mode" = comment-lines ]; }
+if [ "$mode" = project ]; then
+  [ -z "$revision$checks$*" ] && [ "$committed_only" = false ] || usage "use --project with --repo only"
+fi
 if document_mode; then
   [ "$#" -le 1 ] && [ -z "$checks" ] && [ "$committed_only" = false ] || usage "decode one document only"
 else
@@ -142,11 +133,11 @@ else
 fi
 
 unreadable() {
-  stop 12 "a config file exists and cannot be read; a broken config is not an absent one."
+  stop 12 "cannot read the existing config."
 }
 
 revision_error() {
-  stop 1 "$1. The repository revision could not be read."
+  stop 1 "$1. Cannot read the revision."
 }
 
 # Receipts catch a concurrent switch.
@@ -429,6 +420,47 @@ read_yaml() {
 }
 
 input=$config data=
+# Only the trusted launch may supply the setup helper. A sibling is data.
+project() (
+  tool=${TITUSKIRCH_PROJECT_TOOL-}
+  if [ -z "$tool${TITUSKIRCH_PROJECT_STATE-}${TITUSKIRCH_PROJECT_BINDING-}" ]; then
+    common=$(project_git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+    main=$(project_git worktree list --porcelain -z | jq -Rrse 'split("\u0000")[0]|select(startswith("worktree "))|.[9:]') || return 1
+    root=${XDG_STATE_HOME:-$HOME/.local/state}/tituskirch-skills/projects
+    case $root in /*) ;; *) return 1 ;; esac
+    d=$root
+    while [ ! -e "$d" ] && [ ! -L "$d" ]; do
+      d=${d%/*}
+      d=${d:-/}
+    done
+    [ -d "$d" ] && [ -x "$d" ] && [ ! -L "$d" ] || return 1
+    if [ "$d" = "$root" ]; then
+      python3 -I -c 'import hashlib,os,sys
+_,p,d=sys.argv
+s=os.stat(p)
+k=hashlib.sha256(os.fsencode(os.path.realpath(p))).hexdigest()
+for f in k,k+".selected",f"{s.st_dev}-{s.st_ino}.binding":
+ try: os.lstat(d+"/"+f)
+ except FileNotFoundError: continue
+ sys.exit(1)' "$common" "$root" 2>/dev/null || return 1
+    fi
+    [ "$main" = "$common" ] || { [ ! -e "$main.tkstack" ] && [ ! -L "$main.tkstack" ]; } || return 1
+    return 0
+  fi
+  case $tool in /*/templates/project-store.py) ;; *) return 1 ;; esac
+  cd -- "$dir" || return 1
+  python3 -I "$tool" settings "$mode" "$checks" </dev/null
+)
+layer=repo
+if ! document_mode && [ "$mode" != forge ] && [ "$committed_only" = false ]; then
+  selected=$(project) || stop 15 "check the private selection with tituskirch-skills-setup and pass its verified tool."
+  if [ "$mode" = project ]; then
+    [ -n "$selected" ] || selected='{"mode":"ordinary"}'
+    printf '%s\n' "$selected"
+    exit
+  fi
+  if [ -n "$selected" ]; then config=; data=$selected; layer=external; fi
+fi
 if [ -n "$config" ]; then
   case ${format:-${config##*.}} in
     yaml|yml)
@@ -556,7 +588,7 @@ esac
 # Apply holds before discarding keys. Keep values private.
 resolve() {
   printf '%s\n' "${data:-null}" "$facts" | jq -nr \
-  --arg mode "$mode" --arg checks "$checks" --arg key "$key" --arg default "$default" \
+  --arg mode "$mode" --arg layer "$layer" --arg checks "$checks" --arg key "$key" --arg default "$default" \
   --argjson attended "$attended" --argjson explicit "$committed_only" '
   def present($p): (try (getpath($p[:-1]) | objects | has($p[-1])) catch false) // false;
   def leaves: if type=="object" and length>0
@@ -601,6 +633,8 @@ resolve() {
       ($r.path|join(".")) as $name
       | if $r.action=="" then .notices+=[$name] else .holds[$r.action]+=[$name] end)) as $migration
   | ($checks | split(" ") | map(select(length>0))) as $actions
+  | if ($actions | index("write") or index("all")) and ([($raw.issue,$raw.work)|objects|.local.dir?]|map(select(.!=null))|unique|length>1)
+    then "conflicting local tracker directories" | stop else . end
   | ($migration.notices[] | "resolve-config: retired \(.) ignored; reconcile with tituskirch-skills-setup" | note),
     ($migration.holds | to_entries[] | .key as $a
       | ("HOLD \($a) for \(.value|join(", ")); reconcile with tituskirch-skills-setup")
@@ -626,7 +660,7 @@ resolve() {
           | select($repo[$p[0]]!=false)
           | if ($k | IN("verify","docs.url","pr.base","language","work.branch"))
               and ($repo|present($p)) and ($repo|getpath($p))!=null
-            then .value={value:($repo|getpath($p)),source:"repo"} elif $explicit then empty else . end)) as $resolved
+            then .value={value:($repo|getpath($p)),source:$layer} elif $explicit then empty else . end)) as $resolved
         | ($migration + {unresolved:[$resolved|to_entries[] | select(.value=={}) | .key]}) as $info
         | (reduce ($resolved|to_entries[] | select(.value!={} and (.key|IN("toolchain","forge")|not))) as $r
             ($repo;setpath($r.key|split(".");$r.value.value))) as $settings
@@ -635,14 +669,14 @@ resolve() {
         | (if $inherit then $settings|.work.tracker=.issue.tracker else $settings end) as $out
         | if $mode=="detect" then $info+{values:($resolved|map_values(.value)),sources:($resolved|map_values(.source))}
           elif $mode=="config" then $out
-          elif $mode=="grant-evidence" then {config:$out,committed:$repo}
+          elif $mode=="grant-evidence" then {config:$out,committed:(if $layer=="repo" then $repo else {} end)}
           elif $mode=="get" then
             (try ($out|getpath($key|split("."))) catch null)
             | if .==null then $default | select(.!="")
               else (if type=="array" then .[] else . end) | if type=="string" then . else tojson end end
           else $info + {keys:[$out|leaves|select(length>0) as $p
-              | ($resolved[$p|join(".")].source // "repo") as $source
-              | {path:$p,layer:(if $source=="default" or $source=="repo" then $source else "detected" end)}
+              | ($resolved[$p|join(".")].source // $layer) as $source
+              | {path:$p,layer:(if $source=="default" or $source==$layer then $source else "detected" end)}
               + (if $inherit and $p==["work","tracker"] then {sourcePath:["issue","tracker"]} else {} end)]}
             + (if $mode=="with-provenance" then {config:$out} else {} end)
           end

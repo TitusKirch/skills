@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/TitusKirch/skills/main/tituskirch-skills.schema.json",
   "title": "TitusKirch skills config",
-  "description": "Optional project decisions in one committed .tituskirch-skills.json, .yaml or .yml at the repository root. Omitted settings use unambiguous project facts or common defaults. Detection grants no permission. Standing approvals require pushed config and revalidation of the destination, scope and revision.",
+  "description": "Choose one optional project config, either a committed .tituskirch-skills.json, .yaml or .yml at the repository root or a separately confirmed private file. Omitted settings use unambiguous project facts or common defaults. Detection and private preferences grant no permission. Standing repository approvals require pushed config and revalidation of the destination, scope and revision. Pushed refusals still apply.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -378,7 +378,7 @@
     "instructions": {
       "type": "string",
       "minLength": 1,
-      "description": "Free-text, repo-wide guidance appended to a skill's prompt (committed, so it applies for every agent). Additive preference only: it steers wording and emphasis but never overrides hard constraints — commitlint rules, schema values, forge/tracker rules, templates, or the skill's built-in guardrails."
+      "description": "Free-text guidance from the selected project config, appended to a skill's prompt. It steers wording and emphasis but never overrides commitlint rules, schema values, forge or tracker rules, templates or the skill's built-in guardrails."
     },
     "grilling": {
       "type": "boolean",
@@ -848,7 +848,7 @@
         "tracker": {
           "type": "string",
           "enum": ["github", "gitlab", "linear", "local"],
-          "description": "Issue destination and default work tracker. Choose GitHub Issues, GitLab Issues, Linear or committed local files. A native tracker must match the verified code host and repository. For Linear intake, supply issue.linear.team and configure the inherited queue or explicitly override or disable work."
+          "description": "Issue destination and default work tracker. Choose GitHub Issues, GitLab Issues, Linear or local files. Local files are committed by default or kept in a confirmed external store. A native tracker must match the verified code host and repository. For Linear intake, supply issue.linear.team and configure the inherited queue or explicitly override or disable work."
         },
         "language": {
           "$ref": "#/$defs/language",
@@ -894,13 +894,13 @@
         "local": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Local file-tracker options (used when tracker = local). Needs nothing set: unlike linear, whose team cannot be derived, every key here has a default, so tracker = local is complete on its own and the schema requires no companion.",
+          "description": "Optional settings for local issue files. Selecting local in a private config requires a separately confirmed issue store before writing.",
           "properties": {
             "dir": {
               "type": "string",
               "minLength": 1,
               "default": ".agents/issues",
-              "description": "Repo-relative directory holding the issue files, one NNNN-slug.md per issue. Committed on purpose — being reviewable and shareable is the reason for choosing files over a service — and a sibling of .agents/handoffs/ for the same reason. Default: \".agents/issues\"."
+              "description": "Directory for one NNNN-slug.md file per issue. Defaults to .agents/issues relative to the repository root for committed issues. An outside path alone never authorizes a write. Confirm the external store separately for both intake and work."
             }
           }
         },
@@ -1016,7 +1016,7 @@
         "feedback": {
           "type": "string",
           "enum": ["pr", "issue"],
-          "description": "Destination for review verdicts, blockers and other feedback. Defaults to pr for worktrees and issue for a shared branch. Use the bound PR or MR for pr. Only confirmed absence permits fallback to the issue. Unverified access leaves the write pending. A refused self-review can use a plain comment on the same thread."
+          "description": "Destination for review verdicts, blockers and other feedback. An external local tracker keeps feedback private unless the operator explicitly authorizes publication. Otherwise defaults to pr for worktrees and issue for a shared branch. Use the bound PR or MR for pr. Only confirmed absence permits fallback to the issue. Unverified access leaves the write pending. A refused self-review can use a plain comment on the same thread."
         },
         "resolveConflicts": {
           "type": "boolean",
@@ -1158,7 +1158,7 @@
             "append": {
               "type": "boolean",
               "default": false,
-              "description": "Allow appending dated agent decisions and open questions to issues here. A standing grant requires pushed repository config and revalidation of the destination. Existing text and labels stay untouched. Default off.",
+              "description": "Allow appending dated agent decisions and open questions. Revalidate the destination. A standing repository grant requires pushed config. For an external issue store, require a revocable operator grant specific to appending there. A pushed refusal wins. Existing text and labels stay untouched. Default off.",
               "x-feature": {
                 "id": "refine-append",
                 "summary": "refine-issue's autonomous mode appends its agent-decided and open-question blocks to the issue body itself, instead of returning them in its report as a pending write.",
@@ -1169,19 +1169,19 @@
             "replaceBody": {
               "type": "boolean",
               "default": false,
-              "description": "Separate approval for autonomous whole-body replacement on GitHub, GitLab, or Linear without native append. Like append, it requires pushed repository approval for this destination. It allows sending the exact revision read plus the blocks, accepting the race between the last compare and replacement. The pass reads back the revision, reports replaced edits it detects, and leaves unconfirmed writes to the operator."
+              "description": "Separate approval for autonomous whole-body replacement. GitHub, GitLab and Linear without native append require pushed repository approval for this destination. An external issue store requires its own revocable replacement grant and honors pushed refusals. Replacement sends the exact revision read plus the blocks, accepting the race between the last compare and replacement. The pass reads back the revision, reports replaced edits it detects and leaves unconfirmed writes to the operator."
             }
           }
         },
         "local": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Local file-tracker options (used when tracker = local). Every key has a default, so unlike linear this section may be omitted entirely and the root's if/then requires nothing alongside tracker = local.",
+          "description": "Optional settings for a local work queue. Choosing a storage location alone never selects the tracker.",
           "properties": {
             "dir": {
               "type": "string",
               "minLength": 1,
-              "description": "Repo-relative directory holding the issue files. Falls back to issue.local.dir, then to \".agents/issues\" — the same two-step fallback linear.team takes to issue.linear.team, so the directory is stated once for both skills."
+              "description": "For committed issues, the repository-relative directory defaults to issue.local.dir, then .agents/issues. External intake and work share one confirmed store. Resolve conflicting directory settings before writing."
             }
           }
         },

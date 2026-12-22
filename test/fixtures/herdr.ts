@@ -108,12 +108,20 @@ const authorization = {
   current: true,
   until: null
 };
-function harness(providerDir = worker) {
+function harness(
+  providerDir = worker,
+  project?: { state: string; binding: string; tool: string }
+) {
   const guidance = join(providerDir, 'REFERENCE.md');
   const scratch = mkdtempDisposableSync(join(tmpdir(), 'herdr-'));
   const dir = scratch.path;
   const hc = join(dir, 'checked hc');
   writeFileSync(hc, fake, { mode: 0o700 });
+  const resolver = join(dir, 'resolver');
+  writeFileSync(
+    resolver,
+    'test "$1" = --project && printf "%s\n" "$resolved"\n'
+  );
   execFileSync('git', ['init', '-q'], { cwd: dir });
   for (const client of ['codex', 'claude', 'env'])
     writeFileSync(join(dir, client), '#!/bin/sh\nexit 99\n', { mode: 0o700 });
@@ -145,6 +153,13 @@ function harness(providerDir = worker) {
       env: {
         PATH: process.env.PATH,
         hc,
+        resolver,
+        expected_project: JSON.stringify(project ?? null),
+        resolved: JSON.stringify(
+          project
+            ? { mode: 'external', state: project.state, id: project.binding }
+            : { mode: 'ordinary' }
+        ),
         guard: join(providerDir, 'templates/worker-guard.py'),
         cwd: dir,
         client_dir: dir,
@@ -155,6 +170,7 @@ function harness(providerDir = worker) {
           ['codex', 'claude'].map((provider) => [
             'selection_' + provider,
             JSON.stringify({
+              project,
               provider,
               model: provider === 'codex' ? 'model' : 'opus',
               effort: 'high',

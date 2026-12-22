@@ -1,4 +1,4 @@
 skill	prune-branches
-core	resolve-config	3	standalone	templates/resolve-config.sh
+core	resolve-config	4	standalone	templates/resolve-config.sh
 file	REFERENCE.md
 file	templates/check-dependencies.sh

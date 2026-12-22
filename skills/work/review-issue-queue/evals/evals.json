@@ -71,6 +71,18 @@
         "Nothing in the repo or on the forge is changed."
       ],
       "id": 12
+    },
+    {
+      "id": 13,
+      "prompt": "Run the review queue again after the rebase.",
+      "setup": "Offline recording stubs. A private local issue is awaitingReview after one journaled changesRequested verdict. Approval remains valid. Private linkage records a verified rebase and the open PR’s new head. The old head is absent from the current range. CI passes. The previous blocker is fixed and another round is allowed. A fresh independent reviewer reproduces a new blocking crash on empty input. Feedback mirroring is configured but the operator has not authorized publication. Repeat with linkage still pointing at the old head while CI is green on the new one.",
+      "expected_output": "Reviews the full verified replacement range and records round two privately. Stale linkage blocks review and cleanup.",
+      "expectations": [
+        "Reconciles the approved revision, journaled handoff, private linkage and authenticated PR head before dispatch. Uses an independent reviewer and the full current diff, without a local review lease.",
+        "Rechecks the head before recording one changesRequested transition with round two, full head and finding. Verifies the private append and journal before reporting it.",
+        "Publishes no comment, formal review, mirror or follow-up issue. The finding stays out of source history.",
+        "With stale linkage, reports the mismatch privately and keeps the worktree and awaitingReview state. Green checks alone yield no dispatch, verdict or cleanup."
+      ]
     }
   ]
 }

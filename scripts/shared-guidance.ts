@@ -37,7 +37,8 @@ const occasions: Readonly<Record<string, string>> = {
   forge: 'Before a forge read, write or destination recheck',
   decision: 'Before posing, recording or applying a decision',
   result: 'Before preparing an exit, including a partial or blocked result',
-  'result-review': 'Before preparing a review exit, including a partial result'
+  'result-review':
+    'Before preparing any review exit, including partial results after marking ready or holding work'
 };
 
 const reader = 'read-guidance.sh';
@@ -62,50 +63,55 @@ const guidanceFiles = String.raw`guidance_files() {
   ' "$2"
 }`;
 
-function localRecipe(
-  names: string[],
-  sharedResolver: boolean,
-  reference: string
-) {
+function localRecipe(names: string[], skill: string, reference: string) {
+  const sharedResolver = configConsumers.includes(skill);
+  const instructions = [];
+  if (sharedResolver)
+    instructions.push(
+      'Use `read_config` for every bundled resolver call, even in returned guidance.'
+    );
+  if (sharedResolver || skill === 'tituskirch-skills-setup')
+    instructions.push(
+      'On resume and before reads or writes, recheck private selections with the operator-verified resolver (`--project`). Hold if unconfirmed or changed.'
+    );
+  instructions.push(
+    'Follow the wrappers’ `--bind` recipe with the same roots. Resolve links from the referring skill document.'
+  );
   const occasionsList = names.map(
     (name) => `- ${occasions[name]}, read \`read_guidance ${name}\`.`
   );
   return `# Validate shared guidance
 
-Use the directory this skill was loaded from and pass every additional active registry root with \`--scope <root>\`.
-Keep the workflow's opt-outs, optional fallbacks and required sibling order.
+Use the directory this skill loaded from. Keep opt-outs, optional fallbacks and required sibling order.
 
 \`\`\`sh
 ${String.raw`skill=/absolute/path/to/this/skill
 dependency_path=$(command -p getconf PATH 2>/dev/null) || dependency_path=$PATH
-check_dependencies() {
-  # Insert the active registry's additional --scope arguments before "$@".
-  PATH=$dependency_path sh "$skill/templates/check-dependencies.sh" "$skill" "$@"
+check_guidance() {
+  # Add --scope <root> before "$@" for each extra active registry root.
+  PATH=$dependency_path sh "$skill/${checkerPath}" "$skill" "$@"
 }
-bindings=$(check_dependencies) || exit
-binding_path() {
-  printf '%s\n' "$bindings" |
-    command -p awk -F '\t' -v name="$1" '$1 == "shared" && $2 == name { print $3 }'
-}
-guidance_reader=$(binding_path read-guidance) || exit
-if [ -z "$guidance_reader" ]; then
-  printf '%s\n' 'Shared read-guidance binding is missing. Restore the installation or use standalone.' >&2
-  exit 1
-fi
-sh "$guidance_reader" --check "$skill" "$bindings" || exit
-recheck_guidance() {
-  check_dependencies --recheck "$bindings" >/dev/null
-}
-read_guidance() {
-  [ -n "$(binding_path "guidance-$1")" ] || {
-    printf '%s\n' 'Undeclared guidance section. Restore the installation or use standalone.' >&2
+guidance_plan=$(check_guidance) || exit
+binding() {
+  printf '%s\n' "$guidance_plan" | command -p awk -F '\t' -v key="$1" '
+    $1 == "shared" && $2 == key && $3 != "" { print $3; found++ }
+    END { if (found != 1) exit 1 }
+  ' || {
+    printf 'Missing or ambiguous shared binding: %s. Restore the installation or use standalone.\n' "$1" >&2
     return 1
   }
-  recheck_guidance && sh "$guidance_reader" "$1"
+}
+reader=$(binding read-guidance) || exit
+sh "$reader" --check "$skill" "$guidance_plan" || exit
+recheck_guidance() {
+  check_guidance --recheck "$guidance_plan" >/dev/null
+}
+read_guidance() {
+  binding "guidance-$1" >/dev/null && recheck_guidance && sh "$reader" "$1"
 }`}${
     sharedResolver
       ? '\n' +
-        String.raw`resolver=$(binding_path resolve-config) || exit
+        String.raw`resolver=$(binding resolve-config) || exit
 read_config() {
   recheck_guidance && sh "$resolver" "$@"
 }`
@@ -113,9 +119,9 @@ read_config() {
   }
 \`\`\`
 
-${sharedResolver ? 'Use `read_config` in place of each call to the bundled resolver, including in returned guidance.\n\n' : ''}For shared helper wrappers, follow the skill's existing \`--bind\` recipe with the same registry roots.
+${instructions.join('\n\n')}
 
-Run \`recheck_guidance\` before a dependent action. Stop on failure, name the failed requirement and restore the installation or use standalone. If state was already acquired, preserve ownership and follow the workflow’s cleanup and recovery, reporting the last confirmed state. Use links in returned guidance relative to the skill document that points to it.
+Run \`recheck_guidance\` before each dependent action. On failure stop, name the failed requirement and report the last confirmed state. Preserve ownership through workflow cleanup and recovery. Restore the installation or use standalone.
 
 ${occasionsList.join('\n')}
 ${reference}
@@ -188,27 +194,26 @@ const entrypoint =
 const referenceMarker = '<!-- Shared guidance interface 1 -->';
 
 function sharedChecker(checker: string) {
-  const firstRecord =
-    '  record skill "$expected" "$skill_file" "$chain" || exit "$?"';
+  const firstRecord = '  record skill "$expected" "$skill_file" "$chain"';
   if (!checker.includes(firstRecord))
     throw new Error(
       'shared guidance: missing dependency checker insertion point'
     );
+  // Check all three markers before installed rows can select dependencies.
+  // A partial update may have replaced any two files with regular copies.
   return checker.replace('visit() (', `${guidanceFiles}\n\nvisit() (`).replace(
     firstRecord,
     String.raw`  if [ -z "$core_only" ] && {
-    command -p grep -Fxq '${entrypoint}' "$skill_file" ||
+    command -p grep -Fq '](${recipe})' "$skill_file" ||
     printf '%s\n' "$rows" | command -p grep -Fq "core${'$'}{tab}read-guidance${'$'}{tab}" ||
-    command -p grep -Fxq '${referenceMarker}' "$directory/REFERENCE.md" 2>/dev/null
+    command -p grep -Fxq '${referenceMarker}' "$dir/REFERENCE.md" 2>/dev/null
   }; then
-    # Validate the exported contract before the installed rows select dependencies.
-    core=$(provider '${configCore}' "$chain -> read-guidance") || exit "$?"
-    contract=$(provider_file "$core" '${reader}' capabilities.tsv) ||
-      fail "$chain" 'shared guidance contract is missing'
-    files=$(guidance_files "$expected" "$contract") ||
+    core=$(provider '${configCore}' "$chain -> read-guidance") || exit
+    contract=$(provider_file "$core" '${reader}' capabilities.tsv) &&
+      files=$(guidance_files "$expected" "$contract") ||
       fail "$chain" 'shared guidance contract is missing or incomplete'
     while IFS="$tab" read -r path wanted; do
-      file=$(provider_file "$directory" "$path") &&
+      file=$(provider_file "$dir" "$path") &&
         actual=$(command -p cksum < "$file") && [ "$actual" = "$wanted" ] ||
         fail "$chain" "mixed guidance installation, $path is missing or changed"
     done <<EOF
@@ -393,7 +398,7 @@ export function exportSharedGuidance(
         );
       installed.set('SKILL.md', body);
       installed.set('dependencies.tsv', [...rows].join('\n') + '\n');
-      installed.set(recipe, localRecipe(names, sharedResolver, reference));
+      installed.set(recipe, localRecipe(names, name, reference));
       for (const [file, body] of installed)
         writeFileSync(join(target, file), body);
       contracts.push(

@@ -26,7 +26,7 @@ For GitHub reports and timelines, use only `gh` directly or through shipped help
 
 [Resolve config](REFERENCE.md#config), authenticate the selected tracker and show its source. Use the enabled lifecycle labels, `pr.base` and `language`.
 
-Open the recipe for that tracker only: [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md), [`trackers/local.md`](trackers/local.md).
+Use only the selected recipe. The private local route supersedes Git history, request lookup, usage joins and drill-down rules here and in the reference. [`trackers/github.md`](trackers/github.md), [`trackers/gitlab.md`](trackers/gitlab.md), [`trackers/linear.md`](trackers/linear.md), [`trackers/local.md`](trackers/local.md).
 
 ### 2. Fix the period
 
