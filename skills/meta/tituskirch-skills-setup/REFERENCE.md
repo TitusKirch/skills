@@ -146,7 +146,7 @@ Keep explicit bounds, including private and profile limits, until equivalent con
 
 GitHub, GitLab and local priorities use urgent, high, medium and low. Both `priority: high` and `high` denote the same rung, likewise for the other three. Preserve existing spellings. Read back their order before retiring the redundant preference. Linear uses native priority. Do not rename live labels.
 
-For **Tracker mapping preview** in `implement-issue`, bind `current` to the verified pre-cutover commit and `proposed` to the exact private candidate. Capture these separate JSON results privately (each contains only tracker sections and their sources). Use the revision form again on the resulting commit for read-back. Stop on errors, changed identities or content, or any unresolved legacy source. Reconcile private and profile differences separately. Runtime `--explain` filters retired mappings and cannot supply these inputs.
+For **Tracker mapping preview** in `implement-issue`, bind `current` to the verified pre-cutover commit and `proposed` to the exact private candidate. Capture these separate JSON results privately (each contains only tracker sections and their sources). `--mapping-revision` marks the old defaults. Use `--mapping-read-back "$new_sha"` in its place for the resulting commit so read-back uses the same canonical rules as the candidate. Stop on errors, changed identities or content, or any unresolved legacy source. Reconcile private and profile differences separately. Runtime `--explain` filters retired mappings and cannot supply these inputs.
 
 ```sh
 python3 -I "$skill/templates/migrate.py" --mapping-revision "$old_sha" || exit

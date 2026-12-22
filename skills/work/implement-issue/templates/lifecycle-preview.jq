@@ -10,7 +10,9 @@ def snapshot($tracker; $defaults):
        (($c.work.tracker? // $c.issue.tracker? // $tracker) != $tracker)
     then error("resolver snapshot does not match provider") else . end
   | (if ($c.work | type) == "object" then $c.work else {} end) as $work
-  | {provider: $tracker, workEnabled: ($c.work != false),
+  | if ($x.rules | IN("legacy", "canonical") | not)
+    then error("missing migration rules") else . end
+  | {provider: $tracker, legacy: ($x.rules == "legacy"), workEnabled: ($c.work != false),
      labels: (($defaults.states + $defaults.markers) | to_entries | map(.key as $k | .value as $default
        | .value = (entry((if $work.labels[$k] == null then $default else $work.labels[$k] end);
                          ["work","labels",$k]; "default")
@@ -51,9 +53,10 @@ def ranked($map):
   if $map.provider == "linear" then [(.priority | if . == 0 then 5 else . end), .createdAt, .id]
   else . as $row | $map.priority.value as $ladder
   | [([$ladder[] | . as $p | if $map.provider == "local"
-         then ($row.priority // "" | ltrimstr("priority: ")) == ($p | ltrimstr("priority: "))
+         then if $map.legacy then $row.priority == $p or $row.priority == ($p | split(": ") | last)
+              else ($row.priority // "" | ltrimstr("priority: ")) == ($p | ltrimstr("priority: ")) end
          else count_in($row.labels; $p; $map.provider) > 0 or
-           ($map.priority.source.layer == "default" and count_in($row.labels; "priority: " + $p; $map.provider) > 0) end] | index(true) // ($ladder | length)),
+           (($map.legacy | not) and $map.priority.source.layer == "default" and count_in($row.labels; "priority: " + $p; $map.provider) > 0) end] | index(true) // ($ladder | length)),
      (if $map.provider == "local" then .id else .createdAt end), .id]
   end;
 def selection($m):
@@ -93,7 +96,7 @@ def assess($e):
     .labels |= with_entries(.key as $k | .value |= (
       if ($k == "hold" and $p == "gitlab") or ($k == "reviewing" and $p == "local") or ($k == "repo" and $p != "linear") then ignored
       elif $p == "local" then
-        if .value == false
+        if .value == false or ($m.legacy and .optional and .source.layer == "default")
         then . + {effective: null, resolution: "disabled"}
         else . + {effective: (if (markers | index($k)) == null then $k else .value end), resolution: "mapped"} end
       else resolve($e.labels; $p) end))
@@ -150,6 +153,7 @@ if length != 1 then error("expected one preview document") else first end
   then error("missing shared lifecycle defaults") else . end
 | .proposed.config.work as $next
 | .current |= snapshot($provider; $defaults)
+| if .proposed.explain.rules != "canonical" then error("expected canonical target rules") else . end
 | .proposed |= snapshot($provider; $defaults)
 | if ($e.complete != true or ($e.issues | type) != "array" or
        ([$e.issues[].id] | length != (unique | length)) or
@@ -185,6 +189,10 @@ if length != 1 then error("expected one preview document") else first end
       (if $e.leases != [] then "active or unverified leases" else empty end),
       (if $next.priorityLabels? != null or any(($next.labels? // {} | to_entries[]);
           .key != "repo" and .value != false) then "noncanonical proposal" else empty end),
+      ($e.issues[] as $row | $plan.proposed.labels | to_entries[]
+       | select(.value.resolution == "optionalMissing") | .key as $k
+       | select($row | visible($plan.current; $k))
+       | "missing migration target \($k) on \($row.id)"),
       ($e.issues[] | . as $row | keys_for(.) as $keys
        | if any($keys[]; IN("implementing","reviewing","refining")) then "lease on \(.id)"
          elif ($keys | length) > 1 or any($changes[]; . as $c

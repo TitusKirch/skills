@@ -282,7 +282,7 @@ class Inventory:
 def mapping(source, ref):
     """Private, exact project-only inputs to the tracker comparison, never grants."""
     run("sh", HERE / "check-dependencies.sh", HERE.parent)
-    if source == "--mapping-revision":
+    if source != "--mapping-candidate":
         os.environ.update(GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
         rev = run("git", "rev-parse", "--verify", "--end-of-options",
                   ref + "^{commit}").decode().strip()
@@ -312,7 +312,8 @@ def mapping(source, ref):
                 k: section[k] for k in ("tracker", "labels", "priorityLabels", "linear", "local")
                 if k in section}
             collect(values[name], [name])
-    print(json.dumps({"config": values, "explain": {"revision": rev, "keys": keys}}))
+    rules = "legacy" if source == "--mapping-revision" else "canonical"
+    print(json.dumps({"config": values, "explain": {"revision": rev, "keys": keys, "rules": rules}}))
 
 
 def main():
@@ -420,7 +421,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 3 and sys.argv[1] in ("--mapping-revision", "--mapping-candidate"):
+        if len(sys.argv) == 3 and sys.argv[1] in ("--mapping-revision", "--mapping-candidate", "--mapping-read-back"):
             mapping(*sys.argv[1:])
         elif sys.argv[1:] == ["--check-json"]:
             load(sys.stdin.buffer.read())

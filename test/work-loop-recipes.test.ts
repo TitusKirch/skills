@@ -5257,7 +5257,7 @@ describe('read-only lifecycle mapping preview', () => {
   }
   const input = <T>(config = {} as T, keys = explainKeys(config)) => ({
     config,
-    explain: { keys }
+    explain: { keys, rules: 'canonical' }
   });
   const issue = (id: number, labels: string[], extra = {}) => ({
     id,
@@ -5463,6 +5463,22 @@ describe('read-only lifecycle mapping preview', () => {
       assert.deepEqual(ranked.current.candidates, [2, 1]);
       assert.deepEqual(ranked.proposed.candidates, [1, 2]);
       assert.equal(ranked.orderChanged, true);
+      configured(dir, { issue: { tracker: 'github' } });
+      const legacy = JSON.parse(read('--mapping-revision', 'HEAD').stdout);
+      const current = JSON.parse(read('--mapping-read-back', 'HEAD').stdout);
+      const rows = [
+        issue(1, ['ai: approved']),
+        issue(2, ['ai: approved', 'priority: urgent'])
+      ];
+      assert.equal(legacy.explain.rules, 'legacy');
+      assert.equal(after.explain.rules, 'canonical');
+      assert.equal(current.explain.rules, 'canonical');
+      for (const proposed of [after, current]) {
+        const compared = compare('github', rows, legacy, proposed);
+        assert.deepEqual(compared.current.candidates, [1, 2]);
+        assert.deepEqual(compared.proposed.candidates, [2, 1]);
+        assert.equal(compared.orderChanged, true);
+      }
       writeFileSync(candidate, 'work:\n  labels:\n    hold: false\n');
       const updated = read('--mapping-candidate', candidate);
       assert.equal(updated.status, 0, updated.stderr);
@@ -5477,6 +5493,68 @@ describe('read-only lifecycle mapping preview', () => {
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('compares legacy local defaults, exact priorities and ladder suffixes', () => {
+    const rows = [
+      issue(1, [], { state: 'approved', priority: 'priority: urgent' }),
+      issue(2, ['ai: hold'], { state: 'approved', priority: 'high' }),
+      issue(3, ['needs triage'], { state: 'approved', priority: 'urgent' }),
+      issue(4, [], { state: 'approved', priority: 'high' })
+    ];
+    const legacy = (config = {}) => {
+      const current = input(config);
+      return { ...current, explain: { ...current.explain, rules: 'legacy' } };
+    };
+    const plan = compare('local', rows, legacy(), input());
+    assert.deepEqual(plan.current.candidates, [3, 2, 4, 1]);
+    assert.deepEqual(plan.proposed.candidates, [1, 4]);
+    assert.equal(plan.writesChanged, true);
+    const old = legacy({
+      work: { priorityLabels: ['rank: high', 'priority: urgent'] }
+    });
+    assert.deepEqual(
+      compare('local', rows, old, input()).current.candidates,
+      [2, 4, 1, 3]
+    );
+  });
+
+  it('requires missing optional targets for live mapped markers before migration', () => {
+    for (const key of ['hold', 'awaitingApproval', 'needsTriage'] as const) {
+      const target = {
+        hold: 'ai: hold',
+        awaitingApproval: 'ai: awaiting approval',
+        needsTriage: 'needs triage'
+      }[key];
+      const origin = input({ work: { labels: { [key]: 'do not start' } } });
+      const rows = [issue(1, ['do not start'])];
+      const catalog = [
+        ...labels.filter((name) => name !== target),
+        'do not start'
+      ];
+      for (const provider of key === 'hold'
+        ? ['github']
+        : ['github', 'gitlab']) {
+        const run = (items: unknown[], names: string[]) =>
+          compare(provider, items, origin, input(), { labels: names });
+        const held = run(rows, catalog);
+        assert.ok(
+          held.proposed.diagnostics.includes(
+            'missing migration target ' + key + ' on 1'
+          )
+        );
+        assert.deepEqual(held.transitions, []);
+        assert.deepEqual(held.proposed.plannedWrites, []);
+        assert.deepEqual(run([], catalog).proposed.diagnostics, []);
+        const complete = [...catalog, target];
+        assert.deepEqual(run(rows, complete).transitions, [
+          { id: 1, key, from: 'do not start', to: target }
+        ]);
+        const resumed = run([issue(1, [target])], complete);
+        assert.deepEqual(resumed.proposed.diagnostics, []);
+        assert.deepEqual(resumed.transitions, []);
+      }
     }
   });
 

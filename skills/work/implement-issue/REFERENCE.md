@@ -699,7 +699,8 @@ The two states before `approved` exist only where they are on ([Config](#config)
 
 In setup use its **Migration preview** commands to populate `current` and `proposed`
 from the exact old revision and candidate. Keep both private snapshot objects intact,
-including their `explain.keys` and `explain.revision`. Runtime reads filter retired
+including `explain.keys`, `explain.revision` and `explain.rules`. The legacy side uses bare
+priority defaults and leaves unconfigured local markers off. Runtime reads filter retired
 mappings. Set `provider` and use `sh "$skill/templates/work-loop.sh" mappings` for
 `defaults`. Preserve opt-outs.
 Run `jq -sc -f templates/lifecycle-preview.jq preview.json` with the
@@ -712,7 +713,9 @@ for server issues, `state` and optional `priority` for parsed local files, `prio
 `status` for Linear. For Linear include `evidence.states` and arrays of verified values
 for `evidence.scope.workspace` and `evidence.scope.team`. Keep the same scope on both sides.
 
-Stop on diagnostics. Review the order, opt-outs, planned writes and newly eligible issues.
+Stop on diagnostics. For a live custom marker with a missing target, obtain separate
+approval to provision the target and repeat the complete catalog read. Review the order,
+opt-outs, planned writes and newly eligible issues.
 A nonzero exit holds the migration for review. Resolve diagnostics first. Exit 1 solely
 for `newlyEligible` can persist after a successful relabel because the old mapping no
 longer selects those issues. Proceed in that case only after explicit approval of the
