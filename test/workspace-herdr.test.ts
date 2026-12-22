@@ -131,6 +131,9 @@ exec "${jq}" "$@"`
     return block;
   };
   const recipe =
+    `set -- "$@" --no-daemon --no-alt-screen -m "$fixture_model" -c 'model_reasoning_effort="medium"' 'private task reference'
+unset fixture_model
+` +
     scriptOf('implement-issue', 'hc-launch') +
     '\n' +
     scriptOf('supervise-workspace', 'workspace-launch');
@@ -163,46 +166,29 @@ exec "${jq}" "$@"`
     }
   };
   const launch = (update: object = {}, change: object = {}) =>
-    spawnSync(
-      'sh',
-      [
-        '-e',
-        '--',
-        launchScript,
-        tool,
-        mode,
-        client,
-        '--no-daemon',
-        '--no-alt-screen',
-        '-m',
-        w.client.model,
-        '-c',
-        'model_reasoning_effort="medium"',
-        'private task reference'
-      ],
-      {
-        cwd,
-        env: {
-          ...w.env,
-          hc,
-          dispatch,
-          resolver,
-          workspace_ref: callers[0]!,
-          supervisor_ref: callers[1]!,
-          worker_ref: callers[2]!,
-          expected_project: 'null',
-          guard,
-          TITUSKIRCH_SKILLS_UNATTENDED: '1',
-          proof: JSON.stringify(proof),
-          ticket: JSON.stringify({ ...e, ...change }),
-          selection: JSON.stringify({ ...selection, ...update }),
-          trace: calls,
-          latest: child,
-          born: String(e.started * 1000 + 105)
-        },
-        encoding: 'utf8'
-      }
-    );
+    spawnSync('sh', ['-e', '--', launchScript, tool, mode, client], {
+      cwd,
+      env: {
+        ...w.env,
+        fixture_model: w.client.model,
+        hc,
+        dispatch,
+        resolver,
+        workspace_ref: callers[0]!,
+        supervisor_ref: callers[1]!,
+        worker_ref: callers[2]!,
+        expected_project: 'null',
+        guard,
+        TITUSKIRCH_SKILLS_UNATTENDED: '1',
+        proof: JSON.stringify(proof),
+        ticket: JSON.stringify({ ...e, ...change }),
+        selection: JSON.stringify({ ...selection, ...update }),
+        trace: calls,
+        latest: child,
+        born: String(e.started * 1000 + 105)
+      },
+      encoding: 'utf8'
+    });
   for (const update of [
     { trust: false },
     { billingVerified: false },
