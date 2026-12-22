@@ -96,6 +96,13 @@ const root = {
   address: 't1',
   created_ms: 10
 };
+const authorization = {
+  run: 'task-a',
+  issues: 'backlog',
+  uses: ['implement', 'review'],
+  current: true,
+  until: null
+};
 function harness() {
   const scratch = mkdtempDisposableSync(join(tmpdir(), 'herdr-'));
   const dir = scratch.path;
@@ -138,6 +145,7 @@ function harness() {
         cwd: dir,
         client_dir: dir,
         worker_use: 'review',
+        task_run: authorization.run,
         TITUSKIRCH_SKILLS_UNATTENDED: '1',
         ...Object.fromEntries(
           ['codex', 'claude'].map((provider) => [
@@ -146,8 +154,8 @@ function harness() {
               provider,
               model: provider === 'codex' ? 'model' : 'opus',
               effort: 'high',
-              use: 'review',
-              authorization: { provider, use: 'review' },
+              use: vars.worker_use ?? 'review',
+              authorization,
               checkout: dir,
               client: join(dir, provider),
               env: join(dir, 'env'),
@@ -156,6 +164,8 @@ function harness() {
               capability: true,
               effortSupported: true,
               billing: 'subscription',
+              billingVerified: true,
+              independent: true,
               fresh: true,
               readOnly: true
             })
@@ -234,6 +244,10 @@ const launch = (args = codex, action = 'hc_start') =>
 const pass = (r: ReturnType<ReturnType<typeof harness>['call']>) =>
   assert.equal(r.status, 0, r.stderr);
 const parentOf = (args: string[]) => args[args.indexOf('--parent') + 1];
+const admit = (args = codex) =>
+  [launch(args, 'hc_preflight'), 'touch charged claimed', launch(args)].join(
+    '\n'
+  );
 
 describe('the Herdr launch in implement-issue', () => {
   it('requires an operator or a fresh bound assignment before acquiring or charging', () => {
@@ -262,6 +276,9 @@ describe('the Herdr launch in implement-issue', () => {
     for (const missing of [
       'hc',
       'authorization',
+      'refusal',
+      'expired',
+      'other_task',
       'wrong_use',
       'relative',
       'trust',
@@ -270,6 +287,8 @@ describe('the Herdr launch in implement-issue', () => {
       'effortSupported',
       'fresh',
       'readOnly',
+      'independent',
+      'billingVerified',
       'paid',
       'unknown',
       'missing_billing',
@@ -285,7 +304,7 @@ describe('the Herdr launch in implement-issue', () => {
         model: 'model',
         effort: 'high',
         use: 'review',
-        authorization: { provider: 'codex', use: 'review' },
+        authorization,
         checkout: h.dir,
         client: join(h.dir, 'codex'),
         env: join(h.dir, 'env'),
@@ -294,13 +313,21 @@ describe('the Herdr launch in implement-issue', () => {
         capability: true,
         effortSupported: true,
         billing: 'subscription',
+        billingVerified: true,
+        independent: true,
         fresh: true,
         readOnly: true
       };
       const vars: Record<string, string> = {};
       if (missing === 'hc') vars.hc = '/absent';
+      else if (missing === 'refusal')
+        plan.authorization = { ...authorization, current: false };
+      else if (missing === 'expired')
+        plan.authorization = { ...authorization, until: 1 };
+      else if (missing === 'other_task') vars.task_run = 'another';
+      else if (missing === 'independent') plan.independent = false;
       else if (missing === 'wrong_use')
-        plan.authorization = { provider: 'codex', use: 'implement' };
+        plan.authorization = { ...authorization, uses: ['implement'] };
       else if (missing === 'relative') plan.checkout = vars.cwd = '.';
       else if (missing === 'missing_billing') delete plan.billing;
       else if (missing === 'paid' || missing === 'unknown')
@@ -328,17 +355,44 @@ describe('the Herdr launch in implement-issue', () => {
       vars.selection_codex = JSON.stringify(plan);
       const args =
         missing === 'tampered_argv' ? [...codex, '--invalid'] : codex;
-      const r = h.call(
-        [launch(args, 'hc_preflight'), 'touch claimed', launch(args)].join(
-          '\n'
-        ),
-        root,
-        vars
-      );
+      const r = h.call(admit(args), root, vars);
       assert.notEqual(r.status, 0, missing);
       assert.ok(!existsSync(join(h.dir, 'claimed')), missing);
+      assert.ok(!existsSync(join(h.dir, 'charged')), missing);
       assert.equal(h.calls('run').length, 0, missing);
     }
+  });
+
+  it('holds a third issue before charging and stops a revoked retry without blocking covered work', () => {
+    using h = harness();
+    const limited = `selection_codex=$(printf '%s' "$selection_codex" | jq '.authorization.issues=["823","824"]')\n`;
+    const held = h.call(limited + admit());
+    assert.notEqual(held.status, 0);
+    assert.ok(!existsSync(join(h.dir, 'charged')));
+    assert.ok(!existsSync(join(h.dir, 'claimed')));
+    assert.equal(h.calls('run').length, 0);
+    pass(h.call(limited + admit(), root, { issue: '823' }));
+    const retry = h.call(
+      [
+        limited + launch(codex, 'hc_preflight'),
+        'touch readmitted',
+        `selection_codex=$(printf '%s' "$selection_codex" | jq '.authorization.current=false')`,
+        launch()
+      ].join('\n'),
+      root,
+      { issue: '823', worker_run: 'retry', name: 'retry' }
+    );
+    assert.notEqual(retry.status, 0);
+    assert.ok(existsSync(join(h.dir, 'readmitted')));
+    assert.equal(h.calls('run').length, 1);
+    pass(
+      h.call(limited + admit(), root, {
+        issue: '824',
+        worker_run: 'other',
+        name: 'other'
+      })
+    );
+    assert.equal(h.calls('run').length, 2);
   });
 
   it('rechecks permission and restrictions between admission and the actual start', () => {
@@ -635,35 +689,59 @@ describe('the Herdr launch in implement-issue', () => {
     );
   });
 
-  it('keeps parallel workers live through refills, consensus and authorized retries', () => {
+  it('reuses one task across arrivals, nested retries, consensus and resumed reviews on either included client', () => {
+    const backlog = [
+      ['implement', '823', 'implement'],
+      ['implement', '824', 'implement'],
+      ['refill', '825', 'implement'],
+      ['retry', '825', 'implement'],
+      ['review', '823', 'review'],
+      ['review', '824', 'review'],
+      ['review', '825', 'review'],
+      ['resume', '825', 'review']
+    ] as const;
     for (const [group, phases] of [
-      ['implementation', ['implement', 'implement', 'refill', 'review']],
+      ['backlog', backlog],
       ['review', ['review', 'review', 'escalation']],
       ['refine', ['draft', 'draft', 'cross', 'cross', 'check', 'check']],
       ['design', ['design', 'design']],
       ['maintenance', ['upkeep', 'retry']]
     ] as const) {
       using h = harness();
-      const session = h.call(launch());
+      const attendance = group === 'backlog' ? '0' : '1';
+      const clientArgs = (args: string[]) =>
+        args.with(1, 'TITUSKIRCH_SKILLS_UNATTENDED=' + attendance);
+      const session = h.call(launch(clientArgs(codex)), root, {
+        TITUSKIRCH_SKILLS_UNATTENDED: attendance
+      });
       pass(session);
       const proof = JSON.parse(session.stdout);
       const dispatch = h.dispatch(group);
       const survivors = new Map<string, string>();
-      for (const [i, phase] of phases.entries()) {
-        const client = i % 2 === 0 ? codex : claude;
+      for (const [i, step] of phases.entries()) {
+        const [phase, issue, use] =
+          typeof step === 'string' ? ([step, '825', 'review'] as const) : step;
+        const client = clientArgs(i % 2 === 0 ? codex : claude);
         const id = phase + '-' + i;
+        // A fresh shell reconstructs the decision and rechecks the parent.
         const result = h.call(launch(client), proof, {
+          TITUSKIRCH_SKILLS_UNATTENDED: attendance,
+          issue,
+          run: 'drain-' + use,
+          worker_use: use,
           worker_run: id,
-          name: group + '-825-' + id,
+          name: group + '-' + issue + '-' + id,
           dispatch
         });
         pass(result);
         const child = JSON.parse(result.stdout);
         assert.equal(child.launcher, proof.address);
         assert.equal(child.run, id);
-        assert.equal(child.name, group + '-825-' + id);
+        assert.equal(child.issue, issue);
+        assert.equal(child.name, group + '-' + issue + '-' + id);
         assert.ok(!survivors.has(child.address));
         const args = h.calls('run').at(-1)!;
+        assert.ok(!args.join(' ').includes(authorization.run));
         assert.deepEqual(
           args.slice(args.indexOf('--') + 1),
           argv(h.dir, client)

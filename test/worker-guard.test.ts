@@ -125,6 +125,151 @@ describe('worker restrictions', () => {
     allow(r.cwd, ...task);
   });
 
+  it('checks private task evidence and exact paid scope anew for each preflight', () => {
+    using r = repo();
+    const client = join(r.cwd, 'codex');
+    const env = join(r.cwd, 'env');
+    const hc = join(r.cwd, 'hc');
+    for (const path of [client, env, hc])
+      writeFileSync(path, 'exit 99\n', { mode: 0o700 });
+    const run = 'backlog-a';
+    const issue = task[2]!;
+    const use = 'implement';
+    const authorization = {
+      run,
+      issues: [issue, 'github:org/project#824'],
+      uses: [use],
+      current: true,
+      until: Math.floor(Date.now() / 1000) + 3600
+    };
+    const plan = {
+      provider: 'codex',
+      model: task[1],
+      effort: 'high',
+      use,
+      authorization,
+      billing: 'subscription',
+      billingVerified: true,
+      checkout: r.cwd,
+      client,
+      env,
+      hc,
+      trust: true,
+      capability: true,
+      effortSupported: true
+    };
+    const ids = [run, issue, task[3]!, 'attempt'];
+    function check(ok: boolean, change = {}, scope = ids, purpose = use) {
+      const result = spawnSync(
+        'python3',
+        [
+          '-I',
+          guard,
+          'preflight',
+          ...scope,
+          r.cwd,
+          hc,
+          purpose,
+          env,
+          'TITUSKIRCH_SKILLS_UNATTENDED=0',
+          client,
+          '--no-daemon',
+          '--no-alt-screen',
+          '-m',
+          task[1]!,
+          '-c',
+          'model_reasoning_effort="high"',
+          'task'
+        ],
+        {
+          cwd: r.cwd,
+          encoding: 'utf8',
+          env: { PATH: process.env.PATH },
+          input: JSON.stringify({ ...plan, ...change })
+        }
+      );
+      if (ok) {
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(JSON.parse(result.stdout), { restricted: false });
+      } else {
+        assert.equal(result.status, 1, JSON.stringify({ change, scope }));
+        assert.match(result.stderr, /^Hold:/);
+        assert.equal(result.stdout, '');
+      }
+    }
+    check(true);
+    check(true, {}, [run, issue, run, 'retry']);
+    check(true, { billing: 'local' });
+    const old = { authorization: { provider: plan.provider, use } };
+    check(false, old);
+    check(false, old, ids.slice(1));
+    check(false, {}, ids.slice(1));
+    check(false, {}, ['different', ...ids.slice(1)]);
+    check(false, {}, [run, issue, 'drain', run]);
+    check(false, {}, [run, issue, 'drain', 'drain']);
+    check(false, { authorization: { ...authorization, issues: 'backlog' } }, [
+      run,
+      ' ',
+      'drain',
+      'attempt'
+    ]);
+    check(false, {
+      use: 'review',
+      authorization: { ...authorization, uses: [use, 'review'] }
+    });
+    check(
+      false,
+      { use: ' ', authorization: { ...authorization, uses: [' '] } },
+      ids,
+      ' '
+    );
+    for (const change of [
+      { current: 1 },
+      { current: false },
+      { current: undefined },
+      { revoked: true },
+      { until: undefined },
+      { until: 1 },
+      { until: String(authorization.until) },
+      { until: authorization.until + 0.5 },
+      { issues: issue },
+      { issues: [issue, null] },
+      { issues: '*' },
+      { uses: use },
+      { uses: [use, ''] },
+      { uses: ['*'] }
+    ])
+      check(false, { authorization: { ...authorization, ...change } });
+    check(false, { billingVerified: 1 });
+    check(false, { billing: 'local', billingVerified: false });
+    for (const billing of ['api', 'unknown']) {
+      const paidConsent = { provider: plan.provider, use, billing };
+      check(true, { billing, paidConsent, billingVerified: false });
+      for (const wrong of [
+        true,
+        { ...paidConsent, provider: 'claude' },
+        { ...paidConsent, use: 'review' },
+        { ...paidConsent, billing: billing === 'api' ? 'unknown' : 'api' }
+      ])
+        check(false, { billing, paidConsent: wrong });
+    }
+    assert.deepEqual(read(r.cwd, 'status').rules, []);
+    for (const id of [run, task[3]!, 'attempt']) {
+      const rule = read(
+        r.cwd,
+        'restrict',
+        ...task.slice(0, 3),
+        id,
+        '-',
+        '--operator'
+      );
+      check(false);
+      check(true, {}, [run, 'github:org/project#824', task[3]!, 'other']);
+      read(r.cwd, 'revoke', rule.id, '--operator');
+    }
+    check(true);
+  });
+
   it('expires at the next local midnight across both daylight saving boundaries', () => {
     const probe = String.raw`
 import datetime as dt, runpy, sys

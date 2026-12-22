@@ -5,7 +5,7 @@
   "blocks": {
     "authority-block.md": 9389,
     "config-block.md": 3535,
-    "decision-block.md": 12304,
+    "decision-block.md": 10605,
     "docs-url-block.md": 976,
     "forge-block.md": 1809,
     "journey-block.md": 1487,
@@ -36,7 +36,7 @@
     },
     "repo/maintain-repo": {
       "skillMd": 13071,
-      "markdown": 41019
+      "markdown": 40802
     },
     "repo/maintain-verification-skill": {
       "skillMd": 2706,
@@ -120,11 +120,11 @@
     },
     "work/implement-issue": {
       "skillMd": 17564,
-      "markdown": 197088
+      "markdown": 198485
     },
     "work/implement-issue-queue": {
-      "skillMd": 17104,
-      "markdown": 17550
+      "skillMd": 16600,
+      "markdown": 17046
     },
     "work/issue": {
       "skillMd": 7861,
@@ -132,11 +132,11 @@
     },
     "work/refine-issue": {
       "skillMd": 16149,
-      "markdown": 102350
+      "markdown": 101341
     },
     "work/refine-issue-queue": {
-      "skillMd": 19794,
-      "markdown": 20192
+      "skillMd": 19705,
+      "markdown": 20103
     },
     "work/report-loop": {
       "skillMd": 4979,
@@ -147,8 +147,8 @@
       "markdown": 103787
     },
     "work/review-issue-queue": {
-      "skillMd": 15313,
-      "markdown": 15713
+      "skillMd": 14806,
+      "markdown": 15206
     },
     "work/solve-problem": {
       "skillMd": 3408,
@@ -156,7 +156,7 @@
     },
     "work/supervise-repo": {
       "skillMd": 5361,
-      "markdown": 31606
+      "markdown": 31635
     },
     "work/tldr": {
       "skillMd": 6603,
@@ -176,7 +176,7 @@
     },
     "docs/design-brand": {
       "skillMd": 1955,
-      "markdown": 9761
+      "markdown": 9335
     },
     "docs/prune-adrs": {
       "skillMd": 9768,

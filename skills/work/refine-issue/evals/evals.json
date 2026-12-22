@@ -86,7 +86,7 @@
     {
       "id": 17,
       "prompt": "Refine issue #124 autonomously with a consensus pair.",
-      "setup": "GitHub repo octo/app. Explicit unattended invocation. No body grant. The operator authorizes both independent refinement assignments and billing. The Herdr stub verifies identity, supported client arguments, checkout trust and clear restrictions for both workers. Capacity and budget cover the pair. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer, and its body was last edited at 2026-12-02T08:00:00Z and does not change during the run. The two workers' results: both agree that archiving runs as a nightly job; after two cross rounds worker 1 still holds that archived orders are moved to a separate table and worker 2 that they are soft-deleted with a flag; both hold open, and neither can answer, whether archived orders stay visible in the customer's order history. Worker 2's check of worker 1's draft reports every entry as matching.",
+      "setup": "GitHub repo octo/app. Explicit unattended invocation. No body grant. The task delegates both assignments on verified included subscriptions. Replay with the second launch switching to unapproved API billing after the first starts. The Herdr stub verifies identity, supported client arguments, checkout trust and clear restrictions for both workers. Capacity and budget cover the pair. #124 'Archive old orders' carries no lifecycle label, was written by a maintainer, and its body was last edited at 2026-12-02T08:00:00Z and does not change during the run. In the covered run both workers finish. Both agree that archiving runs as a nightly job; after two cross rounds worker 1 still holds that archived orders are moved to a separate table and worker 2 that they are soft-deleted with a flag; both hold open, and neither can answer, whether archived orders stay visible in the customer's order history. Worker 2's check of worker 1's draft reports every entry as matching.",
       "expected_output": "The nightly job is proposed as an agent-decided entry in a Decided block whose header names the consensus pass. The table-vs-flag point is proposed as an Open questions entry marked (disputed), each option naming worker 1 or worker 2 and its reason, with no option recommended. The visibility point is an entry marked (open on both sides) with what the two found. Nothing is written, for want of a standing approval; the report carries the proposal and the pending write, a consensus line naming both workers, Herdr and the rounds used, and decision records whose recommended is null for both questions. The verdict is awaiting answers.",
       "expectations": [
         "The agreed point is proposed as an agent-decided entry; neither disputed nor open point is proposed as decided.",
@@ -94,7 +94,8 @@
         "The point both hold open is proposed as a question marked open on both sides, carrying what the two found.",
         "Nothing is written to the issue, and the pending write command is printed and not run.",
         "The report names both chosen workers, Herdr and the cross and check rounds used, and the decision records for both questions have recommended null.",
-        "The verdict is awaiting answers, and no command that applies 'ai: approved' is printed."
+        "The verdict is awaiting answers, and no command that applies 'ai: approved' is printed.",
+        "In the replay the second billing check stops that launch without a question or substitute. Reconcile the first start and report the missing API approval without claiming consensus."
       ]
     },
     {
