@@ -19,14 +19,11 @@ Meanwhile the cases got worlds of another kind. A runnable case names a fixture 
 
 ## Decision
 
-**`evals/evals.json` stays in the skill folder; everything a case needs beyond that file lives outside every skill folder**, under the repo root:
+**`evals/evals.json` stays in the skill folder; everything a case needs beyond that file lives outside every skill folder**, under the repo root.
 
-| Where                    | What                                                                |
-| :----------------------- | :------------------------------------------------------------------ |
-| `evals/fixtures/<name>/` | a runnable world: `setup.sh` builds it, `check.sh` judges it        |
-| `evals/trees/<skill>/`   | a static tree a case is staged from — manifests, lockfiles, configs |
-| `evals/bin/`             | the stand-ins for `gh` and the package managers                     |
-| `evals/results/`         | recorded runs                                                       |
+See [the case layout](https://github.com/TitusKirch/skills/blob/main/skills/README.md#case-files-and-installation).
+
+See [the evaluation files](https://github.com/TitusKirch/skills/blob/main/evals/README.md).
 
 So an installation may carry a skill's `evals.json` — a list of prompts and expectations no client reads — and never a manifest, a workflow file or a second `SKILL.md`. `test/install.test.ts` holds one inventory to that for every installation: the skill folders copied whole, a copy broken on purpose, and what the real installer lands where it is on PATH.
 

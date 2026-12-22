@@ -21,7 +21,7 @@ The stale window had the same shape of problem from the other side: "hours, not 
 
 The lock ships as a script. `scripts/worklock.sh` is mirrored to `templates/worklock.sh` in the four skills that take a lock — `work-implement`, `work-review` and their two queues — the same way the config resolver is mirrored, and for the same reason: it is a file a skill executes, so no other folder's copy will do.
 
-A run calls it once per step: `id`, `acquire`, `heartbeat`, `release`, `judge`. The exit status is the contract — `0` done, `10` held, `11` held past the window, `12` not this run's — and the first line of output is the same answer as a word. The window is `work.lock.staleAfter` in the config, in seconds, defaulting to four hours.
+See [the original exit codes and window](https://github.com/TitusKirch/skills/blob/e84120e87dfaa233398f142bdae9386a2afb60dc/scripts/worklock.sh).
 
 What the script does is what the spec said, and nothing more: one `mkdir` for the test-and-set, a rename for every stamp, a release only by the run whose id the record carries. It has no verb that removes a lock somebody else holds.
 

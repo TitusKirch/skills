@@ -19,12 +19,9 @@ Before [#811](https://github.com/TitusKirch/skills/pull/811), the gate took abou
 
 **`CI / Gate` is the only required check on a ready pull request to `dev`.** It runs `pnpm verify` on the merge candidate for the reviewed head. Other checks may run. Drafts skip the gate. Marking a pull request ready starts it. Merge groups keep their separate policy.
 
-`pnpm verify` runs lint, formatting, registry and type checks plus the fast tests. `pnpm verify:full` adds the slow tests. Both exclude `eval-*` and `ci-evidence`, which run in the eval harness. All other test files are fast unless `test/run.ts` lists them as slow. A fast file over the time limit fails CI until we speed it up or list it with a reason.
+See [the gate and its test suites](/contributing/development).
 
-| Event                        | Always runs                   | Runs when the suite's paths match   |
-| :--------------------------- | :---------------------------- | :---------------------------------- |
-| Push to `dev`                | `pnpm verify:full` and CodeQL | Conformance, OpenCode, eval harness |
-| Ready pull request to `main` | `pnpm verify:full` and CodeQL | Conformance, OpenCode               |
+See [the workflows](https://github.com/TitusKirch/skills/tree/main/.github/workflows).
 
 ## Consequences
 
