@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync
@@ -938,6 +939,13 @@ settings = root / ".tituskirch-skills.json"
 settings.write_text('{"verify":"make check"}')
 profile = suite()
 assert profile and profile == suite()
+subprocess.run(["git","-c","user.name=t","-c","user.email=t@example.org",
+                "-c","commit.gpgsign=false","commit","-qm","fixture","--allow-empty"],check=True)
+subprocess.run(["git","worktree","add","-q","--detach","peer"],check=True)
+os.chdir("peer")
+Path(settings.name).write_text(settings.read_text())
+assert suite() == profile
+os.chdir(root)
 settings.write_text('{"verify":"make other"}')
 assert suite() != profile
 settings.write_text('{"verify":"docker run test"}')
@@ -979,11 +987,8 @@ test(
       'verify: python3 check.py\nfullGate:\n  capacity: measured\n  wait: 12\n'
     );
     simulateHost(dir);
-    const profile = join(
-      dir,
-      'tituskirch-full-gate-' + process.getuid!(),
-      'measured'
-    );
+    const runtime = join(dir, 'tituskirch-full-gate-' + process.getuid!());
+    const profile = join(runtime, 'measured');
     const first = start(
       'review',
       81,
@@ -993,6 +998,11 @@ test(
     assert.match(first.log(), /full-gate: admitted/);
     const second = start('review', 82, 'echo failure; exit 17', 17);
     await second.ready;
+    const ticket = readdirSync(runtime).find((name) =>
+      name.startsWith('wait-')
+    );
+    assert.ok(ticket);
+    assert.match(readFileSync(join(runtime, ticket), 'utf8'), /^[0-9a-f]{64}$/);
     const snapshot = status();
     assert.equal(snapshot.queued, 1);
     assert.equal(snapshot.ceiling, 1);

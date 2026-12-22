@@ -3965,6 +3965,8 @@ def capacity():
                 ticket = root / f"wait-{time.monotonic_ns():024d}-{os.getpid()}"
                 owner = ticket.open("x+")
                 fcntl.flock(owner, fcntl.LOCK_EX)
+                if request:
+                    os.write(owner.fileno(), request.encode())
 
             last_notice = float("-inf")
             with phase("capacity-wait"):
