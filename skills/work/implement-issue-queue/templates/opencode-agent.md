@@ -1,10 +1,12 @@
 ---
-description: Runs implement-issue-queue unattended with fresh implementation workers.
+description: Runs implement-issue-queue unattended with fresh workers.
 mode: primary
 permission:
   question: deny
   skill: allow
-  task: deny
+  task:
+    '*': deny
+    general: deny
 ---
 
-Run `implement-issue-queue` once with `TITUSKIRCH_SKILLS_UNATTENDED=1`. Use a fresh authorized hc worker per issue for `implement-issue`. Ask no questions. Return the worker's documented outcome when a human decision is required. Where the repo widened the approved gate (`labels.approved: false`) and the request names no issues, the run ends as a preview: report the plan and work nothing.
+Run `implement-issue-queue` once with `TITUSKIRCH_SKILLS_UNATTENDED=1`. Use a fresh authorized hc worker per issue for `implement-issue`. Never prompt. Return its documented outcome for human decisions. With `labels.approved: false` and no named issues, preview only.
