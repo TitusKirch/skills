@@ -86,6 +86,75 @@ test('one preview binds the independent description and groups all five trust ga
   assert.deepEqual(call('report', auth), report);
 });
 
+test('a late launch hold parks the ticket only after a proven non-start', () => {
+  using w = world();
+  const { call } = w,
+    auth = w.confirm({ ...w.preview, rehearsal: w.rehearsal() }),
+    d = w.dispatch(auth),
+    ticket = call('begin', d);
+  const proof = {
+    ...auth,
+    ...clean,
+    supervisor: ticket.supervisor,
+    absence: 'no terminal or charge in the launch ledger',
+    notStarted: true,
+    hold: 'verify checkout trust'
+  };
+  const start = { ...auth, ...clean, launcher: 't1', trust: true };
+  call('absent', { ...proof, charges: ['unsettled'] }, false);
+  call('absent', { ...proof, notStarted: false }, false);
+  assert.equal(call('status', auth).next, 'reconcile');
+  call('rehearse', start, false);
+  const result = call('absent', proof);
+  assert.equal(result.outcome, 'blocked');
+  assert.equal(result.reason, proof.hold);
+  const state = call('status', auth);
+  assert.equal(state.next, 'rehearsal');
+  assert.equal(state.parked[d.repo].task, ticket.task);
+  call('finish', { ...auth, ...clean }, false);
+  const rehearsal = call('rehearse', start);
+  const received = terminal(rehearsal);
+  call('receipt', { ...auth, ...received });
+  call('settle', {
+    ...auth,
+    ...clean,
+    supervisor: rehearsal.supervisor,
+    terminal: received.terminal,
+    result: { evidence: 'simulation' }
+  });
+  call('rehearse', start, false);
+  const report = call('report', auth);
+  assert.equal(report.rehearsal.outcome, 'simulated');
+  assert.equal(report.repositories[0].reason, proof.hold);
+  const resumed = call('recheck', {
+    ...clean,
+    ...d,
+    change: 'trust restored',
+    pre: { ...d.pre, evidence: ['trust'] }
+  });
+  assert.equal(resumed.task, ticket.task);
+  assert.equal(resumed.deadline, ticket.deadline);
+  assert.deepEqual(resumed.used, ticket.used);
+});
+
+test('a withdrawn visit cannot turn a proven non-start into a retry or rehearsal', () => {
+  using w = world();
+  const { call } = w,
+    auth = w.confirm({ ...w.preview, rehearsal: w.rehearsal() }),
+    ticket = call('begin', w.dispatch(auth));
+  call('narrow', { ...auth, operator: true, repo: ticket.repo, actions: [] });
+  call('absent', {
+    ...auth,
+    ...clean,
+    supervisor: ticket.supervisor,
+    absence: 'verified non-start',
+    notStarted: true,
+    hold: 'verify trust'
+  });
+  assert.equal(call('status', auth).next, null);
+  assert.equal(call('finish', { ...auth, ...clean }).totals.skipped, 1);
+});
+
 test('a replaced coordinator cannot receive the rehearsal or a new trust grant', () => {
   using w = world();
   const { call } = w,

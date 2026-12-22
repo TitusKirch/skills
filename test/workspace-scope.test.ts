@@ -59,6 +59,67 @@ test('a peer proceeds immediately and a changed trust check resumes only the par
   assert.equal(call('report', auth).totals.quiet, 1);
 });
 
+test('partial recovery consumes its evidence and reports the remaining prerequisite', () => {
+  using w = world();
+  const { call } = w,
+    auth = w.confirm(),
+    d = w.dispatch(auth),
+    deadline = w.preview.until - 120;
+  const refused = {
+    ...d.pre,
+    outcome: 'blocked',
+    reason: 'verify trust',
+    blockers: ['verify trust'],
+    next: null,
+    deadline
+  };
+  const first = call('begin', { ...d, pre: refused });
+  const update = {
+    ...d,
+    workers: [],
+    locks: [],
+    charges: [],
+    change: 'trust confirmed',
+    pre: {
+      ...refused,
+      evidence: ['trust'],
+      reason: 'verify billing',
+      blockers: ['verify billing'],
+      limits: { starts: 1, seconds: 600 }
+    }
+  };
+  const partial = call('recheck', update);
+  assert.equal(partial.task, first.task);
+  assert.equal(partial.reason, update.pre.reason);
+  assert.equal(call('status', auth).intent, null);
+  const report = call('report', auth);
+  assert.equal(report.repositories[0].reason, update.pre.reason);
+  assert.deepEqual(report.decisions, [
+    { repo: d.repo, remedy: 'verify billing' }
+  ]);
+  const clear = {
+    ...update,
+    pre: { ...d.pre, evidence: ['trust', 'billing'] }
+  };
+  call('recheck', clear, false);
+  const unavailable = {
+    ...clear,
+    change: 'billing confirmed',
+    pre: undefined,
+    preError: 'restore the local preflight reader'
+  };
+  assert.equal(call('recheck', unavailable).outcome, 'unknown');
+  assert.equal(
+    call('report', auth).repositories[0].reason,
+    unavailable.preError
+  );
+  call('recheck', { ...clear, change: unavailable.change }, false);
+  const ticket = call('recheck', { ...clear, change: 'local reader restored' });
+  assert.equal(ticket.task, first.task);
+  assert.deepEqual(ticket.limits, update.pre.limits);
+  assert.ok(ticket.deadline <= deadline);
+});
+
 test('changes to one destination, frozen state or binding hold only the affected visit', () => {
   using w = world(['a', 'b', 'c', 'd', 'empty', 'live']);
   const auth = w.confirm(),

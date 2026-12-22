@@ -342,7 +342,7 @@ def begin(r, q):
             c["deadline"] = min(c.get("deadline", r["until"]), p.get("deadline", r["until"]))
             for k in ("starts","seconds"):
                 before["limits"][k] = min(before["limits"][k], p["limits"][k])
-            r.setdefault("parked", {})[c["repo"]] = c
+            r.setdefault("parked", {})[c["repo"]] = dict(c, hold=why)
         return decision
 
     if not any(all(row[k] == c[k] for k in row) for row in observed["candidates"]):
@@ -458,9 +458,18 @@ def absent(r, q):
         return p
     c = r["queue"][0]
     pre = c["pre"]
-    withdrawn = e["turn"] not in c["actions"] or e["used"]["starts"] >= pre["limits"]["starts"]
-    if not (withdrawn and e["turn"] != "upkeep" and not r.get("ended") and
-            now < min(r["until"], c["deadline"]) and
+    active = not r.get("ended") and now < min(r["until"], c["deadline"])
+    withdrawn = (e["turn"] not in c["actions"] or not c["clients"] or
+                 (e["kind"] != "probe" and e["client"] not in c["clients"]) or
+                 (e["turn"] != "upkeep" and e["used"]["starts"] >= pre["limits"]["starts"]))
+    if active and not withdrawn:
+        reason = q.get("hold", q["absence"])
+        need(word(reason))
+        p.update(task=c["task"], used=e["used"], reason=reason)
+        if "hold" in q:
+            p["outcome"] = "blocked"
+        r.setdefault("parked", {})[c["repo"]] = dict(c, hold=reason)
+    if not (active and withdrawn and e["turn"] != "upkeep" and
             upkeep_check(c, pre, p, "scope narrowed before launch")):
         r["queue"].pop(0)
     r["history"].append(dict(entry=e, result=p))
@@ -712,8 +721,13 @@ def execute(cmd, q):
             settled(q)
             need(not r["queue"] and not r["intent"] and word(q["change"]))
             c = r["parked"].pop(q["repo"])
-            p = q["pre"]
-            need(p["outcome"] not in ("unknown","blocked") and names(p["evidence"]) and "trust" in p["evidence"])
+            if "pre" in q:
+                p = q["pre"]
+                need(names(p["evidence"]))
+                if p["outcome"] in ("unknown","blocked"):
+                    need(p["reason"] != c.get("hold"))
+                else:
+                    need("trust" in p["evidence"])
             changes = c.setdefault("changes", [])
             need(q["change"] not in changes)
             changes.append(q["change"])
