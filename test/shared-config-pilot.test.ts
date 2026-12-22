@@ -148,6 +148,7 @@ profiles:
   batch:
     docs:
       preset: infra
+      locales: [fr]
     issue:
       template: null
     grilling: false
@@ -291,7 +292,7 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
           {
             commit: '<de>\n<false>\n',
             issue: '<local>\n<>\n<>\n',
-            docs: '<>\n<de>\n'
+            docs: '<de>\n<fr>\n'
           }[consumer.key]
       });
       assert.deepEqual(readConfig(box, pilot, probe, args), expected);
@@ -326,7 +327,7 @@ for (const layout of ['individual copy', 'full copy', 'full link']) {
             if (consumer.key === 'issue')
               assert.match(baseline.stdout, /<legacy\.md>\n<grilling>\n$/);
             if (consumer.key === 'docs')
-              assert.equal(baseline.stdout, '<5>\n<true>\n<>\n<de>\n');
+              assert.equal(baseline.stdout, '<5>\n<true>\n<de>\n<>\n');
             assert.match(baseline.stderr, /no profile named 'ci'/);
           }
         }
